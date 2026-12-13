@@ -128,16 +128,14 @@ use crate::source::ValidatedSource;
 use crate::superblock;
 use crate::superblock::LocatedSuperblock;
 use crate::superblock::Superblock;
+use crate::swmr_source::{
+    self, ChecksumMismatchError, RefreshableSource, RefreshedSuperblock,
+    SWMR_METADATA_READ_ATTEMPTS, SwmrSource,
+};
 use crate::types::{self, DType};
 use crate::width::FormatWidths;
 
 mod opened_source;
-mod swmr_source;
-
-use swmr_source::{
-    ChecksumMismatchError, RefreshableSource, RefreshedSuperblock, SWMR_METADATA_READ_ATTEMPTS,
-    SwmrSource,
-};
 
 #[cfg(test)]
 pub(crate) mod test_util;
