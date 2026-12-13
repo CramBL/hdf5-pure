@@ -47,7 +47,7 @@ and [TESTING.md][testing].
 [data]: ../hdf5-pure-data/README.md
 [io]: ../hdf5-pure-io/README.md
 [fs]: ../hdf5-pure-fs/README.md
-[private]: src/__private.rs
+[private]: src/__private/mod.rs
 [architecture]: ../../ARCHITECTURE.md
 [style]: ../../CODE_STYLE.md
 [testing]: ../../TESTING.md

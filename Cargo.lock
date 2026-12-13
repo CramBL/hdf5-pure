@@ -568,6 +568,7 @@ dependencies = [
  "hdf5-pure-io",
  "hdf5-pure-metadata",
  "hdf5-pure-space",
+ "heapscope",
  "ndarray",
  "rstest",
  "serde",
