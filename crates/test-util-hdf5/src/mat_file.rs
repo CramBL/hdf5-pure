@@ -39,7 +39,7 @@ pub fn read_fixture(path: impl AsRef<Path>) -> Vec<u8> {
 #[track_caller]
 pub fn open(path: &Path) -> File {
     let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("read {path:?}: {e}"));
-    hdf5_pure::mat::userblock::verify_header(&bytes)
+    verify_mat_v73_userblock(&bytes)
         .unwrap_or_else(|e| panic!("{path:?} carries no MATLAB v7.3 userblock: {e}"));
     File::open(path).unwrap_or_else(|e| panic!("open {path:?}: {e}"))
 }
@@ -289,8 +289,28 @@ fn walk(file: &File, path: &str, found: &mut Vec<Object>) {
     }
 }
 
+fn verify_mat_v73_userblock(file_bytes: &[u8]) -> Result<(), &'static str> {
+    if file_bytes.len() < MAT_V73_USERBLOCK_LEN {
+        return Err("file too short for MAT v7.3 userblock");
+    }
+    if !file_bytes[..MAT_V73_SIGNATURE.len()].eq_ignore_ascii_case(MAT_V73_SIGNATURE) {
+        return Err("missing `MATLAB` signature at byte 0");
+    }
+    if &file_bytes[MAT_V73_ENDIAN_OFFSET..MAT_V73_ENDIAN_OFFSET + MAT_V73_LITTLE_ENDIAN.len()]
+        != MAT_V73_LITTLE_ENDIAN
+    {
+        return Err("missing `IM` little-endian indicator at byte 126");
+    }
+    Ok(())
+}
+
 /// The attribute MATLAB reads a variable's class from.
 pub const CLASS: &str = "MATLAB_class";
+
+const MAT_V73_USERBLOCK_LEN: usize = 512;
+const MAT_V73_SIGNATURE: &[u8] = b"MATLAB";
+const MAT_V73_ENDIAN_OFFSET: usize = 126;
+const MAT_V73_LITTLE_ENDIAN: &[u8] = b"IM";
 
 /// The attribute that says how MATLAB decodes a variable that is an object.
 const OBJECT_DECODE: &str = "MATLAB_object_decode";
@@ -303,20 +323,20 @@ const REFS: &str = "#refs#";
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure::File;
-    use hdf5_pure::mat::{MatBuilder, Options};
+    use hdf5_pure::{AttrValue, File, FileBuilder};
 
-    use crate::mat_file::{self, ObjectKind};
+    use crate::mat_file::{self, CLASS, ObjectKind};
 
     #[test]
     fn the_walk_reaches_a_struct_field_and_reads_its_class() {
-        let mut builder = MatBuilder::new(Options::default());
-        builder
-            .struct_("s", |fields| {
-                fields.write_scalar_f64("x", 1.0)?;
-                Ok(())
-            })
-            .unwrap();
+        let mut builder = FileBuilder::new();
+        let mut group = builder.create_group("s");
+        group.set_attr(CLASS, AttrValue::AsciiString("struct".into()));
+        group
+            .create_dataset("x")
+            .with_f64_data(&[1.0])
+            .set_attr(CLASS, AttrValue::AsciiString("double".into()));
+        builder.add_group(group.finish());
         let file = File::from_bytes(builder.finish().unwrap()).unwrap();
 
         let objects: Vec<(String, ObjectKind)> = mat_file::objects(&file)
