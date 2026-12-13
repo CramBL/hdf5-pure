@@ -1,7 +1,6 @@
+use alloc::borrow::Cow;
 use alloc::vec;
 use alloc::vec::Vec;
-#[cfg(feature = "std")]
-use std::borrow::Cow;
 
 use rstest::rstest;
 
@@ -75,7 +74,6 @@ fn prepared_verbatim_chunks_retain_records_and_shared_array_geometry(
         assert_eq!(record.stored_size, 8);
         assert_eq!(record.filter_mask, u32::from(filtered));
     }
-    #[cfg(feature = "std")]
     match (array, prepared.array_geometry()) {
         (None, None) => {}
         (Some(expected), Some(geometry)) => {
@@ -176,7 +174,6 @@ fn assigning_verbatim_addresses_preserves_records_on_overflow(
     }
 }
 
-#[cfg(feature = "std")]
 #[rstest]
 #[case::above_four_gibibytes(1 << 40, false)]
 #[case::last_valid(u64::MAX - 16, false)]

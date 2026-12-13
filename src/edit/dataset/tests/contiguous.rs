@@ -3,6 +3,7 @@ use std::io::ErrorKind;
 use hdf5_pure_core::__private::ByteLength;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_space::__private::AllocationClass;
 use rstest::rstest;
 use test_util::disk_log;
@@ -95,7 +96,7 @@ fn creation_preserves_consecutive_bytes_and_complete_placement(
             },
         )
         .unwrap();
-    assert_eq!(layout.to_bytes(), expected.0);
+    assert_eq!(layout.as_prepared().to_bytes().unwrap(), expected.0);
     assert_eq!(pipeline_message, expected.1);
     assert_eq!(
         direct
@@ -279,7 +280,7 @@ fn creation_bounds_temporary_storage_and_gathers_adjacent_writes(
         layout,
         pipeline_message,
     } = header;
-    let layout_message = layout.to_bytes();
+    let layout_message = layout.as_prepared().to_bytes().unwrap();
     assert!(measured.blocks > 0, "{measured}");
     let DataLayout::Chunked { index, .. } =
         DataLayout::decode_frame(&layout_message, crate::file_writer::WIDTHS)

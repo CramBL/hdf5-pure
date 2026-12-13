@@ -1,6 +1,20 @@
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::num::NonZeroU32;
+
+use hdf5_pure_filter::__private::{
+    FILTER_DEFLATE, FILTER_FLETCHER32, FILTER_SCALEOFFSET, FILTER_SHUFFLE,
+};
 use rstest::rstest;
 
-use super::super::*;
+use super::super::{
+    CustomFilterId, Filter, FilterExt, FilterId, FilterParameters, ScaleOffsetParameters,
+};
+use crate::DeflateLevel;
+use crate::FormatError;
+use crate::ScaleOffset;
+use crate::filter_pipeline::FilterDescription;
 
 #[rstest]
 #[case::deflate(1, FilterId::Deflate)]

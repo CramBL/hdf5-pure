@@ -3,6 +3,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::PhysicalAddress;
+#[cfg(feature = "deflate")]
 use hdf5_pure_format::__private::DecodeFrame;
 use rstest::rstest;
 
@@ -25,8 +26,8 @@ use crate::dataspace::MaxExtent;
 use crate::error::FormatError;
 use crate::file_emission::EmissionError;
 use crate::fill_value::FillPattern;
+#[cfg(feature = "deflate")]
 use crate::filter_pipeline::{FILTER_DEFLATE, FILTER_SHUFFLE, FilterPipeline};
-use crate::filters;
 
 #[rstest]
 #[case::empty(5, 5, 0)]
@@ -62,6 +63,7 @@ fn writer_padding_rejects_an_end_before_its_position() {
     assert!(writer.writes.is_empty());
 }
 
+#[cfg(feature = "deflate")]
 #[rstest]
 #[case::single_chunk(&[64], &[64], None, [16, 28], 17)]
 #[case::multiple_chunks(&[128], &[32], None, [17, 17], 17)]
@@ -83,7 +85,7 @@ fn header_lengths_and_filter_parameters_match_geometry(
         options.set_filter(FilterKind::Shuffle);
         options.set_filter(FilterKind::Deflate(DeflateLevel::Six));
     }
-    let ctx = filters::basic_chunk_context(chunk_dims, 8);
+    let ctx = support::basic_chunk_context(chunk_dims, 8);
     let header = chunked_write::measure_chunked_header(
         chunked_write::DEFAULT_WIDTHS,
         &options,
@@ -157,7 +159,7 @@ fn measuring_a_chunked_region_agrees_with_assembling_it() {
     for (shape, chunk_dims, maxshape) in cases {
         let elems: usize = shape.iter().product::<u64>().to_usize().unwrap();
         let raw = support::f64_to_bytes(&(0..elems).map(|i| i as f64).collect::<Vec<f64>>());
-        let ctx = filters::basic_chunk_context(chunk_dims, 8);
+        let ctx = support::basic_chunk_context(chunk_dims, 8);
         let set = chunked_write::compress_chunks(
             chunked_write::DEFAULT_WIDTHS,
             &raw,
@@ -202,7 +204,7 @@ fn chunks_are_stored_back_to_back() {
         ..Default::default()
     };
     let dims = [7u64];
-    let ctx = filters::basic_chunk_context(&dims, 8);
+    let ctx = support::basic_chunk_context(&dims, 8);
     let result = chunked_write::build_chunked_data_at_ext(
         &raw,
         &[21],
@@ -237,21 +239,27 @@ fn chunked_data_len_matches_what_assemble_produces() {
         (21, 7),      // three chunks: a fixed array
         (8_192, 4),   // enough chunks to page the fixed array
     ] {
-        for &deflate in &[false, true] {
+        let deflate_modes: &[bool] = if cfg!(feature = "deflate") {
+            &[false, true]
+        } else {
+            &[false]
+        };
+        for &deflate in deflate_modes {
             for &unlimited in &[false, true] {
                 let values: Vec<f64> = (0..elements).map(|i| i as f64).collect();
                 let raw = support::f64_to_bytes(&values);
-                let mut options = support::chunked(&[chunk], &[]);
-                if deflate {
-                    options.set_filter(FilterKind::Deflate(DeflateLevel::Six));
-                }
+                let options = if deflate {
+                    support::chunked(&[chunk], &[FilterKind::Deflate(DeflateLevel::Six)])
+                } else {
+                    support::chunked(&[chunk], &[])
+                };
                 let dims = [chunk];
                 let maxshape = unlimited.then_some([MaxExtent::Unlimited]);
                 let set = chunked_write::compress_chunks(
                     chunked_write::DEFAULT_WIDTHS,
                     &raw,
                     &[elements],
-                    filters::basic_chunk_context(&dims, 8),
+                    support::basic_chunk_context(&dims, 8),
                     &options,
                     maxshape.as_ref().map(<[MaxExtent; 1]>::as_slice),
                     FillPattern::ZERO,
@@ -307,7 +315,7 @@ fn direct_emission_uses_retained_chunks_and_matches_assembly(
         chunked_write::DEFAULT_WIDTHS,
         &raw,
         shape,
-        filters::basic_chunk_context(chunk_dims, 8),
+        support::basic_chunk_context(chunk_dims, 8),
         &options,
         maxshape,
         FillPattern::ZERO,
@@ -329,7 +337,7 @@ fn direct_emission_uses_retained_chunks_and_matches_assembly(
     assert_eq!(plan.pipeline_message, assembled.pipeline_message);
     assert_eq!(plan.pipeline_message, measured.pipeline_message);
     let expected: Vec<_> = set
-        .chunks
+        .chunks()
         .iter()
         .map(|chunk| (chunk.bytes().as_ptr(), chunk.bytes().len()))
         .chain(core::iter::once((plan.index.as_ptr(), plan.index.len())))
@@ -346,7 +354,7 @@ fn chunk_planning_rejects_region_address_overflow(#[case] indexed: bool) {
         chunked_write::DEFAULT_WIDTHS,
         &[0; 16],
         &[16],
-        filters::basic_chunk_context(chunk_dims, 1),
+        support::basic_chunk_context(chunk_dims, 1),
         &ChunkOptions::default(),
         None,
         FillPattern::ZERO,
@@ -394,7 +402,7 @@ fn chunk_emission_stops_at_the_writer_error(
         chunked_write::DEFAULT_WIDTHS,
         &[0; 16],
         &[16],
-        filters::basic_chunk_context(&[8], 1),
+        support::basic_chunk_context(&[8], 1),
         &ChunkOptions::default(),
         None,
         FillPattern::ZERO,

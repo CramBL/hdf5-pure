@@ -61,3 +61,15 @@ pub(super) fn f64_ctx(chunk_dims: &[u64]) -> ChunkContext<'_> {
         scale_offset_type: scaleoffset::scale_offset_type_from_datatype(&make_f64_type()),
     }
 }
+
+pub(super) fn basic_chunk_context<'a>(
+    chunk_dims: &'a [u64],
+    element_size: u32,
+) -> ChunkContext<'a> {
+    ChunkContext {
+        chunk_dims,
+        element_size: NonZeroU32::new(element_size).expect("a test's element size is non-zero"),
+        element_type: None,
+        scale_offset_type: None,
+    }
+}

@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use std::path::Path;
 
 use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FilteredSingleChunk;
 use hdf5_pure_format::__private::SINGLE_INDEX_WITH_FILTER;
 use rstest::rstest;
@@ -121,8 +122,8 @@ fn an_unfiltered_partial_edge_chunk_holds_a_whole_chunk_padded_with_the_fill_val
     )
     .unwrap();
 
-    assert_eq!(set.chunks[1].bytes(), i32_bytes(&edge));
-    assert_eq!(set.chunks[1].filter_mask(), 0);
+    assert_eq!(set.chunks()[1].bytes(), i32_bytes(&edge));
+    assert_eq!(set.chunks()[1].filter_mask(), 0);
 }
 
 #[test]
@@ -208,10 +209,16 @@ fn the_sizing_and_assembly_passes_store_the_same_layout_flags(
     let measured = chunked_write::measure_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
     let assembled = chunked_write::assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
 
-    assert_eq!(measured.layout.to_bytes(), assembled.layout_message);
+    assert_eq!(
+        measured.layout.as_prepared().to_bytes().unwrap(),
+        assembled.layout_message
+    );
     assert_eq!(header.layout.encoded_size(), assembled.layout_message.len());
     let flags = layout_flags(&assembled.layout_message);
-    assert_eq!(layout_flags(&header.layout.to_bytes()), flags);
+    assert_eq!(
+        layout_flags(&header.layout.as_prepared().to_bytes().unwrap()),
+        flags
+    );
     assert_eq!(
         flags.partial_edge_chunks_stored_unfiltered(),
         policy == Some(PartialEdgeFiltering::Skip)
@@ -643,7 +650,7 @@ fn file_chunks(dataset: &Dataset, file: &[u8]) -> Vec<(bool, u32, Vec<u8>)> {
 
 /// Returns the stored bytes and the filter mask of each chunk of `set`.
 fn stored_chunks(set: &CompressedChunkSet) -> Vec<(Vec<u8>, u32)> {
-    set.chunks
+    set.chunks()
         .iter()
         .map(|chunk| (chunk.bytes().to_vec(), chunk.filter_mask()))
         .collect()

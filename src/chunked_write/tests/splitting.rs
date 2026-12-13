@@ -223,23 +223,23 @@ fn incremental_encoding_matches_collected_chunk_bytes(
     .unwrap();
     assert_eq!(
         actual
-            .chunks
+            .chunks()
             .iter()
             .map(EncodedChunk::bytes)
             .collect::<Vec<_>>(),
         expected
     );
-    assert_eq!(actual.has_filters, pipeline.is_some());
+    assert_eq!(actual.has_filters(), pipeline.is_some());
     assert_eq!(
         actual
-            .chunks
+            .chunks()
             .iter()
             .map(EncodedChunk::filter_mask)
             .collect::<Vec<_>>(),
         vec![0; expected.len()]
     );
     assert_eq!(
-        actual.slot_of_chunk,
+        actual.slot_of_chunk(),
         (0..expected.len().to_u64()).collect::<Vec<_>>()
     );
 }
@@ -265,9 +265,9 @@ fn filtered_datasets_without_chunks_skip_gathering(
         allocation,
     )
     .unwrap();
-    assert!(set.chunks.is_empty());
-    assert!(set.has_filters);
-    assert!(set.slot_of_chunk.is_empty());
+    assert!(set.chunks().is_empty());
+    assert!(set.has_filters());
+    assert!(set.slot_of_chunk().is_empty());
 }
 
 // The fill value is 7, while splitting an empty input would materialize zero-filled chunks.
@@ -290,7 +290,7 @@ fn an_unallocated_dataset_encodes_no_chunk_bytes() {
         StorageAllocation::Unallocated,
     )
     .expect("an unallocated set");
-    assert_eq!(set.chunks.len(), 0, "no chunk was encoded");
+    assert_eq!(set.chunks().len(), 0, "no chunk was encoded");
     assert_eq!(
         chunked_write::chunked_data_len(&set).unwrap(),
         0,
@@ -323,7 +323,7 @@ fn an_unallocated_dataset_encodes_no_chunk_bytes() {
         StorageAllocation::Allocated,
     )
     .expect("a dense set");
-    assert_eq!(dense.chunks.len(), 10);
+    assert_eq!(dense.chunks().len(), 10);
     assert!(chunked_write::chunked_data_len(&dense).unwrap() >= 4000);
 }
 
@@ -418,10 +418,10 @@ fn compressed_chunk_set_binds_prepared_payload_to_widths_and_index() {
         )
         .unwrap();
     let set = CompressedChunkSet::from_prepared(index, payload).unwrap();
-    assert!(matches!(set.kind, ChunkIndexKind::ExtensibleArray));
-    assert_eq!(set.chunks.len(), 2);
-    assert_eq!(set.slot_of_chunk, [0, 1]);
-    assert_eq!(set.index_slots, 2);
+    assert!(matches!(set.kind(), ChunkIndexKind::ExtensibleArray));
+    assert_eq!(set.chunks().len(), 2);
+    assert_eq!(set.slot_of_chunk(), [0, 1]);
+    assert_eq!(set.slot_span(), 2);
 }
 
 #[test]
