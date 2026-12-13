@@ -46,11 +46,11 @@ test-hdf5 VERSION FEATURES="serde,ndarray,provenance" *ARGS: (hdf5-build VERSION
     cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure --profile interop --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" {{ ARGS }}
 
 # Run one configured nextest group against libhdf5 `VERSION`.
-test-hdf5-group VERSION GROUP FEATURES="serde,ndarray,provenance": (hdf5-build VERSION)
+test-hdf5-group VERSION GROUP FEATURES="serde,ndarray,provenance" *ARGS: (hdf5-build VERSION)
     release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})" && \
     eval "$({{ quote(just_executable()) }} interop::hdf5-env {{ VERSION }})" && \
     if [ -z "$release_feature" ]; then export NEXTEST_NO_TESTS=pass; fi && \
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure --profile interop --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" -E 'group({{ GROUP }})'
+    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure --profile interop --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" -E 'group({{ GROUP }})' {{ ARGS }}
 
 test-extended-hdf5 VERSION FEATURES="serde,ndarray,provenance" *ARGS: (hdf5-build VERSION)
     release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})" && \

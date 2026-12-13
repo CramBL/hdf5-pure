@@ -472,6 +472,7 @@ inherits = "test"
 codegen-units = 16
 
 [profile.ci-test.package."*"]
+opt-level = 2
 debug = 0
 
 [profile.ci-test-optimized]
