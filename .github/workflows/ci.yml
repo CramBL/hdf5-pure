@@ -165,20 +165,10 @@ jobs:
           use_oidc: true
           fail_ci_if_error: false
 
-      # Run Format's tests with checksum verification disabled.
-      - name: Test Format without default features
-        if: matrix.os == 'ubuntu-latest' && matrix.config.name == 'default'
-        run: cargo nextest run --locked --cargo-profile ci-test-optimized -p hdf5-pure-format --no-default-features
-
-      # Execute each Miri family with its native feature configuration.
-      - name: Check Miri test selection
-        if: matrix.os == 'ubuntu-latest' && matrix.config.name == 'default'
-        run: just soundness::miri-selection ci-test-optimized
-
-      # Execute each allocation suite on supported default-feature hosts.
+      # Execute each allocation suite on non-Linux default-feature hosts. Linux runs in `subfeature-checks`.
       - name: Check allocation coverage
-        if: matrix.config.name == 'default' && (runner.arch == 'X64' || runner.arch == 'ARM64')
-        run: just soundness::allocation-coverage ${{ matrix.os == 'ubuntu-latest' && 'ci-test-optimized' || 'ci-test' }}
+        if: matrix.os != 'ubuntu-latest' && matrix.config.name == 'default' && (runner.arch == 'X64' || runner.arch == 'ARM64')
+        run: just soundness::allocation-coverage ci-test
 
       # rustdoc compiles doctests, so nextest cannot run them.
       - name: Doctests
@@ -293,6 +283,36 @@ jobs:
           for ((index = SHARD_INDEX; index < ${#configurations[@]}; index += SHARD_COUNT)); do
             cargo hack -p hdf5-pure --features "${configurations[index]}" nextest run --locked --no-default-features --cargo-profile ci-test-optimized --profile extended
           done
+
+  # Non-default format, Miri-selection, and Linux allocation checks separated from
+  # `test / ubuntu-latest / default` so `extended-tests` is not delayed behind them.
+  subfeature-checks:
+    name: subfeature checks / ubuntu-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    env: *test-env
+
+    steps:
+      - *test-checkout
+      - *test-rust
+      - *test-mold
+      - *feature-test-cache
+      - *test-tools
+
+      # Run Format's tests with checksum verification disabled.
+      - name: Test Format without default features
+        run: cargo nextest run --locked --cargo-profile ci-test-optimized -p hdf5-pure-format --no-default-features
+
+      # Execute each Miri family with its native feature configuration.
+      - name: Check Miri test selection
+        run: just soundness::miri-selection ci-test-optimized
+
+      # Execute each allocation suite on Linux x86_64/aarch64.
+      - name: Check allocation coverage
+        if: runner.arch == 'X64' || runner.arch == 'ARM64'
+        run: just soundness::allocation-coverage ci-test-optimized
 
   lint:
     name: lint / ubuntu-latest
@@ -429,7 +449,7 @@ jobs:
     name: ci-ci-guard
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [changes, test, extended-tests, feature-tests, extended-feature-tests, lint, feature-topology, docs-rs]
+    needs: [changes, test, extended-tests, feature-tests, extended-feature-tests, subfeature-checks, lint, feature-topology, docs-rs]
     permissions:
       contents: none
     if: always()
