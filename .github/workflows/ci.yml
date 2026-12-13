@@ -69,6 +69,9 @@ jobs:
     timeout-minutes: 30
     needs: changes
     if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
+      id-token: write
     env: &test-env
       # Keep unused Rust versions out of the cache compiler identity.
       RUSTUP_HOME: ${{ github.workspace }}/../rustup
@@ -149,7 +152,17 @@ jobs:
           retention-days: 1
 
       - name: Tests
-        run: just ${{ matrix.config.name == 'full' && 'test-full' || 'test' }} --cargo-profile ${{ matrix.os == 'ubuntu-latest' && matrix.config.name == 'default' && 'ci-test-optimized' || 'ci-test' }}
+        run: just ${{ matrix.config.name == 'full' && 'test-full' || 'test' }} --cargo-profile ${{ matrix.os == 'ubuntu-latest' && matrix.config.name == 'default' && 'ci-test-optimized' || 'ci-test' }} --profile ci
+
+      - name: Upload test results to Codecov
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.config.name == 'full' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          report_type: test_results
+          files: target/nextest/ci/junit.xml
+          flags: unit
+          use_oidc: true
+          fail_ci_if_error: false
 
       # Run Format's tests with checksum verification disabled.
       - name: Test Format without default features
@@ -176,6 +189,9 @@ jobs:
     timeout-minutes: 30
     needs: [changes, test]
     if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
+      id-token: write
     strategy: *test-matrix
 
     steps:
@@ -194,6 +210,16 @@ jobs:
 
       - name: Extended tests
         run: cargo nextest run --archive-file "${{ runner.temp }}/nextest-archive.tar.zst" --workspace-remap=. --profile extended
+
+      - name: Upload test results to Codecov
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.config.name == 'full' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          report_type: test_results
+          files: target/nextest/extended/junit.xml
+          flags: extended
+          use_oidc: true
+          fail_ci_if_error: false
 
   # Tests std and deflate without defaults, then each full-public feature beside the defaults.
   feature-tests:

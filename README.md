@@ -12,6 +12,7 @@
   <a href="https://docs.rs/hdf5-pure"><img src="https://img.shields.io/docsrs/hdf5-pure" alt="docs.rs" /></a>
   <a href="https://github.com/CramBL/hdf5-pure/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/CramBL/hdf5-pure/ci.yml?branch=main&label=CI" alt="CI" /></a>
   <a href="https://github.com/CramBL/hdf5-pure/actions/workflows/interop.yml"><img src="https://img.shields.io/github/actions/workflow/status/CramBL/hdf5-pure/interop.yml?branch=main&label=Interop" alt="Interop" /></a>
+  <a href="https://app.codecov.io/gh/CramBL/hdf5-pure"><img src="https://img.shields.io/codecov/c/github/CramBL/hdf5-pure" alt="coverage" /></a>
   <a href="Cargo.toml"><img src="https://img.shields.io/crates/msrv/hdf5-pure" alt="MSRV" /></a>
   <a href="#license"><img src="https://img.shields.io/crates/l/hdf5-pure" alt="License" /></a>
 </p>

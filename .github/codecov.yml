@@ -1,0 +1,36 @@
+# Codecov configuration. Checks stay informational so coverage reports guide
+# pull request reviews without blocking merges.
+
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 1%
+        informational: true
+    patch:
+      default:
+        target: auto
+        informational: true
+
+ignore:
+  - "benches/**"
+  - "crates/benchmark-util/**"
+  - "crates/crosscheck/**"
+  - "crates/test-util/**"
+  - "crates/test-util-hdf5/**"
+  - "crates/test-util-macros/**"
+  - "crates/wasm-test/**"
+  - "examples/**"
+  - "tests/**"
+
+flags:
+  unit:
+    carryforward: true
+  extended:
+    carryforward: true
+
+comment:
+  layout: "reach,diff,flags,files"
+  behavior: default
+  require_changes: true
