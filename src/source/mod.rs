@@ -3,7 +3,6 @@
 #[cfg(test)]
 mod test_views;
 
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_core::MetadataCacheConfig;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_core::MetadataCacheStats;
