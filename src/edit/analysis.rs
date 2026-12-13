@@ -1,9 +1,13 @@
 //! Phase-scoped topology, object counts, collection references, and allocation facts.
 
+use alloc::boxed::Box;
+use alloc::collections::btree_map::Entry;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::iter;
-use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use core::ptr;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
@@ -145,7 +149,7 @@ impl<'a> AnalysisPhase<'a> {
         engine: &WriteEngine,
         object: ObjectId,
     ) -> Result<ReconstructionSource, FormatError> {
-        if !std::ptr::eq(self.engine, engine) {
+        if !ptr::eq(self.engine, engine) {
             return Err(FormatError::Internal(
                 "a reconstructed header belongs to another source engine".into(),
             ));
@@ -673,7 +677,7 @@ pub(super) struct CompleteTopology<'a> {
     engine: &'a WriteEngine,
     graph: ObjectGraph<TopologyObject, ()>,
     indices: BTreeMap<ObjectId, ObjectIndex>,
-    incoming: HashMap<ObjectId, u32>,
+    incoming: BTreeMap<ObjectId, u32>,
 }
 
 impl<'a> CompleteTopology<'a> {
@@ -719,7 +723,7 @@ impl<'a> CompleteTopology<'a> {
         cached: &mut BTreeMap<ObjectId, ObjectLinks>,
         identity: Arc<deletions::TopologyIdentity>,
     ) -> Result<Self, Error> {
-        let mut incoming = HashMap::new();
+        let mut incoming = BTreeMap::new();
         let (graph, indices) = ObjectGraph::discover_indexed(budget, root, |id| {
             let ObjectLinks {
                 links,

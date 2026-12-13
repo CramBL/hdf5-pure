@@ -4,7 +4,10 @@
 //! precede truncation and stored-reference updates. Durability follows [`SyncPolicy`].
 //! The editor writes original count increases before publication and decreases after it.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;

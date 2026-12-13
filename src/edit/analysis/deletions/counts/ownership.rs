@@ -1,8 +1,9 @@
 //! Owned positive count remainders and original allocation checks against allocator claims.
 
+use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::num::NonZeroU32;
-use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_format::__private::ObjectReferenceCountField;

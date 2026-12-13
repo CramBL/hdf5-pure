@@ -149,4 +149,5 @@ enum CountPlace {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

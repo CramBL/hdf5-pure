@@ -1,6 +1,7 @@
 //! Local count projections indexed by the physical identities of prepared predecessors.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 use crate::edit::analysis::CountPreflight;
 use crate::edit::analysis::CountProjectionIdentity;

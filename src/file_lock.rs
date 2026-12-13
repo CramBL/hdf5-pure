@@ -1,12 +1,9 @@
 //! OS file locking and superblock status flags for filesystem opens.
 
-#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::__private::OpenIntent;
-#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::__private::OpenTarget;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::__private::acquire_exclusive;
-#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::__private::check_status_flags;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::__private::clear_status_flags_at;

@@ -5,7 +5,7 @@
 //! agreement with the applied tree's placements. The caller establishes source freshness, source-domain
 //! applicability, storage protection, and publication permission separately.
 
-use std::collections::{BTreeMap, BTreeSet};
+use alloc::collections::{BTreeMap, BTreeSet};
 
 use hdf5_pure_core::PhysicalAddress;
 

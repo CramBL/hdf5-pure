@@ -4,7 +4,8 @@
 //! replacement content before publication and journals writes to existing value storage for
 //! rollback on failure.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_space::__private::{FreeClass, PageType};

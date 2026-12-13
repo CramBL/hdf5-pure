@@ -4,6 +4,9 @@
 //! The caller can adjust section-list lengths within one count-field width using one-byte gaps
 //! between padding chunks, then admits the gaps and checks the final manager projection.
 
+use alloc::vec;
+use alloc::vec::Vec;
+
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
@@ -511,4 +514,5 @@ fn add(left: u64, right: u64) -> Result<u64, FormatError> {
 const MAX_ALIGNMENT_GAPS: u64 = 6;
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

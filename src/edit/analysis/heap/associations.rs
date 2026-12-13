@@ -3,8 +3,9 @@
 //! Reference interpretation and member framing are independent of logical ownership and
 //! retirement permission.
 
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 use core::num::NonZeroU16;
-use std::collections::BTreeMap;
 
 use crate::PhysicalAddress;
 use crate::edit::analysis::{AnalysisPhase, ReconstructionSource};

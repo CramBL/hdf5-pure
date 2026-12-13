@@ -4,6 +4,9 @@
 //! Application consumes the matching replacement buffers and resolves variable-length heap
 //! addresses before writing.
 
+use alloc::format;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::num::{NonZeroU32, NonZeroUsize};
 use core::ops::Range;
 
@@ -95,10 +98,12 @@ use crate::file_writer::DenseAttrCreationOrder;
 use super::{AppendBuilder, LOSSY_TAIL_REFUSAL, OhRegion, UNDEF, WriteEngine};
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 pub(in crate::edit) mod test_util;
 
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod native_crosschecks;
 
 impl WriteEngine {
@@ -195,7 +200,7 @@ impl WriteEngine {
     /// Returns the errors of [`place_vl_collections`](Self::place_vl_collections) when placing an
     /// attribute's heap collections.
     pub(super) fn resolve_dataset_attributes(&mut self, fd: &mut FlatDataset) -> Result<(), Error> {
-        for (idx, collections) in std::mem::take(&mut fd.vl_attrs) {
+        for (idx, collections) in core::mem::take(&mut fd.vl_attrs) {
             let addrs = self.place_vl_collections(&collections)?;
             type_builders::patch_vl_refs_with_width(
                 self.context.widths().offsets,
@@ -2710,4 +2715,5 @@ impl ChunkProvider for PreparedChunkProvider<'_> {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

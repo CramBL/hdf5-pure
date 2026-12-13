@@ -5,8 +5,10 @@
 mod native_crosschecks;
 
 pub use hdf5_pure_core::Superblock;
+#[cfg(any(feature = "std", test))]
+pub(crate) use hdf5_pure_metadata::__private::superblock::find_signature;
 pub(crate) use hdf5_pure_metadata::__private::superblock::{
-    LocatedSuperblock, find_signature, read, read_with_range,
+    LocatedSuperblock, read, read_with_range,
 };
 
 #[cfg(all(test, feature = "std"))]

@@ -1,7 +1,9 @@
 //! Conservative source protection and independent integrity observations.
 
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
+use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;

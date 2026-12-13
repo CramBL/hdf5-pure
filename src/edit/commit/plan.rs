@@ -3,10 +3,13 @@
 //! Planning reads the current file and borrows the staged inputs. The prepared operations
 //! contain the structural decisions needed during placement, where allocation and I/O can fail.
 
-use std::borrow::Cow;
-use std::collections::BTreeSet;
-use std::collections::{BTreeMap, HashMap};
-use std::vec;
+use alloc::borrow::Cow;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cmp::Reverse;
+use core::mem;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_space::__private::FreeClass;
@@ -435,9 +438,7 @@ impl WriteEngine {
         collections.extend(analysis.deleted_collections(&targets))?;
         let capture = collections.has_known_parents();
         let mut headers = headers;
-        headers
-            .keys
-            .sort_by_key(|path| std::cmp::Reverse(path.len()));
+        headers.keys.sort_by_key(|path| Reverse(path.len()));
         let (counts, original_counts, deleted_free) = match counts {
             Some(counts) => {
                 let TreeCountInputs {
@@ -600,7 +601,7 @@ impl WriteEngine {
         let base = self.context.address_map();
         if !staged.dataset_attrs().is_empty() {
             let mut order: Vec<ObjectPathBuf> = Vec::new();
-            let mut ops_by_path: HashMap<&ObjectPathBuf, Vec<&AttrOp>> = HashMap::new();
+            let mut ops_by_path: BTreeMap<&ObjectPathBuf, Vec<&AttrOp>> = BTreeMap::new();
             for (path, op) in staged.dataset_attrs() {
                 if !ops_by_path.contains_key(path) {
                     order.push(path.clone());
@@ -912,7 +913,7 @@ impl WriteEngine {
         let attrs_by_group = group_by_parent(staged.group_attrs().iter().map(|(p, op)| (p, op)));
         for (key, node) in nodes.iter_mut() {
             if let Some(ops) = attrs_by_group.get(key) {
-                let region = std::mem::take(&mut node.prepared.region);
+                let region = mem::take(&mut node.prepared.region);
                 let edits = attributes::plan_attr_ops_with_target(
                     &self.opened_source(),
                     &region,
@@ -1333,7 +1334,7 @@ impl WriteEngine {
         let mut prepared = BTreeMap::new();
         let mut by_depth = keys.to_vec();
         // Preserve path order among groups at the same depth, matching application.
-        by_depth.sort_by_key(|k| std::cmp::Reverse(k.len()));
+        by_depth.sort_by_key(|k| Reverse(k.len()));
         let mut prior_paths = BTreeSet::new();
         for key in &by_depth {
             if let Some(datasets) = flat.get(key) {

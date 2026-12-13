@@ -1,5 +1,7 @@
 //! Original storage exclusions for one root or persistent-manager publication.
 
+use alloc::format;
+
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_space::__private::{Extent, ReturnedExtents};
 

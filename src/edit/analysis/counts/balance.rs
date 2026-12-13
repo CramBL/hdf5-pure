@@ -72,4 +72,5 @@ pub(in crate::edit) enum CountArithmeticError {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

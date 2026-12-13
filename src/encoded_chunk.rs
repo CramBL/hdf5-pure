@@ -7,9 +7,7 @@
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 pub(crate) use hdf5_pure_data::__private::ChunkEncoding;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_data::__private::EncodedChunk;
-#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_data::__private::{
     AppendExtentVisibility, AppendTailRequest, EncodedAppendChunks, EncodedSingleAppendChunk,
 };

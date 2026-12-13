@@ -1,5 +1,7 @@
 //! Complete allocations, encoded ranges, and address dependencies for planned blocks.
 
+use alloc::format;
+
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;

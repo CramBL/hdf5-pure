@@ -1,5 +1,7 @@
 //! Finite Fixed Array append planning, storage initialization, and ordered publication.
 
+use alloc::vec;
+use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::FileRange;
@@ -77,7 +79,7 @@ impl FixedIndex {
     /// Returns [`Error::AppendUnsupported`] for inconsistent geometry or incomplete/unreachable
     /// ownership. Propagates header, range, encoding, and storage-analysis errors.
     pub(super) fn new(
-        file: &impl Store,
+        file: &mut impl Store,
         owner: ObjectId,
         geometry: FiniteGeometry,
         message: &WalkedMessage,

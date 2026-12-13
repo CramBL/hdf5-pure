@@ -32,11 +32,8 @@ fn allocated_index_acceptance_rejects_invalid_framing_and_checksums(
     let expected = fixture.damage(damage);
     let before = fixture.store.data.clone();
     fixture.store.reset_counters();
-    let error = match Located::locate_at(
-        &fixture.store,
-        dataset_address(&fixture.store),
-        Error::AppendUnsupported,
-    ) {
+    let address = dataset_address(&fixture.store);
+    let error = match Located::locate_at(&mut fixture.store, address, Error::AppendUnsupported) {
         Ok(_) => panic!("invalid {role:?}/{damage:?} was accepted"),
         Err(error) => error,
     };
@@ -70,7 +67,7 @@ fn append_preflight_rejects_invalid_target_metadata_before_allocation(
     let mut fixture = Fixture::new(role);
     let expected = fixture.damage(damage);
     let before = fixture.store.data.clone();
-    let (located, datatype) = locate(&fixture.store);
+    let (located, datatype) = locate(&mut fixture.store);
     fixture.store.reset_counters();
     let error = match plan(&fixture.store, &located, &datatype) {
         Ok(_) => panic!("invalid target metadata was accepted"),
@@ -99,11 +96,8 @@ fn complete_index_allocations_must_fit_the_published_extent(#[case] role: Role) 
     let mut fixture = Fixture::new(role);
     let complete = fixture.complete;
     fixture.store.superblock.eof_address = complete.end().get() - 1;
-    let error = match Located::locate_at(
-        &fixture.store,
-        dataset_address(&fixture.store),
-        Error::AppendUnsupported,
-    ) {
+    let address = dataset_address(&fixture.store);
+    let error = match Located::locate_at(&mut fixture.store, address, Error::AppendUnsupported) {
         Ok(_) => panic!("an allocation beyond EOF was accepted"),
         Err(error) => error,
     };
@@ -127,8 +121,11 @@ fn complete_index_allocations_must_fit_the_physical_source(#[case] role: Role) {
         .store
         .data
         .truncate(usize::try_from(available).unwrap());
-    let error = match Located::locate_at(&fixture.store, fixture.dataset, Error::AppendUnsupported)
-    {
+    let error = match Located::locate_at(
+        &mut fixture.store,
+        fixture.dataset,
+        Error::AppendUnsupported,
+    ) {
         Ok(_) => panic!("a truncated index allocation was accepted"),
         Err(error) => error,
     };
@@ -163,7 +160,7 @@ fn secondary_block_verification_rejects_checksum_damage_after_prefix_parsing() {
 #[test]
 fn large_secondary_blocks_are_verified_in_fixed_windows() {
     let mut store = WindowProbeStore::open(build_unlimited(3, 1));
-    let (located, _) = locate(&store);
+    let (located, _) = locate(&mut store);
     let header = usize::try_from(located.ea_addr.get()).unwrap();
     let old_index = usize::try_from(located.index_block_addr.get()).unwrap();
     let index_address = store.data.len() as u64;
@@ -184,7 +181,7 @@ fn large_secondary_blocks_are_verified_in_fixed_windows() {
     checksum::restamp(&mut store.data, header, 72);
     store.superblock.eof_address = store.data.len() as u64;
     store.reset_counters();
-    let (located, _) = locate(&store);
+    let (located, _) = locate(&mut store);
     assert_eq!(located.allocation_stats.unwrap().nsuper_blks, 1);
     assert_eq!(located.allocation_stats.unwrap().ndata_blks, 0);
     assert_eq!(
@@ -197,8 +194,8 @@ fn large_secondary_blocks_are_verified_in_fixed_windows() {
     let end = store.data.len();
     store.data[end - 1] ^= 1;
     store.reset_counters();
-    let error = match Located::locate_at(&store, dataset_address(&store), Error::AppendUnsupported)
-    {
+    let address = dataset_address(&store);
+    let error = match Located::locate_at(&mut store, address, Error::AppendUnsupported) {
         Ok(_) => panic!("a corrupt large secondary block was accepted"),
         Err(error) => error,
     };
@@ -251,9 +248,9 @@ impl Fixture {
             Role::Secondary | Role::Indirect => 309,
             Role::PagedPrefix | Role::Page => 131_061,
         };
-        let store = WindowProbeStore::open(build_unlimited(elements, 1));
+        let mut store = WindowProbeStore::open(build_unlimited(elements, 1));
         let dataset = dataset_address(&store);
-        let (located, _) = locate(&store);
+        let (located, _) = locate(&mut store);
         let array = super::super::metadata::read_header(&store, located.ea_addr).unwrap();
         let bytes = super::super::metadata::IndexBlockBytes::read(&store, &array).unwrap();
         let index = bytes.parse().unwrap();

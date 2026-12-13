@@ -1,5 +1,6 @@
 //! Prepared replacement chunks and ordered publication for finite Single Chunk appends.
 
+use alloc::vec;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::FileRange;
@@ -62,7 +63,7 @@ impl SingleIndex {
     /// or [`Error::AppendUnsupported`] if chunk storage overlaps its object header, ownership is
     /// incomplete, or the header is unreachable. Propagates field, range, and metadata errors.
     pub(super) fn new(
-        file: &impl Store,
+        file: &mut impl Store,
         header: ObjectId,
         geometry: FiniteGeometry,
         message: &WalkedMessage,

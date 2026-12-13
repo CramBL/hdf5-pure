@@ -1,5 +1,7 @@
 //! Checked chunk-array geometry, metadata requests, and reservation-backed emission.
 
+use alloc::vec::Vec;
+
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::ExtensibleArrayPlan;
@@ -241,4 +243,5 @@ impl ArrayIndexPlanRef<'_> {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

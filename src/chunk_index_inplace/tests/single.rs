@@ -61,7 +61,7 @@ fn unallocated_finite_chunks_are_bounded_before_materialization(
     let reserved = superblock_bytes::Superblock::new(Widths::EIGHT)
         .build()
         .len();
-    let store =
+    let mut store =
         WindowProbeStore::open(Image::starting_with(&vec![0; reserved]).build_with_dataset(
             "d",
             [
@@ -71,7 +71,8 @@ fn unallocated_finite_chunks_are_bounded_before_materialization(
             ],
         ));
     let before = store.data.clone();
-    let result = edit::locate_dataset_state(&store, dataset_address(&store));
+    let address = dataset_address(&store);
+    let result = edit::locate_dataset_state(&mut store, address);
     if supported && u64::from(elements) <= isize::MAX as u64 {
         let state = result.unwrap();
         assert_eq!(
@@ -132,7 +133,7 @@ fn single_chunk_plans_reject_changed_fields_before_allocating(#[case] stale: Sta
         false,
     );
     let address = dataset_address(&store);
-    let mut state = edit::locate_dataset_state(&store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let AppendIndex::Single(index) = &mut state.index else {
         panic!("expected a Single Chunk index")
     };
@@ -210,8 +211,9 @@ fn single_chunk_filtered_lengths_fail_before_payload_allocation() {
         .with_maxshape(&[MaxExtent::Fixed(4)])
         .with_chunks(&[4])
         .with_deflate(DeflateLevel::One);
-    let store = WindowProbeStore::open(builder.finish().unwrap());
-    let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+    let mut store = WindowProbeStore::open(builder.finish().unwrap());
+    let address = dataset_address(&store);
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let AppendIndex::Single(index) = &mut state.index else {
         panic!("expected a Single Chunk index")
     };
@@ -260,7 +262,8 @@ fn single_chunk_barrier_failures_keep_unconfirmed_extents_unavailable(
         },
         false,
     );
-    let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+    let address = dataset_address(&store);
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let AppendIndex::Single(index) = &mut state.index else {
         panic!("expected a Single Chunk index")
     };
@@ -351,7 +354,7 @@ fn single_chunk_storage_overlapping_its_header_is_rejected() {
         usize::try_from(message.chunk_start).unwrap(),
         usize::try_from(message.chunk_msg_end - message.chunk_start + EA_CHECKSUM_SIZE).unwrap(),
     );
-    let error = match edit::locate_dataset_state(&store, address) {
+    let error = match edit::locate_dataset_state(&mut store, address) {
         Ok(_) => panic!("header storage is accepted as a chunk"),
         Err(error) => error,
     };
@@ -567,7 +570,8 @@ fn single_chunk_address_overflow_preserves_the_previous_reference() {
     );
     store.data.resize(65_534, 0);
     store.patch_superblock_eof().unwrap();
-    let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+    let address = dataset_address(&store);
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let AppendIndex::Single(index) = &mut state.index else {
         panic!("expected a Single Chunk index")
     };
@@ -620,7 +624,8 @@ fn single_chunk_planning_retains_one_logical_chunk(
         lengths: LengthWidth::Eight,
     };
     let mut store = fixture_chunk(widths, false, chunk);
-    let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+    let address = dataset_address(&store);
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let AppendIndex::Single(index) = &mut state.index else {
         panic!("expected a Single Chunk index")
     };
@@ -698,7 +703,8 @@ fn single_chunk_plans_reject_a_different_dataset_before_allocating() {
         .with_maxshape(&[MaxExtent::Fixed(4)])
         .with_chunks(&[4]);
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
-    let mut first = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+    let address = dataset_address(&store);
+    let mut first = edit::locate_dataset_state(&mut store, address).unwrap();
     let other = group_v2::resolve_path_any_from_bytes(
         PhysicalBytes::new(&store.data, store.address_map()),
         AccessMode::ReadOnly,
@@ -708,7 +714,7 @@ fn single_chunk_plans_reject_a_different_dataset_before_allocating() {
     )
     .unwrap();
     let mut second =
-        edit::locate_dataset_state(&store, ObjectId::new(PhysicalAddress::new(other))).unwrap();
+        edit::locate_dataset_state(&mut store, ObjectId::new(PhysicalAddress::new(other))).unwrap();
     let AppendIndex::Single(first) = &mut first.index else {
         panic!("expected a Single Chunk index")
     };

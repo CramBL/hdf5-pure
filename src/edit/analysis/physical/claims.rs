@@ -3,8 +3,9 @@
 //! The collector reuses topology, local allocation, reference, and collection framing facts.
 //! Source freshness, exclusive ownership, and permission to reuse storage require separate proofs.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;

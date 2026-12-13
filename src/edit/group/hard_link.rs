@@ -1,5 +1,6 @@
 //! Checked hard Link records with fixed-width stored target fields.
 
+use alloc::vec::Vec;
 use core::ops::Range;
 
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
@@ -114,6 +115,7 @@ impl PreparedHardLinkRecord {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use hdf5_pure_format::__private::MessageRecordLayout;
     use rstest::rstest;

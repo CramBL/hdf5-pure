@@ -2,6 +2,8 @@
 //!
 //! A nonzero byte or failed read prevents classifying an interval as all zero.
 
+use alloc::vec::Vec;
+
 use hdf5_pure_core::__private::{FileRange, ReadAt};
 use hdf5_pure_core::PhysicalAddress;
 
@@ -149,4 +151,5 @@ pub(in crate::edit) enum ResidualOutcome {
 const READ_BUFFER_LEN: usize = 8_192;
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

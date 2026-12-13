@@ -1,6 +1,9 @@
 //! Pending editor operations, path indexes, and batch rollback.
 
-use std::collections::{HashMap, HashSet};
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::mem;
 
 use super::attributes::AttrOp;
 use super::copy::CopyTree;
@@ -28,7 +31,7 @@ impl WriteEngine {
         f: impl FnOnce(&mut Self) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let mark = self.staged.mark();
-        let outer = std::mem::replace(&mut self.staging_batch, true);
+        let outer = mem::replace(&mut self.staging_batch, true);
         let result = f(self);
         self.staging_batch = outer;
         if result.is_err() {
@@ -183,7 +186,7 @@ impl WriteEngine {
         // A rebuilt group's committed children are removed with the old group.
         let base_deleted =
             self.staged.deletes_hand_over(parent) && self.staged.has_group_at(parent);
-        let deleted_here: HashSet<&str> = self
+        let deleted_here: BTreeSet<&str> = self
             .staged
             .deletes
             .iter()
@@ -191,7 +194,7 @@ impl WriteEngine {
             .map(LinkNameBuf::as_str)
             .collect();
 
-        let mut seen: HashSet<&str> = HashSet::new();
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
         let mut out: Vec<StagedChild> = Vec::new();
         for path in &self.staged.groups {
             if let Some(name) = path.name_under(parent) {
@@ -322,9 +325,9 @@ pub(super) struct StagedEdits {
     /// Destination paths and subtrees read from another file at staging.
     cross_copies: Vec<(ObjectPathBuf, CopyTree)>,
     /// Full dataset creation paths mapped to their first positions in [`Self::datasets`].
-    dataset_at: HashMap<ObjectPathBuf, usize>,
+    dataset_at: BTreeMap<ObjectPathBuf, usize>,
     /// Full group creation paths mapped to their first positions in [`Self::groups`].
-    group_at: HashMap<ObjectPathBuf, usize>,
+    group_at: BTreeMap<ObjectPathBuf, usize>,
 }
 
 impl StagedEdits {
@@ -768,4 +771,5 @@ struct StagedMark {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

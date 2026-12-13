@@ -9,6 +9,9 @@
 //! [`Dataset::append`](crate::Dataset::append) supports partial tails and re-encodable filters.
 //! SWMR appends require an unfiltered Extensible Array and chunk-aligned extents.
 
+use alloc::boxed::Box;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::FileRange;
@@ -45,7 +48,7 @@ use hdf5_pure_format::__private::SuperBlockGeometry;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_space::__private::{AllocationClass, Extent, FreeClass};
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use crate::DeflateLevel;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
@@ -79,7 +82,7 @@ use crate::filters::{self, ChunkContext, FilterScratch};
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use crate::source::PhysicalBytes;
 use crate::source::PhysicalView;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
@@ -143,7 +146,7 @@ pub(crate) trait Store: ReadAt<PhysicalAddress> {
     ///
     /// Returns [`Error::AppendUnsupported`] if ownership analysis is incomplete or `header` is
     /// unreachable. Propagates storage-analysis errors, including invalid overlapping extents.
-    fn require_exclusive_chunk_storage(&self, header: ObjectId) -> Result<(), Error>;
+    fn require_exclusive_chunk_storage(&mut self, header: ObjectId) -> Result<(), Error>;
 
     /// Consumes a confirmed predecessor retirement under the session's allocation policy.
     ///
@@ -695,7 +698,7 @@ impl Located {
     /// [`Error::AppendUnsupported`] for an unallocated index block. Returns `unsupported` for other
     /// unsupported storage or metadata.
     pub(crate) fn locate_at<F: Store>(
-        file: &F,
+        file: &mut F,
         oh_addr: ObjectId,
         unsupported: fn(&'static str) -> Error,
     ) -> Result<LocateResult, Error> {
@@ -2969,6 +2972,7 @@ const EA_CHECKSUM_SIZE: u64 = 4;
 const EA_POINTER_BATCH_BYTES: usize = 1_024;
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use std::cell::Cell;
     use std::cell::RefCell;
@@ -3054,7 +3058,7 @@ mod tests {
         let address = store.append_bytes(&header.build()).unwrap();
         store.patch_superblock_eof().unwrap();
         let mut state =
-            edit::locate_dataset_state(&store, ObjectId::new(PhysicalAddress::new(address)))
+            edit::locate_dataset_state(&mut store, ObjectId::new(PhysicalAddress::new(address)))
                 .unwrap();
         let walk =
             walk_v2_object_header(&store, PhysicalAddress::new(address), store.widths).unwrap();
@@ -3119,7 +3123,7 @@ mod tests {
     #[case::physical_end(false)]
     fn dimension_publication_checks_the_complete_header_before_reading(#[case] recorded: bool) {
         let mut store = WindowProbeStore::open(build_unlimited(3, 4));
-        let (index, _) = locate(&store);
+        let (index, _) = locate(&mut store);
         let range = index.dimension.chunk;
         if recorded {
             store.superblock.eof_address = range.end().get() - 1;
@@ -3177,7 +3181,8 @@ mod tests {
     #[case::lengths(FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Two })]
     fn append_publication_rejects_changed_widths_before_allocating(#[case] widths: FormatWidths) {
         let mut store = WindowProbeStore::open(build_unlimited(3, 4));
-        let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+        let address = dataset_address(&store);
+        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
         let plan = state_plan(&store, &state, &[3, 4]).unwrap();
         let original = store.data.clone();
         store.reset_counters();
@@ -3206,7 +3211,8 @@ mod tests {
         #[case] dimension: u64,
     ) {
         let mut store = WindowProbeStore::open(build_unlimited(3, 4));
-        let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+        let address = dataset_address(&store);
+        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
         store.widths.lengths = lengths;
         let index = state.index.allocated_mut().unwrap();
         index.length_width = lengths;
@@ -3299,7 +3305,7 @@ mod tests {
     fn index_initialization_rejects_mismatched_properties_before_allocation(#[case] widths: bool) {
         let mut store = unallocated_index_store(0, false);
         let address = dataset_address(&store);
-        let state = edit::locate_dataset_state(&store, address).unwrap();
+        let state = edit::locate_dataset_state(&mut store, address).unwrap();
         let AppendIndex::Unallocated(index) = &state.index else {
             panic!("the fixture must have no index allocation");
         };
@@ -3389,7 +3395,7 @@ mod tests {
         );
         let before = store.data.clone();
         store.reset_counters();
-        let state = edit::locate_dataset_state(&store, address).unwrap();
+        let state = edit::locate_dataset_state(&mut store, address).unwrap();
         assert_eq!(state.index.current_dim(), 0);
         assert_eq!(state.index.chunk_elems(), 4);
         assert_eq!(state.index.chunk_bytes(), 16);
@@ -3409,9 +3415,10 @@ mod tests {
     fn a_nonempty_unallocated_extent_is_rejected_before_writes(
         #[values(false, true)] filtered: bool,
     ) {
-        let store = unallocated_index_store(3, filtered);
+        let mut store = unallocated_index_store(3, filtered);
         let before = store.data.clone();
-        let error = match edit::locate_dataset_state(&store, dataset_address(&store)) {
+        let address = dataset_address(&store);
+        let error = match edit::locate_dataset_state(&mut store, address) {
             Ok(_) => panic!("expected an unsupported nonempty unallocated extent"),
             Err(error) => error,
         };
@@ -3483,7 +3490,8 @@ mod tests {
             clear_layout_index(&mut store);
         }
         let original = store.data.clone();
-        let error = match edit::locate_dataset_state(&store, dataset_address(&store)) {
+        let address = dataset_address(&store);
+        let error = match edit::locate_dataset_state(&mut store, address) {
             Ok(_) => panic!("expected unsupported dataset geometry"),
             Err(error) => error,
         };
@@ -3500,7 +3508,8 @@ mod tests {
         #[values(false, true)] filtered: bool,
     ) {
         let mut store = allocation_store(4, filtered);
-        let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+        let address = dataset_address(&store);
+        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
         store.reset_counters();
         store.fail_sync = Some(4);
         let error = append_state(&mut store, &mut state, &[4]).unwrap_err();
@@ -3517,7 +3526,8 @@ mod tests {
             "{error:?}"
         );
         let mut store = WindowProbeStore::open(store.data);
-        let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+        let address = dataset_address(&store);
+        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
         append_state(&mut store, &mut state, &[4]).unwrap();
         assert_eq!(
             stored_stats(&store, state.index.allocated().unwrap()),
@@ -3540,7 +3550,7 @@ mod tests {
     #[test]
     fn allocation_snapshot_is_computed_from_block_pointers() {
         let mut store = allocation_store(4, false);
-        let (loc, _) = locate(&store);
+        let (loc, _) = locate(&mut store);
         loc.update_ea_header(
             &mut store,
             ExtensibleArrayStats {
@@ -3553,7 +3563,8 @@ mod tests {
             },
         )
         .unwrap();
-        let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+        let address = dataset_address(&store);
+        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
         let before = store.data.clone();
         let plan = state_plan(&store, &state, &[4]).unwrap();
         assert_eq!(store.data, before);
@@ -3567,7 +3578,8 @@ mod tests {
     #[test]
     fn successful_append_planning_reuses_the_allocation_snapshot() {
         let mut store = allocation_store(50_000, false);
-        let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+        let address = dataset_address(&store);
+        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
         append_state(&mut store, &mut state, &[50_000]).unwrap();
         let located = state.index.allocated().unwrap();
         let array = metadata_io::read_header(&store, located.ea_addr).unwrap();
@@ -3775,8 +3787,8 @@ mod tests {
         #[case] elements: u64,
         #[values(8, 14)] stride: u8,
     ) {
-        let store = WindowProbeStore::open(build_unlimited(4, 1));
-        let (mut loc, _) = locate(&store);
+        let mut store = WindowProbeStore::open(build_unlimited(4, 1));
+        let (mut loc, _) = locate(&mut store);
         loc.ea_elem_size = stride;
         assert_eq!(
             loc.dense_prefix_stats(chunks).unwrap(),
@@ -3798,9 +3810,9 @@ mod tests {
         #[case] bits: u8,
         #[case] dimension: u64,
     ) {
-        let store = WindowProbeStore::open(build_unlimited(4, 1));
+        let mut store = WindowProbeStore::open(build_unlimited(4, 1));
         let original = store.data.clone();
-        let (mut loc, datatype) = locate(&store);
+        let (mut loc, datatype) = locate(&mut store);
         let header = range_header(bits, 4, 16);
         loc.geom = ExtensibleArrayGeometry::from_header(&header).unwrap();
         loc.creation = header.creation_parameters();
@@ -3868,7 +3880,7 @@ mod tests {
         use crate::extensible_array::test_allocations::BlockAllocations;
 
         let mut store = WindowProbeStore::open(build_unlimited(start, 1));
-        let (mut loc, datatype) = locate(&store);
+        let (mut loc, datatype) = locate(&mut store);
         let before = BlockAllocations::read(&store.data, "d");
         store.reset_counters();
         append_i32s(&mut store, &mut loc, &datatype, start..end);
@@ -4065,7 +4077,7 @@ mod tests {
         fn logical_end(&self) -> u64 {
             self.superblock.eof_address
         }
-        fn require_exclusive_chunk_storage(&self, _header: ObjectId) -> Result<(), Error> {
+        fn require_exclusive_chunk_storage(&mut self, _header: ObjectId) -> Result<(), Error> {
             Ok(())
         }
         fn retire(&mut self, retirement: RetiredChunk) {
@@ -4209,9 +4221,9 @@ mod tests {
 
     /// Drive the full located-append path (`locate_at` + `plan_ea_append` +
     /// `apply_ea_append`) through the probe store and return the located state.
-    fn locate(store: &WindowProbeStore) -> (Located, crate::datatype::Datatype) {
-        let result =
-            Located::locate_at(store, dataset_address(store), Error::AppendUnsupported).unwrap();
+    fn locate(store: &mut WindowProbeStore) -> (Located, crate::datatype::Datatype) {
+        let address = dataset_address(store);
+        let result = Located::locate_at(store, address, Error::AppendUnsupported).unwrap();
         (result.located.into_allocated().unwrap(), result.datatype)
     }
 
@@ -4280,7 +4292,7 @@ mod tests {
 
     fn fresh_data_block(offset: u64) -> (Vec<u8>, Vec<u8>) {
         let mut store = WindowProbeStore::open(build_unlimited(4, 1));
-        let (loc, _) = locate(&store);
+        let (loc, _) = locate(&mut store);
         let range = loc
             .alloc_undef_data_block(&mut store, offset, &mut Vec::new())
             .unwrap()
@@ -4544,7 +4556,7 @@ mod tests {
                 .unwrap(),
             [0, 1, 2, 3]
         );
-        let store = WindowProbeStore::open(data);
+        let mut store = WindowProbeStore::open(data);
         let oh_addr = group_v2::resolve_path_any_from_bytes(
             PhysicalBytes::new(
                 &store.data,
@@ -4558,7 +4570,7 @@ mod tests {
         .unwrap();
 
         let Err(err) = Located::locate_at(
-            &store,
+            &mut store,
             ObjectId::new(PhysicalAddress::new(oh_addr)),
             Error::AppendUnsupported,
         ) else {
@@ -4575,14 +4587,14 @@ mod tests {
 
     #[rstest]
     fn locating_an_array_reads_its_complete_header_once(#[values(false, true)] filtered: bool) {
-        let store = if filtered {
+        let mut store = if filtered {
             EdgeFilter::Shuffle.store()
         } else {
             WindowProbeStore::open(build_unlimited(4, 1))
         };
         let address = dataset_address(&store);
         store.reset_counters();
-        let located = Located::locate_at(&store, address, Error::AppendUnsupported)
+        let located = Located::locate_at(&mut store, address, Error::AppendUnsupported)
             .unwrap()
             .located
             .into_allocated()
@@ -4606,7 +4618,7 @@ mod tests {
     fn a_filtered_header_with_an_empty_size_field_parses_and_is_unsupported_for_append() {
         let mut store = EdgeFilter::Shuffle.store();
         let address = dataset_address(&store);
-        let header = Located::locate_at(&store, address, Error::AppendUnsupported)
+        let header = Located::locate_at(&mut store, address, Error::AppendUnsupported)
             .unwrap()
             .located
             .into_allocated()
@@ -4632,7 +4644,7 @@ mod tests {
             array.header().element_size(),
             store.widths.offsets.get() + EA_FILTER_MASK_BYTES
         );
-        let Err(error) = Located::locate_at(&store, address, Error::AppendUnsupported) else {
+        let Err(error) = Located::locate_at(&mut store, address, Error::AppendUnsupported) else {
             panic!("expected an unsupported element width");
         };
         let Error::AppendUnsupported(reason) = error else {
@@ -4686,7 +4698,7 @@ mod tests {
         store.patch_superblock_eof().unwrap();
         let original = store.data.clone();
         let Err(error) =
-            edit::locate_dataset_state(&store, ObjectId::new(PhysicalAddress::new(at)))
+            edit::locate_dataset_state(&mut store, ObjectId::new(PhysicalAddress::new(at)))
         else {
             panic!("expected invalid chunk geometry");
         };
@@ -4701,7 +4713,7 @@ mod tests {
     #[case::unfiltered(false)]
     #[case::filtered(true)]
     fn locating_append_state_reads_the_datatype_once(#[case] filtered: bool) {
-        let store = if filtered {
+        let mut store = if filtered {
             EdgeFilter::Shuffle.store()
         } else {
             WindowProbeStore::open(build_unlimited(6, 4))
@@ -4714,7 +4726,7 @@ mod tests {
             .find(|msg| msg.msg_type == MessageType::DATATYPE)
             .unwrap();
         store.reset_counters();
-        let state = edit::locate_dataset_state(&store, at).unwrap();
+        let state = edit::locate_dataset_state(&mut store, at).unwrap();
         assert_eq!(state.datatype, crate::type_builders::make_i32_type());
         assert_eq!(
             store
@@ -4791,7 +4803,7 @@ mod tests {
     #[test]
     fn secondary_block_initializer_writes_an_empty_paged_block_with_a_reused_buffer() {
         let mut store = WindowProbeStore::open(build_unlimited(4, 1));
-        let (located, _) = locate(&store);
+        let (located, _) = locate(&mut store);
         let mut expected = EA_SECONDARY_SIGNATURE.to_vec();
         expected.extend_from_slice(&[EA_BLOCK_VERSION, EA_CLIENT_ID_UNFILTERED]);
         expected.extend_from_slice(&located.ea_addr.get().to_le_bytes());
@@ -4842,7 +4854,7 @@ mod tests {
     #[test]
     fn allocating_an_index_block_barriers_before_the_pointer_that_names_it() {
         let mut store = WindowProbeStore::open(build_unlimited(4, 1));
-        let (mut loc, datatype) = locate(&store);
+        let (mut loc, datatype) = locate(&mut store);
 
         // (barriers, blobs appended at end-of-file) for each append.
         let mut rounds: Vec<(usize, usize)> = Vec::new();
@@ -4883,7 +4895,7 @@ mod tests {
     #[test]
     fn index_growth_publishes_an_additional_eof_update() {
         let mut store = WindowProbeStore::open(build_unlimited(4, 1));
-        let (mut loc, datatype) = locate(&store);
+        let (mut loc, datatype) = locate(&mut store);
 
         let mut patches = Vec::new();
         for i in 0..40i32 {
@@ -4925,7 +4937,7 @@ mod tests {
     fn phase_one_patches_the_superblock_only_when_the_file_grew() {
         // A chunk of 4 i32 is 16 bytes; 64 bytes of hole holds four of them.
         let mut store = WindowProbeStore::open(build_unlimited(4, 4)).with_free_tail(64);
-        let (mut loc, datatype) = locate(&store);
+        let (mut loc, datatype) = locate(&mut store);
 
         let mut rounds = Vec::new();
         for i in 0..6i32 {
@@ -4970,7 +4982,7 @@ mod tests {
     #[test]
     fn a_hole_serves_the_index_blocks_as_well_as_the_chunks() {
         let mut store = WindowProbeStore::open(build_unlimited(4, 1)).with_free_tail(16 * 1024);
-        let (mut loc, datatype) = locate(&store);
+        let (mut loc, datatype) = locate(&mut store);
 
         let mut rounds = Vec::new();
         for i in 0..40i32 {
@@ -5010,7 +5022,7 @@ mod tests {
         const HOLE: u64 = 1024;
         let mut store = WindowProbeStore::open(build_unlimited(4, 4)).with_free_tail(HOLE);
         let hole = (store.len() - HOLE)..store.len();
-        let (mut loc, datatype) = locate(&store);
+        let (mut loc, datatype) = locate(&mut store);
 
         // (chunks indexed, address of the trailing chunk) after each append.
         let mut tails = Vec::new();
@@ -5057,7 +5069,7 @@ mod tests {
             "test file unexpectedly small: {file_len}"
         );
 
-        let (mut loc, datatype) = locate(&store);
+        let (mut loc, datatype) = locate(&mut store);
         // Setup (locate + datatype) already obeys the window bound.
         const WINDOW: usize = 16 * 1024;
         assert!(
@@ -5120,7 +5132,7 @@ mod tests {
         let n = 50_000i32;
         let chunk = 256u64;
         let mut store = WindowProbeStore::open(build_unlimited(n + 7, chunk));
-        let (mut loc, datatype) = locate(&store);
+        let (mut loc, datatype) = locate(&mut store);
 
         store.reset_counters();
         append_i32s(&mut store, &mut loc, &datatype, n + 7..n + 7 + 13);
@@ -5287,7 +5299,8 @@ mod tests {
                 );
         }
         let mut store = WindowProbeStore::open(builder.finish().unwrap());
-        let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+        let address = dataset_address(&store);
+        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
         let plan = lossy_completion_plan(&store, &state);
         let confirmed;
         let error = match change {
@@ -5328,7 +5341,7 @@ mod tests {
                 )
                 .unwrap();
                 let mut other = edit::locate_dataset_state(
-                    &store,
+                    &mut store,
                     ObjectId::new(PhysicalAddress::new(address)),
                 )
                 .unwrap();
@@ -5389,7 +5402,8 @@ mod tests {
             .with_chunks(&[512])
             .with_deflate(DeflateLevel::Six);
         let mut store = WindowProbeStore::open(builder.finish().unwrap());
-        let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+        let address = dataset_address(&store);
+        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
         let mut expected = vec![0_i32];
         let mut grows = 0;
         let mut shrinks = 0;
@@ -5531,7 +5545,7 @@ mod tests {
             0
         };
         assert_eq!(
-            locate(&WindowProbeStore::open(data.clone())).0.flags,
+            locate(&mut WindowProbeStore::open(data.clone())).0.flags,
             ChunkedLayoutFlags::new(flags)
         );
         let file = crate::File::from_bytes(data).unwrap();
@@ -5581,8 +5595,9 @@ mod tests {
 
     impl EdgeFilter {
         fn pipeline(self) -> FilterPipeline {
-            let store = self.store();
-            edit::locate_dataset_state(&store, dataset_address(&store))
+            let mut store = self.store();
+            let address = dataset_address(&store);
+            edit::locate_dataset_state(&mut store, address)
                 .unwrap()
                 .pipeline
                 .unwrap()

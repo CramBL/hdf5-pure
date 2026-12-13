@@ -1,5 +1,7 @@
 //! Public causes selected at captured application and publication boundaries.
 
+use alloc::format;
+
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{EditStorageConflict, PhysicalAddress};
 

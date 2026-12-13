@@ -1,5 +1,8 @@
 //! Checked allocation plans and ordered content writes for an editing session.
 
+use alloc::format;
+use alloc::vec::Vec;
+
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{FileSpacePageSize, PhysicalAddress};
 use hdf5_pure_space::__private::{
@@ -775,4 +778,5 @@ impl WriteEngine {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

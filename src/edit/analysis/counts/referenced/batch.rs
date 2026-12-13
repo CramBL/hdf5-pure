@@ -1,7 +1,7 @@
 //! Complete batches of supported original-count observations for supplied copy targets.
 
+use alloc::collections::BTreeMap;
 use core::num::NonZeroU64;
-use std::collections::BTreeMap;
 
 use crate::edit::analysis::AnalysisPhase;
 use crate::object_graph::ObjectId;

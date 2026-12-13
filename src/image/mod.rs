@@ -6,26 +6,31 @@
 
 mod edit;
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod logged;
 mod persisted;
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod test_doubles;
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;
 
+#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_fs::__private::FileBackend;
+#[cfg(any(feature = "std", test, doc))]
 pub(crate) use hdf5_pure_io::__private::BufferedStorage;
 #[cfg(any(test, doc))]
 pub(crate) use hdf5_pure_io::__private::FileImage;
 pub(crate) use hdf5_pure_io::__private::ProbingSource;
 pub(crate) use hdf5_pure_io::__private::StorageBackend;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 pub(crate) use hdf5_pure_io::__private::StorageError;
 pub(crate) use hdf5_pure_io::__private::WriteBuffering;
 
 pub(crate) use self::edit::EditImage;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 pub(crate) use self::logged::LoggedStore;
 pub(crate) use self::persisted::PersistedHandle;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 pub(crate) use self::test_doubles::{CountingImage, TornWriteImage};

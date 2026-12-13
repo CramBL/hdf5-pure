@@ -1,5 +1,8 @@
 //! Recycling of persistent extension and manager storage after publication.
 
+use alloc::string::ToString;
+use alloc::vec::Vec;
+
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_space::__private::ReturnedExtents;

@@ -3,7 +3,9 @@
 //! The editor derives observations from the owned application inputs and retains them with the
 //! placed tree only after every placement and value write succeeds.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_space::__private::FreeClass;
@@ -257,7 +259,7 @@ impl OriginalPreparation {
         }
 
         let mut reclamation =
-            engine.prepare_reclamation(&tree.groups, std::mem::take(&mut tree.deleted_free));
+            engine.prepare_reclamation(&tree.groups, core::mem::take(&mut tree.deleted_free));
         let storage = storage::OriginalStorage::collect(
             engine,
             phase,
@@ -269,7 +271,7 @@ impl OriginalPreparation {
         storage.withhold_protected_reclamation(tree, &mut reclamation);
         let collections = phase.capture_collections(
             dispositions.source().as_ref().ok(),
-            std::mem::take(&mut tree.collection_candidates),
+            core::mem::take(&mut tree.collection_candidates),
         );
         dispositions.capture_session_parents(engine, phase, staged, &collections, &storage);
         let references = storage.preserved_references(phase, &original, &dispositions, tree);

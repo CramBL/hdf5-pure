@@ -4,9 +4,9 @@
 //! and topology identity are retained with each positive bound. Allocation ownership, reference
 //! completeness, source freshness, and publication require separate proofs.
 
+use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
 use core::num::NonZeroU32;
-use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use hdf5_pure_format::__private::ObjectReferenceCount;
 use hdf5_pure_format::__private::ObjectReferenceCountField;
@@ -146,7 +146,7 @@ impl<'cache, 'source> CountQueries<'cache, 'source> {
         };
         let identity = Arc::clone(identity);
         let source = *engine;
-        if !std::ptr::eq(query_engine, source) {
+        if !core::ptr::eq(query_engine, source) {
             return Err(CountEvidenceError::Topology(FormatError::Internal(
                 "count queries use another source engine".into(),
             )));
@@ -258,7 +258,7 @@ impl ObjectReferenceBound<'_> {
     /// Identity equality is separate from source-content validity.
     pub(in crate::edit) fn matches(&self, topology: &CompleteTopology<'_>) -> bool {
         Arc::ptr_eq(&self.topology, &topology.identity)
-            && std::ptr::eq(self.source, topology.engine)
+            && core::ptr::eq(self.source, topology.engine)
     }
 
     /// Returns the physical object-header identity associated with the counts.
@@ -415,4 +415,5 @@ fn read_count_observation(
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

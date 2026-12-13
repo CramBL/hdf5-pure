@@ -1,6 +1,7 @@
+use alloc::vec;
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::ops::Range;
-use std::vec;
 
 use hdf5_pure_format::__private::{DecodePrefix, LinkMessageView, LinkTargetView};
 
@@ -238,4 +239,5 @@ impl PartialOrd for LossyName<'_> {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

@@ -1,6 +1,7 @@
 //! Combined count plans and owned storage summaries for copy users and hard-link removals.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_space::__private::FreeClass;
@@ -157,7 +158,7 @@ impl<'phase, 'source> NetCountPlan<'phase, 'source> {
     ///
     /// Pointer identity is separate from source-content validity.
     pub(in crate::edit) fn same_engine(&self, engine: &WriteEngine) -> bool {
-        std::ptr::eq(self.engine, engine)
+        core::ptr::eq(self.engine, engine)
     }
 
     /// Borrows the original-root phase origin, or returns `None` for an empty plan.

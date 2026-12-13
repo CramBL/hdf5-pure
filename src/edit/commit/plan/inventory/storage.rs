@@ -3,7 +3,8 @@
 //! Bounds checks preserve recorded owner and parent ranges. Source freshness, mutation
 //! permission, and publication require separate evidence.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
@@ -433,7 +434,7 @@ impl PreparedEditInventory {
         mut self,
         engine: &mut WriteEngine,
     ) -> Result<PendingEditInventory<'_>, Error> {
-        if let Err(error) = std::mem::replace(&mut self.storage.integrity, Ok(())) {
+        if let Err(error) = core::mem::replace(&mut self.storage.integrity, Ok(())) {
             return Err(outcomes::integrity_error(self, error));
         }
         if !self.session.same(&engine.context.allocations.session()) {

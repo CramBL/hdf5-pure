@@ -3,7 +3,8 @@
 //! Edge identity and target identity are retained separately. Allocation collection uses the
 //! phase's reclamation policy, and collection-reference analysis uses the distinct target set.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;

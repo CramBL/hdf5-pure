@@ -1,6 +1,7 @@
 //! Checked transfer of whole-parent retirement evidence into pending publication.
 
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;

@@ -4,10 +4,10 @@
 //! that the copy was captured from the same unchanged file, original-user minima, allocation
 //! ownership, and count-write permissions remain separate.
 
+use alloc::collections::BTreeMap;
+use alloc::collections::btree_map::Entry;
+use alloc::sync::Arc;
 use core::num::NonZeroU64;
-use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
-use std::sync::Arc;
 
 use crate::edit::WriteEngine;
 use crate::edit::analysis::AnalysisPhase;

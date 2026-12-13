@@ -1,5 +1,6 @@
 //! Entry-window patches, checked checksums, and batched page initialization references.
 
+use alloc::vec::Vec;
 use core::iter::Peekable;
 use core::num::NonZeroU8;
 use core::num::NonZeroUsize;

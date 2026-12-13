@@ -1,9 +1,9 @@
 //! Uses of committed datatypes in prepared object copies.
 
+use alloc::collections::BTreeMap;
+use alloc::collections::btree_map::Entry;
 use core::marker::PhantomData;
 use core::num::NonZeroU64;
-use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 
 use hdf5_pure_format::__private::DecodePrefix;
 
@@ -140,4 +140,5 @@ fn add_user(
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

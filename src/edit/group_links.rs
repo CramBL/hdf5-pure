@@ -1,5 +1,7 @@
 //! Reads compact and dense group links with their encoded names, targets, and creation order.
 
+use alloc::vec::Vec;
+
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;

@@ -1,6 +1,8 @@
 //! Object-header traversal and reconstruction for staged edits.
 
-use std::collections::VecDeque;
+use alloc::collections::VecDeque;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
@@ -1067,6 +1069,7 @@ const MAX_OH_CHUNKS: usize = 256;
 pub(crate) const VERSION_TWO_REQUIRED: &str = "an object does not use a version 2 object header";
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_format::__private::AttributePhaseChange;
