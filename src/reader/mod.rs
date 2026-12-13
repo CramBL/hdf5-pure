@@ -136,6 +136,9 @@ use crate::types::{self, DType};
 use crate::width::FormatWidths;
 
 mod opened_source;
+mod parsed_header;
+
+pub(crate) use parsed_header::ParsedHeader;
 
 #[cfg(test)]
 pub(crate) mod test_util;
@@ -4018,12 +4021,7 @@ impl File {
         Ok((
             class,
             links,
-            ParsedHeader {
-                file: Arc::clone(&self.inner),
-                address: header,
-                revision,
-                header: parsed,
-            },
+            ParsedHeader::new(Arc::clone(&self.inner), header, revision, parsed),
         ))
     }
 
@@ -4047,12 +4045,7 @@ impl File {
         Ok((
             class,
             links,
-            ParsedHeader {
-                file: Arc::clone(&self.inner),
-                address: header,
-                revision,
-                header: parsed,
-            },
+            ParsedHeader::new(Arc::clone(&self.inner), header, revision, parsed),
         ))
     }
 
@@ -4181,57 +4174,6 @@ impl File {
             Some(header) => Ok(header),
             None => Ok(self.inner.parse_header(address.get())?),
         }
-    }
-}
-
-/// A parsed object header with its source, physical address, and content revision.
-///
-/// Reuse requires the same shared file state and address. The reader parses again after an
-/// in-process content revision change. The caller is responsible for the consistency of external
-/// source bytes.
-pub(crate) struct ParsedHeader {
-    file: Arc<FileInner>,
-    address: PhysicalAddress,
-    revision: u64,
-    header: ObjectHeader,
-}
-
-impl ParsedHeader {
-    /// Returns the allocated capacities of the message vector and message bodies, in bytes.
-    pub(crate) fn allocation_bytes(&self) -> usize {
-        self.header.messages.capacity() * core::mem::size_of::<HeaderMessage>()
-            + self
-                .header
-                .messages
-                .iter()
-                .map(|message| message.data.capacity())
-                .sum::<usize>()
-    }
-
-    /// Returns the header if its recorded content revision is current.
-    ///
-    /// Returns [`None`] after an in-process content revision change.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::Internal`] if the shared file state or physical address differs.
-    fn reuse(
-        self,
-        file: &File,
-        address: PhysicalAddress,
-    ) -> Result<Option<ObjectHeader>, FormatError> {
-        let Self {
-            file: owner,
-            address: stored,
-            revision,
-            header,
-        } = self;
-        if !Arc::ptr_eq(&owner, &file.inner) || stored != address {
-            return Err(FormatError::Internal(
-                "a parsed object header belongs to another source or address".into(),
-            ));
-        }
-        Ok((revision == file.inner.content_revision()).then_some(header))
     }
 }
 
