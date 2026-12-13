@@ -460,3 +460,32 @@ opt-level = 1
 lto = "off"
 debug-assertions = true
 overflow-checks = true
+
+# For QEMU cross-target tests, where emulation overhead makes opt-level 2 pay off.
+[profile.test-qemu]
+inherits = "test-optimized"
+opt-level = 2
+
+# CI profiles tuned for 4-vCPU runners, smaller caches, and smaller test archives.
+[profile.ci-test]
+inherits = "test"
+codegen-units = 16
+
+[profile.ci-test.package."*"]
+debug = 0
+
+[profile.ci-test-optimized]
+inherits = "test-optimized"
+codegen-units = 16
+
+[profile.ci-test-optimized.package."*"]
+opt-level = 2
+debug = 0
+
+[profile.ci-test-qemu]
+inherits = "test-qemu"
+codegen-units = 16
+
+[profile.ci-test-qemu.package."*"]
+opt-level = 2
+debug = 0

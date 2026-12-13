@@ -86,6 +86,7 @@ jobs:
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           shared-key: cargo-fuzz
+          cache-bin: false
           workspaces: fuzz -> ../target
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Run every fuzz target
