@@ -1,11 +1,12 @@
+//! Sealed original-source trait and [`ReadAt`] adapter for opened backends.
+
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{ReadAt, ResidentReadAt};
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
-
-use crate::address::{AddressMap, ImageFormat};
-use crate::error::FormatError;
+use hdf5_pure_metadata::__private::{AddressMap, ImageFormat};
 
 use super::PhysicalView;
 use super::Source;
@@ -17,7 +18,7 @@ use super::SourceReader;
 /// from the beginning of the original source, and the format widths and address map belong to
 /// the owning file or write engine. Resident bytes include the complete source and any
 /// userblock prefix.
-pub(crate) trait OriginalSource: sealed::Sealed + Source {
+pub trait OriginalSource: sealed::Sealed + Source {
     /// Returns the owning image's format widths and effective stored-to-physical mapping.
     fn format(&self) -> ImageFormat;
 
@@ -38,13 +39,13 @@ pub(crate) trait OriginalSource: sealed::Sealed + Source {
 /// Adapts a borrowed [`OriginalSource`] to [`ReadAt`] and [`ResidentReadAt`].
 ///
 /// Forwards reads to the wrapped [`Source`] and exposes its resident bytes when available.
-pub(crate) struct OriginalSourceReader<'a, S: OriginalSource + ?Sized> {
+pub struct OriginalSourceReader<'a, S: OriginalSource + ?Sized> {
     inner: &'a S,
 }
 
 impl<'a, S: OriginalSource + ?Sized> OriginalSourceReader<'a, S> {
     /// Wraps a borrowed [`OriginalSource`] as a [`ReadAt`] reader.
-    pub(crate) const fn new(inner: &'a S) -> Self {
+    pub const fn new(inner: &'a S) -> Self {
         Self { inner }
     }
 }
@@ -104,6 +105,10 @@ impl<S: OriginalSource + ?Sized> Copy for OriginalSourceReader<'_, S> {}
 mod sealed {
     use super::super::OpenedSource;
 
+    #[expect(
+        unnameable_types,
+        reason = "the private supertrait prevents implementations outside `OpenedSource`"
+    )]
     pub trait Sealed {}
 
     impl Sealed for OpenedSource<'_> {}

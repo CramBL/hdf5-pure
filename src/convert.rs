@@ -1,5 +1,4 @@
 pub use hdf5_pure_format::__private::Narrow;
-#[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::slice_range;
 
 #[cfg(test)]

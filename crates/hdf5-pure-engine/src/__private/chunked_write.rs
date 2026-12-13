@@ -23,7 +23,6 @@ pub use crate::chunked_write::VerbatimLayout;
 pub use crate::chunked_write::VerbatimPayload;
 pub use crate::chunked_write::VerbatimPlan;
 pub use crate::chunked_write::assemble_chunked_at;
-pub use crate::chunked_write::build_chunked_data_at_ext;
 pub use crate::chunked_write::chunk_index_len;
 pub use crate::chunked_write::chunked_data_len;
 pub use crate::chunked_write::compress_chunks;

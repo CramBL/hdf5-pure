@@ -447,6 +447,7 @@ struct ReadmeDoctests;
 
 #[cfg(any(feature = "std", test))]
 pub(crate) mod access_mode;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod address;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod attribute;
@@ -460,19 +461,20 @@ pub(crate) mod bytes;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod checksum;
 pub(crate) mod chunk_cache;
-#[cfg(test)]
-pub(crate) mod chunk_grid;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod chunk_index;
-pub(crate) mod chunk_span;
-pub(crate) mod chunk_window;
 pub(crate) mod chunked_read;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod chunked_write;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod convert;
+#[cfg(feature = "std")]
 pub(crate) mod data_geometry;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod data_layout;
 pub(crate) mod data_read;
 pub(crate) mod dataset_request;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod dataspace;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod datatype;
@@ -490,7 +492,9 @@ pub(crate) mod file_space_info;
 pub(crate) mod file_writer;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod fill_value;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod filter_pipeline;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod filters;
 #[cfg(feature = "std")]
 pub(crate) mod fixed_array;
@@ -521,10 +525,11 @@ pub(crate) mod object_graph;
 pub(crate) mod object_header;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod object_path;
-pub(crate) mod parsed_chunk_index;
+#[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
 pub(crate) mod placed_source;
 pub(crate) mod read_execution;
+#[cfg(feature = "std")]
 pub(crate) mod read_region;
 pub(crate) mod read_spec;
 #[cfg(feature = "std")]
@@ -536,6 +541,7 @@ pub(crate) mod sohm;
 pub(crate) mod source;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod superblock;
+#[cfg(feature = "std")]
 pub(crate) mod swmr_source;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod symbol_table;
@@ -546,9 +552,6 @@ pub(crate) mod width;
 
 #[cfg(feature = "provenance")]
 pub(crate) mod provenance;
-
-#[cfg(any(not(feature = "std"), test))]
-pub(crate) mod nosync;
 
 #[cfg(feature = "std")]
 pub(crate) mod appender;
@@ -643,7 +646,8 @@ pub use hdf5_pure_engine::{
 #[doc(inline)]
 pub use hdf5_pure_engine::{FileLocking, WriteMarkPolicy};
 
-pub use chunk_cache::{ChunkCacheConfig, ChunkCacheStats};
+#[doc(inline)]
+pub use hdf5_pure_engine::{ChunkCacheConfig, ChunkCacheStats};
 
 pub use hdf5_pure_core::MetadataBytes;
 #[doc(inline)]
@@ -657,7 +661,8 @@ pub use hdf5_pure_core::Source;
 // beside `Source` because without it every such caller reimplements the
 // seek-and-read the crate already has.
 #[cfg(feature = "std")]
-pub use source::ReadSeekSource;
+#[doc(inline)]
+pub use hdf5_pure_engine::ReadSeekSource;
 
 #[cfg(feature = "std")]
 #[doc(inline)]

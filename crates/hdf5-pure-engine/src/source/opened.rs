@@ -2,10 +2,9 @@
 
 use alloc::vec::Vec;
 
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MetadataBytes;
-
-use crate::address::ImageFormat;
-use crate::error::FormatError;
+use hdf5_pure_metadata::__private::ImageFormat;
 
 use super::{BytesSource, MetadataCacheStats, OriginalSource, Source};
 
@@ -14,7 +13,7 @@ use super::{BytesSource, MetadataCacheStats, OriginalSource, Source};
 /// Reader dispatch and the write engine construct this value from the backend they own.
 /// Reads preserve the backend's metadata ownership, physical ranges, and cache behavior.
 #[derive(Clone, Copy)]
-pub(crate) struct OpenedSource<'a> {
+pub struct OpenedSource<'a> {
     backing: Backing<'a>,
     format: ImageFormat,
 }
@@ -22,7 +21,7 @@ pub(crate) struct OpenedSource<'a> {
 impl<'a> OpenedSource<'a> {
     /// Pairs a borrowed image slice with `format` and exposes it through
     /// [`OriginalSource::resident_bytes`].
-    pub(crate) const fn from_bytes(bytes: &'a [u8], format: ImageFormat) -> Self {
+    pub const fn from_bytes(bytes: &'a [u8], format: ImageFormat) -> Self {
         Self {
             backing: Backing::Bytes(BytesSource(bytes)),
             format,
@@ -32,7 +31,7 @@ impl<'a> OpenedSource<'a> {
     /// Pairs a borrowed [`Source`] with `format`.
     ///
     /// [`OriginalSource::resident_bytes`] returns [`None`] on the resulting source.
-    pub(crate) const fn from_source(source: &'a dyn Source, format: ImageFormat) -> Self {
+    pub const fn from_source(source: &'a dyn Source, format: ImageFormat) -> Self {
         Self {
             backing: Backing::Source(source),
             format,
@@ -98,17 +97,14 @@ mod tests {
     use alloc::vec;
     use core::cell::Cell;
 
-    use hdf5_pure_core::__private::ReadAt;
-    use hdf5_pure_core::AddressRange;
-    use hdf5_pure_core::MetadataCacheStats;
+    use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, StoredAddressExt};
+    use hdf5_pure_core::{AddressRange, BaseAddress, MetadataCacheStats, StoredAddress};
+    use hdf5_pure_format::__private::FormatWidths;
+    use hdf5_pure_metadata::__private::ImageBounds;
     use rstest::rstest;
 
     use super::*;
-    use crate::address::{
-        BaseAddress, BaseAddressExt, ImageBounds, StoredAddress, StoredAddressExt,
-    };
     use crate::source::RangeReader;
-    use crate::width::FormatWidths;
 
     #[rstest]
     #[case::zero_base(0, 0)]

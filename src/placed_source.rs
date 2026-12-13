@@ -12,7 +12,6 @@ use crate::address::BaseAddressExt;
 use crate::address::ImageFormat;
 use crate::error::FormatError;
 use crate::source::PhysicalView;
-use crate::source::StoredView;
 use crate::width::FormatWidths;
 
 /// A source whose bytes start at address `start` and that records each metadata read.
@@ -41,11 +40,6 @@ impl PlacedSource {
                 AddressMap::from_effective_base(BaseAddress::new(self.start)),
             ),
         )
-    }
-
-    /// Borrows a stored-coordinate view with `start` as its effective base.
-    pub(crate) fn framed(&self) -> StoredView<&Self> {
-        self.physical(FormatWidths::EIGHT).stored()
     }
 }
 
