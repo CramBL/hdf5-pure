@@ -5,29 +5,23 @@
 //! image's effective address map, borrowing resident bytes through [`StoredBytes`] and reading
 //! stored bytes through [`ReadAt`].
 
-#[cfg(not(feature = "std"))]
-extern crate alloc;
-
-#[cfg(not(feature = "std"))]
-use alloc::{borrow::Cow, vec::Vec};
-#[cfg(feature = "std")]
-use std::borrow::Cow;
-
+use alloc::borrow::Cow;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 #[cfg(test)]
 use core::num::NonZeroU64;
 #[cfg(test)]
 use core::num::NonZeroUsize;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use hdf5_pure_core::__private::FileRange;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use hdf5_pure_core::__private::MetadataFrame;
 use hdf5_pure_core::__private::ReadAt;
 #[cfg(test)]
 use hdf5_pure_core::AddressRange;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use hdf5_pure_core::PhysicalAddress;
 #[cfg(test)]
 use hdf5_pure_format::__private::BTreeV1ChunkNodeBytes;
@@ -54,11 +48,8 @@ use crate::chunk_index::StoredChunkSize;
 use crate::chunk_span::ChunkSpanReader;
 use crate::chunk_window;
 use crate::convert::Narrow;
-#[cfg(any(feature = "std", test))]
-pub(crate) use crate::data_geometry::LogicalChunkSize;
 use crate::data_geometry::{ChunkedReadGeometry, DenseGridGeometry};
 use crate::data_layout::ChunkIndexLayout;
-#[cfg(any(feature = "std", test))]
 use crate::data_layout::ChunkedLayoutFlags;
 #[cfg(test)]
 use crate::data_layout::DataLayout;
@@ -101,7 +92,6 @@ use crate::{FixedPointType, FloatingPointType};
 /// [`FormatError::ValueTooLargeForPlatform`] if the stored size of `chunk` exceeds [`usize::MAX`],
 /// the error `source` returns for the read, and the errors of
 /// [`read_execution::live_chunk_byte_len`] and [`read_execution::decode_live_chunk_elements`].
-#[cfg(feature = "std")]
 pub(crate) fn read_live_chunk_elements(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     scratch: &mut FilterScratch,
@@ -519,7 +509,6 @@ pub fn read_chunked_data_cached_from_source(
 /// # Errors
 ///
 /// Returns the errors of [`ChunkedPlan::new`], and the first error `visit` returns.
-#[cfg(feature = "std")]
 pub(crate) fn visit_decoded_chunks_from_source(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     spec: RawReadSpec<'_>,
@@ -871,20 +860,19 @@ impl<'a> ChunkCachePass<'a> {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(not(feature = "std"))]
     use alloc::boxed::Box;
     use alloc::collections::BTreeSet;
-
+    use alloc::vec;
     use core::cell::RefCell;
     use core::ops::Range;
     #[cfg(feature = "std")]
     use std::io::Cursor;
 
+    #[cfg(feature = "std")]
     use hdf5_pure_core::__private::MetadataBytesExt;
     #[cfg(feature = "std")]
     use hdf5_pure_core::MetadataBytes;
     use hdf5_pure_format::__private::DecodeFrame;
-    #[cfg(feature = "std")]
     use hdf5_pure_format::__private::FilteredSingleChunk;
     use rstest::rstest;
     use test_util::btree::v1 as btree_v1;
@@ -903,6 +891,7 @@ mod tests {
     use crate::address::ImageFormat;
     use crate::chunked_write::ChunkArrayKind;
     use crate::convert;
+    use crate::data_geometry::LogicalChunkSize;
     use crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
     use crate::dataspace::MaxExtent;
     use crate::filter_pipeline::FilterDescription;
@@ -968,7 +957,6 @@ mod tests {
         assert_eq!(bytes.as_ptr(), stored.as_ptr());
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
     fn malformed_chunks_fail_uncached_reads_and_visitors(
         #[values(4, 12)] stored_len: usize,
@@ -1041,13 +1029,12 @@ mod tests {
         assert_eq!(visits, 1);
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
     #[case::bytes(ReadMode::Bytes)]
     #[case::cached_bytes(ReadMode::CachedBytes)]
-    #[case::cached_seek_source(ReadMode::CachedSeekSource)]
+    #[cfg_attr(feature = "std", case::cached_seek_source(ReadMode::CachedSeekSource))]
     #[case::cached_source(ReadMode::CachedSource)]
-    #[case::seek_source(ReadMode::SeekSource)]
+    #[cfg_attr(feature = "std", case::seek_source(ReadMode::SeekSource))]
     #[case::source(ReadMode::Source)]
     fn whole_reads_consult_fill_only_for_uncovered_storage(
         #[case] reader: ReadMode,
@@ -1141,10 +1128,7 @@ mod tests {
         assert_eq!(read().unwrap(), expected);
         assert_eq!(
             cache.stats().hits(),
-            if matches!(
-                reader,
-                ReadMode::Bytes | ReadMode::Source | ReadMode::SeekSource
-            ) {
+            if !reader.uses_cache() {
                 0
             } else if sparse {
                 3
@@ -1260,7 +1244,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "std")]
     #[derive(Clone, Copy)]
     enum StorageFill {
         DenseNonzero,
@@ -1270,21 +1253,33 @@ mod tests {
         SparseUnknown,
     }
 
-    #[cfg(feature = "std")]
     #[derive(Clone, Copy)]
     enum ReadMode {
         Bytes,
         CachedBytes,
+        #[cfg(feature = "std")]
         CachedSeekSource,
         CachedSource,
+        #[cfg(feature = "std")]
         SeekSource,
+        #[cfg(feature = "std")]
         SelectedSeekSource,
         SelectedSource,
         Source,
     }
 
-    #[cfg(feature = "std")]
     impl ReadMode {
+        fn uses_cache(self) -> bool {
+            match self {
+                Self::Bytes | Self::Source => false,
+                #[cfg(feature = "std")]
+                Self::SeekSource => false,
+                Self::CachedBytes | Self::CachedSource | Self::SelectedSource => true,
+                #[cfg(feature = "std")]
+                Self::CachedSeekSource | Self::SelectedSeekSource => true,
+            }
+        }
+
         fn read(
             self,
             bytes: &[u8],
@@ -1301,6 +1296,7 @@ mod tests {
                     FORMAT_WIDTHS,
                     cache,
                 ),
+                #[cfg(feature = "std")]
                 Self::CachedSeekSource => read_chunked_data_cached_from_source(
                     &source::zero_base_source(&ReadSeekSource::new(Cursor::new(bytes)).unwrap()),
                     spec,
@@ -1313,11 +1309,13 @@ mod tests {
                     FORMAT_WIDTHS,
                     cache,
                 ),
+                #[cfg(feature = "std")]
                 Self::SeekSource => read_chunked_data_from_source(
                     &source::zero_base_source(&ReadSeekSource::new(Cursor::new(bytes)).unwrap()),
                     spec,
                     FORMAT_WIDTHS,
                 ),
+                #[cfg(feature = "std")]
                 Self::SelectedSeekSource => {
                     let region = ReadRegion::rows(spec, 1, 2)?;
                     read_chunked_region_from_source(
@@ -1349,14 +1347,16 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
     #[case::bytes(ReadMode::Bytes)]
     #[case::cached_bytes(ReadMode::CachedBytes)]
-    #[case::cached_seek_source(ReadMode::CachedSeekSource)]
+    #[cfg_attr(feature = "std", case::cached_seek_source(ReadMode::CachedSeekSource))]
     #[case::cached_source(ReadMode::CachedSource)]
-    #[case::seek_source(ReadMode::SeekSource)]
-    #[case::selected_seek_source(ReadMode::SelectedSeekSource)]
+    #[cfg_attr(feature = "std", case::seek_source(ReadMode::SeekSource))]
+    #[cfg_attr(
+        feature = "std",
+        case::selected_seek_source(ReadMode::SelectedSeekSource)
+    )]
     #[case::selected_source(ReadMode::SelectedSource)]
     #[case::source(ReadMode::Source)]
     fn chunked_reads_reject_malformed_later_chunks(
@@ -1404,14 +1404,16 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
     #[case::bytes(ReadMode::Bytes)]
     #[case::cached_bytes(ReadMode::CachedBytes)]
-    #[case::cached_seek_source(ReadMode::CachedSeekSource)]
+    #[cfg_attr(feature = "std", case::cached_seek_source(ReadMode::CachedSeekSource))]
     #[case::cached_source(ReadMode::CachedSource)]
-    #[case::seek_source(ReadMode::SeekSource)]
-    #[case::selected_seek_source(ReadMode::SelectedSeekSource)]
+    #[cfg_attr(feature = "std", case::seek_source(ReadMode::SeekSource))]
+    #[cfg_attr(
+        feature = "std",
+        case::selected_seek_source(ReadMode::SelectedSeekSource)
+    )]
     #[case::selected_source(ReadMode::SelectedSource)]
     #[case::source(ReadMode::Source)]
     fn chunked_reads_abandon_io_and_decode_errors(
@@ -1479,7 +1481,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "std")]
     #[derive(Clone, Copy)]
     enum ReadFailure {
         Decoding,
@@ -1860,7 +1861,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn btree_v2_type_10_enumerates_sparse_multi_level_tree_from_bounded_source() {
         let widths = Widths::FOUR;
@@ -1935,17 +1935,19 @@ mod tests {
             FormatWidths::from_sizes(offset_size, length_size).unwrap(),
         )
         .unwrap();
-        let bounded = chunk_index::collect_chunks_for_layout(
-            &source::zero_base_source(&ReadSeekSource::new(Cursor::new(&file)).unwrap()),
-            index,
-            &chunk_dimensions,
-            &dataspace,
-            4,
-            FormatWidths::from_sizes(offset_size, length_size).unwrap(),
-        )
-        .unwrap();
-
-        assert_eq!(bounded, memory);
+        #[cfg(feature = "std")]
+        {
+            let bounded = chunk_index::collect_chunks_for_layout(
+                &source::zero_base_source(&ReadSeekSource::new(Cursor::new(&file)).unwrap()),
+                index,
+                &chunk_dimensions,
+                &dataspace,
+                4,
+                FormatWidths::from_sizes(offset_size, length_size).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(bounded, memory);
+        }
         assert_eq!(memory.len(), 27);
         assert_eq!(memory[0].offsets, vec![0, 0]);
         assert_eq!(memory[13].offsets, vec![2, 10]);
@@ -2479,15 +2481,17 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
-    #[case::borrowed(0, false)]
-    #[case::borrowed_userblock(512, false)]
-    #[case::cached(0, true)]
-    #[case::cached_userblock(512, true)]
+    #[case::borrowed(0, BTreeV1TraversalSource::Borrowed)]
+    #[case::borrowed_userblock(512, BTreeV1TraversalSource::Borrowed)]
+    #[cfg_attr(feature = "std", case::cached(0, BTreeV1TraversalSource::Cached))]
+    #[cfg_attr(
+        feature = "std",
+        case::cached_userblock(512, BTreeV1TraversalSource::Cached)
+    )]
     fn btree_v1_traversals_preserve_multilevel_nodes(
         #[case] base: usize,
-        #[case] cached: bool,
+        #[case] backend: BTreeV1TraversalSource,
         #[values(Widths::new(2, 8), Widths::new(4, 2), Widths::new(8, 4))] widths: Widths,
     ) {
         let offset_width = OffsetWidth::try_from(u8::try_from(widths.offset).unwrap()).unwrap();
@@ -2530,13 +2534,13 @@ mod tests {
             .unwrap(),
             chunks,
         );
-        let source: Box<dyn Source> = if cached {
-            Box::new(MetadataCachingSource::new(
+        let source: Box<dyn Source> = match backend {
+            #[cfg(feature = "std")]
+            BTreeV1TraversalSource::Cached => Box::new(MetadataCachingSource::new(
                 ReadSeekSource::new(Cursor::new(file)).unwrap(),
                 MetadataCacheConfig::new(4096),
-            ))
-        } else {
-            Box::new(BytesSource::new(file))
+            )),
+            BTreeV1TraversalSource::Borrowed => Box::new(BytesSource::new(file)),
         };
         let framed = source::stored_view(
             source.as_ref(),
@@ -2583,27 +2587,38 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         let stats = source.metadata_cache_stats();
-        if cached {
-            let stats = stats.unwrap();
-            assert_eq!(
-                (stats.misses(), stats.entries(), stats.evictions()),
-                (10, 10, 0)
-            );
-            assert!(stats.hits() > 0);
-            let header_len = chunk_node_header_len(widths);
-            let body_address = 0x100 + header_len.to_u64();
-            let body_len = nodes[0].1.len() - header_len;
-            let first = framed
-                .read_metadata(StoredAddress::new(body_address), body_len)
-                .unwrap();
-            let second = framed
-                .read_metadata(StoredAddress::new(body_address), body_len)
-                .unwrap();
-            assert_eq!(first.offset(), base.to_u64() + body_address);
-            assert_eq!(first.as_ptr(), second.as_ptr());
-        } else {
-            assert_eq!(stats, None);
+        match backend {
+            #[cfg(feature = "std")]
+            BTreeV1TraversalSource::Cached => {
+                let stats = stats.unwrap();
+                assert_eq!(
+                    (stats.misses(), stats.entries(), stats.evictions()),
+                    (10, 10, 0)
+                );
+                assert!(stats.hits() > 0);
+                let header_len = chunk_node_header_len(widths);
+                let body_address = 0x100 + header_len.to_u64();
+                let body_len = nodes[0].1.len() - header_len;
+                let first = framed
+                    .read_metadata(StoredAddress::new(body_address), body_len)
+                    .unwrap();
+                let second = framed
+                    .read_metadata(StoredAddress::new(body_address), body_len)
+                    .unwrap();
+                assert_eq!(first.offset(), base.to_u64() + body_address);
+                assert_eq!(first.as_ptr(), second.as_ptr());
+            }
+            BTreeV1TraversalSource::Borrowed => {
+                assert_eq!(stats, None);
+            }
         }
+    }
+
+    #[derive(Clone, Copy)]
+    enum BTreeV1TraversalSource {
+        Borrowed,
+        #[cfg(feature = "std")]
+        Cached,
     }
 
     #[test]
@@ -2820,7 +2835,6 @@ mod tests {
         CHUNK_BTREE_PREFIX_LEN + 2 * widths.offset
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
     #[case::single_leaf(TraversalShape::Binary(0))]
     #[case::sixteen_leaves(TraversalShape::Binary(4))]
@@ -3247,9 +3261,8 @@ mod tests {
         }
     }
 
-    /// Assert the streaming chunked reader matches the buffered one over both an
-    /// in-memory source and a lazy `Read+Seek` source.
-    #[cfg(feature = "std")]
+    /// Asserts that the streaming chunked reader matches the buffered reader over `BytesSource`,
+    /// and under `std` also over `ReadSeekSource`.
     fn assert_chunked_streams_match(
         file_data: &[u8],
         layout: &DataLayout,
@@ -3257,7 +3270,6 @@ mod tests {
         datatype: &Datatype,
         pipeline: Option<&FilterPipeline>,
     ) -> Vec<u8> {
-        use crate::source::ReadSeekSource;
         let spec =
             RawReadSpec::parse(layout, dataspace, datatype, pipeline, FillPattern::ZERO).unwrap();
         let buffered = read_chunked_data_cached(
@@ -3273,20 +3285,22 @@ mod tests {
             FORMAT_WIDTHS,
         )
         .unwrap();
-        let from_seek = read_chunked_data_from_source(
-            &source::zero_base_source(
-                &ReadSeekSource::new(std::io::Cursor::new(file_data.to_vec())).unwrap(),
-            ),
-            spec,
-            FORMAT_WIDTHS,
-        )
-        .unwrap();
         assert_eq!(buffered, from_mem, "BytesSource mismatch");
-        assert_eq!(buffered, from_seek, "ReadSeekSource mismatch");
+        #[cfg(feature = "std")]
+        {
+            let from_seek = read_chunked_data_from_source(
+                &source::zero_base_source(
+                    &ReadSeekSource::new(Cursor::new(file_data.to_vec())).unwrap(),
+                ),
+                spec,
+                FORMAT_WIDTHS,
+            )
+            .unwrap();
+            assert_eq!(buffered, from_seek, "ReadSeekSource mismatch");
+        }
         buffered
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn streaming_chunked_btree_v1_matches_buffered() {
         let values: Vec<f64> = (0..25).map(|i| i as f64).collect();
@@ -3298,7 +3312,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
     #[case::paged_fixed_array(3_000, None)]
     #[case::extensible_array_super_blocks(2_000, Some(MaxExtent::Unlimited))]
@@ -3719,7 +3732,7 @@ mod tests {
         assert_chunked_streams_match(&file_data, &layout, &dataspace, &datatype, Some(&pipeline));
     }
 
-    #[cfg(all(feature = "deflate", feature = "std"))]
+    #[cfg(feature = "deflate")]
     #[test]
     fn filtered_btree_v2_reads_match_buffered_and_bounded_sources() {
         use crate::filter_pipeline::{FILTER_DEFLATE, FilterDescription, FilterPipeline};
@@ -4054,10 +4067,16 @@ mod tests {
             panic!("expected FilterError, got {err:?}");
         };
         assert!(
-            crate::test_data::DEFLATE_HEADER_ERRORS.contains(&reason.as_str()),
+            DEFLATE_HEADER_ERRORS.contains(&reason.as_str()),
             "{reason:?}"
         );
     }
+
+    #[cfg(feature = "deflate")]
+    const DEFLATE_HEADER_ERRORS: [&str; 2] = [
+        "deflate: deflate decompression error",
+        "deflate: deflate decompression error: incorrect header check",
+    ];
 
     #[test]
     fn read_2d_four_chunks() {
@@ -4132,7 +4151,6 @@ mod tests {
             assert_eq!(val, i as f32, "mismatch at element {i}");
         }
 
-        #[cfg(feature = "std")]
         assert_chunked_streams_match(&file_data, &layout, &dataspace, &datatype, None);
     }
 
