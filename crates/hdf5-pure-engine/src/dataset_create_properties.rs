@@ -10,7 +10,6 @@ use crate::ScaleOffset;
 use crate::chunked_write::ChunkOptions;
 use crate::chunked_write::FilterKind;
 use crate::dataset_request::StagedFill;
-#[cfg(feature = "std")]
 use crate::element::H5Element;
 use crate::type_builders::DatasetBuilder;
 
@@ -44,7 +43,7 @@ use crate::type_builders::DatasetBuilder;
 /// | `H5Pset_scaleoffset` | [`with_scale_offset`](Self::with_scale_offset) | **Supported** | Adds the scale-offset filter in a [`ScaleOffset`] mode. |
 /// | `H5Pset_filter`, LZF (filter 32000) | [`with_lzf`](Self::with_lzf) | **Supported** | Adds the LZF filter that h5py registers, recorded as optional. The tests compare the filter pipeline with the one h5py records. |
 /// | `H5Pset_filter`, ZFP (filter 32013) | `with_zfp` | **Supported** (`zfp` feature) | Adds the fixed-rate ZFP filter of the H5Z-ZFP plugin. The tests compare the encoded bytes with those of the plugin. |
-/// | `H5Pset_fill_value` | `with_fill_value` | **Supported** (`std` feature) | Sets a fill value of the dataset's element type. |
+/// | `H5Pset_fill_value` | [`with_fill_value`](Self::with_fill_value) | **Supported** | Sets a fill value of the dataset's element type. |
 /// | `H5Pset_fill_time` | [`with_fill_time`](Self::with_fill_time) | **Supported** | Sets when the writer writes the fill value to storage. |
 /// | `H5Pset_chunk_opts` | [`with_partial_edge_filtering`](Self::with_partial_edge_filtering) | **Supported** | Sets whether the writer filters the partial edge chunks, the option `H5D_CHUNK_DONT_FILTER_PARTIAL_CHUNKS` sets. |
 /// | `H5Pset_layout` | none | **Unsupported** | The writer stores a dataset chunked where chunk dimensions, a filter, or a maximum shape is set, and contiguous otherwise. |
@@ -224,7 +223,6 @@ impl DatasetCreateProperties {
     /// assert_eq!(&bytes[..4], b"\x89HDF");
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
-    #[cfg(feature = "std")]
     #[doc(alias = "H5Pset_fill_value")]
     pub fn with_fill_value<T: H5Element>(mut self, value: T) -> Self {
         self.fill = Some(StagedFill::typed(value));
