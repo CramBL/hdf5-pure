@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
@@ -7,7 +8,7 @@ use rstest::rstest;
 
 use super::super::*;
 use crate::address::{StoredAddress, StoredAddressExt};
-use crate::source::BytesSource;
+use crate::source::{BytesSource, Source};
 use crate::superblock::LocatedSuperblock;
 
 #[rstest]
@@ -24,13 +25,11 @@ fn planning_consumes_discovery_headers(#[case] reuse: bool) {
         .set_attr("dataset", AttrValue::I32(11));
     builder.add_group(group.finish());
     let reads = Arc::new(AtomicUsize::new(0));
-    let file = Arc::new(
-        File::from_source(CountedSource {
-            bytes: BytesSource::new(builder.finish().unwrap()),
-            reads: Arc::clone(&reads),
-        })
-        .unwrap(),
-    );
+    let file = File::from_source(CountedSource {
+        bytes: BytesSource::new(builder.finish().unwrap()),
+        reads: Arc::clone(&reads),
+    })
+    .unwrap();
     let objects = SourceObjects::discover(&file, &BTreeSet::new(), REPACK_BUDGET).unwrap();
     if !reuse {
         objects.release_headers();

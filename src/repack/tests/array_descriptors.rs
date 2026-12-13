@@ -61,13 +61,11 @@ fn array_descriptors_read_metadata_before_fetching_each_payload_once(
     );
     drop(observation);
     let reads = Arc::new(Mutex::new(Vec::new()));
-    let file = Arc::new(
-        File::from_source(CountedRanges {
-            source: BytesSource::new(image),
-            reads: Arc::clone(&reads),
-        })
-        .unwrap(),
-    );
+    let file = File::from_source(CountedRanges {
+        source: BytesSource::new(image),
+        reads: Arc::clone(&reads),
+    })
+    .unwrap();
     let objects = SourceObjects::discover(&file, &BTreeSet::new(), REPACK_BUDGET).unwrap();
     assert!(!reads.lock().unwrap().is_empty());
     reads.lock().unwrap().clear();

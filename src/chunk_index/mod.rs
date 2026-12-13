@@ -6,7 +6,6 @@
 pub(crate) use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
 pub(crate) use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;
 pub(crate) use hdf5_pure_metadata::__private::chunk_index::collect_chunked_storage_spans;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::chunk_index::{
     ChunkFiltering, collect_chunks_for_layout,
 };

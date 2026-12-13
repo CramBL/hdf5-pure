@@ -26,9 +26,13 @@ impl FileInner {
     ) -> R {
         match &self.backend {
             Backend::InMemory(bytes) => f(
-                &OpenedSource::from_bytes(bytes, ImageFormat::new(self.widths, self.address_map())),
+                &OpenedSource::from_bytes(
+                    bytes.as_slice(),
+                    ImageFormat::new(self.widths, self.address_map()),
+                ),
                 &self.superblock,
             ),
+            #[cfg(feature = "std")]
             Backend::Streaming(source) => f(
                 &OpenedSource::from_source(
                     source.as_ref(),
@@ -36,6 +40,15 @@ impl FileInner {
                 ),
                 &self.superblock,
             ),
+            #[cfg(not(feature = "std"))]
+            Backend::Streaming(source) => f(
+                &OpenedSource::from_source(
+                    source.as_source(),
+                    ImageFormat::new(self.widths, self.address_map()),
+                ),
+                &self.superblock,
+            ),
+            #[cfg(feature = "std")]
             Backend::Swmr(source) => f(
                 &OpenedSource::from_source(
                     source.as_ref(),
@@ -44,16 +57,14 @@ impl FileInner {
                 &self.superblock,
             ),
             Backend::Edit(engine) => {
-                let engine = engine
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                f(&engine.opened_source(), engine.superblock())
+                engine.with(|engine| f(&engine.opened_source(), engine.superblock()))
             }
         }
     }
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use hdf5_pure_core::__private::ReadAt;
     use hdf5_pure_core::AddressRange;

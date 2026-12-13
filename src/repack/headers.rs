@@ -1,5 +1,6 @@
 //! Bounded retention of parsed discovery headers for consumption during planning.
 
+use alloc::vec::Vec;
 use core::mem;
 
 use crate::object_graph::ObjectId;
@@ -136,7 +137,8 @@ struct Entry {
 
 const INITIAL_ENTRIES: usize = 16;
 
-#[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(test)]
+#[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod tests {
     use core::mem;
 

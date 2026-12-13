@@ -7,9 +7,7 @@ pub(crate) use hdf5_pure_engine::__private::acquire_exclusive;
 pub(crate) use hdf5_pure_engine::__private::check_status_flags;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::__private::clear_status_flags_at;
-#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::FileLocking;
-#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::WriteMarkPolicy;
 
 #[cfg(test)]

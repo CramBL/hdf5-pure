@@ -366,7 +366,6 @@ use self::group::LinkCreationOrder;
 pub(crate) use self::object_header::OhRegion;
 use self::staging::StagedEdits;
 
-#[cfg(feature = "std")]
 pub(crate) use self::staging::{StagedChild, StagedKind, StagedMeta, StagedObject};
 
 use self::block::{BlockRequest, EncodingDependency, PlannedBlock};
@@ -415,11 +414,8 @@ mod test_util;
 #[cfg(all(test, feature = "std"))]
 pub(crate) use test_util::open_observed_engine;
 
-#[cfg(feature = "std")]
 pub(crate) use self::append::AppendGeometry;
-#[cfg(feature = "std")]
 pub use self::append::AppendOptions;
-#[cfg(any(feature = "std", test))]
 pub(crate) use self::append::AppendTarget;
 pub(crate) use self::append::LocatedState;
 pub use self::append::{AppendBuilder, LossyTailReencoding};

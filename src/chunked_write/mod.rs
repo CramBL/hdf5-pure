@@ -3,7 +3,6 @@
 #[cfg(any(test, doc))]
 pub(crate) use hdf5_pure_data::__private::ChunkTraversal;
 pub(crate) use hdf5_pure_data::__private::StorageAllocation;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::PartialEdgeFilteringExt;
 pub(crate) use hdf5_pure_engine::__private::chunked_write::ChunkArrayGeometry;
 pub(crate) use hdf5_pure_engine::__private::chunked_write::ChunkArrayKind;
@@ -16,9 +15,7 @@ pub(crate) use hdf5_pure_engine::__private::chunked_write::ChunkedDataResult;
 pub(crate) use hdf5_pure_engine::__private::chunked_write::ChunkedHeader;
 pub(crate) use hdf5_pure_engine::__private::chunked_write::ChunkedLayout;
 pub(crate) use hdf5_pure_engine::__private::chunked_write::CompressedChunkSet;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::chunked_write::FilterKind;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::chunked_write::FilterSpec;
 pub(crate) use hdf5_pure_engine::__private::chunked_write::PlannedChunkIndex;
 pub(crate) use hdf5_pure_engine::__private::chunked_write::VerbatimChunks;
@@ -40,7 +37,6 @@ pub(crate) use hdf5_pure_engine::__private::chunked_write::plan_chunked_data_ver
 pub(crate) use hdf5_pure_engine::__private::chunked_write::plan_index_slots;
 #[cfg(any(test, doc))]
 pub(crate) use hdf5_pure_engine::__private::chunked_write::split_into_chunks;
-#[cfg(any(feature = "std", test, doc))]
 pub(crate) use hdf5_pure_engine::PartialEdgeFiltering;
 
 #[test_util_hdf5::hdf5_1_10_tests]

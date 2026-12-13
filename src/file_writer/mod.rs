@@ -27,7 +27,6 @@ pub(crate) use hdf5_pure_engine::__private::file_writer::make_link;
 #[cfg(test)]
 pub(crate) use hdf5_pure_engine::__private::file_writer::needs_dense_attrs;
 pub(crate) use hdf5_pure_engine::__private::file_writer::needs_dense_attrs_with_widths;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::file_writer::source;
 
 #[cfg(test)]

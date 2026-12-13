@@ -4,12 +4,15 @@
 //! paths name and then the objects the root group does not reach, and accepts the rest only as a
 //! tree, since a repack writes each object at one path.
 
-use std::borrow::Cow;
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
-use std::collections::VecDeque;
-use std::ops::Range;
+use alloc::borrow::Cow;
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use alloc::collections::VecDeque;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use core::ops::Range;
 
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::TraversalLimit;
@@ -660,6 +663,7 @@ const REPEATED_OBJECT: &str = "the repacked file would hold more than one hard l
 pub(super) const MAX_DEPTH: usize = 128;
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use rstest::rstest;
     use test_util::group_info::HeaderVersion;

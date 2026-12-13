@@ -119,22 +119,25 @@
 //! final layout checks and emission. [`repack`](fn@repack) opens the source with positioned I/O
 //! and reads it on demand.
 
-use alloc::collections::BTreeMap;
-use std::collections::BTreeSet;
+use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+#[cfg(feature = "std")]
 use std::io::Write;
-use std::sync::Arc;
 
 use hdf5_pure_core::__private::ElementCount;
+use hdf5_pure_core::VlenStringReadOptions;
 use hdf5_pure_data::__private::{self as data, EmbeddedVlenSlots, VlByteObject};
 
 use crate::AttrValue;
 use crate::DeflateLevel;
 use crate::FileSpaceSettings;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use crate::VariableLengthStringType;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use crate::VariableLengthType;
-use crate::VlenStringReadOptions;
 use crate::access_mode::AccessMode;
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddress;
@@ -166,11 +169,11 @@ use crate::object_path::ObjectTarget;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::reader::Dataset;
 use crate::reader::File;
+use crate::reader::RawChunkSource;
 use crate::repack::objects::Placement;
 use crate::repack::objects::SourceObjects;
 use crate::scaleoffset::{self, ScaleOffset};
 use crate::shared_message::DatatypeLocation;
-use crate::source::Source;
 use crate::type_builders::{
     DatasetBuilder, DatasetBuilderExt, FinishedGroupExt, GroupBuilder, GroupBuilderExt,
     ObjectRefPatch, ObjectRefTarget, VlStringElement,
@@ -178,18 +181,21 @@ use crate::type_builders::{
 use crate::width::OffsetWidth;
 use crate::writer::FileBuilder;
 use crate::writer::FileBuilderExt;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use crate::{FixedPointType, TimeType};
 
+#[cfg(feature = "std")]
 mod fs;
 mod headers;
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod native_crosschecks;
 mod objects;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod test_util;
 
+#[cfg(feature = "std")]
 pub use self::fs::{repack, repack_to_path};
 
 /// Options controlling a [`repack`].
@@ -449,6 +455,7 @@ impl RepackOptions {
 /// assert_eq!(File::from_bytes(bytes)?.root().datasets()?, ["keep"]);
 /// # Ok::<(), hdf5_pure::Error>(())
 /// ```
+#[cfg(feature = "std")]
 pub fn repack_into(
     source: &File,
     writer: impl Write,
@@ -460,6 +467,7 @@ pub fn repack_into(
 
 /// Returns an error if `options` requests the source's object headers to be parsed as a
 /// writer parses them and `source` was opened in another mode.
+#[cfg(feature = "std")]
 fn check_source_access_mode(source: &File, options: &RepackOptions) -> Result<(), Error> {
     if options.source_access_mode() == AccessMode::ReadWrite
         && source.access_mode() != AccessMode::ReadWrite
@@ -493,7 +501,7 @@ fn stage(
         file_space_settings,
         reject_unknown_messages_only_a_writer_must_understand: _,
     } = options;
-    let file = Arc::new(source.clone());
+    let file = source.clone();
     let drop: BTreeSet<ObjectPathBuf> =
         drop.iter().map(|path| ObjectPathBuf::parse(path)).collect();
     if drop.iter().any(ObjectPathBuf::is_empty) {
@@ -522,7 +530,7 @@ fn stage(
 
 /// The source file and retained object identities used to reconstruct repack metadata.
 struct RepackSource {
-    file: Arc<File>,
+    file: File,
     objects: SourceObjects,
 }
 
@@ -716,7 +724,7 @@ fn emit_dataset(
     db: &mut DatasetBuilder,
     ds: &Dataset,
     path: &ObjectPathBuf,
-    file: &Arc<File>,
+    file: &File,
     objects: &SourceObjects,
 ) -> Result<(), Error> {
     // A committed (`H5Tcommit`) element type lives in its own object header. The
@@ -911,10 +919,10 @@ fn emit_dataset(
             let maxshape = dataspace.extensible_max_dimensions();
             let elem_size = crate::datatype::element_size_usize(&datatype)?;
             // Stream the chunks from the source at write time rather than reading
-            // them all now: the provider holds an `Arc<File>` and fetches one
+            // them all now: the provider holds a chunk source and fetches one
             // chunk at a time, so a huge dataset never sits in memory.
             let provider = DatasetChunkProvider {
-                file: Arc::clone(file),
+                source: file.raw_chunk_source(),
                 grid_order,
             };
             db.with_raw_chunks_lazy(
@@ -1158,7 +1166,7 @@ fn emit_embedded_address_dataset(
     pipeline: &Option<FilterPipeline>,
     vlen_slots: &EmbeddedVlenSlots,
     reference_slots: &datatype::EmbeddedReferenceSlots,
-    file: &Arc<File>,
+    file: &File,
     objects: &SourceObjects,
 ) -> Result<(), Error> {
     // This path re-encodes, so a lossy filter cannot be reproduced — the same
@@ -1274,10 +1282,10 @@ fn resolve_embedded_references(
 
 /// A [`ChunkProvider`] that streams a dense chunked dataset's chunks from the
 /// source file one at a time during the write, so repack never holds more than a
-/// single chunk's bytes. Holds an `Arc<File>` (so it owns its source with no
+/// single chunk's bytes. Holds a [`RawChunkSource`] (so it owns its source with no
 /// borrowed lifetime) and the source [`ChunkInfo`] for each grid slot.
 struct DatasetChunkProvider {
-    file: Arc<File>,
+    source: RawChunkSource,
     /// Source chunk descriptors in dense row-major grid order, one per slot.
     grid_order: Vec<ChunkInfo>,
 }
@@ -1293,9 +1301,8 @@ impl ChunkProvider for DatasetChunkProvider {
         // Reading straight into the emitter's reused buffer keeps repack at one
         // chunk-sized allocation for the whole dataset.
         let info = &self.grid_order[index];
-        let source = self.file.source();
         let len = info.chunk_size.to_usize()?;
-        let at = self.file.address_map().to_physical(info.address)?.get();
+        let at = self.source.address_map().to_physical(info.address)?.get();
         // Bounds-check before growing the buffer, the way `Source::read_exact_at`
         // does and for its reason: `chunk_size` comes from the source's chunk
         // index, so a malformed file could name a 4 GiB chunk and have this zero
@@ -1306,15 +1313,16 @@ impl ChunkProvider for DatasetChunkProvider {
                 offset: at,
                 length: len as u64,
             })?;
-        if end > source.len() {
+        let source_len = self.source.len();
+        if end > source_len {
             return Err(FormatError::UnexpectedSourceEof {
                 expected: end,
-                available: source.len(),
+                available: source_len,
             });
         }
         let start = out.len();
         out.resize(start + len, 0);
-        source.read_at(at, &mut out[start..])
+        self.source.read_at(at, &mut out[start..])
     }
 }
 
@@ -1673,7 +1681,7 @@ fn emit_object_reference_dataset(
     path: &ObjectPathBuf,
     dims: &[u64],
     layout: &DataLayout,
-    file: &Arc<File>,
+    file: &File,
     objects: &SourceObjects,
 ) -> Result<(), Error> {
     if matches!(layout, DataLayout::Chunked { .. }) {
@@ -1738,7 +1746,7 @@ fn check_embedded_reference_layout(
     dataspace: &Dataspace,
     path: &ObjectPathBuf,
     layout: &DataLayout,
-    file: &Arc<File>,
+    file: &File,
 ) -> Result<(), Error> {
     if matches!(layout, DataLayout::Chunked { .. }) {
         return Err(Error::RepackUnsupported(format!(

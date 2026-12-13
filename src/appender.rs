@@ -4,6 +4,9 @@
 //! elements until an automatic write or explicit flush. Writes use the immediate append path
 //! and its [`SyncPolicy`](crate::SyncPolicy) barriers.
 
+use alloc::vec::Vec;
+use core::fmt;
+use core::mem;
 use core::num::{NonZeroU64, NonZeroUsize};
 
 use crate::convert::Narrow;
@@ -295,8 +298,8 @@ impl Drop for BufferedAppender<'_> {
     }
 }
 
-impl std::fmt::Debug for BufferedAppender<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for BufferedAppender<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.state.debug(f, "BufferedAppender")
     }
 }
@@ -554,8 +557,8 @@ impl Drop for OwnedBufferedAppender {
     }
 }
 
-impl std::fmt::Debug for OwnedBufferedAppender {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for OwnedBufferedAppender {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.state.debug(f, "OwnedBufferedAppender")
     }
 }
@@ -663,7 +666,7 @@ impl BufferState {
 
     fn discard(&mut self) -> Vec<u8> {
         self.lifecycle = Lifecycle::Stopped;
-        std::mem::replace(&mut self.pending, AppendBuilder::new()).into_raw()
+        mem::replace(&mut self.pending, AppendBuilder::new()).into_raw()
     }
 
     fn finish(&mut self, dataset: &mut Dataset) -> Result<(), Error> {
@@ -780,7 +783,7 @@ impl BufferState {
             .to_usize()?)
     }
 
-    fn debug(&self, f: &mut std::fmt::Formatter<'_>, name: &str) -> std::fmt::Result {
+    fn debug(&self, f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
         f.debug_struct(name)
             .field("chunk_elements", &self.chunk_elems)
             .field("buffered_elements", &self.buffered_elements())
@@ -809,6 +812,7 @@ enum FlushMode {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use std::fs;
     use std::io::ErrorKind;

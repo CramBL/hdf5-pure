@@ -4,7 +4,6 @@
 mod test_views;
 
 pub(crate) use hdf5_pure_core::MetadataCacheConfig;
-#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_core::MetadataCacheStats;
 pub(crate) use hdf5_pure_core::Source;
 pub(crate) use hdf5_pure_engine::__private::source::OpenedSource;
@@ -12,12 +11,9 @@ pub(crate) use hdf5_pure_engine::__private::source::OriginalSource;
 pub(crate) use hdf5_pure_engine::__private::source::OriginalSourceReader;
 #[cfg(all(feature = "std", any(test, doc)))]
 pub(crate) use hdf5_pure_engine::ReadSeekSource;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_io::__private::BytesSource;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_io::__private::MetadataCachingSource;
 pub(crate) use hdf5_pure_io::__private::SourceReader;
-#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_io::__private::ValidatedSource;
 #[cfg(test)]
 pub(crate) use hdf5_pure_metadata::__private::PhysicalBytes;
