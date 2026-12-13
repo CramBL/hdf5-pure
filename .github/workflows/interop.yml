@@ -228,42 +228,42 @@ jobs:
 
       - name: Crosscheck — file space
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" file-space "$CROSSCHECK_FEATURES"
+        run: just interop::test-hdf5-group "$HDF5_VERSION" file-space "$CROSSCHECK_FEATURES" --cargo-profile ci-test
 
       - name: Crosscheck — append
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" append "$CROSSCHECK_FEATURES"
+        run: just interop::test-hdf5-group "$HDF5_VERSION" append "$CROSSCHECK_FEATURES" --cargo-profile ci-test
 
       - name: Crosscheck — attributes
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" attributes "$CROSSCHECK_FEATURES"
+        run: just interop::test-hdf5-group "$HDF5_VERSION" attributes "$CROSSCHECK_FEATURES" --cargo-profile ci-test
 
       - name: Crosscheck — storage
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" storage "$CROSSCHECK_FEATURES"
+        run: just interop::test-hdf5-group "$HDF5_VERSION" storage "$CROSSCHECK_FEATURES" --cargo-profile ci-test
 
       - name: Crosscheck — editing
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" editing "$CROSSCHECK_FEATURES"
+        run: just interop::test-hdf5-group "$HDF5_VERSION" editing "$CROSSCHECK_FEATURES" --cargo-profile ci-test
 
       - name: Crosscheck — types
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" types "$CROSSCHECK_FEATURES"
+        run: just interop::test-hdf5-group "$HDF5_VERSION" types "$CROSSCHECK_FEATURES" --cargo-profile ci-test
 
       - name: Crosscheck — compatibility
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" compat "$CROSSCHECK_FEATURES"
+        run: just interop::test-hdf5-group "$HDF5_VERSION" compat "$CROSSCHECK_FEATURES" --cargo-profile ci-test
 
       - name: Crosscheck — other
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" @global "$CROSSCHECK_FEATURES"
+        run: just interop::test-hdf5-group "$HDF5_VERSION" @global "$CROSSCHECK_FEATURES" --cargo-profile ci-test
 
       - name: Archive interop tests
         shell: bash
         run: |
           release_feature="$(just interop::hdf5-release-feature "$HDF5_VERSION")"
           eval "$(just interop::hdf5-env "$HDF5_VERSION")"
-          cargo nextest archive --locked -p hdf5-pure-crosscheck -p hdf5-pure --features "libhdf5,$CROSSCHECK_FEATURES${release_feature:+,$release_feature}" --archive-file "${{ runner.temp }}/interop-archive.tar.zst" --zstd-long
+          cargo nextest archive --locked --cargo-profile ci-test -p hdf5-pure-crosscheck -p hdf5-pure --features "libhdf5,$CROSSCHECK_FEATURES${release_feature:+,$release_feature}" --archive-file "${{ runner.temp }}/interop-archive.tar.zst" --zstd-long
 
       - name: Upload interop archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -277,11 +277,11 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.version == needs.releases.outputs.latest
         env:
           INSTA_UPDATE: "no"
-        run: just interop::test-bundled file_space reader::native_crosschecks fractal_heap_storage::native_crosschecks
+        run: just interop::test-bundled --cargo-profile ci-test file_space reader::native_crosschecks fractal_heap_storage::native_crosschecks
 
       - name: Archive bundled interop tests
         if: matrix.os == 'ubuntu-latest' && matrix.version == needs.releases.outputs.latest
-        run: cargo nextest archive --locked -p hdf5-pure-crosscheck -p hdf5-pure --features __libhdf5-bundled,serde,ndarray --archive-file "${{ runner.temp }}/interop-bundled-archive.tar.zst" --zstd-long
+        run: cargo nextest archive --locked --cargo-profile ci-test -p hdf5-pure-crosscheck -p hdf5-pure --features __libhdf5-bundled,serde,ndarray --archive-file "${{ runner.temp }}/interop-bundled-archive.tar.zst" --zstd-long
 
       - name: Upload bundled interop archive
         if: matrix.os == 'ubuntu-latest' && matrix.version == needs.releases.outputs.latest
@@ -414,7 +414,7 @@ jobs:
       - name: Crosscheck in the matio image
         if: matrix.os == 'ubuntu-latest'
         shell: bash
-        run: bash scripts/ci/run-matio.sh just interop::test-matio
+        run: bash scripts/ci/run-matio.sh just interop::test-matio --cargo-profile ci-test
 
       - name: Cache Cargo
         if: matrix.os != 'ubuntu-latest'
@@ -449,7 +449,7 @@ jobs:
         run: |
           export LIBRARY_PATH="$CONDA_PREFIX/lib:${LIBRARY_PATH:-}"
           export RUSTFLAGS="-C link-args=-Wl,-rpath,$CONDA_PREFIX/lib"
-          just interop::test-matio
+          just interop::test-matio --cargo-profile ci-test
 
   ci-interop-guard:
     name: ci-interop-guard
