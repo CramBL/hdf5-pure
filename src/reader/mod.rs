@@ -1561,14 +1561,6 @@ impl FileInner {
         }
     }
 
-    /// Calls `f` with the original backend and the opened image's format and address map.
-    ///
-    /// Holds the write-engine lock for editable backends during the callback. The callback uses
-    /// the supplied source for accesses to this backend.
-    fn with_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
-        OpenedSource::with_file(self, f)
-    }
-
     /// Calls `f` through [`with_source`](Self::with_source), retrying SWMR checksum mismatches.
     ///
     /// # Errors
@@ -1610,7 +1602,7 @@ impl FileInner {
         &self,
         mut f: impl FnMut(&OpenedSource<'_>, &Superblock) -> Result<R, E>,
     ) -> Result<R, E> {
-        self.retry_swmr_checksum(|| OpenedSource::with_file_and_superblock(self, &mut f))
+        self.retry_swmr_checksum(|| self.with_opened_source_and_superblock(&mut f))
     }
 
     /// Runs `f` once on non-SWMR backends and through [`SwmrSource::retry_checksum_read`] on a

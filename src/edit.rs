@@ -2287,7 +2287,10 @@ impl WriteEngine {
 
     /// Borrows the session's original image with its format and address map.
     pub(crate) fn opened_source(&self) -> OpenedSource<'_> {
-        OpenedSource::from_engine(self)
+        OpenedSource::from_source(
+            self.image(),
+            ImageFormat::new(self.widths(), self.address_map()),
+        )
     }
 
     /// Reads issued bytes for the complete image length, leaving pending writes buffered.

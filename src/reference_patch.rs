@@ -1079,7 +1079,7 @@ mod tests {
             })
             .collect();
         let scanned = scan_object(
-            &OpenedSource::for_test(
+            &OpenedSource::from_source(
                 src,
                 ImageFormat::new(
                     crate::file_writer::WIDTHS,
@@ -1199,7 +1199,7 @@ mod tests {
         let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
         let mut plan = Plan::default();
         let scanned = scan_object(
-            &OpenedSource::for_test(&source, ImageFormat::new(widths, addresses)),
+            &OpenedSource::from_source(&source, ImageFormat::new(widths, addresses)),
             ObjectId::new(PhysicalAddress::new(HEADER_AT)),
             widths,
             &BTreeMap::from([(
@@ -1256,7 +1256,7 @@ mod tests {
             .build();
         let source = BytesSource::new(header.as_slice());
         let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
-        let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
+        let opened = OpenedSource::from_source(&source, ImageFormat::new(widths, addresses));
         let mut plan = Plan::default();
         let fallback = scan_object(
             &opened,
@@ -1519,7 +1519,7 @@ mod tests {
                 ObjectId::new(PhysicalAddress::new(900 + base.effective_base().get())),
             )]);
             let scanned = scan_object(
-                &OpenedSource::for_test(
+                &OpenedSource::from_source(
                     &BytesSource::new(bytes.as_slice()),
                     ImageFormat::new(crate::file_writer::WIDTHS, base),
                 ),
@@ -1588,7 +1588,7 @@ mod tests {
             offsets: superblock.offset_size,
             lengths: superblock.length_size,
         };
-        let opened = OpenedSource::for_test(
+        let opened = OpenedSource::from_source(
             &source,
             ImageFormat::new(
                 widths,

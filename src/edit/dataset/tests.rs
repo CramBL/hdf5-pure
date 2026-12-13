@@ -104,7 +104,7 @@ fn relocating_append_updates_only_the_first_dataspace_dimension() {
     let mut append = AppendBuilder::new();
     append.append_i32(&[4, 5]);
     let planned = WriteEngine::prepare_append(
-        &OpenedSource::for_test(&source, ImageFormat::new(widths, addresses)),
+        &OpenedSource::from_source(&source, ImageFormat::new(widths, addresses)),
         replacement,
         &append,
         widths,

@@ -1,9 +1,10 @@
 //! Original backend reads paired with the opened image's format and address map.
 
+use alloc::vec::Vec;
+
 use hdf5_pure_core::MetadataBytes;
 
 use crate::address::ImageFormat;
-use crate::edit::WriteEngine;
 use crate::error::FormatError;
 use crate::source::{BytesSource, MetadataCacheStats, OriginalSource, Source};
 use crate::superblock::Superblock;
@@ -21,65 +22,14 @@ pub(crate) struct OpenedSource<'a> {
 }
 
 impl<'a> OpenedSource<'a> {
-    /// Calls `f` with the file's original backend and image format.
-    ///
-    /// For an editable backend, holds the engine lock during the callback. The callback uses
-    /// the supplied source for accesses to this backend.
-    pub(super) fn with_file<R>(file: &FileInner, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
-        Self::with_file_and_superblock(file, |source, _| f(source))
-    }
-
-    /// Calls `f` with the file's original backend, image format, and current superblock.
-    ///
-    /// For an editable backend, locks the write engine during the callback and passes the
-    /// engine's current superblock. The callback uses the supplied source for accesses to this
-    /// backend.
-    pub(super) fn with_file_and_superblock<R>(
-        file: &FileInner,
-        f: impl FnOnce(&OpenedSource<'_>, &Superblock) -> R,
-    ) -> R {
-        match &file.backend {
-            Backend::InMemory(bytes) => f(
-                &OpenedSource {
-                    backing: Backing::Bytes(BytesSource::new(bytes)),
-                    format: ImageFormat::new(file.widths, file.address_map()),
-                },
-                &file.superblock,
-            ),
-            Backend::Streaming(source) => f(
-                &OpenedSource {
-                    backing: Backing::Source(source.as_ref()),
-                    format: ImageFormat::new(file.widths, file.address_map()),
-                },
-                &file.superblock,
-            ),
-            Backend::Swmr(source) => f(
-                &OpenedSource {
-                    backing: Backing::Source(source.as_ref()),
-                    format: ImageFormat::new(file.widths, file.address_map()),
-                },
-                &file.superblock,
-            ),
-            Backend::Edit(engine) => {
-                let engine = engine
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                f(&OpenedSource::from_engine(&engine), engine.superblock())
-            }
-        }
-    }
-
-    /// Borrows the write engine's image with its format widths and effective address map.
-    pub(crate) fn from_engine(engine: &'a WriteEngine) -> Self {
+    pub(crate) const fn from_bytes(bytes: &'a [u8], format: ImageFormat) -> Self {
         Self {
-            backing: Backing::Source(engine.image()),
-            format: ImageFormat::new(engine.widths(), engine.address_map()),
+            backing: Backing::Bytes(BytesSource(bytes)),
+            format,
         }
     }
 
-    /// Associates a test backend with the supplied image format.
-    #[cfg(test)]
-    pub(crate) fn for_test(source: &'a dyn Source, format: ImageFormat) -> Self {
+    pub(crate) const fn from_source(source: &'a dyn Source, format: ImageFormat) -> Self {
         Self {
             backing: Backing::Source(source),
             format,
@@ -90,6 +40,53 @@ impl<'a> OpenedSource<'a> {
         match &self.backing {
             Backing::Bytes(bytes) => bytes,
             Backing::Source(source) => *source,
+        }
+    }
+}
+
+impl FileInner {
+    /// Calls `f` with the original backend and the opened image's format and address map.
+    ///
+    /// Holds the write-engine lock for editable backends during the callback. The callback uses
+    /// the supplied source for accesses to this backend.
+    pub(super) fn with_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
+        self.with_opened_source_and_superblock(|source, _| f(source))
+    }
+
+    /// Calls `f` with the file's original backend, image format, and current superblock.
+    ///
+    /// For an editable backend, locks the write engine during the callback and passes the
+    /// engine's current superblock. The callback uses the supplied source for accesses to this
+    /// backend.
+    pub(super) fn with_opened_source_and_superblock<R>(
+        &self,
+        f: impl FnOnce(&OpenedSource<'_>, &Superblock) -> R,
+    ) -> R {
+        match &self.backend {
+            Backend::InMemory(bytes) => f(
+                &OpenedSource::from_bytes(bytes, ImageFormat::new(self.widths, self.address_map())),
+                &self.superblock,
+            ),
+            Backend::Streaming(source) => f(
+                &OpenedSource::from_source(
+                    source.as_ref(),
+                    ImageFormat::new(self.widths, self.address_map()),
+                ),
+                &self.superblock,
+            ),
+            Backend::Swmr(source) => f(
+                &OpenedSource::from_source(
+                    source.as_ref(),
+                    ImageFormat::new(self.widths, self.address_map()),
+                ),
+                &self.superblock,
+            ),
+            Backend::Edit(engine) => {
+                let engine = engine
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                f(&engine.opened_source(), engine.superblock())
+            }
         }
     }
 }

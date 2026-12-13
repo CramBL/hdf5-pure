@@ -204,7 +204,7 @@ fn a_copied_compact_reference_dataset_is_screened(#[case] address: u64, #[case] 
         &tree,
         crate::file_writer::WIDTHS,
         &invalidated,
-        &OpenedSource::for_test(
+        &OpenedSource::from_source(
             &empty,
             ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
         ),
@@ -238,7 +238,7 @@ fn a_copied_reference_dataset_without_layout_is_rejected() {
         &no_layout,
         crate::file_writer::WIDTHS,
         &invalidated,
-        &OpenedSource::for_test(
+        &OpenedSource::from_source(
             &empty,
             ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
         ),
@@ -276,7 +276,7 @@ fn a_copy_whose_committed_datatype_cannot_be_read_reports_the_read_failure() {
         &tree,
         crate::file_writer::WIDTHS,
         &invalidated,
-        &OpenedSource::for_test(
+        &OpenedSource::from_source(
             &empty,
             ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
         ),
@@ -486,7 +486,7 @@ fn a_copied_reference_attribute_is_screened_in_both_storages(
         &tree,
         crate::file_writer::WIDTHS,
         &invalidated,
-        &OpenedSource::for_test(
+        &OpenedSource::from_source(
             &empty,
             ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
         ),
@@ -516,7 +516,7 @@ fn a_copy_nested_past_the_native_stack_is_screened_written_and_dropped() {
                 &tree,
                 crate::file_writer::WIDTHS,
                 &invalidated,
-                &OpenedSource::for_test(
+                &OpenedSource::from_source(
                     &BytesSource::new(Vec::new()),
                     ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
                 ),
@@ -704,7 +704,7 @@ fn read_object_with_messages(
 ) -> Result<ObjModel, Error> {
     let header = v2_bytes::Header::new().messages(messages).build();
     WriteEngine::read_object(
-        &OpenedSource::for_test(
+        &OpenedSource::from_source(
             &BytesSource::new(header.as_slice()),
             ImageFormat::new(
                 crate::file_writer::WIDTHS,
@@ -2031,7 +2031,7 @@ fn chunked_copies_reject_invalid_payload_extents(
     image.extend_from_slice(&header);
     image.resize(usize::try_from(base + 256).unwrap(), 0);
     let source = BytesSource::new(&image);
-    let source = OpenedSource::for_test(
+    let source = OpenedSource::from_source(
         &source,
         ImageFormat::new(
             crate::file_writer::WIDTHS,
@@ -2052,7 +2052,7 @@ fn chunked_copies_reject_invalid_payload_extents(
 
 fn copy_reader<'a>(src: &'a BytesSource<&'a [u8]>) -> CopyReader<'a> {
     CopyReader {
-        src: OpenedSource::for_test(
+        src: OpenedSource::from_source(
             src,
             ImageFormat::new(
                 crate::file_writer::WIDTHS,

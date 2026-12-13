@@ -42,7 +42,7 @@ fn dense_group_reads_preserve_metadata_ownership_and_cache_admission(
     let source: &dyn Source = if owned { &allocating } else { &borrowed };
     let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(8192));
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
-    let opened = OpenedSource::for_test(&cached, ImageFormat::new(widths, addresses));
+    let opened = OpenedSource::from_source(&cached, ImageFormat::new(widths, addresses));
     let stored = opened.physical_view().stored();
     let first = group_v2::resolve_dense_entries_from_source(
         &stored,

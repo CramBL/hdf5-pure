@@ -497,7 +497,7 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
     assert_eq!(located.superblock.offset_size.get(), widths.offsets.get());
     assert_eq!(located.superblock.length_size.get(), widths.lengths.get());
     let addresses = AddressMap::from_effective_base(located.superblock.base_address);
-    let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
+    let opened = OpenedSource::from_source(&source, ImageFormat::new(widths, addresses));
     let root = WriteEngine::gather_oh_messages(
         &source,
         addresses
@@ -710,7 +710,7 @@ fn reference_inspection_skips_dataset_values(
     let source = BytesSource::new(bytes.as_slice());
     let located = superblock::read(&SourceReader::new(&source)).unwrap();
     let addresses = AddressMap::from_effective_base(located.superblock.base_address);
-    let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
+    let opened = OpenedSource::from_source(&source, ImageFormat::new(widths, addresses));
     let dataset = group_v2::resolve_path_any(
         opened.physical_view(),
         AccessMode::ReadOnly,
@@ -739,7 +739,7 @@ fn reference_inspection_skips_dataset_values(
         reads: RefCell::new(Vec::new()),
         failure: None,
     };
-    let opened = OpenedSource::for_test(&audit, ImageFormat::new(widths, addresses));
+    let opened = OpenedSource::from_source(&audit, ImageFormat::new(widths, addresses));
     let proof = if offsets == OffsetWidth::Eight {
         reference_patch::prove_free_of_references(&opened, &located.superblock, widths, 1000)
             .unwrap()
@@ -839,7 +839,7 @@ fn narrow_reference_inspection_preserves_source_failures(
         }),
     };
     let error = reference_patch::preflight_narrow_references(
-        &OpenedSource::for_test(&audit, ImageFormat::new(widths, addresses)),
+        &OpenedSource::from_source(&audit, ImageFormat::new(widths, addresses)),
         &located.superblock,
         widths,
         1,
