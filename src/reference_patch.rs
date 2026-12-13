@@ -943,8 +943,8 @@ mod tests {
     use crate::datatype::ReferenceType;
     use crate::edit;
     use crate::message_flags::MessageFlags;
-    use crate::reader::OpenedSource;
     use crate::source::BytesSource;
+    use crate::source::OpenedSource;
     use crate::type_builders;
     use crate::width::{LengthWidth, OffsetWidth};
 

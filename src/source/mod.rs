@@ -7,16 +7,17 @@
 
 #[cfg(feature = "std")]
 mod backend;
+mod opened;
 mod original;
 #[cfg(test)]
 mod test_views;
 
-pub(crate) use hdf5_pure_core::Source;
 #[cfg(any(feature = "std", test, doc))]
-pub(crate) use hdf5_pure_core::{MetadataCacheConfig, MetadataCacheStats};
+pub(crate) use hdf5_pure_core::MetadataCacheConfig;
+pub(crate) use hdf5_pure_core::MetadataCacheStats;
+pub(crate) use hdf5_pure_core::Source;
 #[cfg(test)]
 pub(crate) use hdf5_pure_io::__private::BaseOffsetSource;
-#[cfg(any(feature = "std", test, doc))]
 pub(crate) use hdf5_pure_io::__private::BytesSource;
 #[cfg(any(feature = "std", test, doc))]
 pub(crate) use hdf5_pure_io::__private::MetadataCachingSource;
@@ -35,8 +36,10 @@ pub(crate) use hdf5_pure_metadata::__private::StoredView;
 #[cfg(feature = "std")]
 pub use backend::ReadSeekSource;
 
+pub(crate) use opened::OpenedSource;
+pub(crate) use original::OriginalSource;
 #[cfg(any(feature = "std", test, doc))]
-pub(crate) use original::{OriginalSource, OriginalSourceReader};
+pub(crate) use original::OriginalSourceReader;
 
 #[cfg(test)]
 pub(crate) use test_views::{physical_view, stored_view, zero_base_bytes, zero_base_source};

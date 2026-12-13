@@ -102,11 +102,9 @@ impl<S: OriginalSource + ?Sized> Clone for OriginalSourceReader<'_, S> {
 impl<S: OriginalSource + ?Sized> Copy for OriginalSourceReader<'_, S> {}
 
 mod sealed {
-    #[cfg(feature = "std")]
-    use crate::reader::OpenedSource;
+    use super::super::OpenedSource;
 
     pub trait Sealed {}
 
-    #[cfg(feature = "std")]
     impl Sealed for OpenedSource<'_> {}
 }
