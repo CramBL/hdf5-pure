@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `File` and related portable reading, building, streaming-source, data-producer, and dataset-hash
+  verification APIs are available in `no_std` builds with `alloc`. Filesystem paths, in-place
+  editing, `std::io` adapters, repacking, and MATLAB `.mat` support require the `std` feature
+  ([#1559](https://github.com/CramBL/hdf5-pure/pull/1559)).
 - `File::copy_from` accepts streaming, custom-source, and read-write files as copy sources in
   addition to buffered files, reading the committed state of a read-write source
   ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).

@@ -1797,12 +1797,12 @@ impl DatasetBuilder {
     ///
     /// Sets the current shape to `dims`, where an empty slice describes a scalar. Chunk
     /// geometry, maximum shape, filters, and fill settings can be configured separately.
-    /// File builders and `Group::create_dataset` support these
+    /// File builders and [`Group::create_dataset`](crate::Group::create_dataset) support these
     /// declarations in new and writable files.
     ///
     /// For a zero-element chunked dataset with one unlimited dimension, the writer also defers
     /// index allocation. The layout stores an undefined Extensible Array address until the first
-    /// nonempty `Dataset::append` or buffered flush. Empty appends leave
+    /// nonempty [`Dataset::append`](crate::Dataset::append) or buffered flush. Empty appends leave
     /// storage unallocated. Dataset creation checks the schema before allocating storage.
     ///
     /// File finalization and editor staging return [`FormatError::ConflictingDatasetStorage`]
@@ -1826,6 +1826,32 @@ impl DatasetBuilder {
     ///     assert_eq!(&bytes[..4], b"\x89HDF");
     ///     Ok(())
     /// }
+    /// ```
+    ///
+    /// Creates an empty dataset and appends its first values:
+    ///
+    /// ```
+    /// use hdf5_pure_core::MaxExtent;
+    /// use hdf5_pure_engine::{File, FileBuilder, make_f64_type};
+    ///
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("temperature.h5");
+    /// let mut builder = FileBuilder::new();
+    /// builder
+    ///     .create_dataset("temperature")
+    ///     .with_unallocated_storage(make_f64_type(), &[0])
+    ///     .with_chunks(&[512])
+    ///     .with_maxshape(&[MaxExtent::Unlimited]);
+    /// builder.write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// let mut dataset = file.dataset("temperature")?;
+    /// assert_eq!(dataset.shape()?, [0]);
+    /// assert!(dataset.chunks()?.is_empty());
+    /// dataset.append(&[18.5_f64, 19.0])?;
+    /// assert_eq!(dataset.read_f64()?, [18.5, 19.0]);
+    /// drop(dataset);
+    /// file.close()?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn with_unallocated_storage(&mut self, datatype: Datatype, dims: &[u64]) -> &mut Self {
         self.datatype = Some(datatype);
