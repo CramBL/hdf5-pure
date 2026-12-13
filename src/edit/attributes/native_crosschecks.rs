@@ -63,7 +63,7 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
             WriteEngine::gather_oh_messages(&source, PhysicalAddress::new(root), addresses, widths)
                 .unwrap();
         assert!(!super::region_uses_dense_attrs(&region).unwrap());
-        let source = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
+        let source = OpenedSource::from_source(&source, ImageFormat::new(widths, addresses));
         let slots = super::read_attr_slots(&source, &region).unwrap().0;
         assert_eq!(
             slots["original"].attribute.message().raw_data.len(),

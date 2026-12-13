@@ -148,7 +148,7 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
     );
     let plan = {
         let source = BytesSource::new(bytes.as_slice());
-        let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
+        let opened = OpenedSource::from_source(&source, ImageFormat::new(widths, addresses));
         let dataset_addr = ObjectId::resolve(addresses, object_header_address).unwrap();
         let region = WriteEngine::gather_oh_messages(
             &source,
@@ -409,7 +409,7 @@ fn finite_append_rejects_growth_beyond_native_maximum(
     let mut builder = AppendBuilder::new();
     builder.append(&[4_u32, 5]);
     let error = WriteEngine::prepare_append(
-        &OpenedSource::for_test(&source, ImageFormat::new(widths, addresses)),
+        &OpenedSource::from_source(&source, ImageFormat::new(widths, addresses)),
         ObjectId::resolve(addresses, object_header_address).unwrap(),
         &builder,
         widths,

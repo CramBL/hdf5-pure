@@ -137,7 +137,7 @@ fn dense_copy_inspects_datatypes_before_short_values(
     let located = superblock::read(bytes.as_slice()).unwrap();
     let addresses = AddressMap::from_effective_base(located.superblock.base_address);
     let object = WriteEngine::read_object(
-        &OpenedSource::for_test(&source, ImageFormat::new(located.widths, addresses)),
+        &OpenedSource::from_source(&source, ImageFormat::new(located.widths, addresses)),
         AccessMode::ReadOnly,
         ObjectId::new(
             addresses

@@ -51,7 +51,7 @@ fn native_attributes_end_at_their_values(
     let located = superblock::read(image.as_slice()).unwrap();
     let widths = located.widths;
     let addresses = AddressMap::from_effective_base(located.superblock.base_address);
-    let source = OpenedSource::for_test(&bytes, ImageFormat::new(widths, addresses));
+    let source = OpenedSource::from_source(&bytes, ImageFormat::new(widths, addresses));
     let root = addresses
         .to_physical(located.superblock.root_group_address)
         .unwrap()

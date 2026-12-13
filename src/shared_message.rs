@@ -217,7 +217,7 @@ mod tests {
             );
         }
         let source = BytesSource::new(image);
-        let opened = OpenedSource::for_test(
+        let opened = OpenedSource::from_source(
             &source,
             ImageFormat::new(WIDTHS, AddressMap::from_effective_base(BaseAddress::new(0))),
         );

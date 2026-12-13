@@ -180,7 +180,7 @@ fn a_complete_source_open_reads_the_extension_once(
             )
             .unwrap();
             let empty = OpeningMetadata::from_message(
-                OpenedSource::for_test(
+                OpenedSource::from_source(
                     source.as_ref(),
                     ImageFormat::new(widths, opened.address_map()),
                 )

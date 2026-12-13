@@ -105,7 +105,7 @@ fn link_inspection_classifies_user_links_and_malformed_records(
         Vec::new()
     };
     let error = group_links::inspect(
-        &OpenedSource::for_test(
+        &OpenedSource::from_source(
             &BytesSource::new(bytes),
             ImageFormat::new(
                 widths(),
@@ -202,7 +202,7 @@ fn inspection_preserves_encoded_names_and_targets(
     let mut source = vec![0xAC; usize::try_from(effective_base).unwrap()];
     source.extend_from_slice(&bytes[512..]);
     let inspected = group_links::inspect(
-        &OpenedSource::for_test(
+        &OpenedSource::from_source(
             &BytesSource::new(&source),
             ImageFormat::new(
                 widths,
@@ -264,7 +264,7 @@ fn dense_inspection_preserves_metadata_ownership_and_cache_admission(
     };
     let source: &dyn Source = if owned { &allocating } else { &borrowed };
     let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(8192));
-    let opened = OpenedSource::for_test(
+    let opened = OpenedSource::from_source(
         &cached,
         ImageFormat::new(
             widths(),
@@ -373,7 +373,7 @@ fn dense_inspection_preserves_node_range_errors(#[case] overflow: bool, #[case] 
     )
     .unwrap();
     let error = group_links::inspect(
-        &OpenedSource::for_test(
+        &OpenedSource::from_source(
             &BytesSource::new(&physical),
             ImageFormat::new(
                 widths(),
@@ -419,7 +419,7 @@ fn dense_inspection_rejects_unsupported_heap_configurations(
         .unwrap();
     bytes[512..512 + encoded.len()].copy_from_slice(&encoded);
     let error = group_links::inspect(
-        &OpenedSource::for_test(
+        &OpenedSource::from_source(
             &BytesSource::new(bytes),
             ImageFormat::new(widths(), addresses()),
         ),
@@ -490,7 +490,7 @@ fn dense_inspection_rejects_inconsistent_index_metadata(
         .into_value();
     change(&mut bytes, &info);
     let error = group_links::inspect(
-        &OpenedSource::for_test(
+        &OpenedSource::from_source(
             &BytesSource::new(bytes),
             ImageFormat::new(widths(), addresses()),
         ),
@@ -521,7 +521,7 @@ fn dense_group_inspector_reports_reserved_bits_in_managed_heap_ids() {
     bytes[at + btree_v2::NODE_PREFIX + size_of::<u32>()] |= RESERVED_HEAP_ID_BIT;
     update_checksum(&mut bytes, at, usize::from(btree_v2::LINK_NAME_RECORD_SIZE));
     let error = group_links::inspect(
-        &OpenedSource::for_test(
+        &OpenedSource::from_source(
             &BytesSource::new(bytes),
             ImageFormat::new(widths(), addresses()),
         ),
@@ -571,7 +571,7 @@ fn compact_inspection_rejects_inconsistent_metadata(
     let (bytes, mut region) = fixture(one_link_storage(), false);
     change(&mut region);
     let error = group_links::inspect(
-        &OpenedSource::for_test(
+        &OpenedSource::from_source(
             &BytesSource::new(bytes),
             ImageFormat::new(widths(), addresses()),
         ),
