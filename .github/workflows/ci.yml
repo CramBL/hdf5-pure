@@ -160,6 +160,7 @@ jobs:
         with:
           report_type: test_results
           files: target/nextest/ci/junit.xml
+          disable_search: true
           flags: unit
           use_oidc: true
           fail_ci_if_error: false
@@ -217,6 +218,7 @@ jobs:
         with:
           report_type: test_results
           files: target/nextest/extended/junit.xml
+          disable_search: true
           flags: extended
           use_oidc: true
           fail_ci_if_error: false
