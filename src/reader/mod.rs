@@ -1,9 +1,7 @@
 //! Reading API: File, Dataset, and Group handles for reading HDF5 files.
 
 use alloc::collections::BTreeMap;
-use std::fs;
 use std::num::{NonZeroU64, NonZeroUsize};
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
@@ -25,7 +23,6 @@ use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_data::__private::{self as data, CheckedVlDescriptors, ElementDecoder};
-use hdf5_pure_fs::__private::FileBackend;
 
 #[cfg(test)]
 use crate::FileSpacePageSize;
@@ -65,7 +62,6 @@ use crate::CompoundType;
 use crate::FileSpaceStrategy;
 use crate::FillTime;
 use crate::LinkPhaseChange;
-use crate::SuperblockVersion;
 use crate::VlenStringReadOptions;
 use crate::address::ImageFormat;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
@@ -79,6 +75,7 @@ use crate::dataspace::{Dataspace, MaxExtent};
 use crate::datatype::{Datatype, ReferenceType};
 use crate::error::{Error, FormatError};
 use crate::extension::{OpeningMetadata, SharedTableSummary};
+#[cfg(doc)]
 use crate::file_create_properties::FileCreateProperties;
 use crate::file_lock::{self, FileLocking, OpenIntent, OpenTarget, WriteMarkPolicy};
 use crate::file_space_info::FileSpaceInfo;
@@ -99,14 +96,12 @@ use crate::group::v2::storage::{DenseLinkInspectionError, GroupLinkInspectionErr
 use crate::layout_info::{
     Chunk, ChunkExt, ChunkIndex, ChunkIndexExt, Filter, FilterExt, FilterId, Layout,
 };
-use crate::libver::{LibVer, LibVerExt};
+use crate::libver::LibVer;
 use crate::link_phase_change::LinkPhaseChangeExt;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_header::{HeaderMessage, MessageFilter, ObjectClass, ObjectHeader};
 use crate::object_path::{LinkName, LinkNameBuf, ObjectPath, ObjectPathBuf};
-#[cfg(test)]
-use crate::page_publication_failure::PagePublicationFailure;
 use crate::read_execution::{self, RegionReadPlan};
 use crate::read_region::{ReadRegion, RegionRequest};
 use crate::read_spec::{RawReadSpec, RawReadStorage};
@@ -129,16 +124,17 @@ use crate::source::ValidatedSource;
 use crate::superblock;
 use crate::superblock::LocatedSuperblock;
 use crate::superblock::Superblock;
-use crate::swmr_source::{
-    self, ChecksumMismatchError, RefreshableSource, RefreshedSuperblock,
-    SWMR_METADATA_READ_ATTEMPTS, SwmrSource,
-};
+#[cfg(doc)]
+use crate::swmr_source::SWMR_METADATA_READ_ATTEMPTS;
+use crate::swmr_source::{ChecksumMismatchError, SwmrSource};
 use crate::types::{self, DType};
 use crate::width::FormatWidths;
 
+mod fs;
 mod opened_source;
 mod parsed_header;
 
+pub use self::fs::is_hdf5;
 pub(crate) use parsed_header::ParsedHeader;
 
 #[cfg(test)]
@@ -844,25 +840,6 @@ impl DatasetAccessProperties {
     }
 }
 
-/// Returns `Ok(true)` if the file at `path` contains the HDF5 signature at an address where a
-/// superblock may start.
-///
-/// Reads at most 15 bytes at byte 0, byte 512, and each address twice the previous one, up to the
-/// signature or the end of the file. Returns `Ok(true)` for a file whose bytes after the signature
-/// are truncated or malformed. [`File::open`] parses the superblock and the rest of the file.
-/// `H5Fis_accessible` makes the same check.
-///
-/// # Errors
-///
-/// Returns an [`io::Error`](std::io::Error) if opening the file, reading its metadata, or reading
-/// it fails.
-pub fn is_hdf5<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<bool> {
-    let source = FileBackend::open(path)?;
-    superblock::find_signature(&SourceReader::new(&source))
-        .map(|address| address.is_some())
-        .map_err(std::io::Error::other)
-}
-
 /// Returns `true` if `data` contains the HDF5 signature at an address where a superblock may
 /// start.
 ///
@@ -960,43 +937,6 @@ impl Drop for FileInner {
 }
 
 impl FileInner {
-    /// Opens the HDF5 file at `path` for positioned, on-demand reads.
-    pub fn open<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
-        Self::open_with_options(path, FileAccessProperties::new())
-    }
-
-    /// Opens the HDF5 file at `path` for positioned, on-demand reads with explicit access
-    /// properties.
-    pub fn open_with_options<P: AsRef<std::path::Path>>(
-        path: P,
-        properties: FileAccessProperties,
-    ) -> Result<Self, Error> {
-        let source = FileBackend::open(path.as_ref()).map_err(Error::Io)?;
-        Self::streaming(
-            source,
-            AccessMode::ReadOnly,
-            properties,
-            OpenTarget::path(path.as_ref()),
-        )
-    }
-
-    /// Opens the file at `path` for streaming reads whose object header parses are
-    /// made under `access_mode`. A parse under [`AccessMode::ReadWrite`] rejects a
-    /// message of a type this crate cannot name that a decoder with write access
-    /// must understand.
-    pub(crate) fn open_with_access_mode(
-        path: &std::path::Path,
-        access_mode: AccessMode,
-    ) -> Result<Self, Error> {
-        let source = FileBackend::open(path).map_err(Error::Io)?;
-        Self::streaming(
-            source,
-            access_mode,
-            FileAccessProperties::new(),
-            OpenTarget::path(path),
-        )
-    }
-
     /// Open an HDF5 file from any [`Source`], reading metadata and chunks on
     /// demand as [`open`](Self::open) does.
     pub fn from_source<S: Source + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
@@ -1058,45 +998,6 @@ impl FileInner {
         ))
     }
 
-    /// Opens an HDF5 file for single-writer/multiple-reader access with positioned I/O.
-    pub fn open_swmr<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
-        Self::open_swmr_with_options(path, FileAccessProperties::new())
-    }
-
-    /// Opens an HDF5 file for SWMR reading with positioned I/O and explicit access properties.
-    ///
-    /// Applies both the metadata-cache and chunk-cache settings from `properties`.
-    pub fn open_swmr_with_options<P: AsRef<std::path::Path>>(
-        path: P,
-        properties: FileAccessProperties,
-    ) -> Result<Self, Error> {
-        let source = FileBackend::open(path.as_ref()).map_err(Error::Io)?;
-        Self::open_swmr_source(source, properties, OpenTarget::path(path.as_ref()))
-    }
-
-    fn open_swmr_source<S: RefreshableSource + 'static>(
-        source: S,
-        properties: FileAccessProperties,
-        target: OpenTarget<'_>,
-    ) -> Result<Self, Error> {
-        let swmr = SwmrSource::new(source, properties.metadata_cache);
-        let (superblock, widths, opened) =
-            swmr.retry_checksum_read(|source| Self::parse_superblock(&SourceReader::new(source)))?;
-        if superblock.version() != SWMR_SUPERBLOCK_VERSION {
-            opened.require_complete(swmr.refreshed_len())?;
-        }
-        file_lock::check_status_flags(&superblock, OpenIntent::SwmrRead, target)?;
-        Ok(Self::from_parts(
-            Backend::Swmr(Box::new(swmr)),
-            AccessMode::ReadOnly,
-            superblock,
-            widths,
-            opened,
-            None,
-            properties,
-        ))
-    }
-
     /// Open an HDF5 file from an in-memory byte vector.
     pub fn from_bytes(data: Vec<u8>) -> Result<Self, Error> {
         Self::from_bytes_with_options(data, FileAccessProperties::new())
@@ -1118,22 +1019,6 @@ impl FileInner {
             None,
             properties,
         ))
-    }
-
-    /// Open an existing HDF5 file for reading **and** in-place editing, applying
-    /// `properties` (its [`FileLocking`] policy governs the OS file lock held for
-    /// the file's life, and its chunk cache is the file-wide default).
-    fn open_rw<P: AsRef<std::path::Path>>(
-        path: P,
-        properties: FileAccessProperties,
-    ) -> Result<Self, Error> {
-        let session = WriteEngine::open_rw_prepared(
-            path.as_ref(),
-            properties.metadata_cache,
-            properties.locking,
-            properties.persisted_free_space_policy,
-        )?;
-        Self::from_opening_session(session, properties)
     }
 
     /// Wraps an existing [`WriteEngine`] with a fresh extension-metadata read.
@@ -1182,49 +1067,6 @@ impl FileInner {
             extension,
             properties,
         ))
-    }
-
-    /// Opens a bounded SWMR writer with no OS lock and the superblock SWMR-write flag raised.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Format`] if `properties` holds unsatisfiable library-version bounds, and
-    /// [`Error::EditUnsupported`] if the caller configures a page buffer or library-version bounds
-    /// below [`LibVer::V110`]. Returns the opening errors of [`WriteEngine::open_swmr_prepared`]
-    /// and the configuration or address errors of
-    /// [`from_opening_session`](Self::from_opening_session).
-    fn open_swmr_writer<P: AsRef<std::path::Path>>(
-        path: P,
-        properties: FileAccessProperties,
-    ) -> Result<Self, Error> {
-        // SWMR requires a version 3 superblock because neither library reads
-        // the SWMR-write flag on older superblocks. Reject bounds that restrict
-        // output to the 1.8 format before writing status flags.
-        if let Some((low, high)) = properties.libver_bounds
-            && LibVer::resolve_writable(Some((low, high))).map_err(Error::Format)? < LibVer::V110
-        {
-            return Err(Error::EditUnsupported(
-                "the SWMR writer requires a version 3 superblock, which is the v1.10 format; \
-                 raise the FileAccessProperties library-version bound to open it",
-            ));
-        }
-        // A SWMR reader follows the writer's ordered phases as they become
-        // visible, so coalescing writes would expose an inconsistent state.
-        if properties.page_buffer_size != 0 {
-            return Err(Error::EditUnsupported(
-                "the SWMR writer cannot buffer its writes: its readers observe the order they \
-                 become visible in; leave FileAccessProperties::with_page_buffer_size unset to \
-                 open it",
-            ));
-        }
-        let session = WriteEngine::open_swmr_prepared(
-            path,
-            properties.metadata_cache,
-            properties.sync_policy,
-        )?;
-        let mut inner = Self::from_opening_session(session, properties)?;
-        inner.swmr_write = true;
-        Ok(inner)
     }
 
     /// After the caller has confirmed a [`Backend::Edit`] backend, gate the
@@ -1739,64 +1581,6 @@ impl FileInner {
                 OpeningMetadata::read(source.physical_view(), self.access_mode, &self.superblock)
                     .into_table()
             }),
-        }
-    }
-
-    /// Refreshes the file's length, superblock, and metadata cache from disk after a concurrent
-    /// writer appends data.
-    ///
-    /// Queries the updated file length, re-parses and checksum-validates the superblock through
-    /// positioned I/O without buffering the whole file, invalidates cached metadata, reloads the
-    /// shared-message table, and advances the file's revision counters. Makes up to 100 attempts
-    /// with linear microsecond pauses on transient superblock parse failures. Preserves the
-    /// previous file length, superblock, metadata cache, and revisions if refreshing fails.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::SwmrUnsupported`] if the file was not opened with [`File::open_swmr`] or
-    /// [`File::open_swmr_with_options`], [`Error::Io`] if querying the file's length fails, or the
-    /// last parse error if superblock validation fails across all attempts.
-    pub fn refresh(&mut self) -> Result<(), Error> {
-        let Backend::Swmr(swmr) = &mut self.backend else {
-            return Err(Error::SwmrUnsupported);
-        };
-
-        let mut attempt = 0;
-        loop {
-            let parsed = swmr
-                .try_refresh(|source| {
-                    let (superblock, widths, opened) =
-                        Self::parse_superblock(&SourceReader::new(source))?;
-                    Ok(RefreshedSuperblock {
-                        superblock,
-                        widths,
-                        opened,
-                    })
-                })
-                .map_err(Error::Io)?;
-            match parsed {
-                Ok(RefreshedSuperblock {
-                    superblock,
-                    widths,
-                    opened,
-                }) => {
-                    swmr.invalidate_metadata_cache();
-                    self.superblock = superblock;
-                    self.widths = widths;
-                    self.opened = opened;
-                    self.sohm_table = self.read_sohm_table();
-                    *self.content_revision.get_mut() += 1;
-                    *self.address_revision.get_mut() += 1;
-                    return Ok(());
-                }
-                Err(error) => {
-                    attempt += 1;
-                    if attempt >= SWMR_METADATA_READ_ATTEMPTS {
-                        return Err(error);
-                    }
-                    swmr_source::sleep_before_retry(attempt);
-                }
-            }
         }
     }
 
@@ -2400,92 +2184,6 @@ impl std::fmt::Debug for File {
 }
 
 impl File {
-    /// Opens the HDF5 file at `path`, reading metadata and dataset storage on demand.
-    ///
-    /// Uses positioned I/O without buffering the whole file in memory, so memory use scales with
-    /// the metadata parsed and the dataset regions read. Files larger than the process address
-    /// space can be opened directly. [`File::from_bytes`] reads an in-memory byte vector, and
-    /// [`File::open_swmr`] follows a file that a concurrent writer is appending to.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Io`] if opening `path` or querying its length fails, and
-    /// [`FormatError::Source`] through [`Error::Format`] if reading the file fails.
-    ///
-    /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if the physical file is
-    /// shorter than the recorded EOF after relocation. Bytes after that position are permitted.
-    ///
-    /// Returns [`Error::FileMarkedInUse`] if the version-3 superblock's status flags mark
-    /// the file as open for writing. `H5Fopen` makes the same check. The flag marks a live writer
-    /// or one that exited without closing the file.
-    /// [`clear_status_flags`](Self::clear_status_flags) clears a stale flag,
-    /// [`open_swmr`](Self::open_swmr) follows a live SWMR writer, and
-    /// [`from_bytes`](Self::from_bytes) reads the bytes its caller already holds without the check,
-    /// which is the way to read a flagged file on a read-only mount.
-    pub fn open<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
-        Ok(File {
-            inner: Arc::new(FileInner::open(path)?),
-        })
-    }
-
-    /// Opens the HDF5 file at `path` for on-demand reads with explicit access properties.
-    ///
-    /// [`MetadataCacheConfig`] controls caching of metadata reads, and [`ChunkCacheConfig`]
-    /// sets the file-wide default for dataset chunk caches.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`File::open`], subject to `properties`.
-    pub fn open_with_options<P: AsRef<std::path::Path>>(
-        path: P,
-        properties: FileAccessProperties,
-    ) -> Result<Self, Error> {
-        Ok(File {
-            inner: Arc::new(FileInner::open_with_options(path, properties)?),
-        })
-    }
-
-    /// Opens the HDF5 file at `path`, delegating to [`File::open`].
-    ///
-    /// Deprecated alias for [`File::open`], which reads metadata and dataset storage on demand
-    /// with positioned I/O.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`File::open`].
-    #[deprecated(note = "use `File::open` instead")]
-    pub fn open_streaming<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
-        Self::open(path)
-    }
-
-    /// Opens the HDF5 file at `path` with explicit access properties, delegating to
-    /// [`File::open_with_options`].
-    ///
-    /// Deprecated alias for [`File::open_with_options`].
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`File::open_with_options`].
-    #[deprecated(note = "use `File::open_with_options` instead")]
-    pub fn open_streaming_with_options<P: AsRef<std::path::Path>>(
-        path: P,
-        properties: FileAccessProperties,
-    ) -> Result<Self, Error> {
-        Self::open_with_options(path, properties)
-    }
-
-    /// Opens the file at `path` for the streaming reads of a repack, whose object
-    /// header parses are made under the `access_mode` the caller's
-    /// [`RepackOptions`](crate::RepackOptions) gives.
-    pub(crate) fn open_with_access_mode(
-        path: &std::path::Path,
-        access_mode: AccessMode,
-    ) -> Result<Self, Error> {
-        Ok(File {
-            inner: Arc::new(FileInner::open_with_access_mode(path, access_mode)?),
-        })
-    }
-
     /// Opens an HDF5 image from a [`Source`], fetching metadata and data on demand.
     ///
     /// This is the streaming open for a caller whose bytes are not a path: an
@@ -2571,56 +2269,6 @@ impl File {
         })
     }
 
-    /// Opens the HDF5 file at `path` for single-writer/multiple-reader access.
-    ///
-    /// Reads metadata and dataset storage on demand with positioned I/O without buffering the
-    /// whole file in memory. Retains a live file handle so [`File::refresh`] can update the
-    /// superblock and invalidate cached metadata after a concurrent writer appends data. With a
-    /// version-3 superblock, the physical file may be shorter than the recorded EOF while the
-    /// writer extends it. Each metadata or data read must have its requested bytes available.
-    ///
-    /// During open and subsequent reads, the reader retries metadata reads that fail with
-    /// [`FormatError::ChecksumMismatch`] up to a bounded number of attempts with linear
-    /// microsecond pauses, invalidating cached metadata on each mismatch. It returns any other
-    /// error on the first attempt.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Io`] if opening `path` or querying its length fails, and
-    /// [`FormatError::Source`] through [`Error::Format`] if reading the file fails.
-    /// Returns [`FormatError::ChecksumMismatch`] through [`Error::Format`] if superblock checksum
-    /// validation fails across all attempts.
-    /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if the superblock version
-    /// is 0, 1, or 2 and the physical file is shorter than the recorded EOF after relocation.
-    /// Returns [`Error::FileMarkedInUse`] if exactly one of the version-3 superblock's write-access
-    /// bit 0 and SWMR-write bit 2 is set. A file with both flags set can be read alongside
-    /// its SWMR writer.
-    #[doc(alias = "H5F_ACC_SWMR_READ")]
-    pub fn open_swmr<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
-        Ok(File {
-            inner: Arc::new(FileInner::open_swmr(path)?),
-        })
-    }
-
-    /// Opens the HDF5 file at `path` for SWMR reading with explicit access properties.
-    ///
-    /// [`MetadataCacheConfig`] controls caching of metadata reads, and [`ChunkCacheConfig`] sets
-    /// the file-wide default for dataset chunk caches. [`File::refresh`] invalidates cached
-    /// metadata entries after validating the updated superblock, and the reader also invalidates
-    /// them on each metadata checksum mismatch during open or subsequent reads.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`File::open_swmr`].
-    pub fn open_swmr_with_options<P: AsRef<std::path::Path>>(
-        path: P,
-        properties: FileAccessProperties,
-    ) -> Result<Self, Error> {
-        Ok(File {
-            inner: Arc::new(FileInner::open_swmr_with_options(path, properties)?),
-        })
-    }
-
     /// Opens an HDF5 image from an in-memory byte vector.
     ///
     /// # Errors
@@ -2644,135 +2292,6 @@ impl File {
     ) -> Result<Self, Error> {
         Ok(File {
             inner: Arc::new(FileInner::from_bytes_with_options(data, properties)?),
-        })
-    }
-
-    /// Opens an existing HDF5 file for reading and editing.
-    ///
-    /// Unlike [`open`](Self::open) (read-only), this takes an exclusive
-    /// OS file lock held for the file's life and lets owned handles modify the
-    /// file — immediate [`Dataset::append`]s, plus [`Dataset::write`]/`set_attr`,
-    /// [`Group::create_dataset`]/`create_group`/`delete`/`set_attr`, and
-    /// [`copy`](Self::copy)/[`copy_from`](Self::copy_from) staged until
-    /// [`commit`](Self::commit). The editor preserves the file's independent address and length
-    /// widths of 2, 4, or 8 bytes. The superblock must be at its base address. A canonical
-    /// userblock, as in a MATLAB `.mat` file, is supported.
-    ///
-    /// The fast immediate [`Dataset::append`] additionally requires a
-    /// latest-format (version-2/3) file with no userblock and an
-    /// eligible Extensible Array, Fixed Array, or Single Chunk dataset. See [`Dataset::append`] for
-    /// dataset requirements. [`Dataset::append_staged`] supports other eligible chunk indexes.
-    ///
-    /// A [`FileSpaceStrategy::Page`] file with persistence disabled supports staged edits with
-    /// bounded positioned I/O. Allocations use fresh typed pages after the original
-    /// allocated region and physical extent, aligned relative to the effective base.
-    /// Freed space remains unavailable, and persistence stays
-    /// disabled. Commits require supported attribute storage and a tree proved free of object
-    /// references. Immediate append, SWMR writing, and page buffering are unsupported in this mode.
-    ///
-    /// Two things can turn this open away because another writer holds the file:
-    /// the exclusive OS lock, reported as
-    /// [`Error::FileLocked`], and the superblock's
-    /// status-flags byte, reported as
-    /// [`Error::FileMarkedInUse`]. The second
-    /// covers what the first cannot — a SWMR writer takes no lock, and a writer
-    /// that exited without closing the file leaves the flag behind; recover a
-    /// stale one with [`clear_status_flags`](Self::clear_status_flags).
-    ///
-    /// # Memory
-    ///
-    /// The editor reads and writes through bounded positioned I/O. It holds metadata, configured
-    /// caches, and the content an edit builds, without buffering the whole file in memory.
-    ///
-    /// The editor publishes a large immediate append in whole-chunk batches. An interruption
-    /// between batches can leave a published prefix. Durability depends on the synchronization
-    /// policy and publication ordering.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] for unsupported file layouts.
-    /// Returns [`Error::Format`] for malformed File Space Info or invalid address arithmetic,
-    /// and [`Error::InvalidSpaceOwnershipExtent`] for invalid allocation extents.
-    /// Returns [`Error::FileLocked`] if the file is locked by another process,
-    /// [`Error::FileMarkedInUse`] if its status flags indicate a writer, and [`Error::Io`]
-    /// if opening or reading fails.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use hdf5_pure::{File, FileBuilder, LengthWidth, MaxExtent, OffsetWidth};
-    ///
-    /// # let directory = tempfile::tempdir()?;
-    /// let path = directory.path().join("append.h5");
-    /// let mut builder = FileBuilder::new();
-    /// builder.with_offset_width(OffsetWidth::Two).with_length_width(LengthWidth::Eight);
-    /// builder.create_dataset("samples")
-    ///     .with_i32_data(&[1, 2, 3])
-    ///     .with_chunks(&[4])
-    ///     .with_maxshape(&[MaxExtent::Unlimited]);
-    /// builder.write(&path)?;
-    ///
-    /// let file = File::open_rw(&path)?;
-    /// let mut samples = file.dataset("samples")?;
-    /// samples.append(&[4_i32, 5])?;
-    /// drop(samples);
-    /// file.close()?;
-    ///
-    /// let reopened = File::open(&path)?;
-    /// assert_eq!(reopened.dataset("samples")?.read_i32()?, [1, 2, 3, 4, 5]);
-    /// assert_eq!(reopened.superblock().offset_size, OffsetWidth::Two);
-    /// assert_eq!(reopened.superblock().length_size, LengthWidth::Eight);
-    /// reopened.close()?;
-    /// # Ok::<(), hdf5_pure::Error>(())
-    /// ```
-    #[doc(alias = "H5Fopen")]
-    pub fn open_rw<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
-        Self::open_rw_with_options(path, FileAccessProperties::new())
-    }
-
-    /// Opens an existing file for reading and in-place editing with explicit access properties.
-    ///
-    /// The properties configure the locking policy (the `H5Pset_file_locking` analogue,
-    /// [`FileAccessProperties::with_locking`]), the `fsync` cadence
-    /// ([`FileAccessProperties::with_sync_policy`]), the metadata cache, and the file-wide
-    /// chunk-cache default applied to datasets opened from this file. A read path, such as
-    /// [`File::open_with_options`], takes the same [`FileAccessProperties`] value.
-    ///
-    /// [`FileAccessProperties::with_persisted_free_space_policy`] controls recovery of persisted
-    /// free space. Strict parsing completes before allocator installation or page buffering.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::PersistedFreeSpace`] for a manager read or parse failure under
-    /// [`PersistedFreeSpacePolicy::Strict`]. The error includes the decoded manager context and
-    /// its cause. Other failures are the errors of [`open_rw`](Self::open_rw).
-    pub fn open_rw_with_options<P: AsRef<std::path::Path>>(
-        path: P,
-        properties: FileAccessProperties,
-    ) -> Result<Self, Error> {
-        Ok(File {
-            inner: Arc::new(FileInner::open_rw(path, properties)?),
-        })
-    }
-
-    /// Opens a handle-backed PAGE crosscheck session with one injected publication error.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] unless the file uses nonpersistent PAGE allocation.
-    /// Returns the opening or configuration error if the session cannot be created.
-    #[cfg(test)]
-    pub(crate) fn open_page_publication_failure(
-        path: &Path,
-        failure: PagePublicationFailure,
-        sync: SyncPolicy,
-        gathered: bool,
-    ) -> Result<Self, Error> {
-        Ok(Self {
-            inner: Arc::new(FileInner::from_rw_session(
-                WriteEngine::open_page_publication_failure(path, failure, gathered)?,
-                FileAccessProperties::new().with_sync_policy(sync),
-            )?),
         })
     }
 
@@ -2829,188 +2348,6 @@ impl File {
         Ok(File {
             inner: Arc::new(FileInner::from_rw_session(engine, properties)?),
         })
-    }
-
-    /// Open an existing file for **SWMR** (single-writer/multiple-reader)
-    /// appending: take **no** OS lock (so concurrent readers, and Windows'
-    /// mandatory locks, are never blocked) and raise the superblock's SWMR-write
-    /// flag so a reader may attach with [`File::open_swmr`], the C library's
-    /// `H5F_ACC_SWMR_READ`, or h5py `swmr=True`.
-    ///
-    /// Only immediate [`Dataset::append`] is permitted, and only over the SWMR
-    /// subset — an **unfiltered**, chunk-aligned append, so a concurrent reader
-    /// only ever observes a consistent prefix; a filtered or non-chunk-aligned
-    /// append returns [`Error::SwmrAppendUnsupported`].
-    /// The staged edit surface (`write`/`set_attr`/`create_*`/`delete`/`copy`/
-    /// `commit`) returns
-    /// [`Error::SwmrStagedUnsupported`].
-    /// [`close`](Self::close) clears the SWMR-write flag; a writer that exits
-    /// without a clean close leaves it set — recover with
-    /// [`clear_status_flags`](Self::clear_status_flags). While the flag stands, this
-    /// open is refused with
-    /// [`Error::FileMarkedInUse`], which is what keeps a second writer off a
-    /// file SWMR gives only one (no OS lock is held to do it).
-    ///
-    /// Requires a latest-format (version-3 superblock) file with no userblock,
-    /// no persisted free space, and a strategy other than [`FileSpaceStrategy::Page`].
-    /// Other files are rejected with
-    /// [`Error::SwmrAppendUnsupported`]. The version-3 requirement is the C
-    /// library's: neither library reads the SWMR-write flag back on an older
-    /// superblock, so raising one there would announce the writer to nobody.
-    #[doc(alias = "H5F_ACC_SWMR_WRITE")]
-    pub fn open_swmr_writer<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
-        Self::open_swmr_writer_with_options(path, FileAccessProperties::new())
-    }
-
-    /// Opens an existing file for SWMR appending with explicit access properties.
-    ///
-    /// Reads and writes through bounded positioned I/O without buffering the whole file, applies
-    /// the configured metadata cache, and applies the configured chunk cache as the file-wide
-    /// default for datasets opened from this file. Ignores the locking policy because SWMR
-    /// disables OS locking.
-    ///
-    /// Applies [`SyncPolicy`] to appends and to the superblock SWMR-write flag write. See
-    /// [`open_swmr_writer`](Self::open_swmr_writer) for file and dataset requirements.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if the caller configures a page buffer or
-    /// library-version bounds below [`LibVer::V110`] in `properties`. Returns [`Error::Format`]
-    /// if `properties` holds unsatisfiable library-version bounds or the file metadata is
-    /// malformed, [`Error::Io`] if opening, reading, writing, or syncing fails, and
-    /// [`Error::SwmrAppendUnsupported`] or [`Error::FileMarkedInUse`] as documented on
-    /// [`open_swmr_writer`](Self::open_swmr_writer).
-    pub fn open_swmr_writer_with_options<P: AsRef<std::path::Path>>(
-        path: P,
-        properties: FileAccessProperties,
-    ) -> Result<Self, Error> {
-        Ok(File {
-            inner: Arc::new(FileInner::open_swmr_writer(path, properties)?),
-        })
-    }
-
-    /// Clears superblock status flags left by an interrupted writer.
-    ///
-    /// Clears the flags used by ordinary and SWMR writers, including the crash mark of a
-    /// page-buffered session ([`FileAccessProperties::with_page_buffer_size`]). This is equivalent
-    /// to `h5clear --status` (`h5clear -s`). The other `h5clear` operations, such as removing a
-    /// metadata cache image or changing the file size, are outside its scope. The superblock
-    /// checksum is updated with the flags. A file whose flags are already clear is unchanged,
-    /// as is a version 0 or 1 superblock.
-    ///
-    /// Use this method only after the writer has stopped. With locking enabled, it attempts to
-    /// acquire an exclusive OS lock. A live SWMR writer runs without a lock and cannot be excluded
-    /// by that check.
-    ///
-    /// Clearing the flags permits opening a file left marked by an interrupted writer. It does
-    /// not repair corruption, validate data integrity, or guarantee that writing can safely
-    /// continue. An interrupted page-buffer flush can leave silently incorrect data even when
-    /// every checksum verifies, including fill values or bytes from a deleted object.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock and locking is
-    /// enabled. Returns [`Error::Io`] if the file cannot be opened for reading and writing, or if
-    /// locking, reading, writing, or synchronizing fails. Returns [`Error::Format`] if the
-    /// superblock cannot be parsed or serialized.
-    pub fn clear_status_flags(path: impl AsRef<Path>) -> Result<(), Error> {
-        crate::file_lock::clear_status_flags_at(path.as_ref())
-    }
-
-    /// Create a new, empty HDF5 file at `path` and open it for reading and
-    /// writing, so its contents can be built entirely through owned handles
-    /// ([`Group::create_dataset`]/[`create_group`](Group::create_group), then
-    /// [`commit`](Self::commit)).
-    ///
-    /// Overwrites any existing file at `path`. For an all-at-once write, use
-    /// [`FileBuilder`](crate::FileBuilder) instead.
-    #[doc(alias = "H5Fcreate")]
-    pub fn create<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
-        Self::create_with_options(
-            path,
-            FileCreateProperties::new(),
-            FileAccessProperties::new(),
-        )
-    }
-
-    /// Creates an empty HDF5 file and opens it for reading and editing.
-    ///
-    /// Mirrors `H5Fcreate(name, flags, fcpl_id, fapl_id)`: `create` carries the
-    /// creation properties recorded in the new file (userblock, file-space
-    /// strategy, address and length widths, library-version bounds, root link policy), and
-    /// `access` the properties governing
-    /// the handle returned (locking policy, `fsync` cadence, chunk cache). Both are values, so a
-    /// layout defined once can be reused across every file an application writes.
-    ///
-    /// The writer checks content and allocation against the widths in `create`. The editor
-    /// preserves those widths throughout subsequent appends and commits. A file created with
-    /// [`FileSpaceStrategy::Page`] and persistence enabled supports
-    /// immediate [`Dataset::append`] and staged commits. With persistence disabled, staged
-    /// edits use bounded positioned I/O under the restrictions documented by [`File::open_rw`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if the creation and access properties cannot be used
-    /// together, such as a page buffer combined with [`SyncPolicy::Always`], nonpersistent PAGE
-    /// allocation, or bounds below [`LibVer::V110`].
-    /// These combinations are rejected before writing. Returns [`Error::Format`] if content or
-    /// allocation exceeds the selected widths. Other failures are the build, write, or
-    /// [`File::open_rw_with_options`] errors.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use hdf5_pure::{
-    ///     File, FileAccessProperties, FileCreateProperties, LengthWidth, MaxExtent, OffsetWidth,
-    /// };
-    ///
-    /// # let directory = tempfile::tempdir()?;
-    /// let path = directory.path().join("created.h5");
-    /// let file = File::create_with_options(
-    ///     &path,
-    ///     FileCreateProperties::new()
-    ///         .with_offset_width(OffsetWidth::Eight)
-    ///         .with_length_width(LengthWidth::Two),
-    ///     FileAccessProperties::new(),
-    /// )?;
-    /// let mut samples = file.root().create_dataset("samples", |dataset| {
-    ///     dataset.with_i32_data(&[1, 2]).with_chunks(&[4])
-    ///         .with_maxshape(&[MaxExtent::Fixed(12)]);
-    /// })?;
-    /// file.commit()?;
-    /// samples.append_staged(|append| { append.append_i32(&[3, 4]); })?;
-    /// file.commit()?;
-    /// samples.append(&[5_i32, 6])?;
-    /// drop(samples);
-    /// file.close()?;
-    ///
-    /// let reopened = File::open(&path)?;
-    /// assert_eq!(reopened.dataset("samples")?.read_i32()?, [1, 2, 3, 4, 5, 6]);
-    /// assert_eq!(reopened.superblock().offset_size, OffsetWidth::Eight);
-    /// assert_eq!(reopened.superblock().length_size, LengthWidth::Two);
-    /// reopened.close()?;
-    /// # Ok::<(), hdf5_pure::Error>(())
-    /// ```
-    pub fn create_with_options<P: AsRef<std::path::Path>>(
-        path: P,
-        create: FileCreateProperties,
-        access: FileAccessProperties,
-    ) -> Result<Self, Error> {
-        // Refuse a pair the reopen below would refuse, before anything is
-        // written: this call promises a file *and* an open handle, and half of
-        // that is worse than neither.
-        if let Some(reason) = crate::edit::create_would_refuse_reopen(
-            &create,
-            access.page_buffer_size(),
-            access.sync_policy(),
-        ) {
-            return Err(Error::EditUnsupported(reason));
-        }
-        let mut builder = crate::writer::FileBuilder::new();
-        builder.with_create_properties(create);
-        let bytes = builder.finish()?;
-        fs::write(path.as_ref(), bytes).map_err(Error::Io)?;
-        Self::open_rw_with_options(path, access)
     }
 
     /// Applies staged edits and publishes pending free-space manager changes.
@@ -8349,10 +7686,6 @@ fn reported_path(path: Option<&ObjectPathBuf>) -> String {
 
 /// The reason [`Group::child_edit_path`] gives for a path that spells no link.
 const NO_LINK_TO_WRITE: &str = "a write needs a link name, and this path holds none";
-
-// H5F__super_read in src/H5Fsuper.c, HDF5 1.14.6, exempts initial SWMR reads from the EOF
-// completeness check for superblock version 3 and later.
-const SWMR_SUPERBLOCK_VERSION: SuperblockVersion = SuperblockVersion::Three;
 
 #[cfg(test)]
 mod tests;

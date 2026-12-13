@@ -23,6 +23,7 @@ use crate::FileBuilder;
 use crate::sohm::{SohmIndexHeader, SohmTable};
 
 use super::*;
+use crate::swmr_source::{RefreshableSource, RefreshedSuperblock};
 
 #[test]
 fn swmr_refresh_bounds_read_bytes_and_calls_on_large_dataset() {
