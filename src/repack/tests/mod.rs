@@ -7,6 +7,7 @@ mod attribute_fidelity;
 mod content_ceiling;
 #[cfg(feature = "std")]
 mod filter_pipelines;
+mod portable;
 #[cfg(feature = "std")]
 mod time_datatype;
 #[cfg(feature = "std")]
