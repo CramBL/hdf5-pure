@@ -24,17 +24,20 @@ jobs:
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       actions: read # download the artifact from the analyze run
       contents: read
       issues: write # create missing labels in the repository
       pull-requests: write # set labels and the summary comment on the pull request
     steps:
-      - name: Checkout
+      # Only the trusted config is needed from the default branch.
+      - name: Checkout config
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: .github/groma.toml
+          sparse-checkout-cone-mode: false
 
       # Download outside the checkout so an untrusted artifact cannot replace the trusted config.
       - name: Download analysis
@@ -48,7 +51,9 @@ jobs:
       - name: Install groma
         uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with:
-          tool: groma@0.4.0
+          # Runs from the default branch, so a pull request that bumps `groma` is still
+          # published by the old version. It rejects analyses with a newer schema.
+          tool: groma@0.5.0
 
       - name: Publish
         env:
