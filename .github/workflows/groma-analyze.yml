@@ -20,7 +20,7 @@ jobs:
   analyze:
     name: Analyze pull request
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -34,7 +34,8 @@ jobs:
       - name: Install groma
         uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with:
-          tool: groma@0.4.0
+          # Keep in step with the publish workflow, which runs from the default branch.
+          tool: groma@0.5.0
 
       # `groma` reads BASE_REF, HEAD_SHA and PULL_REQUEST_NUMBER from the environment.
       - name: Analyze
@@ -45,7 +46,7 @@ jobs:
         run: groma analyze --output groma-analysis.json
 
       - name: Upload analysis
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: groma-analysis
           path: groma-analysis.json
