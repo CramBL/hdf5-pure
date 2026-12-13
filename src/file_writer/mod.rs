@@ -544,10 +544,6 @@ fn link_storage_error(error: LinkStorageError) -> FormatError {
     }
 }
 
-// `H5G_CRT_GINFO_MAX_COMPACT` in `H5Gprivate.h`, HDF5 2.2.0, is the default compact link limit.
-#[cfg(test)]
-const MAX_COMPACT_LINKS: usize = 8;
-
 /// Appends Attribute Info and compact Attribute records to an object header.
 ///
 /// For dense storage, writes only the supplied `attr_info`. For compact storage, prepares each
@@ -602,6 +598,13 @@ impl HeaderOptions<'_> {
     /// Selects the file widths for header messages and references.
     pub(crate) const fn with_widths(mut self, widths: FormatWidths) -> Self {
         self.widths = widths;
+        self
+    }
+
+    /// Selects the object-header prefix properties.
+    #[cfg(test)]
+    pub(crate) const fn with_prefix(mut self, prefix: ObjectHeaderPrefix) -> Self {
+        self.prefix = prefix;
         self
     }
 }

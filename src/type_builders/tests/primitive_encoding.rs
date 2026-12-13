@@ -4,12 +4,12 @@ use alloc::vec::Vec;
 use rstest::rstest;
 
 use crate::AttrValue;
+use crate::EnumTypeBuilder;
 use crate::dataspace::Dataspace;
 use crate::type_builders::{self, DatasetBuilder, DatasetBuilderExt};
-use crate::{AppendBuilder, EnumTypeBuilder};
 
 macro_rules! encode_test {
-    ($name:ident, $ty:ty, $setter:ident, $append:ident, $attr:ident, $samples:expr) => {
+    ($name:ident, $ty:ty, $setter:ident, $attr:ident, $samples:expr) => {
         #[rstest]
         #[case::empty(0)]
         #[case::single(1)]
@@ -39,15 +39,6 @@ macro_rules! encode_test {
             assert_eq!(dataset.datatype.as_ref(), Some(&datatype));
             assert_eq!(dataset.shape, Some(vec![count as u64]));
 
-            let mut append = AppendBuilder::new();
-            append.$append(&[]);
-            values.chunks(7).for_each(|chunk| {
-                append.$append(chunk);
-            });
-            assert_eq!(append.raw(), expected);
-            assert_eq!(append.elem_dt(), Some(&datatype));
-            assert!(!append.dt_conflict());
-
             let attr =
                 type_builders::build_attr_message("values", &AttrValue::$attr(values)).unwrap();
             assert_eq!(attr.raw_data, expected);
@@ -60,19 +51,11 @@ macro_rules! encode_test {
     };
 }
 
-encode_test!(
-    encode_i8,
-    i8,
-    with_i8_data,
-    append_i8,
-    I8Array,
-    [i8::MIN, 0, i8::MAX]
-);
+encode_test!(encode_i8, i8, with_i8_data, I8Array, [i8::MIN, 0, i8::MAX]);
 encode_test!(
     encode_i16,
     i16,
     with_i16_data,
-    append_i16,
     I16Array,
     [i16::MIN, 0, i16::MAX]
 );
@@ -80,7 +63,6 @@ encode_test!(
     encode_i32,
     i32,
     with_i32_data,
-    append_i32,
     I32Array,
     [i32::MIN, 0, i32::MAX]
 );
@@ -88,47 +70,17 @@ encode_test!(
     encode_i64,
     i64,
     with_i64_data,
-    append_i64,
     I64Array,
     [i64::MIN, 0, i64::MAX]
 );
-encode_test!(
-    encode_u8,
-    u8,
-    with_u8_data,
-    append_u8,
-    U8Array,
-    [0, 1, u8::MAX]
-);
-encode_test!(
-    encode_u16,
-    u16,
-    with_u16_data,
-    append_u16,
-    U16Array,
-    [0, 1, u16::MAX]
-);
-encode_test!(
-    encode_u32,
-    u32,
-    with_u32_data,
-    append_u32,
-    U32Array,
-    [0, 1, u32::MAX]
-);
-encode_test!(
-    encode_u64,
-    u64,
-    with_u64_data,
-    append_u64,
-    U64Array,
-    [0, 1, u64::MAX]
-);
+encode_test!(encode_u8, u8, with_u8_data, U8Array, [0, 1, u8::MAX]);
+encode_test!(encode_u16, u16, with_u16_data, U16Array, [0, 1, u16::MAX]);
+encode_test!(encode_u32, u32, with_u32_data, U32Array, [0, 1, u32::MAX]);
+encode_test!(encode_u64, u64, with_u64_data, U64Array, [0, 1, u64::MAX]);
 encode_test!(
     encode_f32,
     f32,
     with_f32_data,
-    append_f32,
     F32Array,
     [
         0.0,
@@ -145,7 +97,6 @@ encode_test!(
     encode_f64,
     f64,
     with_f64_data,
-    append_f64,
     F64Array,
     [
         0.0,
@@ -183,17 +134,5 @@ fn encode_i32_enum(#[case] values: Vec<i32>) {
             .iter()
             .flat_map(|value| value.to_le_bytes())
             .collect::<Vec<_>>()
-    );
-}
-
-#[test]
-fn typed_appends_preserve_datatype_conflicts() {
-    let mut append = AppendBuilder::new();
-    append.append_i32(&[i32::MIN]).append_u32(&[u32::MAX]);
-    assert_eq!(append.elem_dt(), Some(&type_builders::make_i32_type()));
-    assert!(append.dt_conflict());
-    assert_eq!(
-        append.raw(),
-        [i32::MIN.to_le_bytes(), u32::MAX.to_le_bytes()].concat()
     );
 }

@@ -228,6 +228,8 @@ fn link_writer(
     writer
 }
 
+// `H5G_CRT_GINFO_MAX_COMPACT` in `H5Gprivate.h`, HDF5 2.2.0, is the default compact link limit.
+const MAX_COMPACT_LINKS: usize = 8;
 // "Fractal Heap" in format specification, version 4.0, defines the heap header signature.
 const FRACTAL_HEAP_SIGNATURE: &[u8] = b"FRHP";
 // "The Group Info Message" in format specification, version 4.0, defines version zero

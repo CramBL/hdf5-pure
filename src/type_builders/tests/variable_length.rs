@@ -1,14 +1,28 @@
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
+use hdf5_pure_data::__private::{FillPattern, RawReadSpec, WholeReadPlan, plan_whole_read};
+use hdf5_pure_format::__private::{
+    AccessMode, DataLayout, Dataspace, DecodeFrame, VariableLengthDescriptor, read,
+};
+use hdf5_pure_metadata::__private::{
+    AddressMap, ImageFormat, PhysicalBytes, global_heap, group, object_header, superblock,
+};
 use rstest::rstest;
 
 use crate::AttrValue;
+use crate::Error;
+use crate::FileBuilder;
+use crate::FormatError;
+use crate::MessageType;
 use crate::VariableLengthType;
 use crate::datatype::{CharacterSet, Datatype};
 use crate::file_writer::FileWriter;
+use crate::object_path::ObjectPath;
 use crate::type_builders::{self, DatasetBuilder, DatasetBuilderExt, VlStringElement};
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
-use crate::{Error, File, FileBuilder, FormatError};
 
 #[rstest]
 #[case::empty(0, Ok(0))]
@@ -147,12 +161,82 @@ fn replacing_element_data_clears_a_staged_count_error(#[case] strings: bool) {
     } else {
         dataset.with_u8_data(&[7]);
     }
-    let file = File::from_bytes(writer.finish().unwrap()).unwrap();
-    let dataset = file.dataset("text").unwrap();
+    let bytes = writer.finish().unwrap();
+    let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
+    let widths = FormatWidths {
+        offsets: sb.offset_size,
+        lengths: sb.length_size,
+    };
+    let map = AddressMap::from_effective_base(sb.base_address);
+    let physical = PhysicalBytes::new(&bytes, map);
+    let address = group::v2::resolve_path_any_from_bytes(
+        physical,
+        AccessMode::ReadOnly,
+        &sb,
+        widths,
+        &ObjectPath::parse("text"),
+    )
+    .unwrap();
+    let header = object_header::parse(
+        &bytes,
+        AccessMode::ReadOnly,
+        usize::try_from(address).unwrap(),
+        widths,
+    )
+    .unwrap();
+    let dt = read::Datatype::from_record(
+        &header
+            .messages
+            .iter()
+            .find(|message| message.msg_type == MessageType::DATATYPE)
+            .unwrap()
+            .data,
+    )
+    .unwrap()
+    .into_datatype();
+    let ds = Dataspace::from_record(
+        &header
+            .messages
+            .iter()
+            .find(|message| message.msg_type == MessageType::DATASPACE)
+            .unwrap()
+            .data,
+        sb.length_size,
+    )
+    .unwrap();
+    let dl = DataLayout::decode_prefix(
+        &header
+            .messages
+            .iter()
+            .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
+            .unwrap()
+            .data,
+        widths,
+    )
+    .unwrap()
+    .into_value()
+    .into_layout();
+    let spec = RawReadSpec::parse(&dl, &ds, &dt, None, FillPattern::ZERO).unwrap();
+    let WholeReadPlan::Contiguous { range, .. } = plan_whole_read(spec).unwrap() else {
+        panic!("expected contiguous storage");
+    };
+    let raw = physical.stored().unwrap().borrow_range(range).unwrap();
     if strings {
-        assert_eq!(dataset.read_string().unwrap(), vec!["é"]);
+        let descriptor = VariableLengthDescriptor::decode_frame(raw, sb.offset_size).unwrap();
+        let mut decoded = Vec::new();
+        global_heap::visit_descriptor_payloads(
+            bytes.as_slice(),
+            ImageFormat::new(widths, map),
+            &[descriptor],
+            1,
+            |payload| {
+                decoded.push(String::from_utf8(payload.as_bytes().unwrap().to_vec()).unwrap())
+            },
+        )
+        .unwrap();
+        assert_eq!(decoded, vec!["é"]);
     } else {
-        assert_eq!(dataset.read_raw().unwrap(), vec![7]);
+        assert_eq!(raw, [7]);
     }
 }
 

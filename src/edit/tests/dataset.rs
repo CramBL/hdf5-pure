@@ -28,7 +28,7 @@ use crate::ZfpRate;
 use crate::access_mode::AccessMode;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::chunked_write;
-use crate::chunked_write::{ChunkProvider, StorageAllocation};
+use crate::chunked_write::ChunkProvider;
 use crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
 use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags, DataLayout};
 use crate::dataspace::{Dataspace, MaxExtent};
@@ -233,28 +233,27 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
 }
 
 #[rstest]
-#[case::missing_datatype(|b: &mut DatasetBuilder| b.datatype = None, FormatError::DatasetMissingDatatype)]
-#[case::missing_shape(|b: &mut DatasetBuilder| b.shape = None, FormatError::DatasetMissingShape)]
-#[case::missing_data(|b: &mut DatasetBuilder| b.data = None, FormatError::DatasetMissingData)]
-#[case::shape_payload(|b: &mut DatasetBuilder| { b.with_shape(&[2]); }, FormatError::LogicalShapeDataMismatch {
+#[case::missing_datatype(false, |b: &mut DatasetBuilder| { b.with_shape(&[1]); }, FormatError::DatasetMissingDatatype)]
+#[case::missing_shape(false, |b: &mut DatasetBuilder| { b.with_dtype(type_builders::make_i32_type()); }, FormatError::DatasetMissingShape)]
+#[case::missing_data(false, |b: &mut DatasetBuilder| { b.with_dtype(type_builders::make_i32_type()).with_shape(&[1]); }, FormatError::DatasetMissingData)]
+#[case::shape_payload(true, |b: &mut DatasetBuilder| { b.with_shape(&[2]); }, FormatError::LogicalShapeDataMismatch {
     expected: 8, actual: 4, element_size: NonZeroU32::new(4).unwrap().into(),
 })]
-#[case::zero_extent_payload(|b: &mut DatasetBuilder| { b.with_shape(&[0]); }, FormatError::LogicalShapeDataMismatch {
+#[case::zero_extent_payload(true, |b: &mut DatasetBuilder| { b.with_shape(&[0]); }, FormatError::LogicalShapeDataMismatch {
     expected: 0, actual: 4, element_size: NonZeroU32::new(4).unwrap().into(),
 })]
-#[case::fill_width(|b: &mut DatasetBuilder| { b.with_fill_value(1_u8); }, FormatError::FillValueSizeMismatch { expected: 4, actual: 1 })]
-#[case::rank(|b: &mut DatasetBuilder| { b.with_shape(&[1; 33]); }, FormatError::DatasetRankUnsupported { rank: 33, maximum: 32 })]
-#[case::unlimited_current(|b: &mut DatasetBuilder| { b.with_shape(&[u64::MAX]); }, FormatError::DatasetDimensionUnlimited { dimension: 0 })]
-#[case::chunk_rank(|b: &mut DatasetBuilder| { b.with_chunks(&[1, 1]); }, FormatError::InvalidChunkGeometry("chunk dimensions must have the same rank as the dataset shape"))]
-#[case::chunk_zero(|b: &mut DatasetBuilder| { b.with_chunks(&[0]); }, FormatError::InvalidChunkGeometry("chunk dimensions must all be non-zero"))]
-#[case::scalar_chunks(|b: &mut DatasetBuilder| { b.with_shape(&[]).with_chunks(&[1]); }, FormatError::InvalidChunkGeometry("a scalar dataset cannot be chunked, filtered, or extensible"))]
-#[case::maximum_rank(|b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::Fixed(1), MaxExtent::Fixed(1)]); }, FormatError::InvalidChunkGeometry("maxshape must have the same rank as the dataset shape"))]
-#[case::maximum_below_current(|b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::Fixed(0)]); }, FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension"))]
-#[case::byte_extent_overflow(|b: &mut DatasetBuilder| { b.with_shape(&[u64::MAX / 4 + 1]); }, FormatError::DatasetSizeOverflow { size: 4, dimension: u64::MAX / 4 + 1 })]
-#[case::zero_element_width(|b: &mut DatasetBuilder| { b.with_dtype(Datatype::String { size: 0, padding: StringPadding::NullPad, charset: CharacterSet::Ascii }); }, FormatError::ZeroSizedDatatype { class: STRING_DATATYPE_CLASS })]
-#[case::unallocated_payload(|b: &mut DatasetBuilder| b.allocation = StorageAllocation::Unallocated, FormatError::ConflictingDatasetStorage)]
-#[case::producer_schema(|b: &mut DatasetBuilder| {
-    b.data = None;
+#[case::fill_width(true, |b: &mut DatasetBuilder| { b.with_fill_value(1_u8); }, FormatError::FillValueSizeMismatch { expected: 4, actual: 1 })]
+#[case::rank(true, |b: &mut DatasetBuilder| { b.with_shape(&[1; 33]); }, FormatError::DatasetRankUnsupported { rank: 33, maximum: 32 })]
+#[case::unlimited_current(true, |b: &mut DatasetBuilder| { b.with_shape(&[u64::MAX]); }, FormatError::DatasetDimensionUnlimited { dimension: 0 })]
+#[case::chunk_rank(true, |b: &mut DatasetBuilder| { b.with_chunks(&[1, 1]); }, FormatError::InvalidChunkGeometry("chunk dimensions must have the same rank as the dataset shape"))]
+#[case::chunk_zero(true, |b: &mut DatasetBuilder| { b.with_chunks(&[0]); }, FormatError::InvalidChunkGeometry("chunk dimensions must all be non-zero"))]
+#[case::scalar_chunks(true, |b: &mut DatasetBuilder| { b.with_shape(&[]).with_chunks(&[1]); }, FormatError::InvalidChunkGeometry("a scalar dataset cannot be chunked, filtered, or extensible"))]
+#[case::maximum_rank(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::Fixed(1), MaxExtent::Fixed(1)]); }, FormatError::InvalidChunkGeometry("maxshape must have the same rank as the dataset shape"))]
+#[case::maximum_below_current(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::Fixed(0)]); }, FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension"))]
+#[case::byte_extent_overflow(true, |b: &mut DatasetBuilder| { b.with_shape(&[u64::MAX / 4 + 1]); }, FormatError::DatasetSizeOverflow { size: 4, dimension: u64::MAX / 4 + 1 })]
+#[case::zero_element_width(true, |b: &mut DatasetBuilder| { b.with_dtype(Datatype::String { size: 0, padding: StringPadding::NullPad, charset: CharacterSet::Ascii }); }, FormatError::ZeroSizedDatatype { class: STRING_DATATYPE_CLASS })]
+#[case::unallocated_payload(true, |b: &mut DatasetBuilder| { b.with_unallocated_storage(type_builders::make_i32_type(), &[1]); }, FormatError::ConflictingDatasetStorage)]
+#[case::producer_schema(false, |b: &mut DatasetBuilder| {
     b.with_data_producer(
         type_builders::make_i32_type(),
         &[1],
@@ -264,15 +263,18 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
     .unwrap()
     .with_shape(&[2]);
 }, FormatError::DatasetProducerSchemaMismatch)]
-#[case::empty_attribute(|b: &mut DatasetBuilder| { b.set_attr("", AttrValue::I32(1)); }, FormatError::InvalidAttributeName { name: String::new() })]
-#[case::null_attribute(|b: &mut DatasetBuilder| { b.set_attr("a\0b", AttrValue::I32(1)); }, FormatError::InvalidAttributeName { name: "a\0b".into() })]
+#[case::empty_attribute(true, |b: &mut DatasetBuilder| { b.set_attr("", AttrValue::I32(1)); }, FormatError::InvalidAttributeName { name: String::new() })]
+#[case::null_attribute(true, |b: &mut DatasetBuilder| { b.set_attr("a\0b", AttrValue::I32(1)); }, FormatError::InvalidAttributeName { name: "a\0b".into() })]
 fn creation_backends_preserve_common_request_causes(
+    #[case] seed_i32: bool,
     #[case] configure: fn(&mut DatasetBuilder),
     #[case] expected: FormatError,
 ) {
     let mut file = FileBuilder::new();
     let builder = file.create_dataset("values");
-    builder.with_i32_data(&[1]);
+    if seed_i32 {
+        builder.with_i32_data(&[1]);
+    }
     configure(builder);
     let error = file.finish().unwrap_err();
     let Error::Format(error) = error else {
@@ -281,7 +283,9 @@ fn creation_backends_preserve_common_request_causes(
     assert_eq!(error, expected);
 
     let mut builder = DatasetBuilder::new("values");
-    builder.with_i32_data(&[1]);
+    if seed_i32 {
+        builder.with_i32_data(&[1]);
+    }
     configure(&mut builder);
     let result = edit::dataset::flatten_dataset(
         crate::file_writer::WIDTHS,

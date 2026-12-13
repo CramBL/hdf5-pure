@@ -9,5 +9,7 @@ mod object_headers;
 #[cfg(feature = "std")]
 mod paged_arrays;
 mod paged_heaps;
+#[cfg(feature = "std")]
+mod source;
 mod support;
 mod variable_length;
