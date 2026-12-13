@@ -39,6 +39,7 @@ jobs:
     outputs:
       run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' }}
       matio-image: ${{ steps.filter.outputs.matio-image == 'true' }}
+      matio-os: ${{ github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest"]' }}
     steps:
       - name: Filter the changed paths
         id: filter
@@ -148,6 +149,7 @@ jobs:
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           shared-key: interop
+          cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.version == needs.releases.outputs.latest }}
 
       - &hdf5-tools
@@ -355,7 +357,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(needs.changes.outputs.matio-os) }}
 
     defaults:
       run:
@@ -419,6 +421,7 @@ jobs:
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           shared-key: interop
+          cache-bin: false
           save-if: false
 
       - name: Install tools

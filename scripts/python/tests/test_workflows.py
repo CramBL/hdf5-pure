@@ -61,8 +61,24 @@ def test_feature_shards_cover_each_configuration_once(shard_count):
             prefix = ["hack", "-p", "hdf5-pure", "--features", configuration]
             expected.extend(
                 [
-                    [*prefix, "nextest", "run", "--locked", "--no-default-features"],
-                    [*prefix, "test", "--locked", "--doc", "--no-default-features"],
+                    [
+                        *prefix,
+                        "nextest",
+                        "run",
+                        "--locked",
+                        "--no-default-features",
+                        "--cargo-profile",
+                        "ci-test-optimized",
+                    ],
+                    [
+                        *prefix,
+                        "test",
+                        "--locked",
+                        "--doc",
+                        "--no-default-features",
+                        "--profile",
+                        "ci-test-optimized",
+                    ],
                 ]
             )
         assert commands == expected

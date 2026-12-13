@@ -47,12 +47,15 @@ clippy-32bit:
 cast-gate:
     cargo clippy --locked {{ PORTABLE }} --target i686-unknown-linux-gnu --lib {{ FULL_PUBLIC_WITHOUT_ZLIB_NG }} -- -D clippy::cast_possible_truncation -D clippy::cast_possible_wrap -D unfulfilled_lint_expectations
 
+QEMU_PROFILE := env("QEMU_CARGO_PROFILE", "test-qemu")
+
 test-32bit FEATURES=PORTABILITY_FEATURES:
     cross test {{ CROSS_VERBOSE }} \
         --config 'build.rustc-wrapper=""' \
         --config 'target."i686-unknown-linux-gnu".linker="i686-linux-gnu-gcc"' \
         --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
         --locked \
+        --profile {{ QEMU_PROFILE }} \
         {{ PORTABLE }} \
         --target i686-unknown-linux-gnu \
         --no-default-features \
@@ -64,6 +67,7 @@ test-big-endian:
         --config 'target."s390x-unknown-linux-gnu".linker="s390x-linux-gnu-gcc"' \
         --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
         --locked \
+        --profile {{ QEMU_PROFILE }} \
         {{ PORTABLE }} \
         --target s390x-unknown-linux-gnu \
         --no-default-features \
@@ -76,6 +80,7 @@ test-32bit-hdf5 FEATURES="serde,ndarray,provenance":
         --config 'target."i686-unknown-linux-gnu".linker="i686-linux-gnu-gcc"' \
         --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
         --locked \
+        --profile {{ QEMU_PROFILE }} \
         --target i686-unknown-linux-gnu \
         -p {{ CROSSCHECK }} \
         --no-default-features \
@@ -86,6 +91,7 @@ test-32bit-hdf5 FEATURES="serde,ndarray,provenance":
         --config 'target."i686-unknown-linux-gnu".linker="i686-linux-gnu-gcc"' \
         --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
         --locked \
+        --profile {{ QEMU_PROFILE }} \
         --target i686-unknown-linux-gnu \
         -p {{ CROSSCHECK }} -p hdf5-pure --lib native_crosschecks \
         --no-default-features \
@@ -109,6 +115,7 @@ test-big-endian-hdf5 FEATURES="serde,ndarray,provenance":
         --config 'target."s390x-unknown-linux-gnu".linker="s390x-linux-gnu-gcc"' \
         --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
         --locked \
+        --profile {{ QEMU_PROFILE }} \
         --target s390x-unknown-linux-gnu \
         -p {{ CROSSCHECK }} \
         --no-default-features \
@@ -121,6 +128,7 @@ test-big-endian-hdf5 FEATURES="serde,ndarray,provenance":
             --config 'target."s390x-unknown-linux-gnu".linker="s390x-linux-gnu-gcc"' \
             --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
             --locked \
+            --profile {{ QEMU_PROFILE }} \
             --target s390x-unknown-linux-gnu \
             -p {{ CROSSCHECK }} -p hdf5-pure --lib \
             --no-default-features \
