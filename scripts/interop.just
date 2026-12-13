@@ -43,20 +43,20 @@ test-hdf5-all FEATURES="serde,ndarray,provenance" PROFILE="test":
 test-hdf5 VERSION FEATURES="serde,ndarray,provenance" *ARGS: (hdf5-build VERSION)
     release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})" && \
     eval "$({{ quote(just_executable()) }} interop::hdf5-env {{ VERSION }})" && \
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure --profile interop --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" {{ ARGS }}
+    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --profile interop --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" {{ ARGS }}
 
 # Run one configured nextest group against libhdf5 `VERSION`.
 test-hdf5-group VERSION GROUP FEATURES="serde,ndarray,provenance" *ARGS: (hdf5-build VERSION)
     release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})" && \
     eval "$({{ quote(just_executable()) }} interop::hdf5-env {{ VERSION }})" && \
     if [ -z "$release_feature" ]; then export NEXTEST_NO_TESTS=pass; fi && \
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure --profile interop --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" -E 'group({{ GROUP }})' {{ ARGS }}
+    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --profile interop --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" -E 'group({{ GROUP }})' {{ ARGS }}
 
 test-extended-hdf5 VERSION FEATURES="serde,ndarray,provenance" *ARGS: (hdf5-build VERSION)
     release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})" && \
     eval "$({{ quote(just_executable()) }} interop::hdf5-env {{ VERSION }})" && \
     if [ -z "$release_feature" ]; then export NEXTEST_NO_TESTS=pass; fi && \
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure \
+    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine \
         --profile extended-interop \
         --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" {{ ARGS }}
 
@@ -64,20 +64,20 @@ test-extended-hdf5 VERSION FEATURES="serde,ndarray,provenance" *ARGS: (hdf5-buil
 lint-hdf5 VERSION FEATURES="serde,ndarray,provenance":
     release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})" && \
     eval "$({{ quote(just_executable()) }} interop::hdf5-env {{ VERSION }})" && \
-    cargo clippy --locked -p {{ CROSSCHECK }} -p hdf5-pure --all-targets --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" -- -D warnings
+    cargo clippy --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --all-targets --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" -- -D warnings
 
 # The crosschecks linking the libhdf5 `hdf5-metno` bundles, built from source
 # on first use. Needs no HDF5 on the host.
 test-bundled *ARGS:
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure --profile interop --features __libhdf5-bundled,serde,ndarray {{ ARGS }}
+    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --profile interop --features __libhdf5-bundled,serde,ndarray {{ ARGS }}
 
 test-extended-bundled *ARGS:
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure --profile extended-interop --features __libhdf5-bundled,serde,ndarray {{ ARGS }}
+    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --profile extended-interop --features __libhdf5-bundled,serde,ndarray {{ ARGS }}
 
 # The crosschecks linking the HDF5 installed under HDF5_DIR. Pass the feature
 # for its release series, as in `--features __libhdf5-1.14`.
 test-external-hdf5 *ARGS:
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure --profile interop --features libhdf5,serde,ndarray {{ ARGS }}
+    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --profile interop --features libhdf5,serde,ndarray {{ ARGS }}
 
 test-matio *ARGS:
     cargo nextest run --locked -p {{ CROSSCHECK }} --features serde,__matio {{ ARGS }}

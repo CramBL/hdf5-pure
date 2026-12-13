@@ -5,6 +5,7 @@
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::NonEmptyRange;
+use hdf5_pure_engine::__private::reader::FileExt;
 use hdf5_pure_format::__private::{FormatWidths, FractalHeapHeader, FractalHeapIdLayout};
 use test_util_hdf5::heap_allocations::{AllocationKind, Heap};
 
@@ -65,7 +66,7 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
     let expected: Vec<_> = (0..12_000)
         .map(|index| u8::try_from(index % 251).unwrap())
         .collect();
-    file.with_opened_source(|opened| {
+    file.borrow_opened_source(|opened| {
         let physical = opened.physical_view();
         let stored = physical.stored();
         let storage = fractal_heap_storage::collect_fractal_heap_storage_from_source(

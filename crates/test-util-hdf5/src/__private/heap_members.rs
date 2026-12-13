@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use hdf5_pure::File as PureFile;
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_engine::File as PureFile;
 use libhdf5::Dataspace;
 use libhdf5::File;
 use libhdf5::file::LibraryVersion;

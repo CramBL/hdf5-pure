@@ -1,7 +1,7 @@
 //! Malformed dataset geometry cases for writer and editor validation tests.
 
-use hdf5_pure::DatasetBuilder;
-use hdf5_pure::MaxExtent;
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_engine::DatasetBuilder;
 
 /// A malformed dataset geometry request shared by writer and editor validation tests.
 #[derive(Clone, Copy)]
@@ -10,7 +10,7 @@ pub struct InvalidGeometryCase {
     pub label: &'static str,
     /// Applies the invalid geometry to a dataset builder.
     pub configure: fn(&mut DatasetBuilder),
-    /// Identifies the expected [`hdf5_pure::FormatError::InvalidChunkGeometry`] reason.
+    /// Identifies the expected [`hdf5_pure_core::FormatError::InvalidChunkGeometry`] reason.
     pub expected: &'static str,
 }
 

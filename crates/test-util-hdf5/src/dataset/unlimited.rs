@@ -2,12 +2,12 @@
 
 use std::path::Path;
 
-use hdf5_pure::DatasetCreateProperties;
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::FileBuilder;
-use hdf5_pure::H5Element;
-use hdf5_pure::MaxExtent;
-use hdf5_pure::PartialEdgeFiltering;
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_engine::DatasetCreateProperties;
+use hdf5_pure_engine::FileBuilder;
+use hdf5_pure_engine::H5Element;
+use hdf5_pure_engine::PartialEdgeFiltering;
 #[cfg(feature = "__libhdf5-1.10")]
 use libhdf5::Datatype;
 #[cfg(feature = "__libhdf5-1.10")]

@@ -3,22 +3,23 @@
 //! # Examples
 //!
 //! ```
-//! use hdf5_pure::{DatatypeByteOrder, File};
+//! use hdf5_pure_core::DatatypeByteOrder;
+//! use hdf5_pure_engine::File;
 //! use test_util_hdf5::legacy_compound;
 //!
 //! let file = File::from_bytes(test_util::legacy_compound::file())?;
 //! legacy_compound::assert_contents(&file, DatatypeByteOrder::LittleEndian);
-//! # Ok::<(), hdf5_pure::Error>(())
+//! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
-use hdf5_pure::CompoundField;
-use hdf5_pure::CompoundType;
-use hdf5_pure::CompoundTypeBuilder;
-use hdf5_pure::Datatype;
-use hdf5_pure::DatatypeByteOrder;
-use hdf5_pure::File;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::FormatError;
+use hdf5_pure_core::CompoundField;
+use hdf5_pure_core::CompoundType;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_engine::CompoundTypeBuilder;
+use hdf5_pure_engine::File;
 
 /// Asserts `data` has one compound element with the complete `arr` array and its values.
 ///

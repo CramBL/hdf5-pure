@@ -3,17 +3,14 @@
 //! Readers resolve references to object headers or objects in shared-message heaps.
 //! Resolving a heap reference requires the file's shared-message table.
 
-pub use hdf5_pure_format::__private::DatatypeLocation;
 #[cfg(test)]
 pub use hdf5_pure_format::__private::FHEAP_ID_LEN;
-pub use hdf5_pure_format::__private::SharedLocation;
-pub use hdf5_pure_format::__private::SharedMessageRef;
 pub use hdf5_pure_format::__private::SharedResolver;
-pub(crate) use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 pub(crate) use hdf5_pure_metadata::__private::shared_message::SourceResolver;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {
+    use hdf5_pure_engine::__private::reader::FileExt;
     use hdf5_pure_format::__private::AttributeContext;
     use hdf5_pure_format::__private::BorrowedBody;
     use hdf5_pure_format::__private::Encode;
@@ -93,7 +90,7 @@ mod tests {
         let file = File::from_bytes(image).unwrap();
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
         let reference = test_util::datatype::committed_reference(address);
-        let error = file.with_opened_source(|source| {
+        let error = file.borrow_opened_source(|source| {
             SourceResolver::with_resident(source.physical_view(), AccessMode::ReadOnly, None)
                 .unwrap()
                 .resolve_body(

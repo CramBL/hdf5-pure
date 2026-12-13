@@ -1,11 +1,10 @@
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{
-    AttrValue, Datatype, FillTime, FormatError, LengthWidth, MessageType, OffsetWidth,
-    PhysicalAddress, StoredAddress,
+    AttrValue, Datatype, FillTime, FormatError, LengthWidth, OffsetWidth, PhysicalAddress,
+    StoredAddress,
 };
 use hdf5_pure_format::__private::{
-    AttributeInfoMessage, AttributeMessage, Dataspace, DatatypeLocation, DecodePrefix,
-    FormatWidths, MessageFlags, MessageRecordLayout, Narrow, ObjectHeaderPrefix,
+    Dataspace, DatatypeLocation, FormatWidths, MessageRecordLayout, ObjectHeaderPrefix,
 };
 use hdf5_pure_io::__private::ByteWriter;
 use test_util::dataspace::VersionTwo;
@@ -17,12 +16,6 @@ use test_util::widths::Widths;
 
 use super::super::*;
 use crate::LibVer;
-use crate::access_mode::AccessMode;
-use crate::address::AddressMap;
-use crate::attribute_policy::AttributeStorage;
-use crate::object_header::ObjectHeader;
-use crate::source::PhysicalBytes;
-use crate::superblock::Superblock;
 
 /// A [`ByteWriter`] that records written slices by physical offset without allocating zero-filled
 /// runs.
@@ -121,88 +114,6 @@ pub(super) fn expected_committed_datatype_header(references: u32) -> Vec<u8> {
         );
     }
     header.build()
-}
-
-pub(super) fn parse_file(bytes: &[u8]) -> (Superblock, ObjectHeader) {
-    let sb = crate::superblock::read(bytes).unwrap().superblock;
-    let oh = crate::object_header::parse(
-        bytes,
-        AccessMode::ReadOnly,
-        AddressMap::from_effective_base(sb.base_address)
-            .to_physical(sb.root_group_address)
-            .unwrap()
-            .get()
-            .to_usize()
-            .unwrap(),
-        FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
-        },
-    )
-    .unwrap();
-    (sb, oh)
-}
-
-pub(super) fn root_attribute_body(
-    bytes: &[u8],
-    superblock: &Superblock,
-    root: ObjectHeader,
-    storage: AttributeStorage,
-    name: &str,
-) -> Vec<u8> {
-    let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
-    };
-    let info = root
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
-        .unwrap();
-    let info = AttributeInfoMessage::decode_prefix(&info.data, widths.offsets)
-        .unwrap()
-        .into_value();
-    match storage {
-        AttributeStorage::Compact => {
-            assert_eq!(info.fractal_heap_address(), None);
-            let record = root
-                .messages
-                .into_iter()
-                .filter(|message| message.msg_type == MessageType::ATTRIBUTE)
-                .find(|message| {
-                    AttributeMessage::parse_name(&message.data).unwrap().value() == name
-                })
-                .unwrap();
-            assert_eq!(record.flags, MessageFlags::NONE);
-            record.data
-        }
-        AttributeStorage::Dense => {
-            let source = PhysicalBytes::new(
-                bytes,
-                AddressMap::from_effective_base(superblock.base_address),
-            )
-            .stored()
-            .unwrap();
-            let mut body = None;
-            crate::attribute::visit_dense_attribute_messages_from_source(
-                &source,
-                AccessMode::ReadOnly,
-                &info,
-                info.fractal_heap_address().unwrap(),
-                widths,
-                None,
-                |_| true,
-                |bytes, _| {
-                    if AttributeMessage::parse_name(bytes)?.value() == name {
-                        assert!(body.replace(bytes.to_vec()).is_none());
-                    }
-                    Ok(())
-                },
-            )
-            .unwrap();
-            body.unwrap()
-        }
-    }
 }
 
 /// Returns a string attribute value too long to share a global heap collection with another,

@@ -2,16 +2,16 @@
 
 use std::collections::{BTreeSet, VecDeque};
 
-use hdf5_pure::AttrValue;
-use hdf5_pure::ChunkIndex;
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::Error;
-use hdf5_pure::File;
-use hdf5_pure::FilterId;
-use hdf5_pure::FormatError;
-use hdf5_pure::Layout;
-use hdf5_pure::MaxExtent;
-use hdf5_pure::ScaleOffset;
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_engine::ChunkIndex;
+use hdf5_pure_engine::Error;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FilterId;
+use hdf5_pure_engine::Layout;
+use hdf5_pure_engine::ScaleOffset;
 
 use crate::dataset::{self, Filter};
 

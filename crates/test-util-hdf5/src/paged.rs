@@ -2,16 +2,16 @@
 
 use std::path::Path;
 
-use hdf5_pure::AttrValue;
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::File;
-use hdf5_pure::FileBuilder;
-use hdf5_pure::FileSpacePageSize;
-use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::FileSpaceStrategy;
-use hdf5_pure::StoredAddress;
-use hdf5_pure::UserblockSize;
 use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::FileSpacePageSize;
+use hdf5_pure_core::FileSpaceSettings;
+use hdf5_pure_core::FileSpaceStrategy;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::UserblockSize;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FileBuilder;
 use test_util::btree::v2 as btree_v2;
 use test_util::{
     bytes, fractal_heap, free_space, global_heap, local_heap, object_header, symbol_table,
@@ -71,8 +71,8 @@ pub fn write_small_large_i32(path: &Path, page_size: u64) {
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure::File;
-/// use hdf5_pure::StoredAddress;
+/// use hdf5_pure_engine::File;
+/// use hdf5_pure_core::StoredAddress;
 /// use test_util_hdf5::paged;
 ///
 /// # let dir = tempfile::tempdir()?;
@@ -184,7 +184,7 @@ pub fn assert_consistent(path: &Path, page_size: u64) {
     assert_eq!(info.page_size.get(), page_size);
     assert_eq!(
         info.eoa_pre_fsm,
-        Some(hdf5_pure::DecodedStoredAddress::Defined(
+        Some(hdf5_pure_core::DecodedStoredAddress::Defined(
             StoredAddress::new(eoa)
         )),
         "EOA == file size less the userblock"

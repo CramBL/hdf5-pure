@@ -3,7 +3,8 @@
 use std::fs;
 use std::path::Path;
 
-use hdf5_pure::{File, FileSpaceStrategy};
+use hdf5_pure_core::FileSpaceStrategy;
+use hdf5_pure_engine::File;
 use hdf5_pure_format::__private::DEFAULT_THRESHOLD;
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use libhdf5_sys::{h5f, h5p};

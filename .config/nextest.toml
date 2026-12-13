@@ -37,12 +37,12 @@ path = "junit.xml"
 store-success-output = false
 store-failure-output = true
 
-# Select the external suite and facade reference-library unit tests.
+# Select the external suite and owner-local reference-library unit tests.
 [profile.interop]
 default-filter = '''
 (
     package(hdf5-pure-crosscheck) |
-    (package(hdf5-pure) & test(/::native_crosschecks::/))
+    ((package(hdf5-pure) | package(hdf5-pure-engine)) & test(/::native_crosschecks::/))
 ) & not test(/(^|::)extended_/)
 '''
 fail-fast = false
@@ -56,7 +56,7 @@ inherits = "interop"
 default-filter = '''
 (
     package(hdf5-pure-crosscheck) |
-    (package(hdf5-pure) & test(/::native_crosschecks::/))
+    ((package(hdf5-pure) | package(hdf5-pure-engine)) & test(/::native_crosschecks::/))
 ) & test(/(^|::)extended_/)
 '''
 
@@ -89,7 +89,7 @@ package(hdf5-pure-crosscheck) & (
     test(/^file_space_properties::/) |
     test(/^file_space_oracle::/) |
     test(/^page_buffer::/)
-) | (package(hdf5-pure) & (test(/^reader::native_crosschecks::/) | test(/^superblock::native_crosschecks::/) | test(/^fractal_heap_storage::native_crosschecks::/) | test(/^edit::allocation::tests::conservation::native_crosschecks::/)))
+) | (package(hdf5-pure) & (test(/^superblock::native_crosschecks::/) | test(/^fractal_heap_storage::native_crosschecks::/))) | (package(hdf5-pure-engine) & (test(/^reader::native_crosschecks::/) | test(/^edit::allocation::tests::conservation::native_crosschecks::/)))
 '''
 test-group = "file-space"
 
@@ -107,7 +107,7 @@ package(hdf5-pure-crosscheck) & (
     test(/^swmr_reader::/) |
     test(/^swmr_refresh::/) |
     test(/^swmr_successive_readers::/)
-) | (package(hdf5-pure) & (test(/^edit::native_crosschecks::append_inspection::/) | test(/^chunk_index_inplace::tests::native_crosschecks::/)))
+) | (package(hdf5-pure-engine) & (test(/^edit::native_crosschecks::append_inspection::/) | test(/^chunk_index_inplace::tests::native_crosschecks::/)))
 '''
 test-group = "append"
 
@@ -171,7 +171,7 @@ package(hdf5-pure-crosscheck) & (
     test(/^edit_reference_repointing::/) |
     test(/^edit_userblock::/) |
     test(/^width_workload::/)
-) | (package(hdf5-pure) & (
+) | (package(hdf5-pure-engine) & (
     test(/^edit::native_crosschecks::/) |
     test(/^edit::commit::tests::count_publication::native_crosschecks::/) |
     test(/^edit::commit::tests::heap_compaction::native_crosschecks::/) |
@@ -214,6 +214,6 @@ package(hdf5-pure-crosscheck) & (
     test(/^object_header::v1::malformed::/) |
     test(/^repack::/) |
     test(/^userblock_base_address::/)
-) | (package(hdf5-pure) & test(/^repack::native_crosschecks::/))
+) | (package(hdf5-pure-engine) & test(/^repack::native_crosschecks::/))
 '''
 test-group = "compat"

@@ -6,7 +6,8 @@
 //! # Examples
 //!
 //! ```
-//! use hdf5_pure::{DatatypeByteOrder, File};
+//! use hdf5_pure_core::DatatypeByteOrder;
+//! use hdf5_pure_engine::File;
 //! use test_util::dense_attributes::Fixture;
 //! use test_util_hdf5::dense_attributes;
 //!
@@ -15,7 +16,7 @@
 //! let file = File::from_bytes(bytes.clone())?;
 //! dense_attributes::assert_contents(&file, fixture, DatatypeByteOrder::LittleEndian);
 //! dense_attributes::assert_storage(&file, &bytes, fixture, DatatypeByteOrder::LittleEndian);
-//! # Ok::<(), hdf5_pure::Error>(())
+//! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
 use std::collections::BTreeMap;
@@ -35,17 +36,17 @@ use libhdf5::dataset::Layout as NativeLayout;
 #[cfg(feature = "libhdf5")]
 use libhdf5::datatype::ByteOrder;
 
-use hdf5_pure::AttrValue;
-use hdf5_pure::Datatype;
-use hdf5_pure::DatatypeByteOrder;
-use hdf5_pure::File;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::FloatingPointType;
-use hdf5_pure::Layout;
-use hdf5_pure::MessageType;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::FloatingPointType;
+use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::AttributeInfoMessage;

@@ -14,15 +14,19 @@
 
 extern crate alloc;
 
+mod appender;
 mod attribute_policy;
 mod attribute_request;
 mod bytes;
 mod chunk_cache;
+mod chunk_index_inplace;
 mod chunk_span;
 mod chunked_read;
 mod chunked_write;
+mod data_read;
 mod dataset_create_properties;
 mod dataset_request;
+mod edit;
 mod element;
 mod error;
 mod file_allocation;
@@ -33,21 +37,38 @@ mod file_writer;
 mod filter_pipeline;
 mod free_sections;
 mod free_space_manager;
+mod image;
 mod layout_info;
 mod libver;
 mod link_phase_change;
+#[cfg(feature = "ndarray")]
+mod ndarray_support;
 #[cfg(any(not(feature = "std"), test))]
 mod nosync;
 #[cfg(test)]
 mod object_header;
 mod object_path;
+#[cfg(all(test, feature = "fs"))]
+mod page_publication_failure;
 #[cfg(test)]
 mod placed_source;
 #[cfg(feature = "provenance")]
 mod provenance;
+mod reader;
+mod reference_patch;
+#[cfg_attr(
+    not(any(feature = "std", test)),
+    expect(
+        dead_code,
+        reason = "staging helpers are reached by `repack_into`, `repack::fs`, and portable repack tests"
+    )
+)]
+mod repack;
 mod scaleoffset;
 mod source;
 mod swmr_source;
+#[cfg(all(test, feature = "std"))]
+mod test_data;
 #[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod test_util;
 mod type_builders;
@@ -57,10 +78,17 @@ mod writer;
 #[doc(hidden)]
 pub mod __private;
 
+pub use appender::BufferedAppender;
+pub use appender::OwnedBufferedAppender;
 pub use chunk_cache::ChunkCacheConfig;
 pub use chunk_cache::ChunkCacheStats;
 pub use chunked_write::PartialEdgeFiltering;
 pub use dataset_create_properties::DatasetCreateProperties;
+pub use edit::AppendBuilder;
+pub use edit::AppendOptions;
+pub use edit::LossyTailReencoding;
+pub use edit::PersistedFreeSpacePolicy;
+pub use edit::SyncPolicy;
 pub use element::H5Element;
 pub use error::Error;
 pub use error::HeapCompactionState;
@@ -91,6 +119,23 @@ pub use link_phase_change::LinkThresholds;
 pub use link_phase_change::LinkThresholdsBuilder;
 #[cfg(feature = "provenance")]
 pub use provenance::VerifyResult;
+pub use reader::Dataset;
+pub use reader::DatasetAccessProperties;
+pub use reader::File;
+pub use reader::FileAccessProperties;
+pub use reader::Group;
+pub use reader::Object;
+pub use reader::StagedGroup;
+#[cfg(feature = "fs")]
+pub use reader::is_hdf5;
+pub use reader::is_hdf5_bytes;
+pub use repack::RepackOptions;
+#[cfg(feature = "fs")]
+pub use repack::repack;
+#[cfg(feature = "std")]
+pub use repack::repack_into;
+#[cfg(feature = "fs")]
+pub use repack::repack_to_path;
 pub use scaleoffset::ScaleOffset;
 #[cfg(feature = "std")]
 pub use source::ReadSeekSource;

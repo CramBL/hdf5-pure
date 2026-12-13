@@ -6,12 +6,16 @@ pub mod attribute_request;
 pub mod chunk_cache;
 pub mod chunked_read;
 pub mod chunked_write;
+pub mod data_read;
 pub mod dataset_request;
+pub mod edit;
 pub mod file_allocation;
 pub mod file_writer;
 pub mod free_space_manager;
+pub mod image;
 #[cfg(feature = "provenance")]
 pub mod provenance;
+pub mod reader;
 pub mod source;
 pub mod swmr_source;
 pub mod type_builders;

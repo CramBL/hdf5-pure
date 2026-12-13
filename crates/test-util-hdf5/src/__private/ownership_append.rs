@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hdf5_pure::{File, FreeSpaceManagerRole};
+use hdf5_pure_engine::{File, FreeSpaceManagerRole};
 use libhdf5::Extent;
 use libhdf5::datatype::ByteOrder as NativeByteOrder;
 use libhdf5::plist::file_create::FileSpaceStrategy as NativeStrategy;
@@ -34,7 +34,7 @@ impl Fixture {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure::File;
+    /// use hdf5_pure_engine::File;
     /// use test_util_hdf5::__private::ownership_append::{self, Fixture};
     ///
     /// # let _guard = test_util_hdf5::lock::libhdf5_guard();

@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, File, FileBuilder};
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_engine::{File, FileBuilder};
 #[cfg(feature = "libhdf5")]
 use libhdf5::File as Hdf5File;
 #[cfg(feature = "libhdf5")]

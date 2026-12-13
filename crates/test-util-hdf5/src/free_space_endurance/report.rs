@@ -1,6 +1,6 @@
 //! Text reports for the endurance workload.
 
-use hdf5_pure::FileSpaceStrategy;
+use hdf5_pure_core::FileSpaceStrategy;
 use test_util::snapshot::text::{Report, Value};
 
 /// Measurements from the final reopened session, with persisted space from the preceding close.

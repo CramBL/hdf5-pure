@@ -5,12 +5,12 @@ use core::num::NonZeroUsize;
 use std::path::Path;
 
 #[cfg(feature = "__libhdf5-1.10")]
-use hdf5_pure::FileSpacePageSize;
+use hdf5_pure_core::FileSpacePageSize;
 #[cfg(feature = "__libhdf5-1.10")]
-use hdf5_pure::UserblockSize;
+use hdf5_pure_core::UserblockSize;
 #[cfg(feature = "__libhdf5-1.10")]
-use hdf5_pure::{FileSpaceSettings, FileSpaceStrategy};
-use hdf5_pure::{LengthWidth, OffsetWidth};
+use hdf5_pure_core::{FileSpaceSettings, FileSpaceStrategy};
+use hdf5_pure_core::{LengthWidth, OffsetWidth};
 use libhdf5::file::LibraryVersion;
 #[cfg(feature = "__libhdf5-1.10")]
 use libhdf5::plist::file_create::FileSpaceStrategy as NativeStrategy;
@@ -222,7 +222,7 @@ pub fn libhdf5_create_v110_with_widths(
 ///
 /// ```
 /// use libhdf5::plist::file_create::Sizeof;
-/// use hdf5_pure::{FileSpaceSettings, FileSpaceStrategy, LengthWidth, OffsetWidth};
+/// use hdf5_pure_core::{FileSpaceSettings, FileSpaceStrategy, LengthWidth, OffsetWidth};
 /// use test_util_hdf5::file::libhdf5_create_with_widths_and_space;
 ///
 /// # let directory = tempfile::tempdir()?;

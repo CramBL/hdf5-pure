@@ -4,7 +4,7 @@ use core::num::NonZeroUsize;
 use std::fs;
 use std::path::Path;
 
-use hdf5_pure::DeflateLevel;
+use hdf5_pure_core::DeflateLevel;
 use libhdf5::Extent;
 use libhdf5::File;
 use libhdf5::dataset::ChunkOpts;

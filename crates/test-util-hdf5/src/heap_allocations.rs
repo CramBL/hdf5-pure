@@ -2,12 +2,12 @@
 
 use std::ops::Range;
 
-use hdf5_pure::AddressRange;
-use hdf5_pure::File;
-use hdf5_pure::PhysicalAddress;
-use hdf5_pure::StoredAddress;
 use hdf5_pure_core::__private::DecodedStoredAddress;
 use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::AddressRange;
+use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_engine::File;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
     BTreeV2Header, BTreeV2Layout, BTreeV2Node, BTreeV2Record, FormatWidths, FractalHeapFiltering,

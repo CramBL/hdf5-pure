@@ -2,15 +2,15 @@
 
 use std::path::Path;
 
-use hdf5_pure::DecodedStoredAddress;
-use hdf5_pure::File;
-use hdf5_pure::FileBuilder;
-use hdf5_pure::FileSpaceInfo;
-use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::FileSpaceStrategy;
-use hdf5_pure::StoredAddress;
-use hdf5_pure::Superblock;
 use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::FileSpaceInfo;
+use hdf5_pure_core::FileSpaceSettings;
+use hdf5_pure_core::FileSpaceStrategy;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::Superblock;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FileBuilder;
 use hdf5_pure_format::__private::{self as format, Encode};
 
 use crate::storage;

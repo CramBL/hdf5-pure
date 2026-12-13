@@ -6,24 +6,25 @@
 //! # Examples
 //!
 //! ```
-//! use hdf5_pure::{DatatypeByteOrder, File};
+//! use hdf5_pure_core::DatatypeByteOrder;
+//! use hdf5_pure_engine::File;
 //! use test_util_hdf5::huge_links;
 //!
 //! let bytes = test_util::modern::huge_links_12();
 //! let file = File::from_bytes(bytes.clone())?;
 //! huge_links::assert_contents(&file, DatatypeByteOrder::LittleEndian);
 //! huge_links::assert_storage(&file, &bytes);
-//! # Ok::<(), hdf5_pure::Error>(())
+//! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
 use std::collections::BTreeMap;
 
-use hdf5_pure::Datatype;
-use hdf5_pure::DatatypeByteOrder;
-use hdf5_pure::File;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::Layout;
-use hdf5_pure::MessageType;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTreeV2Header;

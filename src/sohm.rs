@@ -3,10 +3,7 @@
 pub use hdf5_pure_format::__private::SharedMessageTableMessage;
 #[cfg(test)]
 pub use hdf5_pure_format::__private::SohmIndexHeader;
-pub use hdf5_pure_format::__private::SohmLocation;
-pub use hdf5_pure_format::__private::SohmRecord;
 pub use hdf5_pure_format::__private::SohmTable;
-pub use hdf5_pure_metadata::__private::sohm::read_index_records_from_source;
 pub(crate) use hdf5_pure_metadata::__private::sohm::read_table_from_source;
 
 #[cfg(all(test, feature = "std"))]

@@ -23,6 +23,19 @@ const TEST_WIDTHS: FormatWidths = FormatWidths {
     lengths: LengthWidth::Eight,
 };
 
+pub(crate) fn read_raw_data(
+    file_data: &[u8],
+    layout: &DataLayout,
+    dataspace: &Dataspace,
+    datatype: &Datatype,
+) -> Result<Vec<u8>, FormatError> {
+    raw::read_raw_data_full(
+        source::zero_base_bytes(file_data),
+        RawReadSpec::parse(layout, dataspace, datatype, None, FillPattern::ZERO)?,
+        TEST_WIDTHS,
+    )
+}
+
 fn make_f64_le_type() -> Datatype {
     Datatype::FloatingPoint(
         FloatingPointType::from_layout(
@@ -76,7 +89,7 @@ fn read_f64_compact() {
     data.extend_from_slice(&2.0f64.to_le_bytes());
     data.extend_from_slice(&3.0f64.to_le_bytes());
     let layout = DataLayout::Compact { data: data.clone() };
-    let raw = data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap();
+    let raw = read_raw_data(&[], &layout, &ds, &dt).unwrap();
     assert_eq!(raw, data);
     let values = data_read::read_as_f64(&raw, &dt).unwrap();
     assert_eq!(values, vec![1.0, 2.0, 3.0]);
@@ -97,7 +110,7 @@ fn read_i32_contiguous() {
         address: Some(StoredAddress::new(offset as u64)),
         size: 16,
     };
-    let raw = data_read::read_raw_data(&file_data, &layout, &ds, &dt).unwrap();
+    let raw = read_raw_data(&file_data, &layout, &ds, &dt).unwrap();
     let result = data_read::read_as_i32(&raw, &dt).unwrap();
     assert_eq!(result, vec![10, -20, 30, -40]);
 }
@@ -108,7 +121,7 @@ fn read_u8_data() {
     let ds = make_simple_dataspace(&[5]);
     let data = vec![10u8, 20, 30, 40, 50];
     let layout = DataLayout::Compact { data: data.clone() };
-    let raw = data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap();
+    let raw = read_raw_data(&[], &layout, &ds, &dt).unwrap();
     let result = data_read::read_as_u64(&raw, &dt).unwrap();
     assert_eq!(result, vec![10, 20, 30, 40, 50]);
 }
@@ -158,7 +171,7 @@ fn read_f32_be() {
     data.extend_from_slice(&1.5f32.to_be_bytes());
     data.extend_from_slice(&2.5f32.to_be_bytes());
     let layout = DataLayout::Compact { data: data.clone() };
-    let raw = data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap();
+    let raw = read_raw_data(&[], &layout, &ds, &dt).unwrap();
     let result = data_read::read_as_f32(&raw, &dt).unwrap();
     assert_eq!(result, vec![1.5, 2.5]);
 }
@@ -172,7 +185,7 @@ fn read_i16_le() {
     data.extend_from_slice(&200i16.to_le_bytes());
     data.extend_from_slice(&(-300i16).to_le_bytes());
     let layout = DataLayout::Compact { data: data.clone() };
-    let raw = data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap();
+    let raw = read_raw_data(&[], &layout, &ds, &dt).unwrap();
     let result = data_read::read_as_i64(&raw, &dt).unwrap();
     assert_eq!(result, vec![-100, 200, -300]);
 }
@@ -189,7 +202,7 @@ fn read_strings_compact() {
     data.extend_from_slice(b"hello");
     data.extend_from_slice(b"hi\0\0\0");
     let layout = DataLayout::Compact { data: data.clone() };
-    let raw = data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap();
+    let raw = read_raw_data(&[], &layout, &ds, &dt).unwrap();
     let result = data_read::read_as_strings(&raw, &dt).unwrap();
     assert_eq!(result, vec!["hello", "hi"]);
 }
@@ -218,7 +231,7 @@ fn size_mismatch_compact() {
     let ds = make_simple_dataspace(&[3]);
     let data = vec![0u8; 16]; // wrong: should be 24
     let layout = DataLayout::Compact { data };
-    let err = data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap_err();
+    let err = read_raw_data(&[], &layout, &ds, &dt).unwrap_err();
     assert_eq!(
         err,
         FormatError::LogicalDataSizeMismatch {
@@ -237,7 +250,7 @@ fn unallocated_contiguous_reads_as_the_fill_value() {
         size: 24,
     };
     assert_eq!(
-        data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap(),
+        read_raw_data(&[], &layout, &ds, &dt).unwrap(),
         vec![0u8; 24]
     );
 

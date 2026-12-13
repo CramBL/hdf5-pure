@@ -1,4 +1,4 @@
-use hdf5_pure::SuperblockStatusFlags;
+use hdf5_pure_core::SuperblockStatusFlags;
 use test_util_hdf5::assertion::StatusOpen;
 
 mod reader;

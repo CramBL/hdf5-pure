@@ -7,14 +7,15 @@
 //! # Examples
 //!
 //! ```
-//! use hdf5_pure::{DatatypeByteOrder, File};
+//! use hdf5_pure_core::DatatypeByteOrder;
+//! use hdf5_pure_engine::File;
 //! use test_util_hdf5::legacy_chunked;
 //!
 //! let bytes = test_util::legacy_chunked::chunked_deflate();
 //! let file = File::from_bytes(bytes.clone())?;
 //! legacy_chunked::assert_contents(&file, DatatypeByteOrder::LittleEndian);
 //! legacy_chunked::assert_source_storage(&file, &bytes);
-//! # Ok::<(), hdf5_pure::Error>(())
+//! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
 #[cfg(feature = "libhdf5")]
@@ -29,16 +30,16 @@ use libhdf5::datatype::ByteOrder;
 #[cfg(feature = "libhdf5")]
 use libhdf5::filters::Filter as NativeFilter;
 
-use hdf5_pure::ChunkIndex;
-use hdf5_pure::Datatype;
-use hdf5_pure::DatatypeByteOrder;
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::File;
-use hdf5_pure::FilterId;
-use hdf5_pure::FilterParameters;
-use hdf5_pure::FloatingPointType;
-use hdf5_pure::MessageType;
-use hdf5_pure::SuperblockVersion;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::FloatingPointType;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_core::SuperblockVersion;
+use hdf5_pure_engine::ChunkIndex;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FilterId;
+use hdf5_pure_engine::FilterParameters;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTreeV1ChunkNode;
 use hdf5_pure_format::__private::BTreeV1ChunkNodeContext;

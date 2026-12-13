@@ -1,7 +1,7 @@
 //! Extensible-array index-header mutation for dataset fixtures.
 
-use hdf5_pure::File;
-use hdf5_pure::MessageType;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_engine::File;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
@@ -27,7 +27,8 @@ use test_util::object_header::v2;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure::{File, FileBuilder, MaxExtent};
+/// use hdf5_pure_core::MaxExtent;
+/// use hdf5_pure_engine::{File, FileBuilder};
 /// use test_util_hdf5::__private;
 ///
 /// let mut builder = FileBuilder::new();
@@ -42,7 +43,7 @@ use test_util::object_header::v2;
 /// assert_ne!(image, original);
 /// let file = File::from_bytes(image)?;
 /// assert_eq!(file.dataset("d")?.read_i32()?, Vec::<i32>::new());
-/// # Ok::<(), hdf5_pure::Error>(())
+/// # Ok::<(), hdf5_pure_engine::Error>(())
 /// ```
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout

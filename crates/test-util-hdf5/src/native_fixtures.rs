@@ -6,7 +6,7 @@
 //! # Examples
 //!
 //! ```
-//! use hdf5_pure::File;
+//! use hdf5_pure_engine::File;
 //! use test_util::temp;
 //! use test_util_hdf5::native_fixtures::Fixture;
 //! use test_util_hdf5::numeric::ByteOrder;
@@ -32,15 +32,15 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::path::Path;
 
-use hdf5_pure::AttrValue;
-use hdf5_pure::ChunkIndex;
-use hdf5_pure::Datatype;
-use hdf5_pure::File;
-use hdf5_pure::FileSpacePageSize;
-use hdf5_pure::FileSpaceStrategy as PureStrategy;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::FloatingPointType;
-use hdf5_pure::Layout;
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::FileSpacePageSize;
+use hdf5_pure_core::FileSpaceStrategy as PureStrategy;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::FloatingPointType;
+use hdf5_pure_engine::ChunkIndex;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::Layout;
 use libhdf5::Dataset as NativeDataset;
 use libhdf5::Datatype as NativeDatatype;
 use libhdf5::FileBuilder as NativeFileBuilder;

@@ -2,9 +2,10 @@
 
 use std::path::Path;
 
-use hdf5_pure::UserblockSize;
-use hdf5_pure::{BaseAddress, File, FileBuilder};
 use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::UserblockSize;
+use hdf5_pure_engine::{File, FileBuilder};
 use hdf5_pure_format::__private::{self as format, Encode};
 use test_util::superblock;
 
@@ -18,7 +19,7 @@ pub use test_util::userblock::Userblock;
 /// # Examples
 ///
 /// ```
-/// # use hdf5_pure::{File, FileBuilder};
+/// # use hdf5_pure_engine::{File, FileBuilder};
 /// # use test_util_hdf5::userblock;
 /// # let directory = tempfile::tempdir()?;
 /// # let path = directory.path().join("fixture.h5");

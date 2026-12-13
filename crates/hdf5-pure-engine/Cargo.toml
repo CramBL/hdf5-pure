@@ -46,9 +46,12 @@ sha2 = { workspace = true, optional = true }
 
 [dev-dependencies]
 heapscope.workspace = true
+insta.workspace = true
+proptest.workspace = true
 rstest.workspace = true
 tempfile.workspace = true
 test-util.workspace = true
+test-util-hdf5.workspace = true
 
 [lints]
 workspace = true

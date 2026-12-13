@@ -93,7 +93,7 @@ test-32bit-hdf5 FEATURES="serde,ndarray,provenance":
         --locked \
         --profile {{ QEMU_PROFILE }} \
         --target i686-unknown-linux-gnu \
-        -p {{ CROSSCHECK }} -p hdf5-pure --lib native_crosschecks \
+        -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --lib native_crosschecks \
         --no-default-features \
         --features "libhdf5,__libhdf5-bundled,{{ FEATURES }}"
 
@@ -130,7 +130,7 @@ test-big-endian-hdf5 FEATURES="serde,ndarray,provenance":
             --locked \
             --profile {{ QEMU_PROFILE }} \
             --target s390x-unknown-linux-gnu \
-            -p {{ CROSSCHECK }} -p hdf5-pure --lib \
+            -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --lib \
             --no-default-features \
             --features "libhdf5,__libhdf5-bundled,{{ FEATURES }}" \
             "$@"

@@ -3,10 +3,10 @@
 use std::ops::Deref;
 use std::path::Path;
 
-use hdf5_pure::Error;
-use hdf5_pure::File;
-use hdf5_pure::FileAccessProperties;
-use hdf5_pure::ReadSeekSource;
+use hdf5_pure_engine::Error;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FileAccessProperties;
+use hdf5_pure_engine::ReadSeekSource;
 use tempfile::TempDir;
 
 /// Selects how [`File`] accesses a test file's bytes.
@@ -41,7 +41,7 @@ impl ReadBackend {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure::{ChunkCacheConfig, FileAccessProperties};
+    /// use hdf5_pure_engine::{ChunkCacheConfig, FileAccessProperties};
     /// use test_util_hdf5::reader::ReadBackend;
     ///
     /// # let path = test_util::temp::temp_path("reader_options.h5");
@@ -212,9 +212,9 @@ mod tests {
     use std::io::ErrorKind;
     use std::path::Path;
 
-    use hdf5_pure::Error;
-    use hdf5_pure::FileAccessProperties;
-    use hdf5_pure::FormatError;
+    use hdf5_pure_core::FormatError;
+    use hdf5_pure_engine::Error;
+    use hdf5_pure_engine::FileAccessProperties;
     use rstest::rstest;
     use test_util::legacy;
 

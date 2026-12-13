@@ -1,4 +1,4 @@
-# The test helpers that need hdf5-pure's own API, kept out of `test-util` so
+# The test helpers that use `hdf5-pure-engine`'s API, kept out of `test-util` so
 # that crate stays free to build a file's bytes without the library that reads
 # them.
 [package]
@@ -25,8 +25,8 @@ __libhdf5-bundled = ["libhdf5/static", "__libhdf5-2", "test-util-macros/__libhdf
 __matio = []
 
 [dependencies]
-hdf5-pure = { workspace = true, features = ["std"] }
 hdf5-pure-core.workspace = true
+hdf5-pure-engine = { workspace = true, features = ["fs"] }
 hdf5-pure-format.workspace = true
 hdf5-pure-metadata.workspace = true
 libhdf5 = { workspace = true, optional = true, features = ["lzf"] }
@@ -39,8 +39,8 @@ test-util.workspace = true
 test-util-macros.workspace = true
 
 [dev-dependencies]
+hdf5-pure-engine = { workspace = true, features = ["deflate"] }
 rstest.workspace = true
-hdf5-pure = { workspace = true, features = ["deflate"] }
 
 [lints]
 workspace = true

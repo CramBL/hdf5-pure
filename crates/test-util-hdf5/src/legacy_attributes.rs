@@ -7,7 +7,8 @@
 //! # Examples
 //!
 //! ```
-//! use hdf5_pure::{DatatypeByteOrder, File};
+//! use hdf5_pure_core::DatatypeByteOrder;
+//! use hdf5_pure_engine::File;
 //! use test_util::legacy_attributes::Fixture;
 //! use test_util_hdf5::legacy_attributes;
 //!
@@ -16,7 +17,7 @@
 //! let file = File::from_bytes(bytes.clone())?;
 //! legacy_attributes::assert_contents(&file, fixture, DatatypeByteOrder::LittleEndian);
 //! legacy_attributes::assert_storage(&file, &bytes, fixture);
-//! # Ok::<(), hdf5_pure::Error>(())
+//! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
 use std::collections::BTreeMap;
@@ -41,22 +42,22 @@ use libhdf5::types::TypeDescriptor;
 #[cfg(feature = "libhdf5")]
 use libhdf5::types::VarLenUnicode;
 
-use hdf5_pure::AttrValue;
-use hdf5_pure::CharacterSet;
-use hdf5_pure::Datatype;
-use hdf5_pure::DatatypeByteOrder;
-use hdf5_pure::File;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::FloatingPointType;
-use hdf5_pure::Layout;
-use hdf5_pure::LengthWidth;
-use hdf5_pure::StringPadding;
-use hdf5_pure::SuperblockVersion;
-use hdf5_pure::VariableLengthStringType;
-use hdf5_pure::VariableLengthType;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::CharacterSet;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::FloatingPointType;
+use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::StringPadding;
+use hdf5_pure_core::SuperblockVersion;
+use hdf5_pure_core::VariableLengthStringType;
+use hdf5_pure_core::VariableLengthType;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::DataspaceType;
 use hdf5_pure_format::__private::DecodePrefix;

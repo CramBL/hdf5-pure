@@ -4,11 +4,11 @@
 use std::ffi::CString;
 use std::path::Path;
 
-use hdf5_pure::Datatype;
-use hdf5_pure::DatatypeByteOrder;
-use hdf5_pure::FileBuilder;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::LibVer;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_engine::FileBuilder;
+use hdf5_pure_engine::LibVer;
 use libhdf5::File;
 use libhdf5::Group;
 use libhdf5::GroupStorageType;

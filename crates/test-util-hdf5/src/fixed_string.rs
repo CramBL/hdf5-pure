@@ -1,6 +1,7 @@
 //! Fixed-width string fixtures and native observations.
 
-use hdf5_pure::{FileBuilder, MaxExtent};
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_engine::FileBuilder;
 
 /// Reads a scalar UTF-8 attribute after checking its fixed width in bytes.
 ///
@@ -12,7 +13,8 @@ use hdf5_pure::{FileBuilder, MaxExtent};
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure::{AttrValue, FileBuilder};
+/// use hdf5_pure_core::AttrValue;
+/// use hdf5_pure_engine::FileBuilder;
 /// use test_util_hdf5::{file, fixed_string};
 ///
 /// # let path = test_util::temp::temp_path("attribute.h5");

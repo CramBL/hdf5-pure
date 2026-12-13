@@ -1,5 +1,4 @@
-//! The chunks a dataset creation, an append, or a chunked overwrite writes, encoded for the extent
-//! the write publishes and, in an in-place append, for the extent before it.
+//! The chunks a dataset creation, an append, or a chunked overwrite writes.
 
 #[cfg(all(
     test,
@@ -8,6 +7,3 @@
 ))]
 pub(crate) use hdf5_pure_data::__private::ChunkEncoding;
 pub(crate) use hdf5_pure_data::__private::EncodedChunk;
-pub(crate) use hdf5_pure_data::__private::{
-    AppendExtentVisibility, AppendTailRequest, EncodedAppendChunks, EncodedSingleAppendChunk,
-};

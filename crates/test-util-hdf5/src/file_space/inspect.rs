@@ -5,7 +5,8 @@ use core::ffi::c_int;
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure::{File, FileSpaceStrategy, Layout};
+use hdf5_pure_core::FileSpaceStrategy;
+use hdf5_pure_engine::{File, Layout};
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
@@ -38,8 +39,8 @@ pub fn serialized_manager_padding(path: &Path) -> u64 {
         .iter()
         .enumerate()
         .filter_map(|(slot, &addr)| match addr {
-            hdf5_pure::DecodedStoredAddress::Defined(stored) => Some((slot, stored)),
-            hdf5_pure::DecodedStoredAddress::Undefined => None,
+            hdf5_pure_core::DecodedStoredAddress::Defined(stored) => Some((slot, stored)),
+            hdf5_pure_core::DecodedStoredAddress::Undefined => None,
         })
         .map(|(slot, stored)| {
             let at = usize::try_from(file.resolve_address(stored).unwrap().get()).unwrap();

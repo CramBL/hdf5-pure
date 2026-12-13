@@ -2,12 +2,13 @@
 
 use std::path::Path;
 
-use hdf5_pure::FileAccessProperties;
-use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::SyncPolicy;
+use hdf5_pure_core::FileSpaceSettings;
+use hdf5_pure_core::FileSpaceStrategy;
 #[cfg(feature = "__libhdf5-1.10")]
-use hdf5_pure::UserblockSize;
-use hdf5_pure::{File, FileBuilder, FileSpaceStrategy};
+use hdf5_pure_core::UserblockSize;
+use hdf5_pure_engine::FileAccessProperties;
+use hdf5_pure_engine::SyncPolicy;
+use hdf5_pure_engine::{File, FileBuilder};
 #[cfg(feature = "__libhdf5-1.10")]
 use libhdf5::File as Hdf5File;
 #[cfg(feature = "__libhdf5-1.10")]

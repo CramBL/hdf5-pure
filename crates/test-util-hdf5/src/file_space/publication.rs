@@ -20,13 +20,13 @@
 
 use std::path::Path;
 
-use hdf5_pure::File;
-use hdf5_pure::FileAccessProperties;
-use hdf5_pure::FileBuilder;
-use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::FileSpaceStrategy;
-use hdf5_pure::MaxExtent;
-use hdf5_pure::SyncPolicy;
+use hdf5_pure_core::FileSpaceSettings;
+use hdf5_pure_core::FileSpaceStrategy;
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FileAccessProperties;
+use hdf5_pure_engine::FileBuilder;
+use hdf5_pure_engine::SyncPolicy;
 
 use crate::file_space;
 

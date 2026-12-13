@@ -497,7 +497,6 @@ dependencies = [
  "hdf5-pure-engine",
  "hdf5-pure-filter",
  "hdf5-pure-format",
- "hdf5-pure-fs",
  "hdf5-pure-io",
  "hdf5-pure-metadata",
  "hdf5-pure-space",
@@ -569,12 +568,15 @@ dependencies = [
  "hdf5-pure-metadata",
  "hdf5-pure-space",
  "heapscope",
+ "insta",
  "ndarray",
+ "proptest",
  "rstest",
  "serde",
  "sha2",
  "tempfile",
  "test-util",
+ "test-util-hdf5",
 ]
 
 [[package]]
@@ -1389,8 +1391,8 @@ version = "0.0.0"
 dependencies = [
  "hdf5-metno",
  "hdf5-metno-sys",
- "hdf5-pure",
  "hdf5-pure-core",
+ "hdf5-pure-engine",
  "hdf5-pure-format",
  "hdf5-pure-metadata",
  "ndarray",

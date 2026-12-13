@@ -2,11 +2,11 @@
 
 use std::path::Path;
 
-use hdf5_pure::File;
-use hdf5_pure::FileAccessProperties;
-use hdf5_pure::PersistedFreeSections;
-use hdf5_pure::PersistedFreeSpacePolicy;
-use hdf5_pure::SyncPolicy;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FileAccessProperties;
+use hdf5_pure_engine::PersistedFreeSections;
+use hdf5_pure_engine::PersistedFreeSpacePolicy;
+use hdf5_pure_engine::SyncPolicy;
 use libhdf5::File as NativeFile;
 use libhdf5::plist::file_create::FileSpaceStrategy;
 

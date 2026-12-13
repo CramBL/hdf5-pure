@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, File, FileBuilder};
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_engine::{File, FileBuilder};
 
 /// Builds a file with `build`, serializes it, and opens the serialized bytes through the reader.
 #[track_caller]

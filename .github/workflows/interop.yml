@@ -220,7 +220,7 @@ jobs:
         run: |
           release_feature="$(just interop::hdf5-release-feature "$HDF5_VERSION")"
           eval "$(just interop::hdf5-env "$HDF5_VERSION")"
-          cargo nextest archive --locked --cargo-profile "$HDF5_CARGO_PROFILE" -p hdf5-pure-crosscheck -p hdf5-pure --features "libhdf5,$CROSSCHECK_FEATURES${release_feature:+,$release_feature}" --archive-file "${{ runner.temp }}/interop-archive.tar.zst" --zstd-long
+          cargo nextest archive --locked --cargo-profile "$HDF5_CARGO_PROFILE" -p hdf5-pure-crosscheck -p hdf5-pure -p hdf5-pure-engine --features "libhdf5,$CROSSCHECK_FEATURES${release_feature:+,$release_feature}" --archive-file "${{ runner.temp }}/interop-archive.tar.zst" --zstd-long
 
       - name: Upload interop archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -238,7 +238,7 @@ jobs:
 
       - name: Archive bundled interop tests
         if: matrix.os == 'ubuntu-latest' && matrix.version == needs.releases.outputs.latest
-        run: cargo nextest archive --locked --cargo-profile ci-test -p hdf5-pure-crosscheck -p hdf5-pure --features __libhdf5-bundled,serde,ndarray --archive-file "${{ runner.temp }}/interop-bundled-archive.tar.zst" --zstd-long
+        run: cargo nextest archive --locked --cargo-profile ci-test -p hdf5-pure-crosscheck -p hdf5-pure -p hdf5-pure-engine --features __libhdf5-bundled,serde,ndarray --archive-file "${{ runner.temp }}/interop-bundled-archive.tar.zst" --zstd-long
 
       - name: Upload bundled interop archive
         if: matrix.os == 'ubuntu-latest' && matrix.version == needs.releases.outputs.latest

@@ -4,7 +4,7 @@ use std::iter;
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure::File;
+use hdf5_pure_engine::File;
 
 /// A chunk as either library reports it, with its absolute address.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]

@@ -560,6 +560,9 @@ fn read_object(
     match obj {
         Object::Dataset(d) => read_dataset(d, mcos, in_heap, depth),
         Object::Group(g) => read_group_as_value(g, mcos, in_heap, depth),
+        _ => Err(MatError::Custom(
+            "unsupported HDF5 object kind referenced from MAT file".into(),
+        )),
     }
 }
 

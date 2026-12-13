@@ -2,32 +2,32 @@
 
 use std::path::Path;
 
-use hdf5_pure::AttrValue;
-use hdf5_pure::CharacterSet;
-use hdf5_pure::ChunkIndex;
-use hdf5_pure::Dataset;
-use hdf5_pure::Datatype;
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::Error;
-use hdf5_pure::File;
-use hdf5_pure::FileAccessProperties;
-use hdf5_pure::FileBuilder;
-use hdf5_pure::FileSpacePageSize;
-use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::FileSpaceStrategy;
-use hdf5_pure::FilterId;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::FormatError;
-use hdf5_pure::Layout;
-use hdf5_pure::LengthWidth;
-use hdf5_pure::MaxExtent;
-use hdf5_pure::MetadataCacheConfig;
-use hdf5_pure::MetadataCacheStats;
-use hdf5_pure::OffsetWidth;
-use hdf5_pure::PersistedFreeSpacePolicy;
-use hdf5_pure::StringPadding;
-use hdf5_pure::SyncPolicy;
-use hdf5_pure::VariableLengthType;
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::CharacterSet;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::FileSpacePageSize;
+use hdf5_pure_core::FileSpaceSettings;
+use hdf5_pure_core::FileSpaceStrategy;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::LengthWidth;
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::MetadataCacheConfig;
+use hdf5_pure_core::MetadataCacheStats;
+use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_core::StringPadding;
+use hdf5_pure_core::VariableLengthType;
+use hdf5_pure_engine::ChunkIndex;
+use hdf5_pure_engine::Dataset;
+use hdf5_pure_engine::Error;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FileAccessProperties;
+use hdf5_pure_engine::FileBuilder;
+use hdf5_pure_engine::FilterId;
+use hdf5_pure_engine::Layout;
+use hdf5_pure_engine::PersistedFreeSpacePolicy;
+use hdf5_pure_engine::SyncPolicy;
 
 use crate::file_space::persisted::PersistedStrategy;
 
@@ -41,7 +41,7 @@ use crate::file_space::persisted::PersistedStrategy;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure::{LengthWidth, OffsetWidth};
+/// use hdf5_pure_core::{LengthWidth, OffsetWidth};
 /// use test_util_hdf5::__private::width_workload::{Case, Index, Phase};
 /// use test_util_hdf5::file_space::persisted::PersistedStrategy;
 ///
@@ -72,7 +72,7 @@ use crate::file_space::persisted::PersistedStrategy;
 /// assert!(observed.manager_bytes > 0);
 /// file.close()?;
 /// directory.close()?;
-/// # Ok::<(), hdf5_pure::Error>(())
+/// # Ok::<(), hdf5_pure_engine::Error>(())
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct Case {

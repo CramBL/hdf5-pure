@@ -146,7 +146,7 @@ pub enum OracleError {
         c: String,
     },
     /// A Rust file operation failed.
-    Rust(hdf5_pure::Error),
+    Rust(hdf5_pure_engine::Error),
     /// A reported size was inconsistent with the base address or physical file length.
     Size {
         base: u64,
