@@ -276,7 +276,6 @@
 #![allow(clippy::self_named_module_files)]
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::OnceLock;
 
 use hdf5_pure_core::__private::ByteLength;
@@ -299,7 +298,6 @@ use crate::SuperblockStatusFlags;
 use crate::SuperblockVersion;
 use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
-use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
 use crate::address::ImageFormat;
 use crate::address::StoredAddress;
@@ -312,7 +310,7 @@ use crate::extension::ExtensionSummary;
 use crate::extension::OpeningMetadata;
 use crate::extension::SharedTableSummary;
 use crate::file_create_properties::FileCreateProperties;
-use crate::file_lock::{self, FileLocking};
+use crate::file_lock;
 use crate::file_space_info::DEFAULT_THRESHOLD;
 use crate::file_space_info::FileSpaceInfo;
 use crate::file_space_info::FileSpacePageSize;
@@ -326,18 +324,11 @@ use crate::free_sections::PersistedManagerSet;
 use crate::free_sections::ReusableSpaceStats;
 use crate::free_space_manager;
 use crate::free_space_manager::PersistedSections;
-#[cfg(test)]
-use crate::image::LoggedStore;
-use crate::image::{
-    BufferedStorage, EditImage, FileBackend, PersistedHandle, StorageBackend, WriteBuffering,
-};
+use crate::image::{EditImage, PersistedHandle, StorageBackend, WriteBuffering};
 use crate::libver::{LibVer, LibVerExt, WritableTarget};
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
-#[cfg(test)]
-use crate::page_publication_failure::{PagePublicationFailure, PublicationFailureImage};
 use crate::sohm::SharedMessageTableMessage;
-use crate::source::MetadataCacheConfig;
 use crate::source::OpenedSource;
 use crate::source::OriginalSource;
 use crate::source::PhysicalView;
@@ -381,6 +372,8 @@ mod context;
 mod copy;
 mod dataset;
 mod free_snapshot;
+#[cfg(feature = "std")]
+mod fs;
 mod global_heap_liveness;
 mod group;
 #[test_util_hdf5::hdf5_1_10_tests]
@@ -1141,272 +1134,6 @@ impl PersistedRecovery {
 }
 
 impl WriteEngine {
-    /// Opens an existing HDF5 file for in-place editing under an explicit
-    /// file-locking policy.
-    ///
-    /// Retains a read/write handle and reads through it with positioned I/O. Under
-    /// [`FileLocking::Enabled`] it takes an exclusive OS advisory lock so the file
-    /// cannot be opened concurrently by another writer or reader; the lock is
-    /// released automatically when the session is dropped or the process exits
-    /// (including on a crash). Fails with [`Error::FileLocked`] if the file is
-    /// already locked, or [`Error::EditUnsupported`] if the file is not a
-    /// supported target; its documentation enumerates the exact requirements.
-    /// `HDF5_USE_FILE_LOCKING` overrides the requested policy, as in the C
-    /// library.
-    #[cfg(any(test, doc))]
-    pub fn open_with_locking<P: AsRef<Path>>(path: P, locking: FileLocking) -> Result<Self, Error> {
-        Self::open_imaged(path.as_ref(), Some(locking), |handle, len| {
-            Ok(Self::handle_image(
-                handle,
-                len,
-                MetadataCacheConfig::default(),
-            ))
-        })
-    }
-
-    /// Opens a strict bounded session with shared image-read counters.
-    ///
-    /// # Errors
-    ///
-    /// Returns the acquisition, metadata, and backing errors of
-    /// [`open_prepared`](Self::open_prepared).
-    #[cfg(test)]
-    pub(crate) fn open_prepared_counting(
-        path: &Path,
-        bytes: std::sync::Arc<std::sync::atomic::AtomicU64>,
-        calls: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    ) -> Result<OpeningSession, Error> {
-        Self::open_prepared(
-            path,
-            Some(FileLocking::Enabled),
-            PersistedFreeSpacePolicy::Strict,
-            |handle, len| {
-                Ok(Box::new(
-                    crate::image::CountingImage::new(
-                        Self::handle_image(handle, len, MetadataCacheConfig::disabled()),
-                        bytes,
-                        std::sync::Arc::default(),
-                    )
-                    .with_read_calls(calls),
-                ))
-            },
-        )
-    }
-
-    /// Opens a handle-backed PAGE session configured to inject one publication error.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] unless the file uses nonpersistent PAGE allocation.
-    /// Returns the opening or buffering error if the session cannot be configured.
-    #[cfg(test)]
-    pub(crate) fn open_page_publication_failure(
-        path: &Path,
-        failure: PagePublicationFailure,
-        gathered: bool,
-    ) -> Result<Self, Error> {
-        let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-            let inner = BufferedStorage::new(
-                LoggedStore::new(handle),
-                len,
-                MetadataCacheConfig::disabled(),
-            );
-            let publication_offset = superblock::read(&SourceReader::new(&inner))?.address.get();
-            Ok(Box::new(PublicationFailureImage::new(
-                inner,
-                publication_offset,
-                failure,
-            )))
-        })?;
-        if session.fresh_page_boundary.is_none() {
-            return Err(Error::EditUnsupported(
-                "publication failure crosschecks require non-persistent PAGE allocation",
-            ));
-        }
-        if !gathered {
-            session
-                .image
-                .set_write_buffering(WriteBuffering::Unbuffered)?;
-        }
-        Ok(session)
-    }
-
-    /// Open exactly as [`open_with_locking`](Self::open_with_locking) does, but
-    /// behind an image whose writes into `fails` behave like a dying device:
-    /// the first alters the file and then errors, the rest are refused
-    /// outright. See [`crate::image::TornWriteImage`] for why it takes both to
-    /// reach the state a refused commit cannot repair.
-    #[cfg(test)]
-    pub(crate) fn open_torn_writes(
-        path: &Path,
-        fails: core::ops::Range<u64>,
-    ) -> Result<Self, Error> {
-        Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-            Ok(Box::new(crate::image::TornWriteImage::new(
-                BufferedStorage::new(
-                    LoggedStore::new(handle),
-                    len,
-                    MetadataCacheConfig::disabled(),
-                ),
-                fails,
-            )))
-        })
-    }
-
-    /// Open a bounded session whose image counts the bytes read through it, so a
-    /// test can assert that an operation touches only a small part of the file.
-    /// The counter is shared with the caller.
-    #[cfg(test)]
-    pub(crate) fn open_bounded_counting(
-        path: &Path,
-        read_bytes: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    ) -> Result<Self, Error> {
-        let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-            Ok(Box::new(crate::image::CountingImage::new(
-                Self::handle_image(handle, len, crate::source::MetadataCacheConfig::disabled()),
-                read_bytes,
-                std::sync::Arc::default(),
-            )))
-        })?;
-        session.batched_appends = true;
-        Ok(session)
-    }
-
-    /// Open a session under `policy` whose image counts the `fsync`s issued
-    /// through it, so a test can assert what a write path actually costs. The
-    /// counter is shared with the caller.
-    ///
-    /// It takes the bounded backing and its flags, so the session matches what
-    /// [`File::open_rw`](crate::File::open_rw) builds for a latest-format file;
-    /// the barrier sites live on the engine, above the choice of image, so one
-    /// backing exercises them all.
-    #[cfg(test)]
-    pub(crate) fn open_sync_counting(
-        path: &Path,
-        policy: SyncPolicy,
-        syncs: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    ) -> Result<Self, Error> {
-        let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-            Ok(Box::new(crate::image::CountingImage::new(
-                Self::handle_image(handle, len, crate::source::MetadataCacheConfig::disabled()),
-                std::sync::Arc::default(),
-                syncs,
-            )))
-        })?;
-        session.batched_appends = true;
-        session.set_sync_policy(policy);
-        Ok(session)
-    }
-
-    /// Opens a writable session under the selected persisted-manager policy.
-    ///
-    /// Metadata and acquisition errors are returned directly. Discards pending reader metadata
-    /// and returns the mutable engine.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] for unsupported layouts and the other errors of
-    /// [`open_rw_prepared`](Self::open_rw_prepared).
-    #[cfg(any(test, doc))]
-    pub(crate) fn open_rw(
-        path: &Path,
-        cache: MetadataCacheConfig,
-        locking: FileLocking,
-        policy: PersistedFreeSpacePolicy,
-    ) -> Result<Self, Error> {
-        Self::open_rw_prepared(path, cache, locking, policy).map(OpeningSession::into_engine)
-    }
-
-    /// Opens a handle-backed writable session with pending extension facts.
-    ///
-    /// # Errors
-    ///
-    /// Returns acquisition, metadata, and backing errors from
-    /// [`open_prepared`](Self::open_prepared).
-    pub(crate) fn open_rw_prepared(
-        path: &Path,
-        cache: MetadataCacheConfig,
-        locking: FileLocking,
-        policy: PersistedFreeSpacePolicy,
-    ) -> Result<OpeningSession, Error> {
-        let mut opened = Self::open_prepared(path, Some(locking), policy, |handle, len| {
-            Ok(Self::handle_image(handle, len, cache))
-        })?;
-        opened.session.batched_appends = true;
-        Ok(opened)
-    }
-
-    /// Opens an existing file for SWMR writing with bounded positioned I/O.
-    ///
-    /// Disables OS locking and raises the superblock's SWMR-write consistency flag through
-    /// [`open_swmr_prepared`](Self::open_swmr_prepared) with the default metadata cache.
-    /// Discards pending reader metadata and returns the mutable engine.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`open_swmr_prepared`](Self::open_swmr_prepared).
-    #[cfg(any(test, doc))]
-    pub(crate) fn open_swmr_writer<P: AsRef<Path>>(
-        path: P,
-        sync_policy: SyncPolicy,
-    ) -> Result<Self, Error> {
-        Self::open_swmr_prepared(path, MetadataCacheConfig::default(), sync_policy)
-            .map(OpeningSession::into_engine)
-    }
-
-    /// Opens a bounded SWMR writer and invalidates opening facts before writing status flags.
-    ///
-    /// Disables OS locking and reads through positioned I/O with `cache`. Leaves
-    /// [`batched_appends`](Self::batched_appends) disabled so each append call publishes in one
-    /// step. Reader construction reads shared-message metadata after the flag write.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::SwmrAppendUnsupported`] unless the file has a version 3 superblock,
-    /// no userblock, no persisted free space, and no nonpersistent PAGE allocation. Returns
-    /// opening errors from [`open_prepared`](Self::open_prepared) and publication errors from
-    /// [`set_consistency_flags`](Self::set_consistency_flags).
-    pub(crate) fn open_swmr_prepared<P: AsRef<Path>>(
-        path: P,
-        cache: MetadataCacheConfig,
-        sync_policy: SyncPolicy,
-    ) -> Result<OpeningSession, Error> {
-        let mut opened = Self::open_prepared(
-            path.as_ref(),
-            None,
-            PersistedFreeSpacePolicy::Tolerant,
-            |handle, len| Ok(Self::handle_image(handle, len, cache)),
-        )?;
-        let session = &mut opened.session;
-        // Before the flag write below, which is a durability point like any
-        // other: a caller who asked for no `fsync` gets none, and the flag still
-        // reaches every other process, which reads it from the operating system.
-        session.set_sync_policy(sync_policy);
-        if session.fresh_page_boundary.is_some() {
-            return Err(Error::SwmrAppendUnsupported(
-                "SWMR writing of PAGE files without persisted free space is unsupported; \
-                 use File::open_rw with staged edits and File::commit",
-            ));
-        }
-        if session.context.superblock().version() != SuperblockVersion::Three
-            || !session.context.superblock().base_address.is_zero()
-            || session.persist.is_some()
-        {
-            return Err(Error::SwmrAppendUnsupported(
-                "SWMR writing requires a latest-format file (v3 superblock) with no userblock \
-                 and no persisted free-space",
-            ));
-        }
-        session.swmr_mode = true;
-        if session.space.is_enabled() {
-            session.aggregation = None;
-        }
-        // The flag write invalidates facts even when accepted references overlap the superblock.
-        opened.shared_table = None;
-        session.set_consistency_flags(SWMR_WRITE_FLAGS)?;
-        Ok(opened)
-    }
-
     /// Writes the consistency flags in the session's superblock and physical image.
     ///
     /// Adopts the flags in the file context after the write and data durability barrier succeed.
@@ -1489,113 +1216,23 @@ impl WriteEngine {
         self.image.sync_all()
     }
 
-    /// Wraps `file` in a store-backed [`BufferedStorage`] using [`FileBackend`].
-    #[cfg(not(test))]
-    fn handle_image(
-        file: FileBackend,
-        len: u64,
-        cache: MetadataCacheConfig,
-    ) -> Box<dyn EditImage + Send + Sync> {
-        Box::new(BufferedStorage::new(file, len, cache))
-    }
-
-    /// Wraps `file` in a store-backed [`BufferedStorage`] using [`LoggedStore`] and [`FileBackend`].
-    #[cfg(test)]
-    pub(crate) fn handle_image(
-        file: FileBackend,
-        len: u64,
-        cache: MetadataCacheConfig,
-    ) -> Box<dyn EditImage + Send + Sync> {
-        Box::new(BufferedStorage::new(LoggedStore::new(file), len, cache))
-    }
-
-    /// Opens a session with tolerant persisted free-space recovery.
-    ///
-    /// Calls the image constructor with the handle and physical file length after parsing
-    /// the superblock and File Space Info.
-    ///
-    /// # Errors
-    ///
-    /// Returns the acquisition and parsing errors of
-    /// [`open_imaged_with_policy`](Self::open_imaged_with_policy).
-    #[cfg(any(test, doc))]
-    fn open_imaged(
-        path: &Path,
-        lock: Option<FileLocking>,
-        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
-    ) -> Result<Self, Error> {
-        Self::open_imaged_with_policy(path, lock, PersistedFreeSpacePolicy::Tolerant, build)
-    }
-
-    /// Parses opening metadata before constructing the editing image.
+    /// Parses opening metadata from `storage` before constructing the editing image and pending
+    /// handoff.
     ///
     /// Under [`PersistedFreeSpacePolicy::Strict`], reads the complete persisted manager set and
-    /// extension allocation ranges before calling `build`. Strict metadata parsing failures occur
-    /// before allocator installation or page buffering. Calls `build` with the handle and
-    /// physical file length. Discards pending reader metadata and returns the mutable engine.
+    /// extension allocation ranges before calling `build`, reporting backend read failures
+    /// through `S::Error`. Calls `build` with `storage` and its physical length, seeds the
+    /// session's free-space state, and configures write buffering from `buffering`.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Io`] for opening failures, and for superblock or extension read failures
-    /// under the strict policy. Returns [`Error::FileLocked`] for a lock conflict,
-    /// [`Error::FileMarkedInUse`] for writer status
-    /// flags, or [`Error::PersistedFreeSpace`] for a strict manager read or parse failure.
-    /// Returns [`Error::Format`] for invalid opening metadata or address arithmetic.
-    /// Other failures are the errors of `build` and backing configuration.
-    #[cfg(any(test, doc))]
-    fn open_imaged_with_policy(
-        path: &Path,
-        lock: Option<FileLocking>,
-        policy: PersistedFreeSpacePolicy,
-        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
-    ) -> Result<Self, Error> {
-        Self::open_prepared(path, lock, policy, build).map(OpeningSession::into_engine)
-    }
-
-    /// Parses opening metadata before constructing the editing image and pending handoff.
-    ///
-    /// Under [`PersistedFreeSpacePolicy::Strict`], reads the complete persisted manager set and
-    /// extension allocation ranges before calling `build`. Calls `build` with the handle and
-    /// physical file length. The image constructor and buffering setup preserve source content
-    /// while the pending message outcome is retained.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Io`] for opening failures, and for superblock or extension read failures
-    /// under the strict policy. Returns [`Error::FileLocked`] for a lock conflict,
-    /// [`Error::FileMarkedInUse`] for writer status flags, or [`Error::PersistedFreeSpace`] for
-    /// a strict manager read or parse failure. Returns [`Error::Format`] for invalid opening
-    /// metadata or address arithmetic. Other failures are the errors of `build` and backing
-    /// configuration.
-    fn open_prepared(
-        path: &Path,
-        lock: Option<FileLocking>,
-        policy: PersistedFreeSpacePolicy,
-        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
-    ) -> Result<OpeningSession, Error> {
-        let file = FileBackend::open_rw(path).map_err(Error::Io)?;
-        // Acquire the exclusive lock before reading or mutating; the retained
-        // `file` holds it for the session's life. A `None` policy (SWMR) never
-        // reaches `acquire_exclusive`, so no lock is ever taken.
-        if let Some(policy) = lock {
-            file_lock::acquire_exclusive(&file, policy, path)?;
-        }
-        // Gather writes only for non-SWMR sessions; `lock = None` is the SWMR writer, whose
-        // concurrent readers observe the order its writes become visible in.
-        let buffering = if lock.is_some() {
-            OpeningBuffering::OperationGathered
-        } else {
-            OpeningBuffering::Unbuffered
-        };
-        Self::open_prepared_storage(
-            file,
-            file_lock::OpenTarget::path(path),
-            policy,
-            buffering,
-            build,
-        )
-    }
-
+    /// Returns errors converted from `S::Error` when querying `storage` length or reading opening
+    /// metadata under [`PersistedFreeSpacePolicy::Strict`]. Returns [`Error::FileMarkedInUse`] if
+    /// writer status flags are set, [`Error::EditUnsupported`] if the superblock is not at the
+    /// base address, [`Error::PersistedFreeSpace`] for a strict manager read or parse failure,
+    /// [`Error::InvalidSpaceOwnershipExtent`] for an invalid nonpersistent PAGE extent or
+    /// ownership check, or [`Error::Format`] for invalid opening metadata or address arithmetic.
+    /// Propagates errors returned by `build` and write-buffering configuration.
     fn open_prepared_storage<S>(
         storage: S,
         target: file_lock::OpenTarget<'_>,
