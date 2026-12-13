@@ -1,0 +1,31 @@
+name: Setup mold linker
+description: Install mold on Linux x86_64 and export target linker flags and cache identity.
+
+outputs:
+  identity:
+    description: Cache identity string for the installed mold binary.
+    value: ${{ steps.install.outputs.identity }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install and select mold
+      id: install
+      shell: bash
+      # Writes `$RUNNER_TEMP/mold/bin` and static linker flags from trusted repo scripts.
+      run: | # zizmor: ignore[github-env]
+        set -euo pipefail
+        for variable in RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTDOCFLAGS CARGO_ENCODED_RUSTDOCFLAGS; do
+          if [[ -v "$variable" ]]; then
+            echo "::error::$variable overrides the target flags."
+            exit 1
+          fi
+        done
+        bash scripts/ci/install-mold.sh "$RUNNER_TEMP/mold"
+        echo "$RUNNER_TEMP/mold/bin" >> "$GITHUB_PATH"
+        echo "identity=$(bash scripts/ci/install-mold.sh --identity)" >> "$GITHUB_OUTPUT"
+        {
+          echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc'
+          echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C force-frame-pointers=yes -C link-arg=-fuse-ld=mold'
+          echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS=-C link-arg=-fuse-ld=mold'
+        } >> "$GITHUB_ENV"

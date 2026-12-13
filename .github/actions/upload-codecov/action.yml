@@ -1,0 +1,32 @@
+name: Upload to Codecov
+description: Upload coverage or test analytics results to Codecov via OIDC.
+
+inputs:
+  files:
+    description: Report file path to upload.
+    required: true
+  flags:
+    description: Codecov flags for the upload.
+    required: true
+  report-type:
+    description: Codecov report type (`coverage` or `test_results`).
+    required: false
+    default: coverage
+  plugins:
+    description: Codecov CLI plugins setting (for example `noop`).
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Upload to Codecov
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      with:
+        report_type: ${{ inputs.report-type }}
+        files: ${{ inputs.files }}
+        disable_search: true
+        plugins: ${{ inputs.plugins }}
+        flags: ${{ inputs.flags }}
+        use_oidc: true
+        fail_ci_if_error: false

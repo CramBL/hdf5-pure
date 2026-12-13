@@ -1,0 +1,60 @@
+name: Setup Windows zlib
+description: Configure vcpkg binary caching, restore or install zlib:x64-windows, and optionally save the cache.
+
+inputs:
+  save-cache:
+    description: Whether to save a missed vcpkg zlib binary cache.
+    required: false
+    default: "false"
+
+outputs:
+  abi:
+    description: SHA-256 hash of the installed zlib vcpkg ABI file.
+    value: ${{ steps.install.outputs.abi }}
+
+runs:
+  using: composite
+  steps:
+    # vcpkg selects binary archives by the port, triplet, compiler, and configuration ABI.
+    - name: Configure the zlib binary cache
+      id: config
+      shell: pwsh
+      run: |
+        $root = $env:VCPKG_INSTALLATION_ROOT
+        $revision = git -C $root rev-parse HEAD
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $executable = (Get-FileHash "$root/vcpkg.exe" -Algorithm SHA256).Hash
+        $cache = "$env:RUNNER_TEMP/vcpkg-binary-cache"
+        New-Item -ItemType Directory -Force -Path $cache | Out-Null
+        "identity=$revision-$executable-$env:ImageVersion" >> $env:GITHUB_OUTPUT
+        "path=$cache" >> $env:GITHUB_OUTPUT
+        Write-Output "vcpkg revision: $revision; runner image: $env:ImageVersion"
+        & "$root/vcpkg.exe" version
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Restore the zlib binary cache
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.config.outputs.path }}
+        key: vcpkg-zlib-x64-windows-${{ runner.arch }}-${{ steps.config.outputs.identity }}-${{ hashFiles('.github/actions/setup-windows-zlib/action.yml', '.github/workflows/interop.yml') }}
+
+    - name: Install zlib
+      id: install
+      shell: pwsh
+      env:
+        VCPKG_BINARY_SOURCES: clear;files,${{ steps.config.outputs.path }},readwrite
+      run: |
+        & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install zlib:x64-windows
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $abi = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/share/zlib/vcpkg_abi_info.txt"
+        Get-Content -LiteralPath $abi
+        $hash = (Get-FileHash -LiteralPath $abi -Algorithm SHA256).Hash
+        "abi=$hash" >> $env:GITHUB_OUTPUT
+
+    - name: Save the zlib binary cache
+      if: inputs.save-cache == 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.config.outputs.path }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}

@@ -54,6 +54,7 @@ jobs:
               - scripts/constants.just
               - scripts/nightly.txt
               - scripts/fuzz.just
+              - .github/actions/install-tools/**
               - .github/workflows/fuzz.yml
 
   cargo-fuzz:
@@ -77,9 +78,9 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install --profile minimal
       - name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: cargo-fuzz,just@1.59.0
+          tools: cargo-fuzz just
       - name: Install the pinned nightly
         run: just nightly
       - name: Cache Cargo

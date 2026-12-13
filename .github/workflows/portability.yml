@@ -70,6 +70,7 @@ jobs:
               - ci/images.toml
               - docker/ci/cross/**
               - scripts/ci/**
+              - .github/actions/install-tools/**
               - .github/workflows/ci-images.yml
             images:
               - ci/images.toml
@@ -111,9 +112,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: just@1.59.0
+          tools: just
 
       - name: Build targets and i686 lints
         run: just portability
@@ -172,9 +173,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard != 'free-space' }}
 
       - name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: cross@0.2.5,just@1.59.0
+          tools: cross just
 
       - name: Tests
         env:
@@ -214,18 +215,18 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install just
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: just@1.59.0
+          tools: just
 
       - name: Read the pinned wasm-bindgen release
         id: wasm-bindgen
         run: echo "version=$(just portability::wasm-bindgen-version)" >> "$GITHUB_OUTPUT"
 
       - name: Install the wasm-bindgen test runner
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
+          tools: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
 
       - name: Tests
         run: just portability::test-wasm
