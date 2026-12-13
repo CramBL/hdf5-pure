@@ -111,3 +111,20 @@ def test_local_feature_recipes_cover_the_same_configurations(recipe, command):
         ]
         for features in FEATURE_CONFIGURATIONS
     ]
+
+
+@pytest.mark.parametrize("workflow_path", sorted(WORKFLOWS.glob("*.yml")), ids=lambda p: p.name)
+def test_local_actions_listed_in_changes_filter(workflow_path):
+    workflow = yaml.safe_load(workflow_path.read_text())
+    jobs = workflow.get("jobs", {})
+    changes = jobs.get("changes")
+    if not changes:
+        return
+    filters = yaml.safe_load(changes["steps"][0]["with"]["filters"])["run"]
+    prefix = "$/.github/actions/"
+    for job in jobs.values():
+        for step in job.get("steps", []):
+            uses = step.get("uses", "")
+            if uses.startswith(prefix):
+                action_name = uses.removeprefix(prefix).split("/")[0]
+                assert f".github/actions/{action_name}/**" in filters
