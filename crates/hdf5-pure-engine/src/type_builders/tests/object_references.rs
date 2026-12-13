@@ -1,8 +1,9 @@
+use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::StoredAddress;
 use rstest::rstest;
 
 use crate::CompoundTypeBuilder;
-use crate::DeflateLevel;
-use crate::address::{StoredAddress, StoredAddressExt};
 use crate::object_path::ObjectPathBuf;
 use crate::type_builders::{self, DatasetBuilderExt, ObjectRefPatch, ObjectRefTarget};
 use crate::{File, FileBuilder};

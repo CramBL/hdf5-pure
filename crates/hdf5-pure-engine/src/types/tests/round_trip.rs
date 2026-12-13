@@ -1,7 +1,8 @@
-use std::collections::BTreeMap;
-use std::string::String;
+use alloc::collections::BTreeMap;
+use alloc::string::String;
 
-use crate::AttrValue;
+use hdf5_pure_core::AttrValue;
+
 use crate::File;
 use crate::writer::FileBuilder;
 

@@ -1,6 +1,3 @@
+#[test_util_hdf5::hdf5_1_10_tests]
 pub use hdf5_pure_format::__private::ChunkIndexLayout;
-pub use hdf5_pure_format::__private::ChunkedLayoutFlags;
-#[cfg(test)]
-pub use hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
-
 pub use hdf5_pure_format::__private::DataLayout;

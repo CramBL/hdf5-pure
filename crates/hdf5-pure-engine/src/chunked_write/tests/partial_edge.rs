@@ -2,14 +2,32 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 use std::path::Path;
 
-#[cfg(feature = "std")]
-use hdf5_pure_engine::__private::reader::DatasetExt;
+use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::FillTime;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_data::__private as data_filters;
+use hdf5_pure_data::__private::FillPattern;
+use hdf5_pure_data::__private::RawReadSpec;
+use hdf5_pure_filter::__private::ChunkContext;
+use hdf5_pure_filter::__private::FilterScratch;
+use hdf5_pure_format::__private::ChunkIndexLayout;
+use hdf5_pure_format::__private::ChunkedLayoutFlags;
+use hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
+use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::FilterPipeline;
 use hdf5_pure_format::__private::FilteredSingleChunk;
+use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::SINGLE_INDEX_WITH_FILTER;
 use rstest::rstest;
 
@@ -20,39 +38,16 @@ use super::super::FilterKind;
 use super::super::PartialEdgeFiltering;
 use super::super::StorageAllocation;
 use super::support;
-use crate::DatatypeByteOrder;
-use crate::DeflateLevel;
-#[cfg(feature = "std")]
 use crate::File;
-#[cfg(feature = "std")]
 use crate::FileBuilder;
-use crate::FillTime;
-use crate::FixedPointType;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
 use crate::chunk_cache::ChunkCache;
 use crate::chunked_read;
 use crate::chunked_write;
-use crate::convert::{self, Narrow};
-use crate::data_layout::ChunkIndexLayout;
-use crate::data_layout::ChunkedLayoutFlags;
-use crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
-use crate::data_layout::DataLayout;
-use crate::dataspace::Dataspace;
-use crate::dataspace::MaxExtent;
-use crate::datatype::Datatype;
-use crate::fill_value::FillPattern;
-use crate::filter_pipeline::FilterPipeline;
-use crate::filters::{self, ChunkContext};
-use crate::read_spec::RawReadSpec;
-#[cfg(feature = "std")]
 use crate::reader::Dataset;
-#[cfg(feature = "std")]
+use crate::reader::DatasetExt;
 use crate::reader::Object;
 use crate::source;
-#[cfg(feature = "std")]
 use crate::type_builders::DatasetBuilder;
-#[cfg(feature = "std")]
 use crate::type_builders::DatasetBuilderExt;
 
 #[rstest]
@@ -81,7 +76,7 @@ fn a_chunk_set_skipping_partial_edge_filtering_stores_only_its_partial_edge_chun
     let fill_bytes = fill.map(i32::to_le_bytes);
     let fill = i32_fill(fill_bytes.as_ref());
     let raw = i32_element_bytes(shape);
-    let ctx = filters::basic_chunk_context(chunk_dims, 4);
+    let ctx = support::basic_chunk_context(chunk_dims, 4);
 
     let set = chunked_write::compress_chunks(
         crate::file_writer::WIDTHS,
@@ -117,7 +112,7 @@ fn an_unfiltered_partial_edge_chunk_holds_a_whole_chunk_padded_with_the_fill_val
         crate::file_writer::WIDTHS,
         &i32_element_bytes(&[6]),
         &[6],
-        filters::basic_chunk_context(&[4], 4),
+        support::basic_chunk_context(&[4], 4),
         &EdgeFilters::Deflate.options(&[4], Some(PartialEdgeFiltering::Skip)),
         None,
         i32_fill(fill_bytes.as_ref()),
@@ -134,7 +129,7 @@ fn an_unfiltered_partial_edge_chunk_holds_a_whole_chunk_padded_with_the_fill_val
 fn the_default_policy_filters_every_chunk_and_stores_no_layout_flag() {
     let options = EdgeFilters::ShuffleDeflate.options(&[4], None);
     let raw = i32_element_bytes(&[10]);
-    let ctx = filters::basic_chunk_context(&[4], 4);
+    let ctx = support::basic_chunk_context(&[4], 4);
 
     let set = chunked_write::compress_chunks(
         crate::file_writer::WIDTHS,
@@ -186,7 +181,7 @@ fn the_sizing_and_assembly_passes_store_the_same_layout_flags(
     allocation: StorageAllocation,
 ) {
     let options = edge_filters.options(chunk_dims, policy);
-    let ctx = filters::basic_chunk_context(chunk_dims, 4);
+    let ctx = support::basic_chunk_context(chunk_dims, 4);
     let set = chunked_write::compress_chunks(
         crate::file_writer::WIDTHS,
         &i32_element_bytes(shape),
@@ -235,7 +230,7 @@ fn a_raw_single_chunk_stores_its_size_in_the_filtered_single_chunk_index() {
         crate::file_writer::WIDTHS,
         &i32_element_bytes(&[5]),
         &[5],
-        filters::basic_chunk_context(&[8], 4),
+        support::basic_chunk_context(&[8], 4),
         &EdgeFilters::Deflate.options(&[8], Some(PartialEdgeFiltering::Skip)),
         None,
         FillPattern::ZERO,
@@ -266,7 +261,7 @@ fn a_raw_single_chunk_stores_its_size_in_the_filtered_single_chunk_index() {
     );
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 #[rstest]
 #[case::one_dimension(&[10], &[4], &[false, false, true])]
 #[case::two_dimensions(
@@ -301,7 +296,7 @@ fn a_dataset_written_skipping_partial_edge_filtering_stores_only_its_partial_edg
     let expected: Vec<(bool, u32, Vec<u8>)> = expected_chunks(
         &i32_bytes(&values),
         shape,
-        filters::basic_chunk_context(chunk_dims, 4),
+        support::basic_chunk_context(chunk_dims, 4),
         &options,
         fill,
         partial,
@@ -314,7 +309,7 @@ fn a_dataset_written_skipping_partial_edge_filtering_stores_only_its_partial_edg
     assert_eq!(dataset.read_i32().unwrap(), values);
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 #[test]
 fn streaming_a_dataset_skipping_partial_edge_filtering_writes_the_bytes_of_finish() {
     let configure = |dataset: &mut DatasetBuilder| {
@@ -331,7 +326,6 @@ fn streaming_a_dataset_skipping_partial_edge_filtering_writes_the_bytes_of_finis
     );
 }
 
-#[cfg(feature = "std")]
 #[test]
 fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partial_edge_chunk_unfiltered()
  {
@@ -350,7 +344,7 @@ fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partia
     let expected: Vec<(bool, u32, Vec<u8>)> = expected_chunks(
         &dataset.read_raw().unwrap(),
         &[3],
-        filters::basic_chunk_context(&[2], 8),
+        support::basic_chunk_context(&[2], 8),
         &EdgeFilters::ShuffleDeflate.options(&[2], Some(PartialEdgeFiltering::Skip)),
         FillPattern::ZERO,
         &[false, true],
@@ -374,7 +368,7 @@ fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partia
     assert_eq!(targets, vec![vec![1, 2]; 3]);
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 #[rstest]
 #[case::in_place_tail_stays_partial(
     Append::InPlace,
@@ -439,7 +433,7 @@ fn an_append_to_a_dataset_written_skipping_partial_edge_filtering_stores_each_ch
     );
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 #[test]
 fn an_overwrite_of_a_dataset_written_skipping_partial_edge_filtering_stores_its_edge_chunk_unfiltered()
  {
@@ -489,7 +483,6 @@ impl EdgeFilters {
         }
     }
 
-    #[cfg(feature = "std")]
     fn configure(self, dataset: &mut DatasetBuilder, chunk_dims: &[u64]) {
         dataset.with_chunks(chunk_dims);
         for &kind in self.kinds() {
@@ -508,7 +501,7 @@ impl EdgeFilters {
 
 /// The writers that create a dataset: [`FileBuilder::finish`], [`FileBuilder::finish_to`], and a
 /// staged creation in a file opened for writing.
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 #[derive(Clone, Copy, Debug)]
 enum Writer {
     Buffered,
@@ -516,7 +509,7 @@ enum Writer {
     Staged,
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 impl Writer {
     fn write(self, configure: impl FnOnce(&mut DatasetBuilder)) -> Vec<u8> {
         match self {
@@ -548,14 +541,14 @@ impl Writer {
     }
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 #[derive(Clone, Copy, Debug)]
 enum Append {
     InPlace,
     Staged,
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 impl Append {
     fn append(self, path: &Path, values: &[i32]) {
         let file = File::open_rw(path).unwrap();
@@ -575,7 +568,7 @@ impl Append {
 
 /// Returns a file whose dataset `d` holds [`EDGE_INITIAL`] in chunks of 4 with an unlimited
 /// maximum extent, filtered with shuffle and deflate except at the partial edge.
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 fn edge_file() -> Vec<u8> {
     Writer::Buffered.write(|dataset| {
         dataset
@@ -589,7 +582,7 @@ fn edge_file() -> Vec<u8> {
 }
 
 /// The form a chunk of the [`edge_file`] dataset is stored in.
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 #[derive(Clone, Copy, Debug)]
 enum Stored {
     Filtered,
@@ -597,7 +590,7 @@ enum Stored {
     Unfiltered,
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 impl Stored {
     /// Returns the chunk of `values` stored in this form: whether it bypasses the pipeline, its
     /// filter mask, and its stored bytes.
@@ -606,7 +599,7 @@ impl Stored {
         match self {
             Self::Filtered => {
                 let fill_bytes = EDGE_FILL.to_le_bytes();
-                let ctx = filters::basic_chunk_context(&[4], 4);
+                let ctx = support::basic_chunk_context(&[4], 4);
                 let pipeline = EdgeFilters::ShuffleDeflate
                     .options(&[4], Some(PartialEdgeFiltering::Skip))
                     .build_pipeline(&ctx, i32_fill(Some(&fill_bytes)))
@@ -615,7 +608,13 @@ impl Stored {
                 (
                     false,
                     0,
-                    filters::compress_chunk(&logical, &pipeline, ctx).unwrap(),
+                    data_filters::compress_chunk_with(
+                        &mut FilterScratch::new(),
+                        &logical,
+                        &pipeline,
+                        ctx,
+                    )
+                    .unwrap(),
                 )
             }
             Self::FiltersSkipped => (false, 0b11, logical),
@@ -624,7 +623,6 @@ impl Stored {
     }
 }
 
-#[cfg(feature = "std")]
 fn dataset_flags(dataset: &Dataset) -> ChunkedLayoutFlags {
     let DataLayout::Chunked { flags, .. } = dataset.parsed_data_layout().unwrap() else {
         panic!("the dataset is stored chunked");
@@ -634,7 +632,6 @@ fn dataset_flags(dataset: &Dataset) -> ChunkedLayoutFlags {
 
 /// Returns each chunk of `dataset` in `file`: whether it bypasses the pipeline, its filter mask,
 /// and its stored bytes.
-#[cfg(feature = "std")]
 fn file_chunks(dataset: &Dataset, file: &[u8]) -> Vec<(bool, u32, Vec<u8>)> {
     dataset
         .chunks()
@@ -685,9 +682,16 @@ fn expected_chunks(
         .into_iter()
         .zip(partial)
         .map(|(logical, &partial)| match (&pipeline, partial) {
-            (Some(pipeline), false) => {
-                (filters::compress_chunk(&logical, pipeline, ctx).unwrap(), 0)
-            }
+            (Some(pipeline), false) => (
+                data_filters::compress_chunk_with(
+                    &mut FilterScratch::new(),
+                    &logical,
+                    pipeline,
+                    ctx,
+                )
+                .unwrap(),
+                0,
+            ),
             _ => (logical, 0),
         })
         .collect()
@@ -733,7 +737,7 @@ fn i32_fill(bytes: Option<&[u8; 4]>) -> FillPattern<'_> {
     FillPattern::new(
         FillTime::IfSet,
         bytes.map(<[u8; 4]>::as_slice),
-        convert::nz(4),
+        support::nonzero_usize(4),
     )
 }
 
@@ -757,5 +761,7 @@ fn i32_bytes(values: &[i32]) -> Vec<u8> {
 
 /// The address the tests lay a chunk set out at.
 const BASE: u64 = 0x1000;
+#[cfg(feature = "fs")]
 const EDGE_INITIAL: [i32; 6] = [100, 101, 102, 103, 104, 105];
+#[cfg(feature = "fs")]
 const EDGE_FILL: i32 = -7;

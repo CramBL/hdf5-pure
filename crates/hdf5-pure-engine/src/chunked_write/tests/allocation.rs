@@ -6,7 +6,17 @@
 
 use core::mem;
 
+use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::FillTime;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_data::__private::ChunkEncoding;
+use hdf5_pure_data::__private::ChunkTraversal;
+use hdf5_pure_data::__private::EncodedChunk;
+use hdf5_pure_data::__private::FillPattern;
+use hdf5_pure_filter::__private as filters;
+use hdf5_pure_filter::__private::FilterScratch;
 use hdf5_pure_format::__private::ChunkRecord;
+use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use rstest::rstest;
 use test_util::allocation;
 use test_util::filtered_chunks::WORKLOADS;
@@ -14,22 +24,13 @@ use test_util::filtered_chunks::Workload;
 
 use super::super::ChunkMeta;
 use super::super::ChunkOptions;
-use super::super::ChunkTraversal;
 use super::super::FilterKind;
 use super::super::VerbatimChunks;
+use super::support;
 use crate::File;
 use crate::FileBuilder;
-use crate::FillTime;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
 use crate::chunked_write;
-use crate::convert;
-use crate::data_layout::ChunkedLayoutFlags;
-use crate::encoded_chunk::ChunkEncoding;
-use crate::encoded_chunk::EncodedChunk;
-use crate::fill_value::FillPattern;
-use crate::filters;
-use crate::filters::FilterScratch;
+use crate::filter_pipeline::FilterStepsRef;
 
 #[rstest]
 #[case::small_shuffle(0, ["small_shuffle_raw_collected", "small_shuffle_raw_incremental", "small_shuffle_encode_collected", "small_shuffle_encode_incremental", "small_shuffle_finish"])]
@@ -95,8 +96,12 @@ fn measure_staging(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
         random: _,
     } = workload;
     let fill_bytes = fill.to_le_bytes();
-    let fill = FillPattern::new(FillTime::IfSet, Some(&fill_bytes), convert::nz(4));
-    let mut traversal = ChunkTraversal::new(&shape, &chunks, convert::nz(4)).unwrap();
+    let fill = FillPattern::new(
+        FillTime::IfSet,
+        Some(&fill_bytes),
+        support::nonzero_usize(4),
+    );
+    let mut traversal = ChunkTraversal::new(&shape, &chunks, support::nonzero_usize(4)).unwrap();
     let (collected, collected_raw) = allocation::measure(names[0], || {
         let mut collected = Vec::with_capacity(usize::try_from(traversal.chunk_count()).unwrap());
         traversal
@@ -169,8 +174,12 @@ fn measure_encoding(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
         random: _,
     } = workload;
     let fill_bytes = fill.to_le_bytes();
-    let fill = FillPattern::new(FillTime::IfSet, Some(&fill_bytes), convert::nz(4));
-    let context = filters::basic_chunk_context(&chunks, 4);
+    let fill = FillPattern::new(
+        FillTime::IfSet,
+        Some(&fill_bytes),
+        support::nonzero_usize(4),
+    );
+    let context = support::basic_chunk_context(&chunks, 4);
     let mut options = ChunkOptions::default();
     options.set_filter(FilterKind::Shuffle);
     if lzf {
@@ -180,7 +189,8 @@ fn measure_encoding(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
 
     let (collected_encoded, collected_encoding) = allocation::measure(names[0], || {
         let raw_chunks =
-            chunked_write::split_into_chunks(raw, &shape, &chunks, convert::nz(4), fill).unwrap();
+            chunked_write::split_into_chunks(raw, &shape, &chunks, support::nonzero_usize(4), fill)
+                .unwrap();
         let mut encoded = Vec::with_capacity(raw_chunks.len());
         let mut scratch = FilterScratch::new();
         for chunk in raw_chunks {
@@ -223,7 +233,7 @@ fn measure_encoding(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
         assert_eq!(
             filters::decompress_chunk(
                 incremental.bytes(),
-                &pipeline,
+                &FilterStepsRef::new(&pipeline),
                 context,
                 incremental.filter_mask()
             )
@@ -233,7 +243,7 @@ fn measure_encoding(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
         assert_eq!(
             filters::decompress_chunk(
                 collected.bytes(),
-                &pipeline,
+                &FilterStepsRef::new(&pipeline),
                 context,
                 collected.filter_mask()
             )
@@ -316,7 +326,7 @@ fn verbatim_preparation_retains_records_without_materializing_payloads(#[case] c
                 &meta,
                 &shape,
                 &[chunk_bytes],
-                convert::nz(1),
+                support::nonzero_usize(1),
                 ChunkedLayoutFlags::NONE,
                 None,
                 StoredAddress::ZERO,

@@ -74,7 +74,7 @@ repack-profile MODE="memory" SUBTREES="512" ROUNDS="5":
 
 # Measure filtered creation and direct pipeline buffers.
 filtered-chunk-memory CARGO_PROFILE="test":
-    cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure --features std --lib --no-tests fail --ignore-default-filter --success-output immediate -E 'test(/^chunked_write::tests::allocation::/)'
+    cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-engine --features std --lib --no-tests fail --ignore-default-filter --success-output immediate -E 'test(/^chunked_write::tests::allocation::/)'
     cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-filter --features deflate --lib --no-tests fail --ignore-default-filter --success-output immediate -E 'test(/^pipeline::tests::allocation::/)'
 
 # Execute each allocation suite on std x86_64/aarch64 hosts and fail if its selection is empty.
@@ -82,5 +82,5 @@ allocation-coverage CARGO_PROFILE="test": (filtered-chunk-memory CARGO_PROFILE)
     cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure --features std --test allocation_bounds --no-tests fail --ignore-default-filter
     cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-engine --features fs --lib --no-tests fail --ignore-default-filter -E 'test(/^edit::object_header::tests::a_growing_extension_rewrite_keeps_the_allocation_count/)'
     cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-engine --features fs --lib --no-tests fail --ignore-default-filter --success-output immediate -E 'test(/^edit::copy::tests::allocation::/)'
-    cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure --features std --lib --no-tests fail --ignore-default-filter -E 'test(/^file_writer::tests::allocation::/)'
+    cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-engine --features std --lib --no-tests fail --ignore-default-filter -E 'test(/^file_writer::tests::allocation::/)'
     cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-engine --features std --lib --no-tests fail --ignore-default-filter -E 'test(/^chunked_read::tests::btree_v1_cached_acquisition_allocates_no_second_payload/)'
