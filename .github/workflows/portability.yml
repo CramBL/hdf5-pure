@@ -49,19 +49,8 @@ jobs:
               - rust-toolchain.toml
               - .cargo/**
               - tests/**
-              - crates/hdf5-pure-core/**
-              - crates/hdf5-pure-data/**
-              - crates/hdf5-pure-filter/**
-              - crates/hdf5-pure-format/**
-              - crates/hdf5-pure-fs/**
-              - crates/hdf5-pure-io/**
-              - crates/hdf5-pure-metadata/**
-              - crates/hdf5-pure-space/**
-              - crates/test-util/**
-              - crates/test-util-hdf5/**
-              - crates/test-util-macros/**
-              - crates/crosscheck/**
-              - crates/wasm-test/**
+              - crates/**
+              - '!crates/benchmark-util/**'
               - Cross.toml
               - justfile
               - scripts/constants.just
