@@ -54,6 +54,7 @@ jobs:
               - justfile
               - scripts/constants.just
               - scripts/soundness.just
+              - .github/actions/install-tools/**
               - .github/workflows/soundness.yml
 
   # Undefined behaviour in the selected unsafe and high-risk paths `just soundness::miri` runs.
@@ -135,9 +136,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: cargo-nextest@0.9.152,just@1.59.0
+          tools: cargo-nextest just
 
       - name: Check the recorded figures
         run: just soundness::heap-baseline

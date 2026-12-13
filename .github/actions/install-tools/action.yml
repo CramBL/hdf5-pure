@@ -1,0 +1,66 @@
+name: Install CI tools
+description: Resolve pinned CI tool versions and install them with taiki-e/install-action.
+
+inputs:
+  tools:
+    description: Space- or comma-separated list of tools to install.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve tool pins
+      id: resolve
+      shell: bash
+      env:
+        TOOLS_INPUT: ${{ inputs.tools }}
+        TOOL_VERSIONS: |
+          cargo-fuzz@0.13.2
+          cargo-hack@0.6.48
+          cargo-llvm-cov@0.9.4
+          cargo-msrv@0.19.6
+          # Keep in sync with `nextest-version` in `.config/nextest.toml`.
+          cargo-nextest@0.9.152
+          cargo-semver-checks@0.50.0
+          cargo-shear@1.14.1
+          cross@0.2.5
+          just@1.59.0
+          lychee@0.24.2
+          typos@1.53.0
+          zizmor@1.33.1
+      run: |
+        set -euo pipefail
+        resolved=()
+        for tool in ${TOOLS_INPUT//,/ }; do
+          case "$tool" in
+            "") ;;
+            *@*) resolved+=("$tool") ;;
+            *)
+              pin=""
+              while IFS= read -r line; do
+                line="${line#"${line%%[![:space:]]*}"}"
+                line="${line%"${line##*[![:space:]]}"}"
+                case "$line" in
+                  ""|\#*) ;;
+                  "$tool@"*) pin="$line"; break ;;
+                esac
+              done <<< "$TOOL_VERSIONS"
+              if [[ -z "$pin" ]]; then
+                echo "::error::Tool '$tool' has no pinned version in TOOL_VERSIONS."
+                exit 1
+              fi
+              resolved+=("$pin")
+              ;;
+          esac
+        done
+        if [[ "${#resolved[@]}" -eq 0 ]]; then
+          echo "::error::install-tools requires at least one tool name."
+          exit 1
+        fi
+        IFS=','
+        echo "tool=${resolved[*]}" >> "$GITHUB_OUTPUT"
+
+    - name: Install tools
+      uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+      with:
+        tool: ${{ steps.resolve.outputs.tool }}

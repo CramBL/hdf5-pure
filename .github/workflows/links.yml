@@ -29,9 +29,9 @@ jobs:
           persist-credentials: false
 
       - name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: just@1.59.0,lychee
+          tools: just lychee
 
       # The token lifts GitHub's rate limit for the several hundred issue links.
       - name: Check every link
