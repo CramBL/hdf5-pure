@@ -22,6 +22,11 @@ env:
   JUST_TIMESTAMP: true
   RUST_BACKTRACE: 1
 
+# Windows defaults to PowerShell.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # Whether the pull request touches what this workflow reads. Every other
   # event runs everything.
@@ -30,10 +35,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       run: ${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'release-v') || steps.filter.outputs.run == 'true' }}
-      os: ${{ github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]' }}
+      matrix: ${{ steps.matrix.outputs.value }}
     steps:
       - name: Filter the changed paths
         id: filter
@@ -62,12 +68,34 @@ jobs:
               - .github/actions/install-tools/**
               - .github/actions/setup-mold/**
               - .github/actions/upload-codecov/**
+              - .github/ci-test-matrix.json
               - .github/workflows/ci.yml
+
+      - name: Checkout test matrix
+        if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release-v') || steps.filter.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/ci-test-matrix.json
+          sparse-checkout-cone-mode: false
+
+      - name: Build test matrix
+        id: matrix
+        if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release-v') || steps.filter.outputs.run == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            value=$(jq -c '{include: [.include[] | select(.os != "macos-latest")]}' .github/ci-test-matrix.json)
+          else
+            value=$(jq -c . .github/ci-test-matrix.json)
+          fi
+          echo "value=$value" >> "$GITHUB_OUTPUT"
 
   # The crate's own suite. The crosschecks against libhdf5
   # are the interop workflow's.
   test:
-    name: test / ${{ matrix.os }} / ${{ matrix.config.name }}
+    name: test / ${{ matrix.os }} / ${{ matrix.config }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     needs: changes
@@ -81,11 +109,7 @@ jobs:
 
     strategy: &test-matrix
       fail-fast: false
-      matrix:
-        os: ${{ fromJSON(needs.changes.outputs.os) }}
-        config:
-          - name: default
-          - name: full
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
 
     steps:
       - &test-checkout
@@ -101,16 +125,16 @@ jobs:
       - &test-mold
         name: Install and select mold
         id: mold
-        if: runner.os == 'Linux' && matrix.config.name != 'full'
+        if: matrix.use-mold
         uses: $/.github/actions/setup-mold
 
       # Main writes each cache group from a compatible test configuration.
       - name: Cache Cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          shared-key: ${{ matrix.os == 'ubuntu-latest' && matrix.config.name == 'default' && format('ci-test-opt1-{0}', steps.mold.outputs.identity) || matrix.os == 'windows-latest' && 'ci-test-opt1' || 'ci' }}
+          shared-key: ${{ matrix.cache-prefix }}${{ matrix.use-mold && format('-{0}', steps.mold.outputs.identity) || '' }}
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' && (matrix.config.name == 'full' || matrix.os == 'ubuntu-latest') }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.save-cache }}
           cache-on-failure: true
 
       - &test-tools
@@ -120,10 +144,9 @@ jobs:
           tools: cargo-nextest cargo-hack just
 
       - name: Build and archive tests
-        shell: bash
         env:
-          CONFIG_NAME: ${{ matrix.config.name }}
-          CARGO_PROFILE: ${{ (matrix.os == 'windows-latest' || (matrix.os == 'ubuntu-latest' && matrix.config.name == 'default')) && 'ci-test-optimized' || 'ci-test' }}
+          CONFIG_NAME: ${{ matrix.config }}
+          CARGO_PROFILE: ${{ matrix.cargo-profile }}
         run: |
           read -r -a workspace_args <<< "$(just --evaluate WORKSPACE)"
           full_public_args=()
@@ -135,15 +158,18 @@ jobs:
       - name: Upload test archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: test-archive-${{ matrix.os }}-${{ matrix.config.name }}
+          name: test-archive-${{ matrix.os }}-${{ matrix.config }}
           path: ${{ runner.temp }}/nextest-archive.tar.zst
           retention-days: 1
 
       - name: Tests
-        run: just ${{ matrix.config.name == 'full' && 'test-full' || 'test' }} --cargo-profile ${{ (matrix.os == 'windows-latest' || (matrix.os == 'ubuntu-latest' && matrix.config.name == 'default')) && 'ci-test-optimized' || 'ci-test' }} --profile ci
+        env:
+          TEST_RECIPE: ${{ matrix.test-recipe }}
+          CARGO_PROFILE: ${{ matrix.cargo-profile }}
+        run: just "$TEST_RECIPE" --cargo-profile "$CARGO_PROFILE" --profile ci
 
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.config.name == 'full' }}
+        if: ${{ !cancelled() && matrix.upload-codecov }}
         uses: $/.github/actions/upload-codecov
         with:
           report-type: test_results
@@ -152,15 +178,20 @@ jobs:
 
       # Execute each allocation suite on non-Linux default-feature hosts. Linux runs in `subfeature-checks`.
       - name: Check allocation coverage
-        if: matrix.os != 'ubuntu-latest' && matrix.config.name == 'default' && (runner.arch == 'X64' || runner.arch == 'ARM64')
-        run: just soundness::allocation-coverage ${{ matrix.os == 'windows-latest' && 'ci-test-optimized' || 'ci-test' }}
+        if: matrix.allocation-coverage && (runner.arch == 'X64' || runner.arch == 'ARM64')
+        env:
+          CARGO_PROFILE: ${{ matrix.cargo-profile }}
+        run: just soundness::allocation-coverage "$CARGO_PROFILE"
 
       # rustdoc compiles doctests, so nextest cannot run them.
       - name: Doctests
-        run: just ${{ matrix.config.name == 'full' && 'doctest-full' || 'doctest' }} --profile ${{ (matrix.os == 'windows-latest' || (matrix.os == 'ubuntu-latest' && matrix.config.name == 'default')) && 'ci-test-optimized' || 'ci-test' }}
+        env:
+          DOCTEST_RECIPE: ${{ matrix.doctest-recipe }}
+          CARGO_PROFILE: ${{ matrix.cargo-profile }}
+        run: just "$DOCTEST_RECIPE" --profile "$CARGO_PROFILE"
 
   extended-tests:
-    name: extended tests / ${{ matrix.os }} / ${{ matrix.config.name }}
+    name: extended tests / ${{ matrix.os }} / ${{ matrix.config }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     needs: [changes, test]
@@ -181,14 +212,14 @@ jobs:
       - name: Download test archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: test-archive-${{ matrix.os }}-${{ matrix.config.name }}
+          name: test-archive-${{ matrix.os }}-${{ matrix.config }}
           path: ${{ runner.temp }}
 
       - name: Extended tests
         run: cargo nextest run --archive-file "${{ runner.temp }}/nextest-archive.tar.zst" --workspace-remap=. --profile extended
 
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.config.name == 'full' }}
+        if: ${{ !cancelled() && matrix.upload-codecov }}
         uses: $/.github/actions/upload-codecov
         with:
           report-type: test_results
@@ -226,7 +257,6 @@ jobs:
       - *test-tools
 
       - name: Tests and doctests by feature
-        shell: bash
         env:
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_COUNT: ${{ strategy.job-total }}
@@ -255,7 +285,6 @@ jobs:
       - *test-tools
 
       - name: Extended tests by feature
-        shell: bash
         env:
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_COUNT: ${{ strategy.job-total }}

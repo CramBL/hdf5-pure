@@ -1,0 +1,76 @@
+{
+  "include": [
+    {
+      "os": "ubuntu-latest",
+      "config": "default",
+      "cargo-profile": "ci-test-optimized",
+      "cache-prefix": "ci-test-opt1",
+      "save-cache": true,
+      "use-mold": true,
+      "test-recipe": "test",
+      "doctest-recipe": "doctest",
+      "upload-codecov": false,
+      "allocation-coverage": false
+    },
+    {
+      "os": "ubuntu-latest",
+      "config": "full",
+      "cargo-profile": "ci-test",
+      "cache-prefix": "ci",
+      "save-cache": true,
+      "use-mold": false,
+      "test-recipe": "test-full",
+      "doctest-recipe": "doctest-full",
+      "upload-codecov": true,
+      "allocation-coverage": false
+    },
+    {
+      "os": "macos-latest",
+      "config": "default",
+      "cargo-profile": "ci-test",
+      "cache-prefix": "ci",
+      "save-cache": false,
+      "use-mold": false,
+      "test-recipe": "test",
+      "doctest-recipe": "doctest",
+      "upload-codecov": false,
+      "allocation-coverage": true
+    },
+    {
+      "os": "macos-latest",
+      "config": "full",
+      "cargo-profile": "ci-test",
+      "cache-prefix": "ci",
+      "save-cache": true,
+      "use-mold": false,
+      "test-recipe": "test-full",
+      "doctest-recipe": "doctest-full",
+      "upload-codecov": false,
+      "allocation-coverage": false
+    },
+    {
+      "os": "windows-latest",
+      "config": "default",
+      "cargo-profile": "ci-test-optimized",
+      "cache-prefix": "ci-test-opt1",
+      "save-cache": false,
+      "use-mold": false,
+      "test-recipe": "test",
+      "doctest-recipe": "doctest",
+      "upload-codecov": false,
+      "allocation-coverage": true
+    },
+    {
+      "os": "windows-latest",
+      "config": "full",
+      "cargo-profile": "ci-test-optimized",
+      "cache-prefix": "ci-test-opt1",
+      "save-cache": true,
+      "use-mold": false,
+      "test-recipe": "test-full",
+      "doctest-recipe": "doctest-full",
+      "upload-codecov": false,
+      "allocation-coverage": false
+    }
+  ]
+}
