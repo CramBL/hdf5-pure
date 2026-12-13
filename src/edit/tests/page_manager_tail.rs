@@ -34,7 +34,7 @@ use crate::image::{CountingImage, WriteBuffering};
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
 use crate::source::OriginalSource;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::{AttrValue, Error, File, FileBuilder, FileLocking, FileSpaceStrategy, SyncPolicy};
 
 #[rstest]

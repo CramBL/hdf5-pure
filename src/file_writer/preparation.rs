@@ -1367,6 +1367,7 @@ mod tests {
     use crate::shared_message::DatatypeLocation;
     use crate::shared_message::ResolvedBody;
     use crate::type_builders::DatasetBuilder;
+    use crate::type_builders::DatasetBuilderExt;
     use crate::type_builders::SharedHeapCollections;
     #[cfg(feature = "std")]
     use crate::type_builders::{DatasetBlock, DatasetDataProducer};
@@ -2203,7 +2204,7 @@ mod tests {
         let result = if attributes_only {
             PreparedAttributes::with_widths(
                 widths,
-                &builder.attrs,
+                builder.attrs(),
                 &mut SharedHeapCollections::new(),
             )
             .map(|_| ())

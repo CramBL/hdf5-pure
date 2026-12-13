@@ -26,7 +26,7 @@ use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 #[rstest]
 #[case::fixed(None, 1_024)]

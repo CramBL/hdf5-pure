@@ -22,7 +22,7 @@ use crate::edit::test_util;
 use crate::error::Error;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 #[rstest]
 fn reopened_fragmented_creations_retire_complete_allocations_and_reuse_payload(

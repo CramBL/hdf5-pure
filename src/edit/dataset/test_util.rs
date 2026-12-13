@@ -11,7 +11,7 @@ use crate::fill_value::FillPattern;
 use crate::filters;
 use crate::object_path::LinkNameBuf;
 use crate::type_builders;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 pub(in crate::edit) mod lifecycle;
 

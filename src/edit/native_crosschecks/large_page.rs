@@ -8,7 +8,7 @@ use crate::edit::WriteEngine;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::{
     File, FileAccessProperties, FileBuilder, FileLocking, FileSpacePageSize, FileSpaceSettings,
     FileSpaceStrategy, PersistedFreeSpacePolicy, SyncPolicy,

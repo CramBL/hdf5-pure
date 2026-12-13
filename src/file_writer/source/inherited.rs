@@ -115,7 +115,7 @@ mod tests {
     use crate::error::FormatError;
     use crate::file_writer::source::Object;
     use crate::message_type::MessageType;
-    use crate::type_builders::{self, DatasetBuilder};
+    use crate::type_builders::{self, DatasetBuilder, DatasetBuilderExt};
 
     #[rstest]
     #[case::custom_compact(Some((32, 24)), false, 10, false)]

@@ -1520,29 +1520,6 @@ pub struct DatasetBuilder {
 }
 
 impl DatasetBuilder {
-    pub(crate) fn new(name: &str) -> Self {
-        Self {
-            name: name.to_string(),
-            datatype: None,
-            shape: None,
-            maxshape: None,
-            data: None,
-            attrs: AttributeSpecs::default(),
-            chunk_options: ChunkOptions::default(),
-            raw_chunks: None,
-            #[cfg(feature = "std")]
-            produced: None,
-            reference_targets: None,
-            vl_string_staging: None,
-            fill: None,
-            fill_time: None,
-            allocation: StorageAllocation::Allocated,
-            committed_datatype_target: None,
-            #[cfg(feature = "provenance")]
-            provenance: None,
-        }
-    }
-
     /// Write this dataset's element type as a reference to the committed
     /// datatype at `path` instead of encoding it in the dataset's own header.
     ///
@@ -1558,15 +1535,6 @@ impl DatasetBuilder {
     /// does for [`Group::dataset`](crate::Group::dataset).
     pub fn with_committed_datatype(&mut self, path: &str) -> &mut Self {
         self.with_committed_datatype_target(ObjectTarget::Path(ObjectPathBuf::parse(path)))
-    }
-
-    /// Selects a committed datatype by path or source object index.
-    ///
-    /// [`Self::with_committed_datatype`] parses a path. Repacking identifies the source datatype
-    /// by index, independently of its decoded link name.
-    pub(crate) fn with_committed_datatype_target(&mut self, target: ObjectTarget) -> &mut Self {
-        self.committed_datatype_target = Some(target);
-        self
     }
 
     /// Sets the dataset's fill time policy.
@@ -1771,57 +1739,6 @@ impl DatasetBuilder {
         self.with_object_references(targets)
     }
 
-    /// Write an object-reference dataset from explicit per-element targets,
-    /// preserving null/undefined references verbatim. The datatype is set to the
-    /// 8-byte object-reference type; each [`ObjectRefTarget::Path`] is resolved to
-    /// its destination address during serialization, while
-    /// [`ObjectRefTarget::Raw`] is written as-is. This is the faithful re-emit
-    /// path used by repack. The shape defaults to `[targets.len()]` unless
-    /// [`with_shape`](Self::with_shape) sets it.
-    pub(crate) fn with_object_references(&mut self, targets: Vec<ObjectRefTarget>) -> &mut Self {
-        self.datatype = Some(make_object_reference_type());
-        // Placeholder zeros — patched once all destination addresses are known.
-        self.set_element_bytes(vec![0u8; targets.len() * 8]);
-        if self.shape.is_none() {
-            self.shape = Some(vec![targets.len() as u64]);
-        }
-        self.reference_targets = Some(
-            targets
-                .into_iter()
-                .enumerate()
-                .map(|(i, target)| ObjectRefPatch {
-                    byte_offset: i * 8,
-                    target,
-                })
-                .collect(),
-        );
-        self
-    }
-
-    /// Write a dataset whose datatype *contains* object references without being
-    /// one — a compound with a reference member, or an array of them.
-    ///
-    /// `raw` is the source's element bytes; each [`ObjectRefPatch`] names an
-    /// address within them to resolve during serialization. Every other byte is
-    /// carried through untouched, so the fixed-size members keep their exact
-    /// stored bytes. The shape defaults to `[num_elements]` unless
-    /// [`with_shape`](Self::with_shape) sets it.
-    pub(crate) fn with_embedded_object_references(
-        &mut self,
-        datatype: Datatype,
-        raw: Vec<u8>,
-        num_elements: u64,
-        patches: Vec<ObjectRefPatch>,
-    ) -> &mut Self {
-        self.datatype = Some(datatype);
-        self.set_element_bytes(raw);
-        if self.shape.is_none() {
-            self.shape = Some(vec![num_elements]);
-        }
-        self.reference_targets = Some(patches);
-        self
-    }
-
     /// Write a complex32 (f32 real/imag pair) dataset.
     pub fn with_complex32_data(&mut self, data: &[(f32, f32)]) -> &mut Self {
         self.with_complex_data(data)
@@ -1830,15 +1747,6 @@ impl DatasetBuilder {
     /// Write a complex64 (f64 real/imag pair) dataset.
     pub fn with_complex64_data(&mut self, data: &[(f64, f64)]) -> &mut Self {
         self.with_complex_data(data)
-    }
-
-    /// Write a complex dataset of any component width: a two-field `{real,
-    /// imag}` compound with `real` at offset 0 and `imag` at
-    /// `size_of::<T>()`, which is the layout MATLAB v7.3 uses for a complex
-    /// array of the component's class.
-    pub(crate) fn with_complex_data<T: ComplexComponent>(&mut self, data: &[(T, T)]) -> &mut Self {
-        let (datatype, raw) = data::encode_complex_pairs(data);
-        self.with_compound_data(datatype, raw, data.len() as u64)
     }
 
     /// Write a compound (struct) dataset.
@@ -1960,59 +1868,6 @@ impl DatasetBuilder {
         self.datatype = Some(datatype);
         self.shape = Some(dims.to_vec());
         self.allocation = StorageAllocation::Unallocated;
-        self
-    }
-
-    /// Stage a chunked dataset whose chunks are streamed verbatim from a source
-    /// file one at a time, without decoding or re-encoding any chunk and without
-    /// holding more than one chunk's bytes in memory.
-    ///
-    /// Repack's out-of-core verbatim path: `meta` is the per-chunk sizes + filter
-    /// masks in dense row-major chunk-grid order (one per slot), and `provider`
-    /// yields each chunk's already-compressed bytes on demand at write time. The
-    /// destination layout is computed from `meta` alone, so the chunks are never
-    /// all resident at once. `pipeline_message` is the source's `FilterPipeline`
-    /// message bytes, reused as-is so every filter — including ones this crate
-    /// cannot itself apply (ZFP, SZIP, unknown) — is reproduced byte-for-byte.
-    /// `dims`/`maxshape`/`chunk_dims`/`element_size` describe the geometry, and
-    /// `flags` are the source's layout flags, which the destination layout
-    /// message stores. The shape defaults to `dims` and the chunk dimensions to
-    /// `chunk_dims`. The provider owns its source (e.g. an `Arc<File>`), so this carries no
-    /// borrowed lifetime.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn with_raw_chunks_lazy(
-        &mut self,
-        datatype: Datatype,
-        dims: &[u64],
-        maxshape: Option<&[MaxExtent]>,
-        chunk_dims: &[u64],
-        element_size: NonZeroUsize,
-        flags: ChunkedLayoutFlags,
-        pipeline_message: Option<RetainedFilterPipeline<'static>>,
-        meta: Vec<ChunkMeta>,
-        provider: Box<dyn ChunkProvider>,
-    ) -> &mut Self {
-        // The whole-chunk byte size that drives the fixed/extensible-array
-        // chunk-size encoding width is not carried here: `chunk_dims` and
-        // `element_size` are, and the width is derived from them where it is
-        // used (`LogicalChunkSize::full`), so this payload cannot
-        // disagree with the geometry it travels beside.
-        self.datatype = Some(datatype);
-        if self.shape.is_none() {
-            self.shape = Some(dims.to_vec());
-        }
-        if let Some(ms) = maxshape {
-            self.maxshape = Some(ms.to_vec());
-        }
-        self.chunk_options.chunk_dims = Some(chunk_dims.to_vec());
-        self.raw_chunks = Some(RawChunkPayload {
-            chunk_dims: chunk_dims.to_vec(),
-            element_size,
-            flags,
-            pipeline_message,
-            meta,
-            provider: core::panic::AssertUnwindSafe(provider),
-        });
         self
     }
 
@@ -2219,30 +2074,6 @@ impl DatasetBuilder {
         Ok(self.with_raw_data(datatype, raw, values.len() as u64))
     }
 
-    /// Stages variable-length string payloads with their source datatype.
-    ///
-    /// Preserves the datatype, payload bytes, and distinction between null and empty elements.
-    /// The shape defaults to `[elements.len()]` unless [`with_shape`](Self::with_shape) sets it.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::TypeMismatch`] if `datatype` is not a variable-length string datatype,
-    /// or [`FormatError::ValueTooLargeForRepresentation`] if a payload exceeds [`u32::MAX`] bytes.
-    pub(crate) fn with_vlen_string_elements(
-        &mut self,
-        datatype: Datatype,
-        elements: &[VlStringElement],
-    ) -> Result<&mut Self, crate::error::FormatError> {
-        if !data::is_vlen_string_datatype(&datatype) {
-            return Err(crate::error::FormatError::TypeMismatch {
-                expected: "VariableLength string",
-                actual: "non-VariableLength string",
-            });
-        }
-        self.stage_vlen_strings(datatype, elements)?;
-        Ok(self)
-    }
-
     /// Stages variable-length string payloads using byte-count references.
     ///
     /// # Errors
@@ -2256,70 +2087,6 @@ impl DatasetBuilder {
     ) -> Result<(), FormatError> {
         // Each string reference stores the byte count.
         self.stage_vlen_elements(datatype, elements, NonZeroUsize::MIN)
-    }
-
-    /// Stages variable-length sequence payloads with their source datatype.
-    ///
-    /// Preserves the base datatype and each payload's bytes. Each reference stores the number of
-    /// base elements in its payload. The shape defaults to `[elements.len()]` unless
-    /// [`with_shape`](Self::with_shape) sets it.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::TypeMismatch`] if `datatype` is not a variable-length sequence
-    /// datatype, [`FormatError::VlDataError`] if its base type has zero size, or
-    /// [`FormatError::ValueTooLargeForRepresentation`] if a base-element count exceeds [`u32::MAX`].
-    pub(crate) fn with_vlen_sequence_elements(
-        &mut self,
-        datatype: Datatype,
-        elements: &[VlStringElement],
-    ) -> Result<&mut Self, crate::error::FormatError> {
-        let Datatype::VariableLength(VariableLengthType::Sequence {
-            element_type: base_type,
-        }) = &datatype
-        else {
-            return Err(crate::error::FormatError::TypeMismatch {
-                expected: "non-string VariableLength",
-                actual: "non-VariableLength",
-            });
-        };
-        if data::is_vlen_string_datatype(&datatype) {
-            return Err(crate::error::FormatError::TypeMismatch {
-                expected: "non-string VariableLength",
-                actual: "VariableLength string",
-            });
-        }
-        let Some(element_size) = NonZeroUsize::new(base_type.type_size() as usize) else {
-            return Err(crate::error::FormatError::VlDataError(
-                "non-string VL base type has zero size".into(),
-            ));
-        };
-        self.stage_vlen_elements(datatype, elements, element_size)?;
-        Ok(self)
-    }
-
-    /// Write a dataset whose datatype *contains* variable-length members without
-    /// being variable-length itself — a compound with a VL member, or an array of
-    /// such compounds.
-    ///
-    /// `raw` is the source's element bytes and `offsets` gives the byte offset of
-    /// every embedded VL reference within them, paired in order with `elements`
-    /// (each either a null reference or the exact heap bytes it named). The
-    /// references are re-stamped to point at this file's own global heap, so the
-    /// source's addresses never survive into the output. This is the faithful
-    /// re-emit path used by repack; the shape defaults to `[num_elements]` unless
-    /// [`with_shape`](Self::with_shape) sets it.
-    pub(crate) fn with_embedded_vlen_elements(
-        &mut self,
-        datatype: Datatype,
-        raw: Vec<u8>,
-        num_elements: u64,
-        offsets: &[usize],
-        elements: &[VlStringElement],
-    ) -> &mut Self {
-        let staged = stage_embedded_vl_elements(raw, offsets, elements);
-        self.stage_vlen_result(datatype, num_elements, staged);
-        self
     }
 
     /// Stages variable-length payloads and records their references and heap collections.
@@ -2449,59 +2216,6 @@ impl DatasetBuilder {
         self
     }
 
-    /// Attaches an already-encoded attribute message, written as given except for its datatype
-    /// location.
-    ///
-    /// See [`Self::set_attr`] for replacement and ordering.
-    ///
-    /// When `committed_datatype_target` is set, the writer resolves the committed datatype target
-    /// to its destination address. See [`AttrSpec::Verbatim`] for preserved metadata and supported
-    /// datatypes.
-    pub(crate) fn set_attr_verbatim(
-        &mut self,
-        message: AttributeMessage,
-        committed_datatype_target: Option<ObjectTarget>,
-    ) -> &mut Self {
-        self.attrs.insert(
-            message.name.clone(),
-            AttrSpec::Verbatim {
-                message,
-                committed_datatype_target,
-            },
-        );
-        self
-    }
-
-    /// Attaches a variable-length string attribute with the datatype and dataspace of
-    /// `message`, staging `strings` into a heap of this file's own.
-    ///
-    /// See [`Self::set_attr`] for replacement and ordering.
-    ///
-    /// When `committed_datatype_target` is set, the writer resolves the committed datatype target
-    /// to its destination address. See [`AttrSpec::VerbatimVarLen`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds
-    /// [`u32::MAX`] bytes.
-    pub(crate) fn set_attr_var_len_verbatim(
-        &mut self,
-        mut message: AttributeMessage,
-        strings: Vec<String>,
-        committed_datatype_target: Option<ObjectTarget>,
-    ) -> Result<&mut Self, FormatError> {
-        message.raw_data = data::vl_string_reference_bytes(&strings)?;
-        self.attrs.insert(
-            message.name.clone(),
-            AttrSpec::VerbatimVarLen {
-                message,
-                strings,
-                committed_datatype_target,
-            },
-        );
-        Ok(self)
-    }
-
     /// Enable chunked storage with given chunk dimensions.
     pub fn with_chunks(&mut self, chunk_dims: &[u64]) -> &mut Self {
         self.chunk_options.chunk_dims = Some(chunk_dims.to_vec());
@@ -2603,14 +2317,440 @@ impl DatasetBuilder {
     }
 }
 
+/// Crate-internal staging and inspection operations for [`DatasetBuilder`].
+pub(crate) trait DatasetBuilderExt: Sized {
+    /// Creates an empty builder for a dataset named `name`.
+    fn new(name: &str) -> Self;
+
+    /// Selects a committed datatype by path or source object index.
+    ///
+    /// [`DatasetBuilder::with_committed_datatype`] parses a path. Repacking identifies the source
+    /// datatype by index, independently of its decoded link name.
+    fn with_committed_datatype_target(&mut self, target: ObjectTarget) -> &mut Self;
+
+    /// Stages an object-reference dataset from explicit per-element targets.
+    ///
+    /// Sets the datatype to the eight-byte object-reference type. The writer resolves each
+    /// [`ObjectRefTarget::Path`] and [`ObjectRefTarget::SourceIndex`] to its destination address
+    /// during serialization, and writes each [`ObjectRefTarget::Raw`] address unchanged. The shape
+    /// defaults to `[targets.len()]` unless [`DatasetBuilder::with_shape`] sets it.
+    fn with_object_references(&mut self, targets: Vec<ObjectRefTarget>) -> &mut Self;
+
+    /// Stages a dataset whose datatype contains object references, such as a compound or array.
+    ///
+    /// `raw` holds the source's element bytes, and `patches` lists the addresses within `raw` that
+    /// the writer resolves during serialization. Every other byte is written unchanged. The shape
+    /// defaults to `[num_elements]` unless [`DatasetBuilder::with_shape`] sets it.
+    fn with_embedded_object_references(
+        &mut self,
+        datatype: Datatype,
+        raw: Vec<u8>,
+        num_elements: u64,
+        patches: Vec<ObjectRefPatch>,
+    ) -> &mut Self;
+
+    /// Stages a complex dataset as a two-field `{real, imag}` compound with `real` at offset 0 and
+    /// `imag` at `size_of::<T>()`.
+    fn with_complex_data<T: ComplexComponent>(&mut self, data: &[(T, T)]) -> &mut Self;
+
+    /// Stages a chunked dataset whose chunks are streamed verbatim from `provider` during output.
+    ///
+    /// `meta` lists each chunk's compressed size and filter mask in dense row-major chunk-grid
+    /// order, and `provider` supplies each chunk's encoded bytes on demand during serialization.
+    /// When `pipeline_message` is set, the writer writes those filter pipeline message bytes
+    /// unchanged. The writer stores `flags` in the destination data layout message. The shape
+    /// defaults to `dims` unless [`DatasetBuilder::with_shape`] sets it.
+    #[allow(clippy::too_many_arguments)]
+    fn with_raw_chunks_lazy(
+        &mut self,
+        datatype: Datatype,
+        dims: &[u64],
+        maxshape: Option<&[MaxExtent]>,
+        chunk_dims: &[u64],
+        element_size: NonZeroUsize,
+        flags: ChunkedLayoutFlags,
+        pipeline_message: Option<RetainedFilterPipeline<'static>>,
+        meta: Vec<ChunkMeta>,
+        provider: Box<dyn ChunkProvider>,
+    ) -> &mut Self;
+
+    /// Stages variable-length string payloads with their source datatype.
+    ///
+    /// Preserves the datatype, payload bytes, and distinction between null and empty elements.
+    /// The shape defaults to `[elements.len()]` unless [`DatasetBuilder::with_shape`] sets it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::TypeMismatch`] if `datatype` is not a variable-length string
+    /// datatype, or [`FormatError::ValueTooLargeForRepresentation`] if a payload exceeds
+    /// [`u32::MAX`] bytes.
+    fn with_vlen_string_elements(
+        &mut self,
+        datatype: Datatype,
+        elements: &[VlStringElement],
+    ) -> Result<&mut Self, FormatError>;
+
+    /// Stages variable-length sequence payloads with their source datatype.
+    ///
+    /// Preserves the base datatype and each payload's bytes. Each reference stores the number of
+    /// base elements in its payload. The shape defaults to `[elements.len()]` unless
+    /// [`DatasetBuilder::with_shape`] sets it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::TypeMismatch`] if `datatype` is not a variable-length sequence
+    /// datatype, [`FormatError::VlDataError`] if its base type has zero size, or
+    /// [`FormatError::ValueTooLargeForRepresentation`] if a base-element count exceeds
+    /// [`u32::MAX`].
+    fn with_vlen_sequence_elements(
+        &mut self,
+        datatype: Datatype,
+        elements: &[VlStringElement],
+    ) -> Result<&mut Self, FormatError>;
+
+    /// Stages a dataset whose datatype contains variable-length members, such as a compound or
+    /// array.
+    ///
+    /// `raw` holds the source's element bytes, and `offsets` lists the byte offset of each
+    /// embedded variable-length reference, paired in order with `elements`. The writer rewrites
+    /// those references to point into this file's global heap during serialization. The shape
+    /// defaults to `[num_elements]` unless [`DatasetBuilder::with_shape`] sets it.
+    fn with_embedded_vlen_elements(
+        &mut self,
+        datatype: Datatype,
+        raw: Vec<u8>,
+        num_elements: u64,
+        offsets: &[usize],
+        elements: &[VlStringElement],
+    ) -> &mut Self;
+
+    /// Attaches an encoded attribute message, written as given except for its datatype location.
+    ///
+    /// See [`DatasetBuilder::set_attr`] for replacement and ordering. When
+    /// `committed_datatype_target` is set, the writer resolves that target to its destination
+    /// address. See [`AttrSpec::Verbatim`] for preserved metadata and supported datatypes.
+    fn set_attr_verbatim(
+        &mut self,
+        message: AttributeMessage,
+        committed_datatype_target: Option<ObjectTarget>,
+    ) -> &mut Self;
+
+    /// Attaches a variable-length string attribute with the datatype and dataspace of `message`,
+    /// staging `strings` into a heap of this file's own.
+    ///
+    /// See [`DatasetBuilder::set_attr`] for replacement and ordering. When
+    /// `committed_datatype_target` is set, the writer resolves that target to its destination
+    /// address. See [`AttrSpec::VerbatimVarLen`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`]
+    /// bytes.
+    fn set_attr_var_len_verbatim(
+        &mut self,
+        message: AttributeMessage,
+        strings: Vec<String>,
+        committed_datatype_target: Option<ObjectTarget>,
+    ) -> Result<&mut Self, FormatError>;
+
+    /// Stages a producer-backed contiguous dataset from a precomputed
+    /// [`ContiguousProductionPlan`].
+    ///
+    /// Callers that check the datatype and shape before creating or modifying a dataset construct
+    /// the plan first and pass it here.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ConflictingDatasetStorage`],
+    /// [`FormatError::DatasetProducerRequiresContiguousStorage`], or
+    /// [`FormatError::DatasetProducerProvenanceUnsupported`] if incompatible storage, chunking,
+    /// a maximum shape, or an element checksum is already configured on this builder.
+    #[cfg(feature = "std")]
+    fn with_planned_data_producer(
+        &mut self,
+        plan: ContiguousProductionPlan,
+        producer: Box<dyn DatasetDataProducer>,
+    ) -> Result<&mut Self, FormatError>;
+
+    /// Returns the staged chunking and filter options.
+    #[cfg(test)]
+    fn chunk_options(&self) -> &ChunkOptions;
+
+    /// Returns a mutable reference to the staged chunking and filter options.
+    fn chunk_options_mut(&mut self) -> &mut ChunkOptions;
+
+    /// Returns the staged attribute specifications.
+    #[cfg(test)]
+    fn attrs(&self) -> &AttributeSpecs;
+
+    /// Returns the staged raw element bytes or deferred encoding error.
+    #[cfg(test)]
+    fn staged_data(&self) -> Option<&Result<Vec<u8>, Box<FormatError>>>;
+
+    /// Returns the staged datatype, if set.
+    #[cfg(test)]
+    fn staged_datatype(&self) -> Option<&Datatype>;
+
+    /// Returns the staged variable-length heap collections and patch locations, if any.
+    #[cfg(test)]
+    fn vl_string_staging(&self) -> Option<&VlStringStaging>;
+
+    /// Replaces the staged fill value.
+    fn set_fill(&mut self, fill: Option<StagedFill>);
+
+    /// Replaces the staged object-reference patches.
+    fn set_reference_targets(&mut self, targets: Option<Vec<ObjectRefPatch>>);
+}
+
+impl DatasetBuilderExt for DatasetBuilder {
+    fn new(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            datatype: None,
+            shape: None,
+            maxshape: None,
+            data: None,
+            attrs: AttributeSpecs::default(),
+            chunk_options: ChunkOptions::default(),
+            raw_chunks: None,
+            #[cfg(feature = "std")]
+            produced: None,
+            reference_targets: None,
+            vl_string_staging: None,
+            fill: None,
+            fill_time: None,
+            allocation: StorageAllocation::Allocated,
+            committed_datatype_target: None,
+            #[cfg(feature = "provenance")]
+            provenance: None,
+        }
+    }
+
+    fn with_committed_datatype_target(&mut self, target: ObjectTarget) -> &mut Self {
+        self.committed_datatype_target = Some(target);
+        self
+    }
+
+    fn with_object_references(&mut self, targets: Vec<ObjectRefTarget>) -> &mut Self {
+        self.datatype = Some(make_object_reference_type());
+        self.set_element_bytes(vec![0u8; targets.len() * 8]);
+        if self.shape.is_none() {
+            self.shape = Some(vec![targets.len() as u64]);
+        }
+        self.reference_targets = Some(
+            targets
+                .into_iter()
+                .enumerate()
+                .map(|(i, target)| ObjectRefPatch {
+                    byte_offset: i * 8,
+                    target,
+                })
+                .collect(),
+        );
+        self
+    }
+
+    fn with_embedded_object_references(
+        &mut self,
+        datatype: Datatype,
+        raw: Vec<u8>,
+        num_elements: u64,
+        patches: Vec<ObjectRefPatch>,
+    ) -> &mut Self {
+        self.datatype = Some(datatype);
+        self.set_element_bytes(raw);
+        if self.shape.is_none() {
+            self.shape = Some(vec![num_elements]);
+        }
+        self.reference_targets = Some(patches);
+        self
+    }
+
+    fn with_complex_data<T: ComplexComponent>(&mut self, data: &[(T, T)]) -> &mut Self {
+        let (datatype, raw) = data::encode_complex_pairs(data);
+        self.with_compound_data(datatype, raw, data.len() as u64)
+    }
+
+    fn with_raw_chunks_lazy(
+        &mut self,
+        datatype: Datatype,
+        dims: &[u64],
+        maxshape: Option<&[MaxExtent]>,
+        chunk_dims: &[u64],
+        element_size: NonZeroUsize,
+        flags: ChunkedLayoutFlags,
+        pipeline_message: Option<RetainedFilterPipeline<'static>>,
+        meta: Vec<ChunkMeta>,
+        provider: Box<dyn ChunkProvider>,
+    ) -> &mut Self {
+        self.datatype = Some(datatype);
+        if self.shape.is_none() {
+            self.shape = Some(dims.to_vec());
+        }
+        if let Some(ms) = maxshape {
+            self.maxshape = Some(ms.to_vec());
+        }
+        self.chunk_options.chunk_dims = Some(chunk_dims.to_vec());
+        self.raw_chunks = Some(RawChunkPayload {
+            chunk_dims: chunk_dims.to_vec(),
+            element_size,
+            flags,
+            pipeline_message,
+            meta,
+            provider: core::panic::AssertUnwindSafe(provider),
+        });
+        self
+    }
+
+    fn with_vlen_string_elements(
+        &mut self,
+        datatype: Datatype,
+        elements: &[VlStringElement],
+    ) -> Result<&mut Self, FormatError> {
+        if !data::is_vlen_string_datatype(&datatype) {
+            return Err(FormatError::TypeMismatch {
+                expected: "VariableLength string",
+                actual: "non-VariableLength string",
+            });
+        }
+        self.stage_vlen_strings(datatype, elements)?;
+        Ok(self)
+    }
+
+    fn with_vlen_sequence_elements(
+        &mut self,
+        datatype: Datatype,
+        elements: &[VlStringElement],
+    ) -> Result<&mut Self, FormatError> {
+        let Datatype::VariableLength(VariableLengthType::Sequence {
+            element_type: base_type,
+        }) = &datatype
+        else {
+            return Err(FormatError::TypeMismatch {
+                expected: "non-string VariableLength",
+                actual: "non-VariableLength",
+            });
+        };
+        if data::is_vlen_string_datatype(&datatype) {
+            return Err(FormatError::TypeMismatch {
+                expected: "non-string VariableLength",
+                actual: "VariableLength string",
+            });
+        }
+        let Some(element_size) = NonZeroUsize::new(base_type.type_size() as usize) else {
+            return Err(FormatError::VlDataError(
+                "non-string VL base type has zero size".into(),
+            ));
+        };
+        self.stage_vlen_elements(datatype, elements, element_size)?;
+        Ok(self)
+    }
+
+    fn with_embedded_vlen_elements(
+        &mut self,
+        datatype: Datatype,
+        raw: Vec<u8>,
+        num_elements: u64,
+        offsets: &[usize],
+        elements: &[VlStringElement],
+    ) -> &mut Self {
+        let staged = stage_embedded_vl_elements(raw, offsets, elements);
+        self.stage_vlen_result(datatype, num_elements, staged);
+        self
+    }
+
+    fn set_attr_verbatim(
+        &mut self,
+        message: AttributeMessage,
+        committed_datatype_target: Option<ObjectTarget>,
+    ) -> &mut Self {
+        self.attrs.insert(
+            message.name.clone(),
+            AttrSpec::Verbatim {
+                message,
+                committed_datatype_target,
+            },
+        );
+        self
+    }
+
+    fn set_attr_var_len_verbatim(
+        &mut self,
+        mut message: AttributeMessage,
+        strings: Vec<String>,
+        committed_datatype_target: Option<ObjectTarget>,
+    ) -> Result<&mut Self, FormatError> {
+        message.raw_data = data::vl_string_reference_bytes(&strings)?;
+        self.attrs.insert(
+            message.name.clone(),
+            AttrSpec::VerbatimVarLen {
+                message,
+                strings,
+                committed_datatype_target,
+            },
+        );
+        Ok(self)
+    }
+
+    #[cfg(feature = "std")]
+    fn with_planned_data_producer(
+        &mut self,
+        plan: ContiguousProductionPlan,
+        producer: Box<dyn DatasetDataProducer>,
+    ) -> Result<&mut Self, FormatError> {
+        self.check_data_producer_compatible()?;
+        self.datatype = Some(plan.datatype().clone());
+        self.shape = Some(plan.shape().to_vec());
+        self.produced = Some(ProducedPayload::new(plan, producer));
+        Ok(self)
+    }
+
+    #[cfg(test)]
+    fn chunk_options(&self) -> &ChunkOptions {
+        &self.chunk_options
+    }
+
+    fn chunk_options_mut(&mut self) -> &mut ChunkOptions {
+        &mut self.chunk_options
+    }
+
+    #[cfg(test)]
+    fn attrs(&self) -> &AttributeSpecs {
+        &self.attrs
+    }
+
+    #[cfg(test)]
+    fn staged_data(&self) -> Option<&Result<Vec<u8>, Box<FormatError>>> {
+        self.data.as_ref()
+    }
+
+    #[cfg(test)]
+    fn staged_datatype(&self) -> Option<&Datatype> {
+        self.datatype.as_ref()
+    }
+
+    #[cfg(test)]
+    fn vl_string_staging(&self) -> Option<&VlStringStaging> {
+        self.vl_string_staging.as_ref()
+    }
+
+    fn set_fill(&mut self, fill: Option<StagedFill>) {
+        self.fill = fill;
+    }
+
+    fn set_reference_targets(&mut self, targets: Option<Vec<ObjectRefPatch>>) {
+        self.reference_targets = targets;
+    }
+}
+
 // ---- Group builder ----
 
 /// Builder for HDF5 groups.
 ///
-/// Datasets, sub-groups, and attributes can be added in any order before
-/// calling [`finish()`](GroupBuilder::finish). This is useful when the full
-/// set of attributes is not known up front — for example, building a
-/// MATLAB struct where `MATLAB_fields` lists every child dataset name:
+/// Datasets, subgroups, and attributes can be added in any order before
+/// calling [`GroupBuilder::finish`]. A caller can therefore set an attribute
+/// that depends on the group's children, such as a MATLAB struct whose
+/// `MATLAB_fields` attribute lists every child dataset name:
 ///
 /// ```rust
 /// # use hdf5_pure::{FileBuilder, AttrValue};
@@ -2639,35 +2779,6 @@ pub struct GroupBuilder {
 }
 
 impl GroupBuilder {
-    /// Configures a detached group with a parsed name and finishes it after callback success.
-    ///
-    /// The returned group's name is `name`, including when `configure` replaces the builder.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidLinkName`] if `name` is empty, is `.`, or contains `/`,
-    /// before calling `configure`. Returns the callback's error if `configure` fails.
-    pub(crate) fn build_with(
-        name: &str,
-        configure: impl FnOnce(&mut Self) -> Result<(), FormatError>,
-    ) -> Result<FinishedGroup, FormatError> {
-        let name =
-            LinkName::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_string()))?;
-        let mut builder = Self::from_name(Ok(LinkNameBuf::from(name)));
-        configure(&mut builder)?;
-        if builder.name.as_ref().ok().map(LinkNameBuf::as_link_name) != Some(name) {
-            builder.name = Ok(LinkNameBuf::from(name));
-        }
-        Ok(builder.finish())
-    }
-
-    /// Creates a detached builder with a parsed name or deferred name error.
-    pub(crate) fn new(name: &str) -> Self {
-        Self::from_name(
-            LinkNameBuf::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_string())),
-        )
-    }
-
     /// Initializes an empty detached builder with a parsed name or deferred name error.
     fn from_name(name: Result<LinkNameBuf, FormatError>) -> Self {
         Self {
@@ -2770,28 +2881,6 @@ impl GroupBuilder {
         self.attrs.insert(name.to_string(), AttrSpec::Value(value));
     }
 
-    /// Attaches an already-encoded attribute message, written as given except for its datatype
-    /// location.
-    ///
-    /// See [`Self::set_attr`] for replacement and ordering.
-    ///
-    /// When `committed_datatype_target` is set, the writer resolves the committed datatype target
-    /// to its destination address. See [`AttrSpec::Verbatim`] for preserved metadata and supported
-    /// datatypes.
-    pub(crate) fn set_attr_verbatim(
-        &mut self,
-        message: AttributeMessage,
-        committed_datatype_target: Option<ObjectTarget>,
-    ) {
-        self.attrs.insert(
-            message.name.clone(),
-            AttrSpec::Verbatim {
-                message,
-                committed_datatype_target,
-            },
-        );
-    }
-
     /// Stages an attribute using the committed datatype at `path`.
     ///
     /// The datatype implied by `value` must match the datatype committed at `path`.
@@ -2799,36 +2888,6 @@ impl GroupBuilder {
     pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) {
         self.attrs
             .insert(name.to_string(), committed_attr_spec(value, path));
-    }
-
-    /// Attaches a variable-length string attribute with the datatype and dataspace of
-    /// `message`, staging `strings` into a heap of this file's own.
-    ///
-    /// See [`Self::set_attr`] for replacement and ordering.
-    ///
-    /// When `committed_datatype_target` is set, the writer resolves the committed datatype target
-    /// to its destination address. See [`AttrSpec::VerbatimVarLen`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds
-    /// [`u32::MAX`] bytes.
-    pub(crate) fn set_attr_var_len_verbatim(
-        &mut self,
-        mut message: AttributeMessage,
-        strings: Vec<String>,
-        committed_datatype_target: Option<ObjectTarget>,
-    ) -> Result<(), FormatError> {
-        message.raw_data = data::vl_string_reference_bytes(&strings)?;
-        self.attrs.insert(
-            message.name.clone(),
-            AttrSpec::VerbatimVarLen {
-                message,
-                strings,
-                committed_datatype_target,
-            },
-        );
-        Ok(())
     }
 
     /// Commits `datatype` in this group under `name`, the way `H5Tcommit` does.
@@ -2867,6 +2926,108 @@ impl GroupBuilder {
     }
 }
 
+/// Crate-internal construction and attribute staging for [`GroupBuilder`].
+pub(crate) trait GroupBuilderExt: Sized {
+    /// Creates a detached builder with a parsed name or deferred name error.
+    fn new(name: &str) -> Self;
+
+    /// Configures a detached group with a parsed name and finishes it after `configure` succeeds.
+    ///
+    /// The returned group's name is `name`, including when `configure` replaces the builder.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidLinkName`] if `name` is empty, is `.`, or contains `/`,
+    /// before calling `configure`. Returns the callback's error if `configure` fails.
+    fn build_with(
+        name: &str,
+        configure: impl FnOnce(&mut Self) -> Result<(), FormatError>,
+    ) -> Result<FinishedGroup, FormatError>;
+
+    /// Attaches an encoded attribute message, written as given except for its datatype location.
+    ///
+    /// See [`GroupBuilder::set_attr`] for replacement and ordering. When
+    /// `committed_datatype_target` is set, the writer resolves that target to its destination
+    /// address. See [`AttrSpec::Verbatim`] for preserved metadata and supported datatypes.
+    fn set_attr_verbatim(
+        &mut self,
+        message: AttributeMessage,
+        committed_datatype_target: Option<ObjectTarget>,
+    );
+
+    /// Attaches a variable-length string attribute with the datatype and dataspace of `message`,
+    /// staging `strings` into a heap of this file's own.
+    ///
+    /// See [`GroupBuilder::set_attr`] for replacement and ordering. When
+    /// `committed_datatype_target` is set, the writer resolves that target to its destination
+    /// address. See [`AttrSpec::VerbatimVarLen`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`]
+    /// bytes.
+    fn set_attr_var_len_verbatim(
+        &mut self,
+        message: AttributeMessage,
+        strings: Vec<String>,
+        committed_datatype_target: Option<ObjectTarget>,
+    ) -> Result<(), FormatError>;
+}
+
+impl GroupBuilderExt for GroupBuilder {
+    fn new(name: &str) -> Self {
+        Self::from_name(
+            LinkNameBuf::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_string())),
+        )
+    }
+
+    fn build_with(
+        name: &str,
+        configure: impl FnOnce(&mut Self) -> Result<(), FormatError>,
+    ) -> Result<FinishedGroup, FormatError> {
+        let name =
+            LinkName::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_string()))?;
+        let mut builder = Self::from_name(Ok(LinkNameBuf::from(name)));
+        configure(&mut builder)?;
+        if builder.name.as_ref().ok().map(LinkNameBuf::as_link_name) != Some(name) {
+            builder.name = Ok(LinkNameBuf::from(name));
+        }
+        Ok(builder.finish())
+    }
+
+    fn set_attr_verbatim(
+        &mut self,
+        message: AttributeMessage,
+        committed_datatype_target: Option<ObjectTarget>,
+    ) {
+        self.attrs.insert(
+            message.name.clone(),
+            AttrSpec::Verbatim {
+                message,
+                committed_datatype_target,
+            },
+        );
+    }
+
+    fn set_attr_var_len_verbatim(
+        &mut self,
+        mut message: AttributeMessage,
+        strings: Vec<String>,
+        committed_datatype_target: Option<ObjectTarget>,
+    ) -> Result<(), FormatError> {
+        message.raw_data = data::vl_string_reference_bytes(&strings)?;
+        self.attrs.insert(
+            message.name.clone(),
+            AttrSpec::VerbatimVarLen {
+                message,
+                strings,
+                committed_datatype_target,
+            },
+        );
+        Ok(())
+    }
+}
+
 /// A finished group ready for the file writer.
 #[must_use = "add the finished group to its parent"]
 pub struct FinishedGroup {
@@ -2877,6 +3038,51 @@ pub struct FinishedGroup {
     pub(crate) sub_groups: Vec<FinishedGroup>,
     pub(crate) attrs: AttributeSpecs,
     pub(crate) committed: Vec<CommittedDatatype>,
+}
+
+/// The owned fields extracted from a [`FinishedGroup`] through [`FinishedGroupExt::into_parts`].
+pub(crate) struct FinishedGroupParts {
+    /// The parsed link name, or the error to return when writing a detached group.
+    pub(crate) name: Result<LinkNameBuf, FormatError>,
+    pub(crate) link_phase_change: LinkPhaseChange,
+    pub(crate) datasets: Vec<DatasetBuilder>,
+    pub(crate) sub_groups: Vec<FinishedGroup>,
+    pub(crate) attrs: AttributeSpecs,
+    pub(crate) committed: Vec<CommittedDatatype>,
+}
+
+/// Crate-internal inspection and destructuring for [`FinishedGroup`].
+pub(crate) trait FinishedGroupExt: Sized {
+    /// Returns the group's staged attribute specifications.
+    fn attrs(&self) -> &AttributeSpecs;
+
+    /// Consumes this group and returns its owned fields.
+    fn into_parts(self) -> FinishedGroupParts;
+}
+
+impl FinishedGroupExt for FinishedGroup {
+    fn attrs(&self) -> &AttributeSpecs {
+        &self.attrs
+    }
+
+    fn into_parts(self) -> FinishedGroupParts {
+        let Self {
+            name,
+            link_phase_change,
+            datasets,
+            sub_groups,
+            attrs,
+            committed,
+        } = self;
+        FinishedGroupParts {
+            name,
+            link_phase_change,
+            datasets,
+            sub_groups,
+            attrs,
+            committed,
+        }
+    }
 }
 
 /// A datatype to be written as its own named object, which datasets and

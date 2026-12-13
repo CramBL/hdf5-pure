@@ -12,7 +12,7 @@ use crate::convert;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::dataspace::MaxExtent;
 use crate::layout_info::Layout;
-use crate::type_builders::{DatasetBlock, DatasetDataProducer};
+use crate::type_builders::{DatasetBlock, DatasetBuilderExt, DatasetDataProducer};
 
 type Calls = Arc<Mutex<Vec<usize>>>;
 
@@ -414,7 +414,6 @@ fn streaming_results_preserve_io_causes(
         error
     } else {
         let error = builder
-            .writer
             .finish_to_writer(&mut IoWriter::new(output))
             .unwrap_err();
         let EmissionError::Writer(error) = error else {

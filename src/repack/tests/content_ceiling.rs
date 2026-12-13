@@ -3,7 +3,8 @@ use rstest::rstest;
 use super::super::test_util as repack_test_util;
 use crate::datatype::Datatype;
 use crate::error::{Error, FormatError};
-use crate::type_builders;
+use crate::type_builders::{self, DatasetBuilderExt, GroupBuilderExt};
+use crate::writer::FileBuilderExt;
 use crate::{
     AttrValue, ComplexType, DatatypeByteOrder, File, FileBuilder, FloatingPointType, LibVer,
     RepackOptions,

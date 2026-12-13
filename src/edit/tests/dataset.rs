@@ -53,7 +53,7 @@ use crate::object_path::{LinkName, ObjectPathBuf};
 use crate::reader::{File, FileAccessProperties};
 use crate::source::PhysicalBytes;
 use crate::type_builders;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt, GroupBuilderExt};
 use crate::width::FormatWidths;
 use crate::writer::FileBuilder;
 

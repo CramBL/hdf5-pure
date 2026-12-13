@@ -24,6 +24,7 @@ use crate::source::PhysicalBytes;
 use crate::width::OffsetWidth;
 
 use crate::message_flags::MessageFlags;
+use crate::writer::FileBuilderExt;
 use crate::{DatatypeByteOrder, FileBuilder};
 
 mod commit_reads;

@@ -33,7 +33,7 @@ use crate::fill_value::FillPattern;
 use crate::filters;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::writer::FileBuilder;
 
 #[rstest]

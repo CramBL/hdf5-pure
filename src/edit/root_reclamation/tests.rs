@@ -27,7 +27,7 @@ use crate::image::StorageError;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::{MetadataCacheConfig, Source};
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 #[rstest]
 #[case::zero_base(0, false)]

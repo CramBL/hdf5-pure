@@ -677,6 +677,7 @@ mod tests {
     use crate::GroupBuilder;
     use crate::UserblockSize;
     use crate::address::StoredAddressExt;
+    use crate::type_builders::GroupBuilderExt;
 
     #[rstest]
     #[case::raw_and_utf8(NameCollision::Utf8AndRaw, false)]

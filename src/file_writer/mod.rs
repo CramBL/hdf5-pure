@@ -92,7 +92,8 @@ use crate::object_path::ObjectTarget;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::shared_message::DatatypeLocation;
 use crate::type_builders::{
-    self, AttrSpec, AttributeSpecs, CommittedDatatype, DatasetBuilder, FinishedGroup, GroupBuilder,
+    self, AttrSpec, AttributeSpecs, CommittedDatatype, DatasetBuilder, DatasetBuilderExt,
+    FinishedGroup, FinishedGroupExt, FinishedGroupParts, GroupBuilder, GroupBuilderExt,
     SharedHeapCollections,
 };
 use crate::width::FormatWidths;
@@ -1190,14 +1191,14 @@ impl FileWriter {
             ds_vl: &mut Vec<Vec<VlPatch>>,
             attr_heap: &mut SharedHeapCollections,
         ) -> Result<usize, FormatError> {
-            let FinishedGroup {
+            let FinishedGroupParts {
                 name,
                 link_phase_change,
                 datasets,
                 sub_groups,
                 attrs,
                 committed: group_committed,
-            } = g;
+            } = g.into_parts();
             let name = name?;
             let PreparedAttributes {
                 messages: gattrs,

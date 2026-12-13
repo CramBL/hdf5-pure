@@ -1,6 +1,8 @@
 use crate::dataspace::DataspaceType;
 
-use super::super::{CharacterSet, DatasetBuilder, Datatype, FormatError, StringPadding};
+use super::super::{
+    CharacterSet, DatasetBuilder, DatasetBuilderExt, Datatype, FormatError, StringPadding,
+};
 use crate::AttrValue;
 
 /// One fixed-width string entry point as a value, so a case table can name

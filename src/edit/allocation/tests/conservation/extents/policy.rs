@@ -29,7 +29,7 @@ use crate::edit::WriteEngine;
 use crate::free_sections::FreeSpaceManagerRole;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 use super::super::CHUNK;
 use super::super::Fact;

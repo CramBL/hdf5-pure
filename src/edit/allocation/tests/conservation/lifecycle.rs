@@ -28,6 +28,7 @@ use crate::edit::WriteEngine;
 use crate::edit::test_util as edit_test_util;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
+use crate::type_builders::DatasetBuilderExt;
 
 use super::CHUNK;
 use super::Fact;

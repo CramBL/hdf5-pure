@@ -113,17 +113,6 @@ pub enum ChunkIndex {
 }
 
 impl ChunkIndex {
-    pub(crate) fn from_layout(index: ChunkIndexLayout) -> Self {
-        match index {
-            ChunkIndexLayout::BTreeV1 { .. } => ChunkIndex::BTreeV1,
-            ChunkIndexLayout::SingleChunk { .. } => ChunkIndex::SingleChunk,
-            ChunkIndexLayout::Implicit { .. } => ChunkIndex::Implicit,
-            ChunkIndexLayout::FixedArray { .. } => ChunkIndex::FixedArray,
-            ChunkIndexLayout::ExtensibleArray { .. } => ChunkIndex::ExtensibleArray,
-            ChunkIndexLayout::BTreeV2 { .. } => ChunkIndex::BTreeV2,
-        }
-    }
-
     /// Returns `true` if this index kind supports in-place growth with
     /// [`Dataset::append`](crate::Dataset::append).
     ///
@@ -158,6 +147,25 @@ impl ChunkIndex {
     }
 }
 
+/// Crate-internal layout conversions for [`ChunkIndex`].
+pub(crate) trait ChunkIndexExt: Sized {
+    /// Converts a decoded [`ChunkIndexLayout`] into a [`ChunkIndex`].
+    fn from_layout(index: ChunkIndexLayout) -> Self;
+}
+
+impl ChunkIndexExt for ChunkIndex {
+    fn from_layout(index: ChunkIndexLayout) -> Self {
+        match index {
+            ChunkIndexLayout::BTreeV1 { .. } => ChunkIndex::BTreeV1,
+            ChunkIndexLayout::SingleChunk { .. } => ChunkIndex::SingleChunk,
+            ChunkIndexLayout::Implicit { .. } => ChunkIndex::Implicit,
+            ChunkIndexLayout::FixedArray { .. } => ChunkIndex::FixedArray,
+            ChunkIndexLayout::ExtensibleArray { .. } => ChunkIndex::ExtensibleArray,
+            ChunkIndexLayout::BTreeV2 { .. } => ChunkIndex::BTreeV2,
+        }
+    }
+}
+
 /// The location and on-disk footprint of one stored chunk.
 ///
 /// Obtain chunks from [`Dataset::chunks`](crate::Dataset::chunks), which reads the chunk index
@@ -185,24 +193,6 @@ pub struct Chunk {
 }
 
 impl Chunk {
-    pub(crate) fn new(
-        filters: Arc<[Filter]>,
-        offset: Vec<u64>,
-        address: u64,
-        storage_size: u64,
-        recorded_mask: u32,
-        bypasses_pipeline: bool,
-    ) -> Result<Self, FormatError> {
-        Ok(Self {
-            filter_mask: PipelineFilterMask::from_raw_bits(recorded_mask, filters.len())?,
-            filters,
-            offset,
-            address,
-            storage_size,
-            bypasses_pipeline,
-        })
-    }
-
     /// Returns the recorded skip bits for interoperability and inspection.
     ///
     /// Use [`Self::filters`] for filter dispositions. A zero mask may accompany an unfiltered chunk
@@ -218,6 +208,43 @@ impl Chunk {
             mask: self.filter_mask,
             bypasses_pipeline: self.bypasses_pipeline,
         }
+    }
+}
+
+/// Crate-internal construction for [`Chunk`].
+pub(crate) trait ChunkExt: Sized {
+    /// Builds a [`Chunk`] from its pipeline, location, stored size, and recorded filter mask.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidFilterPipelineField`] if `filters` has more than 32 entries.
+    fn new(
+        filters: Arc<[Filter]>,
+        offset: Vec<u64>,
+        address: u64,
+        storage_size: u64,
+        recorded_mask: u32,
+        bypasses_pipeline: bool,
+    ) -> Result<Self, FormatError>;
+}
+
+impl ChunkExt for Chunk {
+    fn new(
+        filters: Arc<[Filter]>,
+        offset: Vec<u64>,
+        address: u64,
+        storage_size: u64,
+        recorded_mask: u32,
+        bypasses_pipeline: bool,
+    ) -> Result<Self, FormatError> {
+        Ok(Self {
+            filter_mask: PipelineFilterMask::from_raw_bits(recorded_mask, filters.len())?,
+            filters,
+            offset,
+            address,
+            storage_size,
+            bypasses_pipeline,
+        })
     }
 }
 
@@ -312,39 +339,6 @@ pub struct Filter {
 }
 
 impl Filter {
-    pub(crate) fn pending(id: FilterId, is_optional: bool) -> Self {
-        Self {
-            id,
-            name: None,
-            parameters: FilterParameters::Pending,
-            flags: if is_optional {
-                crate::filter_pipeline::H5Z_FLAG_OPTIONAL
-            } else {
-                0
-            },
-            client_data: Vec::new(),
-        }
-    }
-
-    pub(crate) fn from_description(
-        FilterDescription {
-            filter_id,
-            name,
-            flags,
-            client_data,
-        }: FilterDescription,
-    ) -> Result<Self, FormatError> {
-        let id = FilterId::try_from(filter_id)?;
-        let parameters = FilterParameters::parse(id, &client_data)?;
-        Ok(Self {
-            id,
-            name,
-            parameters,
-            flags,
-            client_data,
-        })
-    }
-
     /// Returns the filter identifier recorded in the pipeline.
     ///
     /// Returns the configured identifier for a staged dataset.
@@ -386,6 +380,57 @@ impl Filter {
     /// Returns an empty slice for [`FilterParameters::Pending`].
     pub fn client_data(&self) -> &[u32] {
         &self.client_data
+    }
+}
+
+/// Crate-internal constructors for [`Filter`].
+pub(crate) trait FilterExt: Sized {
+    /// Builds a staged filter description whose parameters are [`FilterParameters::Pending`].
+    fn pending(id: FilterId, is_optional: bool) -> Self;
+
+    /// Parses a decoded [`FilterDescription`] into an inspected [`Filter`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidFilterId`] if the filter identifier is zero. Returns
+    /// [`FormatError::InvalidFilterParameterCount`], [`FormatError::InvalidDeflateLevel`],
+    /// [`FormatError::InvalidShuffleElementSize`], or a scale-offset [`FormatError`] variant if
+    /// an interpreted filter's client data is invalid.
+    fn from_description(description: FilterDescription) -> Result<Self, FormatError>;
+}
+
+impl FilterExt for Filter {
+    fn pending(id: FilterId, is_optional: bool) -> Self {
+        Self {
+            id,
+            name: None,
+            parameters: FilterParameters::Pending,
+            flags: if is_optional {
+                crate::filter_pipeline::H5Z_FLAG_OPTIONAL
+            } else {
+                0
+            },
+            client_data: Vec::new(),
+        }
+    }
+
+    fn from_description(
+        FilterDescription {
+            filter_id,
+            name,
+            flags,
+            client_data,
+        }: FilterDescription,
+    ) -> Result<Self, FormatError> {
+        let id = FilterId::try_from(filter_id)?;
+        let parameters = FilterParameters::parse(id, &client_data)?;
+        Ok(Self {
+            id,
+            name,
+            parameters,
+            flags,
+            client_data,
+        })
     }
 }
 

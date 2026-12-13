@@ -66,7 +66,7 @@ use crate::source::PhysicalView;
 use crate::source::Source;
 use crate::source::SourceReader;
 use crate::superblock;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::width::FormatWidths;
 
 /// Builds independent record bytes with empty flags and a tracked creation index of zero.

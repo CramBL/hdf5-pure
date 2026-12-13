@@ -5,7 +5,7 @@ use rstest::rstest;
 
 use crate::AttrValue;
 use crate::dataspace::Dataspace;
-use crate::type_builders::{self, DatasetBuilder};
+use crate::type_builders::{self, DatasetBuilder, DatasetBuilderExt};
 use crate::{AppendBuilder, EnumTypeBuilder};
 
 macro_rules! encode_test {

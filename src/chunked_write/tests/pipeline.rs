@@ -8,6 +8,7 @@ use super::super::ChunkOptions;
 use super::super::FilterKind;
 use super::super::FilterSpec;
 use super::super::PartialEdgeFiltering;
+use super::super::PartialEdgeFilteringExt;
 use super::support;
 use crate::DeflateLevel;
 use crate::FillTime;
@@ -23,7 +24,7 @@ use crate::filter_pipeline::{
 use crate::filters;
 use crate::layout_info::FilterId;
 use crate::scaleoffset::{FillAvailability, ScaleOffset};
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 #[test]
 fn chunk_writer_reports_the_filter_count_and_limit() {
