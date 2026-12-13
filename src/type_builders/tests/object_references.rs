@@ -4,7 +4,7 @@ use crate::CompoundTypeBuilder;
 use crate::DeflateLevel;
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::object_path::ObjectPathBuf;
-use crate::type_builders::{self, ObjectRefPatch, ObjectRefTarget};
+use crate::type_builders::{self, DatasetBuilderExt, ObjectRefPatch, ObjectRefTarget};
 use crate::{File, FileBuilder};
 
 #[rstest]

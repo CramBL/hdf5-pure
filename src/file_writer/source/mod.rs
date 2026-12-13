@@ -1964,6 +1964,9 @@ mod tests {
     use crate::link_phase_change::LinkPhaseChangeExt;
     use crate::object_path::ObjectPathBuf;
     use crate::type_builders::DatasetBuilder;
+    use crate::type_builders::DatasetBuilderExt;
+    use crate::type_builders::FinishedGroupExt;
+    use crate::type_builders::GroupBuilderExt;
 
     #[rstest]
     #[case::zero(Some(0))]
@@ -2352,7 +2355,7 @@ mod tests {
             loads[index].fetch_add(1, Ordering::Relaxed);
             if index == *count {
                 return Ok(Object::group(
-                    &GroupBuilder::new("root").finish().attrs,
+                    GroupBuilder::new("root").finish().attrs(),
                     LinkPhaseChange::default().group_info(),
                     LinkCreationPolicy::Untracked,
                 )?);
@@ -2675,7 +2678,7 @@ mod tests {
         fn load(&self, index: usize) -> Result<Object, Error> {
             if index == 1 {
                 return Ok(Object::group(
-                    &GroupBuilder::new("root").finish().attrs,
+                    GroupBuilder::new("root").finish().attrs(),
                     LinkPhaseChange::default().group_info(),
                     LinkCreationPolicy::Untracked,
                 )?);
@@ -2780,7 +2783,7 @@ mod tests {
                 }
             }
             Ok(Object::group(
-                &group.finish().attrs,
+                group.finish().attrs(),
                 LinkPhaseChange::default().group_info(),
                 LinkCreationPolicy::Untracked,
             )?)

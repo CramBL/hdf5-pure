@@ -613,9 +613,17 @@ pub enum PartialEdgeFiltering {
     Skip,
 }
 
-impl PartialEdgeFiltering {
+/// Crate-internal layout-flag conversions for [`PartialEdgeFiltering`].
+pub(crate) trait PartialEdgeFilteringExt: Sized {
     /// Returns the policy of a dataset whose data layout message stores `flags`.
-    pub(crate) fn from_layout_flags(flags: ChunkedLayoutFlags) -> Self {
+    fn from_layout_flags(flags: ChunkedLayoutFlags) -> Self;
+
+    /// Returns the data layout flags for this policy.
+    fn layout_flags(self) -> ChunkedLayoutFlags;
+}
+
+impl PartialEdgeFilteringExt for PartialEdgeFiltering {
+    fn from_layout_flags(flags: ChunkedLayoutFlags) -> Self {
         if flags.partial_edge_chunks_stored_unfiltered() {
             Self::Skip
         } else {
@@ -623,8 +631,7 @@ impl PartialEdgeFiltering {
         }
     }
 
-    /// Returns the data layout flags for this policy.
-    pub(crate) fn layout_flags(self) -> ChunkedLayoutFlags {
+    fn layout_flags(self) -> ChunkedLayoutFlags {
         match self {
             Self::Apply => ChunkedLayoutFlags::NONE,
             Self::Skip => ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS),

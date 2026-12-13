@@ -12,6 +12,8 @@ use crate::dataspace::Dataspace;
 use crate::datatype::CharacterSet;
 use crate::datatype::Datatype;
 use crate::datatype::StringPadding;
+use crate::type_builders::DatasetBuilderExt;
+use crate::writer::FileBuilderExt;
 
 /// Fixed string layouts, a null dataspace, a big-endian scalar, and a matrix.
 ///

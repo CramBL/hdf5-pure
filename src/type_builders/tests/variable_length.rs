@@ -6,7 +6,7 @@ use crate::AttrValue;
 use crate::VariableLengthType;
 use crate::datatype::{CharacterSet, Datatype};
 use crate::file_writer::FileWriter;
-use crate::type_builders::{self, DatasetBuilder, VlStringElement};
+use crate::type_builders::{self, DatasetBuilder, DatasetBuilderExt, VlStringElement};
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 use crate::{Error, File, FileBuilder, FormatError};
 

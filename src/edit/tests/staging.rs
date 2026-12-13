@@ -22,7 +22,7 @@ use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
 use crate::source::OriginalSource;
 use crate::type_builders;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 #[test]
 fn overwriting_the_root_group_is_rejected_at_staging() {

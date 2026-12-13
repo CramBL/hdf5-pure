@@ -195,11 +195,11 @@ fn a_repacked_scale_offset_filter_keeps_the_sources_fill_availability() {
                 kind: FilterKind::ScaleOffset(_, fill),
                 ..
             },
-        ] = db.chunk_options.filters[..]
+        ] = db.chunk_options().filters[..]
         else {
             panic!(
                 "expected one scale-offset filter, got {:?}",
-                db.chunk_options.filters
+                db.chunk_options().filters
             );
         };
         fill
@@ -270,7 +270,7 @@ fn unallocated_pipeline_source(pipeline: Vec<u8>, shape: &[u64], chunks: &[u64])
     dataset
         .with_unallocated_storage(crate::make_f64_type(), shape)
         .with_chunks(chunks);
-    dataset.chunk_options.unallocated_pipeline = Some(retained);
+    dataset.chunk_options_mut().unallocated_pipeline = Some(retained);
     builder.finish().unwrap()
 }
 

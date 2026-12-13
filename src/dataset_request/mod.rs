@@ -968,7 +968,7 @@ mod tests {
     use crate::error::FormatError;
     #[cfg(feature = "std")]
     use crate::type_builders::{
-        DatasetBlock, DatasetBuilder, DatasetDataProducer, ProducedPayload,
+        DatasetBlock, DatasetBuilder, DatasetBuilderExt, DatasetDataProducer, ProducedPayload,
     };
     use crate::type_builders::{ObjectRefPatch, ObjectRefTarget, RawChunkPayload, VlStringStaging};
     #[cfg(feature = "std")]

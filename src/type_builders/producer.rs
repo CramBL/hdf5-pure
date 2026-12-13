@@ -164,33 +164,10 @@ impl DatasetBuilder {
     ) -> Result<&mut Self, FormatError> {
         self.check_data_producer_compatible()?;
         let plan = ContiguousProductionPlan::new(datatype, shape, block_elements)?;
-        self.with_planned_data_producer(plan, producer)
+        super::DatasetBuilderExt::with_planned_data_producer(self, plan, producer)
     }
 
-    /// Stages a producer-backed contiguous dataset from a precomputed [`ContiguousProductionPlan`].
-    ///
-    /// Callers that validate the datatype and shape before creating or mutating a dataset
-    /// construct the plan first and pass it here.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ConflictingDatasetStorage`],
-    /// [`FormatError::DatasetProducerRequiresContiguousStorage`], or
-    /// [`FormatError::DatasetProducerProvenanceUnsupported`] if incompatible storage, chunking,
-    /// a maximum shape, or an element checksum is already configured on this builder.
-    pub(crate) fn with_planned_data_producer(
-        &mut self,
-        plan: ContiguousProductionPlan,
-        producer: Box<dyn DatasetDataProducer>,
-    ) -> Result<&mut Self, FormatError> {
-        self.check_data_producer_compatible()?;
-        self.datatype = Some(plan.datatype().clone());
-        self.shape = Some(plan.shape().to_vec());
-        self.produced = Some(ProducedPayload::new(plan, producer));
-        Ok(self)
-    }
-
-    fn check_data_producer_compatible(&self) -> Result<(), FormatError> {
+    pub(super) fn check_data_producer_compatible(&self) -> Result<(), FormatError> {
         if self.data.is_some()
             || self.raw_chunks.is_some()
             || self.produced.is_some()

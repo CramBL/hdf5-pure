@@ -29,7 +29,7 @@ use crate::reader::OpenedSource;
 use crate::shared_message::DatatypeLocation;
 use crate::source::{BytesSource, OriginalSource, SourceReader};
 use crate::superblock;
-use crate::type_builders;
+use crate::type_builders::{self, DatasetBuilderExt};
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 use crate::{
     AttrValue, DatasetBuilder, DeflateLevel, File, FileBuilder, FileSpaceSettings,

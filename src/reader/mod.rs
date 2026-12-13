@@ -56,7 +56,7 @@ use crate::edit::SyncPolicy;
 use crate::edit::WriteEngine;
 use crate::element::H5Element;
 use crate::source::OriginalSource;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 use crate::AttrValue;
 use crate::CompoundType;
@@ -95,7 +95,9 @@ use crate::group::v1::GroupEntry;
 use crate::group::v2 as group_v2;
 use crate::group::v2::ChildLookup;
 use crate::group::v2::storage::{DenseLinkInspectionError, GroupLinkInspectionError};
-use crate::layout_info::{Chunk, ChunkIndex, Filter, FilterId, Layout};
+use crate::layout_info::{
+    Chunk, ChunkExt, ChunkIndex, ChunkIndexExt, Filter, FilterExt, FilterId, Layout,
+};
 use crate::libver::{LibVer, LibVerExt};
 use crate::link_phase_change::LinkPhaseChangeExt;
 use crate::message_type::MessageType;

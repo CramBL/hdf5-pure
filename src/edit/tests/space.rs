@@ -81,6 +81,7 @@ use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
 use crate::source::{self, BytesSource, MetadataCacheConfig, OriginalSource};
+use crate::type_builders::DatasetBuilderExt;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;

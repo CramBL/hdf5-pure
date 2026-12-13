@@ -16,7 +16,7 @@ use crate::edit::{AppendBuilder, AppendTarget, WriteEngine};
 use crate::free_sections::{FreeSpaceManagerRole, PersistedManagerSet};
 use crate::object_path::ObjectPathBuf;
 use crate::source::{BytesSource, MetadataCacheConfig};
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::{
     Error, File, FileBuilder, FileLocking, FileSpaceSettings, FileSpaceStrategy, FormatError,
     MaxExtent, PersistedFreeSpacePolicy, SyncPolicy,

@@ -31,7 +31,7 @@ use crate::edit::test_util as edit_test_util;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::type_builders;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 #[rstest]
 #[case::shared_attribute(Survivor::Attribute)]

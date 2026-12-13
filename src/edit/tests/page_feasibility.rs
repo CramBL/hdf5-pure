@@ -45,7 +45,7 @@ use crate::source::MetadataCacheConfig;
 use crate::source::OriginalSource;
 use crate::source::SourceReader;
 use crate::superblock;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::writer::FileBuilder;
 use crate::{FileLocking, FileSpaceStrategy, Layout, SyncPolicy};
 

@@ -11,7 +11,7 @@ use crate::error::{Error, FormatError};
 use crate::file_lock::FileLocking;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::writer::FileBuilder;
 
 impl StagedEdits {

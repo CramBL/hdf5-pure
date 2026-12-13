@@ -50,7 +50,9 @@ use crate::mat::producer::{self, BlockElement, DataProducer, ProducerChunks};
 use crate::mat::string_object;
 use crate::mat::userblock;
 use crate::mat::utf16;
-use crate::type_builders::{ContiguousProductionPlan, DatasetBuilder, GroupBuilder};
+use crate::type_builders::{
+    ContiguousProductionPlan, DatasetBuilder, DatasetBuilderExt, GroupBuilder, GroupBuilderExt,
+};
 use crate::writer::FileBuilder;
 
 const REFS_GROUP: &str = "#refs#";

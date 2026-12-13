@@ -18,7 +18,9 @@ use crate::mat::transpose;
 use crate::mat::userblock;
 use crate::mat::utf16;
 use crate::mat::value::{ComplexVec, NumVec, ScalarNum};
-use crate::type_builders::{DatasetBuilder, FinishedGroup, GroupBuilder};
+use crate::type_builders::{
+    DatasetBuilder, DatasetBuilderExt, FinishedGroup, GroupBuilder, GroupBuilderExt,
+};
 use crate::writer::FileBuilder;
 
 /// Hidden MATLAB conventional group that holds the targets of object
@@ -570,7 +572,7 @@ mod tests {
     fn an_empty_marker_carries_only_class_and_empty(#[case] class: MatClass) {
         let mut ds = DatasetBuilder::new("x");
         emit_empty(&mut ds, class, &[0, 0]);
-        let mut names: Vec<&str> = ds.attrs.iter().map(|(n, _)| n.as_str()).collect();
+        let mut names: Vec<&str> = ds.attrs().iter().map(|(n, _)| n.as_str()).collect();
         names.sort_unstable();
         assert_eq!(
             names,
@@ -589,7 +591,7 @@ mod tests {
             let mut ds = DatasetBuilder::new("m");
             apply_matrix(&mut ds, rows, cols, NumVec::F64(Vec::new()));
             assert_eq!(
-                ds.data.as_ref().map(|data| data.as_deref().unwrap()),
+                ds.staged_data().map(|data| data.as_deref().unwrap()),
                 Some(
                     [rows as u64, cols as u64]
                         .iter()
@@ -600,7 +602,7 @@ mod tests {
                 "{rows}x{cols} empty matrix records the wrong dimension vector"
             );
             assert!(
-                ds.attrs.iter().any(|(n, _)| n == "MATLAB_empty"),
+                ds.attrs().iter().any(|(n, _)| n == "MATLAB_empty"),
                 "{rows}x{cols} empty matrix is not marked empty"
             );
         }
@@ -611,7 +613,7 @@ mod tests {
         let mut ds = DatasetBuilder::new("c");
         apply_cell(&mut ds, Vec::new(), &mut RefsAccumulator::new());
         assert_eq!(
-            ds.data.as_ref().map(|data| data.as_deref().unwrap()),
+            ds.staged_data().map(|data| data.as_deref().unwrap()),
             Some(
                 [0u64, 0]
                     .iter()
@@ -622,7 +624,7 @@ mod tests {
             "an empty cell records the wrong dimension vector"
         );
         let attrs: Vec<(&str, AttrValue)> = ds
-            .attrs
+            .attrs()
             .iter()
             .map(|(name, spec)| {
                 let AttrSpec::Value(value) = spec else {

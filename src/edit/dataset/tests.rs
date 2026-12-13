@@ -63,7 +63,7 @@ use crate::source::BytesSource;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::MetadataCacheConfig;
 use crate::type_builders;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 use crate::writer::FileBuilder;
 
@@ -481,10 +481,10 @@ fn staging_preserves_payload_allocation_with_stored_variable_length_sizes(
     let widths = FormatWidths { offsets, lengths };
     let mut builder = DatasetBuilder::new("values");
     builder.with_vlen_strings(&["alpha", "", "gamma"]);
-    let pointer = builder.data.as_ref().unwrap().as_ref().unwrap().as_ptr();
-    let capacity = builder.data.as_ref().unwrap().as_ref().unwrap().capacity();
-    let datatype = builder.datatype.as_ref().unwrap().clone();
-    builder.fill = Some(StagedFill::source(datatype, vec![0; 16]));
+    let pointer = builder.staged_data().unwrap().as_ref().unwrap().as_ptr();
+    let capacity = builder.staged_data().unwrap().as_ref().unwrap().capacity();
+    let datatype = builder.staged_datatype().unwrap().clone();
+    builder.set_fill(Some(StagedFill::source(datatype, vec![0; 16])));
     builder.set_attr(
         "labels",
         AttrValue::VarLenStringArray(vec!["one".into(), "two".into()]),
@@ -515,7 +515,7 @@ fn overwrites_prepare_variable_length_bytes_once_before_application(
 ) {
     let mut builder = DatasetBuilder::new("values");
     builder.with_vlen_strings(&["first", "second"]);
-    let pointer = builder.data.as_ref().unwrap().as_ref().unwrap().as_ptr();
+    let pointer = builder.staged_data().unwrap().as_ref().unwrap().as_ptr();
     let mut prepared = PreparedDataset::parse(LengthWidth::Two, builder)
         .unwrap()
         .into_overwrite()
@@ -598,8 +598,7 @@ fn staged_declarations_store_an_unlimited_maximum_as_the_length_width_maximum(
 fn dataset_preparation_rejects_unrepresentable_heap_collections(#[case] overwrite: bool) {
     let mut builder = DatasetBuilder::new("values");
     builder.with_vlen_strings(&[&"x".repeat(70_000)]);
-    let length =
-        u64::try_from(builder.vl_string_staging.as_ref().unwrap().collections[0].len()).unwrap();
+    let length = u64::try_from(builder.vl_string_staging().unwrap().collections[0].len()).unwrap();
     assert!(length > u64::from(u16::MAX));
     let error = preparation_error(
         FormatWidths {

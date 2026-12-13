@@ -382,48 +382,6 @@ impl FileBuilder {
         self.writer.set_root_attr(name, value);
     }
 
-    /// Attaches an already-encoded attribute message to the root group, written as given except
-    /// for its datatype location.
-    ///
-    /// See [`Self::set_attr`] for replacement and ordering.
-    ///
-    /// When `committed_datatype_target` is set, the writer resolves the committed datatype target
-    /// to its destination address. See
-    /// [`AttrSpec::Verbatim`](crate::type_builders::AttrSpec::Verbatim) for
-    /// what this preserves that [`set_attr`](Self::set_attr) cannot, and for the
-    /// datatypes it must not be used with.
-    pub(crate) fn set_attr_verbatim(
-        &mut self,
-        message: crate::attribute::AttributeMessage,
-        committed_datatype_target: Option<ObjectTarget>,
-    ) {
-        self.writer
-            .set_root_attr_verbatim(message, committed_datatype_target);
-    }
-
-    /// Attaches a variable-length string attribute to the root group with the datatype and
-    /// dataspace of `message`, staging `strings` into a heap of this file's own.
-    ///
-    /// See [`Self::set_attr`] for replacement and ordering.
-    ///
-    /// When `committed_datatype_target` is set, the writer resolves the committed datatype target
-    /// to its destination address. See
-    /// [`AttrSpec::VerbatimVarLen`](crate::type_builders::AttrSpec::VerbatimVarLen).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds
-    /// [`u32::MAX`] bytes.
-    pub(crate) fn set_attr_var_len_verbatim(
-        &mut self,
-        message: crate::attribute::AttributeMessage,
-        strings: Vec<String>,
-        committed_datatype_target: Option<ObjectTarget>,
-    ) -> Result<(), FormatError> {
-        self.writer
-            .set_root_attr_var_len_verbatim(message, strings, committed_datatype_target)
-    }
-
     /// Serializes the staged file into memory.
     ///
     /// # Errors
@@ -435,16 +393,6 @@ impl FileBuilder {
         Ok(self.writer.finish()?)
     }
 
-    pub(crate) fn finish_to_writer<W: ByteWriter>(
-        self,
-        writer: &mut W,
-    ) -> Result<(), EmissionError<W::Error>> {
-        self.writer.finish_to_writer(writer)
-    }
-}
-
-#[cfg(feature = "std")]
-impl FileBuilder {
     /// Serializes the file directly to a [`Write`] sink, without first buffering
     /// the whole file in memory.
     ///
@@ -478,6 +426,7 @@ impl FileBuilder {
     /// build().finish_to(&mut streamed).unwrap();
     /// assert_eq!(build().finish().unwrap(), streamed);
     /// ```
+    #[cfg(feature = "std")]
     pub fn finish_to<W: Write>(self, w: W) -> Result<(), Error> {
         let mut writer = IoWriter::new(BufWriter::new(w));
         self.finish_to_writer(&mut writer)
@@ -487,10 +436,7 @@ impl FileBuilder {
             })?;
         writer.into_inner().flush().map_err(Error::Io)
     }
-}
 
-#[cfg(feature = "std")]
-impl FileBuilder {
     /// Serializes the file to `path`.
     ///
     /// The writer creates `path` when the first byte is ready. A rejection before output,
@@ -502,8 +448,81 @@ impl FileBuilder {
     ///
     /// Returns [`Error::Io`] for storage errors, or [`Error::Format`] if the settings or data
     /// are invalid.
+    #[cfg(feature = "std")]
     pub fn write<P: AsRef<Path>>(self, path: P) -> Result<(), Error> {
         self.finish_to(DeferredFileWriter::new(path.as_ref()))
+    }
+}
+
+/// Crate-internal attribute staging and byte-writer emission for [`FileBuilder`].
+pub(crate) trait FileBuilderExt: Sized {
+    /// Attaches an encoded attribute message to the root group, written as given except for its
+    /// datatype location.
+    ///
+    /// See [`FileBuilder::set_attr`] for replacement and ordering. When
+    /// `committed_datatype_target` is set, the writer resolves that target to its destination
+    /// address. See [`AttrSpec::Verbatim`](crate::type_builders::AttrSpec::Verbatim) for
+    /// preserved metadata and supported datatypes.
+    fn set_attr_verbatim(
+        &mut self,
+        message: crate::attribute::AttributeMessage,
+        committed_datatype_target: Option<ObjectTarget>,
+    );
+
+    /// Attaches a variable-length string attribute to the root group with the datatype and
+    /// dataspace of `message`, staging `strings` into a heap of this file's own.
+    ///
+    /// See [`FileBuilder::set_attr`] for replacement and ordering. When
+    /// `committed_datatype_target` is set, the writer resolves that target to its destination
+    /// address. See [`AttrSpec::VerbatimVarLen`](crate::type_builders::AttrSpec::VerbatimVarLen).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`]
+    /// bytes.
+    fn set_attr_var_len_verbatim(
+        &mut self,
+        message: crate::attribute::AttributeMessage,
+        strings: Vec<String>,
+        committed_datatype_target: Option<ObjectTarget>,
+    ) -> Result<(), FormatError>;
+
+    /// Serializes the staged file directly to `writer` in ascending-address order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EmissionError::Format`] if planning or serialization fails, including capacity
+    /// errors from [`ByteWriter::reserve`]. Returns [`EmissionError::Writer`] with the original
+    /// output error if a write fails. Either kind of failure can leave partially written output.
+    fn finish_to_writer<W: ByteWriter>(self, writer: &mut W)
+    -> Result<(), EmissionError<W::Error>>;
+}
+
+impl FileBuilderExt for FileBuilder {
+    fn set_attr_verbatim(
+        &mut self,
+        message: crate::attribute::AttributeMessage,
+        committed_datatype_target: Option<ObjectTarget>,
+    ) {
+        self.writer
+            .set_root_attr_verbatim(message, committed_datatype_target);
+    }
+
+    fn set_attr_var_len_verbatim(
+        &mut self,
+        message: crate::attribute::AttributeMessage,
+        strings: Vec<String>,
+        committed_datatype_target: Option<ObjectTarget>,
+    ) -> Result<(), FormatError> {
+        self.writer
+            .set_root_attr_var_len_verbatim(message, strings, committed_datatype_target)
+    }
+
+    fn finish_to_writer<W: ByteWriter>(
+        self,
+        writer: &mut W,
+    ) -> Result<(), EmissionError<W::Error>> {
+        self.writer.finish_to_writer(writer)
     }
 }
 

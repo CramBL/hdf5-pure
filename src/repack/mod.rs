@@ -141,8 +141,9 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::attribute::AttributeMessage;
 use crate::chunk_index::ChunkInfo;
-use crate::chunked_write::PartialEdgeFiltering;
-use crate::chunked_write::{ChunkMeta, ChunkProvider, FilterKind, FilterSpec};
+use crate::chunked_write::{
+    ChunkMeta, ChunkProvider, FilterKind, FilterSpec, PartialEdgeFiltering, PartialEdgeFilteringExt,
+};
 use crate::convert::Narrow;
 use crate::data_layout::DataLayout;
 use crate::dataset_request::StagedFill;
@@ -171,10 +172,12 @@ use crate::scaleoffset::{self, ScaleOffset};
 use crate::shared_message::DatatypeLocation;
 use crate::source::Source;
 use crate::type_builders::{
-    DatasetBuilder, GroupBuilder, ObjectRefPatch, ObjectRefTarget, VlStringElement,
+    DatasetBuilder, DatasetBuilderExt, FinishedGroupExt, GroupBuilder, GroupBuilderExt,
+    ObjectRefPatch, ObjectRefTarget, VlStringElement,
 };
 use crate::width::OffsetWidth;
 use crate::writer::FileBuilder;
+use crate::writer::FileBuilderExt;
 #[cfg(test)]
 use crate::{FixedPointType, TimeType};
 
@@ -637,7 +640,7 @@ impl ObjectSource for RepackSource {
                     objects,
                 )?;
                 Ok(
-                    Object::group(&builder.finish().attrs, group_info, object.creation_order)?
+                    Object::group(builder.finish().attrs(), group_info, object.creation_order)?
                         .with_inherited(attributes.header)?,
                 )
             }
@@ -873,9 +876,9 @@ fn emit_dataset(
                 "dataset {path}: filter pipeline requires chunked storage"
             )));
         }
-        db.fill = fill.map(|bytes| StagedFill::source(datatype.clone(), bytes));
+        db.set_fill(fill.map(|bytes| StagedFill::source(datatype.clone(), bytes)));
         db.with_unallocated_storage(datatype, &dims);
-        db.chunk_options.unallocated_pipeline =
+        db.chunk_options_mut().unallocated_pipeline =
             retained_pipeline.map(RetainedFilterPipeline::into_owned);
         carry_shape_and_pipeline(
             db,
@@ -952,7 +955,7 @@ fn emit_dataset(
 
     // Past the reference-bearing paths: carry the fill value through the
     // fixed-size storage paths below, both of which reproduce it exactly.
-    db.fill = fill.map(|bytes| StagedFill::source(datatype.clone(), bytes));
+    db.set_fill(fill.map(|bytes| StagedFill::source(datatype.clone(), bytes)));
 
     // A chunked dataset with allocated chunks is copied chunk-by-chunk, verbatim:
     // each compressed chunk is laid into the output without decoding, so any
@@ -1083,7 +1086,7 @@ fn carry_shape_and_pipeline(
         let rank = dims.len();
         let logical: Vec<u64> = chunk_dimensions.iter().take(rank).copied().collect();
         db.with_chunks(&logical);
-        db.chunk_options.partial_edge_filtering =
+        db.chunk_options_mut().partial_edge_filtering =
             Some(PartialEdgeFiltering::from_layout_flags(*flags));
     }
 
@@ -1101,7 +1104,7 @@ fn carry_shape_and_pipeline(
     // to apply and place it at this crate's canonical rank: that is right for a
     // caller composing a pipeline and wrong for reproducing one that exists.
     for &spec in filters {
-        db.chunk_options.push_filter(spec);
+        db.chunk_options_mut().push_filter(spec);
     }
 }
 
@@ -1290,7 +1293,7 @@ fn emit_embedded_address_dataset(
             &vl_elements,
         );
         if !reference_patches.is_empty() {
-            db.reference_targets = Some(reference_patches);
+            db.set_reference_targets(Some(reference_patches));
         }
     }
     db.with_shape(dims);

@@ -25,7 +25,7 @@ use crate::attribute_info::AttributeInfoMessage;
 use crate::edit::group_inspection;
 use crate::edit::test_util as edit_test_util;
 use crate::object_path::ObjectPathBuf;
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 #[rstest]
 #[case::direct_dense(Storage::Dense, Destination::Direct)]
