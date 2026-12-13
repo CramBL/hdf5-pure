@@ -136,7 +136,7 @@ jobs:
       - name: Install tools
         uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with:
-          tool: cargo-nextest@0.9.148,just@1.59.0
+          tool: cargo-nextest@0.9.152,just@1.59.0
 
       - name: Check the recorded figures
         run: just soundness::heap-baseline
