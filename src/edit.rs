@@ -335,7 +335,6 @@ use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
 #[cfg(test)]
 use crate::page_publication_failure::{PagePublicationFailure, PublicationFailureImage};
-use crate::reader::FileAccessProperties;
 use crate::sohm::SharedMessageTableMessage;
 use crate::source::MetadataCacheConfig;
 use crate::source::OpenedSource;
@@ -788,25 +787,26 @@ pub enum PersistedFreeSpacePolicy {
     Tolerant,
 }
 
-/// Returns the rejection message if a file built from `create` cannot open read-write under
-/// `access`.
+/// Returns the rejection message if a file built from `create` cannot be opened read-write with
+/// `page_buffer_size` and `sync_policy`.
 ///
 /// [`File::create_with_options`](crate::File::create_with_options) writes a file and opens it
 /// read-write. Checking incompatible combinations before writing avoids leaving a new file on
 /// disk when opening would fail.
 ///
-/// Checks `create` and `access` against the page-buffer requirements in
+/// Checks `create`, `page_buffer_size`, and `sync_policy` against the page-buffer requirements in
 /// [`set_page_buffer_size`](WriteEngine::set_page_buffer_size).
 pub(crate) fn create_would_refuse_reopen(
     create: &FileCreateProperties,
-    access: &FileAccessProperties,
+    page_buffer_size: usize,
+    sync_policy: SyncPolicy,
 ) -> Option<&'static str> {
     // The page-buffer refusals `set_page_buffer_size` makes at open, restated as
     // the creation pair that would walk into them. They are phrased as something
     // to *add* to the properties in hand rather than as something to recreate the
     // file with, since the file does not exist yet (issues #288 and #308).
-    if access.page_buffer_size() != 0 {
-        if access.sync_policy() == SyncPolicy::Always {
+    if page_buffer_size != 0 {
+        if sync_policy == SyncPolicy::Always {
             return Some(
                 "a page buffer does nothing under the default SyncPolicy::Always, whose every \
                  barrier is an fsync that flushes it, so creating one this way would write the \
@@ -861,7 +861,7 @@ pub(crate) fn create_would_refuse_reopen(
             }
             _ => DEFAULT_GATHER_PAGE,
         };
-        if (access.page_buffer_size() as u64) < page_size {
+        if (page_buffer_size as u64) < page_size {
             return Some(
                 "a page buffer smaller than the file's file-space page size would be refused \
                  at open — so creating one this way would write the file and then fail to \

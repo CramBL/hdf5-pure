@@ -37,9 +37,9 @@ use crate::object_graph::ObjectId;
 use crate::object_graph::ObjectTree;
 use crate::object_graph::TraversalBudget;
 use crate::object_path::ObjectPathBuf;
-use crate::reader::File;
 use crate::shared_message::SharedResolver;
 use crate::source::{OpenedSource, OriginalSource, Source};
+use crate::superblock::Superblock;
 use crate::width::{FormatWidths, OffsetWidth};
 
 use super::attributes::{self, DenseAttrSet};
@@ -75,52 +75,33 @@ impl WriteEngine {
         Ok(())
     }
 
-    /// Reads a source subtree from `source` and stages its copy at `dst`.
+    /// Reads a source subtree into an owned [`CopyTree`] for cross-file staging.
     ///
-    /// The subtree is read before this call returns. The destination is written by the next
-    /// [`commit`](Self::commit), which checks destination collisions.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if `source` has a userblock or widths that differ from
-    /// the destination's, if either path is the root, or if a live buffered appender overlaps
-    /// `dst`. Returns the read or preparation error if the source subtree cannot be resolved or
-    /// reproduced without references to storage in `source`.
-    #[cfg(test)]
-    pub fn copy_from(
-        &mut self,
-        source: &File,
-        src: &ObjectPathBuf,
-        dst: &ObjectPathBuf,
-    ) -> Result<(), Error> {
-        let tree = Self::prepare_copy_from(self.context.widths(), source, src, dst)?;
-        self.stage_copy_from(dst.clone(), tree)
-    }
-
-    /// Reads and validates a source subtree into an owned [`CopyTree`] for cross-file staging.
-    ///
-    /// Runs without locking the destination engine, so the caller can read a buffered, streaming,
-    /// or read-write `source` (including the destination file itself) before locking the
-    /// destination to call [`stage_copy_from`](Self::stage_copy_from). Resolves `src` against
-    /// `source`'s current superblock and verifies that every object in the subtree can be
-    /// reproduced in another file.
+    /// Resolves `src` against `superblock` under `access_mode` and verifies that every object in
+    /// the subtree can be reproduced in another file. Runs without locking the destination engine,
+    /// so the caller can read a buffered, streaming, or read-write `source` (including the
+    /// destination file itself) before locking the destination to call
+    /// [`stage_copy_from`](Self::stage_copy_from).
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] if `source` has a userblock or widths that differ from
-    /// `destination_widths`, if either path is the root, if traversing the source subtree reaches
-    /// one object through more than one hard link, or if the subtree uses storage that cannot be
-    /// reproduced in another file. Returns [`Error::TraversalLimitExceeded`] if traversing the
-    /// source subtree exceeds the copy traversal limit. Propagates path-resolution, read, and
-    /// parse errors.
+    /// Returns [`Error::EditUnsupported`] if `source` has a userblock (nonzero base address) or
+    /// widths that differ from `destination_widths`, if `src` or `dst` is empty, if traversing the
+    /// source subtree reaches one object through more than one hard link, or if the subtree uses
+    /// storage that cannot be reproduced in another file. Returns [`Error::TraversalLimitExceeded`]
+    /// if traversing the source subtree exceeds the copy traversal limit. Propagates
+    /// path-resolution, read, and parse errors.
     pub(crate) fn prepare_copy_from(
         destination_widths: FormatWidths,
-        source: &File,
+        source: &OpenedSource<'_>,
+        superblock: &Superblock,
+        access_mode: AccessMode,
         src: &ObjectPathBuf,
         dst: &ObjectPathBuf,
     ) -> Result<CopyTree, Error> {
-        require_copy_widths(destination_widths, source.widths())?;
-        if !source.base_address().is_zero() {
+        let source_widths = source.format().widths();
+        require_copy_widths(destination_widths, source_widths)?;
+        if !source.address_map().effective_base().is_zero() {
             return Err(Error::EditUnsupported(
                 "cross-file copy requires the source file to have no userblock (base address 0)",
             ));
@@ -133,31 +114,29 @@ impl WriteEngine {
             return Err(Error::EditUnsupported("copy destination path is empty"));
         }
 
-        source.with_opened_source_and_superblock(|opened, superblock| {
-            let physical = opened.physical_view();
-            let src_addr = match physical.resident() {
-                Some(bytes) => crate::group::v2::resolve_path_any_from_bytes(
-                    bytes,
-                    source.access_mode(),
-                    superblock,
-                    source.widths(),
-                    &src.as_path(),
-                )?,
-                None => crate::group::v2::resolve_path_any(
-                    physical,
-                    source.access_mode(),
-                    superblock,
-                    &src.as_path(),
-                )?,
-            };
-            Self::read_copy_subtree(
-                opened,
-                source.access_mode(),
-                ObjectId::new(PhysicalAddress::new(src_addr)),
-                true,
-                source.widths(),
-            )
-        })
+        let physical = source.physical_view();
+        let src_addr = match physical.resident() {
+            Some(bytes) => crate::group::v2::resolve_path_any_from_bytes(
+                bytes,
+                access_mode,
+                superblock,
+                source_widths,
+                &src.as_path(),
+            )?,
+            None => crate::group::v2::resolve_path_any(
+                physical,
+                access_mode,
+                superblock,
+                &src.as_path(),
+            )?,
+        };
+        Self::read_copy_subtree(
+            source,
+            access_mode,
+            ObjectId::new(PhysicalAddress::new(src_addr)),
+            true,
+            source_widths,
+        )
     }
 
     /// Stages a prepared [`CopyTree`] at `dst` for the next [`commit`](Self::commit).
