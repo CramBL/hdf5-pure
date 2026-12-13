@@ -1,19 +1,37 @@
 //! Positioned-I/O source for SWMR readers.
 
+#[cfg(feature = "std")]
+use alloc::boxed::Box;
+#[cfg(feature = "std")]
+use alloc::vec::Vec;
+#[cfg(feature = "std")]
 use std::io;
+#[cfg(feature = "std")]
 use std::thread;
+#[cfg(feature = "std")]
 use std::time::Duration;
 
+#[cfg(feature = "std")]
 use hdf5_pure_core::__private::{FileRange, MetadataBytesExt};
-use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
+#[cfg(feature = "std")]
+use hdf5_pure_core::MetadataBytes;
+#[cfg(feature = "std")]
+use hdf5_pure_core::MetadataCacheConfig;
+#[cfg(feature = "std")]
+use hdf5_pure_core::MetadataCacheStats;
+#[cfg(feature = "std")]
+use hdf5_pure_core::PhysicalAddress;
+#[cfg(feature = "std")]
+use hdf5_pure_core::Source;
+use hdf5_pure_core::Superblock;
+use hdf5_pure_format::__private::FormatWidths;
+#[cfg(feature = "std")]
 use hdf5_pure_fs::__private::FileBackend;
+#[cfg(feature = "std")]
 use hdf5_pure_io::__private::LockedMetadataCache;
+use hdf5_pure_metadata::__private::ImageBounds;
 
-use crate::address::ImageBounds;
 use crate::error::{Error, FormatError};
-use crate::source::{MetadataCacheConfig, MetadataCacheStats, Source};
-use crate::superblock::Superblock;
-use crate::width::FormatWidths;
 
 /// A positioned-I/O [`Source`] for a SWMR reader with an optional metadata cache.
 ///
@@ -24,14 +42,16 @@ use crate::width::FormatWidths;
 /// last successful [`try_refresh`](Self::try_refresh). Metadata reads use the cache when enabled,
 /// and [`invalidate_metadata_cache`](Self::invalidate_metadata_cache) removes all cached entries
 /// after a refresh or a checksum mismatch.
-pub(super) struct SwmrSource {
+#[cfg(feature = "std")]
+pub(crate) struct SwmrSource {
     source: Box<dyn RefreshableSource>,
     cache: Option<LockedMetadataCache>,
 }
 
+#[cfg(feature = "std")]
 impl SwmrSource {
     /// Wraps `source` with an optional metadata cache configured by `metadata_cache`.
-    pub(super) fn new(
+    pub(crate) fn new(
         source: impl RefreshableSource + 'static,
         metadata_cache: MetadataCacheConfig,
     ) -> Self {
@@ -50,7 +70,7 @@ impl SwmrSource {
     ///
     /// Returns an [`io::Error`] if querying the file's length fails. Propagates validation errors
     /// inside the inner `Result`.
-    pub(super) fn try_refresh(
+    pub(crate) fn try_refresh(
         &mut self,
         mut validate: impl FnMut(&dyn Source) -> Result<RefreshedSuperblock, Error>,
     ) -> io::Result<Result<RefreshedSuperblock, Error>> {
@@ -66,7 +86,7 @@ impl SwmrSource {
     ///
     /// Returns the error from `read` on the first error that is not a checksum mismatch, or after
     /// [`SWMR_METADATA_READ_ATTEMPTS`] checksum mismatches.
-    pub(super) fn retry_checksum_read<T, E: ChecksumMismatchError>(
+    pub(crate) fn retry_checksum_read<T, E: ChecksumMismatchError>(
         &self,
         mut read: impl FnMut(&Self) -> Result<T, E>,
     ) -> Result<T, E> {
@@ -88,14 +108,14 @@ impl SwmrSource {
     }
 
     /// Removes all entries from the metadata cache when caching is enabled.
-    pub(super) fn invalidate_metadata_cache(&self) {
+    pub(crate) fn invalidate_metadata_cache(&self) {
         if let Some(cache) = &self.cache {
             cache.invalidate_all();
         }
     }
 
     /// Returns the byte length cached at open or during the last successful refresh.
-    pub(super) fn refreshed_len(&self) -> u64 {
+    pub(crate) fn refreshed_len(&self) -> u64 {
         self.source.len()
     }
 
@@ -111,6 +131,7 @@ impl SwmrSource {
     }
 }
 
+#[cfg(feature = "std")]
 impl Source for SwmrSource {
     fn len(&self) -> u64 {
         self.source.live_len()
@@ -157,7 +178,8 @@ impl Source for SwmrSource {
 
 /// A [`Source`] whose cached length can be refreshed and whose live extent can be read without
 /// updating that cached length.
-pub(super) trait RefreshableSource: Source + Send + Sync {
+#[cfg(feature = "std")]
+pub(crate) trait RefreshableSource: Source + Send + Sync {
     /// Queries the file's current length, runs `validate` against a [`Source`] bounded by that
     /// length, and commits the updated length only if `validate` returns `Ok`.
     ///
@@ -199,6 +221,7 @@ pub(super) trait RefreshableSource: Source + Send + Sync {
     }
 }
 
+#[cfg(feature = "std")]
 impl RefreshableSource for FileBackend {
     fn try_refresh(
         &mut self,
@@ -221,14 +244,14 @@ impl RefreshableSource for FileBackend {
 }
 
 /// Superblock metadata validated during a SWMR refresh before committing the updated file state.
-pub(super) struct RefreshedSuperblock {
-    pub(super) superblock: Superblock,
-    pub(super) widths: FormatWidths,
-    pub(super) opened: ImageBounds,
+pub(crate) struct RefreshedSuperblock {
+    pub(crate) superblock: Superblock,
+    pub(crate) widths: FormatWidths,
+    pub(crate) opened: ImageBounds,
 }
 
 /// Classifies an error as a metadata checksum mismatch eligible for SWMR retry.
-pub(super) trait ChecksumMismatchError {
+pub(crate) trait ChecksumMismatchError {
     /// Returns `true` if this error is or wraps [`FormatError::ChecksumMismatch`].
     fn is_checksum_mismatch(&self) -> bool;
 }
@@ -254,7 +277,8 @@ impl ChecksumMismatchError for Error {
 /// Pauses for a linear microsecond delay before the next SWMR retry attempt.
 ///
 /// Sleeps for `attempt` multiples of [`SWMR_RETRY_BACKOFF_STEP_MICROS`] microseconds.
-pub(super) fn sleep_before_retry(attempt: u32) {
+#[cfg(feature = "std")]
+pub(crate) fn sleep_before_retry(attempt: u32) {
     thread::sleep(Duration::from_micros(
         SWMR_RETRY_BACKOFF_STEP_MICROS * u64::from(attempt),
     ));
@@ -265,5 +289,78 @@ pub(super) fn sleep_before_retry(attempt: u32) {
 /// libhdf5 defaults to 100 read attempts for checksummed SWMR metadata
 /// (`H5F_SWMR_METADATA_READ_ATTEMPTS` in `H5Fprivate.h` and `H5C__load_entry` in `H5Centry.c`,
 /// HDF5 2.2.0).
-pub(super) const SWMR_METADATA_READ_ATTEMPTS: u32 = 100;
+pub(crate) const SWMR_METADATA_READ_ATTEMPTS: u32 = 100;
+#[cfg(feature = "std")]
 const SWMR_RETRY_BACKOFF_STEP_MICROS: u64 = 50;
+
+#[cfg(test)]
+mod tests {
+    use alloc::boxed::Box;
+    use alloc::string::String;
+
+    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::{MessageType, StoredAddress};
+    use rstest::rstest;
+
+    use super::ChecksumMismatchError;
+    use crate::error::{Error, FormatError};
+
+    #[rstest]
+    #[case::checksum_mismatch(checksum_mismatch(), true)]
+    #[case::other_format_error(FormatError::InvalidBTreeSignature, false)]
+    fn format_error_classifies_checksum_mismatch(
+        #[case] error: FormatError,
+        #[case] expected: bool,
+    ) {
+        assert_eq!(error.is_checksum_mismatch(), expected);
+    }
+
+    #[rstest]
+    #[case::direct_format(Error::Format(checksum_mismatch()), true)]
+    #[case::attribute_decode(
+        Error::AttributeDecode {
+            name: String::from("a"),
+            source: checksum_mismatch(),
+        },
+        true
+    )]
+    #[case::copy_screen_unreadable(
+        Error::CopyScreenUnreadable {
+            message: MessageType::DATATYPE,
+            source: checksum_mismatch(),
+        },
+        true
+    )]
+    #[case::persisted_free_space(
+        Error::PersistedFreeSpace {
+            manager_slot: 0,
+            header_address: StoredAddress::new(64),
+            section_list_address: None,
+            section: None,
+            source: Box::new(Error::Format(checksum_mismatch())),
+        },
+        true
+    )]
+    #[case::non_checksum_format(Error::Format(FormatError::InvalidBTreeSignature), false)]
+    #[case::non_checksum_persisted_free_space(
+        Error::PersistedFreeSpace {
+            manager_slot: 0,
+            header_address: StoredAddress::new(64),
+            section_list_address: None,
+            section: None,
+            source: Box::new(Error::Format(FormatError::InvalidBTreeSignature)),
+        },
+        false
+    )]
+    #[case::unrelated_error(Error::StaleHandle, false)]
+    fn error_classifies_wrapped_checksum_mismatches(#[case] error: Error, #[case] expected: bool) {
+        assert_eq!(error.is_checksum_mismatch(), expected);
+    }
+
+    fn checksum_mismatch() -> FormatError {
+        FormatError::ChecksumMismatch {
+            expected: 1,
+            computed: 2,
+        }
+    }
+}
