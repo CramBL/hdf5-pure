@@ -1,0 +1,84 @@
+//! Path-backed repack entry points: [`repack`] and [`repack_to_path`].
+
+use std::path::Path;
+
+use super::REPACK_BUDGET;
+use super::RepackOptions;
+use crate::error::Error;
+#[cfg(doc)]
+use crate::error::FormatError;
+use crate::reader::File;
+
+/// Repack `src` into a new file at `dst`, applying `options`.
+///
+/// Reads every object of `src` not excluded by [`RepackOptions::drop_path`] and
+/// writes them into a fresh, compact file at `dst`. On success `dst` is a normal
+/// HDF5 file holding the surviving objects, allocated under the destination file-space settings.
+///
+/// Preserves the source's recorded effective file-space settings by default, including
+/// persistence. [`RepackOptions::with_file_space_settings`] selects a different output policy.
+/// Retains each group's link thresholds and stored entry estimates when reconstructing its header.
+///
+/// Fidelity checks and destination layout planning run before output. An
+/// [`Error::RepackUnsupported`] for an object or drop path is reported before bytes are written
+/// to `dst`. The writer rereads object metadata during emission and streams eligible encoded
+/// chunks from `src`. An I/O error reading the source or writing the destination can leave a
+/// partial `dst`.
+///
+/// See [`Error::RepackUnsupported`] for the objects that cannot be reproduced
+/// faithfully.
+///
+/// `src` is opened for streaming reads, so a file whose superblock marks it as
+/// held by a writer is rejected with [`Error::FileMarkedInUse`], since repacking
+/// a file a writer is still growing would capture a torn view. Clear a flag a
+/// stopped writer left with [`File::clear_status_flags`](crate::File::clear_status_flags)
+/// before repacking. Clearing the flags does not guarantee data integrity.
+///
+/// The source's object headers are parsed read-only by default, so a message of a
+/// type this crate cannot name that only a decoder with write access must
+/// understand is read past, and `repack` writes the object into `dst` without it,
+/// wherever the message sits. `h5repack` opens its input read-only as well and
+/// rebuilds a group or a named datatype, so both tools drop such a message from
+/// those headers. A dataset that `h5repack` copies with `H5Ocopy` keeps the message
+/// in the output (`h5repack_copy.c` and `H5Ocopy.c`, HDF5 2.2.0).
+///
+/// [`RepackOptions::reject_unknown_messages_only_a_writer_must_understand`] parses
+/// them as a writer does, so such a message is reported as
+/// [`FormatError::UnsupportedMessage`] before any byte reaches `dst`.
+///
+/// # Errors
+///
+/// Returns [`Error::RepackUnsupported`] if an object of `src` cannot be reproduced faithfully, if
+/// a drop path matches no link, or if, after the drop paths, an object of `src` has more than one
+/// path, through an alias or a cycle, since a repack writes each object at one path. Returns
+/// [`Error::TraversalLimitExceeded`] if `src` reaches more than 16,777,216 objects or hard links,
+/// or if, after the drop paths, `src` nests groups more than 128 levels deep.
+/// Returns [`Error::RepackUnsupported`] for group link filters, including those configured on
+/// compact groups before dense storage is allocated, or embedded variable-length references in
+/// a source with two- or four-byte addresses. Returns [`Error::Format`] containing
+/// [`FormatError::LibverTooOldForContent`] if explicit bounds cannot represent retained content.
+pub fn repack<P: AsRef<Path>, Q: AsRef<Path>>(
+    src: P,
+    dst: Q,
+    options: &RepackOptions,
+) -> Result<(), Error> {
+    // Read source metadata and payloads on demand.
+    let source = File::open_with_access_mode(src.as_ref(), options.source_access_mode())?;
+    super::stage(&source, options, REPACK_BUDGET)?.write(dst)
+}
+
+/// Repacks the open file `source` into a new file at `path`, applying `options`.
+///
+/// Does what [`repack`](fn@repack) does for a source the caller has already opened.
+///
+/// # Errors
+///
+/// Returns the errors of [`repack_into`](super::repack_into).
+pub fn repack_to_path(
+    source: &File,
+    path: impl AsRef<Path>,
+    options: &RepackOptions,
+) -> Result<(), Error> {
+    super::check_source_access_mode(source, options)?;
+    super::stage(source, options, REPACK_BUDGET)?.write(path)
+}
