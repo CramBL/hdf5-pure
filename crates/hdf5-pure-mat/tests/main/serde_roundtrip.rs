@@ -1,22 +1,23 @@
-#![cfg(feature = "serde")]
-//! Roundtrip tests for `.mat` v7.3 serde support.
+//! Round-trip tests for `.mat` v7.3 `serde` serialization and deserialization.
 //!
-//! These tests exercise the full serializer path and verify the produced
-//! bytes can be read back via the hdf5-pure reader (and will eventually be
-//! deserialized back into the original struct).
+//! Checks the HDF5 layout written by the serializer and round-trip deserialization through
+//! `hdf5_pure_mat::from_bytes`.
 
 use std::fmt::Debug;
 
-use hdf5_pure::mat::{self, Complex32, Complex64, MatError, Matrix};
-use hdf5_pure::{AttrValue, File};
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_engine::{DType, File};
+use hdf5_pure_mat::{
+    Complex32, Complex64, EmptyMarkerEncoding, EmptySequencePolicy, MatBuilder, MatError, Matrix,
+    NullPolicy, Options, UnitVariantEncoding,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use test_util::bytes;
 use test_util::superblock;
 
 // ---------------------------------------------------------------------------
-// Sanity checks on the raw output — userblock shape, HDF5 structure, MATLAB
-// class attributes. These run before the deserializer exists.
+// Raw HDF5 layout checks: userblock, dataset shapes, and MATLAB class attributes.
 // ---------------------------------------------------------------------------
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -33,7 +34,7 @@ fn userblock_signature_present() {
         temperature: 23.5,
         name: "alpha".into(),
     };
-    let bytes = mat::to_bytes(&v).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&v).unwrap();
     assert!(bytes.len() > 512, "file must be at least userblock + HDF5");
     assert_eq!(&bytes[..6], b"MATLAB");
     assert_eq!(&bytes[124..128], &[0x00, 0x02, b'I', b'M']);
@@ -46,7 +47,7 @@ fn serialize_top_level_struct_produces_three_variables() {
         temperature: 300.0,
         name: "beta".into(),
     };
-    let bytes = mat::to_bytes(&v).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&v).unwrap();
 
     let file = File::from_bytes(bytes).unwrap();
 
@@ -89,7 +90,7 @@ fn serialize_top_level_struct_produces_three_variables() {
 
 #[test]
 fn root_must_be_struct_errors_for_primitives() {
-    let r = mat::to_bytes(&42u32);
+    let r = hdf5_pure_mat::to_bytes(&42u32);
     assert!(matches!(r, Err(MatError::RootMustBeStruct)));
 }
 
@@ -107,7 +108,7 @@ fn vec_fields_produce_row_vectors() {
         ns: vec![-1, 0, 1],
         bytes: vec![0xDE, 0xAD, 0xBE, 0xEF],
     };
-    let file = File::from_bytes(mat::to_bytes(&v).unwrap()).unwrap();
+    let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
 
     let xs = file.dataset("xs").unwrap();
     assert_eq!(xs.shape().unwrap(), vec![1, 4]);
@@ -135,7 +136,7 @@ fn matrix_field_has_transposed_shape() {
     let v = WithMatrix {
         m: Matrix::from_row_major(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
     };
-    let file = File::from_bytes(mat::to_bytes(&v).unwrap()).unwrap();
+    let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
     let m = file.dataset("m").unwrap();
     // HDF5 shape is [cols, rows] so MATLAB sees [rows, cols].
     assert_eq!(m.shape().unwrap(), vec![3, 2]);
@@ -164,7 +165,7 @@ fn nested_struct_becomes_group() {
             z: vec![10.0, 20.0],
         },
     };
-    let file = File::from_bytes(mat::to_bytes(&v).unwrap()).unwrap();
+    let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
 
     // Outer fields
     assert_eq!(file.dataset("x").unwrap().read_f64().unwrap(), vec![1.5]);
@@ -244,7 +245,7 @@ fn option_none_becomes_an_empty_struct_array() {
         required: 1.0,
         maybe: None,
     };
-    let file = File::from_bytes(mat::to_bytes(&v).unwrap()).unwrap();
+    let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
     assert_eq!(
         file.dataset("required").unwrap().read_f64().unwrap(),
         vec![1.0]
@@ -263,8 +264,8 @@ fn option_none_agrees_across_both_emitters() {
         required: 1.0,
         maybe: None,
     };
-    let no_options = mat::to_bytes(&v).unwrap();
-    let with_options = mat::to_bytes_with_options(&v, &mat::Options::default()).unwrap();
+    let no_options = hdf5_pure_mat::to_bytes(&v).unwrap();
+    let with_options = hdf5_pure_mat::to_bytes_with_options(&v, &Options::default()).unwrap();
     assert_eq!(no_options, with_options);
 
     let file = File::from_bytes(with_options).unwrap();
@@ -282,9 +283,9 @@ fn option_none_is_omitted_under_the_omit_policy() {
         required: 1.0,
         maybe: None,
     };
-    let mut options = mat::Options::default();
-    options.null_policy = mat::NullPolicy::Omit;
-    let file = File::from_bytes(mat::to_bytes_with_options(&v, &options).unwrap()).unwrap();
+    let options = Options::new().with_null_policy(NullPolicy::Omit);
+    let file =
+        File::from_bytes(hdf5_pure_mat::to_bytes_with_options(&v, &options).unwrap()).unwrap();
     assert_eq!(
         file.dataset("required").unwrap().read_f64().unwrap(),
         vec![1.0]
@@ -298,9 +299,8 @@ fn option_none_is_rejected_under_the_error_policy() {
         required: 1.0,
         maybe: None,
     };
-    let mut options = mat::Options::default();
-    options.null_policy = mat::NullPolicy::Error;
-    let error = mat::to_bytes_with_options(&v, &options).unwrap_err();
+    let options = Options::new().with_null_policy(NullPolicy::Error);
+    let error = hdf5_pure_mat::to_bytes_with_options(&v, &options).unwrap_err();
     assert!(
         matches!(
             error,
@@ -326,35 +326,40 @@ fn a_root_null_writes_the_same_empty_workspace_every_legitimate_route_does() {
     struct Fieldless {}
 
     let none: Option<f64> = None;
-    let mut omit = mat::Options::default();
-    omit.null_policy = mat::NullPolicy::Omit;
+    let omit = Options::new().with_null_policy(NullPolicy::Omit);
 
     // The two policies that can express an empty namespace, over the three ways
     // to spell a root null.
-    let baseline = mat::to_bytes_with_options(&none, &omit).unwrap();
+    let baseline = hdf5_pure_mat::to_bytes_with_options(&none, &omit).unwrap();
     for (label, bytes) in [
-        ("root () under Omit", mat::to_bytes_with_options(&(), &omit)),
+        (
+            "root () under Omit",
+            hdf5_pure_mat::to_bytes_with_options(&(), &omit),
+        ),
         (
             "root Null under Omit",
-            mat::to_bytes_with_options(&serde_json::Value::Null, &omit),
+            hdf5_pure_mat::to_bytes_with_options(&serde_json::Value::Null, &omit),
         ),
         (
             "root None under the default",
-            mat::to_bytes_with_options(&none, &mat::Options::default()),
+            hdf5_pure_mat::to_bytes_with_options(&none, &Options::default()),
         ),
         (
             "root () under the default",
-            mat::to_bytes_with_options(&(), &mat::Options::default()),
+            hdf5_pure_mat::to_bytes_with_options(&(), &Options::default()),
         ),
         // The requests that make refusing indefensible: by the time the emitter
         // sees an empty variable list it cannot tell these from a root null.
         (
             "empty root map",
-            mat::to_bytes_with_options(&BTreeMap::<String, f64>::new(), &mat::Options::default()),
+            hdf5_pure_mat::to_bytes_with_options(
+                &BTreeMap::<String, f64>::new(),
+                &Options::default(),
+            ),
         ),
         (
             "fieldless struct",
-            mat::to_bytes_with_options(&Fieldless {}, &mat::Options::default()),
+            hdf5_pure_mat::to_bytes_with_options(&Fieldless {}, &Options::default()),
         ),
     ] {
         assert_eq!(
@@ -371,29 +376,28 @@ fn a_root_null_writes_the_same_empty_workspace_every_legitimate_route_does() {
         "the empty workspace must contain no variables"
     );
 
-    let mut error = mat::Options::default();
-    error.null_policy = mat::NullPolicy::Error;
+    let error = Options::new().with_null_policy(NullPolicy::Error);
     let file = File::from_bytes(
-        mat::to_bytes_with_options(&BTreeMap::<String, f64>::new(), &error).unwrap(),
+        hdf5_pure_mat::to_bytes_with_options(&BTreeMap::<String, f64>::new(), &error).unwrap(),
     )
     .unwrap();
     assert_eq!(file.root().datasets().unwrap(), Vec::<String>::new());
     assert_eq!(file.root().groups().unwrap(), Vec::<String>::new());
     let file =
-        File::from_bytes(mat::to_bytes_with_options(&Fieldless {}, &error).unwrap()).unwrap();
+        File::from_bytes(hdf5_pure_mat::to_bytes_with_options(&Fieldless {}, &error).unwrap())
+            .unwrap();
     assert_eq!(file.root().datasets().unwrap(), Vec::<String>::new());
     assert_eq!(file.root().groups().unwrap(), Vec::<String>::new());
 }
 
 #[rstest::rstest]
-#[case::none(|options: &mat::Options| mat::to_bytes_with_options(&Option::<f64>::None, options))]
-#[case::unit(|options: &mat::Options| mat::to_bytes_with_options(&(), options))]
-#[case::json_null(|options: &mat::Options| mat::to_bytes_with_options(&serde_json::Value::Null, options))]
+#[case::none(|options: &Options| hdf5_pure_mat::to_bytes_with_options(&Option::<f64>::None, options))]
+#[case::unit(|options: &Options| hdf5_pure_mat::to_bytes_with_options(&(), options))]
+#[case::json_null(|options: &Options| hdf5_pure_mat::to_bytes_with_options(&serde_json::Value::Null, options))]
 fn root_null_is_rejected_under_the_error_policy(
-    #[case] write: fn(&mat::Options) -> Result<Vec<u8>, MatError>,
+    #[case] write: fn(&Options) -> Result<Vec<u8>, MatError>,
 ) {
-    let mut options = mat::Options::default();
-    options.null_policy = mat::NullPolicy::Error;
+    let options = Options::new().with_null_policy(NullPolicy::Error);
     let error = write(&options).unwrap_err();
     assert!(
         matches!(
@@ -413,33 +417,32 @@ fn root_null_is_rejected_under_the_error_policy(
 fn an_empty_matrix_serializes_under_every_empty_sequence_policy() {
     #[derive(Serialize)]
     struct WithMatrix {
-        m: mat::Matrix<f64>,
+        m: Matrix<f64>,
     }
     #[derive(Serialize)]
     struct WithComplexMatrix {
-        m: mat::Matrix<mat::Complex64>,
+        m: Matrix<Complex64>,
     }
     #[derive(Serialize)]
     struct WithVec {
         v: Vec<f64>,
     }
 
-    let mut cell = mat::Options::default();
-    cell.empty_sequence_policy = mat::EmptySequencePolicy::Cell;
+    let cell = Options::new().with_empty_sequence_policy(EmptySequencePolicy::Cell);
 
     for (rows, cols) in [(0usize, 0usize), (0, 5), (5, 0)] {
-        let under_cell = mat::to_bytes_with_options(
+        let under_cell = hdf5_pure_mat::to_bytes_with_options(
             &WithMatrix {
-                m: mat::Matrix::from_row_major(rows, cols, vec![]),
+                m: Matrix::from_row_major(rows, cols, vec![]),
             },
             &cell,
         )
         .unwrap_or_else(|e| panic!("empty {rows}x{cols} matrix under Cell: {e}"));
-        let under_default = mat::to_bytes_with_options(
+        let under_default = hdf5_pure_mat::to_bytes_with_options(
             &WithMatrix {
-                m: mat::Matrix::from_row_major(rows, cols, vec![]),
+                m: Matrix::from_row_major(rows, cols, vec![]),
             },
-            &mat::Options::default(),
+            &Options::default(),
         )
         .unwrap();
         // The policy is pinned for this field, so it cannot change the output.
@@ -450,9 +453,9 @@ fn an_empty_matrix_serializes_under_every_empty_sequence_policy() {
     }
 
     // The complex sentinel recovers its class from the same field.
-    mat::to_bytes_with_options(
+    hdf5_pure_mat::to_bytes_with_options(
         &WithComplexMatrix {
-            m: mat::Matrix::from_row_major(0, 0, vec![]),
+            m: Matrix::from_row_major(0, 0, vec![]),
         },
         &cell,
     )
@@ -460,9 +463,9 @@ fn an_empty_matrix_serializes_under_every_empty_sequence_policy() {
 
     // A sequence the caller actually wrote still honors the policy, which is the
     // distinction the fix has to preserve.
-    let seq_cell = mat::to_bytes_with_options(&WithVec { v: vec![] }, &cell).unwrap();
+    let seq_cell = hdf5_pure_mat::to_bytes_with_options(&WithVec { v: vec![] }, &cell).unwrap();
     let seq_default =
-        mat::to_bytes_with_options(&WithVec { v: vec![] }, &mat::Options::default()).unwrap();
+        hdf5_pure_mat::to_bytes_with_options(&WithVec { v: vec![] }, &Options::default()).unwrap();
     assert_ne!(
         seq_cell, seq_default,
         "a user's empty Vec must still follow empty_sequence_policy"
@@ -485,31 +488,31 @@ fn an_options_persisted_by_an_older_version_still_deserializes() {
         "row_major_policy": "ReorderToColumnMajor",
         "empty_marker_encoding": "ZeroElement"
     }"#;
-    let opts: mat::Options = serde_json::from_str(json_0_29).expect("0.29 Options must still load");
+    let opts: Options = serde_json::from_str(json_0_29).expect("0.29 Options must still load");
 
     // What it recorded is what it gets back, including a value that has since
     // stopped being the default — that is the whole point of persisting options.
     assert_eq!(
-        opts.empty_marker_encoding,
-        mat::EmptyMarkerEncoding::ZeroElement
+        opts.empty_marker_encoding(),
+        EmptyMarkerEncoding::ZeroElement
     );
     assert_ne!(
-        opts.empty_marker_encoding,
-        mat::Options::default().empty_marker_encoding,
+        opts.empty_marker_encoding(),
+        Options::default().empty_marker_encoding(),
         "this assertion is only meaningful while the recorded value differs from \
          the current default; pick another moved field if that changes"
     );
     // Fields it never heard of take the current default rather than failing.
-    assert_eq!(opts.libver, mat::Options::default().libver);
+    assert_eq!(opts.libver(), Options::default().libver());
     assert_eq!(
-        opts.unit_variant_encoding,
-        mat::Options::default().unit_variant_encoding
+        opts.unit_variant_encoding(),
+        Options::default().unit_variant_encoding()
     );
 
     // An empty document is the degenerate case of the same property, and there
     // every field defaults.
-    let all_defaulted: mat::Options = serde_json::from_str("{}").unwrap();
-    assert_eq!(all_defaulted, mat::Options::default());
+    let all_defaulted: Options = serde_json::from_str("{}").unwrap();
+    assert_eq!(all_defaulted, Options::default());
 }
 
 /// What a `struct([])` field reads back into. This is the migration hazard in
@@ -522,7 +525,7 @@ fn an_empty_struct_array_field_reads_back_only_into_these_targets() {
     struct Writer {
         v: Option<f64>,
     }
-    let bytes = mat::to_bytes(&Writer { v: None }).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&Writer { v: None }).unwrap();
 
     macro_rules! reads_as {
         ($ty:ty, $expected:expr) => {{
@@ -530,7 +533,7 @@ fn an_empty_struct_array_field_reads_back_only_into_these_targets() {
             struct R {
                 v: $ty,
             }
-            let r: R = mat::from_bytes(&bytes).expect("must deserialize");
+            let r: R = hdf5_pure_mat::from_bytes(&bytes).expect("must deserialize");
             assert_eq!(r.v, $expected);
         }};
     }
@@ -547,7 +550,7 @@ fn an_empty_struct_array_field_reads_back_only_into_these_targets() {
         #[allow(dead_code)]
         v: u32,
     }
-    let error = mat::from_bytes::<WithDefault>(&bytes).unwrap_err();
+    let error = hdf5_pure_mat::from_bytes::<WithDefault>(&bytes).unwrap_err();
     assert!(
         matches!(&error, MatError::Custom(reason) if reason == "expected u32, got empty struct array"),
         "{error:?}"
@@ -567,7 +570,7 @@ fn empty_struct_array_rejects_scalar_fields(
     struct Writer {
         v: Option<f64>,
     }
-    let bytes = mat::to_bytes(&Writer { v: None }).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&Writer { v: None }).unwrap();
     let error = read(&bytes);
     assert!(
         matches!(&error, MatError::Custom(reason) if reason == expected),
@@ -581,7 +584,7 @@ fn reject_empty_struct_field<T: DeserializeOwned + Debug>(bytes: &[u8]) -> MatEr
         #[allow(dead_code)]
         v: T,
     }
-    mat::from_bytes::<Reader<T>>(bytes).unwrap_err()
+    hdf5_pure_mat::from_bytes::<Reader<T>>(bytes).unwrap_err()
 }
 
 #[test]
@@ -590,14 +593,13 @@ fn option_some_serializes_underlying() {
         required: 1.0,
         maybe: Some("hello".into()),
     };
-    let file = File::from_bytes(mat::to_bytes(&v).unwrap()).unwrap();
+    let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
     let ds = file.dataset("maybe").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![5, 1]);
 }
 
-// A Rust unit `()` — the shape `serde_json::Value::Null` serializes as — goes
-// through `null_policy` exactly like `Option::None`, instead of aborting the
-// whole encode. See the `serialize_unit` handler in `mat/ser/value_ser.rs`.
+// `ValueSerializer` lowers a Rust unit `()` (including `serde_json::Value::Null`) under
+// `null_policy`, matching `Option::None`. See `serialize_unit` in `src/ser/value_ser.rs`.
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 struct WithNullMeta {
     id: u32,
@@ -613,12 +615,12 @@ fn null_field_lowers_like_none() {
     };
     // Must not abort the encode the way it used to with
     // `UnsupportedType("() / unit")`.
-    let bytes = mat::to_bytes(&v).expect("Null field must not abort the encode");
+    let bytes = hdf5_pure_mat::to_bytes(&v).expect("Null field must not abort the encode");
     let file = File::from_bytes(bytes.clone()).unwrap();
     assert_eq!(file.dataset("id").unwrap().read_u32().unwrap(), vec![7]);
     assert_empty_struct_array(&file, "meta");
     // `struct([])` reads back as a unit, so `Value::Null` survives the trip.
-    let back: WithNullMeta = mat::from_bytes(&bytes).unwrap();
+    let back: WithNullMeta = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     assert_eq!(back, v);
 }
 
@@ -641,9 +643,8 @@ fn omitted_unit_field_without_default_fails_to_deserialize() {
         #[allow(dead_code)]
         meta: serde_json::Value, // no #[serde(default)]
     }
-    let mut options = mat::Options::default();
-    options.null_policy = mat::NullPolicy::Omit;
-    let bytes = mat::to_bytes_with_options(
+    let options = Options::new().with_null_policy(NullPolicy::Omit);
+    let bytes = hdf5_pure_mat::to_bytes_with_options(
         &Writer {
             id: 1,
             meta: serde_json::Value::Null,
@@ -651,7 +652,7 @@ fn omitted_unit_field_without_default_fails_to_deserialize() {
         &options,
     )
     .unwrap();
-    let err = mat::from_bytes::<ReaderNoDefault>(&bytes).unwrap_err();
+    let err = hdf5_pure_mat::from_bytes::<ReaderNoDefault>(&bytes).unwrap_err();
     let MatError::Custom(actual) = err else {
         panic!("unexpected error: {err:?}");
     };
@@ -672,7 +673,7 @@ fn some_null_lowers_like_none() {
         id: 3,
         meta: Some(serde_json::Value::Null),
     };
-    let file = File::from_bytes(mat::to_bytes(&v).unwrap()).unwrap();
+    let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
     assert_eq!(file.dataset("id").unwrap().read_u32().unwrap(), vec![3]);
     assert_empty_struct_array(&file, "meta");
 }
@@ -687,7 +688,7 @@ fn unit_struct_field_lowers_like_none() {
         marker: Marker,
     }
     let file = File::from_bytes(
-        mat::to_bytes(&S {
+        hdf5_pure_mat::to_bytes(&S {
             id: 5,
             marker: Marker,
         })
@@ -718,7 +719,7 @@ fn sequence_that_changes_scalar_type_midway_keeps_every_element() {
             serde_json::json!(5.0),
         ],
     };
-    let bytes = mat::to_bytes(&v).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&v).unwrap();
     let file = File::from_bytes(bytes.clone()).unwrap();
     let ds = file.dataset("items").unwrap();
     assert_eq!(
@@ -729,7 +730,7 @@ fn sequence_that_changes_scalar_type_midway_keeps_every_element() {
         Some("cell"),
         "a run broken by a string lowers to a cell"
     );
-    let back: S = mat::from_bytes(&bytes).unwrap();
+    let back: S = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     assert_eq!(back, v, "the spilled run must survive element for element");
 }
 
@@ -748,8 +749,8 @@ fn sequence_that_changes_numeric_width_midway_keeps_every_element() {
             serde_json::json!(7u64),
         ],
     };
-    let bytes = mat::to_bytes(&v).unwrap();
-    let back: S = mat::from_bytes(&bytes).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&v).unwrap();
+    let back: S = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     assert_eq!(back, v);
 }
 
@@ -762,7 +763,7 @@ fn long_flat_numeric_sequence_still_lowers_to_one_array() {
     let v = S {
         items: (0..10_000).map(|i| i as f64).collect(),
     };
-    let bytes = mat::to_bytes(&v).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&v).unwrap();
     let file = File::from_bytes(bytes.clone()).unwrap();
     let ds = file.dataset("items").unwrap();
     assert_eq!(
@@ -774,7 +775,7 @@ fn long_flat_numeric_sequence_still_lowers_to_one_array() {
         "a flat numeric run stays one array, not a cell of scalars"
     );
     assert_eq!(ds.shape().unwrap(), vec![1, 10_000]);
-    let back: S = mat::from_bytes(&bytes).unwrap();
+    let back: S = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     assert_eq!(back, v);
 }
 
@@ -794,7 +795,7 @@ struct WithWidth {
 #[test]
 fn unit_variant_defaults_to_its_name() {
     let file = File::from_bytes(
-        mat::to_bytes(&WithWidth {
+        hdf5_pure_mat::to_bytes(&WithWidth {
             width: Width::ComplexF32,
         })
         .unwrap(),
@@ -812,15 +813,13 @@ fn unit_variant_defaults_to_its_name() {
     assert_eq!(s, "complex_f32");
 }
 
-fn index_options() -> mat::Options {
-    let mut options = mat::Options::default();
-    options.unit_variant_encoding = mat::UnitVariantEncoding::Index;
-    options
+fn index_options() -> Options {
+    Options::new().with_unit_variant_encoding(UnitVariantEncoding::Index)
 }
 
 #[test]
 fn unit_variant_can_be_written_as_its_index() {
-    let bytes = mat::to_bytes_with_options(
+    let bytes = hdf5_pure_mat::to_bytes_with_options(
         &WithWidth {
             width: Width::ComplexF32,
         },
@@ -845,15 +844,15 @@ fn unit_variant_written_as_an_index_reads_back() {
     let v = WithWidth {
         width: Width::ComplexF32,
     };
-    let bytes = mat::to_bytes_with_options(&v, &index_options()).unwrap();
-    let back: WithWidth = mat::from_bytes(&bytes).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes_with_options(&v, &index_options()).unwrap();
+    let back: WithWidth = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     assert_eq!(back, v);
 }
 
 #[test]
 fn unit_variant_written_as_a_name_reads_back() {
     let v = WithWidth { width: Width::I16 };
-    let back: WithWidth = mat::from_bytes(&mat::to_bytes(&v).unwrap()).unwrap();
+    let back: WithWidth = hdf5_pure_mat::from_bytes(&hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
     assert_eq!(back, v);
 }
 
@@ -861,9 +860,9 @@ fn unit_variant_written_as_a_name_reads_back() {
 /// carry, since a file edited in MATLAB brings `double` rather than `uint32`.
 #[test]
 fn unit_variant_index_reads_from_a_double() {
-    let mut mb = mat::MatBuilder::new(mat::Options::default());
+    let mut mb = MatBuilder::new(Options::default());
     mb.write_scalar_f64("width", 1.0).unwrap();
-    let back: WithWidth = mat::from_bytes(&mb.finish().unwrap()).unwrap();
+    let back: WithWidth = hdf5_pure_mat::from_bytes(&mb.finish().unwrap()).unwrap();
     assert_eq!(back.width, Width::ComplexF32);
 }
 
@@ -871,9 +870,9 @@ fn unit_variant_index_reads_from_a_double() {
 /// silently wrong variant.
 #[test]
 fn unit_variant_index_out_of_range_is_an_error() {
-    let mut mb = mat::MatBuilder::new(mat::Options::default());
+    let mut mb = MatBuilder::new(Options::default());
     mb.write_scalar_u32("width", 99).unwrap();
-    let err = mat::from_bytes::<WithWidth>(&mb.finish().unwrap()).unwrap_err();
+    let err = hdf5_pure_mat::from_bytes::<WithWidth>(&mb.finish().unwrap()).unwrap_err();
     let MatError::Custom(actual) = err else {
         panic!("{err:?}");
     };
@@ -897,7 +896,8 @@ struct Nested {
 #[test]
 fn empty_sequence_defaults_to_an_empty_double_array() {
     let file =
-        File::from_bytes(mat::to_bytes(&WithEmptySeq { items: Vec::new() }).unwrap()).unwrap();
+        File::from_bytes(hdf5_pure_mat::to_bytes(&WithEmptySeq { items: Vec::new() }).unwrap())
+            .unwrap();
     let ds = file.dataset("items").unwrap();
     assert_eq!(
         ds.attrs()
@@ -912,10 +912,10 @@ fn empty_sequence_defaults_to_an_empty_double_array() {
 fn empty_sequence_can_be_written_as_an_empty_cell() {
     // An empty `serialize_seq` carries no element type; `Cell` is the right
     // answer when the sequence would have held structs.
-    let mut options = mat::Options::default();
-    options.empty_sequence_policy = mat::EmptySequencePolicy::Cell;
+    let options = Options::new().with_empty_sequence_policy(EmptySequencePolicy::Cell);
     let file = File::from_bytes(
-        mat::to_bytes_with_options(&WithEmptySeq { items: Vec::new() }, &options).unwrap(),
+        hdf5_pure_mat::to_bytes_with_options(&WithEmptySeq { items: Vec::new() }, &options)
+            .unwrap(),
     )
     .unwrap();
     let ds = file.dataset("items").unwrap();
@@ -940,8 +940,8 @@ fn vec_of_unit_roundtrips() {
     let v = S {
         units: vec![(), (), ()],
     };
-    let bytes = mat::to_bytes(&v).unwrap();
-    let back: S = mat::from_bytes(&bytes).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&v).unwrap();
+    let back: S = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     assert_eq!(back, v);
 }
 
@@ -960,8 +960,8 @@ fn vec_of_values_with_null_roundtrips() {
             serde_json::Value::from(3),
         ],
     };
-    let bytes = mat::to_bytes(&v).unwrap();
-    let back: S = mat::from_bytes(&bytes).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&v).unwrap();
+    let back: S = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     assert_eq!(back, v);
 }
 
@@ -977,7 +977,7 @@ fn complex_scalar_and_vector() {
         z: Complex64::new(1.0, -2.0),
         zs: vec![Complex64::new(1.0, 0.0), Complex64::new(0.0, 1.0)],
     };
-    let file = File::from_bytes(mat::to_bytes(&v).unwrap()).unwrap();
+    let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
 
     let z = file.dataset("z").unwrap();
     assert_eq!(z.shape().unwrap(), vec![1, 1]);
@@ -1008,7 +1008,7 @@ struct WithEnum {
 #[test]
 fn unit_enum_variant_becomes_char_string() {
     let v = WithEnum { state: Flag::On };
-    let file = File::from_bytes(mat::to_bytes(&v).unwrap()).unwrap();
+    let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
     let ds = file.dataset("state").unwrap();
     // MATLAB row-vector string: HDF5 shape [N, 1].
     assert_eq!(ds.shape().unwrap(), vec![2, 1]);
@@ -1028,7 +1028,7 @@ fn bool_fields_are_logical_uint8() {
         flag: true,
         flags: vec![true, false, true],
     };
-    let file = File::from_bytes(mat::to_bytes(&v).unwrap()).unwrap();
+    let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
 
     let f = file.dataset("flag").unwrap();
     assert_eq!(f.shape().unwrap(), vec![1, 1]);
@@ -1051,8 +1051,8 @@ fn bool_fields_are_logical_uint8() {
 // ---------------------------------------------------------------------------
 
 fn rt<T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug>(value: T) {
-    let bytes = mat::to_bytes(&value).expect("serialize");
-    let back: T = mat::from_bytes(&bytes).expect("deserialize");
+    let bytes = hdf5_pure_mat::to_bytes(&value).expect("serialize");
+    let back: T = hdf5_pure_mat::from_bytes(&bytes).expect("deserialize");
     assert_eq!(back, value);
 }
 
@@ -1323,14 +1323,14 @@ fn assert_empty_complex_compound_roundtrip<T>(value: T)
 where
     T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
 {
-    let bytes = mat::to_bytes(&value).expect("serialize");
+    let bytes = hdf5_pure_mat::to_bytes(&value).expect("serialize");
     let file = File::from_bytes(bytes.clone()).unwrap();
     let dt = file.dataset("m").unwrap().dtype().unwrap();
     assert!(
-        matches!(dt, hdf5_pure::DType::Compound(_)),
+        matches!(dt, DType::Compound(_)),
         "expected compound (real/imag) datatype for empty complex Matrix, got {dt:?}"
     );
-    let back: T = mat::from_bytes(&bytes).expect("deserialize");
+    let back: T = hdf5_pure_mat::from_bytes(&bytes).expect("deserialize");
     assert_eq!(back, value);
 }
 
@@ -1443,8 +1443,8 @@ fn roundtrip_f64_bit_exact_specials() {
         subnormal: f64::from_bits(1),
         vals: vec![f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, 0.0],
     };
-    let bytes = mat::to_bytes(&v).unwrap();
-    let back: Specials = mat::from_bytes(&bytes).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&v).unwrap();
+    let back: Specials = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     // NaN payload must survive (quiet_nan bits preserved exactly).
     assert_eq!(back.nan_bits.to_bits(), quiet_nan.to_bits(), "nan payload");
     assert!(back.pos_inf.is_infinite() && back.pos_inf > 0.0);
@@ -1613,8 +1613,8 @@ fn roundtrip_matrix_with_specials() {
         3,
         vec![1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, 0.0],
     );
-    let bytes = mat::to_bytes(&MatS { m }).unwrap();
-    let back: MatS = mat::from_bytes(&bytes).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&MatS { m }).unwrap();
+    let back: MatS = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     assert_eq!(back.m.rows(), 2);
     assert_eq!(back.m.cols(), 3);
     let d = back.m.data();
@@ -1682,9 +1682,9 @@ struct HoldsStruct {
 }
 
 #[rstest::rstest]
-#[case::newtype(mat::to_bytes(&HoldsNewtype { v: NewtypeVariant::N(1) }), "newtype enum variant")]
-#[case::tuple(mat::to_bytes(&HoldsTuple { v: TupleVariant::T(1, 2) }), "tuple enum variant")]
-#[case::struct_variant(mat::to_bytes(&HoldsStruct { v: StructVariant::S { a: 1 } }), "struct enum variant")]
+#[case::newtype(hdf5_pure_mat::to_bytes(&HoldsNewtype { v: NewtypeVariant::N(1) }), "newtype enum variant")]
+#[case::tuple(hdf5_pure_mat::to_bytes(&HoldsTuple { v: TupleVariant::T(1, 2) }), "tuple enum variant")]
+#[case::struct_variant(hdf5_pure_mat::to_bytes(&HoldsStruct { v: StructVariant::S { a: 1 } }), "struct enum variant")]
 fn non_unit_enum_variants_are_unsupported(
     #[case] result: Result<Vec<u8>, MatError>,
     #[case] expected: &str,
@@ -1710,11 +1710,11 @@ struct StateFlag {
 fn deserialize_unknown_enum_variant_errors() {
     // A char dataset whose value isn't a known variant name deserializes to a
     // clean serde `unknown variant` error, not a silent wrong variant.
-    let bytes = mat::to_bytes(&StateStr {
+    let bytes = hdf5_pure_mat::to_bytes(&StateStr {
         state: "Maybe".into(),
     })
     .unwrap();
-    let err = mat::from_bytes::<StateFlag>(&bytes).unwrap_err();
+    let err = hdf5_pure_mat::from_bytes::<StateFlag>(&bytes).unwrap_err();
     let MatError::Custom(actual) = err else {
         panic!("unexpected error: {err:?}");
     };
@@ -1736,14 +1736,14 @@ struct Palette {
 
 #[test]
 fn renamed_enum_variant_uses_serde_name() {
-    let bytes = mat::to_bytes(&Palette { c: Color::Red }).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&Palette { c: Color::Red }).unwrap();
     // The on-disk char string is the serde-renamed identifier, not "Red".
     let file = File::from_bytes(bytes.clone()).unwrap();
     let ds = file.dataset("c").unwrap();
     let units = ds.read_u16().unwrap();
     assert_eq!(String::from_utf16(&units).unwrap(), "rouge");
     // And it round-trips back to the original variant by that name.
-    let back: Palette = mat::from_bytes(&bytes).unwrap();
+    let back: Palette = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     assert_eq!(back, Palette { c: Color::Red });
 }
 
@@ -1778,9 +1778,9 @@ fn vec_of_unit_enums_roundtrips() {
 /// superblock, and `to_file` is the entry point a `.mat` file is usually
 /// produced by.
 ///
-/// The `matio` crosscheck holds the same invariant, but only for one value and
-/// only when libmatio is installed. This runs on the default feature set, over
-/// shapes that reach both emitters' interesting arms.
+/// The `matio` crosscheck verifies the same invariant for one value when libmatio is installed.
+/// This test runs under the `serde` feature without libmatio and covers the value shapes written
+/// by both emitters.
 ///
 /// Emptiness is where the two have come apart most: they recorded different
 /// MATLAB dims for an empty `Vec`, `String`, and `Vec<bool>` (`[0, 0]` against
@@ -1814,12 +1814,8 @@ fn both_emit_paths_produce_the_same_bytes() {
         // collapsed every empty matrix to `0x0`.
         empty_matrix: Matrix<f64>,
         empty_matrix_cols: Matrix<f64>,
-        // An empty complex array reaches its own emit arm, and only the
-        // options emitter routed it through `vector_dims`; the other described
-        // it `0x1`. Unreachable until `mat::complex`'s array helpers made an
-        // empty `ComplexVec1D` constructible, which is exactly the shape this
-        // test warns about above.
-        #[serde(serialize_with = "mat::complex::f64_array")]
+        // Exercises the empty `ComplexVec1D` emit arm through `hdf5_pure_mat::complex::f64_array`.
+        #[serde(serialize_with = "hdf5_pure_mat::complex::f64_array")]
         empty_complex: Vec<Complex64>,
         absent: Option<f64>,
         nothing: (),
@@ -1853,8 +1849,8 @@ fn both_emit_paths_produce_the_same_bytes() {
         nothing: (),
     };
 
-    let plain = mat::to_bytes(&value).unwrap();
-    let explicit = mat::to_bytes_with_options(&value, &mat::Options::default()).unwrap();
+    let plain = hdf5_pure_mat::to_bytes(&value).unwrap();
+    let explicit = hdf5_pure_mat::to_bytes_with_options(&value, &Options::default()).unwrap();
     assert_eq!(
         plain, explicit,
         "to_bytes and to_bytes_with_options(&Options::default()) must agree byte for byte"
@@ -1871,6 +1867,7 @@ fn both_emit_paths_produce_the_same_bytes() {
 }
 
 /// The streaming entry points are a third and fourth copy of the same decision.
+#[cfg(feature = "std")]
 #[test]
 fn the_streaming_emit_paths_match_the_buffered_ones() {
     #[derive(Serialize)]
@@ -1883,13 +1880,13 @@ fn the_streaming_emit_paths_match_the_buffered_ones() {
         label: "demo".to_string(),
     };
 
-    let buffered = mat::to_bytes(&value).unwrap();
+    let buffered = hdf5_pure_mat::to_bytes(&value).unwrap();
     let mut streamed = Vec::new();
-    mat::to_writer(&value, &mut streamed).unwrap();
+    hdf5_pure_mat::to_writer(&value, &mut streamed).unwrap();
     assert_eq!(buffered, streamed, "to_bytes and to_writer must agree");
 
     let mut streamed_opts = Vec::new();
-    mat::to_writer_with_options(&value, &mat::Options::default(), &mut streamed_opts).unwrap();
+    hdf5_pure_mat::to_writer_with_options(&value, &Options::default(), &mut streamed_opts).unwrap();
     assert_eq!(
         buffered, streamed_opts,
         "to_writer_with_options(&Options::default()) must agree too"

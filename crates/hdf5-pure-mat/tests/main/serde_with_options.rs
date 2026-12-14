@@ -1,15 +1,18 @@
-#![cfg(feature = "serde")]
-//! Tests for the new `to_bytes_with_options` / `to_file_with_options` API.
+//! Tests for `hdf5_pure_mat::to_bytes_with_options` and writer [`Options`].
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::mat::{
-    self, Compression, EmptyMarkerEncoding, EmptySequencePolicy, InvalidNamePolicy, MatError,
-    OneDimensionalMode, Options, StringClass,
+use hdf5_pure_core::AttrValue;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_engine::File;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_engine::LibVer;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_mat::Compression;
+use hdf5_pure_mat::{
+    EmptyMarkerEncoding, EmptySequencePolicy, InvalidNamePolicy, MatError, OneDimensionalMode,
+    Options, StringClass,
 };
-use hdf5_pure::{AttrValue, File, LibVer};
 use serde::{Deserialize, Serialize};
-
-use test_util::temp;
 use test_util_hdf5::mat_file;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -24,13 +27,10 @@ fn default_options_produce_char_strings() {
         name: "alice".into(),
         score: 9.5,
     };
-    let bytes = mat::to_bytes_with_options(&doc, &Options::default()).unwrap();
-    let path = temp::temp_path_with_extension("default-char", "mat");
-    std::fs::write(&path, &bytes).unwrap();
-    let f = File::open(&path).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes_with_options(&doc, &Options::default()).unwrap();
+    let f = File::from_bytes(bytes).unwrap();
     assert_eq!(mat_file::class(&f, "name").as_deref(), Some("char"));
     assert_eq!(mat_file::class(&f, "score").as_deref(), Some("double"));
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -39,18 +39,14 @@ fn string_class_option_produces_string_objects() {
         name: "alice".into(),
         score: 9.5,
     };
-    let mut opts = Options::default();
-    opts.string_class = StringClass::String;
-    let bytes = mat::to_bytes_with_options(&doc, &opts).unwrap();
-    let path = temp::temp_path_with_extension("string-class", "mat");
-    std::fs::write(&path, &bytes).unwrap();
-    let f = File::open(&path).unwrap();
+    let opts = Options::new().with_string_class(StringClass::String);
+    let bytes = hdf5_pure_mat::to_bytes_with_options(&doc, &opts).unwrap();
+    let f = File::from_bytes(bytes).unwrap();
     assert_eq!(mat_file::class(&f, "name").as_deref(), Some("string"));
     assert_eq!(
         mat_file::class(&f, "#subsystem#/MCOS").as_deref(),
         Some("FileWrapper__")
     );
-    std::fs::remove_file(path).unwrap();
 }
 
 #[derive(Serialize)]
@@ -61,33 +57,30 @@ struct WithKeyword {
 #[test]
 fn sanitize_policy_rewrites_keywords() {
     let doc = WithKeyword { end: 5 };
-    let mut opts = Options::default();
-    opts.invalid_name_policy = InvalidNamePolicy::Sanitize;
-    let bytes = mat::to_bytes_with_options(&doc, &opts).unwrap();
-    let path = temp::temp_path_with_extension("sanitize", "mat");
-    std::fs::write(&path, &bytes).unwrap();
-    let f = File::open(&path).unwrap();
+    let opts = Options::new().with_invalid_name_policy(InvalidNamePolicy::Sanitize);
+    let bytes = hdf5_pure_mat::to_bytes_with_options(&doc, &opts).unwrap();
+    let f = File::from_bytes(bytes).unwrap();
     assert_eq!(mat_file::class(&f, "end_").as_deref(), Some("uint32"));
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
 fn error_policy_rejects_keywords() {
     let doc = WithKeyword { end: 5 };
-    let mut opts = Options::default();
-    opts.invalid_name_policy = InvalidNamePolicy::Error;
-    let err = mat::to_bytes_with_options(&doc, &opts).unwrap_err();
+    let opts = Options::new().with_invalid_name_policy(InvalidNamePolicy::Error);
+    let err = hdf5_pure_mat::to_bytes_with_options(&doc, &opts).unwrap_err();
     let MatError::Custom(actual) = err else {
         panic!("{err:?}");
     };
-    assert_eq!(actual, "invalid MATLAB name: end");
+    assert_eq!(actual, "invalid MATLAB name: \"end\"");
 }
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[derive(Serialize)]
 struct Big {
     payload: Vec<f64>,
 }
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn deflate_compression_shrinks_repetitive_data() {
     // 1 MB of zeros should compress dramatically.
@@ -99,15 +92,13 @@ fn deflate_compression_shrinks_repetitive_data() {
     // (MATLAB linked HDF5 1.8.12 before R2021b) and refuses compression by name;
     // comparing a 1.10 file against a 1.8 one would also be measuring the
     // superblock rather than the deflate.
-    let mut plain_opts = Options::default();
-    plain_opts.libver = LibVer::V110;
-    let plain = mat::to_bytes_with_options(&doc, &plain_opts).unwrap();
-    let mut opts = plain_opts.clone();
-    opts.compression = Compression::Deflate {
+    let plain_opts = Options::new().with_libver(LibVer::V110);
+    let plain = hdf5_pure_mat::to_bytes_with_options(&doc, &plain_opts).unwrap();
+    let opts = plain_opts.with_compression(Compression::Deflate {
         level: DeflateLevel::Six,
         shuffle: true,
-    };
-    let compressed = mat::to_bytes_with_options(&doc, &opts).unwrap();
+    });
+    let compressed = hdf5_pure_mat::to_bytes_with_options(&doc, &opts).unwrap();
     assert!(
         compressed.len() < plain.len() / 2,
         "compressed {} not less than half of plain {}",
@@ -123,12 +114,9 @@ fn data_as_dims_empty_marker_encoding() {
         v: Vec<f64>,
     }
     let doc = OnlyEmpty { v: Vec::new() };
-    let mut opts = Options::default();
-    opts.empty_marker_encoding = EmptyMarkerEncoding::DataAsDims;
-    let bytes = mat::to_bytes_with_options(&doc, &opts).unwrap();
-    let path = temp::temp_path_with_extension("data-as-dims", "mat");
-    std::fs::write(&path, &bytes).unwrap();
-    let f = File::open(&path).unwrap();
+    let opts = Options::new().with_empty_marker_encoding(EmptyMarkerEncoding::DataAsDims);
+    let bytes = hdf5_pure_mat::to_bytes_with_options(&doc, &opts).unwrap();
+    let f = File::from_bytes(bytes).unwrap();
     let ds = f.dataset("v").unwrap();
     let attrs = ds.attrs().unwrap();
     let empty = match &attrs["MATLAB_empty"] {
@@ -145,7 +133,6 @@ fn data_as_dims_empty_marker_encoding() {
     // 47 times against `0x1` once.
     let data = ds.read_u64().unwrap();
     assert_eq!(data, vec![0, 0]);
-    std::fs::remove_file(path).unwrap();
 }
 
 /// The 1-D mode does not change an empty value's shape, so asking for the other
@@ -160,9 +147,9 @@ fn the_one_dimensional_mode_does_not_orient_an_empty_value() {
         OneDimensionalMode::ColumnVector,
         OneDimensionalMode::RowVector,
     ] {
-        let mut opts = Options::default();
-        opts.one_dimensional_mode = mode;
-        let bytes = mat::to_bytes_with_options(&OnlyEmpty { v: Vec::new() }, &opts).unwrap();
+        let opts = Options::new().with_one_dimensional_mode(mode);
+        let bytes =
+            hdf5_pure_mat::to_bytes_with_options(&OnlyEmpty { v: Vec::new() }, &opts).unwrap();
         let f = File::from_bytes(bytes).unwrap();
         assert_eq!(
             f.dataset("v").unwrap().read_u64().unwrap(),
@@ -199,9 +186,9 @@ fn the_one_dimensional_mode_orients_a_cell_array() {
         (OneDimensionalMode::ColumnVector, vec![1u64, 3]),
         (OneDimensionalMode::RowVector, vec![3u64, 1]),
     ] {
-        let mut opts = Options::default();
-        opts.one_dimensional_mode = mode;
-        let f = File::from_bytes(mat::to_bytes_with_options(&doc, &opts).unwrap()).unwrap();
+        let opts = Options::new().with_one_dimensional_mode(mode);
+        let f =
+            File::from_bytes(hdf5_pure_mat::to_bytes_with_options(&doc, &opts).unwrap()).unwrap();
         assert_eq!(
             mat_file::class(&f, "cells").as_deref(),
             Some("cell"),
@@ -229,11 +216,11 @@ fn the_one_dimensional_mode_orients_a_cell_array() {
         OneDimensionalMode::ColumnVector,
         OneDimensionalMode::RowVector,
     ] {
-        let mut opts = Options::default();
-        opts.one_dimensional_mode = mode;
-        opts.empty_sequence_policy = EmptySequencePolicy::Cell;
+        let opts = Options::new()
+            .with_one_dimensional_mode(mode)
+            .with_empty_sequence_policy(EmptySequencePolicy::Cell);
         let f = File::from_bytes(
-            mat::to_bytes_with_options(&Empty { cells: Vec::new() }, &opts).unwrap(),
+            hdf5_pure_mat::to_bytes_with_options(&Empty { cells: Vec::new() }, &opts).unwrap(),
         )
         .unwrap();
         assert_eq!(

@@ -1,5 +1,4 @@
-#![cfg(feature = "serde")]
-//! The bulk complex-array helpers in [`mat::complex`].
+//! The bulk complex-array helpers in `hdf5_pure_mat::complex`.
 //!
 //! Serde has no bulk channel for a sequence, so a `Vec<ComplexI16>` pays a
 //! serializer dispatch per sample — about 26 ns, which for a capture-sized
@@ -11,13 +10,17 @@
 //! not what it produces. The one deliberate exception is the empty slice, and
 //! it has its own test below.
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::mat::options::OneDimensionalMode;
-use hdf5_pure::mat::{
-    self, Complex32, Complex64, ComplexElement, ComplexI8, ComplexI16, ComplexI32, ComplexI64,
-    ComplexU8, ComplexU16, ComplexU32, ComplexU64, Compression, Options,
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_engine::File;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_engine::LibVer;
+use hdf5_pure_mat::{
+    Complex32, Complex64, ComplexElement, ComplexI8, ComplexI16, ComplexI32, ComplexI64, ComplexU8,
+    ComplexU16, ComplexU32, ComplexU64, Options,
 };
-use hdf5_pure::{File, LibVer};
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_mat::{Compression, OneDimensionalMode};
 use serde::{Deserialize, Serialize, Serializer};
 use test_util_hdf5::mat_file;
 
@@ -59,9 +62,9 @@ macro_rules! equivalence_per_class {
                     let data: Vec<$elem> = (0..n)
                         .map(|i| <$elem>::new(i as $scalar, (n - i) as $scalar))
                         .collect();
-                    let element_wise = mat::to_bytes(&Elementwise { data: data.clone() })
+                    let element_wise = hdf5_pure_mat::to_bytes(&Elementwise { data: data.clone() })
                         .expect("element-wise write");
-                    let bulk = mat::to_bytes(&Bulk { data: Slice(&data) }).expect("bulk write");
+                    let bulk = hdf5_pure_mat::to_bytes(&Bulk { data: Slice(&data) }).expect("bulk write");
                     assert_eq!(
                         element_wise,
                         bulk,
@@ -75,16 +78,16 @@ macro_rules! equivalence_per_class {
 }
 
 equivalence_per_class! {
-    f64_array_matches_element_wise => Complex64, f64, mat::complex::f64_array,
-    f32_array_matches_element_wise => Complex32, f32, mat::complex::f32_array,
-    i64_array_matches_element_wise => ComplexI64, i64, mat::complex::i64_array,
-    i32_array_matches_element_wise => ComplexI32, i32, mat::complex::i32_array,
-    i16_array_matches_element_wise => ComplexI16, i16, mat::complex::i16_array,
-    i8_array_matches_element_wise => ComplexI8, i8, mat::complex::i8_array,
-    u64_array_matches_element_wise => ComplexU64, u64, mat::complex::u64_array,
-    u32_array_matches_element_wise => ComplexU32, u32, mat::complex::u32_array,
-    u16_array_matches_element_wise => ComplexU16, u16, mat::complex::u16_array,
-    u8_array_matches_element_wise => ComplexU8, u8, mat::complex::u8_array,
+    f64_array_matches_element_wise => Complex64, f64, hdf5_pure_mat::complex::f64_array,
+    f32_array_matches_element_wise => Complex32, f32, hdf5_pure_mat::complex::f32_array,
+    i64_array_matches_element_wise => ComplexI64, i64, hdf5_pure_mat::complex::i64_array,
+    i32_array_matches_element_wise => ComplexI32, i32, hdf5_pure_mat::complex::i32_array,
+    i16_array_matches_element_wise => ComplexI16, i16, hdf5_pure_mat::complex::i16_array,
+    i8_array_matches_element_wise => ComplexI8, i8, hdf5_pure_mat::complex::i8_array,
+    u64_array_matches_element_wise => ComplexU64, u64, hdf5_pure_mat::complex::u64_array,
+    u32_array_matches_element_wise => ComplexU32, u32, hdf5_pure_mat::complex::u32_array,
+    u16_array_matches_element_wise => ComplexU16, u16, hdf5_pure_mat::complex::u16_array,
+    u8_array_matches_element_wise => ComplexU8, u8, hdf5_pure_mat::complex::u8_array,
 }
 
 // ---------------------------------------------------------------------------
@@ -94,7 +97,7 @@ equivalence_per_class! {
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 struct Capture {
     label: String,
-    #[serde(serialize_with = "mat::complex::i16_array")]
+    #[serde(serialize_with = "hdf5_pure_mat::complex::i16_array")]
     samples: Vec<ComplexI16>,
 }
 
@@ -106,8 +109,8 @@ fn a_bulk_written_array_reads_back_element_wise() {
         label: "sweep".to_owned(),
         samples: (0..1000).map(|i| ComplexI16::new(i, -i)).collect(),
     };
-    let bytes = mat::to_bytes(&capture).expect("write");
-    let back: Capture = mat::from_bytes(&bytes).expect("read");
+    let bytes = hdf5_pure_mat::to_bytes(&capture).expect("write");
+    let back: Capture = hdf5_pure_mat::from_bytes(&bytes).expect("read");
     assert_eq!(back, capture);
 }
 
@@ -116,6 +119,7 @@ fn a_bulk_written_array_reads_back_element_wise() {
 /// above run under the defaults only, which would not notice a bulk path that
 /// had grown a writer of its own and quietly stopped compressing or
 /// reorienting.
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn options_reach_a_bulk_array_the_same_way() {
     #[derive(Serialize)]
@@ -130,22 +134,22 @@ fn options_reach_a_bulk_array_the_same_way() {
 
     // Compression needs chunked storage, whose chunk indices need the 1.10
     // format; the MAT default is 1.8, which refuses compression by name.
-    let mut options = Options::default();
-    options.libver = LibVer::V110;
-    options.compression = Compression::Deflate {
-        level: DeflateLevel::Six,
-        shuffle: false,
-    };
-    options.one_dimensional_mode = OneDimensionalMode::RowVector;
+    let options = Options::new()
+        .with_libver(LibVer::V110)
+        .with_compression(Compression::Deflate {
+            level: DeflateLevel::Six,
+            shuffle: false,
+        })
+        .with_one_dimensional_mode(OneDimensionalMode::RowVector);
 
-    let element_wise = mat::to_bytes_with_options(
+    let element_wise = hdf5_pure_mat::to_bytes_with_options(
         &Elementwise {
             samples: samples.clone(),
         },
         &options,
     )
     .expect("element-wise");
-    let bulk = mat::to_bytes_with_options(
+    let bulk = hdf5_pure_mat::to_bytes_with_options(
         &Capture {
             label: "ramp".to_owned(),
             samples: samples.clone(),
@@ -171,10 +175,10 @@ fn options_reach_a_bulk_array_the_same_way() {
 
     // And the options really were in force, rather than both paths having
     // ignored them identically.
-    let mut plain_opts = options.clone();
-    plain_opts.compression = Compression::None;
-    plain_opts.one_dimensional_mode = OneDimensionalMode::ColumnVector;
-    let plain = mat::to_bytes_with_options(
+    let plain_opts = options
+        .with_compression(Compression::None)
+        .with_one_dimensional_mode(OneDimensionalMode::ColumnVector);
+    let plain = hdf5_pure_mat::to_bytes_with_options(
         &Capture {
             label: "ramp".to_owned(),
             samples,
@@ -212,7 +216,7 @@ fn float_specials_survive_the_bulk_path() {
 
     impl Serialize for Slice<'_> {
         fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-            mat::complex::f64_array(self.0, s)
+            hdf5_pure_mat::complex::f64_array(self.0, s)
         }
     }
 
@@ -229,11 +233,11 @@ fn float_specials_survive_the_bulk_path() {
     ];
 
     assert_eq!(
-        mat::to_bytes(&Elementwise {
+        hdf5_pure_mat::to_bytes(&Elementwise {
             data: values.clone()
         })
         .expect("element-wise"),
-        mat::to_bytes(&Bulk {
+        hdf5_pure_mat::to_bytes(&Bulk {
             data: Slice(&values)
         })
         .expect("bulk"),
@@ -266,7 +270,7 @@ fn a_bulk_array_stores_its_components_little_endian() {
 
     impl Serialize for Slice<'_> {
         fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-            mat::complex::i32_array(self.0, s)
+            hdf5_pure_mat::complex::i32_array(self.0, s)
         }
     }
 
@@ -275,7 +279,7 @@ fn a_bulk_array_stores_its_components_little_endian() {
         data: Slice<'a>,
     }
 
-    let bytes = mat::to_bytes(&Root {
+    let bytes = hdf5_pure_mat::to_bytes(&Root {
         data: Slice(&[ComplexI32::new(1, 2)]),
     })
     .expect("write");
@@ -302,12 +306,13 @@ fn an_empty_bulk_array_keeps_its_component_class_where_the_element_wise_path_can
         data: Vec<ComplexI16>,
     }
 
-    let bulk = mat::to_bytes(&Capture {
+    let bulk = hdf5_pure_mat::to_bytes(&Capture {
         label: "none".to_owned(),
         samples: Vec::new(),
     })
     .expect("bulk write");
-    let element_wise = mat::to_bytes(&Elementwise { data: Vec::new() }).expect("element-wise");
+    let element_wise =
+        hdf5_pure_mat::to_bytes(&Elementwise { data: Vec::new() }).expect("element-wise");
 
     assert_ne!(
         class_of(&bulk, "samples"),
@@ -319,31 +324,24 @@ fn an_empty_bulk_array_keeps_its_component_class_where_the_element_wise_path_can
 
     // Both read back as an empty array, which is what makes the difference a
     // matter of what the file says it holds rather than of what it holds.
-    let from_bulk: Capture = mat::from_bytes(&bulk).expect("read bulk");
+    let from_bulk: Capture = hdf5_pure_mat::from_bytes(&bulk).expect("read bulk");
     assert!(from_bulk.samples.is_empty());
-    let from_element_wise: Elementwise = mat::from_bytes(&element_wise).expect("read element-wise");
+    let from_element_wise: Elementwise =
+        hdf5_pure_mat::from_bytes(&element_wise).expect("read element-wise");
     assert!(from_element_wise.data.is_empty());
 }
 
-/// The two MAT emitters have to describe an empty bulk array with the same
-/// MATLAB dimensions.
-///
-/// They already drifted once over an empty `Vec` (`0x0` against `0x1`, see the
-/// note on `mat::dims::vector_dims`), and this feature reopened the same hole:
-/// an empty `ComplexVec1D` was unreachable from the serializer until these
-/// helpers existed, so the default emitter's hardcoded `[1, n]` had never been
-/// asked for `n == 0`. `serde_roundtrip::both_emit_paths_produce_the_same_bytes`
-/// carries the general parity check; this one also pins the shape, because a
-/// comparison passes just as well when both sides are wrong.
+// Pins the `[0, 0]` shape from `dims::vector_dims` as well as agreement between `to_bytes` and
+// `to_bytes_with_options`.
 #[test]
 fn an_empty_bulk_array_has_the_same_dims_from_either_emitter() {
     let empty = Capture {
         label: "none".to_owned(),
         samples: Vec::new(),
     };
-    let default_path = mat::to_bytes(&empty).expect("to_bytes");
-    let options_path =
-        mat::to_bytes_with_options(&empty, &Options::default()).expect("to_bytes_with_options");
+    let default_path = hdf5_pure_mat::to_bytes(&empty).expect("to_bytes");
+    let options_path = hdf5_pure_mat::to_bytes_with_options(&empty, &Options::default())
+        .expect("to_bytes_with_options");
 
     assert_eq!(
         dims_of(&default_path, "samples"),
@@ -374,7 +372,7 @@ fn a_num_complex_slice_writes_the_same_file() {
 
     impl Serialize for Foreign<'_> {
         fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-            mat::complex::i16_array(self.0, s)
+            hdf5_pure_mat::complex::i16_array(self.0, s)
         }
     }
 
@@ -393,8 +391,8 @@ fn a_num_complex_slice_writes_the_same_file() {
         .collect();
 
     assert_eq!(
-        mat::to_bytes(&Elementwise { data: native }).expect("element-wise"),
-        mat::to_bytes(&Bulk {
+        hdf5_pure_mat::to_bytes(&Elementwise { data: native }).expect("element-wise"),
+        hdf5_pure_mat::to_bytes(&Bulk {
             data: Foreign(&foreign)
         })
         .expect("bulk"),
@@ -448,7 +446,7 @@ fn a_foreign_element_writes_the_same_file() {
 
     impl Serialize for Foreign<'_> {
         fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-            mat::complex::i16_array(self.0, s)
+            hdf5_pure_mat::complex::i16_array(self.0, s)
         }
     }
 
@@ -464,8 +462,8 @@ fn a_foreign_element_writes_the_same_file() {
         .collect();
 
     assert_eq!(
-        mat::to_bytes(&Elementwise { data: native }).expect("element-wise"),
-        mat::to_bytes(&Bulk {
+        hdf5_pure_mat::to_bytes(&Elementwise { data: native }).expect("element-wise"),
+        hdf5_pure_mat::to_bytes(&Bulk {
             data: Foreign(&foreign)
         })
         .expect("bulk"),
@@ -497,7 +495,7 @@ fn an_impl_that_lies_about_its_width_is_caught() {
 
     impl Serialize for Wrong<'_> {
         fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-            mat::complex::i16_array(self.0, s)
+            hdf5_pure_mat::complex::i16_array(self.0, s)
         }
     }
 
@@ -506,7 +504,7 @@ fn an_impl_that_lies_about_its_width_is_caught() {
         data: Wrong<'a>,
     }
 
-    let _ = mat::to_bytes(&Root {
+    let _ = hdf5_pure_mat::to_bytes(&Root {
         data: Wrong(&[TooWide { re: 1, im: 2 }]),
     });
 }

@@ -11,11 +11,9 @@
 //! production string writer's blob in `mcos_reader`'s unit tests, which is
 //! real-MATLAB-derived rather than self-generated.
 
-#![cfg(feature = "serde")]
-
 use std::collections::HashMap;
 
-use hdf5_pure::mat::{self, MatCategorical, MatDatetime, MatDuration, MatError};
+use hdf5_pure_mat::{MatCategorical, MatDatetime, MatDuration, MatError};
 use serde::Deserialize;
 use test_util::mcos::{self, FileWrapper};
 use test_util_hdf5::mat_file::{self, Cell};
@@ -46,7 +44,7 @@ fn datetime_decodes_millis_and_sub_ms() {
     struct Doc {
         ts: MatDatetime,
     }
-    let doc: Doc = mat::from_bytes(&bytes).expect("decode datetime");
+    let doc: Doc = hdf5_pure_mat::from_bytes(&bytes).expect("decode datetime");
     assert_eq!(doc.ts.millis_utc, vec![1000.0, 2000.0]);
     assert_eq!(doc.ts.sub_ms, vec![0.0, 0.5]);
     assert_eq!(doc.ts.nanoseconds(), vec![1_000_000_000.0, 2_000_500_000.0]);
@@ -77,7 +75,7 @@ fn datetime_carries_format_string() {
     struct Doc {
         t: MatDatetime,
     }
-    let doc: Doc = mat::from_bytes(&bytes).expect("decode datetime with fmt");
+    let doc: Doc = hdf5_pure_mat::from_bytes(&bytes).expect("decode datetime with fmt");
     assert_eq!(doc.t.millis_utc, vec![0.0]);
     assert_eq!(doc.t.fmt.as_deref(), Some("uuuu-MM-dd"));
 }
@@ -106,7 +104,7 @@ fn duration_decodes_milliseconds() {
     struct Doc {
         elapsed: MatDuration,
     }
-    let doc: Doc = mat::from_bytes(&bytes).expect("decode duration");
+    let doc: Doc = hdf5_pure_mat::from_bytes(&bytes).expect("decode duration");
     assert_eq!(doc.elapsed.millis, vec![1000.0, 2000.0, 60_000.0]);
     assert_eq!(doc.elapsed.seconds(), vec![1.0, 2.0, 60.0]);
 }
@@ -154,7 +152,7 @@ fn categorical_decodes_codes_categories_and_flags() {
     struct Doc {
         grade: MatCategorical,
     }
-    let doc: Doc = mat::from_bytes(&bytes).expect("decode categorical");
+    let doc: Doc = hdf5_pure_mat::from_bytes(&bytes).expect("decode categorical");
     assert_eq!(doc.grade.codes, vec![1, 2, 1, 0]);
     assert_eq!(
         doc.grade.categories,
@@ -203,7 +201,7 @@ fn unknown_opaque_class_is_lossless() {
     struct Doc {
         m: Inner,
     }
-    let doc: Doc = mat::from_bytes(&bytes).expect("decode unknown opaque as struct");
+    let doc: Doc = hdf5_pure_mat::from_bytes(&bytes).expect("decode unknown opaque as struct");
     assert_eq!(doc.m.value, 42.0);
 }
 
@@ -241,7 +239,7 @@ fn string_after_a_duration_decodes() {
         d: MatDuration,
         s: String,
     }
-    let doc: Doc = mat::from_bytes(&bytes).expect("decode a string after a duration");
+    let doc: Doc = hdf5_pure_mat::from_bytes(&bytes).expect("decode a string after a duration");
     assert_eq!(doc.d.millis, [1_000.0]);
     assert_eq!(doc.d.fmt.as_deref(), Some("s"));
     assert_eq!(doc.s, "x");
@@ -269,7 +267,7 @@ fn dangling_heap_reference_is_an_error_not_a_panic() {
         #[allow(dead_code)]
         ts: MatDatetime,
     }
-    let result: Result<Doc, _> = mat::from_bytes(&bytes);
+    let result: Result<Doc, _> = hdf5_pure_mat::from_bytes(&bytes);
     let error = result.err().unwrap();
     assert!(
         matches!(&error, MatError::Custom(reason) if reason == "MCOS heap value 5 maps to cell 7, but the store has 2 cells"),
@@ -299,7 +297,7 @@ fn reference_to_object_id_zero_decodes() {
         &[],
     );
 
-    let value = mat::from_bytes::<HashMap<String, serde_json::Value>>(&bytes).unwrap();
+    let value = hdf5_pure_mat::from_bytes::<HashMap<String, serde_json::Value>>(&bytes).unwrap();
     assert_eq!(
         value,
         HashMap::from([("w".into(), serde_json::json!({ "value": {} }))])

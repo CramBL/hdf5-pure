@@ -1,4 +1,3 @@
-#![cfg(feature = "serde")]
 //! Read-back (deserialize) tests for MATLAB cell arrays.
 //!
 //! The serializer lowers any sequence that doesn't fit a numeric matrix
@@ -6,13 +5,13 @@
 //! interspersed, nested cells) to a MATLAB cell array: the parent dataset holds
 //! object references into the hidden `#refs#` group. These tests round-trip
 //! such values through the pure-Rust reader, which resolves those references and
-//! reconstructs the cell. They use only `hdf5_pure` (no reference C library), so
+//! reconstructs the cell. They use only pure-Rust workspace crates (no reference C library), so
 //! they run without cmake.
 
 use std::collections::BTreeMap;
 
-use hdf5_pure::FormatError;
-use hdf5_pure::mat::{self, MatError};
+use hdf5_pure_core::FormatError;
+use hdf5_pure_mat::MatError;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -25,8 +24,8 @@ fn roundtrip<T>(value: &T) -> T
 where
     T: Serialize + serde::de::DeserializeOwned,
 {
-    let bytes = mat::to_bytes(value).expect("serialize");
-    mat::from_bytes(&bytes).expect("deserialize")
+    let bytes = hdf5_pure_mat::to_bytes(value).expect("serialize");
+    hdf5_pure_mat::from_bytes(&bytes).expect("deserialize")
 }
 
 #[test]
@@ -137,12 +136,13 @@ fn reserved_refs_group_is_not_surfaced_as_a_field() {
         path: Vec<Point>,
     }
 
-    let bytes = mat::to_bytes(&WriteRoot {
+    let bytes = hdf5_pure_mat::to_bytes(&WriteRoot {
         path: vec![Point { x: 1.0, y: 2.0 }, Point { x: 3.0, y: 4.0 }],
     })
     .unwrap();
 
-    let back: StrictRoot = mat::from_bytes(&bytes).expect("no `#refs#` field should leak");
+    let back: StrictRoot =
+        hdf5_pure_mat::from_bytes(&bytes).expect("no `#refs#` field should leak");
     assert_eq!(back.path.len(), 2);
 }
 
@@ -167,7 +167,8 @@ fn cell_field_alongside_scalars_roundtrips() {
 
 #[test]
 fn self_referential_cell_errors_instead_of_overflowing() {
-    use hdf5_pure::{AttrValue, FileBuilder};
+    use hdf5_pure_core::AttrValue;
+    use hdf5_pure_engine::FileBuilder;
 
     // Hand-craft a malformed cell whose single object reference points back at
     // itself. A real `.mat` file never does this, but a hostile one could; the
@@ -183,7 +184,7 @@ fn self_referential_cell_errors_instead_of_overflowing() {
 
     #[derive(Deserialize, Debug)]
     struct Any {}
-    let result: Result<Any, _> = mat::from_bytes(&bytes);
+    let result: Result<Any, _> = hdf5_pure_mat::from_bytes(&bytes);
     let err = result.expect_err("a self-referential cell must be rejected");
     assert!(
         matches!(err, MatError::Format(FormatError::NestingDepthExceeded)),

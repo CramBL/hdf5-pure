@@ -1,4 +1,3 @@
-#![cfg(feature = "serde")]
 //! Read MATLAB MCOS opaque value classes from **genuine real-MATLAB `.mat`
 //! v7.3 fixtures** and check the decoded values against an independent oracle.
 //!
@@ -19,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use hdf5_pure::mat::{self, MatCategorical, MatDatetime, MatDuration, MatError};
+use hdf5_pure_mat::{MatCategorical, MatDatetime, MatDuration, MatError};
 use serde::Deserialize;
 use test_util_hdf5::mat_file;
 
@@ -51,7 +50,10 @@ struct TimeFile {
 
 #[test]
 fn datetime_decodes_against_real_matlab() {
-    let t = mat_file::decode_fixture(test_util::data(TIME_FIXTURE), mat::from_bytes::<TimeFile>);
+    let t = mat_file::decode_fixture(
+        test_util::data(TIME_FIXTURE),
+        hdf5_pure_mat::from_bytes::<TimeFile>,
+    );
 
     // datetime(2025,4,1,12,0,0) -> 2025-04-01T12:00:00Z. Whole-second, so the
     // sub-millisecond part is exactly zero (this pins the millisecond epoch
@@ -89,7 +91,10 @@ fn datetime_decodes_against_real_matlab() {
 
 #[test]
 fn duration_decodes_against_real_matlab() {
-    let t = mat_file::decode_fixture(test_util::data(TIME_FIXTURE), mat::from_bytes::<TimeFile>);
+    let t = mat_file::decode_fixture(
+        test_util::data(TIME_FIXTURE),
+        hdf5_pure_mat::from_bytes::<TimeFile>,
+    );
 
     // MATLAB stores durations as milliseconds.
     assert_eq!(t.dur_s.millis, vec![5_000.0]); // seconds(5)
@@ -142,7 +147,10 @@ fn categorical_decodes_against_real_matlab() {
     // The tables fixture also holds many `table`/`timetable` variables; serde
     // skips them (they decode losslessly as opaque maps), exercising that the
     // whole-file read survives undecoded-but-valid opaque neighbors.
-    let c = mat_file::decode_fixture(test_util::data(TABLES_FIXTURE), mat::from_bytes::<CatFile>);
+    let c = mat_file::decode_fixture(
+        test_util::data(TABLES_FIXTURE),
+        hdf5_pure_mat::from_bytes::<CatFile>,
+    );
 
     // categorical({'red','green','blue','red'}); categories sort to b/g/r.
     assert_eq!(c.cat_scalar.codes, vec![3, 2, 1, 3]);
@@ -223,7 +231,7 @@ struct StringFile {
 fn string_decodes_against_real_matlab() {
     let s = mat_file::decode_fixture(
         test_util::data(STRING_FIXTURE),
-        mat::from_bytes::<StringFile>,
+        hdf5_pure_mat::from_bytes::<StringFile>,
     );
     assert_eq!(s.string_scalar, "Hello");
     assert_eq!(s.string_empty, "");
@@ -262,7 +270,7 @@ fn datetime_subms_double_double_against_real_matlab() {
     // MILLISECONDS (below the high part's ULP) — not a microsecond field.
     let f = mat_file::decode_fixture(
         test_util::data(DATETIME_FIXTURE),
-        mat::from_bytes::<DtComplexFile>,
+        hdf5_pure_mat::from_bytes::<DtComplexFile>,
     );
 
     // Whole-millisecond datetime: the imaginary residual is exactly zero.
@@ -294,7 +302,7 @@ fn malformed_mcos_is_handled_without_panicking() {
     let meta = mat_file::read_fixture(test_util::data(
         "matlab/test_corrupted_mcos_object_metadata.mat",
     ));
-    let error = mat::from_bytes::<HashMap<String, serde_json::Value>>(&meta).unwrap_err();
+    let error = hdf5_pure_mat::from_bytes::<HashMap<String, serde_json::Value>>(&meta).unwrap_err();
     assert!(
         matches!(&error, MatError::Custom(reason) if reason == "MCOS object id 3 out of range (1 objects)"),
         "{error:?}"
@@ -302,7 +310,7 @@ fn malformed_mcos_is_handled_without_panicking() {
 
     let subsys = mat_file::read_fixture(test_util::data("matlab/test_corrupted_subsystem.mat"));
     // h5py reads these millisecond and residual values from the stored compound.
-    let value = mat::from_bytes::<HashMap<String, serde_json::Value>>(&subsys).unwrap();
+    let value = hdf5_pure_mat::from_bytes::<HashMap<String, serde_json::Value>>(&subsys).unwrap();
     assert_eq!(
         value,
         HashMap::from([(
