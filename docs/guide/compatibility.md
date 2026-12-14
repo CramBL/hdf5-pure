@@ -118,7 +118,7 @@ The tables cover file-format compatibility and HDF5 behavior. Unlisted features 
 
 | Filter | Decode | Encode | Verbatim repack | Detail |
 |---|:---:|:---:|:---:|---|
-| Deflate | ✅ | ✅ | ✅ | Requires the `deflate` feature. |
+| Deflate | ✅ | ✅ | ✅ | Requires the `deflate` or `fast-deflate` feature. |
 | Shuffle | ✅ | ✅ | ✅ | |
 | Fletcher32 | ✅ | ✅ | ✅ | |
 | SZIP | ❌ | ❌ | ✅ | |

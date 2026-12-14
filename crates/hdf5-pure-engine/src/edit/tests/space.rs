@@ -19,23 +19,23 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::AccessMode;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::ChunkIndexLayout;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::HugeObjectRecord;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::HugeObjectRecordContext;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::{self as format, Encode};
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ObjectId;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapAllocation;
 use hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapStorage;
 use hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapStorageError;
@@ -52,7 +52,7 @@ use hdf5_pure_space::__private::SessionSpace;
 use rstest::rstest;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use test_util::allocation;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use test_util::btree::v2 as btree_v2;
 use test_util::fractal_heap;
 use test_util::widths::Widths;
@@ -648,7 +648,7 @@ fn deleting_the_owner_of_a_filtered_attribute_heap_reclaims_its_storage(
     );
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest]
 fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
     #[values(0, 512)] userblock: u64,

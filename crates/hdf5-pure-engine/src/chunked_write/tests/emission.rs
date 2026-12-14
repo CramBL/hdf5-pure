@@ -9,12 +9,12 @@ use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_data::__private::FillPattern;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_filter::__private::{FILTER_DEFLATE, FILTER_SHUFFLE};
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::DecodeFrame;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::FilterPipeline;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_io::__private::ByteWriter;
@@ -65,7 +65,7 @@ fn writer_padding_rejects_an_end_before_its_position() {
     assert!(writer.writes.is_empty());
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest]
 #[case::single_chunk(&[64], &[64], None, [16, 28], 17)]
 #[case::multiple_chunks(&[128], &[32], None, [17, 17], 17)]
@@ -241,7 +241,7 @@ fn chunked_data_len_matches_what_assemble_produces() {
         (21, 7),      // three chunks: a fixed array
         (8_192, 4),   // enough chunks to page the fixed array
     ] {
-        let deflate_modes: &[bool] = if cfg!(feature = "deflate") {
+        let deflate_modes: &[bool] = if cfg!(any(feature = "deflate", feature = "fast-deflate")) {
             &[false, true]
         } else {
             &[false]

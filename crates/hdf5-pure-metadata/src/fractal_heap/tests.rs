@@ -10,7 +10,7 @@ use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
     StoredAddress,
 };
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_filter::__private::FILTER_FLETCHER32;
 use hdf5_pure_filter::__private::{FILTER_DEFLATE, FILTER_LZF, FILTER_SHUFFLE};
 use hdf5_pure_format::__private::{
@@ -18,7 +18,7 @@ use hdf5_pure_format::__private::{
     FractalHeapBlockFilters, FractalHeapBlockLayout, FractalHeapFiltering, FractalHeapHeader,
     FractalHeapHeaderFrame, FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView, Narrow,
 };
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::{
     FractalHeapHugeObjectId, FractalHeapHugeObjectLayout, HugeIndirectKeyEncoding,
 };
@@ -26,7 +26,7 @@ use rstest::rstest;
 use test_util::fractal_heap;
 use test_util::widths::Widths;
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use super::decode;
 use super::*;
 use crate::address::{AddressMap, ImageBounds, ImageFormat};
@@ -575,7 +575,7 @@ fn a_managed_object_without_a_block_reports_its_heap_coordinates(
     );
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest]
 #[case::direct_root(false)]
 #[case::indirect_root(true)]
@@ -639,7 +639,7 @@ fn filtered_managed_objects_are_read_from_their_decoded_block(
     );
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest]
 #[case::read_only(AccessMode::ReadOnly, false)]
 #[case::read_write(AccessMode::ReadWrite, true)]
@@ -723,7 +723,7 @@ fn a_block_that_skips_a_wide_shuffle_is_read() {
     );
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn a_filtered_block_that_decodes_to_another_size_is_rejected() {
     let mut heap = FilteredHeap::new(false, test_data::deflate_pipeline(), |_block| {});
@@ -757,9 +757,9 @@ struct FilteredHeap {
     header: FractalHeapHeader,
     image: Vec<u8>,
     block_offset: u64,
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     encoded_len: usize,
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     indirect_len: usize,
 }
 
@@ -783,7 +783,7 @@ impl FilteredHeap {
         let mut image = vec![0; 0x400];
         let at = usize::try_from(FILTERED_BLOCK_AT).unwrap();
         image[at..at + encoded_len].copy_from_slice(&encoded);
-        #[cfg(feature = "deflate")]
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         let mut indirect_len = 0;
         if indirect {
             let mut root = fractal_heap::INDIRECT_BLOCK_SIGNATURE.to_vec();
@@ -803,7 +803,7 @@ impl FilteredHeap {
             let checksum = hdf5_pure_format::__private::jenkins_lookup3(&root);
             root.extend_from_slice(&checksum.to_le_bytes());
             let root_len = root.len();
-            #[cfg(feature = "deflate")]
+            #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
             {
                 indirect_len = root_len;
             }
@@ -838,9 +838,9 @@ impl FilteredHeap {
             header,
             image,
             block_offset,
-            #[cfg(feature = "deflate")]
+            #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
             encoded_len,
-            #[cfg(feature = "deflate")]
+            #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
             indirect_len,
         }
     }
@@ -873,7 +873,7 @@ impl FilteredHeap {
 #[case::skipped_wide_shuffle(test_data::filter_pipeline(vec![test_data::shuffle(4), test_data::deflate_pipeline().filters()[0].clone()]), 1)]
 #[case::all_skipped(test_data::filter_pipeline(vec![huge_unknown(), test_data::shuffle(4)]), 3)]
 #[case::empty(test_data::filter_pipeline(vec![]), 0)]
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 fn filtered_huge_objects_read_exact_decoded_bytes(
     #[case] pipeline: FilterPipeline,
     #[case] mask: u32,
@@ -961,7 +961,7 @@ fn filtered_huge_objects_reject_unsupported_active_filters(
 #[case::shorter(-2)]
 #[case::much_shorter(-300)]
 #[case::long(1)]
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 fn filtered_huge_objects_reject_incorrect_decoded_sizes(
     #[case] delta: i64,
     #[values(false, true)] checksum_before_deflate: bool,
@@ -1011,7 +1011,7 @@ fn filtered_huge_objects_reject_incorrect_decoded_sizes(
 }
 
 #[rstest]
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 fn filtered_huge_objects_reject_malformed_compressed_input(
     #[values(false, true)] direct: bool,
     #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
@@ -1035,7 +1035,7 @@ fn filtered_huge_objects_reject_malformed_compressed_input(
 }
 
 #[rstest]
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 fn huge_source_truncation_differs_from_a_missing_parser_region(
     #[values(false, true)] direct: bool,
     #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
@@ -1225,7 +1225,7 @@ fn huge_index_budgets_stop_traversal(
 }
 
 #[rstest]
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 fn huge_index_is_cached_and_payload_reads_use_encoded_extents(#[values(0, 512)] base: u64) {
     let heap = HugeHeap::new(
         false,
@@ -1492,7 +1492,7 @@ fn huge_index_traversal_validates_internal_nodes(
 }
 
 #[rstest]
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 fn huge_compressed_allocation_length_is_not_the_decoded_length(
     #[values(false, true)] direct: bool,
     #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
@@ -1623,7 +1623,7 @@ fn huge_object_reads_use_relocated_physical_positions(
 }
 
 #[rstest]
-#[cfg(not(feature = "deflate"))]
+#[cfg(not(any(feature = "deflate", feature = "fast-deflate")))]
 fn huge_deflate_objects_require_the_decoder_feature(#[values(false, true)] direct: bool) {
     let mut heap = HugeHeap::new(
         direct,
@@ -1797,7 +1797,7 @@ impl HugeHeap {
         .read(parse_id(&self.header, &self.id))
     }
 
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn region(&self) -> FileRegion<'_> {
         FileRegion::new(
             FileRange::new(PhysicalAddress::new(0), self.image.len().to_u64()).unwrap(),
@@ -1807,7 +1807,7 @@ impl HugeHeap {
     }
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 fn huge_fletcher() -> FilterDescription {
     FilterDescription {
         filter_id: FILTER_FLETCHER32,

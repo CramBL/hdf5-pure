@@ -1,9 +1,9 @@
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use core::num::NonZeroU32;
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure::DatasetBuilder;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
@@ -15,7 +15,7 @@ use test_util::filter_pipeline::{Pipeline, Version};
 use test_util::object_header::v2;
 
 #[rstest]
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[case::level_zero(DeflateLevel::Zero)]
 #[case::level_six(DeflateLevel::Six)]
 #[case::level_nine(DeflateLevel::Nine)]
@@ -221,7 +221,7 @@ fn opaque_filter_metadata_is_lossless(
 }
 
 #[rstest]
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[case::mandatory(false)]
 #[case::optional(true)]
 fn staged_filter_parameters_are_pending_until_commit(#[case] optional: bool) {

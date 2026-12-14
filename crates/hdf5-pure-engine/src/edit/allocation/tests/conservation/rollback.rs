@@ -1,11 +1,11 @@
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
 use hdf5_pure_core::DecodedStoredAddress;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
@@ -38,7 +38,10 @@ use crate::source::BytesSource;
 
 #[rstest]
 #[case::fletcher32(Encoding::Fletcher32)]
-#[cfg_attr(feature = "deflate", case::deflate(Encoding::Deflate))]
+#[cfg_attr(
+    any(feature = "deflate", feature = "fast-deflate"),
+    case::deflate(Encoding::Deflate)
+)]
 fn failed_appends_restore_complete_space_before_different_sized_retries(
     #[case] encoding: Encoding,
     #[values(
@@ -59,7 +62,7 @@ fn failed_appends_restore_complete_space_before_different_sized_retries(
     run(&path, writer, deferred, policy, false, encoding);
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest]
 #[case::immediate(WritePath::Immediate)]
 #[case::borrowed_write(WritePath::BorrowedWrite)]
@@ -128,7 +131,7 @@ fn rejected_page_buffers_preserve_physical_append_fixtures(
 /// The filter used to produce stored chunks smaller or larger than a file-space page.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Encoding {
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     Deflate,
     Fletcher32,
 }
@@ -356,7 +359,7 @@ fn fixture(path: &Path, paged: bool, deferred: bool, encoding: Encoding) {
         .with_chunks(&[u64::try_from(CHUNK).unwrap()])
         .with_maxshape(&[MaxExtent::Unlimited]);
     match encoding {
-        #[cfg(feature = "deflate")]
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         Encoding::Deflate => {
             target.with_deflate(DeflateLevel::Six);
         }
@@ -491,7 +494,7 @@ fn assert_activity(before: &Observation, after: &Observation, encoding: Encoding
         assert!(!after.free.is_empty());
     }
     match encoding {
-        #[cfg(feature = "deflate")]
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         Encoding::Deflate => {
             let lengths = new_chunks
                 .iter()

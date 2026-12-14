@@ -1,12 +1,12 @@
 //! Checks allocation ownership while replacing partial chunks and flushing buffered appends.
 
 use core::cmp::Reverse;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use rstest::rstest;
 use test_util::allocation_oracle;
@@ -25,13 +25,13 @@ use super::Fact;
 use super::Observation;
 use crate::BufferedAppender;
 use crate::DatasetBuilder;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::DatasetCreateProperties;
 use crate::Error;
 use crate::File;
 use crate::FileAccessProperties;
 use crate::OwnedBufferedAppender;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::PartialEdgeFiltering;
 use crate::SyncPolicy;
 
@@ -52,7 +52,7 @@ fn transient_tails_conserve_owned_and_unused_intervals(
     run_pure(writer, paged, deferred, encoding);
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest]
 #[case::compressed(Encoding::Deflate)]
 #[case::unfiltered_partial_edges(Encoding::UnfilteredPartialEdgeChunks)]
@@ -176,12 +176,12 @@ fn run_pure(writer: WritePath, paged: bool, deferred: bool, encoding: Encoding) 
 /// Chunk filtering for pure and native transient fixtures.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Encoding {
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     /// Deflate at level six.
     Deflate,
     Fletcher32,
     Unfiltered,
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     /// Deflate at level six, with partial chunks stored without filters.
     UnfilteredPartialEdgeChunks,
 }
@@ -189,7 +189,7 @@ pub(super) enum Encoding {
 impl Encoding {
     fn configure(self, target: &mut DatasetBuilder) {
         match self {
-            #[cfg(feature = "deflate")]
+            #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
             Self::Deflate => {
                 target.with_deflate(DeflateLevel::Six);
             }
@@ -197,7 +197,7 @@ impl Encoding {
                 target.with_fletcher32();
             }
             Self::Unfiltered => {}
-            #[cfg(feature = "deflate")]
+            #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
             Self::UnfilteredPartialEdgeChunks => {
                 target
                     .with_create_properties(
@@ -609,7 +609,7 @@ impl Workload {
             "no replacement with unchanged published EOF"
         );
         assert!(self.checkpoints.len() >= 5);
-        #[cfg(feature = "deflate")]
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         if matches!(
             encoding,
             Encoding::Deflate | Encoding::UnfilteredPartialEdgeChunks
@@ -624,7 +624,7 @@ impl Workload {
                 "no differing compressed stored sizes: {sizes:?}"
             );
         }
-        #[cfg(feature = "deflate")]
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         if matches!(encoding, Encoding::UnfilteredPartialEdgeChunks) {
             assert!(self.chunks.iter().any(|chunk| chunk.record.3 != 0));
             assert!(self.chunks.iter().any(|chunk| chunk.record.3 == 0));
@@ -640,7 +640,7 @@ impl Workload {
             }
             Encoding::Fletcher32 => assert!(self.chunks.iter().all(|chunk| chunk.record.2
                 == u64::try_from(CHUNK * size_of::<i32>() + size_of::<u32>()).unwrap())),
-            #[cfg(feature = "deflate")]
+            #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
             Encoding::Deflate | Encoding::UnfilteredPartialEdgeChunks => {}
         }
         assert!(

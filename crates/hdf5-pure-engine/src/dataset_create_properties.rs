@@ -56,7 +56,7 @@ use crate::type_builders::DatasetBuilder;
 /// # Examples
 ///
 /// ```
-/// # #[cfg(feature = "deflate")] {
+/// # #[cfg(any(feature = "deflate", feature = "fast-deflate"))] {
 /// use hdf5_pure_core::DeflateLevel;
 /// use hdf5_pure_engine::{DatasetCreateProperties, FileBuilder};
 ///
@@ -172,7 +172,7 @@ impl DatasetCreateProperties {
     /// # Examples
     ///
     /// ```
-    /// # #[cfg(feature = "deflate")] {
+    /// # #[cfg(any(feature = "deflate", feature = "fast-deflate"))] {
     /// use hdf5_pure_core::DeflateLevel;
     /// use hdf5_pure_engine::{DatasetCreateProperties, FileBuilder, PartialEdgeFiltering};
     ///
@@ -258,7 +258,7 @@ impl DatasetBuilder {
     /// # Examples
     ///
     /// ```
-    /// # #[cfg(feature = "deflate")] {
+    /// # #[cfg(any(feature = "deflate", feature = "fast-deflate"))] {
     /// use hdf5_pure_core::DeflateLevel;
     /// use hdf5_pure_engine::{DatasetCreateProperties, FileBuilder};
     ///

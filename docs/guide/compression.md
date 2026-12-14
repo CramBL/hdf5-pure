@@ -279,4 +279,4 @@ ID 32013, including `h5py` with `hdf5plugin` installed.
 
 ## `fast-deflate` backend
 
-The `fast-deflate` feature enables `deflate` and selects the native zlib-ng backend. With default features disabled, enable `std` alongside `fast-deflate` to use [`with_deflate`](crate::DatasetBuilder::with_deflate) through the high-level writer. [Cargo features](crate#cargo-features) has the full feature matrix.
+The `fast-deflate` feature enables Deflate compression through `flate2` with the native zlib-ng backend without pulling in `miniz_oxide` when `deflate` is disabled. When both `deflate` and `fast-deflate` are enabled, `fast-deflate` takes precedence. Add `std` alongside `fast-deflate` when default features are disabled if you also use filesystem or `std::io` APIs. [Cargo features](crate#cargo-features) has the full feature matrix.

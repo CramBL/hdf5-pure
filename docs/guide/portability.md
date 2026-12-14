@@ -90,7 +90,9 @@ and [`File::from_source`](crate::File::from_source)),
 [`DatasetBlock`](crate::DatasetBlock), [`H5Element`](crate::H5Element),
 [`ScaleOffset`](crate::ScaleOffset), the datatype constructors
 ([`make_f64_type`](crate::make_f64_type) and its siblings), and the format
-primitives. With `provenance` enabled,
+primitives. With `deflate` enabled, Deflate compression and decompression
+through [`DatasetBuilder::with_deflate`](crate::DatasetBuilder::with_deflate)
+and the reader also build without `std`. With `provenance` enabled,
 [`DatasetBuilder::with_provenance`](crate::DatasetBuilder::with_provenance),
 [`Dataset::verify_provenance`](crate::Dataset::verify_provenance), and
 [`VerifyResult`](crate::VerifyResult) also build without `std`.
@@ -118,7 +120,9 @@ The `std` feature gates filesystem paths, in-place editing, `std::io` adapters
 | MATLAB `.mat` via serde | [`mat`](crate::mat) module | yes (`serde`) |
 | N-dimensional array I/O | [`with_ndarray`](crate::DatasetBuilder::with_ndarray) / [`read_array`](crate::Dataset::read_array) | yes (`ndarray`) |
 
-The `ndarray` and `serde` features both imply `std`.
+The `ndarray` and `serde` features both imply this crate's `std` feature. The
+`fast-deflate` feature does not imply `std`, and its `flate2` (`zlib-ng`)
+backend requires the Rust standard library.
 [Cargo features](crate#cargo-features) has the full feature matrix, and
 the [Installation section of the README](https://github.com/CramBL/hdf5-pure#installation)
 covers dependency setup.

@@ -208,9 +208,9 @@
 //! | Feature | Default | Pulls in | Implies | Description |
 //! |---|---|---|---|---|
 //! | `std` | yes | nothing | nothing | filesystem and `std::io` APIs, in-place editing, [`repack`](fn@repack), and the [`mat`] module |
-//! | `deflate` | yes | `flate2` (pure Rust) | nothing | deflate (zlib) compression, pure-Rust backend |
+//! | `deflate` | yes | `miniz_oxide` | nothing | deflate (zlib) compression, pure-Rust `no_std` backend |
 //! | `serde` | no | `serde` | `std` | serialization of MATLAB v7.3 `.mat` files through serde |
-//! | `fast-deflate` | no | `zlib-ng` | `deflate` | the zlib-ng backend for deflate |
+//! | `fast-deflate` | no | `flate2` (`zlib-ng`) | nothing | deflate (zlib) compression through the native zlib-ng backend (requires the Rust standard library) |
 //! | `ndarray` | no | the `ndarray` crate | `std` | N-dimensional array I/O through the [`ndarray`](https://docs.rs/ndarray) crate |
 //! | `num-complex` | no | `num-complex` | `serde` | [`mat::ComplexElement`] for `num_complex::Complex<T>`, for the bulk complex-array helpers |
 //! | `provenance` | no | `sha2` | nothing | SHA-256 data provenance tracking |
@@ -235,9 +235,10 @@
 //!
 //! ## `deflate`
 //!
-//! Enables Deflate (zlib) compression and decompression through a pure-Rust backend (`flate2` with
-//! its `rust_backend`). This is what backs [`DatasetBuilder::with_deflate`]. See the
-//! [compression guide](crate::_guide::compression) for usage.
+//! Enables Deflate (zlib) compression and decompression through the pure-Rust `miniz_oxide`
+//! backend, without requiring `std`. This is the default backend for
+//! [`DatasetBuilder::with_deflate`]. See the [compression guide](crate::_guide::compression) for
+//! usage.
 //!
 //! ## `serde`
 //!
@@ -258,9 +259,11 @@
 //!
 //! ## `fast-deflate`
 //!
-//! Enables `deflate` and selects its zlib-ng backend, including when default features are
-//! disabled. zlib-ng is a native dependency, so this feature is for native builds. Use the
-//! pure-Rust `deflate` backend on WASM.
+//! Enables Deflate (zlib) compression and decompression through `flate2` with the native zlib-ng
+//! backend, without compiling `miniz_oxide` when `deflate` is disabled. When both `deflate` and
+//! `fast-deflate` are enabled, `fast-deflate` takes precedence. Because `flate2` with native
+//! zlib-ng requires the Rust standard library and a native toolchain, this feature is for native
+//! builds. Use the pure-Rust `deflate` backend on WASM and `no_std` targets.
 //!
 //! ## `ndarray`
 //!
@@ -360,8 +363,8 @@
 //! writer API: [`File::from_bytes`], [`File::from_source`], [`FileBuilder::finish`],
 //! [`DatasetDataProducer`], [`Source`], and the datatype and builder primitives. Filesystem paths,
 //! in-place editing, `std::io` adapters, [`repack`](fn@repack), and the [`mat`] module require
-//! `std`. `fast-deflate` uses the native zlib-ng backend and is for native builds, while the
-//! pure-Rust `deflate` backend is what a WASM target compiles. See the
+//! `std`. `fast-deflate` uses the native zlib-ng backend and is for native builds. The pure-Rust
+//! `deflate` backend works on `no_std` and WASM targets. See the
 //! [portability guide](crate::_guide::portability) for the full per-target breakdown.
 //!
 //! # Write paths

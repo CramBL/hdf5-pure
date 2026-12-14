@@ -3678,7 +3678,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[test]
     fn read_1d_two_chunks_with_deflate() {
         use hdf5_pure_filter::__private::FILTER_DEFLATE;
@@ -3764,7 +3764,7 @@ mod tests {
         assert_chunked_streams_match(&file_data, &layout, &dataspace, &datatype, Some(&pipeline));
     }
 
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[test]
     fn filtered_btree_v2_reads_match_buffered_and_bounded_sources() {
         use hdf5_pure_filter::__private::FILTER_DEFLATE;
@@ -4053,7 +4053,7 @@ mod tests {
         assert_eq!(decoded(rows), values[8..].to_vec());
     }
 
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[test]
     fn an_unfiltered_partial_edge_chunk_skips_the_deflate_decoder() {
         use hdf5_pure_filter::__private::FILTER_DEFLATE;
@@ -4099,7 +4099,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     const DEFLATE_HEADER_ERRORS: [&str; 2] = [
         "deflate: deflate decompression error",
         "deflate: deflate decompression error: incorrect header check",

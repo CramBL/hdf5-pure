@@ -198,7 +198,7 @@ impl ChunkOptions {
     /// Rejects a filter in the pipeline that this build cannot apply.
     ///
     /// [`build_pipeline`](Self::build_pipeline) emits a deflate descriptor even without the
-    /// `deflate` feature, so the first chunk to be compressed fails with
+    /// `deflate` or `fast-deflate` feature, so the first chunk to be compressed fails with
     /// [`FormatError::UnsupportedFilter`].
     /// In-place editing calls this check before writing file bytes. Whole-file writing lets chunk
     /// compression fail on a discarded buffer.
@@ -208,7 +208,7 @@ impl ChunkOptions {
     /// Returns a static reason for the first unavailable filter, for the caller to map to its own
     /// error type, as with [`validate_geometry`](Self::validate_geometry).
     pub fn refuse_unavailable_filters(&self) -> Result<(), &'static str> {
-        #[cfg(not(feature = "deflate"))]
+        #[cfg(not(any(feature = "deflate", feature = "fast-deflate")))]
         if self
             .filters
             .iter()

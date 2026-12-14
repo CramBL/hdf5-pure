@@ -819,7 +819,7 @@ fn a_truncated_indirect_block_is_rejected_as_a_truncated_allocation() {
     );
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn a_filtered_direct_root_is_owned_at_its_stored_sizes() {
     let block = checksummed_direct_block(0, 128);
@@ -875,7 +875,7 @@ fn a_filtered_direct_root_is_owned_at_its_stored_sizes() {
     );
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn a_filtered_indirect_root_owns_its_children_at_their_stored_sizes() {
     const DIRECT_A: u64 = 0x800;
@@ -959,7 +959,7 @@ fn a_filtered_indirect_root_owns_its_children_at_their_stored_sizes() {
     );
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn a_filtered_heap_owns_its_managed_free_space_manager() {
     let (mut file, used) = managed_fsm_image(64);
@@ -1531,7 +1531,7 @@ fn a_filter_without_a_decoder_makes_the_heap_an_unsupported_owner() {
     );
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest::rstest]
 #[case::zero_root_size(FilteredDamage::ZeroRootSize)]
 #[case::zero_child_size(FilteredDamage::ZeroChildSize)]
@@ -1676,7 +1676,7 @@ fn malformed_filtered_direct_blocks_are_rejected(#[case] damage: FilteredDamage)
     assert_eq!(error, expected);
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum FilteredDamage {
     BadChecksum,
@@ -1732,7 +1732,7 @@ fn place_filtered_storage_header(file: &mut [u8], header: &FractalHeapHeader) ->
     len_u64(bytes.len())
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 fn checksummed_direct_block(heap_offset: u64, size: usize) -> Vec<u8> {
     let mut block = direct_block(heap_offset, size);
     block[fractal_heap::DIRECT_BLOCK_DATA_AT..].fill(0x5A);
