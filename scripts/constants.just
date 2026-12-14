@@ -11,7 +11,7 @@ PUBLISHED := "-p hdf5-pure -p hdf5-pure-core -p hdf5-pure-data -p hdf5-pure-engi
 # Every documented public feature on the facade, including the default features.
 PUBLIC_FEATURES := "std,deflate,fast-deflate,serde,ndarray,num-complex,provenance,zfp"
 # The public facade features whose dependency graphs remain `no_std`-compatible.
-NO_STD_PUBLIC_FEATURES := "provenance,zfp"
+NO_STD_PUBLIC_FEATURES := "deflate,provenance,zfp"
 # The facade's public features the full recipes enable beside its defaults.
 FULL_PUBLIC_FEATURES := "fast-deflate,ndarray,num-complex,provenance,serde,zfp"
 # The complete feature sets for local tests, doctests, and CI shards.

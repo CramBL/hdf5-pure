@@ -90,12 +90,18 @@ and [`File::from_source`](crate::File::from_source)),
 [`DatasetBlock`](crate::DatasetBlock), [`H5Element`](crate::H5Element),
 [`ScaleOffset`](crate::ScaleOffset), the datatype constructors
 ([`make_f64_type`](crate::make_f64_type) and its siblings), and the format
-primitives. With `deflate` enabled, Deflate compression and decompression
-through [`DatasetBuilder::with_deflate`](crate::DatasetBuilder::with_deflate)
-and the reader also build without `std`. With `provenance` enabled,
-[`DatasetBuilder::with_provenance`](crate::DatasetBuilder::with_provenance),
-[`Dataset::verify_provenance`](crate::Dataset::verify_provenance), and
-[`VerifyResult`](crate::VerifyResult) also build without `std`.
+primitives. Three public features also build without `std`:
+
+- `deflate`: Deflate compression and decompression through
+  [`DatasetBuilder::with_deflate`](crate::DatasetBuilder::with_deflate),
+  [`DeflateLevel`](crate::DeflateLevel), and the reader
+- `provenance`: SHA-256 dataset verification through
+  [`DatasetBuilder::with_provenance`](crate::DatasetBuilder::with_provenance),
+  [`Dataset::verify_provenance`](crate::Dataset::verify_provenance), and
+  [`VerifyResult`](crate::VerifyResult)
+- `zfp`: ZFP compression and decompression through
+  [`DatasetBuilder::with_zfp`](crate::DatasetBuilder::with_zfp),
+  [`ZfpRate`](crate::ZfpRate), and the reader
 
 The `std` feature gates filesystem paths, in-place editing, `std::io` adapters
 ([`FileBuilder::finish_to`](crate::FileBuilder::finish_to),
@@ -109,6 +115,9 @@ The `std` feature gates filesystem paths, in-place editing, `std::io` adapters
 | Build a whole file in memory | [`FileBuilder::new`](crate::FileBuilder::new), [`FileBuilder::finish`](crate::FileBuilder::finish), [`DatasetDataProducer`](crate::DatasetDataProducer) | no (`alloc` only) |
 | Parse a file from memory | [`File::from_bytes`](crate::File::from_bytes) | no (`alloc` only) |
 | Streaming read from host-served byte ranges | [`File::from_source`](crate::File::from_source), [`Source`](crate::Source) | no (`alloc` only) |
+| Deflate compression and decompression | [`DatasetBuilder::with_deflate`](crate::DatasetBuilder::with_deflate), [`DeflateLevel`](crate::DeflateLevel) | no (`alloc`, `deflate`) |
+| SHA-256 dataset verification | [`DatasetBuilder::with_provenance`](crate::DatasetBuilder::with_provenance), [`Dataset::verify_provenance`](crate::Dataset::verify_provenance) | no (`alloc`, `provenance`) |
+| ZFP compression and decompression | [`DatasetBuilder::with_zfp`](crate::DatasetBuilder::with_zfp), [`ZfpRate`](crate::ZfpRate) | no (`alloc`, `zfp`) |
 | Write a file to an `io::Write` sink | [`FileBuilder::finish_to`](crate::FileBuilder::finish_to) | yes |
 | Open a file by path (positioned I/O) | [`File::open`](crate::File::open) | yes |
 | SWMR follow read by path | [`File::open_swmr`](crate::File::open_swmr) | yes |
