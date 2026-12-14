@@ -46,7 +46,7 @@ use crate::error::FormatError;
 ///     let _ = relative.intersection(physical);
 /// }
 /// ```
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct AddressRange<A> {
     start: A,
     end: A,
@@ -71,6 +71,7 @@ impl<A> AddressRange<A> {
     }
 
     /// Returns the inclusive start address in this interval's coordinate system.
+    #[must_use]
     pub const fn start(self) -> A
     where
         A: Copy,
@@ -79,6 +80,7 @@ impl<A> AddressRange<A> {
     }
 
     /// Returns the exclusive end address in this interval's coordinate system.
+    #[must_use]
     pub const fn end(self) -> A
     where
         A: Copy,
@@ -87,6 +89,7 @@ impl<A> AddressRange<A> {
     }
 
     /// Returns the number of bytes between the endpoints.
+    #[must_use]
     pub fn length(self) -> u64
     where
         A: Address,
@@ -96,6 +99,7 @@ impl<A> AddressRange<A> {
     }
 
     /// Returns `true` if the endpoints are equal.
+    #[must_use]
     pub fn is_empty(self) -> bool
     where
         A: Address,
@@ -118,6 +122,7 @@ impl<A> AddressRange<A> {
     /// assert!(!range.overlaps(at_end));
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
+    #[must_use]
     pub fn contains(self, required: Self) -> bool
     where
         A: Address,
@@ -128,6 +133,7 @@ impl<A> AddressRange<A> {
     /// Returns `true` if the intervals have at least one byte in common.
     ///
     /// Empty and adjacent intervals do not overlap.
+    #[must_use]
     pub fn overlaps(self, other: Self) -> bool
     where
         A: Address,
@@ -150,6 +156,7 @@ impl<A> AddressRange<A> {
     /// assert_eq!(left.intersection(adjacent), None);
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
+    #[must_use]
     pub fn intersection(self, other: Self) -> Option<Self>
     where
         A: Address,
@@ -167,6 +174,7 @@ impl<A> AddressRange<A> {
     ///
     /// An empty interval adjoins any interval with an endpoint at that position, including
     /// another empty interval.
+    #[must_use]
     pub fn adjoins(self, other: Self) -> bool
     where
         A: Address,
@@ -178,6 +186,7 @@ impl<A> AddressRange<A> {
     ///
     /// Adjacent intervals satisfy this relation. Two empty intervals at the same position each
     /// precede the other.
+    #[must_use]
     pub fn precedes(self, other: Self) -> bool
     where
         A: Address,

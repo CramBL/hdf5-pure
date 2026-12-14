@@ -15,6 +15,7 @@ pub struct FilterMask(u32);
 
 impl FilterMask {
     /// Returns the recorded bits, including bits outside the filter pipeline.
+    #[must_use]
     pub const fn raw_bits(self) -> u32 {
         self.0
     }

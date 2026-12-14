@@ -1,5 +1,10 @@
-use hdf5_pure_core::DecodedRelativeAddress;
-use hdf5_pure_core::{FormatError, OffsetWidth, PhysicalAddress, RelativeAddress};
+use core::hash::{Hash, Hasher};
+use std::hash::DefaultHasher;
+
+use hdf5_pure_core::{
+    AddressRange, BaseAddress, DecodedRelativeAddress, FormatError, LengthWidth, OffsetWidth,
+    PhysicalAddress, RelativeAddress,
+};
 
 #[test]
 fn public_addresses_keep_their_coordinate_types() {
@@ -118,4 +123,68 @@ fn stored(value: u64) -> RelativeAddress {
     use hdf5_pure_core::__private::RelativeAddressExt;
 
     RelativeAddress::new(value)
+}
+
+fn base(value: u64) -> BaseAddress {
+    use hdf5_pure_core::__private::BaseAddressExt;
+
+    BaseAddress::new(value)
+}
+
+fn hash_of<T: Hash>(value: &T) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn assert_hash_matches_eq<T: Eq + Hash>(left: T, right: T) {
+    assert!(left == right);
+    assert_eq!(hash_of(&left), hash_of(&right));
+}
+
+#[test]
+fn core_address_and_width_primitives_hash_consistently_with_equality() {
+    assert_hash_matches_eq(PhysicalAddress::new(0), PhysicalAddress::new(0));
+    assert_hash_matches_eq(PhysicalAddress::new(512), PhysicalAddress::new(512));
+    assert_hash_matches_eq(stored(0), stored(0));
+    assert_hash_matches_eq(stored(512), stored(512));
+    assert_hash_matches_eq(base(0), base(0));
+    assert_hash_matches_eq(base(512), base(512));
+    assert_hash_matches_eq(
+        DecodedRelativeAddress::Undefined,
+        DecodedRelativeAddress::Undefined,
+    );
+    assert_hash_matches_eq(
+        DecodedRelativeAddress::Defined(stored(512)),
+        DecodedRelativeAddress::Defined(stored(512)),
+    );
+    assert_hash_matches_eq(
+        AddressRange::new(PhysicalAddress::new(512), 96).unwrap(),
+        AddressRange::new(PhysicalAddress::new(512), 96).unwrap(),
+    );
+    assert_hash_matches_eq(
+        AddressRange::new(stored(512), 96).unwrap(),
+        AddressRange::new(stored(512), 96).unwrap(),
+    );
+    for width in [OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight] {
+        assert_hash_matches_eq(width, width);
+    }
+    for width in [LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight] {
+        assert_hash_matches_eq(width, width);
+    }
+}
+
+#[rstest::rstest]
+#[case::zero_equal(0, 0)]
+#[case::zero_before_userblock(0, 512)]
+#[case::userblock_after_zero(512, 0)]
+#[case::equal_userblock(512, 512)]
+#[case::below_maximum(512, u64::MAX)]
+#[case::above_userblock(u64::MAX, 512)]
+fn base_address_ordering_matches_numeric_order(#[case] left: u64, #[case] right: u64) {
+    assert_eq!(base(left).cmp(&base(right)), left.cmp(&right));
+    assert_eq!(
+        base(left).partial_cmp(&base(right)),
+        left.partial_cmp(&right)
+    );
 }

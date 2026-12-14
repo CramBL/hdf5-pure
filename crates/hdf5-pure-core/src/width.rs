@@ -22,7 +22,7 @@ use crate::error::FormatError;
 /// - the chunk addresses in a chunk index
 ///
 /// libhdf5 calls this value `H5F_SIZEOF_ADDR` and sets it with `H5Pset_sizes`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum OffsetWidth {
     /// Two bytes per address.
     Two,
@@ -35,6 +35,7 @@ pub enum OffsetWidth {
 
 impl OffsetWidth {
     /// Returns the width in bytes, as the superblock stores it.
+    #[must_use]
     pub const fn get(self) -> u8 {
         match self {
             Self::Two => 2,
@@ -72,7 +73,7 @@ impl TryFrom<u8> for OffsetWidth {
 /// - the space and object counts in a fractal heap header
 ///
 /// libhdf5 calls this value `H5F_SIZEOF_SIZE` and sets it with `H5Pset_sizes`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum LengthWidth {
     /// Two bytes per length.
     Two,
@@ -85,6 +86,7 @@ pub enum LengthWidth {
 
 impl LengthWidth {
     /// Returns the width in bytes, as the superblock stores it.
+    #[must_use]
     pub const fn get(self) -> u8 {
         match self {
             Self::Two => 2,

@@ -30,11 +30,12 @@ use crate::width::OffsetWidth;
 /// assert_eq!(end.get(), 544);
 /// # Ok::<(), hdf5_pure_core::FormatError>(())
 /// ```
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct PhysicalAddress(u64);
 
 impl PhysicalAddress {
     /// Creates a position from an absolute byte offset.
+    #[must_use]
     pub const fn new(address: u64) -> Self {
         Self(address)
     }
@@ -44,6 +45,7 @@ impl PhysicalAddress {
         clippy::same_name_method,
         reason = "the public const inherent method returns the same value as the sealed Address supertrait's get method"
     )]
+    #[must_use]
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -58,6 +60,7 @@ impl PhysicalAddress {
     }
 
     /// Returns the position `length` bytes before this one, or `None` if it would be below zero.
+    #[must_use]
     pub fn checked_sub(self, length: u64) -> Option<Self> {
         Address::checked_sub(self, length)
     }
@@ -78,13 +81,14 @@ impl PhysicalAddress {
     /// assert_eq!(start.checked_distance_from(end), None);
     /// assert_eq!(start.checked_distance_from(start), Some(0));
     /// ```
+    #[must_use]
     pub fn checked_distance_from(self, earlier: Self) -> Option<u64> {
         Address::distance_from(self, earlier)
     }
 }
 
 /// An encoded address classified at the width of its field.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum DecodedRelativeAddress {
     /// A base-relative address whose encoded bits are not all set.
     Defined(RelativeAddress),
@@ -160,11 +164,12 @@ pub type DecodedStoredAddress = DecodedRelativeAddress;
 /// physical signature position as the effective base when interpreting [`RelativeAddress`] values.
 ///
 /// libhdf5 sets the size of the userblock with `H5Pset_userblock`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct BaseAddress(u64);
 
 impl BaseAddress {
     /// Returns the base as a plain integer.
+    #[must_use]
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -257,7 +262,7 @@ impl BaseAddressExt for BaseAddress {
 /// version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct RelativeAddress(u64);
 
 impl RelativeAddress {
@@ -291,6 +296,7 @@ impl RelativeAddress {
     /// ```
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#sec_fmt4_appendixa
+    #[must_use]
     pub const fn undefined(offset_width: OffsetWidth) -> Self {
         Self(match offset_width {
             OffsetWidth::Two => 0xFFFF,
@@ -304,6 +310,7 @@ impl RelativeAddress {
         clippy::same_name_method,
         reason = "the public const inherent method returns the same value as the sealed Address supertrait's get method"
     )]
+    #[must_use]
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -319,6 +326,7 @@ impl RelativeAddress {
 
     /// Returns the encoded address `length` bytes before this one, or `None` if it would be below
     /// zero.
+    #[must_use]
     pub fn checked_sub(self, length: u64) -> Option<Self> {
         Address::checked_sub(self, length)
     }
@@ -336,6 +344,7 @@ impl RelativeAddress {
     ///     end.checked_distance_from(start)
     /// }
     /// ```
+    #[must_use]
     pub fn checked_distance_from(self, earlier: Self) -> Option<u64> {
         Address::distance_from(self, earlier)
     }
@@ -373,6 +382,7 @@ impl RelativeAddress {
     /// ```
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#sec_fmt4_appendixa
+    #[must_use]
     pub const fn is_undefined(self, offset_width: OffsetWidth) -> bool {
         self.0 == Self::undefined(offset_width).0
     }
