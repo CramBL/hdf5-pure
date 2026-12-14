@@ -19,8 +19,8 @@ use crate::width::FormatWidths;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::StoredAddress;
-/// use hdf5_pure_core::__private::StoredAddressExt;
+/// use hdf5_pure_core::RelativeAddress;
+/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 /// use hdf5_pure_format::__private::ExtensibleArrayPlan;
 /// use hdf5_pure_format::__private::FormatWidths;
@@ -37,7 +37,7 @@ use crate::width::FormatWidths;
 /// assert_eq!(plan.block_lengths().collect::<Vec<_>>(), [72, 298, 150]);
 /// assert_eq!(plan.blocks().nth(2).unwrap().parent(), Some((1, 0)));
 ///
-/// let addresses = [8_192, 1_024, 4_096].map(StoredAddress::new);
+/// let addresses = [8_192, 1_024, 4_096].map(RelativeAddress::new);
 /// let placement = plan.place(&addresses)?;
 /// assert_eq!(
 ///     placement.blocks().collect::<Vec<_>>(),

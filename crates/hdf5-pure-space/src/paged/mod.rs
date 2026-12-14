@@ -4,10 +4,10 @@ use alloc::vec::Vec;
 use core::cmp::Reverse;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FormatError;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 
 use super::admission::OrderedReturns;
 use super::admission::TrackedSpace;
@@ -208,7 +208,7 @@ impl PagedEdit {
     /// Returns the transition required before an append of `ty` at `eoa`.
     pub(crate) fn plan_transition(
         &self,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         ty: PageType,
     ) -> Result<PageTransition, FormatError> {
         let page_size = self.page_size.get();
@@ -238,7 +238,7 @@ impl PagedEdit {
     /// Returns the padding needed to end the file on a page boundary.
     pub(crate) fn page_padding(
         &self,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
     ) -> Result<Option<PageTransition>, FormatError> {
         let page_size = self.page_size.get();
         if eoa.get() % page_size == 0 {
@@ -436,7 +436,7 @@ impl PagedEdit {
     }
 
     /// Returns the start of the free run that reaches `eoa` across all PAGE lists.
-    pub(crate) fn trailing_run_start(&self, eoa: StoredAddress) -> StoredAddress {
+    pub(crate) fn trailing_run_start(&self, eoa: RelativeAddress) -> RelativeAddress {
         list::trailing_run_start([&self.meta, &self.raw, &self.dead, &self.unclassified], eoa)
     }
 
@@ -512,7 +512,7 @@ impl PagedEdit {
     pub(crate) fn plan_tail(
         &self,
         threshold: ByteLength,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         freed: &[(Extent, FreeClass)],
         old_blocks: &[Extent],
         capacity: ByteLength,
@@ -564,7 +564,7 @@ impl PagedEdit {
     pub(crate) fn plan_reusable_tail(
         &self,
         threshold: ByteLength,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         freed: &[(Extent, FreeClass)],
         old_blocks: &[Extent],
         request: ReservationRequest,
@@ -622,7 +622,7 @@ impl PagedEdit {
     pub(crate) fn plan_append(
         &self,
         threshold: ByteLength,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         freed: &[(Extent, FreeClass)],
         old_blocks: &[Extent],
     ) -> Result<PagedAppend, FormatError> {
@@ -653,10 +653,10 @@ impl PagedEdit {
     pub(crate) fn post_free(
         &self,
         threshold: ByteLength,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         freed: impl IntoIterator<Item = (Extent, FreeClass)>,
         old_blocks: impl IntoIterator<Item = Extent>,
-    ) -> (PagedPostFree, StoredAddress) {
+    ) -> (PagedPostFree, RelativeAddress) {
         let Self {
             page_size,
             meta,
@@ -783,7 +783,7 @@ impl PagedEdit {
 
 /// Describes a metadata reservation and the PAGE state to publish with it.
 ///
-/// The allocation's endpoints and EOA are [`StoredAddress`] values relative to the file's address
+/// The allocation's endpoints and EOA are [`RelativeAddress`] values relative to the file's address
 /// base. Planning leaves the session unchanged, and the caller adopts [`Self::post`] after
 /// successful publication.
 pub struct PagedTail {
@@ -792,7 +792,7 @@ pub struct PagedTail {
     /// The final free-space state, including returned reservation gaps and its page tail.
     pub post: PagedPostFree,
     /// The page-aligned end of allocation to publish.
-    pub final_eoa: StoredAddress,
+    pub final_eoa: RelativeAddress,
     /// Whether the reservation begins at the previous end of allocation.
     pub appended: bool,
     request: ReservationRequest,
@@ -866,27 +866,27 @@ impl PagedTail {
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-/// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+/// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+/// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
 /// use hdf5_pure_space::__private::{Extent, SessionSpace};
 ///
 /// let space = SessionSpace::from_strategy(
 ///     Some(FileSpaceStrategy::Page), ByteLength::new(1), FileSpacePageSize::DEFAULT,
 /// );
-/// let append = space.plan_paged_append(StoredAddress::new(8_192), &[], &[])?;
+/// let append = space.plan_paged_append(RelativeAddress::new(8_192), &[], &[])?;
 /// assert_eq!(append.admitted_snapshot().reusable_bytes()?, ByteLength::new(0));
 /// let tail = append.reserve(ByteLength::new(256))?;
 /// assert_eq!(
 ///     tail.allocation,
-///     Extent::new(StoredAddress::new(8_192), ByteLength::new(256)).unwrap(),
+///     Extent::new(RelativeAddress::new(8_192), ByteLength::new(256)).unwrap(),
 /// );
-/// assert_eq!(tail.final_eoa, StoredAddress::new(12_288));
+/// assert_eq!(tail.final_eoa, RelativeAddress::new(12_288));
 /// assert_eq!(tail.post.admitted_snapshot().reusable_bytes()?, ByteLength::new(3_840));
 /// assert_eq!(space.admitted_snapshot().reusable_bytes()?, ByteLength::new(0));
 /// # Ok::<(), hdf5_pure_core::FormatError>(())
 /// ```
 pub struct PagedAppend {
-    eoa: StoredAddress,
+    eoa: RelativeAddress,
     post: PagedPostFree,
 }
 
@@ -927,7 +927,7 @@ impl PagedAppend {
         let final_eoa = end
             .get()
             .checked_next_multiple_of(post.page_size.get())
-            .map(StoredAddress::new)
+            .map(RelativeAddress::new)
             .ok_or(FormatError::OffsetOverflow {
                 offset: end.get(),
                 length: post.page_size.get(),
@@ -970,14 +970,18 @@ impl PagedPostFree {
     }
 
     /// Releases the trailing whole-page run while retaining manager-tail reserve space.
-    pub fn release_trailing(&mut self, eoa: StoredAddress, tail_len: ByteLength) -> StoredAddress {
+    pub fn release_trailing(
+        &mut self,
+        eoa: RelativeAddress,
+        tail_len: ByteLength,
+    ) -> RelativeAddress {
         let start =
             list::trailing_run_start([&self.meta, &self.raw, &self.dead, &self.unclassified], eoa);
         let page_size = self.page_size.get();
         let Some(cut) = start
             .get()
             .checked_next_multiple_of(page_size)
-            .map(StoredAddress::new)
+            .map(RelativeAddress::new)
         else {
             return eoa;
         };
@@ -1023,9 +1027,9 @@ impl PagedPostFree {
     fn release_all(
         &mut self,
         threshold: ByteLength,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         extents: impl IntoIterator<Item = (Extent, FreeClass)>,
-    ) -> StoredAddress {
+    ) -> RelativeAddress {
         let extents: Vec<_> = extents.into_iter().collect();
         let mut dropped = self.release_batch(threshold, extents.iter().copied());
         if threshold > ByteLength::new(self.page_size.get()) {
@@ -1053,7 +1057,7 @@ impl PagedPostFree {
                     && !dropped.contains(extent)
             })
             .flat_map(|extent| [extent.start().get(), extent.end().get() - 1])
-            .map(|addr| StoredAddress::new(addr / page_size * page_size))
+            .map(|addr| RelativeAddress::new(addr / page_size * page_size))
             .filter_map(|page| Extent::new(page, ByteLength::new(page_size)))
             .collect();
         // The PAGE classes track disjoint bytes, and adjacent bytes form one canonical run.
@@ -1095,9 +1099,9 @@ impl PagedPostFree {
 
     fn give_back(
         &mut self,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         mut dropped: Vec<(Extent, FreeClass)>,
-    ) -> StoredAddress {
+    ) -> RelativeAddress {
         let page_size = self.page_size.get();
         dropped.retain(|&(extent, _)| extent.len() >= ByteLength::new(page_size));
         dropped.sort_unstable_by_key(|&(extent, _)| Reverse(extent.start()));
@@ -1113,7 +1117,7 @@ impl PagedPostFree {
         let Some(aligned) = start
             .get()
             .checked_next_multiple_of(page_size)
-            .map(StoredAddress::new)
+            .map(RelativeAddress::new)
         else {
             return eoa;
         };
@@ -1181,8 +1185,8 @@ mod tests {
     use alloc::vec;
 
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
 
     use super::*;
@@ -1220,8 +1224,8 @@ mod tests {
         let section = extent(start, end - start);
         let pages = extent(first_page * page_size, page_count * page_size);
         let edges: Vec<_> = [
-            Extent::between(StoredAddress::new(start), pages.start()),
-            Extent::between(pages.end(), StoredAddress::new(end)),
+            Extent::between(RelativeAddress::new(start), pages.start()),
+            Extent::between(pages.end(), RelativeAddress::new(end)),
         ]
         .into_iter()
         .flatten()
@@ -1376,7 +1380,7 @@ mod tests {
         );
         let (post, _) = paged.post_free(
             ByteLength::new(1),
-            StoredAddress::new(12 * PAGE),
+            RelativeAddress::new(12 * PAGE),
             [(extent(7 * PAGE + 16, 100), FreeClass::Dead)],
             [],
         );
@@ -1390,7 +1394,7 @@ mod tests {
         paged.record_transition(next, PageTransition::Unchanged);
         paged.record_page_padding(
             paged
-                .page_padding(StoredAddress::new(9 * PAGE + 16))
+                .page_padding(RelativeAddress::new(9 * PAGE + 16))
                 .unwrap()
                 .unwrap(),
         );
@@ -1435,7 +1439,7 @@ mod tests {
         );
         paged.record_transition(PageType::Raw, PageTransition::Unchanged);
         let padding = paged
-            .page_padding(StoredAddress::new(2 * PAGE + 16))
+            .page_padding(RelativeAddress::new(2 * PAGE + 16))
             .unwrap()
             .unwrap();
         paged.record_page_padding(padding);
@@ -1480,11 +1484,11 @@ mod tests {
         assert_eq!(totals(&paged), [0, PAGE, 0, 50].map(ByteLength::new));
         let (post, eoa) = paged.post_free(
             ByteLength::new(1),
-            StoredAddress::new(6 * PAGE),
+            RelativeAddress::new(6 * PAGE),
             [(extent(2 * PAGE, 100), PageType::Raw.into())],
             [extent(4 * PAGE + 100, 50)],
         );
-        assert_eq!(eoa, StoredAddress::new(6 * PAGE));
+        assert_eq!(eoa, RelativeAddress::new(6 * PAGE));
         assert_eq!(
             [
                 post.meta.total_bytes(),
@@ -1508,7 +1512,7 @@ mod tests {
         let plan = paged
             .plan_tail(
                 ByteLength::new(threshold),
-                StoredAddress::new(8_192),
+                RelativeAddress::new(8_192),
                 &[],
                 &[],
                 ByteLength::new(capacity),
@@ -1519,9 +1523,9 @@ mod tests {
         assert_eq!(plan.allocation, extent(8_192, capacity));
         assert_eq!(
             plan.final_eoa,
-            StoredAddress::new((8_192 + capacity).next_multiple_of(4_096))
+            RelativeAddress::new((8_192 + capacity).next_multiple_of(4_096))
         );
-        let expected = Extent::between(StoredAddress::new(8_192 + capacity), plan.final_eoa);
+        let expected = Extent::between(RelativeAddress::new(8_192 + capacity), plan.final_eoa);
         assert_eq!(plan.post.sections().metadata(), expected.as_slice());
         assert!(paged.sections().metadata().is_empty());
     }
@@ -1545,7 +1549,7 @@ mod tests {
             paged
                 .plan_tail(
                     ByteLength::new(1),
-                    StoredAddress::new(8_192),
+                    RelativeAddress::new(8_192),
                     &freed,
                     &old_blocks,
                     ByteLength::new(300),
@@ -1557,7 +1561,7 @@ mod tests {
         let appended = paged
             .plan_tail(
                 ByteLength::new(1),
-                StoredAddress::new(8_192),
+                RelativeAddress::new(8_192),
                 &freed,
                 &old_blocks,
                 ByteLength::new(300),
@@ -1579,7 +1583,7 @@ mod tests {
         let plan = paged
             .plan_tail(
                 ByteLength::new(1),
-                StoredAddress::new(8_192),
+                RelativeAddress::new(8_192),
                 &[],
                 &[],
                 ByteLength::new(300),
@@ -1639,7 +1643,7 @@ mod tests {
     fn a_tail_plan_rejects_an_overflowing_page_boundary() {
         let paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
         assert!(matches!(
-            paged.plan_tail(ByteLength::new(1), StoredAddress::new(u64::MAX - 1), &[], &[], ByteLength::new(1), true),
+            paged.plan_tail(ByteLength::new(1), RelativeAddress::new(u64::MAX - 1), &[], &[], ByteLength::new(1), true),
             Err(FormatError::OffsetOverflow {
                 offset: value,
                 length: 4_096
@@ -1653,7 +1657,7 @@ mod tests {
         paged.last = Some(PageType::Meta);
         assert_eq!(
             paged
-                .plan_transition(StoredAddress::new(PAGE), PageType::Raw)
+                .plan_transition(RelativeAddress::new(PAGE), PageType::Raw)
                 .unwrap(),
             PageTransition::Unchanged
         );
@@ -1665,7 +1669,7 @@ mod tests {
         paged.last = Some(PageType::Raw);
         assert_eq!(
             paged
-                .plan_transition(StoredAddress::new(5000), PageType::Raw)
+                .plan_transition(RelativeAddress::new(5000), PageType::Raw)
                 .unwrap(),
             PageTransition::Unchanged
         );
@@ -1677,10 +1681,10 @@ mod tests {
         paged.last = Some(PageType::Meta);
         assert_eq!(
             paged
-                .plan_transition(StoredAddress::new(5000), PageType::Raw)
+                .plan_transition(RelativeAddress::new(5000), PageType::Raw)
                 .unwrap(),
             PageTransition::Pad {
-                extent: Extent::new(StoredAddress::new(5000), ByteLength::new(3192)).unwrap(),
+                extent: Extent::new(RelativeAddress::new(5000), ByteLength::new(3192)).unwrap(),
                 track_as: Some(PageType::Meta),
             }
         );
@@ -1692,10 +1696,10 @@ mod tests {
         paged.last = Some(PageType::Raw);
         assert_eq!(
             paged
-                .plan_transition(StoredAddress::new(5000), PageType::Meta)
+                .plan_transition(RelativeAddress::new(5000), PageType::Meta)
                 .unwrap(),
             PageTransition::Pad {
-                extent: Extent::new(StoredAddress::new(5000), ByteLength::new(3192)).unwrap(),
+                extent: Extent::new(RelativeAddress::new(5000), ByteLength::new(3192)).unwrap(),
                 track_as: Some(PageType::Raw),
             }
         );
@@ -1706,10 +1710,10 @@ mod tests {
         let paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
         assert_eq!(
             paged
-                .plan_transition(StoredAddress::new(5000), PageType::Meta)
+                .plan_transition(RelativeAddress::new(5000), PageType::Meta)
                 .unwrap(),
             PageTransition::Pad {
-                extent: Extent::new(StoredAddress::new(5000), ByteLength::new(3192)).unwrap(),
+                extent: Extent::new(RelativeAddress::new(5000), ByteLength::new(3192)).unwrap(),
                 track_as: None,
             }
         );
@@ -1722,10 +1726,10 @@ mod tests {
         paged.last = Some(PageType::Meta);
         assert_eq!(
             paged
-                .plan_transition(StoredAddress::new(1500), PageType::Raw)
+                .plan_transition(RelativeAddress::new(1500), PageType::Raw)
                 .unwrap(),
             PageTransition::Pad {
-                extent: Extent::new(StoredAddress::new(1500), ByteLength::new(500)).unwrap(),
+                extent: Extent::new(RelativeAddress::new(1500), ByteLength::new(500)).unwrap(),
                 track_as: Some(PageType::Meta),
             }
         );
@@ -1736,16 +1740,16 @@ mod tests {
         let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
         paged
             .meta
-            .free(Extent::new(StoredAddress::new(PAGE), ByteLength::new(2048)).unwrap());
+            .free(Extent::new(RelativeAddress::new(PAGE), ByteLength::new(2048)).unwrap());
         paged
             .dead
-            .free(Extent::new(StoredAddress::new(PAGE + 2048), ByteLength::new(2048)).unwrap());
+            .free(Extent::new(RelativeAddress::new(PAGE + 2048), ByteLength::new(2048)).unwrap());
         paged
             .dead
-            .free(Extent::new(StoredAddress::new(2 * PAGE), ByteLength::new(PAGE)).unwrap());
-        paged
-            .raw
-            .free(Extent::new(StoredAddress::new(3 * PAGE + 1024), ByteLength::new(1024)).unwrap());
+            .free(Extent::new(RelativeAddress::new(2 * PAGE), ByteLength::new(PAGE)).unwrap());
+        paged.raw.free(
+            Extent::new(RelativeAddress::new(3 * PAGE + 1024), ByteLength::new(1024)).unwrap(),
+        );
         paged.finish_seed();
         assert_eq!(
             paged.raw.sections(),
@@ -1760,10 +1764,10 @@ mod tests {
         let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
         paged
             .dead
-            .free(Extent::new(StoredAddress::new(PAGE), ByteLength::new(512)).unwrap());
+            .free(Extent::new(RelativeAddress::new(PAGE), ByteLength::new(512)).unwrap());
         paged
             .raw
-            .free(Extent::new(StoredAddress::new(PAGE + 512), ByteLength::new(1024)).unwrap());
+            .free(Extent::new(RelativeAddress::new(PAGE + 512), ByteLength::new(1024)).unwrap());
         paged.finish_seed();
         assert_eq!(paged.dead.sections(), [(PAGE, 512)]);
         assert_eq!(paged.raw.sections(), [(PAGE + 512, 1024)]);
@@ -1807,7 +1811,7 @@ mod tests {
         assert_eq!(
             post.release(
                 ByteLength::new(THRESHOLD_IN_A_PAGE),
-                Extent::new(StoredAddress::new(EXTENT_AT), ByteLength::new(len)).unwrap(),
+                Extent::new(RelativeAddress::new(EXTENT_AT), ByteLength::new(len)).unwrap(),
                 class
             ),
             release
@@ -1846,7 +1850,7 @@ mod tests {
             post.release(
                 ByteLength::new(THRESHOLD_IN_A_PAGE),
                 Extent::new(
-                    StoredAddress::new(EXTENT_AT),
+                    RelativeAddress::new(EXTENT_AT),
                     ByteLength::new(SHORT_OF_THRESHOLD)
                 )
                 .unwrap(),
@@ -1875,7 +1879,11 @@ mod tests {
         assert_eq!(
             post.release(
                 ByteLength::new(THRESHOLD_IN_A_PAGE),
-                Extent::new(StoredAddress::new(at), ByteLength::new(SHORT_OF_THRESHOLD)).unwrap(),
+                Extent::new(
+                    RelativeAddress::new(at),
+                    ByteLength::new(SHORT_OF_THRESHOLD)
+                )
+                .unwrap(),
                 class
             ),
             Release::Drop
@@ -1908,7 +1916,7 @@ mod tests {
         assert_eq!(
             post.release(
                 ByteLength::new(THRESHOLD_OF_THREE_PAGES),
-                Extent::new(StoredAddress::new(2 * PAGE), ByteLength::new(2 * PAGE)).unwrap(),
+                Extent::new(RelativeAddress::new(2 * PAGE), ByteLength::new(2 * PAGE)).unwrap(),
                 class
             ),
             Release::Merge
@@ -1927,7 +1935,7 @@ mod tests {
         assert_eq!(
             post.release(
                 ByteLength::new(THRESHOLD_OF_THREE_PAGES),
-                Extent::new(StoredAddress::new(at), ByteLength::new(2 * PAGE)).unwrap(),
+                Extent::new(RelativeAddress::new(at), ByteLength::new(2 * PAGE)).unwrap(),
                 RAW
             ),
             Release::Drop
@@ -1939,11 +1947,11 @@ mod tests {
     fn a_paged_extent_of_pages_below_the_threshold_merges_beside_an_unclassified_section() {
         let mut post = paged_free_space(&[vec![], vec![], vec![]]);
         post.unclassified
-            .free(Extent::new(StoredAddress::new(4 * PAGE), ByteLength::new(100)).unwrap());
+            .free(Extent::new(RelativeAddress::new(4 * PAGE), ByteLength::new(100)).unwrap());
         assert_eq!(
             post.release(
                 ByteLength::new(THRESHOLD_OF_THREE_PAGES),
-                Extent::new(StoredAddress::new(2 * PAGE), ByteLength::new(2 * PAGE)).unwrap(),
+                Extent::new(RelativeAddress::new(2 * PAGE), ByteLength::new(2 * PAGE)).unwrap(),
                 RAW
             ),
             Release::Merge
@@ -1980,13 +1988,13 @@ mod tests {
         assert_eq!(
             post.release_all(
                 ByteLength::new(THRESHOLD_OF_THREE_PAGES),
-                StoredAddress::new(10 * PAGE),
+                RelativeAddress::new(10 * PAGE),
                 extents.iter().map(|&(addr, len)| (
-                    Extent::new(StoredAddress::new(addr), ByteLength::new(len)).unwrap(),
+                    Extent::new(RelativeAddress::new(addr), ByteLength::new(len)).unwrap(),
                     RAW
                 )),
             ),
-            StoredAddress::new(expected)
+            RelativeAddress::new(expected)
         );
         assert_eq!(paged_sections(&post), [vec![], raw, vec![]]);
     }
@@ -2027,16 +2035,16 @@ mod tests {
             (
                 post.release_all(
                     ByteLength::new(THRESHOLD_OF_THREE_PAGES),
-                    StoredAddress::new(eoa),
+                    RelativeAddress::new(eoa),
                     [(
-                        Extent::new(StoredAddress::new(2 * PAGE - 100), ByteLength::new(100))
+                        Extent::new(RelativeAddress::new(2 * PAGE - 100), ByteLength::new(100))
                             .unwrap(),
                         RAW
                     )],
                 ),
                 paged_sections(&post)
             ),
-            (StoredAddress::new(released), expected)
+            (RelativeAddress::new(released), expected)
         );
     }
 
@@ -2053,8 +2061,8 @@ mod tests {
         let mut post = paged_free_space(&[vec![(start, end - start)], vec![], vec![]]);
         let before = paged_sections(&post);
         assert_eq!(
-            post.release_trailing(StoredAddress::new(end), ByteLength::new(tail_length)),
-            StoredAddress::new(end)
+            post.release_trailing(RelativeAddress::new(end), ByteLength::new(tail_length)),
+            RelativeAddress::new(end)
         );
         assert_eq!(paged_sections(&post), before);
     }
@@ -2063,7 +2071,7 @@ mod tests {
         let list = |regions: &[(u64, u64)]| {
             let mut list = FreeList::new();
             for &(addr, len) in regions {
-                list.free(Extent::new(StoredAddress::new(addr), ByteLength::new(len)).unwrap());
+                list.free(Extent::new(RelativeAddress::new(addr), ByteLength::new(len)).unwrap());
             }
             list
         };
@@ -2089,6 +2097,6 @@ mod tests {
         [&post.meta, &post.raw, &post.dead].map(FreeList::sections)
     }
     fn extent(start: u64, len: u64) -> Extent {
-        Extent::new(StoredAddress::new(start), ByteLength::new(len)).unwrap()
+        Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()
     }
 }

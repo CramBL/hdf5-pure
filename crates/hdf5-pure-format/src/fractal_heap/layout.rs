@@ -3,8 +3,8 @@ use alloc::vec::Vec;
 use super::geometry::FractalHeapGeometry;
 use super::geometry::FractalHeapLayoutError;
 use super::header::FractalHeapHeader;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::bytes;
 use crate::error::FormatError;
 use crate::width::LengthWidth;
@@ -281,7 +281,7 @@ impl FractalHeapLayout {
                     )
                     .ok_or_else(Self::geometry_format_error)?;
                 let child_addr = bytes::read_offset_width(block, pos, self.offset_width)?;
-                if StoredAddress::new(child_addr).is_undefined(self.offset_width) {
+                if RelativeAddress::new(child_addr).is_undefined(self.offset_width) {
                     continue;
                 }
                 let child_heap_offset = iblock_heap_offset
@@ -304,12 +304,12 @@ impl FractalHeapLayout {
                 }
                 return Ok(Some(match child_rows {
                     Some(nrows) => FractalHeapChild::Indirect {
-                        addr: StoredAddress::new(child_addr),
+                        addr: RelativeAddress::new(child_addr),
                         nrows,
                         heap_offset: child_heap_offset,
                     },
                     None => FractalHeapChild::Direct {
-                        addr: StoredAddress::new(child_addr),
+                        addr: RelativeAddress::new(child_addr),
                         block_size: slot_size,
                         heap_offset: child_heap_offset,
                     },
@@ -331,7 +331,7 @@ pub enum FractalHeapChild {
     /// A direct block.
     Direct {
         /// The address of the block.
-        addr: StoredAddress,
+        addr: RelativeAddress,
         /// The size of the block in bytes.
         block_size: u64,
         /// The heap offset the space of the block begins at.
@@ -340,7 +340,7 @@ pub enum FractalHeapChild {
     /// An indirect block.
     Indirect {
         /// The address of the block.
-        addr: StoredAddress,
+        addr: RelativeAddress,
         /// The number of rows of the block.
         nrows: u16,
         /// The heap offset the space of the block begins at.

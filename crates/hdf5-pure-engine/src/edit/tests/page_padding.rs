@@ -1,11 +1,11 @@
 use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_space::__private::{Extent, PageTransition, PageType, SessionSpace};
 use rstest::rstest;
@@ -47,7 +47,11 @@ fn page_padding_preserves_addresses_and_records_only_complete_gaps(
     );
     assert_eq!(
         engine.space.pending_padding(PageType::Meta).unwrap(),
-        [Extent::new(StoredAddress::new(start + 19 - base), ByteLength::new(gap)).unwrap()]
+        [Extent::new(
+            RelativeAddress::new(start + 19 - base),
+            ByteLength::new(gap)
+        )
+        .unwrap()]
     );
     assert_eq!(engine.space.pending_padding(PageType::Raw).unwrap(), []);
     assert_eq!(

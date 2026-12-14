@@ -1,6 +1,6 @@
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
 use hdf5_pure_core::{
-    BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, StoredAddress,
+    BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::{
     DecodeFrame, DecodePrefix, FormatWidths, LocalHeapHeader, LocalHeapLocator,
@@ -70,7 +70,7 @@ fn local_heap_header_decodes_independent_widths_and_reserved_bytes(
     assert_eq!(header.free_list_head_offset(), free_list_head);
     assert_eq!(
         header.data_segment_address(),
-        StoredAddress::new(data_segment_address),
+        RelativeAddress::new(data_segment_address),
     );
 
     assert_eq!(
@@ -176,7 +176,7 @@ fn local_heap_header_accepts_narrower_undefined_sentinel_at_wider_offset_width(
     let (wire_widths, format_widths) = widths(offsets, LengthWidth::Four);
     let bytes = header_bytes(wire_widths, 32, 1, address);
     let header = LocalHeapHeader::decode_frame(&bytes, format_widths).unwrap();
-    assert_eq!(header.data_segment_address(), StoredAddress::new(address));
+    assert_eq!(header.data_segment_address(), RelativeAddress::new(address));
 }
 
 #[test]
@@ -186,9 +186,13 @@ fn local_heap_locator_preserves_physical_region_and_overflow_errors() {
     let short_range = FileRange::new(PhysicalAddress::new(512), 31).unwrap();
     let short_region = FileRegion::new(short_range, &bytes[..31]).unwrap();
     assert_eq!(
-        LocalHeapLocator::new(format_widths, BaseAddress::new(512), StoredAddress::new(0))
-            .parse(short_region)
-            .unwrap_err(),
+        LocalHeapLocator::new(
+            format_widths,
+            BaseAddress::new(512),
+            RelativeAddress::new(0)
+        )
+        .parse(short_region)
+        .unwrap_err(),
         FormatError::InsufficientRegion {
             required_start: 512,
             required_length: 32,
@@ -201,7 +205,7 @@ fn local_heap_locator_preserves_physical_region_and_overflow_errors() {
     let header_range = FileRange::new(PhysicalAddress::new(0), 32).unwrap();
     let header_region = FileRegion::new(header_range, &overflow_bytes).unwrap();
     assert_eq!(
-        LocalHeapLocator::new(format_widths, BaseAddress::new(0), StoredAddress::new(0))
+        LocalHeapLocator::new(format_widths, BaseAddress::new(0), RelativeAddress::new(0))
             .parse(header_region)
             .unwrap_err(),
         FormatError::OffsetOverflow {

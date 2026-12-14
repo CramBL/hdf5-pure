@@ -7,7 +7,7 @@ use hdf5_pure_core::__private::{
     AddressRangeExt, BaseAddressExt, FileRange, MetadataBytesExt, MetadataFrame, ReadAt,
 };
 use hdf5_pure_core::{
-    AddressRange, BaseAddress, FormatError, MetadataBytes, PhysicalAddress, StoredAddress,
+    AddressRange, BaseAddress, FormatError, MetadataBytes, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::Narrow;
 
@@ -43,7 +43,10 @@ impl<'a> StoredBytes<'a> {
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedSourceEof`] if the interval ends beyond the view.
-    pub fn borrow_range(self, range: AddressRange<StoredAddress>) -> Result<&'a [u8], FormatError> {
+    pub fn borrow_range(
+        self,
+        range: AddressRange<RelativeAddress>,
+    ) -> Result<&'a [u8], FormatError> {
         range.slice(self.frame.bytes())
     }
 
@@ -60,7 +63,7 @@ impl<'a> StoredBytes<'a> {
     /// [`FormatError::UnexpectedSourceEof`] if the end exceeds the image's physical end.
     fn physical_range(
         self,
-        address: StoredAddress,
+        address: RelativeAddress,
         length: usize,
     ) -> Result<FileRange, FormatError> {
         let start = BaseAddress::new(self.frame.origin().get()).resolve(address)?;
@@ -75,19 +78,19 @@ impl<'a> StoredBytes<'a> {
     }
 }
 
-impl ReadAt<StoredAddress> for StoredBytes<'_> {
+impl ReadAt<RelativeAddress> for StoredBytes<'_> {
     fn len(&self) -> u64 {
         self.frame.bytes().len().to_u64()
     }
     fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
         Ok(self.frame.origin())
     }
-    fn read_into(&self, address: StoredAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+    fn read_into(&self, address: RelativeAddress, buf: &mut [u8]) -> Result<(), FormatError> {
         self.physical_range(address, buf.len())?;
         buf.copy_from_slice(self.borrow_range(AddressRange::new(address, buf.len().to_u64())?)?);
         Ok(())
     }
-    fn read_bytes(&self, address: StoredAddress, len: usize) -> Result<Vec<u8>, FormatError> {
+    fn read_bytes(&self, address: RelativeAddress, len: usize) -> Result<Vec<u8>, FormatError> {
         let range = AddressRange::new(address, len.to_u64())?;
         if range.end().get() > self.len() {
             return Err(FormatError::UnexpectedSourceEof {
@@ -101,7 +104,7 @@ impl ReadAt<StoredAddress> for StoredBytes<'_> {
     }
     fn read_metadata(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         len: usize,
     ) -> Result<MetadataBytes<'_>, FormatError> {
         let physical = self.physical_range(address, len)?;
@@ -112,7 +115,7 @@ impl ReadAt<StoredAddress> for StoredBytes<'_> {
     }
     fn read_metadata_bytes(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         len: usize,
     ) -> Result<Vec<u8>, FormatError> {
         Ok(self.read_metadata(address, len)?.into_vec())

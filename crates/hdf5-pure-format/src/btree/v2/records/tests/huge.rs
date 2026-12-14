@@ -4,8 +4,8 @@ use alloc::vec::Vec;
 use rstest::rstest;
 
 use super::*;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::btree::v2::BTreeV2Header;
 use crate::bytes;
 use crate::codec::{DecodeFrame, DecodePrefix};
@@ -35,7 +35,7 @@ fn huge_tracker_records_select_the_heap_encoding(
         },
     )
     .unwrap();
-    header.btree_huge_objects_address = StoredAddress::new(0x200);
+    header.btree_huge_objects_address = RelativeAddress::new(0x200);
     header.heap_id_length = if direct { 29 } else { 3 };
     let decoded_size = if filter_count == 0 { 17 } else { 1024 };
     if filtered {
@@ -80,7 +80,7 @@ fn huge_tracker_records_select_the_heap_encoding(
         node_size: 512,
         record_size: u16::try_from(data.len()).unwrap(),
         depth: 0,
-        root_node_address: StoredAddress::new(0x400),
+        root_node_address: RelativeAddress::new(0x400),
         num_records_in_root: 1,
         total_records: 1,
     };
@@ -91,7 +91,7 @@ fn huge_tracker_records_select_the_heap_encoding(
         HugeObjectTrackerRecord::Indirect(record) => assert_eq!(
             record,
             HugeObjectRecord {
-                address: StoredAddress::new(0x1234),
+                address: RelativeAddress::new(0x1234),
                 length: 17,
                 id: 261
             }
@@ -99,19 +99,19 @@ fn huge_tracker_records_select_the_heap_encoding(
         HugeObjectTrackerRecord::Direct(record) => assert_eq!(
             record,
             HugeObjectDirectRecord {
-                address: StoredAddress::new(0x1234),
+                address: RelativeAddress::new(0x1234),
                 length: 17
             }
         ),
         HugeObjectTrackerRecord::FilteredIndirect(record) => {
             assert_eq!(record.id(), 261);
-            assert_eq!(record.location().address(), StoredAddress::new(0x1234));
+            assert_eq!(record.location().address(), RelativeAddress::new(0x1234));
             assert_eq!(record.location().encoded_size(), 17);
             assert_eq!(record.location().filter_mask(), 0);
             assert_eq!(record.location().decoded_size(), decoded_size);
         }
         HugeObjectTrackerRecord::FilteredDirect(record) => {
-            assert_eq!(record.location().address(), StoredAddress::new(0x1234));
+            assert_eq!(record.location().address(), RelativeAddress::new(0x1234));
             assert_eq!(record.location().encoded_size(), 17);
             assert_eq!(record.location().filter_mask(), 0);
             assert_eq!(record.location().decoded_size(), decoded_size);
@@ -147,7 +147,7 @@ fn filtered_huge_record_contexts_reject_wrong_tracker_headers(
         record_size,
         node_size: 512,
         depth: 0,
-        root_node_address: StoredAddress::new(0x400),
+        root_node_address: RelativeAddress::new(0x400),
         num_records_in_root: 1,
         total_records: 1,
     };
@@ -203,7 +203,7 @@ fn an_encoded_huge_object_record_decodes_to_its_fields(
     #[values(LengthWidth::Four, LengthWidth::Eight)] length_width: LengthWidth,
 ) {
     let record = HugeObjectRecord {
-        address: StoredAddress::new(0x1234),
+        address: RelativeAddress::new(0x1234),
         length: 700,
         id: 3,
     };
@@ -255,7 +255,7 @@ fn a_direct_huge_object_record_decodes_to_its_fields(
             },
         ),
         Ok(HugeObjectDirectRecord {
-            address: StoredAddress::new(0x1234),
+            address: RelativeAddress::new(0x1234),
             length: 700,
         })
     );
@@ -272,7 +272,7 @@ fn direct_huge_record_fields_are_checked_before_appending(
     #[case] expected: Result<Vec<u8>, FormatError>,
 ) {
     let record = HugeObjectDirectRecord {
-        address: StoredAddress::new(address),
+        address: RelativeAddress::new(address),
         length,
     };
     let mut bytes = vec![0xa5];
@@ -380,7 +380,7 @@ fn unfiltered_huge_record_codecs_enforce_consumed_length_trailing_bytes_and_trun
     };
 
     let indirect_expected = HugeObjectRecord {
-        address: StoredAddress::new(0x1234),
+        address: RelativeAddress::new(0x1234),
         length: 17,
         id: 261,
     };
@@ -419,7 +419,7 @@ fn unfiltered_huge_record_codecs_enforce_consumed_length_trailing_bytes_and_trun
     );
 
     let direct_expected = HugeObjectDirectRecord {
-        address: StoredAddress::new(0x1234),
+        address: RelativeAddress::new(0x1234),
         length: 17,
     };
     let mut direct_bytes = Vec::new();

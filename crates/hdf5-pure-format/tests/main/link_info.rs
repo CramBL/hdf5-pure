@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
     AttributeInfoMessage, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode,
@@ -59,14 +59,14 @@ fn link_info_fields_agree_with_independent_bytes(
         CreationIndex::Undefined => LinkCreationOrderIndex::Undefined,
         CreationIndex::Defined(value) => {
             assert_eq!(value, creation_index_address);
-            LinkCreationOrderIndex::Defined(StoredAddress::new(value))
+            LinkCreationOrderIndex::Defined(RelativeAddress::new(value))
         }
     };
     let message = LinkInfoMessage::new(
         offset_width,
         maximum,
-        heap.map(StoredAddress::new),
-        Some(StoredAddress::new(name_index_address)),
+        heap.map(RelativeAddress::new),
+        Some(RelativeAddress::new(name_index_address)),
         creation_order_index,
     )
     .unwrap();
@@ -74,10 +74,13 @@ fn link_info_fields_agree_with_independent_bytes(
     assert_eq!(decoded, message);
     assert_eq!(decoded.offset_width(), offset_width);
     assert_eq!(decoded.max_creation_order(), maximum);
-    assert_eq!(decoded.fractal_heap_address(), heap.map(StoredAddress::new));
+    assert_eq!(
+        decoded.fractal_heap_address(),
+        heap.map(RelativeAddress::new)
+    );
     assert_eq!(
         decoded.btree_name_index_address(),
-        Some(StoredAddress::new(name_index_address))
+        Some(RelativeAddress::new(name_index_address))
     );
     assert_eq!(decoded.creation_order_index(), creation_order_index);
     assert_eq!(message.to_bytes().unwrap(), expected);
@@ -271,7 +274,7 @@ fn group_header_records_match_independent_bytes_in_wire_order(
         core::iter::once(write::Link::hard(
             OffsetWidth::Four,
             "child",
-            StoredAddress::new(0x4321),
+            RelativeAddress::new(0x4321),
             Some(13),
             CharacterSet::Ascii,
         )),
@@ -316,8 +319,8 @@ fn a_group_header_rejects_inline_links_with_dense_storage() {
     let info = LinkInfoMessage::new(
         OffsetWidth::Four,
         None,
-        Some(StoredAddress::new(0x1234)),
-        Some(StoredAddress::new(0x5678)),
+        Some(RelativeAddress::new(0x1234)),
+        Some(RelativeAddress::new(0x5678)),
         LinkCreationOrderIndex::Absent,
     )
     .unwrap();
@@ -438,7 +441,7 @@ fn hard_link(offset_width: OffsetWidth) -> write::Link<'static> {
     write::Link::hard(
         offset_width,
         "child",
-        StoredAddress::new(0x4321),
+        RelativeAddress::new(0x4321),
         None,
         CharacterSet::Ascii,
     )
@@ -453,7 +456,7 @@ fn link_info_construction_rejects_the_undefined_marker_as_a_defined_address(
     #[case] field: usize,
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] width: OffsetWidth,
 ) {
-    let sentinel = StoredAddress::undefined(width);
+    let sentinel = RelativeAddress::undefined(width);
     assert_eq!(
         construction_at(width, field, sentinel).unwrap_err(),
         FormatError::DefinedAddressIsUndefined {
@@ -471,7 +474,7 @@ fn link_info_construction_rejects_an_address_outside_its_width(
     #[case] field: usize,
     #[values(OffsetWidth::Two, OffsetWidth::Four)] width: OffsetWidth,
 ) {
-    let address = StoredAddress::new(StoredAddress::undefined(width).get() + 1);
+    let address = RelativeAddress::new(RelativeAddress::undefined(width).get() + 1);
     assert_eq!(
         construction_at(width, field, address).unwrap_err(),
         FormatError::AddressTooLarge {
@@ -494,9 +497,9 @@ fn link_info_construction_checks_addresses_in_wire_order(
         LinkInfoMessage::new(
             OffsetWidth::Two,
             None,
-            heap.map(StoredAddress::new),
-            name_index_address.map(StoredAddress::new),
-            LinkCreationOrderIndex::Defined(StoredAddress::new(creation_index_address))
+            heap.map(RelativeAddress::new),
+            name_index_address.map(RelativeAddress::new),
+            LinkCreationOrderIndex::Defined(RelativeAddress::new(creation_index_address))
         )
         .unwrap_err(),
         expected,
@@ -690,14 +693,14 @@ fn link_info_fixture(
         CreationIndex::Absent => LinkCreationOrderIndex::Absent,
         CreationIndex::Undefined => LinkCreationOrderIndex::Undefined,
         CreationIndex::Defined(address) => {
-            LinkCreationOrderIndex::Defined(StoredAddress::new(address))
+            LinkCreationOrderIndex::Defined(RelativeAddress::new(address))
         }
     };
     let message = LinkInfoMessage::new(
         offset_width,
         maximum,
-        Some(StoredAddress::new(heap)),
-        Some(StoredAddress::new(name_index)),
+        Some(RelativeAddress::new(heap)),
+        Some(RelativeAddress::new(name_index)),
         creation_order_index,
     )
     .unwrap();
@@ -707,7 +710,7 @@ fn link_info_fixture(
 fn construction_at(
     width: OffsetWidth,
     field: usize,
-    address: StoredAddress,
+    address: RelativeAddress,
 ) -> Result<LinkInfoMessage, FormatError> {
     LinkInfoMessage::new(
         width,

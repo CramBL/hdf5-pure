@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use super::block::{self, Addresses, Bitmap, ExtensibleArrayBlockWriter};
 use super::plan::{BlockLocation, HEADER_BLOCK, INDEX_BLOCK};
 use super::{ExtensibleArrayBlock, ExtensibleArrayPlacement};
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes::UnexpectedEof;
 use crate::chunk_record::IndexSlots;
 use crate::codec::{Encode, Sealed};
@@ -45,8 +45,8 @@ impl ExtensibleArrayPlacement<'_> {
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::StoredAddress;
-/// use hdf5_pure_core::__private::StoredAddressExt;
+/// use hdf5_pure_core::RelativeAddress;
+/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 /// use hdf5_pure_format::__private::ExtensibleArrayPlan;
 /// use hdf5_pure_format::__private::FormatWidths;
@@ -62,7 +62,7 @@ impl ExtensibleArrayPlacement<'_> {
 ///     FormatWidths::from_sizes(8, 8)?,
 ///     false,
 /// )?;
-/// let addresses = [1_024, 4_096].map(StoredAddress::new);
+/// let addresses = [1_024, 4_096].map(RelativeAddress::new);
 /// let placement = plan.place(&addresses)?;
 /// let encoding = placement.encoding(&slots)?;
 /// let mut output = Vec::new();
@@ -181,7 +181,7 @@ pub struct ExtensibleArrayEmission<'a> {
 
 impl ExtensibleArrayEmission<'_> {
     /// Returns the stored start address of the complete allocation.
-    pub fn address(&self) -> StoredAddress {
+    pub fn address(&self) -> RelativeAddress {
         self.encoding.placement.ranges()[self.index].start()
     }
 
@@ -290,7 +290,7 @@ mod tests {
     use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::FileRange;
     use hdf5_pure_core::__private::FileRegion;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::PhysicalAddress;
     use rstest::rstest;
@@ -309,7 +309,7 @@ mod tests {
     fn chunks(count: usize, filtered: bool) -> Vec<ChunkRecord> {
         (0..count)
             .map(|index| ChunkRecord {
-                address: StoredAddress::new(256 + u64::try_from(index).unwrap() * 8),
+                address: RelativeAddress::new(256 + u64::try_from(index).unwrap() * 8),
                 stored_size: if filtered { 3 } else { 8 },
                 filter_mask: if filtered { 5 } else { 0 },
             })
@@ -346,7 +346,7 @@ mod tests {
         let records = chunks(count, filtered);
         let slots = IndexSlots::dense(&records);
         let plan = plan([32, 4, 4, 16, 10], &slots, 8, filtered);
-        let mut cursor = StoredAddress::new(512);
+        let mut cursor = RelativeAddress::new(512);
         let addresses: Vec<_> = plan
             .block_lengths()
             .map(|length| {
@@ -370,7 +370,7 @@ mod tests {
             plan.widths().offsets,
             plan.widths().lengths,
             filtered,
-            StoredAddress::new(512),
+            RelativeAddress::new(512),
         )
         .unwrap();
         assert_eq!(actual, expected);
@@ -395,7 +395,9 @@ mod tests {
         let plan = plan(creation, &slots, width, filtered);
         let stride = plan.block_lengths().max().unwrap() + 17;
         let addresses: Vec<_> = (0..plan.blocks().len())
-            .map(|index| StoredAddress::new(128 + stride * (plan.blocks().len() - index).to_u64()))
+            .map(|index| {
+                RelativeAddress::new(128 + stride * (plan.blocks().len() - index).to_u64())
+            })
             .collect();
         let placement = plan.place(&addresses).unwrap();
         let encoding = placement.encoding(&slots).unwrap();
@@ -488,7 +490,7 @@ mod tests {
         let slots = IndexSlots::new(&records, &[506, 546, 666], 700).unwrap();
         let plan = plan([16, 2, 2, 8, 5], &slots, 8, false);
         let addresses: Vec<_> = (0..plan.blocks().len())
-            .map(|index| StoredAddress::new(1_024 + index.to_u64() * 4_096))
+            .map(|index| RelativeAddress::new(1_024 + index.to_u64() * 4_096))
             .collect();
         let placement = plan.place(&addresses).unwrap();
         let encoding = placement.encoding(&slots).unwrap();
@@ -514,7 +516,7 @@ mod tests {
         let predecessor = IndexSlots::new(&records, &[506], 700).unwrap();
         let plan = plan([16, 2, 2, 8, 5], &predecessor, 8, false);
         let addresses: Vec<_> = (0..plan.blocks().len())
-            .map(|index| StoredAddress::new(1_024 + index.to_u64() * 4_096))
+            .map(|index| RelativeAddress::new(1_024 + index.to_u64() * 4_096))
             .collect();
         let placement = plan.place(&addresses).unwrap();
         let actual = IndexSlots::new(&records, &[546], 700).unwrap();
@@ -536,7 +538,7 @@ mod tests {
     fn independent_empty_initialization_matches_existing_canonical_bytes() {
         let slots = IndexSlots::dense(&[]);
         let plan = plan([32, 4, 4, 16, 10], &slots, 8, true);
-        let addresses = [StoredAddress::new(1_024), StoredAddress::new(128)];
+        let addresses = [RelativeAddress::new(1_024), RelativeAddress::new(128)];
         let placement = plan.place(&addresses).unwrap();
         let encoding = placement.encoding(&slots).unwrap();
         let mut output = Vec::new();
@@ -563,7 +565,7 @@ mod tests {
         let slots = IndexSlots::new(&records, &[0, 8, 32, 200], 201).unwrap();
         let plan = plan([24, 8, 2, 8, 8], &slots, 8, true);
         let addresses: Vec<_> = (0..plan.blocks().len())
-            .map(|index| StoredAddress::new(1_024 + index.to_u64() * 4_096))
+            .map(|index| RelativeAddress::new(1_024 + index.to_u64() * 4_096))
             .collect();
         let placement = plan.place(&addresses).unwrap();
         let encoding = placement.encoding(&slots).unwrap();
@@ -590,7 +592,7 @@ mod tests {
         let empty = IndexSlots::dense(&[]);
         let plan = plan([32, 4, 4, 16, 10], &empty, 8, false);
         let placement = plan
-            .place(&[StoredAddress::new(0), StoredAddress::new(1_024)])
+            .place(&[RelativeAddress::new(0), RelativeAddress::new(1_024)])
             .unwrap();
         let records = chunks(1, false);
         let slots = IndexSlots::dense(&records);
@@ -619,7 +621,7 @@ mod tests {
         let original_slots = IndexSlots::new(&records, &[original], 301).unwrap();
         let plan = plan([32, 4, 4, 16, 10], &original_slots, 8, false);
         let addresses: Vec<_> = (0..plan.blocks().len())
-            .map(|index| StoredAddress::new(index.to_u64() * 4_096))
+            .map(|index| RelativeAddress::new(index.to_u64() * 4_096))
             .collect();
         let placement = plan.place(&addresses).unwrap();
         let actual_slots = IndexSlots::new(&records, &[actual], 301).unwrap();
@@ -640,14 +642,14 @@ mod tests {
         #[case] undefined: bool,
     ) {
         let records = [ChunkRecord {
-            address: StoredAddress::new(address),
+            address: RelativeAddress::new(address),
             stored_size,
             filter_mask: 0,
         }];
         let slots = IndexSlots::dense(&records);
         let plan = plan([24, 8, 2, 8, 8], &slots, 2, true);
         let placement = plan
-            .place(&[StoredAddress::new(0), StoredAddress::new(128)])
+            .place(&[RelativeAddress::new(0), RelativeAddress::new(128)])
             .unwrap();
         let error = placement.encoding(&slots).err().unwrap();
         if undefined {

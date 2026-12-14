@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use rstest::rstest;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::btree::v2::write::{BTREE_V2_NODE_SIZE, BTreeV2Plan, BTreeV2WriteDialect};
 use crate::btree::v2::{self as btree_v2, BTreeV2Header};
 use crate::codec::DecodeFrame;
@@ -38,23 +38,23 @@ fn empty_tree_constructors_use_distinct_root_representations() {
     )
     .unwrap();
     let legacy = legacy
-        .serialize(&[], StoredAddress::new(1024), OFFSET_WIDTH, LENGTH_WIDTH)
+        .serialize(&[], RelativeAddress::new(1024), OFFSET_WIDTH, LENGTH_WIDTH)
         .unwrap();
     let canonical = canonical
         .serialize(
             &[],
-            StoredAddress::undefined(OFFSET_WIDTH),
+            RelativeAddress::undefined(OFFSET_WIDTH),
             OFFSET_WIDTH,
             LENGTH_WIDTH,
         )
         .unwrap();
     let legacy_header = BTreeV2Header::decode_frame(&legacy.header, WIDTHS).unwrap();
     let canonical_header = BTreeV2Header::decode_frame(&canonical.header, WIDTHS).unwrap();
-    assert_eq!(legacy_header.root_node_address, StoredAddress::new(1024));
+    assert_eq!(legacy_header.root_node_address, RelativeAddress::new(1024));
     assert_eq!(legacy.nodes.len(), BTREE_V2_NODE_SIZE as usize);
     assert_eq!(
         canonical_header.root_node_address,
-        StoredAddress::undefined(OFFSET_WIDTH)
+        RelativeAddress::undefined(OFFSET_WIDTH)
     );
     assert_eq!(canonical.nodes, Vec::<u8>::new());
     assert_eq!(canonical_header.depth, 0);
@@ -68,7 +68,7 @@ fn nodes_are_all_one_node_size_long() {
     let image = plan
         .serialize(
             &vec![0; 5_000 * 17],
-            StoredAddress::new(4_096),
+            RelativeAddress::new(4_096),
             OFFSET_WIDTH,
             LENGTH_WIDTH,
         )
@@ -81,9 +81,14 @@ fn nodes_are_all_one_node_size_long() {
 fn serialization_rejects_a_record_buffer_of_another_length() {
     let plan = BTreeV2Plan::new(8, 2, 17, BTREE_V2_NODE_SIZE, OFFSET_WIDTH).expect("plannable");
     assert_eq!(
-        plan.serialize(&[0; 35], StoredAddress::new(0), OFFSET_WIDTH, LENGTH_WIDTH)
-            .map(|_| ())
-            .unwrap_err(),
+        plan.serialize(
+            &[0; 35],
+            RelativeAddress::new(0),
+            OFFSET_WIDTH,
+            LENGTH_WIDTH
+        )
+        .map(|_| ())
+        .unwrap_err(),
         FormatError::Internal("record buffer length differs from the planned records".into())
     );
 }
@@ -91,7 +96,7 @@ fn serialization_rejects_a_record_buffer_of_another_length() {
 #[test]
 fn a_planned_tree_parses_back_to_its_header_and_records() {
     let records: Vec<u8> = (0..34).collect();
-    let nodes_address = StoredAddress::new(crate::btree::v2::btree_v2_header_size(
+    let nodes_address = RelativeAddress::new(crate::btree::v2::btree_v2_header_size(
         OFFSET_WIDTH,
         LENGTH_WIDTH,
     ) as u64);
@@ -128,13 +133,13 @@ fn serialization_preserves_representable_node_ranges(#[case] start: u64) {
     let image = plan
         .serialize(
             &[0; 34],
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             OFFSET_WIDTH,
             LENGTH_WIDTH,
         )
         .unwrap();
     let header = BTreeV2Header::decode_frame(&image.header, WIDTHS).unwrap();
-    assert_eq!(header.root_node_address, StoredAddress::new(start));
+    assert_eq!(header.root_node_address, RelativeAddress::new(start));
     assert_eq!(header.total_records, 2);
     assert_eq!(image.nodes.len(), 512);
 }
@@ -146,7 +151,7 @@ fn serialization_rejects_an_overflowing_node_range() {
     let error = plan
         .serialize(
             &[0; 34],
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             OFFSET_WIDTH,
             LENGTH_WIDTH,
         )

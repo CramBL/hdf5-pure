@@ -2,8 +2,8 @@
 
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::ChunkRecord;
 
 /// Returns `n` records 8 bytes apart from address 0x100, of 8 bytes each or, where `has_filters` is
@@ -11,7 +11,7 @@ use hdf5_pure_format::__private::ChunkRecord;
 pub(crate) fn chunks(n: u64, has_filters: bool) -> Vec<ChunkRecord> {
     (0..n)
         .map(|i| ChunkRecord {
-            address: StoredAddress::new(0x100 + i * 8),
+            address: RelativeAddress::new(0x100 + i * 8),
             stored_size: if has_filters { 8 + (i % 7) } else { 8 },
             filter_mask: 0,
         })

@@ -5,8 +5,8 @@ use hdf5_pure_core::Superblock as CoreSuperblock;
 use hdf5_pure_core::SuperblockStatus;
 
 use crate::address::BaseAddress;
-use crate::address::DecodedStoredAddress;
-use crate::address::StoredAddress;
+use crate::address::DecodedRelativeAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::codec::{Encode, Sealed};
@@ -99,9 +99,9 @@ impl Superblock {
         layout: ModernSuperblockLayout,
         status: SuperblockStatus,
         base: BaseAddress,
-        extension: Option<StoredAddress>,
+        extension: Option<RelativeAddress>,
         eof: PhysicalAddress,
-        root: StoredAddress,
+        root: RelativeAddress,
     ) -> Result<Self, FormatError> {
         let flags = match status {
             SuperblockStatus::Two(flags) | SuperblockStatus::Three(flags) => flags,
@@ -112,13 +112,13 @@ impl Superblock {
         let width = layout.widths.offsets;
         bytes::require_defined_offset(base.get(), width)?;
         let extension = match extension {
-            None => DecodedStoredAddress::Undefined,
+            None => DecodedRelativeAddress::Undefined,
             Some(address) if address.is_undefined(width) || address.get() == u64::MAX => {
-                DecodedStoredAddress::Undefined
+                DecodedRelativeAddress::Undefined
             }
-            Some(address) => DecodedStoredAddress::Defined(address),
+            Some(address) => DecodedRelativeAddress::Defined(address),
         }
-        .to_stored(width)?;
+        .to_relative(width)?;
         bytes::require_defined_offset(eof.get(), width)?;
         bytes::require_defined_offset(root.get(), width)?;
         Ok(Self {
@@ -150,8 +150,8 @@ impl Superblock {
     /// Writes a version 3 superblock with two-byte addresses and four-byte lengths.
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
-    /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, StoredAddress, SuperblockStatus};
+    /// use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
+    /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, RelativeAddress, SuperblockStatus};
     /// use hdf5_pure_format::FormatError;
     /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::__private::{FormatWidths, ModernSuperblockLayout};
@@ -163,7 +163,7 @@ impl Superblock {
     ///     BaseAddress::new(512),
     ///     None,
     ///     PhysicalAddress::new(640),
-    ///     StoredAddress::new(24),
+    ///     RelativeAddress::new(24),
     /// )?;
     /// let mut output = [0xa5; write::Superblock::MAX_ENCODED_SIZE];
     /// let written = superblock.write_into(&mut output)?;

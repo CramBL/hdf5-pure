@@ -20,13 +20,13 @@ use std::path::Path;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileSpaceSettingsExt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DatatypeLocation;
@@ -330,13 +330,13 @@ impl Object {
         let dense = self.dense()?;
         let info = dense
             .as_ref()
-            .map(|dense| dense.attribute_info_for_heap(StoredAddress::ZERO))
+            .map(|dense| dense.attribute_info_for_heap(RelativeAddress::ZERO))
             .transpose()?;
         let (header, data, data_measure, array_payload, links, dense_links) = match &self.kind {
             Kind::Dataset(dataset) => {
                 let chunks = self.chunks()?;
                 let (measured, array_payload) = dataset.measure_source(
-                    StoredAddress::ZERO,
+                    RelativeAddress::ZERO,
                     chunks.as_ref(),
                     info.as_ref(),
                     libver,
@@ -345,7 +345,7 @@ impl Object {
                 (
                     measured.header_len as u64,
                     Some(Allocation {
-                        address: StoredAddress::ZERO,
+                        address: RelativeAddress::ZERO,
                         length: measured.data.length()?,
                     }),
                     measured.data,
@@ -378,7 +378,7 @@ impl Object {
                 };
                 let link_info = plan
                     .as_ref()
-                    .map(|plan| plan.link_info(StoredAddress::ZERO))
+                    .map(|plan| plan.link_info(RelativeAddress::ZERO))
                     .transpose()
                     .map_err(super::dense_link_error)?;
                 let header = group_header(
@@ -397,7 +397,7 @@ impl Object {
                     layout::DataMeasure::new(ByteLength::new(0), layout::DataKind::Contiguous),
                     None,
                     plan.as_ref().map(|plan| Allocation {
-                        address: StoredAddress::ZERO,
+                        address: RelativeAddress::ZERO,
                         length: ByteLength::new(plan.serialized_len()),
                     }),
                     link_info
@@ -422,11 +422,11 @@ impl Object {
         Ok(Record {
             metadata: ObjectAllocation {
                 header: Allocation {
-                    address: StoredAddress::ZERO,
+                    address: RelativeAddress::ZERO,
                     length: ByteLength::new(header),
                 },
                 attributes: dense.map(|dense| Allocation {
-                    address: StoredAddress::ZERO,
+                    address: RelativeAddress::ZERO,
                     length: ByteLength::new(dense.blob_len()),
                 }),
                 links,
@@ -659,7 +659,7 @@ pub struct Plan<S> {
     libver: LibVer,
     extension: Option<(Allocation, Vec<u8>)>,
     managers: Vec<EncodedManager>,
-    end: StoredAddress,
+    end: RelativeAddress,
 }
 
 const SUPERBLOCK_LAYOUT: ModernSuperblockLayout = ModernSuperblockLayout::new(super::WIDTHS);
@@ -698,7 +698,7 @@ impl<S: ObjectSource> Plan<S> {
         let aggregated = paged.is_none()
             && (threshold.is_some()
                 || settings.is_some_and(|settings| settings.strategy() == FileSpaceStrategy::Aggr));
-        let first_allocation = StoredAddress::new(SUPERBLOCK_LAYOUT.encoded_size().to_u64());
+        let first_allocation = RelativeAddress::new(SUPERBLOCK_LAYOUT.encoded_size().to_u64());
         let mut allocation = FileAllocation::new(first_allocation, aggregated, threshold);
         let mut collections = paged
             .map(|settings| layout::PagedCollections::new(first_allocation, settings.page_size()));
@@ -1081,7 +1081,7 @@ impl<S: ObjectSource> Plan<S> {
     /// # Errors
     ///
     /// Returns [`FormatError::Internal`] if `index` is outside the plan.
-    fn address_at(&self, index: usize) -> Result<StoredAddress, Error> {
+    fn address_at(&self, index: usize) -> Result<RelativeAddress, Error> {
         Ok(self
             .records
             .get(index)
@@ -1096,7 +1096,7 @@ impl<S: ObjectSource> Plan<S> {
     /// # Errors
     ///
     /// Propagates errors from [`ObjectSource::datatype_index`] and [`Self::address_at`].
-    fn target_address(&self, target: &ObjectTarget) -> Result<StoredAddress, Error> {
+    fn target_address(&self, target: &ObjectTarget) -> Result<RelativeAddress, Error> {
         self.address_at(self.source.datatype_index(target)?)
     }
 
@@ -1106,7 +1106,7 @@ impl<S: ObjectSource> Plan<S> {
     ///
     /// Returns [`FormatError::Internal`] if a resolved index is outside the plan. Propagates
     /// path resolution errors.
-    fn address(&self, path: &ObjectPathBuf) -> Result<StoredAddress, Error> {
+    fn address(&self, path: &ObjectPathBuf) -> Result<RelativeAddress, Error> {
         Ok(self
             .records
             .get(self.source.resolve(path)?)
@@ -1311,7 +1311,7 @@ impl DenseLinks {
     fn new(info: &LinkInfoMessage, phase_change: GroupPhaseChange) -> Result<Self, FormatError> {
         let creation_order =
             LinkCreationPolicy::from_info(info).map_err(|_error| inconsistent())?;
-        if info.fractal_heap_address() != Some(StoredAddress::ZERO) {
+        if info.fractal_heap_address() != Some(RelativeAddress::ZERO) {
             return Err(inconsistent());
         }
         let creation_index_offset = match info.creation_order_index() {
@@ -1527,7 +1527,7 @@ impl Record {
     ///
     /// Returns [`FormatError::Internal`] if separate array placement has no blocks. Propagates
     /// consecutive address errors from [`layout::DataMeasure::array_address`].
-    fn array_address(&self) -> Result<Option<StoredAddress>, FormatError> {
+    fn array_address(&self) -> Result<Option<RelativeAddress>, FormatError> {
         match &self.array {
             Some(array) => array.address().map(Some),
             None => self
@@ -1647,7 +1647,7 @@ fn reserve_metadata(
 /// The superblock extension, serialized managers, and stored end of allocation.
 struct FileLayout {
     extension: Option<(Allocation, Vec<u8>)>,
-    end: StoredAddress,
+    end: RelativeAddress,
     managers: Vec<EncodedManager>,
 }
 
@@ -1806,7 +1806,7 @@ fn links_at(
                                 .header
                                 .address
                         }
-                        None if index < source.len() => StoredAddress::ZERO,
+                        None if index < source.len() => RelativeAddress::ZERO,
                         None => return Err(inconsistent().into()),
                     };
                     link.set_hard_target(address, super::OFFSET_WIDTH)
@@ -1912,7 +1912,7 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::AttrValue;
     use hdf5_pure_core::CharacterSet;
     #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -1921,7 +1921,7 @@ mod tests {
     use hdf5_pure_core::FileSpaceStrategy;
     use hdf5_pure_core::MaxExtent;
     use hdf5_pure_core::PhysicalAddress;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private as format;
     use hdf5_pure_format::__private::ChunkRecord;
     use hdf5_pure_format::__private::ChunkedLayoutFlags;
@@ -1972,7 +1972,7 @@ mod tests {
     #[case::maximum(None)]
     fn dense_link_geometry_matches_the_full_plan(#[case] address: Option<u64>) {
         let links: Vec<_> = (0..9)
-            .map(|index| file_writer::make_link(&format!("d{index:04}"), StoredAddress::new(100)))
+            .map(|index| file_writer::make_link(&format!("d{index:04}"), RelativeAddress::new(100)))
             .collect();
         let plan = file_writer::dense_links_plan(
             crate::file_writer::WIDTHS,
@@ -1982,12 +1982,12 @@ mod tests {
         .unwrap()
         .unwrap();
         let geometry = DenseLinks::new(
-            &plan.link_info(StoredAddress::new(0)).unwrap(),
+            &plan.link_info(RelativeAddress::new(0)).unwrap(),
             LinkPhaseChange::default().group_phase_change(),
         )
         .unwrap();
         let span = Allocation {
-            address: StoredAddress::new(address.unwrap_or(u64::MAX - plan.serialized_len())),
+            address: RelativeAddress::new(address.unwrap_or(u64::MAX - plan.serialized_len())),
             length: ByteLength::new(plan.serialized_len()),
         };
         assert_eq!(
@@ -2005,12 +2005,12 @@ mod tests {
     ) {
         let plan = tracked_dense_plan(indexed);
         let geometry = DenseLinks::new(
-            &plan.link_info(StoredAddress::ZERO).unwrap(),
+            &plan.link_info(RelativeAddress::ZERO).unwrap(),
             LinkPhaseChange::default().group_phase_change(),
         )
         .unwrap();
         let span = Allocation {
-            address: StoredAddress::new(address),
+            address: RelativeAddress::new(address),
             length: ByteLength::new(plan.serialized_len()),
         };
         assert_eq!(
@@ -2031,7 +2031,7 @@ mod tests {
                     format!("d{index:04}").into_bytes(),
                     CharacterSet::Ascii,
                     OwnedLinkTarget::Hard {
-                        object_header_address: StoredAddress::new(100),
+                        object_header_address: RelativeAddress::new(100),
                     },
                     Some(index + 1),
                 )
@@ -2047,15 +2047,15 @@ mod tests {
 
     #[rstest]
     #[case::absent(None)]
-    #[case::zero(Some(StoredAddress::ZERO))]
+    #[case::zero(Some(RelativeAddress::ZERO))]
     fn dense_link_geometry_rejects_an_unmeasured_creation_index(
-        #[case] creation: Option<StoredAddress>,
+        #[case] creation: Option<RelativeAddress>,
     ) {
         let info = LinkInfoMessage::new(
             super::super::OFFSET_WIDTH,
             Some(17),
-            Some(StoredAddress::ZERO),
-            Some(StoredAddress::new(512)),
+            Some(RelativeAddress::ZERO),
+            Some(RelativeAddress::new(512)),
             creation.map_or(
                 LinkCreationOrderIndex::Undefined,
                 LinkCreationOrderIndex::Defined,
@@ -2080,9 +2080,9 @@ mod tests {
             &LinkInfoMessage::new(
                 super::super::OFFSET_WIDTH,
                 Some(17),
-                Some(StoredAddress::ZERO),
-                Some(StoredAddress::new(512)),
-                LinkCreationOrderIndex::Defined(StoredAddress::new(1024)),
+                Some(RelativeAddress::ZERO),
+                Some(RelativeAddress::new(512)),
+                LinkCreationOrderIndex::Defined(RelativeAddress::new(1024)),
             )
             .unwrap(),
             LinkPhaseChange::default().group_phase_change(),
@@ -2091,7 +2091,7 @@ mod tests {
         assert_eq!(
             geometry
                 .link_info(Allocation {
-                    address: StoredAddress::new(4096),
+                    address: RelativeAddress::new(4096),
                     length: ByteLength::new(length),
                 })
                 .unwrap_err(),
@@ -2109,7 +2109,7 @@ mod tests {
         #[values(None, Some(false), Some(true))] indexed: Option<bool>,
     ) {
         let links: Vec<_> = (0..9)
-            .map(|index| file_writer::make_link(&format!("d{index:04}"), StoredAddress::new(100)))
+            .map(|index| file_writer::make_link(&format!("d{index:04}"), RelativeAddress::new(100)))
             .collect();
         let plan = file_writer::dense_links_plan(
             crate::file_writer::WIDTHS,
@@ -2120,7 +2120,7 @@ mod tests {
         .unwrap();
         let plan = indexed.map(tracked_dense_plan).unwrap_or(plan);
         let geometry = DenseLinks::new(
-            &plan.link_info(StoredAddress::new(0)).unwrap(),
+            &plan.link_info(RelativeAddress::new(0)).unwrap(),
             LinkPhaseChange::default().group_phase_change(),
         )
         .unwrap();
@@ -2132,7 +2132,7 @@ mod tests {
         };
         let error = geometry
             .link_info(Allocation {
-                address: StoredAddress::new(address),
+                address: RelativeAddress::new(address),
                 length: ByteLength::new(length),
             })
             .unwrap_err();
@@ -2577,7 +2577,7 @@ mod tests {
             .filter_map(|record| record.array.as_deref())
             .map(|array| {
                 mem::size_of_val(array)
-                    + array.addresses.capacity() * mem::size_of::<StoredAddress>()
+                    + array.addresses.capacity() * mem::size_of::<RelativeAddress>()
             })
             .sum::<usize>()
             + plan
@@ -2809,7 +2809,7 @@ mod tests {
                     name.into_bytes(),
                     CharacterSet::Ascii,
                     OwnedLinkTarget::Hard {
-                        object_header_address: StoredAddress::ZERO,
+                        object_header_address: RelativeAddress::ZERO,
                     },
                     None,
                 )

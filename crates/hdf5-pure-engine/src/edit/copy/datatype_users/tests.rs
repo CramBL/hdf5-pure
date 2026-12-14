@@ -1,11 +1,11 @@
 use core::num::NonZeroU64;
 use std::collections::BTreeMap;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::FormatWidths;
@@ -253,7 +253,7 @@ fn copied_users_preserve_reference_framing_errors() {
 
 #[test]
 fn copied_user_accumulation_retains_counts_on_overflow() {
-    let address = StoredAddress::new(900);
+    let address = RelativeAddress::new(900);
     let mut users = BTreeMap::from([(address, NonZeroU64::MAX)]);
     assert_eq!(
         super::add_user(&mut users, address).unwrap_err(),
@@ -366,7 +366,7 @@ fn shared_record(msg_type: MessageType, reference: &[u8]) -> Message {
 fn dense_attribute(name: &str, address: Option<u64>) -> AttributeMessage {
     let mut attr = type_builders::build_attr_message(name, &AttrValue::I32(7)).unwrap();
     attr.datatype_location = address.map_or(DatatypeLocation::Inline, |address| {
-        DatatypeLocation::Committed(StoredAddress::new(address))
+        DatatypeLocation::Committed(RelativeAddress::new(address))
     });
     attr
 }

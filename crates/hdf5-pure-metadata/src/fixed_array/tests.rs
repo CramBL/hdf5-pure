@@ -1,9 +1,9 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRegion, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRegion, RelativeAddressExt};
 use hdf5_pure_core::{
-    AddressRange, BaseAddress, FormatError, LengthWidth, OffsetWidth, StoredAddress,
+    AddressRange, BaseAddress, FormatError, LengthWidth, OffsetWidth, RelativeAddress,
 };
 use hdf5_pure_format::__private::{ChunkRecord, FixedArrayDataBlock, FormatWidths, IndexSlots};
 use rstest::rstest;
@@ -31,7 +31,7 @@ fn image(n: u64, has_filters: bool) -> Vec<u8> {
         WIDTHS.offsets,
         WIDTHS.lengths,
         has_filters,
-        StoredAddress::new(ARRAY_AT),
+        RelativeAddress::new(ARRAY_AT),
     )
     .unwrap();
     let mut image = vec![0; usize::try_from(ARRAY_AT).unwrap()];
@@ -83,7 +83,7 @@ fn records(source: &PlacedSource) -> Result<Vec<(u64, ChunkRecord)>, FormatError
     super::read_chunks(
         &source.framed(),
         WIDTHS,
-        StoredAddress::new(ARRAY_AT),
+        RelativeAddress::new(ARRAY_AT),
         8,
         |slot, record| {
             records.push((slot, record));
@@ -105,7 +105,7 @@ fn buffered_records(image: &[u8], base: u64) -> Result<Vec<(u64, ChunkRecord)>, 
         )
         .stored(),
         WIDTHS,
-        StoredAddress::new(ARRAY_AT),
+        RelativeAddress::new(ARRAY_AT),
         8,
         |slot, record| {
             records.push((slot, record));
@@ -173,7 +173,7 @@ fn unpaged_reads_use_bounded_windows(
         )
         .stored(),
         WIDTHS,
-        StoredAddress::new(ARRAY_AT),
+        RelativeAddress::new(ARRAY_AT),
     )
     .unwrap()
     .data_block()
@@ -230,7 +230,7 @@ fn unpaged_checksum_covers_every_window_before_visiting(#[case] field: usize) {
     let result = super::read_chunks(
         &source.framed(),
         WIDTHS,
-        StoredAddress::new(ARRAY_AT),
+        RelativeAddress::new(ARRAY_AT),
         8,
         |_, _| {
             visits += 1;
@@ -347,7 +347,7 @@ fn an_array_without_a_data_block_has_no_chunks_and_only_its_header() {
         vec![(ARRAY_AT, usize::try_from(HEADER_LEN).unwrap())]
     );
     assert_eq!(
-        super::index_spans(&source.framed(), WIDTHS, StoredAddress::new(ARRAY_AT)).unwrap(),
+        super::index_spans(&source.framed(), WIDTHS, RelativeAddress::new(ARRAY_AT)).unwrap(),
         stored_ranges(vec![(ARRAY_AT, HEADER_LEN)])
     );
 }
@@ -361,7 +361,8 @@ fn the_index_spans_tile_the_array(
     let bytes = image(n, has_filters);
     let end = base + bytes.len() as u64;
     let source = PlacedSource::new(base, bytes);
-    let spans = super::index_spans(&source.framed(), WIDTHS, StoredAddress::new(ARRAY_AT)).unwrap();
+    let spans =
+        super::index_spans(&source.framed(), WIDTHS, RelativeAddress::new(ARRAY_AT)).unwrap();
     assert_eq!(
         spans,
         stored_ranges(vec![
@@ -375,9 +376,11 @@ fn the_index_spans_tile_the_array(
     );
 }
 
-fn stored_ranges(bounds: impl IntoIterator<Item = (u64, u64)>) -> Vec<AddressRange<StoredAddress>> {
+fn stored_ranges(
+    bounds: impl IntoIterator<Item = (u64, u64)>,
+) -> Vec<AddressRange<RelativeAddress>> {
     bounds
         .into_iter()
-        .map(|(start, length)| AddressRange::new(StoredAddress::new(start), length).unwrap())
+        .map(|(start, length)| AddressRange::new(RelativeAddress::new(start), length).unwrap())
         .collect()
 }

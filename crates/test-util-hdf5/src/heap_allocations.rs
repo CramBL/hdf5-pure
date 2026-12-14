@@ -2,11 +2,11 @@
 
 use std::ops::Range;
 
-use hdf5_pure_core::__private::DecodedStoredAddress;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::DecodedRelativeAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_engine::File;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
@@ -76,7 +76,7 @@ impl<'a> Heap<'a> {
                 format::free_space_manager_header_len(widths),
                 AllocationKind::ManagerHeader,
             );
-            if let DecodedStoredAddress::Defined(list) = frame.section_list_addr() {
+            if let DecodedRelativeAddress::Defined(list) = frame.section_list_addr() {
                 heap.push(
                     bytes,
                     list.get(),
@@ -528,13 +528,13 @@ impl Allocation {
     pub fn physical_extent(&self, file: &File) -> AddressRange<PhysicalAddress> {
         let (address, length) = self.extent();
         let range = AddressRange::new(
-            file.resolve_address(StoredAddress::new(address)).unwrap(),
+            file.resolve_address(RelativeAddress::new(address)).unwrap(),
             length,
         )
         .unwrap();
         assert_eq!(
             range.end(),
-            file.resolve_address(StoredAddress::new(u64::try_from(self.range.end).unwrap()))
+            file.resolve_address(RelativeAddress::new(u64::try_from(self.range.end).unwrap()))
                 .unwrap()
         );
         assert!(range.end().get() <= file.file_size());

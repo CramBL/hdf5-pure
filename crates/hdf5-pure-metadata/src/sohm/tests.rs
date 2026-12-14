@@ -2,13 +2,13 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTREE_V2_LINK_CREATION_ORDER;
 use hdf5_pure_format::__private::FHEAP_ID_LEN;
@@ -119,7 +119,7 @@ fn stored_indexes_preserve_exact_errors(
         } else {
             SohmIndexKind::List
         },
-        index_address: Some(StoredAddress::new(address)),
+        index_address: Some(RelativeAddress::new(address)),
         heap_address: None,
     };
     assert_eq!(
@@ -185,7 +185,7 @@ fn index_reader_decodes_the_same_mixed_records_from_lists_and_btrees(
             location: SohmLocation::ObjectHeader {
                 message_type: ATTRIBUTE_MESSAGE_TYPE,
                 creation_index: 2,
-                address: StoredAddress::new(0x1234),
+                address: RelativeAddress::new(0x1234),
             },
         },
         SohmRecord {
@@ -290,7 +290,7 @@ fn assert_index_records(
         btree_min: 40,
         message_count,
         kind,
-        index_address: Some(StoredAddress::new(0)),
+        index_address: Some(RelativeAddress::new(0)),
         heap_address: None,
     };
     let widths = FormatWidths {
@@ -371,7 +371,7 @@ fn an_index_with_no_address_holds_no_records() {
         message_count: 2,
         kind: SohmIndexKind::List,
         index_address: None,
-        heap_address: Some(StoredAddress::new(0x5678)),
+        heap_address: Some(RelativeAddress::new(0x5678)),
     };
     let view = stored_view(&[], 0, FORMAT_WIDTHS);
     assert!(
@@ -397,8 +397,8 @@ fn a_list_index_is_read_at_the_address_its_header_names() {
         btree_min: 40,
         message_count: 1,
         kind: SohmIndexKind::List,
-        index_address: Some(StoredAddress::new(64)),
-        heap_address: Some(StoredAddress::new(0x5678)),
+        index_address: Some(RelativeAddress::new(64)),
+        heap_address: Some(RelativeAddress::new(0x5678)),
     };
 
     let view = stored_view(&image, 0, FORMAT_WIDTHS);
@@ -422,8 +422,8 @@ fn a_message_type_no_index_covers_is_named_in_the_error() {
             btree_min: 40,
             message_count: 2,
             kind: SohmIndexKind::List,
-            index_address: Some(StoredAddress::new(0x1234)),
-            heap_address: Some(StoredAddress::new(0x5678)),
+            index_address: Some(RelativeAddress::new(0x1234)),
+            heap_address: Some(RelativeAddress::new(0x5678)),
         }],
     };
     assert_eq!(
@@ -442,7 +442,7 @@ fn an_index_without_a_heap_cannot_answer_a_lookup() {
             btree_min: 40,
             message_count: 2,
             kind: SohmIndexKind::List,
-            index_address: Some(StoredAddress::new(0x1234)),
+            index_address: Some(RelativeAddress::new(0x1234)),
             heap_address: None,
         }],
     };
@@ -475,7 +475,7 @@ fn shared_message(streaming: bool, declared: u16) -> Result<Vec<u8>, FormatError
             message_count: 0,
             kind: SohmIndexKind::List,
             index_address: None,
-            heap_address: Some(StoredAddress::new(0)),
+            heap_address: Some(RelativeAddress::new(0)),
         }],
     };
     let id = [TINY_ID_FIRST_BYTE, b'a', 0, 0, 0, 0, 0, 0];

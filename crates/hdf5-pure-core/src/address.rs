@@ -1,6 +1,6 @@
-//! Base addresses for translating stored HDF5 addresses into file positions.
+//! Base addresses for translating relative HDF5 addresses into file positions.
 //!
-//! A [`StoredAddress`] is relative to an address base. The superblock stores the encoded base,
+//! A [`RelativeAddress`] is relative to an address base. The superblock stores the encoded base,
 //! and the reader selects an effective base from the physical signature position when opening
 //! the image. The workspace crates use [`BaseAddressExt`] for checked address conversions.
 //!
@@ -17,7 +17,7 @@ use crate::width::OffsetWidth;
 /// A byte position in a physical source.
 ///
 /// Offsets count bytes from the beginning of the opened source, including any userblock prefix.
-/// The reader resolves a [`StoredAddress`] against the opened image's effective base to obtain
+/// The reader resolves a [`RelativeAddress`] against the opened image's effective base to obtain
 /// a physical position. Physical positions are represented as [`u64`] on every platform.
 ///
 /// # Examples
@@ -85,19 +85,19 @@ impl PhysicalAddress {
 
 /// An encoded address classified at the width of its field.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum DecodedStoredAddress {
+pub enum DecodedRelativeAddress {
     /// A base-relative address whose encoded bits are not all set.
-    Defined(StoredAddress),
+    Defined(RelativeAddress),
     /// The undefined address encoded with every bit of its field set.
     Undefined,
 }
 
-impl DecodedStoredAddress {
-    /// Returns the stored address bits for a field of `width` bytes.
+impl DecodedRelativeAddress {
+    /// Returns the relative address bits for a field of `width` bytes.
     ///
-    /// For [`Self::Undefined`], returns [`StoredAddress::undefined`] at `width`. For
+    /// For [`Self::Undefined`], returns [`RelativeAddress::undefined`] at `width`. For
     /// [`Self::Defined`], returns the address unchanged. Callers retain `width` separately from
-    /// the returned [`StoredAddress`].
+    /// the returned [`RelativeAddress`].
     ///
     /// # Errors
     ///
@@ -108,15 +108,15 @@ impl DecodedStoredAddress {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::{DecodedStoredAddress, FormatError, OffsetWidth};
+    /// use hdf5_pure_core::{DecodedRelativeAddress, FormatError, OffsetWidth};
     ///
-    /// let marker = DecodedStoredAddress::Undefined.to_stored(OffsetWidth::Two)?;
+    /// let marker = DecodedRelativeAddress::Undefined.to_relative(OffsetWidth::Two)?;
     /// assert_eq!(marker.get(), 0xffff);
     ///
-    /// let defined = DecodedStoredAddress::Defined(marker);
-    /// assert_eq!(defined.to_stored(OffsetWidth::Four)?, marker);
+    /// let defined = DecodedRelativeAddress::Defined(marker);
+    /// assert_eq!(defined.to_relative(OffsetWidth::Four)?, marker);
     /// assert_eq!(
-    ///     defined.to_stored(OffsetWidth::Two).unwrap_err(),
+    ///     defined.to_relative(OffsetWidth::Two).unwrap_err(),
     ///     FormatError::DefinedAddressIsUndefined {
     ///         address: 0xffff,
     ///         offset_size: 2,
@@ -125,8 +125,8 @@ impl DecodedStoredAddress {
     /// # Ok::<(), FormatError>(())
     /// ```
     #[inline]
-    pub fn to_stored(self, width: OffsetWidth) -> Result<StoredAddress, FormatError> {
-        let undefined = StoredAddress::undefined(width);
+    pub fn to_relative(self, width: OffsetWidth) -> Result<RelativeAddress, FormatError> {
+        let undefined = RelativeAddress::undefined(width);
         match self {
             Self::Undefined => Ok(undefined),
             Self::Defined(address) => {
@@ -148,12 +148,16 @@ impl DecodedStoredAddress {
     }
 }
 
-/// An absolute address used as the base for stored HDF5 addresses.
+/// A deprecated alias for [`DecodedRelativeAddress`].
+#[deprecated(note = "use `DecodedRelativeAddress` instead")]
+pub type DecodedStoredAddress = DecodedRelativeAddress;
+
+/// An absolute address used as the base for relative HDF5 addresses.
 ///
 /// [`Superblock::base_address`](crate::Superblock::base_address) holds the encoded Base Address.
 /// In a newly created file, this is the physical superblock position: zero for a plain file and
 /// the userblock size for a file with a userblock. For a relocated image, the reader uses the
-/// physical signature position as the effective base when interpreting [`StoredAddress`] values.
+/// physical signature position as the effective base when interpreting [`RelativeAddress`] values.
 ///
 /// libhdf5 sets the size of the userblock with `H5Pset_userblock`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,7 +178,7 @@ impl BaseAddress {
 /// The caller classifies undefined markers at the field's [`OffsetWidth`] before converting a
 /// defined address.
 pub trait BaseAddressExt {
-    /// The base address of a file with no userblock, where a stored address and an absolute file
+    /// The base address of a file with no userblock, where a relative address and an absolute file
     /// position are the same number.
     ///
     /// A caller passes this constant where the base shifts nothing it reads: a file it has
@@ -184,18 +188,18 @@ pub trait BaseAddressExt {
     /// Creates a base address from an encoded or effective absolute address.
     fn new(base: u64) -> Self;
 
-    /// Returns `true` if a stored address and an absolute file position are the same number.
+    /// Returns `true` if a relative address and an absolute file position are the same number.
     ///
     /// The framing helpers in `hdf5-pure` are the identity for such a file, and a streaming
     /// read passes the inner source along as it is.
     fn is_zero(&self) -> bool;
 
-    /// Resolves a stored address against this base.
+    /// Resolves a relative address against this base.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the sum exceeds [`u64::MAX`].
-    fn resolve(self, stored: StoredAddress) -> Result<PhysicalAddress, FormatError>;
+    fn resolve(self, stored: RelativeAddress) -> Result<PhysicalAddress, FormatError>;
 
     /// Returns the address of a physical position relative to this base.
     ///
@@ -205,7 +209,7 @@ pub trait BaseAddressExt {
     ///
     /// Returns [`FormatError::AddressBelowBase`] if `at` lies below the base, inside the
     /// userblock, where no HDF5 structure lives.
-    fn relative(self, at: PhysicalAddress) -> Result<StoredAddress, FormatError>;
+    fn relative(self, at: PhysicalAddress) -> Result<RelativeAddress, FormatError>;
 }
 
 #[doc(hidden)]
@@ -220,7 +224,7 @@ impl BaseAddressExt for BaseAddress {
         self.0 == 0
     }
 
-    fn resolve(self, stored: StoredAddress) -> Result<PhysicalAddress, FormatError> {
+    fn resolve(self, stored: RelativeAddress) -> Result<PhysicalAddress, FormatError> {
         stored
             .get()
             .checked_add(self.0)
@@ -231,10 +235,10 @@ impl BaseAddressExt for BaseAddress {
             })
     }
 
-    fn relative(self, at: PhysicalAddress) -> Result<StoredAddress, FormatError> {
+    fn relative(self, at: PhysicalAddress) -> Result<RelativeAddress, FormatError> {
         at.get()
             .checked_sub(self.0)
-            .map(StoredAddress::new)
+            .map(RelativeAddress::new)
             .ok_or(FormatError::AddressBelowBase {
                 address: at.get(),
                 base: self.0,
@@ -245,18 +249,18 @@ impl BaseAddressExt for BaseAddress {
 /// An HDF5 metadata address relative to the file's address base.
 ///
 /// The numeric value returned by [`get`](Self::get) is the encoded address. The reader adds the
-/// opened image's effective base when locating metadata in a physical source. A stored address may
-/// contain the undefined address, which [`is_undefined`](Self::is_undefined) recognizes
-/// at the file's offset width.
+/// opened image's effective base when locating metadata in a physical source. A relative address
+/// may be the undefined address, which [`is_undefined`](Self::is_undefined) recognizes at the
+/// file's offset width.
 ///
 /// File addresses are defined in "Format Signature and Superblock" of the [format specification,
 /// version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct StoredAddress(u64);
+pub struct RelativeAddress(u64);
 
-impl StoredAddress {
+impl RelativeAddress {
     /// Returns the undefined address of a file whose addresses are `offset_width` bytes wide.
     ///
     /// The undefined address has every bit of the address field set, so the width fixes which
@@ -272,18 +276,18 @@ impl StoredAddress {
     ///
     /// ```
     /// use hdf5_pure_core::OffsetWidth;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::RelativeAddress;
     ///
-    /// let addr = StoredAddress::undefined(OffsetWidth::Two);
+    /// let addr = RelativeAddress::undefined(OffsetWidth::Two);
     /// assert_eq!(addr.get(), 0xFFFF);
     /// assert!(addr.is_undefined(OffsetWidth::Two));
     /// ```
     ///
     /// ```compile_fail
     /// use hdf5_pure_core::LengthWidth;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::RelativeAddress;
     ///
-    /// let _ = StoredAddress::undefined(LengthWidth::Two);
+    /// let _ = RelativeAddress::undefined(LengthWidth::Two);
     /// ```
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#sec_fmt4_appendixa
@@ -321,14 +325,14 @@ impl StoredAddress {
 
     /// Returns the byte distance from `earlier` to this address, or `None` if `earlier` is greater.
     ///
-    /// Equal addresses have a distance of zero. Both addresses use stored coordinates.
+    /// Equal addresses have a distance of zero. Both addresses use relative coordinates.
     ///
     /// # Examples
     ///
     /// ```compile_fail,E0308
-    /// use hdf5_pure_core::{PhysicalAddress, StoredAddress};
+    /// use hdf5_pure_core::{PhysicalAddress, RelativeAddress};
     ///
-    /// fn distance(end: StoredAddress, start: PhysicalAddress) -> Option<u64> {
+    /// fn distance(end: RelativeAddress, start: PhysicalAddress) -> Option<u64> {
     ///     end.checked_distance_from(start)
     /// }
     /// ```
@@ -352,9 +356,9 @@ impl StoredAddress {
     ///
     /// ```
     /// use hdf5_pure_core::OffsetWidth;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::RelativeAddress;
     ///
-    /// let addr = StoredAddress::undefined(OffsetWidth::Two);
+    /// let addr = RelativeAddress::undefined(OffsetWidth::Two);
     /// assert!(addr.is_undefined(OffsetWidth::Two));
     /// assert!(!addr.is_undefined(OffsetWidth::Four));
     /// ```
@@ -362,9 +366,9 @@ impl StoredAddress {
     /// ```compile_fail
     /// use hdf5_pure_core::LengthWidth;
     /// use hdf5_pure_core::OffsetWidth;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::RelativeAddress;
     ///
-    /// let addr = StoredAddress::undefined(OffsetWidth::Two);
+    /// let addr = RelativeAddress::undefined(OffsetWidth::Two);
     /// let _ = addr.is_undefined(LengthWidth::Two);
     /// ```
     ///
@@ -374,20 +378,24 @@ impl StoredAddress {
     }
 }
 
-/// The constructors of a [`StoredAddress`] shared by the workspace crates.
+/// A deprecated alias for [`RelativeAddress`].
+#[deprecated(note = "use `RelativeAddress` instead")]
+pub type StoredAddress = RelativeAddress;
+
+/// The constructors of a [`RelativeAddress`] shared by the workspace crates.
 ///
-/// The trait's items are outside the supported API of [`StoredAddress`]. The workspace crates
+/// The trait's items are outside the supported API of [`RelativeAddress`]. The workspace crates
 /// import the trait from the hidden `__private` module.
-pub trait StoredAddressExt {
-    /// The stored address at the file's address base.
+pub trait RelativeAddressExt {
+    /// The relative address at the file's address base.
     const ZERO: Self;
 
-    /// Creates a stored address from an encoded base-relative value.
+    /// Creates a relative address from an encoded base-relative value.
     fn new(stored: u64) -> Self;
 }
 
 #[doc(hidden)]
-impl StoredAddressExt for StoredAddress {
+impl RelativeAddressExt for RelativeAddress {
     const ZERO: Self = Self(0);
 
     fn new(stored: u64) -> Self {
@@ -397,8 +405,8 @@ impl StoredAddressExt for StoredAddress {
 
 /// Checked byte arithmetic within one address coordinate system.
 ///
-/// Only [`StoredAddress`] and [`PhysicalAddress`] implement this trait. Workspace crates import it
-/// from the hidden `__private` module, outside the supported public API.
+/// Only [`RelativeAddress`] and [`PhysicalAddress`] implement this trait. Workspace crates import
+/// it from the hidden `__private` module, outside the supported public API.
 ///
 /// Arithmetic is provided by a single blanket implementation for the sealed coordinate
 /// representations. Separate implementations for individual coordinate types are prohibited.
@@ -455,7 +463,7 @@ mod sealed {
         fn from_u64(value: u64) -> Self;
     }
 
-    impl AddressRepresentation for super::StoredAddress {
+    impl AddressRepresentation for super::RelativeAddress {
         fn get(self) -> u64 {
             self.0
         }
@@ -477,7 +485,7 @@ mod sealed {
 }
 
 const _: () = {
-    assert!(mem::size_of::<StoredAddress>() == 8);
+    assert!(mem::size_of::<RelativeAddress>() == 8);
     assert!(mem::size_of::<PhysicalAddress>() == 8);
     assert!(mem::size_of::<BaseAddress>() == 8);
 };
@@ -491,7 +499,7 @@ mod tests {
     use super::*;
 
     #[rstest]
-    #[case::stored(StoredAddress::new)]
+    #[case::stored(RelativeAddress::new)]
     #[case::physical(PhysicalAddress::new)]
     fn generic_address_arithmetic_preserves_coordinates<A: Address + Debug>(
         #[case] address: fn(u64) -> A,
@@ -523,7 +531,7 @@ mod tests {
     fn shared_address_arithmetic_matches_checked_integers<A: Address + Debug>(
         #[case] position: u64,
         #[case] displacement: u64,
-        #[values(StoredAddress::new, PhysicalAddress::new)] address: fn(u64) -> A,
+        #[values(RelativeAddress::new, PhysicalAddress::new)] address: fn(u64) -> A,
     ) {
         assert_eq!(
             address(position).checked_add(displacement),
@@ -562,7 +570,7 @@ mod tests {
         #[values(0, 1, 4096, u64::from(u32::MAX))] stored: u64,
     ) {
         let base = BaseAddress::new(base);
-        let stored = StoredAddress::new(stored);
+        let stored = RelativeAddress::new(stored);
         let physical = base.resolve(stored).unwrap();
         assert_eq!(physical, PhysicalAddress::new(base.get() + stored.get()));
         assert_eq!(base.relative(physical).unwrap(), stored);
@@ -573,7 +581,7 @@ mod tests {
         assert!(BaseAddress::ZERO.is_zero());
         assert_eq!(
             BaseAddress::ZERO
-                .resolve(StoredAddress::new(1234))
+                .resolve(RelativeAddress::new(1234))
                 .unwrap()
                 .get(),
             1234
@@ -591,7 +599,7 @@ mod tests {
     fn a_userblock_shifts_by_its_size() {
         let base = BaseAddress::new(512);
         assert!(!base.is_zero());
-        assert_eq!(base.resolve(StoredAddress::new(96)).unwrap().get(), 608);
+        assert_eq!(base.resolve(RelativeAddress::new(96)).unwrap().get(), 608);
         assert_eq!(base.relative(PhysicalAddress::new(608)).unwrap().get(), 96);
     }
 
@@ -599,7 +607,7 @@ mod tests {
     fn an_overflowing_sum_is_reported_not_wrapped() {
         let base = BaseAddress::new(512);
         assert_eq!(
-            base.resolve(StoredAddress::new(u64::MAX))
+            base.resolve(RelativeAddress::new(u64::MAX))
                 .map(PhysicalAddress::get),
             Err(FormatError::OffsetOverflow {
                 offset: u64::MAX,
@@ -618,7 +626,7 @@ mod tests {
                 base: 512,
             })
         );
-        // The base itself is the image's first byte, whose stored address is zero.
+        // The base itself is the image's first byte, whose relative address is zero.
         assert_eq!(base.relative(PhysicalAddress::new(512)).unwrap().get(), 0);
     }
 
@@ -631,29 +639,29 @@ mod tests {
         #[case] sentinel: u64,
     ) {
         assert_eq!(
-            StoredAddress::undefined(width),
-            StoredAddress::new(sentinel),
+            RelativeAddress::undefined(width),
+            RelativeAddress::new(sentinel),
         );
-        assert!(StoredAddress::new(sentinel).is_undefined(width));
-        assert!(!StoredAddress::new(sentinel - 1).is_undefined(width));
+        assert!(RelativeAddress::new(sentinel).is_undefined(width));
+        assert!(!RelativeAddress::new(sentinel - 1).is_undefined(width));
         assert_eq!(
-            StoredAddress::new(u64::MAX).is_undefined(width),
+            RelativeAddress::new(u64::MAX).is_undefined(width),
             width == OffsetWidth::Eight,
         );
         assert_eq!(
-            DecodedStoredAddress::Undefined.to_stored(width),
-            Ok(StoredAddress::new(sentinel)),
+            DecodedRelativeAddress::Undefined.to_relative(width),
+            Ok(RelativeAddress::new(sentinel)),
         );
         assert_eq!(
-            DecodedStoredAddress::Defined(StoredAddress::new(0)).to_stored(width),
-            Ok(StoredAddress::new(0)),
+            DecodedRelativeAddress::Defined(RelativeAddress::new(0)).to_relative(width),
+            Ok(RelativeAddress::new(0)),
         );
         assert_eq!(
-            DecodedStoredAddress::Defined(StoredAddress::new(sentinel - 1)).to_stored(width),
-            Ok(StoredAddress::new(sentinel - 1)),
+            DecodedRelativeAddress::Defined(RelativeAddress::new(sentinel - 1)).to_relative(width),
+            Ok(RelativeAddress::new(sentinel - 1)),
         );
         assert_eq!(
-            DecodedStoredAddress::Defined(StoredAddress::new(sentinel)).to_stored(width),
+            DecodedRelativeAddress::Defined(RelativeAddress::new(sentinel)).to_relative(width),
             Err(FormatError::DefinedAddressIsUndefined {
                 address: sentinel,
                 offset_size: width.get(),
@@ -661,14 +669,15 @@ mod tests {
         );
         if width != OffsetWidth::Eight {
             assert_eq!(
-                DecodedStoredAddress::Defined(StoredAddress::new(sentinel + 1)).to_stored(width),
+                DecodedRelativeAddress::Defined(RelativeAddress::new(sentinel + 1))
+                    .to_relative(width),
                 Err(FormatError::AddressTooLarge {
                     address: sentinel + 1,
                     offset_size: width.get(),
                 }),
             );
             assert_eq!(
-                DecodedStoredAddress::Defined(StoredAddress::new(u64::MAX)).to_stored(width),
+                DecodedRelativeAddress::Defined(RelativeAddress::new(u64::MAX)).to_relative(width),
                 Err(FormatError::AddressTooLarge {
                     address: u64::MAX,
                     offset_size: width.get(),
@@ -692,7 +701,7 @@ mod tests {
         #[case] query_width: OffsetWidth,
         #[case] expected: bool,
     ) {
-        let addr = StoredAddress::undefined(sentinel_width);
+        let addr = RelativeAddress::undefined(sentinel_width);
         assert_eq!(addr.is_undefined(query_width), expected);
     }
 }

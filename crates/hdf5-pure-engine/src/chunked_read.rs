@@ -22,7 +22,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataFrame;
 use hdf5_pure_core::__private::ReadAt;
 #[cfg(test)]
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 #[cfg(test)]
 use hdf5_pure_core::AddressRange;
 #[cfg(test)]
@@ -34,7 +34,7 @@ use hdf5_pure_core::FormatError;
 use hdf5_pure_core::OffsetWidth;
 #[cfg(all(test, feature = "std"))]
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 #[cfg(doc)]
 use hdf5_pure_data::__private::ChunkWindow;
 use hdf5_pure_data::__private::ChunkedReadGeometry;
@@ -100,7 +100,7 @@ use crate::source::StoredBytes;
 /// the error `source` returns for the read, and the errors of
 /// [`read_execution::live_chunk_byte_len`] and [`read_execution::decode_live_chunk_elements`].
 pub fn read_live_chunk_elements(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     scratch: &mut FilterScratch,
     flags: ChunkedLayoutFlags,
     pipeline: Option<&FilterPipeline>,
@@ -137,7 +137,7 @@ pub fn read_live_chunk_elements(
 /// chunk decodes to a byte length other than its full logical size, and
 /// [`FormatError::OffsetOverflow`] if output size or placement arithmetic overflows.
 pub fn read_chunked_data_from_source(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
@@ -178,7 +178,7 @@ impl<'a> ChunkedPlan<'a> {
     /// a chunk exceeds the reader's single-chunk allocation limit, and the errors of a malformed
     /// chunk index.
     fn new(
-        source: &(impl ReadAt<StoredAddress> + ?Sized),
+        source: &(impl ReadAt<RelativeAddress> + ?Sized),
         spec: RawReadSpec<'a>,
         widths: FormatWidths,
     ) -> Result<Option<Self>, FormatError> {
@@ -249,7 +249,7 @@ fn plan_chunk_spans<'a>(
 /// full logical size.
 #[cfg(test)]
 pub(crate) fn read_chunked_rows_from_source(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,
@@ -290,7 +290,7 @@ pub(crate) fn read_chunked_rows_from_source(
 /// full logical size, [`FormatError::UnreadableFillValue`] if fill is required and unreadable,
 /// and errors from reading the chunk index, filters, or payloads.
 pub fn read_chunked_region_from_source(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     region: &ReadRegion<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,
@@ -372,7 +372,7 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
     /// payloads.
     pub fn read_rows(
         &mut self,
-        source: &(impl ReadAt<StoredAddress> + ?Sized),
+        source: &(impl ReadAt<RelativeAddress> + ?Sized),
         start: u64,
         count: u64,
     ) -> Result<Vec<u8>, FormatError> {
@@ -394,7 +394,7 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
     /// reading the datatype, chunk index, filters, or payloads, or planning the selection.
     fn read_region(
         &mut self,
-        source: &(impl ReadAt<StoredAddress> + ?Sized),
+        source: &(impl ReadAt<RelativeAddress> + ?Sized),
         region: &ReadRegion<'_>,
     ) -> Result<Vec<u8>, FormatError> {
         let Self {
@@ -424,7 +424,7 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
 }
 
 fn load_parsed_index(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     cache: &ChunkCache,
     geometry: ChunkedReadGeometry<'_>,
     dataspace: &Dataspace,
@@ -447,7 +447,7 @@ fn load_parsed_index(
 }
 
 fn read_selected_region(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     parsed_index: &ParsedChunkIndex,
     region: &ReadRegion<'_>,
     geometry: ChunkedReadGeometry<'_>,
@@ -485,7 +485,7 @@ fn read_selected_region(
 /// chunk decodes to a byte length other than its full logical size, and
 /// [`FormatError::OffsetOverflow`] if output size or placement arithmetic overflows.
 pub fn read_chunked_data_cached_from_source(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,
@@ -527,7 +527,7 @@ pub fn read_chunked_data_cached_from_source(
 /// a chunk exceeds the reader's single-chunk allocation limit, errors from reading a malformed
 /// chunk index, and the first error `visit` returns.
 pub fn visit_decoded_chunks_from_source(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
     mut visit: impl FnMut(Result<&[u8], &FormatError>) -> Result<(), FormatError>,
@@ -811,12 +811,12 @@ impl ChunkPayloadSource for ResidentChunkSource<'_> {
 
 /// Reads stored chunk payloads from a [`ReadAt`] source, optionally coalesced through a
 /// [`ChunkSpanReader`].
-struct StreamingChunkSource<'a, S: ReadAt<StoredAddress> + ?Sized> {
+struct StreamingChunkSource<'a, S: ReadAt<RelativeAddress> + ?Sized> {
     source: &'a S,
     spans: Option<ChunkSpanReader>,
 }
 
-impl<'a, S: ReadAt<StoredAddress> + ?Sized> StreamingChunkSource<'a, S> {
+impl<'a, S: ReadAt<RelativeAddress> + ?Sized> StreamingChunkSource<'a, S> {
     fn direct(source: &'a S) -> Self {
         Self {
             source,
@@ -829,7 +829,7 @@ impl<'a, S: ReadAt<StoredAddress> + ?Sized> StreamingChunkSource<'a, S> {
     }
 }
 
-impl<S: ReadAt<StoredAddress> + ?Sized> ChunkPayloadSource for StreamingChunkSource<'_, S> {
+impl<S: ReadAt<RelativeAddress> + ?Sized> ChunkPayloadSource for StreamingChunkSource<'_, S> {
     fn read_chunk<'a>(&'a mut self, chunk: &ChunkInfo) -> Result<Cow<'a, [u8]>, FormatError> {
         let len = chunk.chunk_size.to_usize()?;
         Ok(match self.spans.as_mut() {
@@ -1025,7 +1025,7 @@ mod tests {
                     filtered_size: u64::try_from(stored_len).unwrap(),
                     filter_mask: 0,
                 }),
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
         };
         let dataspace =
@@ -1129,7 +1129,7 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1(24),
                 filter_mask: mask,
                 offsets: vec![offsets[0] as u64, offsets[1] as u64, 0],
-                address: StoredAddress::new(address as u64),
+                address: RelativeAddress::new(address as u64),
             });
         }
         let btree = build_chunk_btree_leaf(&chunks, 3, WIDTHS);
@@ -1138,7 +1138,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![2, 3, 4],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(0x100)),
+                address: Some(RelativeAddress::new(0x100)),
             },
         };
         let dataspace = Dataspace::simple(vec![3, 5], None).unwrap();
@@ -1226,7 +1226,7 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1(24),
                 filter_mask: mask,
                 offsets: vec![offsets[0] as u64, offsets[1] as u64, 0],
-                address: StoredAddress::new(address as u64),
+                address: RelativeAddress::new(address as u64),
             });
         }
         let btree = build_chunk_btree_leaf(&chunks, 3, WIDTHS);
@@ -1235,7 +1235,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![2, 3, 4],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(0x100)),
+                address: Some(RelativeAddress::new(0x100)),
             },
         };
         let dataspace = Dataspace::simple(vec![3, 5], None).unwrap();
@@ -1407,13 +1407,13 @@ mod tests {
         let chunks = [
             ChunkInfo {
                 offsets: vec![0, 0],
-                address: StoredAddress::new(512),
+                address: RelativeAddress::new(512),
                 chunk_size: StoredChunkSize::btree_v1(8),
                 filter_mask: 0,
             },
             ChunkInfo {
                 offsets: vec![2, 0],
-                address: StoredAddress::new(520),
+                address: RelativeAddress::new(520),
                 chunk_size: StoredChunkSize::btree_v1(u32::try_from(length).unwrap()),
                 filter_mask: 0,
             },
@@ -1424,7 +1424,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![2, 4],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
         };
         let dataspace = Dataspace::simple(vec![4], None).unwrap();
@@ -1473,13 +1473,13 @@ mod tests {
         let chunks = [
             ChunkInfo {
                 offsets: vec![0, 0],
-                address: StoredAddress::new(512),
+                address: RelativeAddress::new(512),
                 chunk_size: StoredChunkSize::btree_v1(8),
                 filter_mask: FIRST_FILTER_MASK,
             },
             ChunkInfo {
                 offsets: vec![2, 0],
-                address: StoredAddress::new(520),
+                address: RelativeAddress::new(520),
                 chunk_size: StoredChunkSize::btree_v1(8),
                 filter_mask: 0,
             },
@@ -1490,7 +1490,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![2, 4],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
         };
         let dataspace = Dataspace::simple(vec![4], None).unwrap();
@@ -1537,7 +1537,7 @@ mod tests {
                 offsets: chunk.offsets,
                 chunk_size: StoredChunkSize::v4(chunk_dims.iter().product::<u64>() * 4),
                 filter_mask: 0,
-                address: StoredAddress::new(0x1000 - u64::try_from(slot).unwrap() * 32),
+                address: RelativeAddress::new(0x1000 - u64::try_from(slot).unwrap() * 32),
             })
             .collect();
         ParsedChunkIndex::new(chunks, chunk_dims, ds_dims).unwrap()
@@ -1549,7 +1549,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![2, 4],
             index: ChunkIndexLayout::BTreeV1 {
-                address: allocated.then_some(StoredAddress::new(0)),
+                address: allocated.then_some(RelativeAddress::new(0)),
             },
         };
         let dataspace = Dataspace::simple(vec![4], None).unwrap();
@@ -1653,7 +1653,7 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1((chunk_elems * elem) as u32),
                 filter_mask: 0,
                 offsets: vec![start_elem, 0],
-                address: StoredAddress::new(data_offset as u64),
+                address: RelativeAddress::new(data_offset as u64),
             });
             data_offset += chunk_elems * elem;
         }
@@ -1666,7 +1666,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![chunk_elems as u64, elem as u64],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(btree_addr as u64)),
+                address: Some(RelativeAddress::new(btree_addr as u64)),
             },
         };
         let dataspace = Dataspace::simple(vec![8], None).unwrap();
@@ -1885,7 +1885,11 @@ mod tests {
             chunk_index::collect_resident_chunks_for_layout(
                 PhysicalBytes::new(&image, addresses).stored().unwrap(),
                 ChunkIndexLayout::BTreeV2 {
-                    address: Some(StoredAddress::new(if child { 0 } else { invalid_address })),
+                    address: Some(RelativeAddress::new(if child {
+                        0
+                    } else {
+                        invalid_address
+                    })),
                 },
                 &[1, 1, 4],
                 &btree_v2_dataspace(&[1, 1]),
@@ -1958,7 +1962,7 @@ mod tests {
         file[root_at..root_at + root.len()].copy_from_slice(&root);
 
         let index = ChunkIndexLayout::BTreeV2 {
-            address: Some(StoredAddress::new(0)),
+            address: Some(RelativeAddress::new(0)),
         };
         let dimensions = [16, 16];
         let dataspace = btree_v2_dataspace(&dimensions);
@@ -2057,7 +2061,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![chunk_dims[0], chunk_dims[1], 4],
             index: ChunkIndexLayout::BTreeV2 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
         };
 
@@ -2085,11 +2089,11 @@ mod tests {
         assert_eq!(spans.data.len(), 27);
         assert_eq!(
             spans.data[0],
-            AddressRange::new(StoredAddress::new(0x1000), fixed_chunk_size).unwrap()
+            AddressRange::new(RelativeAddress::new(0x1000), fixed_chunk_size).unwrap()
         );
         assert_eq!(
             spans.data[26],
-            AddressRange::new(StoredAddress::new(0x1340), fixed_chunk_size).unwrap()
+            AddressRange::new(RelativeAddress::new(0x1340), fixed_chunk_size).unwrap()
         );
         assert!(
             spans
@@ -2119,7 +2123,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![2, 2, 4],
             index: ChunkIndexLayout::BTreeV2 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
         };
 
@@ -2183,7 +2187,7 @@ mod tests {
         let chunks = chunk_index::collect_chunks_for_layout(
             &source::zero_base_source(&BytesSource::new(&file)),
             ChunkIndexLayout::BTreeV2 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
             &[2, 2, 4],
             &btree_v2_dataspace(&[6, 4]),
@@ -2240,7 +2244,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![2, 2, 4],
             index: ChunkIndexLayout::BTreeV2 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
         };
 
@@ -2267,7 +2271,7 @@ mod tests {
         let widths = Widths::EIGHT;
         let dataspace = btree_v2_dataspace(&[4, 4]);
         let index = ChunkIndexLayout::BTreeV2 {
-            address: Some(StoredAddress::new(0)),
+            address: Some(RelativeAddress::new(0)),
         };
 
         let wrong_type = btree_v2::Header::new(
@@ -2334,7 +2338,7 @@ mod tests {
         let err = chunk_index::collect_chunks_for_layout(
             &source::zero_base_source(&BytesSource::new(&file)),
             ChunkIndexLayout::BTreeV2 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
             &[2, 2, 4],
             &btree_v2_dataspace(&[4, 4]),
@@ -2372,7 +2376,7 @@ mod tests {
             chunk_index::collect_chunks_for_layout(
                 &source::zero_base_source(&BytesSource::new(&file)),
                 ChunkIndexLayout::BTreeV2 {
-                    address: Some(StoredAddress::new(0)),
+                    address: Some(RelativeAddress::new(0)),
                 },
                 &[2, 2, 4],
                 &btree_v2_dataspace(&[4, 4]),
@@ -2397,13 +2401,13 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1(80),
                 filter_mask: 0,
                 offsets: vec![0, 0],
-                address: StoredAddress::new(0x1000),
+                address: RelativeAddress::new(0x1000),
             },
             ChunkInfo {
                 chunk_size: StoredChunkSize::btree_v1(80),
                 filter_mask: 0,
                 offsets: vec![10, 0],
-                address: StoredAddress::new(0x2000),
+                address: RelativeAddress::new(0x2000),
             },
         ];
 
@@ -2413,16 +2417,16 @@ mod tests {
 
         let result = chunk_index::collect_chunk_info_from_slice(
             &file_data,
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             ndims,
             OffsetWidth::try_from(os).unwrap(),
         )
         .unwrap();
         assert_eq!(result.len(), 2);
-        assert_eq!(result[0].address, StoredAddress::new(0x1000));
+        assert_eq!(result[0].address, RelativeAddress::new(0x1000));
         assert_eq!(result[0].offsets, vec![0, 0]);
         assert_eq!(result[0].chunk_size, StoredChunkSize::btree_v1(80));
-        assert_eq!(result[1].address, StoredAddress::new(0x2000));
+        assert_eq!(result[1].address, RelativeAddress::new(0x2000));
         assert_eq!(result[1].offsets, vec![10, 0]);
     }
 
@@ -2456,13 +2460,13 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1(80),
                 filter_mask: 0,
                 offsets: vec![0, 0],
-                address: StoredAddress::new(0x1000),
+                address: RelativeAddress::new(0x1000),
             },
             ChunkInfo {
                 chunk_size: StoredChunkSize::btree_v1(80),
                 filter_mask: 0,
                 offsets: vec![10, 0],
-                address: StoredAddress::new(0x2000),
+                address: RelativeAddress::new(0x2000),
             },
         ];
         let leaf = build_chunk_btree_leaf(&chunks, ndims, WIDTHS);
@@ -2472,7 +2476,7 @@ mod tests {
 
         let spans = chunk_index::collect_chunk_btree_node_spans(
             &source::zero_base_source(&BytesSource::new(&file_data)),
-            StoredAddress::new(at as u64),
+            RelativeAddress::new(at as u64),
             ndims,
             OffsetWidth::try_from(os).unwrap(),
         )
@@ -2490,7 +2494,7 @@ mod tests {
             chunk_size: StoredChunkSize::btree_v1(40),
             filter_mask: 0,
             offsets: vec![0, 0],
-            address: StoredAddress::new(0x100),
+            address: RelativeAddress::new(0x100),
         }];
         let leaf0 = build_chunk_btree_leaf(&leaf_chunks, ndims, WIDTHS);
         let leaf1 = build_chunk_btree_leaf(&leaf_chunks, ndims, WIDTHS);
@@ -2504,7 +2508,7 @@ mod tests {
 
         let mut spans = chunk_index::collect_chunk_btree_node_spans(
             &source::zero_base_source(&BytesSource::new(&file)),
-            StoredAddress::new(root as u64),
+            RelativeAddress::new(root as u64),
             ndims,
             OffsetWidth::try_from(os).unwrap(),
         )
@@ -2539,13 +2543,13 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1(40),
                 filter_mask: 0,
                 offsets: vec![0, 0],
-                address: StoredAddress::new(0x1000),
+                address: RelativeAddress::new(0x1000),
             },
             ChunkInfo {
                 chunk_size: StoredChunkSize::btree_v1(24),
                 filter_mask: 2,
                 offsets: vec![1 << 40, 0],
-                address: StoredAddress::new(0x2000),
+                address: RelativeAddress::new(0x2000),
             },
         ];
         let nodes = [
@@ -2566,7 +2570,7 @@ mod tests {
         assert_eq!(
             chunk_index::collect_chunk_info_from_slice(
                 &file[base..],
-                StoredAddress::new(0x100),
+                RelativeAddress::new(0x100),
                 2,
                 offset_width
             )
@@ -2587,31 +2591,37 @@ mod tests {
         );
         let parent = BTreeV1ChunkNodeBytes::read_from_source(
             &framed,
-            StoredAddress::new(0x100),
+            RelativeAddress::new(0x100),
             offset_width,
             2,
         )
         .unwrap();
         let node = parent.node();
         let mut children = node.children();
-        assert_eq!(children.next().unwrap().unwrap(), StoredAddress::new(0x200));
         assert_eq!(
-            chunk_index::collect_chunk_info(&framed, StoredAddress::new(0x200), 2, offset_width)
+            children.next().unwrap().unwrap(),
+            RelativeAddress::new(0x200)
+        );
+        assert_eq!(
+            chunk_index::collect_chunk_info(&framed, RelativeAddress::new(0x200), 2, offset_width)
                 .unwrap(),
             chunks[..1]
         );
-        assert_eq!(children.next().unwrap().unwrap(), StoredAddress::new(0x300));
+        assert_eq!(
+            children.next().unwrap().unwrap(),
+            RelativeAddress::new(0x300)
+        );
         assert!(children.next().is_none());
         assert_eq!(node.stored_len(), nodes[0].1.len());
         assert_eq!(
-            chunk_index::collect_chunk_info(&framed, StoredAddress::new(0x100), 2, offset_width)
+            chunk_index::collect_chunk_info(&framed, RelativeAddress::new(0x100), 2, offset_width)
                 .unwrap(),
             chunks
         );
         assert_eq!(
             chunk_index::collect_chunk_btree_node_spans(
                 &framed,
-                StoredAddress::new(0x100),
+                RelativeAddress::new(0x100),
                 2,
                 offset_width
             )
@@ -2619,7 +2629,7 @@ mod tests {
             nodes
                 .iter()
                 .map(|(address, bytes)| AddressRange::new(
-                    StoredAddress::new(address.to_u64()),
+                    RelativeAddress::new(address.to_u64()),
                     bytes.len().to_u64()
                 )
                 .unwrap())
@@ -2639,10 +2649,10 @@ mod tests {
                 let body_address = 0x100 + header_len.to_u64();
                 let body_len = nodes[0].1.len() - header_len;
                 let first = framed
-                    .read_metadata(StoredAddress::new(body_address), body_len)
+                    .read_metadata(RelativeAddress::new(body_address), body_len)
                     .unwrap();
                 let second = framed
-                    .read_metadata(StoredAddress::new(body_address), body_len)
+                    .read_metadata(RelativeAddress::new(body_address), body_len)
                     .unwrap();
                 assert_eq!(first.offset(), base.to_u64() + body_address);
                 assert_eq!(first.as_ptr(), second.as_ptr());
@@ -2668,7 +2678,7 @@ mod tests {
         let header_len = chunk_node_header_len(WIDTHS);
         let mut image = vec![0; offset];
         image.extend_from_slice(&header[..CHUNK_BTREE_PREFIX_LEN]);
-        let address = StoredAddress::new(offset.to_u64());
+        let address = RelativeAddress::new(offset.to_u64());
         let width = OffsetWidth::Eight;
         assert_eq!(
             chunk_index::collect_chunk_info_from_slice(&image, address, 2, width).unwrap_err(),
@@ -2720,7 +2730,7 @@ mod tests {
         assert_eq!(
             chunk_index::collect_chunk_info(
                 &source::zero_base_source(&source),
-                StoredAddress::new(0),
+                RelativeAddress::new(0),
                 2,
                 OffsetWidth::Eight
             )
@@ -2730,7 +2740,7 @@ mod tests {
         assert_eq!(
             chunk_index::collect_chunk_btree_node_spans(
                 &source::zero_base_source(&source),
-                StoredAddress::new(0),
+                RelativeAddress::new(0),
                 2,
                 OffsetWidth::Eight
             )
@@ -2756,7 +2766,7 @@ mod tests {
             chunk_size: StoredChunkSize::btree_v1(40),
             filter_mask: 0,
             offsets: vec![1 << 40, 0],
-            address: StoredAddress::new(0x1000),
+            address: RelativeAddress::new(0x1000),
         }];
         let leaf = build_chunk_btree_leaf(&chunks, 2, widths);
         let (root, left, right) = match corruption {
@@ -2806,7 +2816,7 @@ mod tests {
         assert_eq!(
             chunk_index::collect_chunk_info_from_slice(
                 &image,
-                StoredAddress::new(0x100),
+                RelativeAddress::new(0x100),
                 2,
                 offset_width
             )
@@ -2835,7 +2845,7 @@ mod tests {
         assert_eq!(
             chunk_index::collect_chunk_info(
                 &source.framed(),
-                StoredAddress::new(0x100),
+                RelativeAddress::new(0x100),
                 2,
                 offset_width
             )
@@ -2846,7 +2856,7 @@ mod tests {
         assert_eq!(
             chunk_index::collect_chunk_btree_node_spans(
                 &source.framed(),
-                StoredAddress::new(0x100),
+                RelativeAddress::new(0x100),
                 2,
                 offset_width
             )
@@ -2891,7 +2901,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![1, 4],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::ZERO),
+                address: Some(RelativeAddress::ZERO),
             },
         };
         let dataspace = Dataspace::simple(vec![payloads.len().to_u64()], None).unwrap();
@@ -2950,7 +2960,7 @@ mod tests {
         assert_eq!(
             chunk_index::collect_chunk_info(
                 &source::zero_base_source(&source),
-                StoredAddress::new(0),
+                RelativeAddress::new(0),
                 2,
                 OffsetWidth::Eight
             )
@@ -2960,7 +2970,7 @@ mod tests {
         assert_eq!(
             chunk_index::collect_chunk_btree_node_spans(
                 &source::zero_base_source(&source),
-                StoredAddress::new(0),
+                RelativeAddress::new(0),
                 2,
                 OffsetWidth::Eight
             )
@@ -3079,7 +3089,7 @@ mod tests {
             );
             assert_eq!(
                 node.children().map(Result::unwrap).collect::<Vec<_>>(),
-                vec![StoredAddress::new(0x1000); entries]
+                vec![RelativeAddress::new(0x1000); entries]
             );
         }
         assert!(admission.bytes < 16_384, "{admission}");
@@ -3103,19 +3113,19 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1(40),
                 filter_mask: 0,
                 offsets: vec![0, 0],
-                address: StoredAddress::new(0x100),
+                address: RelativeAddress::new(0x100),
             },
             ChunkInfo {
                 chunk_size: StoredChunkSize::btree_v1(40),
                 filter_mask: 0,
                 offsets: vec![5, 0],
-                address: StoredAddress::new(0x200),
+                address: RelativeAddress::new(0x200),
             },
             ChunkInfo {
                 chunk_size: StoredChunkSize::btree_v1(40),
                 filter_mask: 0,
                 offsets: vec![10, 0],
-                address: StoredAddress::new(0x300),
+                address: RelativeAddress::new(0x300),
             },
         ];
 
@@ -3125,15 +3135,15 @@ mod tests {
 
         let result = chunk_index::collect_chunk_info_from_slice(
             &file_data,
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             ndims,
             OffsetWidth::try_from(os).unwrap(),
         )
         .unwrap();
         assert_eq!(result.len(), 3);
-        assert_eq!(result[0].address, StoredAddress::new(0x100));
-        assert_eq!(result[1].address, StoredAddress::new(0x200));
-        assert_eq!(result[2].address, StoredAddress::new(0x300));
+        assert_eq!(result[0].address, RelativeAddress::new(0x100));
+        assert_eq!(result[1].address, RelativeAddress::new(0x200));
+        assert_eq!(result[2].address, RelativeAddress::new(0x300));
     }
 
     #[test]
@@ -3146,7 +3156,7 @@ mod tests {
 
         let result = chunk_index::collect_chunk_info_from_slice(
             &file_data,
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             ndims,
             OffsetWidth::try_from(os).unwrap(),
         )
@@ -3164,7 +3174,7 @@ mod tests {
 
         let err = chunk_index::collect_chunk_info_from_slice(
             &file_data,
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             ndims,
             OffsetWidth::try_from(os).unwrap(),
         )
@@ -3225,7 +3235,7 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1(chunk_bytes as u32),
                 filter_mask: 0,
                 offsets: vec![start as u64, 0],
-                address: StoredAddress::new(data_offset as u64),
+                address: RelativeAddress::new(data_offset as u64),
             });
 
             data_offset += chunk_bytes;
@@ -3241,7 +3251,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![chunk_size_elems as u64, elem_size as u64],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(btree_addr as u64)),
+                address: Some(RelativeAddress::new(btree_addr as u64)),
             },
         };
 
@@ -3355,7 +3365,7 @@ mod tests {
     ) {
         let values: Vec<f64> = (0..elements).map(|i| i as f64).collect();
         let raw: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let data_address = StoredAddress::new(0x1000);
+        let data_address = RelativeAddress::new(0x1000);
         let options = crate::chunked_write::ChunkOptions {
             chunk_dims: Some(vec![1]),
             ..Default::default()
@@ -3385,7 +3395,7 @@ mod tests {
 
     fn indexed_chunk(address: u64) -> ChunkRecord {
         ChunkRecord {
-            address: StoredAddress::new(address),
+            address: RelativeAddress::new(address),
             stored_size: 8,
             filter_mask: 0,
         }
@@ -3399,7 +3409,7 @@ mod tests {
         chunk_bytes: u64,
     ) -> (ChunkIndexLayout, Vec<u8>) {
         let slots = hdf5_pure_format::__private::IndexSlots::new(chunks, slot_of, slots).unwrap();
-        let address = StoredAddress::new(0);
+        let address = RelativeAddress::new(0);
         match kind {
             ChunkArrayKind::FixedArray => (
                 ChunkIndexLayout::FixedArray {
@@ -3637,7 +3647,7 @@ mod tests {
                 chunk_size: StoredChunkSize::v4(chunk_bytes),
                 filter_mask: 0,
                 offsets: offsets.clone(),
-                address: StoredAddress::new(address),
+                address: RelativeAddress::new(address),
             })
             .collect();
         assert_eq!(read, expected);
@@ -3720,7 +3730,7 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1(compressed.len() as u32),
                 filter_mask: 0,
                 offsets: vec![start as u64, 0],
-                address: StoredAddress::new(data_offset as u64),
+                address: RelativeAddress::new(data_offset as u64),
             });
 
             data_offset += compressed.len() + 16; // some padding
@@ -3734,7 +3744,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![chunk_elems as u64, elem_size as u64],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(btree_addr as u64)),
+                address: Some(RelativeAddress::new(btree_addr as u64)),
             },
         };
         let dataspace = Dataspace::simple(vec![total as u64], None).unwrap();
@@ -3840,7 +3850,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![2, 2, 8],
             index: ChunkIndexLayout::BTreeV2 {
-                address: Some(StoredAddress::new(u64::try_from(header_address).unwrap())),
+                address: Some(RelativeAddress::new(u64::try_from(header_address).unwrap())),
             },
         };
         assert_eq!(
@@ -3888,7 +3898,7 @@ mod tests {
             chunk_size: StoredChunkSize::btree_v1(128),
             filter_mask: 3,
             offsets: offsets.to_vec(),
-            address: StoredAddress::new(0x1000),
+            address: RelativeAddress::new(0x1000),
         };
         assert_eq!(
             ChunkFiltering::for_chunk(flags, &[4, 4], &[6, 6], &chunk),
@@ -3914,7 +3924,7 @@ mod tests {
             ..ChunkOptions::default()
         };
         options.set_filter(FilterKind::Shuffle);
-        let data_address = StoredAddress::new(0x1000);
+        let data_address = RelativeAddress::new(0x1000);
         let written = chunked_write::build_chunked_data_at_ext(
             &raw,
             &shape,
@@ -4142,7 +4152,7 @@ mod tests {
                     chunk_size: StoredChunkSize::btree_v1(chunk_size as u32),
                     filter_mask: 0,
                     offsets: vec![row_start as u64, col_start as u64, 0],
-                    address: StoredAddress::new(data_offset as u64),
+                    address: RelativeAddress::new(data_offset as u64),
                 });
 
                 data_offset += chunk_size + 8;
@@ -4157,7 +4167,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![chunk_dims[0] as u64, chunk_dims[1] as u64, elem_size as u64],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(btree_addr as u64)),
+                address: Some(RelativeAddress::new(btree_addr as u64)),
             },
         };
         let dataspace =
@@ -4198,7 +4208,7 @@ mod tests {
 
         let err = chunk_index::collect_chunk_info_from_slice(
             &file_data,
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             2,
             OffsetWidth::Eight,
         )
@@ -4227,7 +4237,7 @@ mod tests {
             chunk_dimensions: vec![chunk_elems as u64, elem_size as u64],
             index: ChunkIndexLayout::SingleChunk {
                 filtered: None,
-                address: Some(StoredAddress::new(data_addr as u64)),
+                address: Some(RelativeAddress::new(data_addr as u64)),
             },
         };
         let dataspace = Dataspace::simple(vec![3], None).unwrap();
@@ -4411,12 +4421,12 @@ mod tests {
                         chunk_size: StoredChunkSize::btree_v1(GRID_CHUNK_BYTES as u32),
                         filter_mask: 0,
                         offsets: slot.offsets.clone(),
-                        address: StoredAddress::new(address(position)),
+                        address: RelativeAddress::new(address(position)),
                     })
                     .collect();
                 (
                     ChunkIndexLayout::BTreeV1 {
-                        address: Some(StoredAddress::new(0)),
+                        address: Some(RelativeAddress::new(0)),
                     },
                     build_chunk_btree_leaf(&chunks, 3, WIDTHS),
                 )
@@ -4424,7 +4434,7 @@ mod tests {
             GridIndex::ExtensibleArray | GridIndex::FixedArray => {
                 let records: Vec<_> = (0..slots.len())
                     .map(|position| ChunkRecord {
-                        address: StoredAddress::new(address(position)),
+                        address: RelativeAddress::new(address(position)),
                         stored_size: GRID_CHUNK_BYTES,
                         filter_mask: 0,
                     })
@@ -4444,7 +4454,7 @@ mod tests {
             }
             GridIndex::Implicit => (
                 ChunkIndexLayout::Implicit {
-                    address: Some(StoredAddress::new(GRID_DATA)),
+                    address: Some(RelativeAddress::new(GRID_DATA)),
                 },
                 Vec::new(),
             ),
@@ -4565,19 +4575,19 @@ mod tests {
                     chunk_size: StoredChunkSize::btree_v1(GRID_CHUNK_BYTES as u32),
                     filter_mask: 0,
                     offsets: origin.iter().copied().chain([0]).collect(),
-                    address: StoredAddress::new(GRID_DATA + (8 - position) * GRID_CHUNK_BYTES),
+                    address: RelativeAddress::new(GRID_DATA + (8 - position) * GRID_CHUNK_BYTES),
                 },
                 GridIndex::ExtensibleArray | GridIndex::FixedArray => ChunkInfo {
                     chunk_size: StoredChunkSize::v4(GRID_CHUNK_BYTES),
                     filter_mask: 0,
                     offsets: origin.to_vec(),
-                    address: StoredAddress::new(GRID_DATA + (8 - position) * GRID_CHUNK_BYTES),
+                    address: RelativeAddress::new(GRID_DATA + (8 - position) * GRID_CHUNK_BYTES),
                 },
                 GridIndex::Implicit => ChunkInfo {
                     chunk_size: StoredChunkSize::v4(GRID_CHUNK_BYTES),
                     filter_mask: 0,
                     offsets: origin.to_vec(),
-                    address: StoredAddress::new(GRID_DATA + position * GRID_CHUNK_BYTES),
+                    address: RelativeAddress::new(GRID_DATA + position * GRID_CHUNK_BYTES),
                 },
             })
             .collect();
@@ -4667,7 +4677,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![8], // dimensionality 1 => rank 0
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
         };
         let dataspace = Dataspace::scalar();
@@ -4695,7 +4705,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![1, 2, 2, 2, 8],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
         };
         let dataspace = Dataspace::simple(vec![1, big, big, big], None).unwrap();
@@ -4727,7 +4737,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![2, big, big, big, 8],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
         };
         let dataspace = Dataspace::simple(vec![4, 2, 2, 2], None).unwrap();
@@ -4843,7 +4853,7 @@ mod tests {
             chunk_size: StoredChunkSize::BTreeV1(32),
             filter_mask: 0,
             offsets: vec![0, 0, 0],
-            address: StoredAddress::new(512),
+            address: RelativeAddress::new(512),
         };
         let mut bytes = build_chunk_btree_leaf(&[chunk], 3, WIDTHS);
         bytes.resize(512, 0);
@@ -4854,7 +4864,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![4, 1, 8],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
         };
         let dataspace = Dataspace::simple(vec![4_294_967_424, 1], None).unwrap();
@@ -4881,7 +4891,7 @@ mod tests {
             chunk_size: StoredChunkSize::BTreeV1(4),
             filter_mask: 0,
             offsets: vec![chunk_start, 0, 0],
-            address: StoredAddress::new(512),
+            address: RelativeAddress::new(512),
         };
         let mut bytes = build_chunk_btree_leaf(&[chunk], 3, WIDTHS);
         bytes.resize(512, 0);
@@ -4890,7 +4900,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![4, 1, 1],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
         };
         let dataspace = Dataspace::simple(vec![extent, 1], None).unwrap();
@@ -4924,7 +4934,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![4, 1, 8],
             index: ChunkIndexLayout::BTreeV1 {
-                address: allocated.then_some(StoredAddress::new(0)),
+                address: allocated.then_some(RelativeAddress::new(0)),
             },
         };
         let dataspace = Dataspace::simple(vec![4_294_967_297, 0], None).unwrap();
@@ -4976,7 +4986,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions,
             index: ChunkIndexLayout::BTreeV1 {
-                address: allocated.then_some(StoredAddress::new(0)),
+                address: allocated.then_some(RelativeAddress::new(0)),
             },
         };
         let dataspace = Dataspace::simple(vec![0, 0], None).unwrap();
@@ -5019,7 +5029,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![4, 1, 8],
             index: ChunkIndexLayout::BTreeV1 {
-                address: allocated.then_some(StoredAddress::new(0)),
+                address: allocated.then_some(RelativeAddress::new(0)),
             },
         };
         let dataspace = Dataspace::simple(vec![0, 0], None).unwrap();
@@ -5068,7 +5078,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![4, 1, 8],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(0)),
+                address: Some(RelativeAddress::new(0)),
             },
         };
         let dataspace = Dataspace::simple(vec![4_294_967_424, 1], None).unwrap();
@@ -5169,7 +5179,7 @@ mod tests {
 
     struct BuiltV1ChunkTree {
         image: Vec<u8>,
-        root: StoredAddress,
+        root: RelativeAddress,
         leaf_addresses: Vec<u64>,
         internal_addresses: Vec<u64>,
     }
@@ -5196,7 +5206,7 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1(u32::try_from(payload.len()).unwrap()),
                 filter_mask: *filter_mask,
                 offsets: key_offsets,
-                address: StoredAddress::new(stored_addr),
+                address: RelativeAddress::new(stored_addr),
             });
         }
 
@@ -5238,7 +5248,7 @@ mod tests {
             level += 1;
         }
 
-        let root = StoredAddress::new(level_nodes[0].1);
+        let root = RelativeAddress::new(level_nodes[0].1);
         BuiltV1ChunkTree {
             image,
             root,
@@ -5486,7 +5496,7 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1(4),
                 filter_mask: 0,
                 offsets: vec![0, 0, 0],
-                address: StoredAddress::new(chunk_addr),
+                address: RelativeAddress::new(chunk_addr),
             }],
             3,
             WIDTHS,
@@ -5499,7 +5509,7 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1(4),
                 filter_mask: 0,
                 offsets: vec![2, 0, 0],
-                address: StoredAddress::new(chunk_addr),
+                address: RelativeAddress::new(chunk_addr),
             }],
             3,
             WIDTHS,
@@ -5524,7 +5534,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![2, 2, 1],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(root_addr)),
+                address: Some(RelativeAddress::new(root_addr)),
             },
         };
         let dataspace = Dataspace::simple(vec![6, 2], None).unwrap();
@@ -5593,13 +5603,13 @@ mod tests {
                     chunk_size: StoredChunkSize::btree_v1(bad_size),
                     filter_mask: 0,
                     offsets: bad_offsets,
-                    address: StoredAddress::new(0),
+                    address: RelativeAddress::new(0),
                 },
                 ChunkInfo {
                     chunk_size: StoredChunkSize::btree_v1(4),
                     filter_mask: 0,
                     offsets: vec![4, 0],
-                    address: StoredAddress::new(0),
+                    address: RelativeAddress::new(0),
                 },
             ]
         } else {
@@ -5608,13 +5618,13 @@ mod tests {
                     chunk_size: StoredChunkSize::btree_v1(4),
                     filter_mask: 0,
                     offsets: vec![0, 0],
-                    address: StoredAddress::new(0),
+                    address: RelativeAddress::new(0),
                 },
                 ChunkInfo {
                     chunk_size: StoredChunkSize::btree_v1(bad_size),
                     filter_mask: 0,
                     offsets: bad_offsets,
-                    address: StoredAddress::new(0),
+                    address: RelativeAddress::new(0),
                 },
             ]
         };
@@ -5625,7 +5635,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![4, 1],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(leaf_addr)),
+                address: Some(RelativeAddress::new(leaf_addr)),
             },
         };
         let dataspace = Dataspace::simple(vec![8], None).unwrap();
@@ -5881,7 +5891,7 @@ mod tests {
             chunk_size: StoredChunkSize::v4(16),
             filter_mask: 0,
             offsets: offsets.to_vec(),
-            address: StoredAddress::new(addr),
+            address: RelativeAddress::new(addr),
         };
         let infos = vec![
             chunk(&[2, 3], 40),
@@ -5925,7 +5935,7 @@ mod tests {
                 chunk_size: StoredChunkSize::v4(16),
                 filter_mask: 0,
                 offsets: offs,
-                address: StoredAddress::new((i as u64 + 1) * 16),
+                address: RelativeAddress::new((i as u64 + 1) * 16),
             })
             .collect();
         assert!(plan_dense_grid(infos, dims, chunk_dims).is_none());
@@ -5946,10 +5956,10 @@ mod tests {
     const WIDTHS: Widths = Widths::EIGHT;
     fn stored_ranges(
         bounds: impl IntoIterator<Item = (u64, u64)>,
-    ) -> Vec<AddressRange<StoredAddress>> {
+    ) -> Vec<AddressRange<RelativeAddress>> {
         bounds
             .into_iter()
-            .map(|(start, length)| AddressRange::new(StoredAddress::new(start), length).unwrap())
+            .map(|(start, length)| AddressRange::new(RelativeAddress::new(start), length).unwrap())
             .collect()
     }
 }

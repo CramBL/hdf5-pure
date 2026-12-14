@@ -6,9 +6,9 @@ use std::fs;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::File;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{
     FormatWidths, MessageRecordLayout, ObjectHeaderAllocation, ObjectHeaderAllocationGeometry,
     ObjectHeaderPrefix, ParsedObjectHeaderPrefix,
@@ -52,7 +52,7 @@ fn owned_padding_survives_native_read_write_flush(
     let plan = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::with_layout(MessageRecordLayout::from_header_flags(flags.0)),
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(ROOT_ADDRESS),
+        RelativeAddress::new(ROOT_ADDRESS),
         allocation,
         &records,
     )
@@ -180,12 +180,12 @@ fn a_native_header_preserves_its_records_in_a_bounded_allocation(
         NativeChunkGeometry::Separated | NativeChunkGeometry::Backward
     ) {
         geometry.into_placed_allocation(addresses.into_iter().zip(lengths.iter().copied()).map(
-            |(address, length)| AddressRange::new(StoredAddress::new(address), length).unwrap(),
+            |(address, length)| AddressRange::new(RelativeAddress::new(address), length).unwrap(),
         ))
     } else if lengths.is_empty() {
-        geometry.into_allocation(StoredAddress::new(ROOT_ADDRESS), allocation)
+        geometry.into_allocation(RelativeAddress::new(ROOT_ADDRESS), allocation)
     } else {
-        geometry.into_chunked_allocation(StoredAddress::new(ROOT_ADDRESS), allocation, &lengths)
+        geometry.into_chunked_allocation(RelativeAddress::new(ROOT_ADDRESS), allocation, &lengths)
     }
     .unwrap();
     if matches!(chunks, NativeChunkGeometry::Pages) {
@@ -289,7 +289,7 @@ fn empty_extension_chunks_survive_native_read_write_flush(
     let plan = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::with_layout(MessageRecordLayout::from_header_flags(flags.0)),
         widths,
-        StoredAddress::new(address),
+        RelativeAddress::new(address),
         capacity,
         &records,
     )

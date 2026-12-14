@@ -11,7 +11,7 @@ use super::name::{LinkTargetV1, UserLinkKind};
 use super::view::{LinkMessageView, LinkPrefix, LinkTargetView};
 use super::wire::LinkMessageV1;
 use super::write;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::codec::DecodePrefix;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
@@ -22,7 +22,7 @@ use crate::width::OffsetWidth;
 pub enum LinkTarget {
     /// Hard link pointing to an object header address.
     Hard {
-        object_header_address: StoredAddress,
+        object_header_address: RelativeAddress,
     },
     /// Soft or external link pointing to a path.
     Indirect(Box<SymbolicLinkTarget>),
@@ -153,7 +153,7 @@ impl LinkMessage {
     pub fn discover_hard_link(
         data: &[u8],
         offset_width: OffsetWidth,
-    ) -> Result<Option<(&[u8], StoredAddress)>, FormatError> {
+    ) -> Result<Option<(&[u8], RelativeAddress)>, FormatError> {
         LinkPrefix::parse(data)?.discover_hard_link(offset_width)
     }
 
@@ -171,7 +171,7 @@ impl LinkMessage {
         data: &[u8],
         offset_width: OffsetWidth,
         name: &str,
-    ) -> Result<Option<StoredAddress>, FormatError> {
+    ) -> Result<Option<RelativeAddress>, FormatError> {
         let prefix = LinkPrefix::parse(data)?;
         if !name_matches(prefix.name, name) {
             return Ok(None);

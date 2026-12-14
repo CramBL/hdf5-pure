@@ -6,7 +6,7 @@ use super::error::LinkWireError;
 use super::name::{self, LinkName, USER_LINK_MIN, UserLinkKind};
 use super::wire::{EXTERNAL_LINK, HARD_LINK, SOFT_LINK};
 use super::write;
-use crate::address::{DecodedStoredAddress, StoredAddress};
+use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
@@ -191,7 +191,7 @@ pub enum LinkTargetView<'a> {
     /// An object header at a defined stored address.
     Hard {
         /// The base-relative address of the object header.
-        object_header_address: StoredAddress,
+        object_header_address: RelativeAddress,
         /// Whether the message includes a hard-link type field.
         explicit_type: bool,
     },
@@ -344,7 +344,7 @@ impl<'a> LinkPrefix<'a> {
     pub(super) fn discover_hard_link(
         &self,
         width: OffsetWidth,
-    ) -> Result<Option<(&'a [u8], StoredAddress)>, FormatError> {
+    ) -> Result<Option<(&'a [u8], RelativeAddress)>, FormatError> {
         Ok(self
             .read_hard_target_with_name_policy(width, LinkNamePolicy::Discovery)?
             .map(|(address, _)| (self.name, address)))
@@ -401,7 +401,7 @@ impl<'a> LinkPrefix<'a> {
     pub(super) fn read_hard_target(
         &self,
         width: OffsetWidth,
-    ) -> Result<Option<(StoredAddress, Range<usize>)>, FormatError> {
+    ) -> Result<Option<(RelativeAddress, Range<usize>)>, FormatError> {
         self.read_hard_target_with_name_policy(width, LinkNamePolicy::Component)
     }
 
@@ -409,7 +409,7 @@ impl<'a> LinkPrefix<'a> {
         &self,
         width: OffsetWidth,
         name_policy: LinkNamePolicy,
-    ) -> Result<Option<(StoredAddress, Range<usize>)>, FormatError> {
+    ) -> Result<Option<(RelativeAddress, Range<usize>)>, FormatError> {
         match self.link_type.unwrap_or(HARD_LINK) {
             HARD_LINK => {
                 let mut cursor = self.target;
@@ -437,13 +437,13 @@ impl<'a> LinkPrefix<'a> {
         cursor: &mut ByteCursor<'_>,
         width: OffsetWidth,
         name_policy: LinkNamePolicy,
-    ) -> Result<StoredAddress, FormatError> {
+    ) -> Result<RelativeAddress, FormatError> {
         let address = cursor.decoded_address(width)?;
         self.check_name(name_policy)?;
         match address {
-            DecodedStoredAddress::Defined(address) => Ok(address),
-            DecodedStoredAddress::Undefined => Err(FormatError::DefinedAddressIsUndefined {
-                address: StoredAddress::undefined(width).get(),
+            DecodedRelativeAddress::Defined(address) => Ok(address),
+            DecodedRelativeAddress::Undefined => Err(FormatError::DefinedAddressIsUndefined {
+                address: RelativeAddress::undefined(width).get(),
                 offset_size: width.get(),
             }),
         }

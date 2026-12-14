@@ -1,8 +1,8 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
@@ -47,8 +47,8 @@ fn link_batches_keep_region_widths_and_reject_undefined_targets(
     let mut expected = region.with_bytes(Vec::new());
     expected.push_fixture_message(MessageType::LINK, &HardLink::new("changed", 29).build(wire));
     let mut patches = LinkPatches::new(&mut region, ["changed", "changed"]);
-    patches.patch_next(StoredAddress::new(29)).unwrap();
-    let address = StoredAddress::undefined(offsets);
+    patches.patch_next(RelativeAddress::new(29)).unwrap();
+    let address = RelativeAddress::undefined(offsets);
     let error = patches.patch_next(address).unwrap_err();
     assert!(
         matches!(error, Error::Format(FormatError::DefinedAddressIsUndefined { address: actual, offset_size }) if actual == address.get() && offset_size == offsets.get()),
@@ -71,8 +71,8 @@ fn link_batches_preserve_other_fields_and_repeated_request_order(
     let mut region = mixed_region(flags, 11);
     let expected = mixed_region(flags, 29);
     let mut patches = LinkPatches::new(&mut region, ["changed", "changed"]);
-    patches.patch_next(StoredAddress::new(19)).unwrap();
-    patches.patch_next(StoredAddress::new(29)).unwrap();
+    patches.patch_next(RelativeAddress::new(19)).unwrap();
+    patches.patch_next(RelativeAddress::new(29)).unwrap();
     drop(patches);
     assert_eq!(*region, *expected);
     assert_eq!(region.layout(), expected.layout());
@@ -108,9 +108,9 @@ fn link_batches_report_existing_target_errors_at_the_requested_operation(
     };
     let mut patches = LinkPatches::new(&mut region, names);
     if batch {
-        patches.patch_next(StoredAddress::new(23)).unwrap();
+        patches.patch_next(RelativeAddress::new(23)).unwrap();
     }
-    let error = patches.patch_next(StoredAddress::new(29)).unwrap_err();
+    let error = patches.patch_next(RelativeAddress::new(29)).unwrap_err();
     assert!(
         matches!(error, Error::EditUnsupported(actual) if actual == reason),
         "{error:?}"
@@ -129,8 +129,8 @@ fn link_batches_defer_later_framing_errors_until_the_requested_operation() {
     );
     region.push_bytes(&[6, 0xff, 0xff, 0]);
     let mut patches = LinkPatches::new(&mut region, ["good", "missing"]);
-    patches.patch_next(StoredAddress::new(23)).unwrap();
-    let error = patches.patch_next(StoredAddress::new(29)).unwrap_err();
+    patches.patch_next(RelativeAddress::new(23)).unwrap();
+    let error = patches.patch_next(RelativeAddress::new(29)).unwrap_err();
     assert!(
         matches!(
             error,
@@ -157,8 +157,8 @@ fn link_batches_resolve_after_deletion_and_preserve_fields_across_appends() {
     expected.push_bytes(&appended);
     let mut patches = LinkPatches::new(&mut region, ["changed", "changed"]);
     patches.push_bytes(&appended);
-    patches.patch_next(StoredAddress::new(23)).unwrap();
-    patches.patch_next(StoredAddress::new(31)).unwrap();
+    patches.patch_next(RelativeAddress::new(23)).unwrap();
+    patches.patch_next(RelativeAddress::new(31)).unwrap();
     drop(patches);
     assert_eq!(*region, *expected);
 }
@@ -183,7 +183,7 @@ fn link_batches_match_lossy_names_and_preserve_symbolic_targets() {
     assert!(control.blocks >= 1, "{control}");
     let operation = || {
         LinkPatches::new(&mut region, ["a\u{fffd}\u{fffd}z"])
-            .patch_next(StoredAddress::new(17))
+            .patch_next(RelativeAddress::new(17))
             .unwrap();
     };
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -226,7 +226,7 @@ fn empty_and_single_link_patch_plans_preserve_records_without_allocating(
     let operation = || {
         let mut patches = LinkPatches::new(&mut region, names[..count].iter().copied());
         if count == 1 {
-            patches.patch_next(StoredAddress::new(29)).unwrap();
+            patches.patch_next(RelativeAddress::new(29)).unwrap();
         }
     };
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -254,7 +254,7 @@ fn empty_link_patch_plans_preserve_malformed_records() {
     region.push_bytes(&[6, 0xff, 0xff, 0]);
     let expected = region.to_vec();
     let mut patches = LinkPatches::new(&mut region, []);
-    let error = patches.patch_next(StoredAddress::new(29)).unwrap_err();
+    let error = patches.patch_next(RelativeAddress::new(29)).unwrap_err();
     assert!(
         matches!(&error, Error::Format(FormatError::Internal(reason)) if reason == "a group has no remaining prepared link patch"),
         "{error:?}"
@@ -295,7 +295,7 @@ fn link_patch_batches_preserve_records_with_bounded_allocations(
         let mut patches = LinkPatches::new(&mut region, names.iter().map(String::as_str));
         for index in 0..count {
             patches
-                .patch_next(StoredAddress::new(u64::try_from(index + 11).unwrap()))
+                .patch_next(RelativeAddress::new(u64::try_from(index + 11).unwrap()))
                 .unwrap();
         }
     };

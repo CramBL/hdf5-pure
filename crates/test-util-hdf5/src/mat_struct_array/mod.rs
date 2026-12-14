@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
@@ -34,7 +34,7 @@ use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FloatingPointType;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::ReferenceType;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_core::VariableLengthType;
@@ -375,7 +375,7 @@ impl<'a> Observation<'a> {
         }
     }
 
-    fn address(&self, path: &str) -> StoredAddress {
+    fn address(&self, path: &str) -> RelativeAddress {
         path.split('/').filter(|part| !part.is_empty()).fold(
             self.file.superblock().root_group_address,
             |group, part| {
@@ -401,7 +401,7 @@ impl<'a> Observation<'a> {
             },
             BaseAddress::new(
                 self.file
-                    .resolve_address(StoredAddress::ZERO)
+                    .resolve_address(RelativeAddress::ZERO)
                     .unwrap()
                     .get(),
             ),

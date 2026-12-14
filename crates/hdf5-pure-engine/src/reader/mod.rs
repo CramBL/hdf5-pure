@@ -15,7 +15,7 @@ use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CompoundType;
@@ -33,7 +33,7 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::ReferenceType;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 #[cfg(test)]
 use hdf5_pure_core::UserblockSize;
@@ -2008,7 +2008,7 @@ impl FileInner {
         }
         let abs = file
             .address_map()
-            .to_physical(StoredAddress::new(rel_addr))?
+            .to_physical(RelativeAddress::new(rel_addr))?
             .get();
         let at = revisions.at(abs);
         let hdr = file.parse_header(abs)?;
@@ -2219,7 +2219,7 @@ impl FileInner {
     pub(crate) fn shared_target_address(
         &self,
         msg: &hdf5_pure_format::__private::HeaderMessage,
-    ) -> Result<Option<StoredAddress>, Error> {
+    ) -> Result<Option<RelativeAddress>, Error> {
         if !msg.flags.is_shared() {
             return Ok(None);
         }
@@ -2333,7 +2333,7 @@ impl FileInner {
 /// Returns errors from reading or placing the selected bytes, applying filters, or reading fill
 /// values for unallocated storage.
 fn read_region_framed(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     region: &ReadRegion<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,
@@ -3098,14 +3098,14 @@ impl File {
     /// Returns a reference to the parsed superblock.
     ///
     /// The address fields hold the encoded values. The base and end-of-file
-    /// addresses are absolute. The other metadata addresses are base-relative [`StoredAddress`]
+    /// addresses are absolute. The other metadata addresses are base-relative [`RelativeAddress`]
     /// values, interpreted through the opened image's address map during navigation.
     /// For a relocated image, the effective base and EOF differ from the encoded values.
     pub fn superblock(&self) -> &Superblock {
         self.inner.superblock()
     }
 
-    /// Resolves a stored address using this file's effective address base.
+    /// Resolves a relative address using this file's effective address base.
     ///
     /// For a relocated image, the effective base is the physical signature position. The encoded
     /// [`Superblock::base_address`] may differ. The resolved position need not lie within the
@@ -3126,13 +3126,13 @@ impl File {
     /// # let mut builder = FileBuilder::new();
     /// # builder.with_userblock(UserblockSize::try_from(512)?);
     /// # let file = File::from_bytes(builder.finish()?)?;
-    /// let stored = file.superblock().root_group_address;
-    /// let physical = file.resolve_address(stored)?;
-    /// assert_eq!(physical.get(), 512 + stored.get());
-    /// assert_eq!(file.relative_address(physical)?, stored);
+    /// let relative = file.superblock().root_group_address;
+    /// let physical = file.resolve_address(relative)?;
+    /// assert_eq!(physical.get(), 512 + relative.get());
+    /// assert_eq!(file.relative_address(physical)?, relative);
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
-    pub fn resolve_address(&self, stored: StoredAddress) -> Result<PhysicalAddress, FormatError> {
+    pub fn resolve_address(&self, stored: RelativeAddress) -> Result<PhysicalAddress, FormatError> {
         if stored.is_undefined(self.superblock().offset_size) {
             return Err(FormatError::DefinedAddressIsUndefined {
                 address: stored.get(),
@@ -3142,7 +3142,7 @@ impl File {
         self.address_map().to_physical(stored)
     }
 
-    /// Returns the stored address of a physical position using this file's effective address base.
+    /// Returns the relative address of a physical position using this file's effective address base.
     ///
     /// Uses the same effective base as [`resolve_address`](Self::resolve_address), including for
     /// relocated images. The physical position need not lie within the file's current length.
@@ -3163,26 +3163,26 @@ impl File {
     /// # builder.with_userblock(UserblockSize::try_from(512)?);
     /// # let file = File::from_bytes(builder.finish()?)?;
     /// let origin = PhysicalAddress::new(512);
-    /// let stored = file.relative_address(origin)?;
-    /// assert_eq!(stored.get(), 0);
-    /// assert_eq!(file.resolve_address(stored)?, origin);
+    /// let relative = file.relative_address(origin)?;
+    /// assert_eq!(relative.get(), 0);
+    /// assert_eq!(file.resolve_address(relative)?, origin);
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     ///
-    /// A stored address cannot be passed as a physical position:
+    /// A relative address cannot be passed as a physical position:
     ///
     /// ```compile_fail,E0308
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_engine::File;
     ///
-    /// fn convert(file: &File, stored: StoredAddress) {
-    ///     let _ = file.relative_address(stored);
+    /// fn convert(file: &File, relative: RelativeAddress) {
+    ///     let _ = file.relative_address(relative);
     /// }
     /// ```
     pub fn relative_address(
         &self,
         physical: PhysicalAddress,
-    ) -> Result<StoredAddress, FormatError> {
+    ) -> Result<RelativeAddress, FormatError> {
         let stored = self.address_map().to_stored(physical)?;
         if stored.is_undefined(self.superblock().offset_size) {
             return Err(FormatError::DefinedAddressIsUndefined {
@@ -3318,8 +3318,8 @@ impl File {
     /// copy. Returns `None` if the File Space Info message is absent or persistence is disabled.
     /// Configured persistence with zero sections returns `Some` with an empty report.
     ///
-    /// Section and manager addresses are base-relative [`StoredAddress`] values. For a relocated
-    /// source image, the reader resolves stored addresses against the effective base of that image.
+    /// Section and manager addresses are base-relative [`RelativeAddress`] values. For a relocated
+    /// source image, the reader resolves relative addresses against the effective base of that image.
     ///
     /// Each defined manager has a report, including empty managers and managers with an unknown
     /// role. The combined count and free-byte total equal the sums of the per-manager values.
@@ -3370,7 +3370,7 @@ impl File {
     /// ```
     /// # use hdf5_pure_core::{FileSpaceSettings, FileSpaceStrategy};
     /// # use hdf5_pure_engine::{File, FileBuilder};
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::RelativeAddress;
     /// # let directory = tempfile::tempdir()?;
     /// # let path = directory.path().join("free-sections.h5");
     /// # let mut builder = FileBuilder::new();
@@ -3394,8 +3394,8 @@ impl File {
     /// println!("Free section bytes: {}", sections.free_bytes());
     /// println!("Persisted manager metadata bytes: {}", report.manager_metadata_bytes());
     /// let section = sections.sections().first().expect("deleted storage is free");
-    /// let start: StoredAddress = section.address();
-    /// let end: StoredAddress = section.end_address();
+    /// let start: RelativeAddress = section.address();
+    /// let end: RelativeAddress = section.end_address();
     /// assert_eq!(end.get() - start.get(), section.length().get());
     /// assert_eq!(
     ///     report.managers().iter().map(|manager| manager.free_sections().section_count())
@@ -6480,7 +6480,7 @@ the same commit to replace it",
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the sum exceeds `u64`.
-    fn absolute_address(&self, address: Option<StoredAddress>) -> Result<Option<u64>, Error> {
+    fn absolute_address(&self, address: Option<RelativeAddress>) -> Result<Option<u64>, Error> {
         match address {
             Some(stored) => Ok(Some(self.file.address_map().to_physical(stored)?.get())),
             None => Ok(None),
@@ -7115,7 +7115,7 @@ the same commit to replace it",
     /// callers that must *reproduce* the dataset: writing the resolved type back
     /// inline loses the link every C-library reader reports by name, and the
     /// address is what says which committed object to name instead.
-    pub(crate) fn committed_datatype_address(&self) -> Result<Option<StoredAddress>, Error> {
+    pub(crate) fn committed_datatype_address(&self) -> Result<Option<RelativeAddress>, Error> {
         let state = self.resolved()?;
         let msg = find_message(&state.header, MessageType::DATATYPE)?;
         self.file.shared_target_address(msg)

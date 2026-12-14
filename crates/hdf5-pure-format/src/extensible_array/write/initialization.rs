@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 
 use super::occupancy::SlotOccupancy;
 use super::plan::ExtensibleArrayPlan;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::chunk_record::{ChunkElementEncoding, IndexSlots};
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -19,8 +19,8 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::__private::StoredAddressExt;
-/// use hdf5_pure_core::StoredAddress;
+/// use hdf5_pure_core::__private::RelativeAddressExt;
+/// use hdf5_pure_core::RelativeAddress;
 /// use hdf5_pure_format::__private::{
 ///     ExtensibleArrayCreationParameters, ExtensibleArrayInitialization, FormatWidths,
 /// };
@@ -33,7 +33,7 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 ///     false,
 /// )?;
 /// assert_eq!(initialization.plan().blocks().len(), 2);
-/// let bytes = initialization.encode_at(StoredAddress::new(1024))?;
+/// let bytes = initialization.encode_at(RelativeAddress::new(1024))?;
 /// assert_eq!(bytes.len() as u64, initialization.allocation_len());
 /// # Ok::<(), hdf5_pure_core::FormatError>(())
 /// ```
@@ -103,7 +103,7 @@ impl ExtensibleArrayInitialization {
     /// [`FormatError::ValueTooLargeForPlatform`] if the allocation length does not fit [`usize`],
     /// [`FormatError::AllocationFailed`] if a scratch or output reservation fails, or
     /// [`FormatError::Internal`] if the encoding differs from the planned length.
-    pub fn encode_at(&self, address: StoredAddress) -> Result<Vec<u8>, FormatError> {
+    pub fn encode_at(&self, address: RelativeAddress) -> Result<Vec<u8>, FormatError> {
         address
             .get()
             .checked_add(self.allocation_len())
@@ -141,7 +141,7 @@ pub fn build_extensible_array_at(
     offset_size: OffsetWidth,
     length_size: LengthWidth,
     has_filters: bool,
-    ea_address: StoredAddress,
+    ea_address: RelativeAddress,
 ) -> Result<Vec<u8>, FormatError> {
     ExtensibleArrayPlan::new(
         ExtensibleArrayCreationParameters::canonical(),

@@ -13,7 +13,7 @@ use test_util::object_header::MessageType;
 use test_util::object_header::v2;
 use test_util::object_header::v2::HeaderFlags;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpaceStrategy;
 
 use super::super::PagedPersistencePlan;
@@ -52,7 +52,7 @@ fn controlled_append_layouts_preserve_counts_geometry_and_free_bytes(
             (
                 Some(ManagerKind::PagedSmallMetadata),
                 extent(
-                    StoredAddress::new(start),
+                    RelativeAddress::new(start),
                     if distinct { index + 1 } else { 1 },
                 )
                 .unwrap(),
@@ -65,7 +65,7 @@ fn controlled_append_layouts_preserve_counts_geometry_and_free_bytes(
     } else {
         (2 * page.get() + 2 * count).div_ceil(page.get()) * page.get() + 8 * page.get()
     };
-    let eoa = StoredAddress::new(eoa);
+    let eoa = RelativeAddress::new(eoa);
     let layout = if tracked {
         MessageRecordLayout::from_header_flags(HeaderFlags::TRACKS_CREATION_ORDER.0)
     } else {
@@ -220,19 +220,19 @@ fn inactive_control_cells_coalesce_before_the_chunk_limit() {
         &records,
     )
     .unwrap();
-    let arena = Arena::new(&geometry, page, StoredAddress::new(0), 28, 10).unwrap();
-    assert_eq!(arena.root, extent(StoredAddress::new(0), 200).unwrap());
-    assert_eq!(arena.end(), StoredAddress::new(541));
-    let suffix = extent(StoredAddress::new(7_172), 508 + 244 * 65_536).unwrap();
+    let arena = Arena::new(&geometry, page, RelativeAddress::new(0), 28, 10).unwrap();
+    assert_eq!(arena.root, extent(RelativeAddress::new(0), 200).unwrap());
+    assert_eq!(arena.end(), RelativeAddress::new(541));
+    let suffix = extent(RelativeAddress::new(7_172), 508 + 244 * 65_536).unwrap();
     let (chunks, gaps) = arena.chunks(page, &geometry, 1, suffix).unwrap();
-    assert_eq!(gaps, [extent(StoredAddress::new(228), 1).unwrap()]);
+    assert_eq!(gaps, [extent(RelativeAddress::new(228), 1).unwrap()]);
     assert_eq!(
         &chunks[..4],
         &[
-            extent(StoredAddress::new(0), 200).unwrap(),
-            extent(StoredAddress::new(200), 28).unwrap(),
-            extent(StoredAddress::new(229), 283).unwrap(),
-            extent(StoredAddress::new(512), 29).unwrap(),
+            extent(RelativeAddress::new(0), 200).unwrap(),
+            extent(RelativeAddress::new(200), 28).unwrap(),
+            extent(RelativeAddress::new(229), 283).unwrap(),
+            extent(RelativeAddress::new(512), 29).unwrap(),
         ]
     );
     assert_eq!(chunks.len(), 249);
@@ -251,11 +251,11 @@ fn padding_chunks_enforce_the_complete_chunk_limit() {
         &[],
     )
     .unwrap();
-    let mut chunks = vec![extent(StoredAddress::new(0), 200).unwrap()];
+    let mut chunks = vec![extent(RelativeAddress::new(0), 200).unwrap()];
     let error = padding_chunks(
         page,
         &geometry,
-        extent(StoredAddress::new(4_096), 256 * 65_536).unwrap(),
+        extent(RelativeAddress::new(4_096), 256 * 65_536).unwrap(),
         true,
         &mut chunks,
     )
@@ -281,7 +281,7 @@ fn appended_layout_rejects_an_unaligned_start() {
     let error = PageLayout::new(
         &geometry,
         FileSpacePageSize::DEFAULT,
-        StoredAddress::new(1),
+        RelativeAddress::new(1),
         None,
         &base,
         false,
@@ -383,7 +383,7 @@ proptest::proptest! {
                 original.push((
                     Some(kind),
                     extent(
-                        StoredAddress::new(start),
+                        RelativeAddress::new(start),
                         1 + length % if widths.lengths.get() == 2 { 64 } else { page.get() - 1 },
                     ).unwrap(),
                 ));
@@ -393,11 +393,11 @@ proptest::proptest! {
             let start = (original.len() as u64 + 2) * 2 * page.get();
             original.push((
                 Some(ManagerKind::PagedLargeGeneric),
-                extent(StoredAddress::new(start), 2 * page.get()).unwrap(),
+                extent(RelativeAddress::new(start), 2 * page.get()).unwrap(),
             ));
         }
         let original_bytes = original.iter().map(|(_, free)| free.len().get()).sum::<u64>();
-        let eoa = StoredAddress::new((original.len() as u64 + 18) * 2 * page.get());
+        let eoa = RelativeAddress::new((original.len() as u64 + 18) * 2 * page.get());
         let space = SessionSpace::from_persisted(
             Some(FileSpaceStrategy::Page), ByteLength::new(1), page, original,
         ).unwrap();
@@ -491,7 +491,7 @@ fn assert_planned_ranges_cover_the_reservation(
     plan: &PagedPersistencePlan,
     page: FileSpacePageSize,
     original_bytes: u64,
-    previous_eoa: StoredAddress,
+    previous_eoa: RelativeAddress,
 ) {
     let mut allocations = plan.extension.clone();
     for block in &plan.blocks {

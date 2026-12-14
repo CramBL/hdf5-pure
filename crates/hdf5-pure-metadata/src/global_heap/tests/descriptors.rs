@@ -2,9 +2,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
-use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, RelativeAddressExt};
 use hdf5_pure_core::{
-    BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, StoredAddress,
+    BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::{DecodePrefix, FormatWidths, VariableLengthDescriptor};
 use rstest::rstest;
@@ -196,9 +196,9 @@ fn descriptor_resolution_reports_resolution_overflow_before_index_narrowing(
 fn payload_resolution_distinguishes_null_from_defined_zero_length_objects() {
     let file = collection_file(8, Some(4096), &[(1, b"")], Patch::None);
     let descriptors = vec![
-        descriptor_at(0, StoredAddress::undefined(OffsetWidth::Eight), 0),
-        descriptor_at(0, StoredAddress::new(0), 0),
-        descriptor_at(0, StoredAddress::new(COLLECTION as u64), 1),
+        descriptor_at(0, RelativeAddress::undefined(OffsetWidth::Eight), 0),
+        descriptor_at(0, RelativeAddress::new(0), 0),
+        descriptor_at(0, RelativeAddress::new(COLLECTION as u64), 1),
     ];
     assert_eq!(
         collect_payloads(
@@ -220,7 +220,7 @@ fn payload_resolution_distinguishes_null_from_defined_zero_length_objects() {
 fn payload_resolution_scales_element_count_by_base_element_size() {
     let bytes = [1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     let file = collection_file(8, Some(4096), &[(1, &bytes)], Patch::None);
-    let descriptors = [descriptor_at(3, StoredAddress::new(COLLECTION as u64), 1)];
+    let descriptors = [descriptor_at(3, RelativeAddress::new(COLLECTION as u64), 1)];
     assert_eq!(
         collect_payloads(
             &file.as_slice(),
@@ -420,7 +420,7 @@ fn payload_resolution_relocates_collection_by_base_address(
     bytes::set_uint_at(&mut collection, 8, 8, size);
     let mut file = vec![0; USERBLOCK + 1024];
     file.extend_from_slice(&collection);
-    let descriptors = [descriptor_at(5, StoredAddress::new(1024), 1)];
+    let descriptors = [descriptor_at(5, RelativeAddress::new(1024), 1)];
     assert_every_reader_returns(
         &file,
         &descriptors,
@@ -462,8 +462,8 @@ fn payload_resolution_reads_collection_above_four_gib_through_portable_reader() 
         ),
     };
     let descriptors = [
-        descriptor_at(5, StoredAddress::new(address), 1),
-        descriptor_at(4, StoredAddress::new(address), 2),
+        descriptor_at(5, RelativeAddress::new(address), 1),
+        descriptor_at(4, RelativeAddress::new(address), 2),
     ];
     assert_eq!(
         collect_payloads(
@@ -500,7 +500,7 @@ fn length_width(lengths: usize) -> LengthWidth {
     }
 }
 
-fn descriptor_at(count: u32, collection: StoredAddress, index: u32) -> VariableLengthDescriptor {
+fn descriptor_at(count: u32, collection: RelativeAddress, index: u32) -> VariableLengthDescriptor {
     VariableLengthDescriptor::new(OffsetWidth::Eight, count, collection, index).unwrap()
 }
 
@@ -510,7 +510,7 @@ fn descriptors_for(requests: &[(u16, u32)]) -> Vec<VariableLengthDescriptor> {
         .map(|&(index, count)| {
             descriptor_at(
                 count,
-                StoredAddress::new(COLLECTION as u64),
+                RelativeAddress::new(COLLECTION as u64),
                 u32::from(index),
             )
         })

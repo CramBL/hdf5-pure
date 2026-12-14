@@ -5,12 +5,12 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileSpaceInfoFields;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 pub use hdf5_pure_core::FileSpaceInfo;
 pub use hdf5_pure_core::FileSpacePageSize;
 pub use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 pub use hdf5_pure_format::__private::DEFAULT_THRESHOLD;
 pub use hdf5_pure_format::__private::NUM_FILE_FSM_MANAGERS;
 use hdf5_pure_format::__private::SECTION_CLASS_LARGE;
@@ -33,7 +33,7 @@ pub fn non_persistent(
         threshold: threshold.get(),
         page_size,
         page_end_meta_threshold: 0,
-        eoa_pre_fsm: Some(DecodedStoredAddress::Undefined),
+        eoa_pre_fsm: Some(DecodedRelativeAddress::Undefined),
         manager_addrs: Vec::new(),
     }
     .build()
@@ -52,8 +52,8 @@ pub fn persistent_placeholder(
         threshold: threshold.get(),
         page_size,
         page_end_meta_threshold: 0,
-        eoa_pre_fsm: Some(DecodedStoredAddress::Undefined),
-        manager_addrs: vec![DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS],
+        eoa_pre_fsm: Some(DecodedRelativeAddress::Undefined),
+        manager_addrs: vec![DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS],
     }
     .build()
 }
@@ -74,7 +74,7 @@ pub fn persistent_empty(
     strategy: FileSpaceStrategy,
     threshold: ByteLength,
     page_size: FileSpacePageSize,
-    eoa_pre_fsm: StoredAddress,
+    eoa_pre_fsm: RelativeAddress,
 ) -> FileSpaceInfo {
     FileSpaceInfoFields {
         strategy,
@@ -82,8 +82,8 @@ pub fn persistent_empty(
         threshold: threshold.get(),
         page_size,
         page_end_meta_threshold: 0,
-        eoa_pre_fsm: Some(DecodedStoredAddress::Defined(eoa_pre_fsm)),
-        manager_addrs: vec![DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS],
+        eoa_pre_fsm: Some(DecodedRelativeAddress::Defined(eoa_pre_fsm)),
+        manager_addrs: vec![DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS],
     }
     .build()
 }
@@ -98,18 +98,19 @@ pub fn persistent_single_manager(
     strategy: FileSpaceStrategy,
     threshold: ByteLength,
     page_size: FileSpacePageSize,
-    manager_addr: StoredAddress,
-    eoa_pre_fsm: StoredAddress,
+    manager_addr: RelativeAddress,
+    eoa_pre_fsm: RelativeAddress,
 ) -> FileSpaceInfo {
-    let mut manager_addrs = vec![DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS];
-    manager_addrs[manager_wire(ManagerKind::Flat).0] = DecodedStoredAddress::Defined(manager_addr);
+    let mut manager_addrs = vec![DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS];
+    manager_addrs[manager_wire(ManagerKind::Flat).0] =
+        DecodedRelativeAddress::Defined(manager_addr);
     FileSpaceInfoFields {
         strategy,
         persist: true,
         threshold: threshold.get(),
         page_size,
         page_end_meta_threshold: 0,
-        eoa_pre_fsm: Some(DecodedStoredAddress::Defined(eoa_pre_fsm)),
+        eoa_pre_fsm: Some(DecodedRelativeAddress::Defined(eoa_pre_fsm)),
         manager_addrs,
     }
     .build()
@@ -124,13 +125,13 @@ pub fn persistent_single_manager(
 /// (`slots[0]`), small raw data in DRAW (`slots[2]`), and the trailing
 /// fragments of large multi-page allocations in the generic-large manager
 /// (`slots[6]`).
-/// Inactive slots use [`DecodedStoredAddress::Undefined`].
+/// Inactive slots use [`DecodedRelativeAddress::Undefined`].
 pub fn persistent_managers(
     strategy: FileSpaceStrategy,
     threshold: ByteLength,
     page_size: FileSpacePageSize,
-    slots: [DecodedStoredAddress; NUM_FILE_FSM_MANAGERS],
-    eoa_pre_fsm: StoredAddress,
+    slots: [DecodedRelativeAddress; NUM_FILE_FSM_MANAGERS],
+    eoa_pre_fsm: RelativeAddress,
 ) -> FileSpaceInfo {
     let manager_addrs = slots.into_iter().collect();
     FileSpaceInfoFields {
@@ -139,7 +140,7 @@ pub fn persistent_managers(
         threshold: threshold.get(),
         page_size,
         page_end_meta_threshold: 0,
-        eoa_pre_fsm: Some(DecodedStoredAddress::Defined(eoa_pre_fsm)),
+        eoa_pre_fsm: Some(DecodedRelativeAddress::Defined(eoa_pre_fsm)),
         manager_addrs,
     }
     .build()
@@ -168,7 +169,7 @@ const DRAW_MANAGER_SLOT: usize = 2;
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_format::__private::{DecodeFrame, Encode, write};
@@ -200,7 +201,7 @@ mod tests {
         assert_eq!(bytes.len(), 29, "non-persistent message is 29 bytes");
         let parsed = FileSpaceInfo::decode_frame(&bytes, WIDTHS).unwrap();
         assert_eq!(parsed, info);
-        assert_eq!(parsed.eoa_pre_fsm, Some(DecodedStoredAddress::Undefined));
+        assert_eq!(parsed.eoa_pre_fsm, Some(DecodedRelativeAddress::Undefined));
         assert!(parsed.manager_addrs.is_empty());
     }
 
@@ -244,17 +245,17 @@ mod tests {
             FileSpacePageSize::try_from(16384).unwrap(),
             slots.map(|address| {
                 if address == u64::MAX {
-                    DecodedStoredAddress::Undefined
+                    DecodedRelativeAddress::Undefined
                 } else {
-                    DecodedStoredAddress::Defined(StoredAddress::new(address))
+                    DecodedRelativeAddress::Defined(RelativeAddress::new(address))
                 }
             }),
-            StoredAddress::new(65536),
+            RelativeAddress::new(65536),
         );
         assert!(info.persist);
         assert_eq!(
             info.eoa_pre_fsm,
-            Some(DecodedStoredAddress::Defined(StoredAddress::new(65536)))
+            Some(DecodedRelativeAddress::Defined(RelativeAddress::new(65536)))
         );
         let bytes = write::FileSpaceInfo::new(WIDTHS, &info)
             .unwrap()
@@ -266,17 +267,17 @@ mod tests {
         assert_eq!(parsed, info);
         assert_eq!(
             parsed.manager_addrs[0],
-            DecodedStoredAddress::Defined(StoredAddress::new(841))
+            DecodedRelativeAddress::Defined(RelativeAddress::new(841))
         );
         assert_eq!(
             parsed.manager_addrs[2],
-            DecodedStoredAddress::Defined(StoredAddress::new(18384))
+            DecodedRelativeAddress::Defined(RelativeAddress::new(18384))
         );
         assert_eq!(
             parsed.manager_addrs[6],
-            DecodedStoredAddress::Defined(StoredAddress::new(806))
+            DecodedRelativeAddress::Defined(RelativeAddress::new(806))
         );
-        assert_eq!(parsed.manager_addrs[1], DecodedStoredAddress::Undefined);
+        assert_eq!(parsed.manager_addrs[1], DecodedRelativeAddress::Undefined);
     }
 
     #[rstest]
@@ -291,16 +292,18 @@ mod tests {
             FileSpaceStrategy::FsmAggr,
             ByteLength::new(DEFAULT_THRESHOLD),
             FileSpacePageSize::DEFAULT,
-            StoredAddress::new(0x0a48),
-            StoredAddress::new(0x0a48),
+            RelativeAddress::new(0x0a48),
+            RelativeAddress::new(0x0a48),
         );
 
         assert_eq!(
             info.manager_addrs,
             [
-                vec![DecodedStoredAddress::Undefined; 2],
-                vec![DecodedStoredAddress::Defined(StoredAddress::new(0x0a48))],
-                vec![DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS - 3]
+                vec![DecodedRelativeAddress::Undefined; 2],
+                vec![DecodedRelativeAddress::Defined(RelativeAddress::new(
+                    0x0a48
+                ))],
+                vec![DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS - 3]
             ]
             .concat()
         );
@@ -318,14 +321,16 @@ mod tests {
             FileSpaceStrategy::FsmAggr,
             ByteLength::new(DEFAULT_THRESHOLD),
             FileSpacePageSize::DEFAULT,
-            StoredAddress::new(0x0a48),
+            RelativeAddress::new(0x0a48),
         );
 
         assert_eq!(
             (info.eoa_pre_fsm, info.manager_addrs),
             (
-                Some(DecodedStoredAddress::Defined(StoredAddress::new(0x0a48))),
-                vec![DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS]
+                Some(DecodedRelativeAddress::Defined(RelativeAddress::new(
+                    0x0a48
+                ))),
+                vec![DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS]
             )
         );
     }

@@ -1,8 +1,8 @@
 use hdf5_pure_core::__private::{
-    BaseAddressExt, FileRange, FileRegion, StoredAddressExt, SuperblockFields,
+    BaseAddressExt, FileRange, FileRegion, RelativeAddressExt, SuperblockFields,
 };
 use hdf5_pure_core::{
-    BaseAddress, LengthWidth, OffsetWidth, PhysicalAddress, StoredAddress, Superblock,
+    BaseAddress, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress, Superblock,
     SuperblockStatus, SuperblockVersion,
 };
 use hdf5_pure_format::__private::write;
@@ -31,9 +31,9 @@ fn writer_encodes_independent_address_and_length_widths(
         layout,
         status,
         BaseAddress::new(ADDRESSES.base),
-        ADDRESSES.extension.map(StoredAddress::new),
+        ADDRESSES.extension.map(RelativeAddress::new),
         PhysicalAddress::new(ADDRESSES.eof),
-        StoredAddress::new(ADDRESSES.root),
+        RelativeAddress::new(ADDRESSES.root),
     )
     .unwrap();
 
@@ -67,14 +67,14 @@ fn writer_encodes_each_undefined_extension_form(
     let widths = FormatWidths::from_sizes(offsets, 4).unwrap();
     let mut superblock = addresses.superblock(widths, SuperblockStatus::Two(FLAGS));
     let marker = undefined_marker(offsets);
-    superblock.superblock_extension_address = extension(marker).map(StoredAddress::new);
+    superblock.superblock_extension_address = extension(marker).map(RelativeAddress::new);
 
     let mut output = [0; write::Superblock::MAX_ENCODED_SIZE];
     let encoder = write::Superblock::new(&superblock).unwrap();
     let written = encoder.write_into(&mut output).unwrap();
     assert_eq!(written, expected.len());
     assert_eq!(&output[..written], expected);
-    superblock.superblock_extension_address = Some(StoredAddress::new(marker));
+    superblock.superblock_extension_address = Some(RelativeAddress::new(marker));
     superblock.checksum = Some(stored_checksum(&expected));
     assert_eq!(parse(&output[..written]).unwrap(), superblock);
 }
@@ -126,7 +126,7 @@ fn superblock_encoder_checks_the_version_before_addresses(
 #[rstest]
 #[case::base(|sb: &mut Superblock, address| sb.base_address = BaseAddress::new(address))]
 #[case::end_of_file(|sb: &mut Superblock, address| sb.eof_address = address)]
-#[case::root(|sb: &mut Superblock, address| sb.root_group_address = StoredAddress::new(address))]
+#[case::root(|sb: &mut Superblock, address| sb.root_group_address = RelativeAddress::new(address))]
 fn superblock_encoder_rejects_undefined_required_addresses(
     #[case] set_address: fn(&mut Superblock, u64),
     #[values(2, 4, 8)] offsets: u8,
@@ -148,9 +148,9 @@ fn superblock_encoder_rejects_undefined_required_addresses(
 
 #[rstest]
 #[case::base(|sb: &mut Superblock, address| sb.base_address = BaseAddress::new(address))]
-#[case::extension(|sb: &mut Superblock, address| sb.superblock_extension_address = Some(StoredAddress::new(address)))]
+#[case::extension(|sb: &mut Superblock, address| sb.superblock_extension_address = Some(RelativeAddress::new(address)))]
 #[case::end_of_file(|sb: &mut Superblock, address| sb.eof_address = address)]
-#[case::root(|sb: &mut Superblock, address| sb.root_group_address = StoredAddress::new(address))]
+#[case::root(|sb: &mut Superblock, address| sb.root_group_address = RelativeAddress::new(address))]
 fn superblock_encoder_rejects_addresses_too_large_for_their_width(
     #[case] set_address: fn(&mut Superblock, u64),
     #[values(2, 4)] offsets: u8,
@@ -565,7 +565,7 @@ fn encoded_superblock(version: SuperblockVersion, widths: FormatWidths) -> (Vec<
         usize::from(widths.offsets.get()),
         usize::from(widths.lengths.get()),
     );
-    let undefined = StoredAddress::new(undefined_marker(widths.offsets.get()));
+    let undefined = RelativeAddress::new(undefined_marker(widths.offsets.get()));
     match version {
         SuperblockVersion::Zero | SuperblockVersion::One => {
             let builder = v0::Superblock::new(fixture_widths)
@@ -589,7 +589,7 @@ fn encoded_superblock(version: SuperblockVersion, widths: FormatWidths) -> (Vec<
                 length_size: widths.lengths,
                 base_address: BaseAddress::new(ADDRESSES.base),
                 eof_address: ADDRESSES.eof,
-                root_group_address: StoredAddress::new(ADDRESSES.root),
+                root_group_address: RelativeAddress::new(ADDRESSES.root),
                 group_leaf_node_k: Some(4),
                 group_internal_node_k: Some(16),
                 indexed_storage_internal_node_k: (version == SuperblockVersion::One).then_some(64),
@@ -670,9 +670,9 @@ impl Addresses {
             offset_size: widths.offsets,
             length_size: widths.lengths,
             base_address: BaseAddress::new(self.base),
-            superblock_extension_address: self.extension.map(StoredAddress::new),
+            superblock_extension_address: self.extension.map(RelativeAddress::new),
             eof_address: self.eof,
-            root_group_address: StoredAddress::new(self.root),
+            root_group_address: RelativeAddress::new(self.root),
             group_leaf_node_k: None,
             group_internal_node_k: None,
             indexed_storage_internal_node_k: None,

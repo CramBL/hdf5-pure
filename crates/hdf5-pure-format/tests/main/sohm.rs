@@ -1,6 +1,6 @@
-use hdf5_pure_core::__private::{ReadAt, StoredAddressExt};
+use hdf5_pure_core::__private::{ReadAt, RelativeAddressExt};
 use hdf5_pure_core::MetadataBytes;
-use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     self, DecodeFrame, DecodePrefix, FHEAP_ID_LEN, SharedMessageTableMessage, SohmIndexHeader,
     SohmIndexKind, SohmList, SohmListContext, SohmLocation, SohmRecord, SohmTable,
@@ -56,8 +56,8 @@ fn sample_indexes(offset_width: OffsetWidth) -> (Vec<sohm::Index>, Vec<SohmIndex
             btree_min: 40,
             message_count: 2,
             kind: SohmIndexKind::List,
-            index_address: Some(StoredAddress::new(first_index_addr)),
-            heap_address: Some(StoredAddress::new(first_heap_addr)),
+            index_address: Some(RelativeAddress::new(first_index_addr)),
+            heap_address: Some(RelativeAddress::new(first_heap_addr)),
         },
         SohmIndexHeader {
             message_type_flags: 1 << 12,
@@ -86,7 +86,7 @@ fn table_message_codec_consumes_exact_bytes_and_rejects_trailing_bytes(
     assert_eq!(body.len(), expected_len);
 
     let expected = SharedMessageTableMessage {
-        table_address: StoredAddress::new(table_address),
+        table_address: RelativeAddress::new(table_address),
         index_count: 3,
     };
     let with_trailing = [body.as_slice(), &[0xaa, 0xbb]].concat();
@@ -270,12 +270,12 @@ fn table_codec_rejects_checksum_mismatch() {
 fn table_read_from_source_validates_index_count_before_reading() {
     struct UnreachableSource;
 
-    impl ReadAt<StoredAddress> for UnreachableSource {
+    impl ReadAt<RelativeAddress> for UnreachableSource {
         fn len(&self) -> u64 {
             0
         }
 
-        fn read_into(&self, _address: StoredAddress, _buf: &mut [u8]) -> Result<(), FormatError> {
+        fn read_into(&self, _address: RelativeAddress, _buf: &mut [u8]) -> Result<(), FormatError> {
             Err(FormatError::Internal(
                 "source read ran for an invalid index count".into(),
             ))
@@ -283,7 +283,7 @@ fn table_read_from_source_validates_index_count_before_reading() {
 
         fn read_metadata_bytes(
             &self,
-            _address: StoredAddress,
+            _address: RelativeAddress,
             _len: usize,
         ) -> Result<Vec<u8>, FormatError> {
             Err(FormatError::Internal(
@@ -293,7 +293,7 @@ fn table_read_from_source_validates_index_count_before_reading() {
 
         fn read_metadata(
             &self,
-            _address: StoredAddress,
+            _address: RelativeAddress,
             _len: usize,
         ) -> Result<MetadataBytes<'_>, FormatError> {
             Err(FormatError::Internal(
@@ -304,7 +304,7 @@ fn table_read_from_source_validates_index_count_before_reading() {
 
     for invalid_count in [0u8, 9u8] {
         let message = SharedMessageTableMessage {
-            table_address: StoredAddress::new(0x40),
+            table_address: RelativeAddress::new(0x40),
             index_count: invalid_count,
         };
         assert_eq!(
@@ -367,7 +367,7 @@ fn record_codec_consumes_full_union_slot_for_heap_and_object_header(
         location: SohmLocation::ObjectHeader {
             message_type: 0x0C,
             creation_index: 7,
-            address: StoredAddress::new(obj_addr),
+            address: RelativeAddress::new(obj_addr),
         },
     };
     let obj_with_trailing = [obj_bytes.as_slice(), &[0x99]].concat();
@@ -452,7 +452,7 @@ fn list_codec_decodes_in_use_span_and_rejects_trailing_bytes(#[case] offset_widt
                 location: SohmLocation::ObjectHeader {
                     message_type: 0x0C,
                     creation_index: 2,
-                    address: StoredAddress::new(obj_addr),
+                    address: RelativeAddress::new(obj_addr),
                 },
             },
         ],

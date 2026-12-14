@@ -1,4 +1,4 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use rstest::rstest;
 use test_util::fractal_heap;
 use test_util::widths::Widths;
@@ -24,11 +24,11 @@ fn parses_c_written_single_and_first_row_sections_with_reconstructed_ghost_count
         .unwrap();
     assert_eq!(
         frame.section_list_addr(),
-        DecodedStoredAddress::Defined(StoredAddress::new(5069))
+        DecodedRelativeAddress::Defined(RelativeAddress::new(5069))
     );
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(1403), PhysicalAddress::new(5069))
+        .section_list_ref(RelativeAddress::new(1403), PhysicalAddress::new(5069))
         .unwrap();
     let bytes = fractal_heap::dense_link_free_space_sections();
     let parsed = reference
@@ -91,7 +91,7 @@ fn parses_single_sections_in_a_direct_root(#[case] offsets: u8, #[case] lengths:
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     let parsed = reference
         .parse(FileRegion::new(reference.parse_range(), &list).unwrap())
@@ -117,7 +117,7 @@ fn reconstructs_normal_rows_and_indirect_children_with_ghost_totals_and_spare_ca
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     assert_eq!(
         reference.range().length(),
@@ -159,7 +159,7 @@ fn reports_unsupported_serialized_classes(#[case] class_id: u8) {
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     let err = reference
         .parse(FileRegion::new(reference.parse_range(), &list).unwrap())
@@ -245,7 +245,7 @@ fn rejects_first_row_geometry(
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     let err = reference
         .parse(FileRegion::new(reference.parse_range(), &list).unwrap())
@@ -269,7 +269,7 @@ fn rejects_a_short_supplied_region_separately_from_truncated_records() {
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     let short = FileRange::new(PhysicalAddress::new(4096), list.len().to_u64() - 1).unwrap();
     let err = reference
@@ -296,7 +296,7 @@ fn rejects_a_short_supplied_region_separately_from_truncated_records() {
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     let err = reference
         .parse(FileRegion::new(reference.parse_range(), &list).unwrap())
@@ -384,7 +384,7 @@ fn rejects_reconstructed_count_and_space_disagreement(
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     let err = reference
         .parse(FileRegion::new(reference.parse_range(), &list).unwrap())
@@ -420,7 +420,7 @@ fn rejects_overlapping_logical_sections(#[case] first_row: bool) {
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     let err = reference
         .parse(FileRegion::new(reference.parse_range(), &list).unwrap())
@@ -446,7 +446,7 @@ fn rejects_record_sets_and_padding(#[case] at: usize, #[case] value: u8, #[case]
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     assert_eq!(
         reference
@@ -474,7 +474,7 @@ fn rejects_single_sections_outside_direct_block_data(#[case] offset: u64, #[case
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     assert_eq!(
         reference
@@ -507,7 +507,7 @@ fn rejects_common_section_list_framing(#[case] at: usize, #[case] value: u8) {
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     let err = reference
         .parse(FileRegion::new(reference.parse_range(), &list).unwrap())
@@ -554,7 +554,7 @@ fn rejects_checksum_corruption(#[case] header_corrupt: bool) {
         let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
         let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
         let reference = manager
-            .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+            .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
             .unwrap();
         reference
             .parse(FileRegion::new(reference.parse_range(), &list).unwrap())
@@ -591,7 +591,7 @@ fn reconstructs_first_rows_under_indirect_entries(
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     let parsed = reference
         .parse(FileRegion::new(reference.parse_range(), &list).unwrap())
@@ -622,7 +622,7 @@ fn rejects_indirect_block_offsets_without_corresponding_geometry(#[case] offset:
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     let err = reference
         .parse(FileRegion::new(reference.parse_range(), &list).unwrap())
@@ -656,7 +656,7 @@ fn parses_64_bit_logical_offsets_from_small_local_regions() {
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
-        .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(4096))
+        .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(4096))
         .unwrap();
     let parsed = reference
         .parse(FileRegion::new(reference.parse_range(), &list).unwrap())

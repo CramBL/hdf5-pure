@@ -5,7 +5,7 @@ use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use rstest::rstest;
 use test_util::disk_log;
 
@@ -109,7 +109,7 @@ fn assert_image(bytes: &[u8], expected: &[i32]) -> Vec<(u64, u64)> {
             assert!(start >= other_end || other_start >= end);
         }
         for section in free.free_sections().sections() {
-            let _: StoredAddress = section.address();
+            let _: RelativeAddress = section.address();
             assert!(section.end_address().get() <= bytes.len() as u64);
             assert!(
                 section.address().get() >= end || start >= section.end_address().get(),

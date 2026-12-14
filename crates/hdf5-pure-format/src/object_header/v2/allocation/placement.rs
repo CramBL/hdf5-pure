@@ -5,7 +5,7 @@ use core::iter;
 
 use hdf5_pure_core::AddressRange;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -30,13 +30,13 @@ use super::geometry::ObjectHeaderAllocationGeometry;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::__private::StoredAddressExt;
-/// use hdf5_pure_core::StoredAddress;
+/// use hdf5_pure_core::__private::RelativeAddressExt;
+/// use hdf5_pure_core::RelativeAddress;
 /// use hdf5_pure_format::__private::{
 ///     FormatWidths, ObjectHeaderAllocation, ObjectHeaderPrefix,
 /// };
 ///
-/// let address = StoredAddress::new(128);
+/// let address = RelativeAddress::new(128);
 /// let plan = ObjectHeaderAllocation::new(
 ///     ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
 ///     FormatWidths::from_sizes(8, 8)?,
@@ -82,7 +82,7 @@ impl<'a> ObjectHeaderAllocation<'a> {
     pub fn new(
         prefix: ObjectHeaderPrefix,
         widths: FormatWidths,
-        address: StoredAddress,
+        address: RelativeAddress,
         allocation_len: u64,
         messages: &'a [u8],
     ) -> Result<Self, FormatError> {
@@ -140,7 +140,7 @@ impl<'a> ObjectHeaderAllocation<'a> {
     /// Serializes chunks in continuation order, beginning with chunk 0. Each iteration
     /// materializes one complete chunk, including padding and a checksum. The caller writes each
     /// buffer at its returned stored address.
-    pub fn encode_chunks(&self) -> impl ExactSizeIterator<Item = (StoredAddress, Vec<u8>)> + '_ {
+    pub fn encode_chunks(&self) -> impl ExactSizeIterator<Item = (RelativeAddress, Vec<u8>)> + '_ {
         self.chunk_encodings().map(|(address, encoding)| {
             let mut out = vec![0; encoding.encoded_len()];
             encoding.write_into_exact(&mut out);
@@ -157,13 +157,13 @@ impl<'a> ObjectHeaderAllocation<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::{
     ///     Encode, FormatWidths, ObjectHeaderAllocation, ObjectHeaderPrefix,
     /// };
     ///
-    /// let address = StoredAddress::new(128);
+    /// let address = RelativeAddress::new(128);
     /// let plan = ObjectHeaderAllocation::new(
     ///     ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     ///     FormatWidths::from_sizes(8, 8)?,
@@ -180,7 +180,7 @@ impl<'a> ObjectHeaderAllocation<'a> {
     /// ```
     pub fn chunk_encodings(
         &self,
-    ) -> impl ExactSizeIterator<Item = (StoredAddress, ObjectHeaderChunkEncoding<'_>)> + '_ {
+    ) -> impl ExactSizeIterator<Item = (RelativeAddress, ObjectHeaderChunkEncoding<'_>)> + '_ {
         self.chunks.iter().enumerate().map(|(index, chunk)| {
             let next = chunk.next.map(|(address, len)| ContinuationTarget {
                 address,
@@ -211,7 +211,7 @@ impl<'a> ObjectHeaderAllocation<'a> {
     ///
     /// Addresses are stored and base-relative. Lengths include signatures, record prefixes, and
     /// checksums.
-    pub fn chunks(&self) -> impl ExactSizeIterator<Item = (StoredAddress, u64)> + '_ {
+    pub fn chunks(&self) -> impl ExactSizeIterator<Item = (RelativeAddress, u64)> + '_ {
         self.chunks
             .iter()
             .map(|chunk| (chunk.address, chunk.len().to_u64()))
@@ -236,7 +236,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// [`FormatError::NestingDepthExceeded`] if more than 256 chunks, including chunk 0, are required.
     pub fn into_allocation(
         self,
-        address: StoredAddress,
+        address: RelativeAddress,
         allocation_len: u64,
     ) -> Result<ObjectHeaderAllocation<'a>, FormatError> {
         let allocation_len = Self::allocation_len(self.widths(), address, allocation_len)?;
@@ -269,8 +269,8 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::{
     ///     FormatWidths, ObjectHeaderAllocationGeometry, ObjectHeaderPrefix,
     /// };
@@ -283,17 +283,17 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// let lengths = [3_968, 128];
     /// assert!(geometry.root_chunk_lengths(true).any(|range| range.contains(&lengths[0])));
     /// assert!(geometry.continuation_chunk_lengths(false).contains(&lengths[1]));
-    /// let plan = geometry.into_chunked_allocation(StoredAddress::new(128), 4_096, &lengths)?;
+    /// let plan = geometry.into_chunked_allocation(RelativeAddress::new(128), 4_096, &lengths)?;
     /// assert_eq!(plan.chunks().collect::<Vec<_>>(), [
-    ///     (StoredAddress::new(128), 3_968),
-    ///     (StoredAddress::new(4_096), 128),
+    ///     (RelativeAddress::new(128), 3_968),
+    ///     (RelativeAddress::new(4_096), 128),
     /// ]);
     /// assert_eq!(plan.encode()?.len(), 4_096);
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
     pub fn into_chunked_allocation(
         self,
-        mut address: StoredAddress,
+        mut address: RelativeAddress,
         allocation_len: u64,
         lengths: &[u64],
     ) -> Result<ObjectHeaderAllocation<'a>, FormatError> {
@@ -379,9 +379,9 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::AddressRange;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::FormatWidths;
     /// use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
     /// use hdf5_pure_format::__private::ObjectHeaderPrefix;
@@ -392,9 +392,9 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     ///     &[],
     /// )?;
     /// let allocations = [
-    ///     AddressRange::new(StoredAddress::new(128), 64)?,
-    ///     AddressRange::new(StoredAddress::new(4_096), 32)?,
-    ///     AddressRange::new(StoredAddress::new(2_048), 16)?,
+    ///     AddressRange::new(RelativeAddress::new(128), 64)?,
+    ///     AddressRange::new(RelativeAddress::new(4_096), 32)?,
+    ///     AddressRange::new(RelativeAddress::new(2_048), 16)?,
     /// ];
     /// let plan = geometry.into_placed_allocation(allocations.iter().copied())?;
     /// for (allocation, (address, bytes)) in allocations.into_iter().zip(plan.encode_chunks()) {
@@ -405,7 +405,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// ```
     pub fn into_placed_allocation(
         self,
-        mut allocations: impl ExactSizeIterator<Item = AddressRange<StoredAddress>>,
+        mut allocations: impl ExactSizeIterator<Item = AddressRange<RelativeAddress>>,
     ) -> Result<ObjectHeaderAllocation<'a>, FormatError> {
         let count = allocations.len();
         if count > MAX_OBJECT_HEADER_V2_CONTINUATIONS {
@@ -485,8 +485,8 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::{
     ///     FormatWidths, ObjectHeaderAllocationGeometry, ObjectHeaderPrefix,
     /// };
@@ -496,7 +496,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     ///     FormatWidths::from_sizes(8, 8)?,
     ///     &[],
     /// )?;
-    /// let address = StoredAddress::new(128);
+    /// let address = RelativeAddress::new(128);
     /// let ranges = geometry.contiguous_allocations(address, 512)?;
     /// let plan = geometry.into_allocation(address, 512)?;
     /// assert_eq!(
@@ -507,9 +507,9 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// ```
     pub fn contiguous_allocations(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         allocation_len: u64,
-    ) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
+    ) -> Result<Vec<AddressRange<RelativeAddress>>, FormatError> {
         let allocation_len = Self::allocation_len(self.widths(), address, allocation_len)?;
         let (_, chunks) = self.plan_chunks(address, allocation_len)?;
         chunks
@@ -520,7 +520,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
 
     fn plan_allocation(
         self,
-        address: StoredAddress,
+        address: RelativeAddress,
         allocation_len: usize,
     ) -> Result<ObjectHeaderAllocation<'a>, FormatError> {
         let (root_width, chunks) = self.plan_chunks(address, allocation_len)?;
@@ -534,7 +534,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
 
     fn plan_chunks(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         allocation_len: usize,
     ) -> Result<(UintWidth, Vec<Chunk>), FormatError> {
         for root_width in [
@@ -577,7 +577,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
 
     fn allocation_len(
         widths: FormatWidths,
-        address: StoredAddress,
+        address: RelativeAddress,
         allocation_len: u64,
     ) -> Result<usize, FormatError> {
         if allocation_len > isize::MAX as u64 {
@@ -592,7 +592,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
         allocation_len.to_usize()
     }
 
-    fn require_address(widths: FormatWidths, address: StoredAddress) -> Result<(), FormatError> {
+    fn require_address(widths: FormatWidths, address: RelativeAddress) -> Result<(), FormatError> {
         if address.get() > width::offset_width_max(widths.offsets) {
             return Err(FormatError::AddressTooLarge {
                 address: address.get(),
@@ -612,10 +612,10 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
 /// Complete chunk geometry and its planned continuation target.
 #[derive(Debug)]
 struct Chunk {
-    address: StoredAddress,
+    address: RelativeAddress,
     space: ChunkSpace,
     /// The address and complete length of the next chunk, once planned.
-    next: Option<(StoredAddress, usize)>,
+    next: Option<(RelativeAddress, usize)>,
 }
 
 impl Chunk {

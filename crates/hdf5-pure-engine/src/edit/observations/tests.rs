@@ -1,11 +1,11 @@
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_space::__private::{
     AllocationClass, Extent, PageType, ReservationRequest, SessionSpace,
@@ -266,7 +266,7 @@ fn raw_aggregate_initializes_unused_capacity_to_zero() {
 }
 
 fn extent(start: u64, length: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(length)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
 }
 
 fn request(allocation: u64, encoding: u64, page_type: PageType) -> BlockRequest {

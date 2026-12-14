@@ -5,9 +5,9 @@ use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
 
-use crate::address::DecodedStoredAddress;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::DecodedRelativeAddress;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
@@ -19,20 +19,23 @@ use crate::width::OffsetWidth;
 ///
 /// If `info` is already a version 1 message (`eoa_pre_fsm.is_some()`), returns `info` unchanged.
 /// If `info` is a version 0 message (`eoa_pre_fsm.is_none()`):
-/// - when `persist` is true: sets `eoa_pre_fsm` to `Some(DecodedStoredAddress::Defined(eoa))`
-///   and pads the 6 version 0 manager addresses to 12 with [`DecodedStoredAddress::Undefined`].
-/// - when `persist` is false: sets `eoa_pre_fsm` to `Some(DecodedStoredAddress::Undefined)`
+/// - when `persist` is true: sets `eoa_pre_fsm` to `Some(DecodedRelativeAddress::Defined(eoa))`
+///   and pads the 6 version 0 manager addresses to 12 with [`DecodedRelativeAddress::Undefined`].
+/// - when `persist` is false: sets `eoa_pre_fsm` to `Some(DecodedRelativeAddress::Undefined)`
 ///   and keeps 0 manager addresses.
-pub fn normalize_file_space_info_to_v1(info: &FileSpaceInfo, eoa: StoredAddress) -> FileSpaceInfo {
+pub fn normalize_file_space_info_to_v1(
+    info: &FileSpaceInfo,
+    eoa: RelativeAddress,
+) -> FileSpaceInfo {
     if info.eoa_pre_fsm.is_some() {
         return info.clone();
     }
     let (eoa_pre_fsm, manager_addrs) = if info.persist {
         let mut addrs = info.manager_addrs.clone();
-        addrs.resize(NUM_FILE_FSM_MANAGERS, DecodedStoredAddress::Undefined);
-        (Some(DecodedStoredAddress::Defined(eoa)), addrs)
+        addrs.resize(NUM_FILE_FSM_MANAGERS, DecodedRelativeAddress::Undefined);
+        (Some(DecodedRelativeAddress::Defined(eoa)), addrs)
     } else {
-        (Some(DecodedStoredAddress::Undefined), Vec::new())
+        (Some(DecodedRelativeAddress::Undefined), Vec::new())
     };
     FileSpaceInfoFields {
         strategy: info.strategy,
@@ -184,7 +187,7 @@ fn parse_version_1(
 
 /// Acquires the complete manager list before decoding its addresses.
 ///
-/// Decodes the width's all-ones address as [`DecodedStoredAddress::Undefined`].
+/// Decodes the width's all-ones address as [`DecodedRelativeAddress::Undefined`].
 ///
 /// # Errors
 ///
@@ -193,13 +196,13 @@ fn read_managers(
     cursor: &mut bytes::ByteCursor<'_>,
     offsets: OffsetWidth,
     count: usize,
-) -> Result<Vec<DecodedStoredAddress>, bytes::UnexpectedEof> {
+) -> Result<Vec<DecodedRelativeAddress>, bytes::UnexpectedEof> {
     let undefined = width::offset_width_max(offsets);
     let decoded = |bits| {
         if bits == undefined {
-            DecodedStoredAddress::Undefined
+            DecodedRelativeAddress::Undefined
         } else {
-            DecodedStoredAddress::Defined(StoredAddress::new(bits))
+            DecodedRelativeAddress::Defined(RelativeAddress::new(bits))
         }
     };
     Ok(match offsets {

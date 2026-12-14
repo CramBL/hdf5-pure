@@ -1,7 +1,7 @@
 use core::fmt::Debug;
 
-use hdf5_pure_core::__private::{Address, MetadataBytesExt, MetadataFrame, StoredAddressExt};
-use hdf5_pure_core::{AddressRange, FormatError, PhysicalAddress, StoredAddress};
+use hdf5_pure_core::__private::{Address, MetadataBytesExt, MetadataFrame, RelativeAddressExt};
+use hdf5_pure_core::{AddressRange, FormatError, PhysicalAddress, RelativeAddress};
 use rstest::rstest;
 
 #[rstest]
@@ -18,11 +18,11 @@ fn public_ranges_preserve_typed_endpoints(#[case] start: u64, #[case] length: u6
     assert_eq!(physical_end, PhysicalAddress::new(start + length));
     assert_eq!(physical.length(), length);
     assert_eq!(physical.is_empty(), length == 0);
-    let stored = AddressRange::new(StoredAddress::new(start), length).unwrap();
-    let stored_start: StoredAddress = stored.start();
-    let stored_end: StoredAddress = stored.end();
-    assert_eq!(stored_start, StoredAddress::new(start));
-    assert_eq!(stored_end, StoredAddress::new(start + length));
+    let stored = AddressRange::new(RelativeAddress::new(start), length).unwrap();
+    let stored_start: RelativeAddress = stored.start();
+    let stored_end: RelativeAddress = stored.end();
+    assert_eq!(stored_start, RelativeAddress::new(start));
+    assert_eq!(stored_end, RelativeAddress::new(start + length));
     assert_eq!(stored.length(), length);
     assert_eq!(stored.is_empty(), length == 0);
 }
@@ -40,7 +40,7 @@ fn public_ranges_reject_end_overflow(#[case] start: u64, #[case] length: u64) {
         error
     );
     assert_eq!(
-        AddressRange::new(StoredAddress::new(start), length).unwrap_err(),
+        AddressRange::new(RelativeAddress::new(start), length).unwrap_err(),
         error
     );
 }
@@ -139,8 +139,8 @@ fn physical((start, length): (u64, u64)) -> AddressRange<PhysicalAddress> {
     AddressRange::new(PhysicalAddress::new(start), length).unwrap()
 }
 
-fn stored((start, length): (u64, u64)) -> AddressRange<StoredAddress> {
-    AddressRange::new(StoredAddress::new(start), length).unwrap()
+fn stored((start, length): (u64, u64)) -> AddressRange<RelativeAddress> {
+    AddressRange::new(RelativeAddress::new(start), length).unwrap()
 }
 
 fn assert_intersection<A: Address + Debug>(

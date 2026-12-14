@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::codec::Encode;
 use crate::error::FormatError;
 use crate::free_space_manager::FreeSection;
@@ -30,8 +30,8 @@ use super::manager::FreeSpaceManager;
 pub fn serialize_free_space_manager(
     widths: FormatWidths,
     sections: &[FreeSection],
-    fshd_addr: StoredAddress,
-    fsse_addr: StoredAddress,
+    fshd_addr: RelativeAddress,
+    fsse_addr: RelativeAddress,
     class_id: u8,
 ) -> Result<(Vec<u8>, Vec<u8>), FormatError> {
     serialize_free_space_manager_with_allocation(
@@ -52,17 +52,17 @@ pub fn serialize_free_space_manager(
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::StoredAddress;
-/// use hdf5_pure_core::__private::StoredAddressExt;
+/// use hdf5_pure_core::RelativeAddress;
+/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_format::__private as format;
 /// use hdf5_pure_format::__private::FormatWidths;
 /// use hdf5_pure_format::__private::FreeSection;
 /// use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 ///
 /// let widths = FormatWidths::from_sizes(8, 8)?;
-/// let sections = [FreeSection { addr: StoredAddress::new(256), size: 32 }];
-/// let fshd_addr = StoredAddress::new(512);
-/// let fsse_addr = StoredAddress::new(594);
+/// let sections = [FreeSection { addr: RelativeAddress::new(256), size: 32 }];
+/// let fshd_addr = RelativeAddress::new(512);
+/// let fsse_addr = RelativeAddress::new(594);
 /// let (header_bytes, section_list) = format::serialize_free_space_manager_with_allocation(
 ///     widths, &sections, fshd_addr, fsse_addr, format::SECTION_CLASS_SIMPLE, None,
 /// )?;
@@ -90,8 +90,8 @@ pub fn serialize_free_space_manager(
 pub fn serialize_free_space_manager_with_allocation(
     widths: FormatWidths,
     sections: &[FreeSection],
-    fshd_addr: StoredAddress,
-    fsse_addr: StoredAddress,
+    fshd_addr: RelativeAddress,
+    fsse_addr: RelativeAddress,
     class_id: u8,
     section_list_allocated: Option<u64>,
 ) -> Result<(Vec<u8>, Vec<u8>), FormatError> {

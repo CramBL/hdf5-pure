@@ -1,8 +1,8 @@
 use core::num::NonZeroU16;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
 use hdf5_pure_core::{
-    BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, StoredAddress,
+    BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::{
     DecodeFrame, DecodePrefix, FormatWidths, SymbolTableEntry, SymbolTableNode,
@@ -57,7 +57,7 @@ fn fixture_entries(
         });
         expected.push(SymbolTableEntry {
             link_name_offset,
-            object_header_address: StoredAddress::new(object_header_address),
+            object_header_address: RelativeAddress::new(object_header_address),
             cache_type,
             scratch_pad,
         });
@@ -198,7 +198,7 @@ fn symbol_table_entry_decodes_independent_widths_reserved_and_raw_scratch_pad(
 
     let expected = SymbolTableEntry {
         link_name_offset,
-        object_header_address: StoredAddress::new(object_header_address),
+        object_header_address: RelativeAddress::new(object_header_address),
         cache_type: 0xfeed_face,
         scratch_pad,
     };
@@ -343,7 +343,7 @@ fn symbol_table_node_locator_and_entries_ref_preserve_physical_range_errors() {
     let locator = SymbolTableNodeLocator::new(
         format_widths,
         BaseAddress::new(512),
-        StoredAddress::new(0x40),
+        RelativeAddress::new(0x40),
         NonZeroU16::new(4),
     );
 
@@ -378,7 +378,7 @@ fn symbol_table_node_locator_and_entries_ref_preserve_physical_range_errors() {
     let overflow_locator = SymbolTableNodeLocator::new(
         format_widths,
         BaseAddress::new(0),
-        StoredAddress::new(u64::MAX - 8),
+        RelativeAddress::new(u64::MAX - 8),
         NonZeroU16::new(4),
     );
     let overflow_prefix_range = overflow_locator.parse_range().unwrap();

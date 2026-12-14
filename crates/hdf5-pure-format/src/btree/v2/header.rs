@@ -1,7 +1,7 @@
 use hdf5_pure_core::__private::{Address, AddressRangeExt, ReadAt};
 use hdf5_pure_core::AddressRange;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
@@ -32,7 +32,7 @@ pub struct BTreeV2Header {
     /// The depth of the tree, 0 where the root node is a leaf.
     pub depth: u16,
     /// The address of the root node.
-    pub root_node_address: StoredAddress,
+    pub root_node_address: RelativeAddress,
     /// The number of records in the root node.
     pub num_records_in_root: u16,
     /// The number of records in the whole tree.

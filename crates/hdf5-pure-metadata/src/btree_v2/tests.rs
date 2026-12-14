@@ -9,10 +9,10 @@ use core::num::NonZeroU64;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
-    StoredAddress,
+    RelativeAddress,
 };
 use hdf5_pure_format::__private::{
     BTREE_V2_LINK_NAME, BTREE_V2_NODE_SIZE, BTreeV2Header, BTreeV2Layout, BTreeV2Plan,
@@ -153,7 +153,7 @@ fn indexed_search_binary_searches_nodes_with_multiple_records(
     let image = plan
         .serialize(
             &numbered_records(count, 11),
-            StoredAddress::new(64),
+            RelativeAddress::new(64),
             OffsetWidth::Eight,
             LengthWidth::Eight,
         )
@@ -214,7 +214,7 @@ fn full_collections_read_each_node_and_preserve_records(
     let image = plan
         .serialize(
             &data,
-            StoredAddress::new(HEADER_LENGTH.to_u64()),
+            RelativeAddress::new(HEADER_LENGTH.to_u64()),
             OFFSET_WIDTH,
             LengthWidth::Eight,
         )
@@ -248,7 +248,7 @@ fn full_collections_read_each_node_and_preserve_records(
     let widths = FormatWidths::from_sizes(OFFSET_SIZE, LENGTH_SIZE).unwrap();
     let collect_records = || collect_btree_v2_records(resident, &header, OFFSET_WIDTH).unwrap();
     let collect_storage =
-        || collect_btree_v2_storage_extents(&resident, StoredAddress::ZERO, widths).unwrap();
+        || collect_btree_v2_storage_extents(&resident, RelativeAddress::ZERO, widths).unwrap();
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     let (records, extents) = if count > 1 {
         use test_util::allocation;
@@ -276,12 +276,16 @@ fn full_collections_read_each_node_and_preserve_records(
     let header_bytes = HEADER_LENGTH.to_u64();
     let node_bytes = u64::from(BTREE_V2_NODE_SIZE);
     let mut expected_extents = vec![
-        NonEmptyRange::new(StoredAddress::ZERO, NonZeroU64::new(header_bytes).unwrap()).unwrap(),
+        NonEmptyRange::new(
+            RelativeAddress::ZERO,
+            NonZeroU64::new(header_bytes).unwrap(),
+        )
+        .unwrap(),
     ];
     expected_extents.extend((0..node_count).map(|index| {
         let start = header_bytes + index.to_u64() * node_bytes;
         NonEmptyRange::new(
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             NonZeroU64::new(node_bytes).unwrap(),
         )
         .unwrap()
@@ -295,7 +299,7 @@ fn full_collections_read_each_node_and_preserve_records(
     assert_eq!(source.reads.replace(0), node_count);
     assert_eq!(source.read_bytes.replace(0), image.nodes.len());
     assert_eq!(
-        collect_btree_v2_storage_extents(&stored, StoredAddress::ZERO, widths).unwrap(),
+        collect_btree_v2_storage_extents(&stored, RelativeAddress::ZERO, widths).unwrap(),
         expected_extents
     );
     assert_eq!(source.reads.get(), node_count + 1);
@@ -335,18 +339,18 @@ fn full_walks_traverse_deep_zero_record_branches(#[case] depth: u16) {
     );
     assert_eq!(source.reads.replace(0), tree.nodes);
     let extents =
-        collect_btree_v2_storage_extents(&stored, StoredAddress::ZERO, FORMAT_WIDTHS).unwrap();
+        collect_btree_v2_storage_extents(&stored, RelativeAddress::ZERO, FORMAT_WIDTHS).unwrap();
     assert_eq!(source.reads.get(), tree.nodes + 1);
     let mut expected_extents = vec![
         NonEmptyRange::new(
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             NonZeroU64::new(HEADER_LENGTH.to_u64()).unwrap(),
         )
         .unwrap(),
     ];
     expected_extents.extend((1..=tree.nodes).map(|index| {
         NonEmptyRange::new(
-            StoredAddress::new((index * 64).to_u64()),
+            RelativeAddress::new((index * 64).to_u64()),
             NonZeroU64::new(64).unwrap(),
         )
         .unwrap()
@@ -526,7 +530,7 @@ fn stored_tree_operations_use_the_reconciled_context(
     };
     let source_view = stored_view(&source, addresses);
     let resident_view = PhysicalBytes::new(&bytes, addresses).stored().unwrap();
-    let reader: &dyn ReadAt<StoredAddress> = if resident {
+    let reader: &dyn ReadAt<RelativeAddress> = if resident {
         &resident_view
     } else {
         &source_view
@@ -547,7 +551,7 @@ fn stored_tree_operations_use_the_reconciled_context(
         .iter()
         .map(|address| {
             NonEmptyRange::new(
-                StoredAddress::new(*address),
+                RelativeAddress::new(*address),
                 NonZeroU64::new(u64::from(BTREE_V2_NODE_SIZE)).unwrap(),
             )
             .unwrap()
@@ -555,27 +559,27 @@ fn stored_tree_operations_use_the_reconciled_context(
         .collect::<Vec<_>>();
     expected.push(
         NonEmptyRange::new(
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             NonZeroU64::new(header_len.to_u64()).unwrap(),
         )
         .unwrap(),
     );
     expected.sort_unstable();
     assert_eq!(
-        collect_btree_v2_storage_extents(reader, StoredAddress::ZERO, FORMAT_WIDTHS).unwrap(),
+        collect_btree_v2_storage_extents(reader, RelativeAddress::ZERO, FORMAT_WIDTHS).unwrap(),
         expected,
     );
     let origin = signature + if resident { 0 } else { 37 };
     assert_eq!(reader.metadata_origin().unwrap().get(), origin);
     let adapter = BTreeV2Source::new(reader);
     let metadata = adapter
-        .read_metadata(StoredAddress::ZERO, header_len)
+        .read_metadata(RelativeAddress::ZERO, header_len)
         .unwrap();
     assert_eq!(metadata.offset(), origin);
     assert_eq!(metadata.as_ref(), &tree.file[..header_len]);
     let resident = BTreeV2Source::resident(resident_view);
     let metadata = resident
-        .read_metadata(StoredAddress::ZERO, header_len)
+        .read_metadata(RelativeAddress::ZERO, header_len)
         .unwrap();
     assert_eq!(metadata.offset(), signature);
     assert_eq!(metadata.as_ref(), &tree.file[..header_len]);
@@ -859,7 +863,7 @@ fn reads_depth_3_btree() {
         let source = slice_reader(&tree.file);
         let header = BTreeV2Header::parse_from_source(
             &zero_base_source(&source),
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             FORMAT_WIDTHS,
         )
         .unwrap();
@@ -904,7 +908,7 @@ fn storage_walk_of_a_leaf_returns_header_and_full_node() {
     let source = slice_reader(&file);
     let extents = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap();
@@ -914,10 +918,13 @@ fn storage_walk_of_a_leaf_returns_header_and_full_node() {
     assert_eq!(
         extents,
         vec![
-            NonEmptyRange::new(StoredAddress::new(0), NonZeroU64::new(header_len).unwrap())
-                .unwrap(),
             NonEmptyRange::new(
-                StoredAddress::new(root),
+                RelativeAddress::new(0),
+                NonZeroU64::new(header_len).unwrap()
+            )
+            .unwrap(),
+            NonEmptyRange::new(
+                RelativeAddress::new(root),
                 NonZeroU64::new(u64::from(BTREE_V2_NODE_SIZE)).unwrap(),
             )
             .unwrap(),
@@ -931,7 +938,7 @@ fn storage_walk_enumerates_every_depth_3_node_once() {
     let source = slice_reader(&tree.file);
     let extents = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap();
@@ -946,7 +953,7 @@ fn storage_walk_enumerates_every_depth_3_node_once() {
             .collect::<Vec<_>>(),
         expected_nodes
             .into_iter()
-            .map(StoredAddress::new)
+            .map(RelativeAddress::new)
             .collect::<Vec<_>>()
     );
     assert!(
@@ -963,19 +970,19 @@ fn storage_walk_enumerates_every_depth_3_node_once() {
 
 #[test]
 fn storage_walk_of_an_empty_tree_returns_only_the_header() {
-    let root = StoredAddress::undefined(OFFSET_WIDTH).get();
+    let root = RelativeAddress::undefined(OFFSET_WIDTH).get();
     let header = btree_v2::Header::new(5, 11, root, 0).build(WIDTHS);
     let source = slice_reader(&header);
     let extents = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap();
     assert_eq!(
         extents,
         [NonEmptyRange::new(
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             NonZeroU64::new(header.len().to_u64()).unwrap(),
         )
         .unwrap()]
@@ -989,7 +996,7 @@ fn storage_walk_rejects_an_empty_tree_with_a_defined_root() {
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -999,7 +1006,7 @@ fn storage_walk_rejects_an_empty_tree_with_a_defined_root() {
 
 #[test]
 fn storage_walk_rejects_an_empty_tree_with_root_records() {
-    let root = StoredAddress::undefined(OFFSET_WIDTH).get();
+    let root = RelativeAddress::undefined(OFFSET_WIDTH).get();
     let header = btree_v2::Header::new(5, 11, root, 1)
         .total_records(0)
         .build(WIDTHS);
@@ -1007,7 +1014,7 @@ fn storage_walk_rejects_an_empty_tree_with_root_records() {
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1017,13 +1024,13 @@ fn storage_walk_rejects_an_empty_tree_with_root_records() {
 
 #[test]
 fn storage_walk_rejects_a_nonempty_tree_without_a_root() {
-    let root = StoredAddress::undefined(OFFSET_WIDTH).get();
+    let root = RelativeAddress::undefined(OFFSET_WIDTH).get();
     let header = btree_v2::Header::new(5, 11, root, 1).build(WIDTHS);
     let source = slice_reader(header);
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1038,7 +1045,7 @@ fn storage_walk_reports_a_header_extent_above_four_gibibytes() {
     assert_eq!(
         collect_btree_v2_storage_extents(
             &zero_base_source(&source),
-            StoredAddress::new(address),
+            RelativeAddress::new(address),
             FORMAT_WIDTHS
         )
         .unwrap_err(),
@@ -1061,7 +1068,7 @@ fn storage_walk_rejects_a_truncated_header() {
     let source = slice_reader(&header);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1081,7 +1088,7 @@ fn storage_walk_rejects_a_truncated_node() {
     let source = slice_reader(&file);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1104,7 +1111,7 @@ fn storage_walk_rejects_a_leaf_with_a_bad_checksum() {
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1124,7 +1131,7 @@ fn storage_walk_rejects_a_node_with_the_wrong_version() {
     let source = slice_reader(file);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1138,7 +1145,7 @@ fn storage_walk_rejects_a_node_with_a_different_tree_type() {
     let source = slice_reader(file);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1172,7 +1179,7 @@ fn storage_walk_rejects_an_internal_node_with_a_bad_checksum() {
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1237,7 +1244,7 @@ fn full_walks_reject_repeated_or_undefined_nodes_before_loading(
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1282,7 +1289,7 @@ fn storage_walk_rejects_overlapping_node_allocations() {
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1295,7 +1302,7 @@ fn storage_walk_rejects_a_child_past_eof() {
     let source = slice_reader(&file);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1315,7 +1322,7 @@ fn storage_walk_rejects_a_child_range_that_overflows() {
     let source = slice_reader(file);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1338,7 +1345,7 @@ fn storage_walk_supports_four_and_eight_byte_widths() {
         let source = slice_reader(file);
         let extents = collect_btree_v2_storage_extents(
             &zero_base_source(&source),
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             FormatWidths {
                 offsets: offset_width,
                 lengths: length_width,
@@ -1349,7 +1356,7 @@ fn storage_walk_supports_four_and_eight_byte_widths() {
             extents,
             [
                 NonEmptyRange::new(
-                    StoredAddress::new(0),
+                    RelativeAddress::new(0),
                     NonZeroU64::new(
                         hdf5_pure_format::__private::btree_v2_header_size(
                             offset_width,
@@ -1361,7 +1368,7 @@ fn storage_walk_supports_four_and_eight_byte_widths() {
                 )
                 .unwrap(),
                 NonEmptyRange::new(
-                    StoredAddress::new(root),
+                    RelativeAddress::new(root),
                     NonZeroU64::new(u64::from(BTREE_V2_NODE_SIZE)).unwrap(),
                 )
                 .unwrap(),
@@ -1378,7 +1385,7 @@ fn storage_walk_rejects_zero_node_size() {
     let source = slice_reader(header);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -1467,9 +1474,9 @@ fn collection_root_fields_are_checked_before_node_reads(
         record_size: 11,
         depth,
         root_node_address: if defined {
-            StoredAddress::new(512)
+            RelativeAddress::new(512)
         } else {
-            StoredAddress::undefined(width)
+            RelativeAddress::undefined(width)
         },
         num_records_in_root: records,
         total_records: total,
@@ -1562,7 +1569,7 @@ fn record_walks_reject_invalid_node_prefixes(
     assert_eq!(
         collect_btree_v2_storage_extents(
             &zero_base_source(&source),
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             FORMAT_WIDTHS
         )
         .unwrap_err(),
@@ -1664,7 +1671,7 @@ fn round_trip(count: usize, record_size: u16) -> (u16, Vec<u64>) {
 
     // Put the header at 0 and the nodes right after it, then parse the
     // whole thing back out of one buffer.
-    let nodes_address = StoredAddress::new(hdf5_pure_format::__private::btree_v2_header_size(
+    let nodes_address = RelativeAddress::new(hdf5_pure_format::__private::btree_v2_header_size(
         OffsetWidth::Eight,
         LengthWidth::Eight,
     ) as u64);

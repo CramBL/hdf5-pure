@@ -1,7 +1,7 @@
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use rstest::rstest;
 
 use super::PageClassEvidence;
@@ -100,5 +100,5 @@ fn aligned_whole_allocations_need_no_partial_class_probes() {
 }
 
 fn extent(start: u64, length: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(length)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
 }

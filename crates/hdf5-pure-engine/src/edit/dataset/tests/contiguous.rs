@@ -2,12 +2,12 @@ use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::ByteLength;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use hdf5_pure_data::__private::FillPattern;
@@ -294,7 +294,7 @@ fn creation_bounds_temporary_storage_and_gathers_adjacent_writes(
     let physical = engine
         .context
         .address_map()
-        .to_physical(StoredAddress::new(start))
+        .to_physical(RelativeAddress::new(start))
         .unwrap()
         .get();
     assert_eq!(
@@ -321,7 +321,7 @@ fn creation_bounds_temporary_storage_and_gathers_adjacent_writes(
     }
     let (control, copied) = allocation::measure(
         &format!("contiguous_creation_assembly_{count}_{budget}"),
-        || chunked_write::assemble_chunked_at(&set, StoredAddress::new(start)).unwrap(),
+        || chunked_write::assemble_chunked_at(&set, RelativeAddress::new(start)).unwrap(),
     );
     assert!(control.data_bytes.starts_with(&raw));
     assert!(

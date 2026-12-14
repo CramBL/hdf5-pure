@@ -2,14 +2,14 @@ use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::FormatWidths;
@@ -76,7 +76,7 @@ fn array_blocks_follow_complete_metadata_reservations(
     let records: Vec<_> = occupied
         .iter()
         .map(|&slot| ChunkRecord {
-            address: StoredAddress::new(64 + slot % 16),
+            address: RelativeAddress::new(64 + slot % 16),
             stored_size: if filtered { 7 } else { 8 },
             filter_mask: u32::from(filtered),
         })
@@ -254,7 +254,7 @@ fn array_emission_rejects_incompatible_reservations(#[case] mismatch: Mismatch) 
 fn array_emission_follows_preceding_payload_reservations(#[case] kind: ChunkArrayKind) {
     let (_directory, mut engine) = engine(512, 0);
     let records = [ChunkRecord {
-        address: StoredAddress::new(64),
+        address: RelativeAddress::new(64),
         stored_size: 8,
         filter_mask: 0,
     }];
@@ -389,7 +389,7 @@ fn extensible_array_emission_keeps_one_block_buffer(#[case] count: usize) {
         .unwrap();
     let records = vec![
         ChunkRecord {
-            address: StoredAddress::new(64),
+            address: RelativeAddress::new(64),
             stored_size: 8,
             filter_mask: 0
         };
@@ -442,7 +442,7 @@ fn extensible_array_emission_keeps_one_block_buffer(#[case] count: usize) {
                 widths.offsets,
                 widths.lengths,
                 false,
-                StoredAddress::new(0),
+                RelativeAddress::new(0),
             )
             .unwrap()
         });
@@ -473,7 +473,7 @@ fn array_emission_rejects_incompatible_slot_tables(#[case] kind: ChunkArrayKind)
     )
     .unwrap();
     let records = [ChunkRecord {
-        address: StoredAddress::new(64),
+        address: RelativeAddress::new(64),
         stored_size: 8,
         filter_mask: 0,
     }];

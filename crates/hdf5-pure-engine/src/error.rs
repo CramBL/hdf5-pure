@@ -9,7 +9,7 @@ use hdf5_pure_core::EditStorageConflict;
 pub use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
 pub use hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::TraversalLimit;
 use hdf5_pure_io::__private::StorageError;
 use hdf5_pure_metadata::__private::TraversalError;
@@ -225,11 +225,11 @@ pub enum Error {
         /// The zero-based index in the File Space Info manager-address array.
         manager_slot: usize,
         /// The stored address of the manager header.
-        header_address: StoredAddress,
+        header_address: RelativeAddress,
         /// The stored section-list address, if it was decoded and is defined.
-        section_list_address: Option<StoredAddress>,
+        section_list_address: Option<RelativeAddress>,
         /// The stored start address and byte length of the offending section, if available.
-        section: Option<(StoredAddress, u64)>,
+        section: Option<(RelativeAddress, u64)>,
         /// The acquisition or parsing failure.
         source: Box<Error>,
     },

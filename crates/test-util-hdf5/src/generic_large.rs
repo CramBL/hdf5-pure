@@ -36,7 +36,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
@@ -47,7 +47,7 @@ use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FloatingPointType;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FreeSpaceManagerRole;
 use hdf5_pure_engine::Layout;
@@ -190,7 +190,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         AccessMode::ReadOnly,
         usize::try_from(storage::root_object_address(file, image, "d").get()).unwrap(),
         widths,
-        BaseAddress::new(file.resolve_address(StoredAddress::ZERO).unwrap().get()),
+        BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get()),
     )
     .unwrap();
     let attributes = header

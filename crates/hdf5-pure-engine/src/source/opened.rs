@@ -97,8 +97,8 @@ mod tests {
     use alloc::vec;
     use core::cell::Cell;
 
-    use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, StoredAddressExt};
-    use hdf5_pure_core::{AddressRange, BaseAddress, MetadataCacheStats, StoredAddress};
+    use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, RelativeAddressExt};
+    use hdf5_pure_core::{AddressRange, BaseAddress, MetadataCacheStats, RelativeAddress};
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_metadata::__private::ImageBounds;
     use rstest::rstest;
@@ -135,7 +135,7 @@ mod tests {
 
         let physical = opened.physical_view();
         let resident = physical.resident().unwrap().stored().unwrap();
-        let range = AddressRange::new(StoredAddress::new(0), payload.len() as u64).unwrap();
+        let range = AddressRange::new(RelativeAddress::new(0), payload.len() as u64).unwrap();
         let borrowed = resident.borrow_range(range).unwrap();
         assert_eq!(borrowed, &payload);
         assert_eq!(borrowed.as_ptr(), image[base_usize..].as_ptr());
@@ -207,7 +207,7 @@ mod tests {
         opened.reset_metadata_cache_stats();
         assert_eq!(backing.resets.get(), 1);
 
-        let range = AddressRange::new(StoredAddress::new(0), 4).unwrap();
+        let range = AddressRange::new(RelativeAddress::new(0), 4).unwrap();
         let stored = opened.physical_view().stored();
         assert_eq!(stored.len(), 4);
         assert_eq!(

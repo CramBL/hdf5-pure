@@ -14,14 +14,14 @@ fn parses_c_library_single_section() {
     assert_eq!(header.total_space(), 1600);
     assert_eq!(header.total_sections(), 1);
     assert_eq!(header.addr_space_bits(), 63);
-    assert_eq!(header.section_list_addr(), StoredAddress::new(701));
+    assert_eq!(header.section_list_addr(), RelativeAddress::new(701));
     assert_eq!(header.section_list_used(), 35);
 
     let fsse = free_space::single_section_info();
     let sections = parse_section_info(
         test_support::widths(8, 8),
         &fsse,
-        StoredAddress::new(619),
+        RelativeAddress::new(619),
         &header,
     )
     .unwrap();
@@ -35,14 +35,14 @@ fn parses_c_library_two_sections() {
     let header = FreeSpaceManagerHeader::parse(test_support::widths(8, 8), &fshd).unwrap();
     assert_eq!(header.total_space(), 909);
     assert_eq!(header.total_sections(), 2);
-    assert_eq!(header.section_list_addr(), StoredAddress::new(818));
+    assert_eq!(header.section_list_addr(), RelativeAddress::new(818));
     assert_eq!(header.section_list_used(), 53);
 
     let fsse = free_space::two_section_info();
     let mut sections = parse_section_info(
         test_support::widths(8, 8),
         &fsse,
-        StoredAddress::new(736),
+        RelativeAddress::new(736),
         &header,
     )
     .unwrap();
@@ -69,8 +69,8 @@ fn section_list_capacity_is_independent_of_its_parse_length(#[case] widths: Form
     let (mut fshd, fsse) = free_space_manager::serialize_free_space_manager(
         widths,
         &sections,
-        StoredAddress::new(0x80),
-        StoredAddress::new(0x100),
+        RelativeAddress::new(0x80),
+        RelativeAddress::new(0x100),
         SECTION_CLASS_SIMPLE,
     )
     .unwrap();
@@ -87,14 +87,14 @@ fn section_list_capacity_is_independent_of_its_parse_length(#[case] widths: Form
     assert_eq!(header.section_list_used(), fsse.len().to_u64());
     assert_eq!(header.section_list_allocated(), fsse.len().to_u64() + 16);
     assert_eq!(
-        parse_section_info(widths, &fsse, StoredAddress::new(0x80), &header).unwrap(),
+        parse_section_info(widths, &fsse, RelativeAddress::new(0x80), &header).unwrap(),
         sections
     );
     assert_eq!(
         parse_section_info(
             widths,
             &fsse[..fsse.len() - 1],
-            StoredAddress::new(0x80),
+            RelativeAddress::new(0x80),
             &header
         )
         .unwrap_err(),
@@ -136,7 +136,7 @@ fn an_oversized_c_library_section_list_parses_its_declared_sections(#[case] unus
         parse_section_info(
             test_support::widths(8, 8),
             &list,
-            StoredAddress::new(48),
+            RelativeAddress::new(48),
             &header
         ),
         Ok(expected.clone())
@@ -145,7 +145,7 @@ fn an_oversized_c_library_section_list_parses_its_declared_sections(#[case] unus
     visit_section_info(
         test_support::widths(8, 8),
         &list,
-        StoredAddress::new(48),
+        RelativeAddress::new(48),
         &header,
         |section| visited.push(section),
     )
@@ -187,7 +187,7 @@ fn each_unused_section_list_byte_accepts_every_checksummed_value(#[case] at: usi
         test_util::checksum::restamp(&mut list, 0, len);
 
         assert_eq!(
-            parse_section_info(widths, &list, StoredAddress::new(48), &header).as_deref(),
+            parse_section_info(widths, &list, RelativeAddress::new(48), &header).as_deref(),
             Ok(expected.as_slice()),
             "byte {value:#04x} at offset {at}",
         );
@@ -208,7 +208,7 @@ fn unused_section_list_bytes_remain_covered_by_the_checksum() {
     assert_ne!(expected, computed);
 
     assert_eq!(
-        parse_section_info(widths, &list, StoredAddress::new(48), &header),
+        parse_section_info(widths, &list, RelativeAddress::new(48), &header),
         Err(FormatError::ChecksumMismatch { expected, computed }),
     );
 }
@@ -266,7 +266,7 @@ fn an_invalid_section_list_fails_to_parse(
         parse_section_info(
             test_support::widths(8, 8),
             &fsse,
-            StoredAddress::new(619),
+            RelativeAddress::new(619),
             &header
         ),
         Err(expected.clone())
@@ -275,7 +275,7 @@ fn an_invalid_section_list_fails_to_parse(
     let error = visit_section_info(
         test_support::widths(8, 8),
         &fsse,
-        StoredAddress::new(619),
+        RelativeAddress::new(619),
         &header,
         |section| visited.push(section),
     )
@@ -297,7 +297,7 @@ fn a_section_list_shorter_than_its_used_length_fails_to_parse() {
         parse_section_info(
             test_support::widths(8, 8),
             &list[..list.len() - 1],
-            StoredAddress::new(619),
+            RelativeAddress::new(619),
             &header
         ),
         Err(FormatError::UnexpectedEof {
@@ -324,7 +324,7 @@ fn the_checksum_at_the_end_of_the_used_length_is_verified() {
         parse_section_info(
             test_support::widths(8, 8),
             &list,
-            StoredAddress::new(48),
+            RelativeAddress::new(48),
             &header
         ),
         Err(FormatError::ChecksumMismatch {
@@ -352,7 +352,7 @@ fn rejects_bad_signature() {
         parse_section_info(
             test_support::widths(8, 8),
             &fsse,
-            StoredAddress::new(619),
+            RelativeAddress::new(619),
             &header
         ),
         Err(FormatError::InvalidFreeSpaceManager(

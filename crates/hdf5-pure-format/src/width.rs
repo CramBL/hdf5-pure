@@ -17,11 +17,11 @@
 //!
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
 
-use hdf5_pure_core::__private::DecodedStoredAddress;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::DecodedRelativeAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
 pub use hdf5_pure_core::LengthWidth;
 pub use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 
 use crate::bytes;
 use crate::convert::Narrow;
@@ -90,12 +90,12 @@ pub(crate) fn decode_stored_address(
     width: OffsetWidth,
     data: &[u8],
     pos: usize,
-) -> Result<DecodedStoredAddress, FormatError> {
-    let stored = StoredAddress::new(bytes::read_offset_width(data, pos, width)?);
+) -> Result<DecodedRelativeAddress, FormatError> {
+    let stored = RelativeAddress::new(bytes::read_offset_width(data, pos, width)?);
     Ok(if stored.is_undefined(width) {
-        DecodedStoredAddress::Undefined
+        DecodedRelativeAddress::Undefined
     } else {
-        DecodedStoredAddress::Defined(stored)
+        DecodedRelativeAddress::Defined(stored)
     })
 }
 
@@ -228,7 +228,7 @@ mod tests {
     ) {
         assert_eq!(
             decode_stored_address(width, bytes, 0).unwrap(),
-            DecodedStoredAddress::Undefined
+            DecodedRelativeAddress::Undefined
         );
     }
 
@@ -248,7 +248,7 @@ mod tests {
     ) {
         assert_eq!(
             decode_stored_address(width, bytes, pos).unwrap(),
-            DecodedStoredAddress::Defined(StoredAddress::new(expected))
+            DecodedRelativeAddress::Defined(RelativeAddress::new(expected))
         );
     }
 

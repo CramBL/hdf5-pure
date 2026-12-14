@@ -10,8 +10,8 @@ use super::support::CHUNK_BYTES;
 use super::support::DATA_AT;
 use super::support::HEADER_AT;
 use super::support::PAGE_BITS;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::chunk_record::ChunkRecord;
 use crate::error::FormatError;
 use crate::width::FormatWidths;
@@ -66,7 +66,7 @@ fn initialized_pages_encode_checked_entry_windows(
         .unwrap();
     let mut output = vec![0xcc; usize::try_from(window.parse_range().length()).unwrap() + 1];
     let record = ChunkRecord {
-        address: StoredAddress::new(0x3456),
+        address: RelativeAddress::new(0x3456),
         stored_size: 255,
         filter_mask: 0x1122_3344,
     };
@@ -101,12 +101,12 @@ fn initialized_pages_encode_checked_entry_windows(
 }
 
 #[rstest]
-#[case::size_overflow(&[Some(ChunkRecord { address: StoredAddress::new(32), stored_size: 65_536, filter_mask: 0 })], 8, FormatError::LengthTooLarge { length: 65_536, length_size: 2 })]
-#[case::address_sentinel(&[Some(ChunkRecord { address: StoredAddress::new(65_535), stored_size: 1, filter_mask: 0 })], 8, FormatError::DefinedAddressIsUndefined { address: 65_535, offset_size: 2 })]
-#[case::address_overflow(&[Some(ChunkRecord { address: StoredAddress::new(65_536), stored_size: 1, filter_mask: 0 })], 8, FormatError::AddressTooLarge { address: 65_536, offset_size: 2 })]
+#[case::size_overflow(&[Some(ChunkRecord { address: RelativeAddress::new(32), stored_size: 65_536, filter_mask: 0 })], 8, FormatError::LengthTooLarge { length: 65_536, length_size: 2 })]
+#[case::address_sentinel(&[Some(ChunkRecord { address: RelativeAddress::new(65_535), stored_size: 1, filter_mask: 0 })], 8, FormatError::DefinedAddressIsUndefined { address: 65_535, offset_size: 2 })]
+#[case::address_overflow(&[Some(ChunkRecord { address: RelativeAddress::new(65_536), stored_size: 1, filter_mask: 0 })], 8, FormatError::AddressTooLarge { address: 65_536, offset_size: 2 })]
 #[case::short_output(&[None], 7, FormatError::UnexpectedEof { expected: 8, available: 7 })]
 #[case::count(&[], 8, FormatError::FixedArrayEntryCount { expected: 1, actual: 0 })]
-#[case::later_error(&[Some(ChunkRecord { address: StoredAddress::new(32), stored_size: 1, filter_mask: 0 }), Some(ChunkRecord { address: StoredAddress::new(65_535), stored_size: 1, filter_mask: 0 })], 16, FormatError::DefinedAddressIsUndefined { address: 65_535, offset_size: 2 })]
+#[case::later_error(&[Some(ChunkRecord { address: RelativeAddress::new(32), stored_size: 1, filter_mask: 0 }), Some(ChunkRecord { address: RelativeAddress::new(65_535), stored_size: 1, filter_mask: 0 })], 16, FormatError::DefinedAddressIsUndefined { address: 65_535, offset_size: 2 })]
 fn entry_window_errors_preserve_output(
     #[case] records: &[Option<ChunkRecord>],
     #[case] capacity: usize,
@@ -188,7 +188,7 @@ fn filtered_entry_size_is_independent_of_file_length_width(
         .encode_records(
             &mut output,
             &[Some(ChunkRecord {
-                address: StoredAddress::new(0x1234),
+                address: RelativeAddress::new(0x1234),
                 stored_size: value,
                 filter_mask: 0x1122_3344,
             })],

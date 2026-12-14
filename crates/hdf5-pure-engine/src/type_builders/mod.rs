@@ -13,7 +13,7 @@ use core::slice;
 use core::num::{NonZeroU16, NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::__private as core_private;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::CompoundMember;
@@ -31,7 +31,7 @@ use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::ReferenceType;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::VariableLengthType;
 use hdf5_pure_data::__private::{self as data, ComplexComponent, PrimitiveBytes};
@@ -721,7 +721,7 @@ impl AttrSpec {
         match self {
             Self::CommittedValue { value, .. } => {
                 let mut message = build_attr_message(name, value)?;
-                message.datatype_location = DatatypeLocation::Committed(StoredAddress::ZERO);
+                message.datatype_location = DatatypeLocation::Committed(RelativeAddress::ZERO);
                 Ok(message)
             }
             Self::Value(v) => build_attr_message(name, v),
@@ -736,7 +736,7 @@ impl AttrSpec {
             } => {
                 let mut message = message.clone();
                 if committed_datatype_target.is_some() {
-                    message.datatype_location = DatatypeLocation::Committed(StoredAddress::ZERO);
+                    message.datatype_location = DatatypeLocation::Committed(RelativeAddress::ZERO);
                 }
                 Ok(message)
             }
@@ -1000,7 +1000,7 @@ pub(crate) fn stage_vl_payloads_with_widths<'a>(
             None => {
                 // `H5VL__native_blob_specific` (`H5VLnative_blob.c`, HDF5 2.2.0) tests `addr == 0`
                 // for `H5VL_BLOB_ISNULL`, not the all-ones undefined address.
-                VariableLengthDescriptor::new(widths.offsets, 0, StoredAddress::new(0), 0)?
+                VariableLengthDescriptor::new(widths.offsets, 0, RelativeAddress::new(0), 0)?
             }
             Some(bytes) => {
                 patch_offsets.push(refs.len());
@@ -1012,7 +1012,7 @@ pub(crate) fn stage_vl_payloads_with_widths<'a>(
                 let descriptor = VariableLengthDescriptor::new(
                     widths.offsets,
                     vl_element_count((bytes.len() / element_size).to_u64())?,
-                    StoredAddress::new(0),
+                    RelativeAddress::new(0),
                     index as u32,
                 )?;
                 objects.push(bytes);
@@ -1076,7 +1076,7 @@ pub(crate) fn stage_embedded_vl_elements(
         let slot = &mut raw[offset..offset + VL_REF_SIZE];
         let descriptor = match element {
             VlStringElement::Null => {
-                VariableLengthDescriptor::new(OffsetWidth::Eight, 0, StoredAddress::new(0), 0)?
+                VariableLengthDescriptor::new(OffsetWidth::Eight, 0, RelativeAddress::new(0), 0)?
             }
             VlStringElement::Bytes(bytes) => {
                 patch_offsets.push(offset);
@@ -1089,7 +1089,7 @@ pub(crate) fn stage_embedded_vl_elements(
                 let descriptor = VariableLengthDescriptor::new(
                     OffsetWidth::Eight,
                     source.element_count(),
-                    StoredAddress::new(0),
+                    RelativeAddress::new(0),
                     index as u32,
                 )?;
                 objects.push(bytes);
@@ -1137,7 +1137,7 @@ pub fn patch_vl_refs_with_width(
         hdf5_pure_format::__private::write_defined_stored_address_at(
             raw,
             index * reference_size + VL_COUNT_SIZE,
-            StoredAddress::new(*address),
+            RelativeAddress::new(*address),
             offsets,
         )?;
     }
@@ -1175,7 +1175,7 @@ pub fn patch_vl_refs_masked_with_width(
         hdf5_pure_format::__private::write_defined_stored_address_at(
             raw,
             address_at,
-            StoredAddress::new(*address),
+            RelativeAddress::new(*address),
             offsets,
         )?;
     }
@@ -1290,7 +1290,7 @@ pub(crate) fn patch_vl_refs_at(
         let address = addresses.get(location.collection).ok_or_else(|| {
             FormatError::Internal("a variable-length collection address is absent".into())
         })?;
-        let stored_address = StoredAddress::new(*address);
+        let stored_address = RelativeAddress::new(*address);
         let existing = VariableLengthDescriptor::decode_frame(reference, offsets)?;
         let updated = VariableLengthDescriptor::new(
             offsets,
@@ -1366,7 +1366,7 @@ pub enum ObjectRefTarget {
     Path(ObjectPathBuf),
     /// The address written into the element verbatim: zero for a null
     /// reference, and the undefined address for a reference to no object.
-    Raw(StoredAddress),
+    Raw(RelativeAddress),
     /// Resolves the destination address of the indexed source object during repacking.
     SourceIndex(usize),
 }
@@ -1398,7 +1398,7 @@ pub struct ObjectRefPatch {
 /// staged by [`DatasetBuilderExt::with_embedded_object_references`], whose buffer is
 /// the source's element bytes. Neither is reachable without the assertion firing
 /// first.
-pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: StoredAddress) {
+pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: RelativeAddress) {
     debug_assert!(
         byte_offset + 8 <= raw.len(),
         "object-reference slot at {byte_offset} does not fit {} element bytes",

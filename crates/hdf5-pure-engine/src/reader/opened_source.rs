@@ -67,9 +67,9 @@ impl FileInner {
 #[cfg(feature = "std")]
 mod tests {
     use hdf5_pure_core::__private::ReadAt;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::AddressRange;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_core::UserblockSize;
     use hdf5_pure_format::__private::HDF5_SIGNATURE;
     use rstest::rstest;
@@ -184,7 +184,7 @@ mod tests {
         assert!(control.blocks > 0, "{control}");
         assert!(control.bytes >= expected.len() as u64, "{control}");
         drop(copy);
-        let range = AddressRange::new(StoredAddress::new(0), expected.len() as u64).unwrap();
+        let range = AddressRange::new(RelativeAddress::new(0), expected.len() as u64).unwrap();
         file.with_opened_source(|source| {
             let ((stored, resident), construction) =
                 test_util::allocation::measure(&construction_region, || {
@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(bytes.is_some(), resident);
         let stored = physical.stored();
         assert_eq!(stored.len(), source.len() - signature as u64);
-        let range = AddressRange::new(StoredAddress::new(0), expected.len() as u64).unwrap();
+        let range = AddressRange::new(RelativeAddress::new(0), expected.len() as u64).unwrap();
         let metadata = stored.read_range(range).unwrap();
         assert_eq!(metadata.as_ref(), expected);
         assert_eq!(metadata.offset(), signature as u64);

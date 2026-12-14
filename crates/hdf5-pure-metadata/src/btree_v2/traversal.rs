@@ -8,13 +8,13 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataFrame;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::BTreeV2CollectionRoot;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
@@ -34,11 +34,11 @@ use super::visit::{V2TreeVisitState, V2WalkKind};
 /// With [`Self::new`], the reader delegates metadata reads to the stored view. With
 /// [`Self::resident`], it borrows the resident image and reports EOF bounds in stored coordinates.
 /// The reader preserves the physical ranges of returned [`MetadataBytes`].
-pub struct BTreeV2Source<'a, R: ReadAt<StoredAddress> + ?Sized> {
+pub struct BTreeV2Source<'a, R: ReadAt<RelativeAddress> + ?Sized> {
     backing: BTreeV2Backing<'a, R>,
 }
 
-impl<'a, R: ReadAt<StoredAddress> + ?Sized> BTreeV2Source<'a, R> {
+impl<'a, R: ReadAt<RelativeAddress> + ?Sized> BTreeV2Source<'a, R> {
     /// Borrows a stored view and preserves its metadata read operations.
     pub fn new(source: &'a R) -> Self {
         Self {
@@ -56,7 +56,7 @@ impl<'a> BTreeV2Source<'a, StoredBytes<'a>> {
     }
 }
 
-impl<R: ReadAt<StoredAddress> + ?Sized> ReadAt<StoredAddress> for BTreeV2Source<'_, R> {
+impl<R: ReadAt<RelativeAddress> + ?Sized> ReadAt<RelativeAddress> for BTreeV2Source<'_, R> {
     fn len(&self) -> u64 {
         match &self.backing {
             BTreeV2Backing::Stored(source) => source.len(),
@@ -64,7 +64,7 @@ impl<R: ReadAt<StoredAddress> + ?Sized> ReadAt<StoredAddress> for BTreeV2Source<
         }
     }
 
-    fn read_into(&self, address: StoredAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
+    fn read_into(&self, address: RelativeAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
         match &self.backing {
             BTreeV2Backing::Stored(source) => source.read_into(address, buffer),
             BTreeV2Backing::Resident(frame) => {
@@ -75,7 +75,7 @@ impl<R: ReadAt<StoredAddress> + ?Sized> ReadAt<StoredAddress> for BTreeV2Source<
 
     fn read_metadata_bytes(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         length: usize,
     ) -> Result<Vec<u8>, FormatError> {
         match &self.backing {
@@ -95,7 +95,7 @@ impl<R: ReadAt<StoredAddress> + ?Sized> ReadAt<StoredAddress> for BTreeV2Source<
 
     fn read_metadata(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         length: usize,
     ) -> Result<MetadataBytes<'_>, FormatError> {
         match &self.backing {
@@ -107,7 +107,7 @@ impl<R: ReadAt<StoredAddress> + ?Sized> ReadAt<StoredAddress> for BTreeV2Source<
     }
 }
 
-enum BTreeV2Backing<'a, R: ReadAt<StoredAddress> + ?Sized> {
+enum BTreeV2Backing<'a, R: ReadAt<RelativeAddress> + ?Sized> {
     Resident(MetadataFrame<'a>),
     Stored(&'a R),
 }
@@ -124,7 +124,7 @@ enum BTreeV2Backing<'a, R: ReadAt<StoredAddress> + ?Sized> {
 /// Returns [`FormatError::InvalidBTreeV2Signature`] for a repeated node address, and errors from
 /// address resolution, metadata reads, node parsing, or `compare`.
 pub fn search_btree_v2(
-    reader: &(impl ReadAt<StoredAddress> + ?Sized),
+    reader: &(impl ReadAt<RelativeAddress> + ?Sized),
     layout: &BTreeV2Layout,
     compare: impl FnMut(&[u8]) -> Result<Ordering, FormatError>,
 ) -> Result<Option<Vec<u8>>, FormatError> {
@@ -184,10 +184,10 @@ fn search_nodes<'layout, 'reader>(
 /// [`FormatError::ResourceLimit`] when the traversal work allowance is exceeded, and errors from
 /// metadata reads, checked allocation bounds, and parsing the header or a node.
 pub fn collect_btree_v2_storage_extents(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    header_address: StoredAddress,
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
+    header_address: RelativeAddress,
     widths: FormatWidths,
-) -> Result<Vec<NonEmptyRange<StoredAddress>>, FormatError> {
+) -> Result<Vec<NonEmptyRange<RelativeAddress>>, FormatError> {
     // "Node Size" applies to BTIN and BTLF nodes. BTHD has its own layout and encoded length.
     let header_len =
         hdf5_pure_format::__private::btree_v2_header_size(widths.offsets, widths.lengths);
@@ -254,17 +254,17 @@ fn storage_header_has_root(
 
 /// Returns a checked extent after proving its complete byte range lies within `source`.
 fn extent_in_source(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    address: StoredAddress,
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
+    address: RelativeAddress,
     length: u64,
-) -> Result<NonEmptyRange<StoredAddress>, FormatError> {
+) -> Result<NonEmptyRange<RelativeAddress>, FormatError> {
     debug_assert!(length > 0, "storage extents are non-empty");
     let positive_length = NonZeroU64::new(length).ok_or(FormatError::OffsetOverflow {
         offset: address.get(),
         length,
     })?;
     let extent = NonEmptyRange::new(address, positive_length)?;
-    if extent.end() > StoredAddress::new(source.len()) {
+    if extent.end() > RelativeAddress::new(source.len()) {
         return Err(FormatError::UnexpectedSourceEof {
             expected: extent.end().get(),
             available: source.len(),
@@ -315,7 +315,7 @@ pub fn collect_btree_v2_records(
 /// node address, [`FormatError::ResourceLimit`] when the traversal work allowance is exceeded,
 /// and errors from metadata reads or B-tree parsing.
 pub fn collect_btree_v2_records_from_source(
-    source: &BTreeV2Source<'_, impl ReadAt<StoredAddress> + ?Sized>,
+    source: &BTreeV2Source<'_, impl ReadAt<RelativeAddress> + ?Sized>,
     header: &BTreeV2Header,
     offset_width: OffsetWidth,
 ) -> Result<Vec<BTreeV2Record>, FormatError> {
@@ -328,7 +328,7 @@ pub fn collect_btree_v2_records_from_source(
         let address = node.address();
         let node_len = u64::from(header.node_size)
             .min(
-                StoredAddress::new(source.len())
+                RelativeAddress::new(source.len())
                     .checked_distance_from(address)
                     .unwrap_or(0),
             )

@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
 use hdf5_pure_core::FormatError;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::FormatWidths;
 
@@ -13,13 +13,13 @@ use crate::btree_v2;
 /// One version 2 B-tree identified as part of a dense-storage owner's index set.
 #[derive(Clone, Copy)]
 pub(crate) struct DenseIndex {
-    address: StoredAddress,
+    address: RelativeAddress,
     expected_tree_type: u8,
 }
 
 impl DenseIndex {
     /// Pairs an index address with the client type its owner requires.
-    pub(crate) const fn new(address: StoredAddress, expected_tree_type: u8) -> Self {
+    pub(crate) const fn new(address: RelativeAddress, expected_tree_type: u8) -> Self {
         Self {
             address,
             expected_tree_type,
@@ -38,11 +38,11 @@ impl DenseIndex {
 /// [`FormatError::InvalidBTreeV2Signature`] if allocations overlap or contain `heap_header`.
 /// Returns errors from metadata reads, allocation bounds, or B-tree parsing.
 pub(crate) fn collect_dense_index_storage_extents_from_source(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    heap_header: StoredAddress,
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
+    heap_header: RelativeAddress,
     indexes: impl IntoIterator<Item = DenseIndex>,
     widths: FormatWidths,
-) -> Result<Vec<NonEmptyRange<StoredAddress>>, FormatError> {
+) -> Result<Vec<NonEmptyRange<RelativeAddress>>, FormatError> {
     collect_index_storage(heap_header, indexes, |index| {
         let DenseIndex {
             address,
@@ -65,10 +65,10 @@ pub(crate) fn collect_dense_index_storage_extents_from_source(
 /// Returns [`FormatError::InvalidBTreeV2Signature`] if allocations overlap or contain
 /// `heap_header`, and errors from `collect`.
 fn collect_index_storage(
-    heap_header: StoredAddress,
+    heap_header: RelativeAddress,
     indexes: impl IntoIterator<Item = DenseIndex>,
-    mut collect: impl FnMut(DenseIndex) -> Result<Vec<NonEmptyRange<StoredAddress>>, FormatError>,
-) -> Result<Vec<NonEmptyRange<StoredAddress>>, FormatError> {
+    mut collect: impl FnMut(DenseIndex) -> Result<Vec<NonEmptyRange<RelativeAddress>>, FormatError>,
+) -> Result<Vec<NonEmptyRange<RelativeAddress>>, FormatError> {
     let mut extents = Vec::new();
     for index in indexes {
         extents.extend(collect(index)?);
@@ -94,7 +94,7 @@ mod tests {
     use core::num::NonZeroU64;
 
     use hdf5_pure_core::__private::BaseAddressExt;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
@@ -133,7 +133,7 @@ mod tests {
         header_at: usize,
         root_at: usize,
         tree_type: u8,
-    ) -> Vec<NonEmptyRange<StoredAddress>> {
+    ) -> Vec<NonEmptyRange<RelativeAddress>> {
         let record = vec![0; usize::from(RECORD_SIZE)];
         let leaf = btree_v2::leaf(tree_type, &[record]);
         let header =
@@ -143,12 +143,12 @@ mod tests {
         file[root_at..root_at + leaf.len()].copy_from_slice(&leaf);
         vec![
             NonEmptyRange::new(
-                StoredAddress::new(u64::try_from(header_at).unwrap()),
+                RelativeAddress::new(u64::try_from(header_at).unwrap()),
                 NonZeroU64::new(u64::try_from(header.len()).unwrap()).unwrap(),
             )
             .unwrap(),
             NonEmptyRange::new(
-                StoredAddress::new(u64::try_from(root_at).unwrap()),
+                RelativeAddress::new(u64::try_from(root_at).unwrap()),
                 NonZeroU64::new(NODE_SIZE).unwrap(),
             )
             .unwrap(),
@@ -169,10 +169,10 @@ mod tests {
 
         let extents = collect_dense_index_storage_extents_from_source(
             &zero_base_view(&file),
-            StoredAddress::new(0x80),
+            RelativeAddress::new(0x80),
             [
-                DenseIndex::new(StoredAddress::new(0x100), BTREE_V2_LINK_NAME),
-                DenseIndex::new(StoredAddress::new(0x500), BTREE_V2_LINK_CREATION_ORDER),
+                DenseIndex::new(RelativeAddress::new(0x100), BTREE_V2_LINK_NAME),
+                DenseIndex::new(RelativeAddress::new(0x500), BTREE_V2_LINK_CREATION_ORDER),
             ],
             FORMAT_WIDTHS,
         )
@@ -188,9 +188,9 @@ mod tests {
 
         let err = collect_dense_index_storage_extents_from_source(
             &zero_base_view(&file),
-            StoredAddress::new(0x80),
+            RelativeAddress::new(0x80),
             [DenseIndex::new(
-                StoredAddress::new(0x100),
+                RelativeAddress::new(0x100),
                 BTREE_V2_LINK_NAME,
             )],
             FORMAT_WIDTHS,
@@ -207,11 +207,11 @@ mod tests {
     fn rejects_overlapping_index_allocations() {
         let mut file = vec![0; 0x800];
         place_index_tree(&mut file, 0x100, 0x200, BTREE_V2_LINK_NAME);
-        let index = DenseIndex::new(StoredAddress::new(0x100), BTREE_V2_LINK_NAME);
+        let index = DenseIndex::new(RelativeAddress::new(0x100), BTREE_V2_LINK_NAME);
 
         let err = collect_dense_index_storage_extents_from_source(
             &zero_base_view(&file),
-            StoredAddress::new(0x80),
+            RelativeAddress::new(0x80),
             [index, index],
             FORMAT_WIDTHS,
         )
@@ -227,9 +227,9 @@ mod tests {
 
         let err = collect_dense_index_storage_extents_from_source(
             &zero_base_view(&file),
-            StoredAddress::new(0x100),
+            RelativeAddress::new(0x100),
             [DenseIndex::new(
-                StoredAddress::new(0x100),
+                RelativeAddress::new(0x100),
                 BTREE_V2_LINK_NAME,
             )],
             FORMAT_WIDTHS,
@@ -256,10 +256,10 @@ mod tests {
 
         let err = collect_dense_index_storage_extents_from_source(
             &zero_base_view(&file),
-            StoredAddress::new(0x80),
+            RelativeAddress::new(0x80),
             [
-                DenseIndex::new(StoredAddress::new(0x100), BTREE_V2_LINK_NAME),
-                DenseIndex::new(StoredAddress::new(0x500), BTREE_V2_LINK_CREATION_ORDER),
+                DenseIndex::new(RelativeAddress::new(0x100), BTREE_V2_LINK_NAME),
+                DenseIndex::new(RelativeAddress::new(0x500), BTREE_V2_LINK_CREATION_ORDER),
             ],
             FORMAT_WIDTHS,
         )

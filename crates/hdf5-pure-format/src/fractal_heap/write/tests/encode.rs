@@ -7,7 +7,7 @@ use rstest::rstest;
 use test_util::fractal_heap;
 use test_util::widths::Widths;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::codec::DecodeFrame;
 use crate::error::FormatError;
 use crate::fractal_heap::block::{CHECKSUM_LEN, FractalHeapBlock, FractalHeapBlockLayout};
@@ -18,7 +18,7 @@ use crate::fractal_heap::{
 };
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
-fn header(plan: &ManagedHeapPlan, region_address: StoredAddress) -> FractalHeapHeader {
+fn header(plan: &ManagedHeapPlan, region_address: RelativeAddress) -> FractalHeapHeader {
     let mut header = FractalHeapHeader::decode_frame(
         &fractal_heap::Header::new(0).build(Widths::EIGHT),
         FormatWidths {
@@ -28,8 +28,8 @@ fn header(plan: &ManagedHeapPlan, region_address: StoredAddress) -> FractalHeapH
     )
     .unwrap();
     header.flags = FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
-    header.btree_huge_objects_address = StoredAddress::undefined(plan.offset_width);
-    header.managed_block_free_space_manager_address = StoredAddress::undefined(plan.offset_width);
+    header.btree_huge_objects_address = RelativeAddress::undefined(plan.offset_width);
+    header.managed_block_free_space_manager_address = RelativeAddress::undefined(plan.offset_width);
     header.heap_id_length = 12;
     header.table_width = u16::try_from(plan.geometry.table_width()).unwrap();
     header.starting_block_size = plan.geometry.starting_block_size();
@@ -75,8 +75,8 @@ fn planned_blocks_and_objects_conform_to_the_format_parser(
         .map(|(index, &size)| vec![u8::try_from(index).unwrap(); usize::try_from(size).unwrap()])
         .collect();
     let borrowed: Vec<&[u8]> = objects.iter().map(Vec::as_slice).collect();
-    let region_address = StoredAddress::new(base);
-    let owner = StoredAddress::new(128);
+    let region_address = RelativeAddress::new(base);
+    let owner = RelativeAddress::new(128);
     let emitted = plan.serialize(&borrowed, region_address, owner).unwrap();
     assert_eq!(emitted.len() as u64, plan.region_size());
     let header = header(&plan, region_address);
@@ -187,7 +187,11 @@ fn planned_blocks_and_objects_conform_to_the_format_parser(
 fn serializing_objects_of_other_sizes_is_rejected() {
     let plan = ManagedHeapPlan::attributes(&[5], OffsetWidth::Eight).unwrap();
     let error = plan
-        .serialize(&[b"hello!"], StoredAddress::new(0), StoredAddress::new(0))
+        .serialize(
+            &[b"hello!"],
+            RelativeAddress::new(0),
+            RelativeAddress::new(0),
+        )
         .unwrap_err();
     assert!(
         matches!(
@@ -205,7 +209,7 @@ fn serializing_objects_of_other_sizes_is_rejected() {
 fn serializing_another_object_count_reports_an_internal_error() {
     let plan = ManagedHeapPlan::attributes(&[5], OffsetWidth::Eight).unwrap();
     let error = plan
-        .serialize(&[], StoredAddress::new(0), StoredAddress::new(0))
+        .serialize(&[], RelativeAddress::new(0), RelativeAddress::new(0))
         .unwrap_err();
     assert!(
         matches!(error, FormatError::Internal(ref detail) if detail == "managed heap emission received another object count"),
@@ -216,8 +220,8 @@ fn serializing_another_object_count_reports_an_internal_error() {
 #[test]
 fn block_addresses_above_32_bits_use_local_buffers() {
     let plan = ManagedHeapPlan::group_links(&[1], OffsetWidth::Eight).unwrap();
-    let base = StoredAddress::new(1u64 << 40);
-    let owner = StoredAddress::new(1u64 << 39);
+    let base = RelativeAddress::new(1u64 << 40);
+    let owner = RelativeAddress::new(1u64 << 39);
     let data = plan.serialize(&[&[37]], base, owner).unwrap();
     let header = header(&plan, base);
     let layout =
@@ -238,8 +242,8 @@ fn block_addresses_above_32_bits_use_local_buffers() {
 #[test]
 fn direct_blocks_include_a_checksum_over_the_zeroed_checksum_field() {
     let plan = ManagedHeapPlan::group_links(&[1], OffsetWidth::Eight).unwrap();
-    let base = StoredAddress::new(512);
-    let owner = StoredAddress::new(128);
+    let base = RelativeAddress::new(512);
+    let owner = RelativeAddress::new(128);
     let mut data = plan.serialize(&[&[37]], base, owner).unwrap();
     let header = header(&plan, base);
     let layout =

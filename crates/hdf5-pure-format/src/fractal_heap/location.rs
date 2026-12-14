@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
@@ -10,7 +10,7 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 /// A huge object's address and length at the field widths used to encode them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct HugeObjectLocationEncoding {
-    address: StoredAddress,
+    address: RelativeAddress,
     length: u64,
     widths: FormatWidths,
 }
@@ -25,7 +25,7 @@ impl HugeObjectLocationEncoding {
     /// width, or [`FormatError::LengthTooLarge`] if `length` exceeds the length width.
     pub(crate) fn new(
         widths: FormatWidths,
-        address: StoredAddress,
+        address: RelativeAddress,
         length: u64,
     ) -> Result<Self, FormatError> {
         bytes::require_defined_offset(address.get(), widths.offsets)?;
@@ -92,10 +92,10 @@ impl Sealed for HugeObjectLocationEncoding {}
 pub(crate) fn read_unfiltered(
     cursor: &mut bytes::ByteCursor<'_>,
     widths: FormatWidths,
-) -> Result<(StoredAddress, NonZeroU64), FormatError> {
+) -> Result<(RelativeAddress, NonZeroU64), FormatError> {
     let address = cursor.address(widths.offsets)?;
     let length = cursor.length(widths.lengths)?;
-    if address.get() >= StoredAddress::undefined(widths.offsets).get() {
+    if address.get() >= RelativeAddress::undefined(widths.offsets).get() {
         return Err(FormatError::InvalidFractalHeapGeometry);
     }
     let length = NonZeroU64::new(length).ok_or(FormatError::InvalidFractalHeapGeometry)?;
@@ -120,7 +120,7 @@ pub(crate) fn read_unfiltered(
 /// [`HugeObjectRecordDecoder::parse`](crate::btree::v2::HugeObjectRecordDecoder::parse).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FilteredHugeObjectLocation {
-    address: StoredAddress,
+    address: RelativeAddress,
     encoded_size: NonZeroU64,
     filter_mask: u32,
     decoded_size: NonZeroU64,
@@ -136,7 +136,7 @@ impl FilteredHugeObjectLocation {
         let encoded_size = cursor.length(widths.lengths)?;
         let filter_mask = cursor.u32()?;
         let decoded_size = cursor.length(widths.lengths)?;
-        if address.get() >= StoredAddress::undefined(widths.offsets).get()
+        if address.get() >= RelativeAddress::undefined(widths.offsets).get()
             || filter_count > u32::BITS as usize
             || (filter_count < u32::BITS as usize && filter_mask >> filter_count != 0)
         {
@@ -179,7 +179,7 @@ impl FilteredHugeObjectLocation {
     }
 
     /// Returns the base-relative address of the encoded payload.
-    pub const fn address(self) -> StoredAddress {
+    pub const fn address(self) -> RelativeAddress {
         self.address
     }
     /// Returns the encoded physical allocation length in bytes.

@@ -1,11 +1,11 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use rstest::rstest;
 
 use super::*;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::chunk_record::{ChunkRecord, IndexSlots};
 use crate::extensible_array::write::test_support;
 
@@ -29,7 +29,7 @@ fn dense_and_explicit_occupancy_plan_the_same_blocks() {
 #[test]
 fn scattered_occupancy_preserves_trailing_empty_slots() {
     let chunks = [ChunkRecord {
-        address: StoredAddress::new(100),
+        address: RelativeAddress::new(100),
         stored_size: 8,
         filter_mask: 0,
     }; 3];
@@ -172,7 +172,7 @@ fn secondary_pointer_slots_preserve_holes_between_complete_blocks() {
             ),
         ]
     );
-    let addresses = [4_096, 8_192, 12_288, 16_384, 20_480].map(StoredAddress::new);
+    let addresses = [4_096, 8_192, 12_288, 16_384, 20_480].map(RelativeAddress::new);
     let placed = planned.place(&addresses).unwrap();
     assert_eq!(
         placed.blocks().collect::<Vec<_>>(),

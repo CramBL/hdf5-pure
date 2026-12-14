@@ -6,7 +6,7 @@ use core::marker::PhantomData;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::MessageType;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::DecodePrefix;
@@ -105,13 +105,15 @@ impl CopyTree {
 /// The original copy remains immutably borrowed for the summary's lifetime. Source freshness,
 /// allocation ownership, and count-write permission require separate proofs.
 pub(in crate::edit) struct CopiedDatatypeUsers<'copy> {
-    users: BTreeMap<StoredAddress, NonZeroU64>,
+    users: BTreeMap<RelativeAddress, NonZeroU64>,
     copy: PhantomData<&'copy CopyTree>,
 }
 
 impl CopiedDatatypeUsers<'_> {
     /// Returns distinct stored targets and their positive multiplicities in address order.
-    pub(in crate::edit) fn users(&self) -> impl Iterator<Item = (StoredAddress, NonZeroU64)> + '_ {
+    pub(in crate::edit) fn users(
+        &self,
+    ) -> impl Iterator<Item = (RelativeAddress, NonZeroU64)> + '_ {
         self.users.iter().map(|(&address, &count)| (address, count))
     }
 }
@@ -122,8 +124,8 @@ impl CopiedDatatypeUsers<'_> {
 ///
 /// Returns [`FormatError::Internal`] if the existing count overflows.
 fn add_user(
-    users: &mut BTreeMap<StoredAddress, NonZeroU64>,
-    address: StoredAddress,
+    users: &mut BTreeMap<RelativeAddress, NonZeroU64>,
+    address: RelativeAddress,
 ) -> Result<(), FormatError> {
     match users.entry(address) {
         Entry::Occupied(mut entry) => {

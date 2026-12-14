@@ -6,7 +6,7 @@ use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use rstest::rstest;
 use test_util::free_space;
@@ -67,7 +67,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
         .zip(persisted.free_sections().sections())
     {
         let _: PhysicalAddress = physical.address();
-        let _: StoredAddress = stored.address();
+        let _: RelativeAddress = stored.address();
         assert_eq!(
             second
                 .inner
@@ -166,7 +166,7 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
             .iter()
             .zip(reusable.sections())
         {
-            let _: StoredAddress = section.address();
+            let _: RelativeAddress = section.address();
             let _: PhysicalAddress = physical.address();
             assert_eq!(
                 section.address().get(),
@@ -182,8 +182,8 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
             .manager_addrs
             .iter()
             .filter_map(|&addr| match addr {
-                hdf5_pure_core::DecodedStoredAddress::Defined(stored) => Some(stored.get()),
-                hdf5_pure_core::DecodedStoredAddress::Undefined => None,
+                hdf5_pure_core::DecodedRelativeAddress::Defined(stored) => Some(stored.get()),
+                hdf5_pure_core::DecodedRelativeAddress::Undefined => None,
             })
             .collect::<BTreeSet<_>>();
         let bytes = std::fs::read(&path).unwrap();

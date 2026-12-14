@@ -5,7 +5,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::PhysicalAddress;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes::{self, SliceWriter, UnexpectedEof};
 use crate::checksum;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
@@ -40,11 +40,11 @@ pub struct FractalHeapHeader {
     pub next_huge_object_id: u64,
     /// The address of the version 2 B-tree that indexes the heap's huge objects, or the undefined
     /// address where the heap has no such tree.
-    pub btree_huge_objects_address: StoredAddress,
+    pub btree_huge_objects_address: RelativeAddress,
     /// The free space in bytes in the managed direct blocks.
     pub free_space_in_managed_blocks: u64,
     /// The address of the free-space manager of the managed blocks.
-    pub managed_block_free_space_manager_address: StoredAddress,
+    pub managed_block_free_space_manager_address: RelativeAddress,
     /// The size in bytes of the managed space of the heap, the upper bound of its heap offsets.
     pub managed_space: u64,
     /// The size in bytes of the managed space allocated to direct blocks, less than
@@ -82,7 +82,7 @@ pub struct FractalHeapHeader {
     /// An allocated root is a direct block when
     /// [`current_rows_in_root_indirect_block`](Self::current_rows_in_root_indirect_block) is 0 and
     /// an indirect block otherwise.
-    pub root_block_address: StoredAddress,
+    pub root_block_address: RelativeAddress,
     /// The number of rows in the root indirect block, 0 where the root is a direct block.
     pub current_rows_in_root_indirect_block: u16,
     /// The optional root filter fields and decoded filter pipeline.
@@ -291,9 +291,9 @@ pub struct FractalHeapHeaderEncoding {
     flags: u8,
     max_managed_object_size: u32,
     next_huge_object_id: u64,
-    btree_huge_objects_address: StoredAddress,
+    btree_huge_objects_address: RelativeAddress,
     free_space_in_managed_blocks: u64,
-    managed_block_free_space_manager_address: StoredAddress,
+    managed_block_free_space_manager_address: RelativeAddress,
     managed_space: u64,
     allocated_managed_space: u64,
     direct_block_allocation_iterator_offset: u64,
@@ -307,7 +307,7 @@ pub struct FractalHeapHeaderEncoding {
     max_direct_block_size: u64,
     max_heap_size: u16,
     start_root_rows: u16,
-    root_block_address: StoredAddress,
+    root_block_address: RelativeAddress,
     current_rows_in_root_indirect_block: u16,
 }
 

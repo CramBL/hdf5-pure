@@ -65,7 +65,7 @@ pub(super) fn test_dataset_header(
         dt,
         location,
         ds,
-        StoredAddress::new(0x4321),
+        RelativeAddress::new(0x4321),
         3,
         &[],
         None,

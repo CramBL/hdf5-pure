@@ -60,7 +60,7 @@ fn dense_storage_emits_the_version_three_attribute_body_once(#[case] name: &str,
             |_| panic!("unexpected payload"),
         )
         .unwrap()
-        .build(StoredAddress::new(0x8000))
+        .build(RelativeAddress::new(0x8000))
         .unwrap();
     assert_eq!(
         actual
@@ -93,7 +93,7 @@ fn cloned_dense_attrs_retain_shared_geometry_through_finalization(#[case] len: u
         )
         .unwrap();
     assert!(core::ptr::eq(attrs.plan.geometry(), ready.geometry()));
-    let blob = ready.build(StoredAddress::new(0x8000)).unwrap();
+    let blob = ready.build(RelativeAddress::new(0x8000)).unwrap();
     assert_eq!(u64::try_from(blob.blob.len()).unwrap(), attrs.blob_len());
 }
 
@@ -107,7 +107,7 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
         variable_attribute("vl", references),
         test_support::metadata_attribute("digest", 0),
     ];
-    attrs[0].datatype_location = DatatypeLocation::Committed(StoredAddress::ZERO);
+    attrs[0].datatype_location = DatatypeLocation::Committed(RelativeAddress::ZERO);
     let payload = 123i64.to_le_bytes();
     let dense = DenseAttrs::new(
         &attrs,
@@ -126,7 +126,7 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
     let retained = geometry(&dense.plan);
     let reserved = dense.blob_len();
     let info = dense
-        .attribute_info_for_heap(StoredAddress::new(0x8000))
+        .attribute_info_for_heap(RelativeAddress::new(0x8000))
         .unwrap();
     // Collections shared with other attributes hold the strings at any object index.
     let mut resolved = attrs[0].raw_data.clone();
@@ -141,7 +141,7 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
             |attribute| {
                 observed.push(attribute);
                 Ok(match attribute {
-                    0 => StoredAddress::new(0x3456),
+                    0 => RelativeAddress::new(0x3456),
                     _ => panic!("unexpected committed datatype of attribute {attribute}"),
                 })
             },
@@ -159,11 +159,11 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
     assert_eq!(ready.blob_len(), reserved);
     assert_eq!(
         ready
-            .attribute_info_for_heap(StoredAddress::new(0x8000))
+            .attribute_info_for_heap(RelativeAddress::new(0x8000))
             .unwrap(),
         info
     );
-    attrs[0].datatype_location = DatatypeLocation::Committed(StoredAddress::new(0x3456));
+    attrs[0].datatype_location = DatatypeLocation::Committed(RelativeAddress::new(0x3456));
     attrs[0].raw_data = resolved;
     attrs[1].raw_data.copy_from_slice(&payload);
     assert_eq!(
@@ -197,11 +197,11 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
         },
     )
     .unwrap();
-    let built = ready.build(StoredAddress::new(0x8000)).unwrap();
+    let built = ready.build(RelativeAddress::new(0x8000)).unwrap();
     assert_eq!(built.blob.len() as u64, reserved);
     assert_eq!(
         built.blob,
-        direct.build(StoredAddress::new(0x8000)).unwrap().blob
+        direct.build(RelativeAddress::new(0x8000)).unwrap().blob
     );
     assert_eq!(
         ready.geometry().huge_count(),
@@ -333,14 +333,14 @@ fn finalization_rejects_payload_length_changes(#[case] len: usize) {
 #[case::global_heap(DenseAttrFixup::GlobalHeap { attribute: 0 })]
 fn finalization_rejects_undefined_reference_addresses(#[case] fixup: DenseAttrFixup) {
     let mut attr = variable_attribute("a", 1);
-    attr.datatype_location = DatatypeLocation::Committed(StoredAddress::ZERO);
+    attr.datatype_location = DatatypeLocation::Committed(RelativeAddress::ZERO);
     let mut undefined = attr.raw_data.clone();
     undefined[4..12].copy_from_slice(&u64::MAX.to_le_bytes());
     let attrs = DenseAttrs::new(&[attr], DenseAttrCreationOrder::Untracked, [fixup]).unwrap();
     assert_eq!(
         attrs
             .finalize(
-                |_| Ok(StoredAddress::undefined(OffsetWidth::Eight)),
+                |_| Ok(RelativeAddress::undefined(OffsetWidth::Eight)),
                 |_| Ok(undefined.as_slice())
             )
             .err()
@@ -360,7 +360,7 @@ fn finalization_propagates_resolution_errors(
     #[case] expected: FormatError,
 ) {
     let mut attr = test_support::metadata_attribute("a", 0);
-    attr.datatype_location = DatatypeLocation::Committed(StoredAddress::ZERO);
+    attr.datatype_location = DatatypeLocation::Committed(RelativeAddress::ZERO);
     let attrs = DenseAttrs::new(&[attr], DenseAttrCreationOrder::Untracked, [fixup]).unwrap();
     assert_eq!(
         attrs

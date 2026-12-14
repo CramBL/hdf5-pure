@@ -1,4 +1,4 @@
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -23,8 +23,8 @@ impl FreeSpaceManager {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::__private::{
     ///     Encode, FormatWidths, FreeSection, FreeSpaceManagerHeader, SECTION_CLASS_SIMPLE,
@@ -32,10 +32,10 @@ impl FreeSpaceManager {
     /// };
     ///
     /// let widths = FormatWidths::from_sizes(8, 4)?;
-    /// let sections = [FreeSection { addr: StoredAddress::new(256), size: 32 }];
+    /// let sections = [FreeSection { addr: RelativeAddress::new(256), size: 32 }];
     /// let plan = write::FreeSpaceManager::new(widths, sections, SECTION_CLASS_SIMPLE)?;
-    /// let header_address = StoredAddress::new(512);
-    /// let list_address = StoredAddress::new(1024);
+    /// let header_address = RelativeAddress::new(512);
+    /// let list_address = RelativeAddress::new(1024);
     /// let allocation = plan.section_list_len() as u64 + 16;
     /// let manager = plan.place(header_address, list_address, Some(allocation))?;
     ///
@@ -67,8 +67,8 @@ impl FreeSpaceManager {
     /// section list is too long for a slice on this platform.
     pub fn place(
         &self,
-        header_address: StoredAddress,
-        section_list_address: StoredAddress,
+        header_address: RelativeAddress,
+        section_list_address: RelativeAddress,
         allocation: Option<u64>,
     ) -> Result<FreeSpaceManagerEncoding<'_>, FormatError> {
         let FormatWidths { offsets, lengths } = self.widths();
@@ -93,12 +93,12 @@ impl FreeSpaceManager {
 
     fn block_address(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         offsets: OffsetWidth,
-    ) -> Result<StoredAddress, FormatError> {
+    ) -> Result<RelativeAddress, FormatError> {
         if self.section_count() == 0 && (address.is_undefined(offsets) || address.get() == u64::MAX)
         {
-            return Ok(StoredAddress::undefined(offsets));
+            return Ok(RelativeAddress::undefined(offsets));
         }
         bytes::require_defined_offset(address.get(), offsets)?;
         Ok(address)
@@ -108,8 +108,8 @@ impl FreeSpaceManager {
 /// The checked block addresses and section-list allocation for one [`FreeSpaceManager`].
 pub(super) struct Placement<'a> {
     plan: &'a FreeSpaceManager,
-    header_address: StoredAddress,
-    section_list_address: StoredAddress,
+    header_address: RelativeAddress,
+    section_list_address: RelativeAddress,
     allocation_len: usize,
 }
 
@@ -118,11 +118,11 @@ impl<'a> Placement<'a> {
         self.plan
     }
 
-    pub(super) fn header_address(&self) -> StoredAddress {
+    pub(super) fn header_address(&self) -> RelativeAddress {
         self.header_address
     }
 
-    pub(super) fn section_list_address(&self) -> StoredAddress {
+    pub(super) fn section_list_address(&self) -> RelativeAddress {
         self.section_list_address
     }
 

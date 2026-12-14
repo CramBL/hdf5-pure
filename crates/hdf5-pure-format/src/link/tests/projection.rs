@@ -3,10 +3,10 @@ use test_util::link_message;
 use test_util::widths::Widths;
 
 use super::*;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddressExt;
 
 #[rstest]
-#[case::hard(LinkTarget::Hard { object_header_address: StoredAddress::new(42) })]
+#[case::hard(LinkTarget::Hard { object_header_address: RelativeAddress::new(42) })]
 #[case::soft(LinkTarget::soft("target".into()))]
 #[case::external(LinkTarget::external("file.h5".into(), "/target".into()))]
 fn link_names_borrow_prefix_bytes_before_the_target(#[case] link_target: LinkTarget) {
@@ -68,7 +68,7 @@ fn hard_link_ascii_no_creation_order() {
     assert_eq!(
         msg.link_target,
         LinkTarget::Hard {
-            object_header_address: StoredAddress::new(0x1000)
+            object_header_address: RelativeAddress::new(0x1000)
         }
     );
     assert_eq!(msg.creation_order, None);
@@ -83,7 +83,7 @@ fn hard_link_utf8_with_creation_order() {
     assert_eq!(
         msg.link_target,
         LinkTarget::Hard {
-            object_header_address: StoredAddress::new(0x2000)
+            object_header_address: RelativeAddress::new(0x2000)
         }
     );
     assert_eq!(msg.creation_order, Some(42));
@@ -149,7 +149,7 @@ fn a_named_hard_link_answers_with_its_address() {
     let data = build_hard_link("mydata", 0x1000, 8, None, None, 1);
     assert_eq!(
         LinkMessage::hard_link_address_if_named(&data, OffsetWidth::Eight, "mydata").unwrap(),
-        Some(StoredAddress::new(0x1000))
+        Some(RelativeAddress::new(0x1000))
     );
     assert_eq!(
         LinkMessage::hard_link_address_if_named(&data, OffsetWidth::Eight, "other").unwrap(),
@@ -192,7 +192,7 @@ fn a_name_that_is_not_utf8_matches_the_spelling_a_reader_gets() {
     let decoded = LinkMessage::parse(&data, OffsetWidth::Eight).unwrap().name;
     assert_eq!(
         LinkMessage::hard_link_address_if_named(&data, OffsetWidth::Eight, &decoded).unwrap(),
-        Some(StoredAddress::new(0x2000)),
+        Some(RelativeAddress::new(0x2000)),
         "a link found by listing must be findable by the name the listing gave"
     );
     assert!(link_is_named(&data, &decoded));

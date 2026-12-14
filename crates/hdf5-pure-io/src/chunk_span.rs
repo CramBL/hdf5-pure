@@ -16,7 +16,7 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::FormatError;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 
 /// The longest span of more than one chunk that a [`ChunkSpanReader`] reads in one call.
 ///
@@ -32,9 +32,9 @@ pub const MAX_SPAN_BYTES: u64 = 256 * 1024;
 /// reads its containing span first.
 pub struct ChunkSpanReader {
     /// Sorted by `start`, and non-overlapping by construction.
-    spans: Vec<AddressRange<StoredAddress>>,
+    spans: Vec<AddressRange<RelativeAddress>>,
     /// The span currently buffered in `buf`, or `None` when `buf` is empty or stale.
-    held: Option<AddressRange<StoredAddress>>,
+    held: Option<AddressRange<RelativeAddress>>,
     buf: Vec<u8>,
     /// Buffers a chunk outside every planned span, so serving it does not evict `held`.
     scratch: Vec<u8>,
@@ -47,7 +47,7 @@ impl ChunkSpanReader {
     /// [`u64::MAX`]. The caller reads each chunk directly in that case.
     pub fn new<I, N>(chunks: I) -> Option<Self>
     where
-        I: IntoIterator<Item = (StoredAddress, N)>,
+        I: IntoIterator<Item = (RelativeAddress, N)>,
         N: Into<u64>,
     {
         let mut ranges: Vec<_> = chunks
@@ -60,7 +60,7 @@ impl ChunkSpanReader {
         }
         ranges.sort_unstable_by_key(|s| s.start());
 
-        let mut spans: Vec<AddressRange<StoredAddress>> = Vec::new();
+        let mut spans: Vec<AddressRange<RelativeAddress>> = Vec::new();
         for range in ranges.iter().copied() {
             match spans.last_mut() {
                 // Adjacent to the span being built (`start == last.end`) or
@@ -108,10 +108,10 @@ impl ChunkSpanReader {
     /// Returns [`FormatError::OffsetOverflow`] if the chunk's exclusive end exceeds [`u64::MAX`],
     /// or [`FormatError::ValueTooLargeForPlatform`] if a span's length exceeds [`usize::MAX`].
     /// Propagates source read errors.
-    pub fn chunk_bytes<S: ReadAt<StoredAddress> + ?Sized>(
+    pub fn chunk_bytes<S: ReadAt<RelativeAddress> + ?Sized>(
         &mut self,
         source: &S,
-        address: StoredAddress,
+        address: RelativeAddress,
         len: usize,
     ) -> Result<&[u8], FormatError> {
         let required = AddressRange::new(address, len as u64)?;
@@ -153,8 +153,8 @@ impl ChunkSpanReader {
 
     fn span_containing(
         &self,
-        required: AddressRange<StoredAddress>,
-    ) -> Option<AddressRange<StoredAddress>> {
+        required: AddressRange<RelativeAddress>,
+    ) -> Option<AddressRange<RelativeAddress>> {
         let idx = match self
             .spans
             .binary_search_by_key(&required.start(), |s| s.start())
@@ -178,11 +178,11 @@ mod tests {
 
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_core::__private::ReadAt;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::AddressRange;
     use hdf5_pure_core::FormatError;
     use hdf5_pure_core::PhysicalAddress;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
 
     use super::{ChunkSpanReader, MAX_SPAN_BYTES};
@@ -206,12 +206,12 @@ mod tests {
         }
     }
 
-    impl ReadAt<StoredAddress> for CountingSource {
+    impl ReadAt<RelativeAddress> for CountingSource {
         fn len(&self) -> u64 {
             self.bytes.len() as u64
         }
 
-        fn read_into(&self, address: StoredAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+        fn read_into(&self, address: RelativeAddress, buf: &mut [u8]) -> Result<(), FormatError> {
             self.reads.set(self.reads.get() + 1);
             self.bytes_read.set(self.bytes_read.get() + buf.len());
             self.largest.set(self.largest.get().max(buf.len()));
@@ -224,9 +224,14 @@ mod tests {
     }
 
     /// Returns `count` contiguous chunks of `size` bytes starting at `start`.
-    fn run(start: u64, size: u32, count: usize) -> Vec<(StoredAddress, u32)> {
+    fn run(start: u64, size: u32, count: usize) -> Vec<(RelativeAddress, u32)> {
         (0..count)
-            .map(|i| (StoredAddress::new(start + i as u64 * u64::from(size)), size))
+            .map(|i| {
+                (
+                    RelativeAddress::new(start + i as u64 * u64::from(size)),
+                    size,
+                )
+            })
             .collect()
     }
 
@@ -269,15 +274,17 @@ mod tests {
 
     #[test]
     fn chunks_that_are_not_adjacent_are_left_to_the_direct_path() {
-        let scattered: Vec<(StoredAddress, u32)> =
-            (0..16).map(|i| (StoredAddress::new(i * 4096), 8)).collect();
+        let scattered: Vec<(RelativeAddress, u32)> = (0..16)
+            .map(|i| (RelativeAddress::new(i * 4096), 8))
+            .collect();
         assert!(ChunkSpanReader::new(scattered).is_none());
     }
 
     #[test]
     fn a_one_byte_gap_is_not_bridged() {
-        let gapped: Vec<(StoredAddress, u32)> =
-            (0..16).map(|i| (StoredAddress::new(i * 33), 32)).collect();
+        let gapped: Vec<(RelativeAddress, u32)> = (0..16)
+            .map(|i| (RelativeAddress::new(i * 33), 32))
+            .collect();
         assert!(
             ChunkSpanReader::new(gapped).is_none(),
             "chunks one byte apart are not adjacent"
@@ -326,13 +333,13 @@ mod tests {
         let mut reader = ChunkSpanReader::new(chunks).expect("adjacent chunks coalesce");
 
         reader
-            .chunk_bytes(&source, StoredAddress::new(0), 32)
+            .chunk_bytes(&source, RelativeAddress::new(0), 32)
             .unwrap();
         assert_eq!(source.reads.get(), 1);
 
         // Read a chunk outside every planned span directly.
         let stray = reader
-            .chunk_bytes(&source, StoredAddress::new(100_000), 4)
+            .chunk_bytes(&source, RelativeAddress::new(100_000), 4)
             .unwrap()
             .to_vec();
         assert_eq!(stray, vec![160u8, 161, 162, 163]);
@@ -340,7 +347,7 @@ mod tests {
 
         // The reader serves the remaining chunks from the buffered span without another read.
         reader
-            .chunk_bytes(&source, StoredAddress::new(224), 32)
+            .chunk_bytes(&source, RelativeAddress::new(224), 32)
             .unwrap();
         assert_eq!(source.reads.get(), 2);
     }
@@ -350,7 +357,7 @@ mod tests {
         // Read one over-budget chunk alone, then eight 64-byte chunks in one span.
         let big = MAX_SPAN_BYTES + 40 * 1024;
         let big_usize = ByteLength::new(big).to_usize().unwrap();
-        let mut chunks = vec![(StoredAddress::new(0), u32::try_from(big).unwrap())];
+        let mut chunks = vec![(RelativeAddress::new(0), u32::try_from(big).unwrap())];
         chunks.extend(run(big, 64, 8));
 
         let source = CountingSource::new(big_usize + 8 * 64);
@@ -358,7 +365,7 @@ mod tests {
 
         assert_eq!(
             reader
-                .chunk_bytes(&source, StoredAddress::new(0), big_usize)
+                .chunk_bytes(&source, RelativeAddress::new(0), big_usize)
                 .unwrap()
                 .len(),
             big_usize
@@ -394,11 +401,11 @@ mod tests {
         let mut reader = ChunkSpanReader::new(chunks).expect("two runs coalesce");
 
         reader
-            .chunk_bytes(&source, StoredAddress::new(0), 64)
+            .chunk_bytes(&source, RelativeAddress::new(0), 64)
             .unwrap();
         let before = source.bytes_read.get();
         let short = reader
-            .chunk_bytes(&source, StoredAddress::new(100_000), 8)
+            .chunk_bytes(&source, RelativeAddress::new(100_000), 8)
             .unwrap();
         assert_eq!(short, &[160u8, 161, 162, 163, 164, 165, 166, 167]);
         assert_eq!(source.bytes_read.get() - before, 16, "the short span's own");
@@ -413,15 +420,15 @@ mod tests {
         #[case] expected: bool,
     ) {
         let chunks = [
-            (StoredAddress::new(start), size),
-            (StoredAddress::new(start + size), size),
+            (RelativeAddress::new(start), size),
+            (RelativeAddress::new(start + size), size),
         ];
         let reader = ChunkSpanReader::new(chunks);
         assert_eq!(reader.is_some(), expected);
         if let Some(reader) = reader {
             assert_eq!(
                 reader.spans,
-                vec![AddressRange::new(StoredAddress::new(start), 16).unwrap()]
+                vec![AddressRange::new(RelativeAddress::new(start), 16).unwrap()]
             );
         }
     }
@@ -432,7 +439,7 @@ mod tests {
         let source = CountingSource::new(16);
         assert_eq!(
             reader
-                .chunk_bytes(&source, StoredAddress::new(u64::MAX), 1)
+                .chunk_bytes(&source, RelativeAddress::new(u64::MAX), 1)
                 .unwrap_err(),
             FormatError::OffsetOverflow {
                 offset: u64::MAX,

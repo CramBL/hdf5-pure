@@ -7,7 +7,7 @@ use super::data_block::DATA_BLOCK_SIGNATURE;
 use super::geometry::{DataBlock, Layout};
 use super::header::ExtensibleArrayHeader;
 use super::secondary_block::{ExtensibleArraySuperBlockRef, SUPER_BLOCK_SIGNATURE};
-use crate::address::{BaseAddress, BaseAddressExt, DecodedStoredAddress, StoredAddress};
+use crate::address::{BaseAddress, BaseAddressExt, DecodedRelativeAddress, RelativeAddress};
 use crate::bytes;
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -150,7 +150,7 @@ impl Owner {
         self.max_index_set
     }
 
-    pub(super) fn resolve(self, address: StoredAddress) -> Result<PhysicalAddress, FormatError> {
+    pub(super) fn resolve(self, address: RelativeAddress) -> Result<PhysicalAddress, FormatError> {
         self.base.resolve(address)
     }
 
@@ -164,8 +164,8 @@ impl Owner {
             .map(move |field| {
                 Ok(
                     match bytes::ByteCursor::new(field).decoded_address(offsets)? {
-                        DecodedStoredAddress::Defined(address) => Some(self.resolve(address)?),
-                        DecodedStoredAddress::Undefined => None,
+                        DecodedRelativeAddress::Defined(address) => Some(self.resolve(address)?),
+                        DecodedRelativeAddress::Undefined => None,
                     },
                 )
             })

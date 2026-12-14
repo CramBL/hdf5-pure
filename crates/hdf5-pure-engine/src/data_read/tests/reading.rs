@@ -2,10 +2,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{
     CharacterSet, Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember, EnumerationType,
-    FillTime, FixedPointType, FloatingPointLayout, FloatingPointType, FormatError, StoredAddress,
+    FillTime, FixedPointType, FloatingPointLayout, FloatingPointType, FormatError, RelativeAddress,
     StringPadding,
 };
 use hdf5_pure_data::__private::FillPattern;
@@ -87,7 +87,7 @@ fn read_i32_contiguous() {
         file_data[offset + i * 4..offset + i * 4 + 4].copy_from_slice(&bytes);
     }
     let layout = DataLayout::Contiguous {
-        address: Some(StoredAddress::new(offset as u64)),
+        address: Some(RelativeAddress::new(offset as u64)),
         size: 16,
     };
     let raw = data_read::read_raw_data(&file_data, &layout, &ds, &dt).unwrap();
@@ -321,7 +321,7 @@ fn streaming_contiguous_matches_buffered() {
         file_data[offset + i * 8..offset + i * 8 + 8].copy_from_slice(&v.to_le_bytes());
     }
     let layout = DataLayout::Contiguous {
-        address: Some(StoredAddress::new(offset as u64)),
+        address: Some(RelativeAddress::new(offset as u64)),
         size: 24,
     };
 

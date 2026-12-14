@@ -2,13 +2,13 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::{self as format, FreeSpaceManagerHeader};
 use hdf5_pure_metadata::__private::ImageFormat;
@@ -400,11 +400,11 @@ fn malformed_authoritative_managers_reject_allocation_before_mutation(
             let (mut encoded_header, list) = format::serialize_free_space_manager(
                 context.widths(),
                 &[format::FreeSection {
-                    addr: StoredAddress::new(free),
+                    addr: RelativeAddress::new(free),
                     size: 16,
                 }],
                 address,
-                StoredAddress::new(list_address),
+                RelativeAddress::new(list_address),
                 match strategy {
                     PersistentStrategy::Flat => format::SECTION_CLASS_SIMPLE,
                     PersistentStrategy::Page => format::SECTION_CLASS_LARGE,

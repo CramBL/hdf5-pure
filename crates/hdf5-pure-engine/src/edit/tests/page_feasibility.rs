@@ -9,13 +9,13 @@ use std::sync::Mutex;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::DatatypeLocation;
@@ -149,7 +149,7 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
     let physical_root = engine
         .context
         .address_map()
-        .to_physical(StoredAddress::new(root))
+        .to_physical(RelativeAddress::new(root))
         .unwrap();
     let pending = RootRetirement::new(physical_root, Vec::new()).into_pending_frees(
         root_spans
@@ -1340,7 +1340,7 @@ fn overflowing_page_boundary_is_rejected(
 ) {
     let error = WriteEngine::fresh_page_boundary(
         AddressMap::from_effective_base(BaseAddress::new(base)),
-        StoredAddress::new(eoa),
+        RelativeAddress::new(eoa),
         physical_len,
         FileSpacePageSize::DEFAULT,
     )

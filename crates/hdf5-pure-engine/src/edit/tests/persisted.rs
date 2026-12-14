@@ -1,9 +1,9 @@
 use std::path::Path;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FormatError;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{Encode, write};
 use hdf5_pure_space::__private::Extent;
 use rstest::rstest;
@@ -58,9 +58,9 @@ fn strict_persisted_later_failure_precedes_allocator_construction() {
         (manager_slot, header_address, section_list_address, section),
         (
             7,
-            StoredAddress::new(HEADER + 7 * STRIDE),
-            Some(StoredAddress::new(HEADER + 7 * STRIDE + HEADER_LEN)),
-            Some((StoredAddress::new(EOF - 16), 32))
+            RelativeAddress::new(HEADER + 7 * STRIDE),
+            Some(RelativeAddress::new(HEADER + 7 * STRIDE + HEADER_LEN)),
+            Some((RelativeAddress::new(EOF - 16), 32))
         )
     );
     let Error::Format(FormatError::InvalidFreeSpaceManager(reason)) = *source else {
@@ -107,7 +107,7 @@ fn legacy_extension_allocation_errors_preserve_recovery_policy(
     let address = 4_096;
     bytes[address..address + header.len()].copy_from_slice(&header);
     superblock.superblock_extension_address =
-        Some(StoredAddress::new(u64::try_from(address).unwrap()));
+        Some(RelativeAddress::new(u64::try_from(address).unwrap()));
     let block = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()
@@ -152,7 +152,7 @@ fn legacy_extension_allocation_errors_preserve_recovery_policy(
             assert_eq!(manager_slot, ManagerSlot::Metadata.index());
             assert_eq!(
                 header_address,
-                StoredAddress::new(HEADER + u64::try_from(manager_slot).unwrap() * STRIDE)
+                RelativeAddress::new(HEADER + u64::try_from(manager_slot).unwrap() * STRIDE)
             );
             let Error::Format(FormatError::InvalidFreeSpaceManager(reason)) = *source else {
                 panic!("{source:?}")
@@ -191,7 +191,7 @@ fn strict_persisted_adjacent_sections_are_admitted(#[case] separate: bool) {
     let engine = strict_engine(&path);
     assert_eq!(
         engine.space.reusable_sections().collect::<Vec<_>>(),
-        [Extent::new(StoredAddress::new(SECTION), ByteLength::new(64)).unwrap()]
+        [Extent::new(RelativeAddress::new(SECTION), ByteLength::new(64)).unwrap()]
     );
     assert_eq!(
         engine.persist.as_ref().unwrap().old_blocks.len(),
@@ -220,7 +220,7 @@ fn strict_persisted_page_roles_preserve_admission(
     let bytes = fixture.write(&path);
     let engine = strict_engine(&path);
     let pages = engine.space.paged_sections().unwrap();
-    let extent = [Extent::new(StoredAddress::new(address), ByteLength::new(length)).unwrap()];
+    let extent = [Extent::new(RelativeAddress::new(address), ByteLength::new(length)).unwrap()];
     assert_eq!(
         pages.metadata(),
         if matches!(admission, Admission::Metadata) {
@@ -308,7 +308,10 @@ fn tolerant_persisted_filtering_preserves_global_conflict_order(
         assert_eq!(pages.unclassified(), [extent(SECTION, 48)]);
     }
     assert_eq!(engine.persist.as_ref().unwrap().old_blocks.len(), 7);
-    assert_eq!(engine.end_of_allocation().unwrap(), StoredAddress::new(EOF));
+    assert_eq!(
+        engine.end_of_allocation().unwrap(),
+        RelativeAddress::new(EOF)
+    );
     drop(engine);
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
 }
@@ -357,7 +360,7 @@ fn tolerant_engine(path: &Path) -> WriteEngine {
 }
 
 fn extent(start: u64, length: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(length)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
 }
 
 fn strict_engine(path: &Path) -> WriteEngine {

@@ -343,7 +343,7 @@ fn single_chunk_storage_overlapping_its_header_is_rejected() {
     };
     let encoded = field
         .encode(Some(ChunkRecord {
-            address: StoredAddress::new(address.header_address().get()),
+            address: RelativeAddress::new(address.header_address().get()),
             stored_size: 16,
             filter_mask: 0,
         }))
@@ -452,7 +452,7 @@ fn single_chunk_overlapping_live_storage_is_rejected_before_publication(#[case] 
     };
     let encoded = field
         .encode(Some(ChunkRecord {
-            address: StoredAddress::new(target),
+            address: RelativeAddress::new(target),
             stored_size: 16,
             filter_mask: 0,
         }))

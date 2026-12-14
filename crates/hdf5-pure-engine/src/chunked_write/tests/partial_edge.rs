@@ -5,14 +5,14 @@ use alloc::vec::Vec;
 #[cfg(feature = "fs")]
 use std::path::Path;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::MaxExtent;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private as data_filters;
 use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_data::__private::RawReadSpec;
@@ -95,7 +95,7 @@ fn a_chunk_set_skipping_partial_edge_filtering_stores_only_its_partial_edge_chun
         stored_chunks(&set),
         expected_chunks(&raw, shape, ctx, &options, fill, partial)
     );
-    let assembled = chunked_write::assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
+    let assembled = chunked_write::assemble_chunked_at(&set, RelativeAddress::new(BASE)).unwrap();
     assert!(layout_flags(&assembled.layout_message).partial_edge_chunks_stored_unfiltered());
     assert_eq!(read_back(&assembled, shape, fill), raw);
 }
@@ -155,7 +155,7 @@ fn the_default_policy_filters_every_chunk_and_stores_no_layout_flag() {
             &[false, false, false]
         )
     );
-    let assembled = chunked_write::assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
+    let assembled = chunked_write::assemble_chunked_at(&set, RelativeAddress::new(BASE)).unwrap();
     assert_eq!(
         layout_flags(&assembled.layout_message),
         ChunkedLayoutFlags::NONE
@@ -205,8 +205,8 @@ fn the_sizing_and_assembly_passes_store_the_same_layout_flags(
     )
     .unwrap();
 
-    let measured = chunked_write::measure_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
-    let assembled = chunked_write::assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
+    let measured = chunked_write::measure_chunked_at(&set, RelativeAddress::new(BASE)).unwrap();
+    let assembled = chunked_write::assemble_chunked_at(&set, RelativeAddress::new(BASE)).unwrap();
 
     assert_eq!(
         measured.layout.as_prepared().to_bytes().unwrap(),
@@ -239,7 +239,7 @@ fn a_raw_single_chunk_stores_its_size_in_the_filtered_single_chunk_index() {
     )
     .unwrap();
 
-    let assembled = chunked_write::assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
+    let assembled = chunked_write::assemble_chunked_at(&set, RelativeAddress::new(BASE)).unwrap();
 
     assert_eq!(
         DataLayout::decode_frame(&assembled.layout_message, crate::file_writer::WIDTHS)
@@ -255,7 +255,7 @@ fn a_raw_single_chunk_stores_its_size_in_the_filtered_single_chunk_index() {
                     filtered_size: 32,
                     filter_mask: 0,
                 }),
-                address: Some(StoredAddress::new(BASE)),
+                address: Some(RelativeAddress::new(BASE)),
             },
         }
     );

@@ -1,7 +1,7 @@
 use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpacePageSize;
@@ -9,7 +9,7 @@ use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_space::__private::{Extent, ManagerKind, SessionSpace};
 use rstest::rstest;
@@ -352,7 +352,7 @@ fn metadata_only_page_space_keeps_one_compound_payload_request() {
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);
     let start = engine.append(&[13; 64]).unwrap();
-    let extent = Extent::new(StoredAddress::new(start), ByteLength::new(64)).unwrap();
+    let extent = Extent::new(RelativeAddress::new(start), ByteLength::new(64)).unwrap();
     engine.space = SessionSpace::from_persisted(
         Some(FileSpaceStrategy::Page),
         ByteLength::new(1),

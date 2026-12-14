@@ -3,7 +3,7 @@ use std::io::Error as IoError;
 use std::io::ErrorKind;
 
 use hdf5_pure_core::AttrValue;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
@@ -334,8 +334,8 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
         .manager_addrs
         .iter()
         .find_map(|addr| match addr {
-            DecodedStoredAddress::Defined(addr) => Some(addr.get()),
-            DecodedStoredAddress::Undefined => None,
+            DecodedRelativeAddress::Defined(addr) => Some(addr.get()),
+            DecodedRelativeAddress::Undefined => None,
         })
         .unwrap();
     let tail = if section_list {
@@ -443,7 +443,7 @@ fn empty_manager_recycling_recovers_exact_allocation_after_reopen() {
             .unwrap()
             .manager_addrs
             .iter()
-            .all(|addr| *addr == DecodedStoredAddress::Undefined)
+            .all(|addr| *addr == DecodedRelativeAddress::Undefined)
     );
     assert_eq!(
         file.dataset("replacement").unwrap().read_u8().unwrap(),

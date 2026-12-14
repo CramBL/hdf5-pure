@@ -16,14 +16,14 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 #[cfg(all(test, feature = "std"))]
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_format::__private as checksum;
 use hdf5_pure_format::__private as datatype;
@@ -66,13 +66,13 @@ pub(crate) struct Plan {
     ///
     /// Each element is an independent eight-byte write. A crash between writes can leave some
     /// references at their prior addresses and others at their replacement addresses.
-    data_writes: Vec<(PhysicalAddress, StoredAddress)>,
+    data_writes: Vec<(PhysicalAddress, RelativeAddress)>,
     /// Edits within version 2 header chunks, grouped by complete physical range.
     ///
     /// Each `(offset, value)` uses a byte displacement from the chunk's start. [`Plan::apply`]
     /// reads the complete chunk, recalculates its checksum, and writes the changed suffix and
     /// checksum together.
-    header_writes: BTreeMap<FileRange, Vec<(HeaderOffset, StoredAddress)>>,
+    header_writes: BTreeMap<FileRange, Vec<(HeaderOffset, RelativeAddress)>>,
     /// Whether the walk reached every object in the file and found none whose
     /// datatype holds an object address — the proof that no later commit on this
     /// session need walk it again, provided nothing is added meanwhile.
@@ -589,7 +589,7 @@ fn scan_object<S: OriginalSource + ?Sized>(
     // walk takes of them. One per header; a dataset has at most one datatype.
     let mut committed: Option<OwnedBody> = None;
     // Reused across messages: one attribute's edits at a time.
-    let mut edits: Vec<(PhysicalAddress, StoredAddress)> = Vec::new();
+    let mut edits: Vec<(PhysicalAddress, RelativeAddress)> = Vec::new();
     for chunk in &chunks {
         let (_, mut p) = chunk.message_region();
         while let Some(record) = chunk.next_record(p)? {
@@ -852,7 +852,7 @@ fn require_dense_reference_widths(
 fn record_header_edits(
     plan: &mut Plan,
     span: FileRange,
-    edits: &[(PhysicalAddress, StoredAddress)],
+    edits: &[(PhysicalAddress, RelativeAddress)],
 ) {
     for &(at, value) in edits {
         let Some(offset) = HeaderOffset::new(span, at) else {
@@ -907,7 +907,7 @@ fn collect_slots(
     raw: FileRegion<'_>,
     base: AddressMap,
     relocations: &BTreeMap<ObjectId, ObjectId>,
-    out: &mut Vec<(PhysicalAddress, StoredAddress)>,
+    out: &mut Vec<(PhysicalAddress, RelativeAddress)>,
 ) -> Result<(), FormatError> {
     for reference in slots.stored_references(raw.bytes()) {
         let (offset, stored) = reference?;
@@ -917,7 +917,7 @@ fn collect_slots(
         if stored == 0 || stored == u64::MAX {
             continue;
         }
-        let Ok(abs) = ObjectId::resolve(base, StoredAddress::new(stored)) else {
+        let Ok(abs) = ObjectId::resolve(base, RelativeAddress::new(stored)) else {
             continue;
         };
         let Some(&new) = relocations.get(&abs) else {
@@ -1132,7 +1132,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             edits,
-            [(PhysicalAddress::new(expected), StoredAddress::new(900))]
+            [(PhysicalAddress::new(expected), RelativeAddress::new(900))]
         );
         assert_eq!(raw, [0_u64.to_le_bytes(), 300_u64.to_le_bytes()].concat());
     }
@@ -1147,7 +1147,7 @@ mod tests {
         let mut plan = Plan::default();
         plan.header_writes.insert(
             FileRange::new(PhysicalAddress::new(32), 16).unwrap(),
-            vec![(HeaderOffset(offset), StoredAddress::new(900))],
+            vec![(HeaderOffset(offset), RelativeAddress::new(900))],
         );
         let error = plan.apply(&mut target).unwrap_err();
         let Error::EditUnsupported(reason) = error else {

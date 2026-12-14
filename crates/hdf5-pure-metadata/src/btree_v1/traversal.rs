@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::{FormatError, StoredAddress};
+use hdf5_pure_core::{FormatError, RelativeAddress};
 use hdf5_pure_format::__private::{BTreeV1Node, FormatWidths, Narrow};
 
 use super::visit::{AdmittedV1Node, V1InternalNode, V1NodeLevel, V1TreeVisitState};
@@ -23,9 +23,9 @@ use crate::view::PhysicalBytes;
 /// Returns errors from address resolution and [`BTreeV1Node::parse_at`].
 pub(crate) fn collect_symbol_table_nodes(
     physical: PhysicalBytes<'_>,
-    btree_address: StoredAddress,
+    btree_address: RelativeAddress,
     widths: FormatWidths,
-) -> Result<Vec<StoredAddress>, FormatError> {
+) -> Result<Vec<RelativeAddress>, FormatError> {
     collect_group_nodes(
         |address| {
             BTreeV1Node::parse_at(
@@ -58,10 +58,10 @@ pub(crate) fn collect_symbol_table_nodes(
 /// Returns [`FormatError::AddressTooLarge`] if a node address exceeds the offset width.
 /// Returns errors from address resolution, node parsing, and source metadata reads.
 pub(crate) fn collect_symbol_table_nodes_from_source(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    btree_address: StoredAddress,
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
+    btree_address: RelativeAddress,
     widths: FormatWidths,
-) -> Result<Vec<StoredAddress>, FormatError> {
+) -> Result<Vec<RelativeAddress>, FormatError> {
     collect_group_nodes(
         |address| BTreeV1Node::parse_from_source(source, address, widths),
         widths,
@@ -70,10 +70,10 @@ pub(crate) fn collect_symbol_table_nodes_from_source(
 }
 
 fn collect_group_nodes(
-    mut read: impl FnMut(StoredAddress) -> Result<BTreeV1Node, FormatError>,
+    mut read: impl FnMut(RelativeAddress) -> Result<BTreeV1Node, FormatError>,
     widths: FormatWidths,
-    root: StoredAddress,
-) -> Result<Vec<StoredAddress>, FormatError> {
+    root: RelativeAddress,
+) -> Result<Vec<RelativeAddress>, FormatError> {
     let mut visits = V1TreeVisitState::new(root, widths.offsets);
     let mut result = Vec::new();
     while let Some(admitted) = visits.next()? {
@@ -92,9 +92,9 @@ fn collect_group_nodes(
 enum GroupNode {
     Internal {
         level: V1InternalNode,
-        children: Vec<StoredAddress>,
+        children: Vec<RelativeAddress>,
     },
-    Leaf(Vec<StoredAddress>),
+    Leaf(Vec<RelativeAddress>),
 }
 
 impl GroupNode {

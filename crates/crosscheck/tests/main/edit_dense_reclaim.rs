@@ -9,13 +9,13 @@ use std::path::Path;
 
 use hdf5_pure::AddressRange;
 use hdf5_pure::AttrValue;
-use hdf5_pure::DecodedStoredAddress;
+use hdf5_pure::DecodedRelativeAddress;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FormatError;
 use hdf5_pure::MessageType;
-use hdf5_pure::StoredAddress;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure::RelativeAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::AccessMode;
@@ -255,7 +255,7 @@ fn persistent_free(path: &Path) -> Vec<(u64, u64)> {
         .sections()
         .iter()
         .map(|section| {
-            let _: StoredAddress = section.address();
+            let _: RelativeAddress = section.address();
             (section.address().get(), section.length().get())
         })
         .collect()
@@ -821,8 +821,8 @@ fn free_space_manager_blocks(path: &Path) -> Vec<(u64, u64)> {
         .manager_addrs
         .iter()
         .filter_map(|&addr| match addr {
-            DecodedStoredAddress::Defined(stored) => Some(stored),
-            DecodedStoredAddress::Undefined => None,
+            DecodedRelativeAddress::Defined(stored) => Some(stored),
+            DecodedRelativeAddress::Undefined => None,
         })
         .flat_map(|stored| free_space_manager_extents(&bytes, stored.get()))
         .collect()
@@ -837,7 +837,7 @@ fn free_space_manager_extents(bytes: &[u8], address: u64) -> Vec<(u64, u64)> {
         address,
         hdf5_pure_format::__private::free_space_manager_header_len(widths),
     )];
-    if let DecodedStoredAddress::Defined(list) = frame.section_list_addr() {
+    if let DecodedRelativeAddress::Defined(list) = frame.section_list_addr() {
         extents.push((list.get(), frame.section_list_allocated()));
     }
     extents
@@ -899,7 +899,7 @@ fn manager_sections(path: &Path, manager: usize) -> Vec<(u64, u64)> {
         .unwrap()
         .unwrap()
         .manager_addrs[manager];
-    let DecodedStoredAddress::Defined(stored) = addr else {
+    let DecodedRelativeAddress::Defined(stored) = addr else {
         return Vec::new();
     };
     let header =
@@ -993,7 +993,7 @@ fn c_written_dense_heaps_are_reclaimed_with_their_owners(
         .iter()
         .map(|&(at, len, _)| {
             AddressRange::new(
-                session.resolve_address(StoredAddress::new(at)).unwrap(),
+                session.resolve_address(RelativeAddress::new(at)).unwrap(),
                 len,
             )
             .unwrap()
@@ -1339,7 +1339,7 @@ fn c_written_filtered_link_heaps_are_reclaimed_with_their_group(
             .iter()
             .map(|&(at, len, _)| {
                 AddressRange::new(
-                    session.resolve_address(StoredAddress::new(at)).unwrap(),
+                    session.resolve_address(RelativeAddress::new(at)).unwrap(),
                     len,
                 )
                 .unwrap()

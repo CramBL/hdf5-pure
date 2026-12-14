@@ -2,14 +2,14 @@ use std::fs;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpacePageSize;
 #[cfg(test)]
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageType;
@@ -177,7 +177,7 @@ fn assert_large_header_tail(engine: &WriteEngine) {
     assert!(
         sections
             .unclassified()
-            .contains(&Extent::new(StoredAddress::new(5_694), ByteLength::new(450)).unwrap())
+            .contains(&Extent::new(RelativeAddress::new(5_694), ByteLength::new(450)).unwrap())
     );
     assert!(
         sections
@@ -185,16 +185,16 @@ fn assert_large_header_tail(engine: &WriteEngine) {
             .iter()
             .chain(sections.raw())
             .all(|extent| {
-                extent.end() <= StoredAddress::new(5_632)
-                    || extent.start() >= StoredAddress::new(5_694)
+                extent.end() <= RelativeAddress::new(5_632)
+                    || extent.start() >= RelativeAddress::new(5_694)
             })
     );
     assert!(
         sections
             .raw()
             .iter()
-            .any(|extent| extent.start() <= StoredAddress::new(1_536)
-                && extent.end() >= StoredAddress::new(5_632))
+            .any(|extent| extent.start() <= RelativeAddress::new(1_536)
+                && extent.end() >= RelativeAddress::new(5_632))
     );
 }
 

@@ -4,8 +4,8 @@ use super::reference::{
     FHEAP_ID_LEN, REF_TYPE_COMMITTED, REF_TYPE_SOHM, VERSION_1, VERSION_1_RESERVED_LEN, VERSION_2,
     VERSION_3,
 };
-use crate::address::DecodedStoredAddress;
-use crate::address::StoredAddress;
+use crate::address::DecodedRelativeAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
@@ -27,12 +27,12 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::__private::StoredAddressExt;
-/// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+/// use hdf5_pure_core::__private::RelativeAddressExt;
+/// use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 /// use hdf5_pure_format::__private::{Encode, write};
 ///
 /// let reference =
-///     write::SharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
+///     write::SharedReference::object_header(OffsetWidth::Two, RelativeAddress::new(0x1234))?;
 /// assert_eq!(reference.to_bytes()?, [2, 2, 0x34, 0x12]);
 /// # Ok::<(), FormatError>(())
 /// ```
@@ -58,13 +58,13 @@ impl SharedReference {
     pub fn symbol_table_entry(
         widths: FormatWidths,
         name_offset: u64,
-        address: StoredAddress,
+        address: RelativeAddress,
     ) -> Result<Self, FormatError> {
         bytes::require_length(name_offset, widths.lengths)?;
         Ok(Self(ReferenceLocation::SymbolTableEntry {
             widths,
             name_offset,
-            address: DecodedStoredAddress::Defined(address).to_stored(widths.offsets)?,
+            address: DecodedRelativeAddress::Defined(address).to_relative(widths.offsets)?,
         }))
     }
 
@@ -79,11 +79,11 @@ impl SharedReference {
     /// [`FormatError::DefinedAddressIsUndefined`] if it equals that width's undefined marker.
     pub fn object_header(
         offset_width: OffsetWidth,
-        address: StoredAddress,
+        address: RelativeAddress,
     ) -> Result<Self, FormatError> {
         Ok(Self(ReferenceLocation::ObjectHeader {
             offset_width,
-            address: DecodedStoredAddress::Defined(address).to_stored(offset_width)?,
+            address: DecodedRelativeAddress::Defined(address).to_relative(offset_width)?,
         }))
     }
 
@@ -153,11 +153,11 @@ enum ReferenceLocation {
     SymbolTableEntry {
         widths: FormatWidths,
         name_offset: u64,
-        address: StoredAddress,
+        address: RelativeAddress,
     },
     ObjectHeader {
         offset_width: OffsetWidth,
-        address: StoredAddress,
+        address: RelativeAddress,
     },
     Heap([u8; FHEAP_ID_LEN]),
 }

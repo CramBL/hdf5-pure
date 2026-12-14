@@ -1,7 +1,7 @@
 use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::codec::{DecodeFrame, Sealed};
@@ -18,7 +18,7 @@ use super::{CHECKSUM_LEN, DIRECT_SIGNATURE, FractalHeapBlockLayout};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FractalHeapDirectBlock<'a> {
     heap: &'a FractalHeapBlockLayout,
-    address: StoredAddress,
+    address: RelativeAddress,
     heap_offset: u64,
     decoded_size: u64,
     encoded_size: u64,
@@ -49,7 +49,7 @@ impl<'a> FractalHeapDirectBlock<'a> {
     }
 
     /// Returns the block's base-relative file address.
-    pub const fn address(&self) -> StoredAddress {
+    pub const fn address(&self) -> RelativeAddress {
         self.address
     }
     /// Returns the block's offset in the heap's managed address space, in bytes.
@@ -575,7 +575,7 @@ pub enum FractalHeapChecksumPolicy {
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FractalHeapDirectBlockContext {
-    owner: StoredAddress,
+    owner: RelativeAddress,
     offset_width: OffsetWidth,
     block_offset_width: u8,
     heap_offset: u64,
@@ -599,7 +599,7 @@ impl FractalHeapDirectBlockContext {
     /// `block_offset_width` bytes, `heap_offset + decoded_size` exceeds [`u64::MAX`], or
     /// `decoded_size` is smaller than the block prefix and optional checksum.
     pub fn new(
-        owner: StoredAddress,
+        owner: RelativeAddress,
         offset_width: OffsetWidth,
         block_offset_width: usize,
         heap_offset: u64,
@@ -610,7 +610,7 @@ impl FractalHeapDirectBlockContext {
         let Ok(block_offset_width_u8) = u8::try_from(block_offset_width) else {
             return Err(FormatError::InvalidFractalHeapGeometry);
         };
-        if owner.get() >= StoredAddress::undefined(offset_width).get()
+        if owner.get() >= RelativeAddress::undefined(offset_width).get()
             || !(1..=8).contains(&block_offset_width_u8)
         {
             return Err(FormatError::InvalidFractalHeapGeometry);
@@ -647,7 +647,7 @@ impl FractalHeapDirectBlockContext {
     }
 
     /// Returns the owning heap header's base-relative address.
-    pub const fn owner(&self) -> StoredAddress {
+    pub const fn owner(&self) -> RelativeAddress {
         self.owner
     }
 
@@ -695,7 +695,7 @@ impl FractalHeapDirectBlockContext {
 impl FractalHeapBlockLayout {
     pub(super) fn direct(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         heap_offset: u64,
         decoded_size: u64,
         encoded_size: u64,

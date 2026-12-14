@@ -5,7 +5,7 @@ use test_util::object_header::v2::{self as independent, HeaderFlags};
 use test_util::widths::Widths;
 
 use super::super::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::object_header::v2::ObjectHeaderPrefix;
@@ -23,7 +23,7 @@ fn addresses_are_bound_to_the_output_width(
     let err = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(2, 2).unwrap(),
-        StoredAddress::new(address),
+        RelativeAddress::new(address),
         len,
         &[],
     )
@@ -37,7 +37,7 @@ fn overflowing_complete_addresses_are_rejected() {
     let err = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(u64::MAX - 1),
+        RelativeAddress::new(u64::MAX - 1),
         128,
         &[],
     )
@@ -68,7 +68,7 @@ fn chosen_chunks_cover_the_complete_supplied_allocation(
     .unwrap();
     assert_eq!(
         geometry
-            .into_chunked_allocation(StoredAddress::new(128), expected, lengths)
+            .into_chunked_allocation(RelativeAddress::new(128), expected, lengths)
             .unwrap_err(),
         FormatError::ObjectHeaderAllocationLengthMismatch { expected, actual }
     );
@@ -91,7 +91,7 @@ fn chosen_chunks_keep_output_address_width_checks(
     .unwrap();
     assert_eq!(
         geometry
-            .into_chunked_allocation(StoredAddress::new(address), len, &[len])
+            .into_chunked_allocation(RelativeAddress::new(address), len, &[len])
             .unwrap_err(),
         expected
     );
@@ -116,7 +116,7 @@ fn placed_chunks_reject_complete_allocation_overlap(
     let err =
         geometry
             .into_placed_allocation(ranges.iter().map(|&(address, len)| {
-                AddressRange::new(StoredAddress::new(address), len).unwrap()
+                AddressRange::new(RelativeAddress::new(address), len).unwrap()
             }))
             .unwrap_err();
     assert_eq!(err, FormatError::ObjectHeaderChunkOverlap { first, second });
@@ -143,7 +143,7 @@ fn placed_chunks_reject_unrepresentable_records(
     assert_eq!(
         geometry
             .into_placed_allocation(ranges.iter().map(|&(address, len)| {
-                AddressRange::new(StoredAddress::new(address), len).unwrap()
+                AddressRange::new(RelativeAddress::new(address), len).unwrap()
             }))
             .unwrap_err(),
         FormatError::InvalidObjectHeaderChunkLength { index, length }
@@ -167,8 +167,8 @@ fn invalid_root_leaves_the_first_continuation_in_the_iterator(
         &[],
     )
     .unwrap();
-    let root = AddressRange::new(StoredAddress::new(address), length).unwrap();
-    let child = AddressRange::new(StoredAddress::new(512), 12).unwrap();
+    let root = AddressRange::new(RelativeAddress::new(address), length).unwrap();
+    let child = AddressRange::new(RelativeAddress::new(512), 12).unwrap();
     let mut ranges = [root, child].into_iter();
     assert_eq!(
         geometry
@@ -196,7 +196,7 @@ fn placed_chunks_check_each_output_address(#[case] address: u64, #[case] expecte
                 [(128, 19), (address, 12)]
                     .into_iter()
                     .map(
-                        |(address, len)| AddressRange::new(StoredAddress::new(address), len)
+                        |(address, len)| AddressRange::new(RelativeAddress::new(address), len)
                             .unwrap()
                     )
             )
@@ -217,7 +217,7 @@ fn placed_chunks_keep_the_chunk_count_limit(#[case] count: usize) {
     .unwrap();
     let result = geometry.into_placed_allocation((0..count).map(|index| {
         AddressRange::new(
-            StoredAddress::new(128 + index.to_u64() * 64),
+            RelativeAddress::new(128 + index.to_u64() * 64),
             if index == 0 {
                 31
             } else if index + 1 == count {
@@ -253,22 +253,21 @@ fn placed_chunks_preserve_wide_stored_coordinates(#[case] root: u64) {
     )
     .unwrap();
     let ranges = [(root, 31), (512, 12)];
-    let plan = geometry
-        .into_placed_allocation(
-            ranges
-                .into_iter()
-                .map(|(address, len)| AddressRange::new(StoredAddress::new(address), len).unwrap()),
-        )
-        .unwrap();
+    let plan =
+        geometry
+            .into_placed_allocation(ranges.into_iter().map(|(address, len)| {
+                AddressRange::new(RelativeAddress::new(address), len).unwrap()
+            }))
+            .unwrap();
     assert_eq!(
         plan.chunks().collect::<Vec<_>>(),
-        ranges.map(|(address, len)| (StoredAddress::new(address), len))
+        ranges.map(|(address, len)| (RelativeAddress::new(address), len))
     );
     let chunks = plan.encode_chunks().collect::<Vec<_>>();
     assert_eq!(
         chunks[0],
         (
-            StoredAddress::new(root),
+            RelativeAddress::new(root),
             independent::Header::new()
                 .message(Message::continuation(512, 12, Widths::EIGHT))
                 .build()
@@ -277,7 +276,7 @@ fn placed_chunks_preserve_wide_stored_coordinates(#[case] root: u64) {
     assert_eq!(
         chunks[1],
         (
-            StoredAddress::new(512),
+            RelativeAddress::new(512),
             independent::continuation_chunk(&[Message::nil(0)], HeaderFlags::default())
         )
     );
@@ -297,7 +296,7 @@ fn placed_chunks_keep_narrow_length_fields() {
                 [(128, 25), (512, 65_536)]
                     .into_iter()
                     .map(
-                        |(address, len)| AddressRange::new(StoredAddress::new(address), len)
+                        |(address, len)| AddressRange::new(RelativeAddress::new(address), len)
                             .unwrap()
                     )
             )

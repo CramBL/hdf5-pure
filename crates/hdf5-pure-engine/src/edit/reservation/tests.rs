@@ -4,14 +4,14 @@ use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_space::__private::{
@@ -60,7 +60,7 @@ fn narrow_block_reservations_check_page_capacity_beyond_encoded_bytes(
     let mut cursor = AppendCursor {
         offsets,
         addresses: AddressMap::from_effective_base(BaseAddress::new(base)),
-        cursor: StoredAddress::new(start),
+        cursor: RelativeAddress::new(start),
         page_size: Some(page_size),
         tail_type: Some(PageType::Meta),
         fresh_boundary: None,
@@ -98,7 +98,7 @@ fn narrow_append_cursor_checks_complete_capacity_before_advancing(
     let mut cursor = AppendCursor {
         offsets: OffsetWidth::Two,
         addresses: AddressMap::from_effective_base(BaseAddress::new(base)),
-        cursor: StoredAddress::new(start),
+        cursor: RelativeAddress::new(start),
         page_size,
         tail_type: Some(PageType::Raw),
         fresh_boundary: None,
@@ -404,7 +404,7 @@ fn provisional_geometry_above_32bit_addresses_uses_only_local_lengths(#[values(0
     let mut cursor = AppendCursor {
         offsets: OffsetWidth::Eight,
         addresses: AddressMap::from_effective_base(BaseAddress::new(base)),
-        cursor: StoredAddress::new(start),
+        cursor: RelativeAddress::new(start),
         page_size: Some(FileSpacePageSize::DEFAULT),
         tail_type: Some(PageType::Raw),
         fresh_boundary: None,
@@ -427,7 +427,7 @@ fn provisional_geometry_above_32bit_addresses_uses_only_local_lengths(#[values(0
             track_as: Some(PageType::Raw)
         })
     );
-    assert_eq!(cursor.cursor, StoredAddress::new((1u64 << 40) + 4160));
+    assert_eq!(cursor.cursor, RelativeAddress::new((1u64 << 40) + 4160));
 }
 
 #[test]
@@ -1169,7 +1169,7 @@ fn failed_block_geometry_preserves_the_append_cursor(
     let mut cursor = AppendCursor {
         offsets: OffsetWidth::Eight,
         addresses: AddressMap::from_effective_base(BaseAddress::new(base)),
-        cursor: StoredAddress::new(start),
+        cursor: RelativeAddress::new(start),
         page_size: Some(FileSpacePageSize::DEFAULT),
         tail_type: Some(PageType::Meta),
         fresh_boundary: None,
@@ -1180,7 +1180,7 @@ fn failed_block_geometry_preserves_the_append_cursor(
             .unwrap_err(),
         FormatError::OffsetOverflow { offset, length }
     );
-    assert_eq!(cursor.cursor, StoredAddress::new(start));
+    assert_eq!(cursor.cursor, RelativeAddress::new(start));
     assert_eq!(cursor.tail_type, Some(PageType::Meta));
 }
 
@@ -1202,7 +1202,7 @@ fn request(length: u64, page_type: PageType) -> ReservationRequest {
 }
 
 fn extent(start: u64, length: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(length)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
 }
 
 fn flat(extents: &[(u64, u64)]) -> SessionSpace {

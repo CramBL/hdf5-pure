@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::DecodedStoredAddress;
+use crate::DecodedRelativeAddress;
 use crate::FormatError;
 use crate::quantity::ByteLength;
 
@@ -172,13 +172,13 @@ pub struct FileSpaceInfo {
     pub page_end_meta_threshold: u16,
     /// The end of allocation recorded before allocating self-referential manager metadata, or
     /// `None` for format version 0, which has no such field.
-    pub eoa_pre_fsm: Option<DecodedStoredAddress>,
+    pub eoa_pre_fsm: Option<DecodedRelativeAddress>,
     /// The addresses of the free-space manager headers, present only if [`persist`] is true. An
-    /// unused slot holds [`DecodedStoredAddress::Undefined`].
+    /// unused slot holds [`DecodedRelativeAddress::Undefined`].
     /// A persistent version 0 message has six slots, and version 1 has twelve.
     ///
     /// [`persist`]: Self::persist
-    pub manager_addrs: Vec<DecodedStoredAddress>,
+    pub manager_addrs: Vec<DecodedRelativeAddress>,
 }
 
 /// The message fields a workspace crate supplies to construct a [`FileSpaceInfo`].
@@ -195,11 +195,11 @@ pub struct FileSpaceInfoFields {
     /// The smallest page-end free section the managers track under paged aggregation, in bytes.
     pub page_end_meta_threshold: u16,
     /// The end of allocation before allocating metadata for self-referential managers.
-    pub eoa_pre_fsm: Option<DecodedStoredAddress>,
+    pub eoa_pre_fsm: Option<DecodedRelativeAddress>,
     /// The free-space manager header addresses when [`Self::persist`] is true.
     ///
-    /// Use [`DecodedStoredAddress::Undefined`] for unused slots.
-    pub manager_addrs: Vec<DecodedStoredAddress>,
+    /// Use [`DecodedRelativeAddress::Undefined`] for unused slots.
+    pub manager_addrs: Vec<DecodedRelativeAddress>,
 }
 
 impl FileSpaceInfoFields {

@@ -1,4 +1,4 @@
-use crate::address::{DecodedStoredAddress, StoredAddress};
+use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
@@ -14,8 +14,8 @@ pub struct BTreeV1NodeHeader {
     node_type: BTreeV1NodeType,
     node_level: u8,
     entries_used: u16,
-    left_sibling: Option<StoredAddress>,
-    right_sibling: Option<StoredAddress>,
+    left_sibling: Option<RelativeAddress>,
+    right_sibling: Option<RelativeAddress>,
 }
 
 impl BTreeV1NodeHeader {
@@ -43,12 +43,12 @@ impl BTreeV1NodeHeader {
     }
 
     /// Returns the left sibling address, or `None` if the node stores the undefined address.
-    pub const fn left_sibling(&self) -> Option<StoredAddress> {
+    pub const fn left_sibling(&self) -> Option<RelativeAddress> {
         self.left_sibling
     }
 
     /// Returns the right sibling address, or `None` if the node stores the undefined address.
-    pub const fn right_sibling(&self) -> Option<StoredAddress> {
+    pub const fn right_sibling(&self) -> Option<RelativeAddress> {
         self.right_sibling
     }
 }
@@ -157,10 +157,10 @@ pub(super) fn remap_eof_offset(error: FormatError, offset: usize, available: usi
     }
 }
 
-fn optional_address(decoded: DecodedStoredAddress) -> Option<StoredAddress> {
+fn optional_address(decoded: DecodedRelativeAddress) -> Option<RelativeAddress> {
     match decoded {
-        DecodedStoredAddress::Defined(address) => Some(address),
-        DecodedStoredAddress::Undefined => None,
+        DecodedRelativeAddress::Defined(address) => Some(address),
+        DecodedRelativeAddress::Undefined => None,
     }
 }
 

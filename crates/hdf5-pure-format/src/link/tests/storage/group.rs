@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use rstest::rstest;
 
 use super::support;
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::codec::Encode;
 use crate::error::FormatError;
 use crate::link::creation_order::{LinkCreationCounter, LinkCreationPolicy};
@@ -79,9 +79,9 @@ fn deletions_preserve_gaps_and_new_links_use_the_stored_counter(
     assert_eq!(storage, reparsed);
     storage
         .use_dense_storage(
-            StoredAddress::new(512),
-            StoredAddress::new(1024),
-            policy.is_indexed().then(|| StoredAddress::new(2048)),
+            RelativeAddress::new(512),
+            RelativeAddress::new(1024),
+            policy.is_indexed().then(|| RelativeAddress::new(2048)),
         )
         .unwrap();
     assert_eq!(
@@ -163,14 +163,14 @@ fn inconsistent_link_sets_are_rejected(
 }
 
 #[rstest]
-#[case::heap_only(LinkInfoMessage::new(OffsetWidth::Eight, None, Some(StoredAddress::new(512)), None, LinkCreationOrderIndex::Absent).unwrap(), LinkStorageError::StorageAddresses)]
-#[case::name_only(LinkInfoMessage::new(OffsetWidth::Eight, None, None, Some(StoredAddress::new(512)), LinkCreationOrderIndex::Absent).unwrap(), LinkStorageError::StorageAddresses)]
+#[case::heap_only(LinkInfoMessage::new(OffsetWidth::Eight, None, Some(RelativeAddress::new(512)), None, LinkCreationOrderIndex::Absent).unwrap(), LinkStorageError::StorageAddresses)]
+#[case::name_only(LinkInfoMessage::new(OffsetWidth::Eight, None, None, Some(RelativeAddress::new(512)), LinkCreationOrderIndex::Absent).unwrap(), LinkStorageError::StorageAddresses)]
 #[case::index_without_tracking(
     LinkInfoMessage::compact(OffsetWidth::Eight, None, true),
     LinkStorageError::IndexingWithoutTracking
 )]
-#[case::missing_dense_index(LinkInfoMessage::new(OffsetWidth::Eight, Some(0), Some(StoredAddress::new(512)), Some(StoredAddress::new(1024)), LinkCreationOrderIndex::Undefined).unwrap(), LinkStorageError::StorageAddresses)]
-#[case::compact_with_index(LinkInfoMessage::new(OffsetWidth::Eight, Some(0), None, None, LinkCreationOrderIndex::Defined(StoredAddress::new(512))).unwrap(), LinkStorageError::StorageAddresses)]
+#[case::missing_dense_index(LinkInfoMessage::new(OffsetWidth::Eight, Some(0), Some(RelativeAddress::new(512)), Some(RelativeAddress::new(1024)), LinkCreationOrderIndex::Undefined).unwrap(), LinkStorageError::StorageAddresses)]
+#[case::compact_with_index(LinkInfoMessage::new(OffsetWidth::Eight, Some(0), None, None, LinkCreationOrderIndex::Defined(RelativeAddress::new(512))).unwrap(), LinkStorageError::StorageAddresses)]
 fn inconsistent_storage_addresses_are_rejected(
     #[case] message: LinkInfoMessage,
     #[case] error: LinkStorageError,
@@ -192,7 +192,7 @@ fn invalid_dense_replacement_preserves_the_existing_representation() {
     let original = storage.clone();
     assert_eq!(
         storage
-            .use_dense_storage(StoredAddress::new(512), StoredAddress::new(1024), None,)
+            .use_dense_storage(RelativeAddress::new(512), RelativeAddress::new(1024), None,)
             .unwrap_err(),
         LinkStorageError::StorageAddresses
     );
@@ -200,9 +200,9 @@ fn invalid_dense_replacement_preserves_the_existing_representation() {
     assert_eq!(
         storage
             .use_dense_storage(
-                StoredAddress::new(0xffff),
-                StoredAddress::new(1024),
-                Some(StoredAddress::new(2048)),
+                RelativeAddress::new(0xffff),
+                RelativeAddress::new(1024),
+                Some(RelativeAddress::new(2048)),
             )
             .unwrap_err(),
         LinkStorageError::UndefinedAddress
@@ -211,9 +211,9 @@ fn invalid_dense_replacement_preserves_the_existing_representation() {
     assert_eq!(
         storage
             .use_dense_storage(
-                StoredAddress::new(u64::MAX),
-                StoredAddress::new(1024),
-                Some(StoredAddress::new(2048)),
+                RelativeAddress::new(u64::MAX),
+                RelativeAddress::new(1024),
+                Some(RelativeAddress::new(2048)),
             )
             .unwrap_err(),
         LinkStorageError::Format(FormatError::AddressTooLarge {
@@ -258,12 +258,12 @@ fn group_retargeting_preserves_names_creation_indexes_and_storage_policy() {
     .unwrap();
     assert!(
         !storage
-            .set_hard_target(b"missing", StoredAddress::new(4096))
+            .set_hard_target(b"missing", RelativeAddress::new(4096))
             .unwrap()
     );
     assert!(
         storage
-            .set_hard_target(b"a", StoredAddress::new(4096))
+            .set_hard_target(b"a", RelativeAddress::new(4096))
             .unwrap()
     );
     assert_eq!(storage.info(), original_info);
@@ -272,7 +272,7 @@ fn group_retargeting_preserves_names_creation_indexes_and_storage_policy() {
     assert_eq!(
         storage.links()[0].target(),
         &OwnedLinkTarget::Hard {
-            object_header_address: StoredAddress::new(4096)
+            object_header_address: RelativeAddress::new(4096)
         }
     );
 }
@@ -280,7 +280,7 @@ fn group_retargeting_preserves_names_creation_indexes_and_storage_policy() {
 #[test]
 fn group_encoding_width_rejects_oversized_targets_before_insertion() {
     let mut link = support::hard_link(b"a".to_vec(), None);
-    link.set_hard_target(StoredAddress::new(0x1_0000), OffsetWidth::Eight)
+    link.set_hard_target(RelativeAddress::new(0x1_0000), OffsetWidth::Eight)
         .unwrap();
     let message = LinkInfoMessage::compact(OffsetWidth::Two, None, false);
     let error = LinkStorageError::Format(FormatError::AddressTooLarge {
@@ -376,10 +376,10 @@ fn info_at(width: OffsetWidth, policy: LinkCreationPolicy, dense: bool) -> LinkI
     LinkInfoMessage::new(
         width,
         policy.next_index(),
-        Some(StoredAddress::new(512)),
-        Some(StoredAddress::new(1024)),
+        Some(RelativeAddress::new(512)),
+        Some(RelativeAddress::new(1024)),
         if policy.is_indexed() {
-            LinkCreationOrderIndex::Defined(StoredAddress::new(2048))
+            LinkCreationOrderIndex::Defined(RelativeAddress::new(2048))
         } else {
             LinkCreationOrderIndex::Absent
         },

@@ -2,10 +2,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::MaxExtent;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private as filters;
 use hdf5_pure_data::__private::EncodedChunk;
 use hdf5_pure_data::__private::FillPattern;
@@ -303,7 +303,7 @@ fn an_unallocated_dataset_encodes_no_chunk_bytes() {
         "and the dataset occupies no data region"
     );
 
-    let assembled = chunked_write::assemble_chunked_at(&set, StoredAddress::new(0x1000)).unwrap();
+    let assembled = chunked_write::assemble_chunked_at(&set, RelativeAddress::new(0x1000)).unwrap();
     assert!(assembled.data_bytes.is_empty(), "nothing to write out");
     // The undefined address represents unallocated storage in the layout message.
     assert!(

@@ -5,10 +5,10 @@ use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_space::__private::{AllocationClass, Extent, ReservationRequest};
 use rstest::rstest;
@@ -37,8 +37,8 @@ fn block_ranges_preserve_complete_owner_and_encoded_subrange(
     .unwrap();
     let block = PlannedBlock::within(
         addresses,
-        Extent::new(StoredAddress::new(100), ByteLength::new(64)).unwrap(),
-        StoredAddress::new(address),
+        Extent::new(RelativeAddress::new(100), ByteLength::new(64)).unwrap(),
+        RelativeAddress::new(address),
         request,
     )
     .unwrap();
@@ -77,8 +77,8 @@ fn block_encoding_outside_owned_allocation_is_rejected(#[case] address: u64, #[c
     .unwrap();
     let Err(error) = PlannedBlock::within(
         AddressMap::from_effective_base(BaseAddress::ZERO),
-        Extent::new(StoredAddress::new(100), ByteLength::new(64)).unwrap(),
-        StoredAddress::new(address),
+        Extent::new(RelativeAddress::new(100), ByteLength::new(64)).unwrap(),
+        RelativeAddress::new(address),
         request,
     ) else {
         panic!("expected a block outside its allocation");
@@ -113,7 +113,7 @@ fn planned_block_rejects_a_different_placement_request() {
     let placement = reservation
         .for_block()
         .place_after(
-            StoredAddress::new(4000),
+            RelativeAddress::new(4000),
             Some(hdf5_pure_core::FileSpacePageSize::DEFAULT),
         )
         .unwrap();

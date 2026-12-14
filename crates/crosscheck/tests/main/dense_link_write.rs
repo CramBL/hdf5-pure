@@ -8,11 +8,11 @@ use hdf5_pure::MessageType;
 use hdf5_pure::Superblock;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
@@ -113,7 +113,7 @@ fn libhdf5_reads_planned_dense_links_and_creation_indexes(
     let expected = storage.links().to_vec();
     let expected_counter = storage.info().max_creation_order();
     let plan = DenseLinkPlan::new(storage, superblock.length_size).unwrap();
-    let stored = StoredAddress::new(bytes.len() as u64 - userblock);
+    let stored = RelativeAddress::new(bytes.len() as u64 - userblock);
     let info = if independently_placed {
         let mut cursor = bytes.len() as u64;
         let mut addresses = vec![stored; plan.block_lengths().len()];
@@ -123,7 +123,7 @@ fn libhdf5_reads_planned_dense_links_and_creation_indexes(
             if length >= 512 || cursor % 512 + length > 512 {
                 cursor = cursor.div_ceil(512) * 512;
             }
-            addresses[index] = StoredAddress::new(cursor - userblock);
+            addresses[index] = RelativeAddress::new(cursor - userblock);
             cursor += length;
         }
         let placement = plan.place(&addresses).unwrap();
@@ -162,7 +162,7 @@ fn libhdf5_reads_planned_dense_links_and_creation_indexes(
     .unwrap();
     let new_root = bytes.len() as u64 - userblock;
     bytes.extend_from_slice(&writer.serialize().unwrap());
-    superblock.root_group_address = StoredAddress::new(new_root);
+    superblock.root_group_address = RelativeAddress::new(new_root);
     superblock.eof_address = bytes.len() as u64;
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
@@ -300,7 +300,7 @@ fn rebuilt_libhdf5_dense_links_preserve_metadata_and_creation_policy(
         let addresses: Vec<_> = plan
             .block_lengths()
             .map(|length| {
-                let address = StoredAddress::new(cursor);
+                let address = RelativeAddress::new(cursor);
                 cursor += length + 37;
                 address
             })
@@ -317,7 +317,7 @@ fn rebuilt_libhdf5_dense_links_preserve_metadata_and_creation_policy(
             info: *placement.link_info(),
         }
     } else {
-        plan.serialize(StoredAddress::new(0)).unwrap()
+        plan.serialize(RelativeAddress::new(0)).unwrap()
     };
     let mut rebuilt = dense_links(&image.bytes, &image.info, offsets, lengths);
     let mut original = links;
@@ -398,7 +398,7 @@ fn libhdf5_reads_independently_placed_btree_nodes(
     let base = bytes.len() as u64 - userblock;
     let addresses: Vec<_> = (0..plan.block_lengths().len())
         .rev()
-        .map(|index| StoredAddress::new(base + index as u64 * (u64::from(header.node_size) + 37)))
+        .map(|index| RelativeAddress::new(base + index as u64 * (u64::from(header.node_size) + 37)))
         .collect();
     let placement = plan.place(&addresses).unwrap();
     let emitted_header = placement.serialize_header(superblock.length_size).unwrap();

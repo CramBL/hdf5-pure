@@ -12,7 +12,7 @@ use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapHeader;
@@ -36,7 +36,7 @@ pub struct HeapSource<'a> {
 
 impl<'a> HeapSource<'a> {
     /// Borrows a stored view and preserves its metadata read operations.
-    pub fn new(source: &'a dyn ReadAt<StoredAddress>) -> Self {
+    pub fn new(source: &'a dyn ReadAt<RelativeAddress>) -> Self {
         Self {
             backing: Backing::Stored(source),
         }
@@ -102,7 +102,7 @@ impl<'a> HeapSource<'a> {
 
 enum Backing<'a> {
     Resident(StoredBytes<'a>),
-    Stored(&'a dyn ReadAt<StoredAddress>),
+    Stored(&'a dyn ReadAt<RelativeAddress>),
 }
 
 /// Reads a heap header and returns the physical range of its encoded bytes.
@@ -119,7 +119,7 @@ enum Backing<'a> {
 /// or a source metadata read.
 pub fn read_header_and_range_from_source(
     source: &HeapSource<'_>,
-    address: StoredAddress,
+    address: RelativeAddress,
     widths: FormatWidths,
 ) -> Result<(FractalHeapHeader, FileRange), FormatError> {
     let origin = source.origin()?;
@@ -158,7 +158,7 @@ impl<'a, 'h> HeapObjectReader<'a, 'h> {
     pub fn new(
         source: HeapSource<'a>,
         header: &'h FractalHeapHeader,
-        owner: StoredAddress,
+        owner: RelativeAddress,
         access_mode: AccessMode,
         widths: FormatWidths,
     ) -> Self {
@@ -179,7 +179,7 @@ impl<'a, 'h> HeapObjectReader<'a, 'h> {
     pub fn with_huge_limits(
         source: HeapSource<'a>,
         header: &'h FractalHeapHeader,
-        owner: StoredAddress,
+        owner: RelativeAddress,
         access_mode: AccessMode,
         widths: FormatWidths,
         limits: HugeObjectReadLimits,
@@ -234,7 +234,7 @@ impl<'a, 'h> HeapObjectReader<'a, 'h> {
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::{LengthWidth, OffsetWidth};
     use rstest::rstest;
 
@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(
             read_header_and_range_from_source(
                 &HeapSource::new(&stored),
-                StoredAddress::new(address),
+                RelativeAddress::new(address),
                 WIDTHS,
             )
             .unwrap_err(),

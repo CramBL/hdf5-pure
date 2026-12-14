@@ -7,7 +7,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::ExtensibleArray;
 use hdf5_pure_format::__private::ExtensibleArrayBlockFraming;
 use hdf5_pure_format::__private::ExtensibleArrayHeaderLocator;
@@ -33,7 +33,7 @@ use crate::error::FormatError;
 /// Propagates allocation extent, read, and parse errors.
 pub(super) fn read_header(
     file: &impl Store,
-    address: StoredAddress,
+    address: RelativeAddress,
 ) -> Result<ExtensibleArray, Error> {
     let locator = ExtensibleArrayHeaderLocator::new(file.widths(), BaseAddress::ZERO, address);
     let range = locator.parse_range()?;

@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapGeometry;
@@ -280,8 +280,8 @@ impl ManagedHeapPlan {
     /// and [`FormatError::DefinedAddressIsUndefined`] if it equals that width's undefined value.
     pub fn root_address(
         &self,
-        region_address: StoredAddress,
-    ) -> Result<StoredAddress, FormatError> {
+        region_address: RelativeAddress,
+    ) -> Result<RelativeAddress, FormatError> {
         self.address_at(region_address, self.block_offset(self.root_index()))
     }
 
@@ -342,7 +342,7 @@ impl ManagedHeapPlan {
     ///
     /// Returns [`FormatError::AddressTooLarge`] if the end exceeds the address width.
     pub(super) fn require_end(&self, end: u64) -> Result<(), FormatError> {
-        if end > StoredAddress::undefined(self.offset_width).get() {
+        if end > RelativeAddress::undefined(self.offset_width).get() {
             return Err(FormatError::AddressTooLarge {
                 address: end,
                 offset_size: self.offset_width.get(),
@@ -734,9 +734,9 @@ impl ManagedHeapPlan {
     /// [`FormatError::DefinedAddressIsUndefined`] if it equals that width's undefined value.
     pub(super) fn address_at(
         &self,
-        base: StoredAddress,
+        base: RelativeAddress,
         offset: u64,
-    ) -> Result<StoredAddress, FormatError> {
+    ) -> Result<RelativeAddress, FormatError> {
         let address = base
             .get()
             .checked_add(offset)
@@ -744,7 +744,7 @@ impl ManagedHeapPlan {
                 offset: base.get(),
                 length: offset,
             })?;
-        let undefined = StoredAddress::undefined(self.offset_width).get();
+        let undefined = RelativeAddress::undefined(self.offset_width).get();
         if address > undefined {
             return Err(FormatError::AddressTooLarge {
                 address,
@@ -757,7 +757,7 @@ impl ManagedHeapPlan {
                 offset_size: self.offset_width.get(),
             });
         }
-        Ok(StoredAddress::new(address))
+        Ok(RelativeAddress::new(address))
     }
 }
 

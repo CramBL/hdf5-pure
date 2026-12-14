@@ -1,6 +1,6 @@
 use ::test_util;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
@@ -184,7 +184,7 @@ fn a_repacked_scale_offset_filter_keeps_the_sources_fill_availability() {
                 // dimension, which `carry_shape_and_pipeline` trims.
                 chunk_dimensions: vec![16, 4],
                 index: ChunkIndexLayout::BTreeV1 {
-                    address: Some(StoredAddress::new(0x1000)),
+                    address: Some(RelativeAddress::new(0x1000)),
                 },
             },
             // Decode fill availability through `check_pipeline`, as production

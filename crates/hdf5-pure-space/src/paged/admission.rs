@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::FileSpacePageSize;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 
 use super::FreeClass;
 use super::PageType;
@@ -194,7 +194,7 @@ enum AdmissionState {
 
 /// Canonical extents of one admission class, indexed by stored start address.
 struct ClassIndex {
-    regions: BTreeMap<StoredAddress, Extent>,
+    regions: BTreeMap<RelativeAddress, Extent>,
 }
 
 impl ClassIndex {

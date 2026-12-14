@@ -1,13 +1,13 @@
 use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_space::__private::{Extent, PageTransition, PageType, SessionSpace};
 use rstest::rstest;
@@ -109,7 +109,11 @@ fn raw_fallback_pads_to_the_prepared_address(#[values(0, 262_144)] base: u64) {
     assert_eq!(engine.space.paged_tail_type(), Some(Some(PageType::Raw)));
     assert_eq!(
         engine.space.pending_padding(PageType::Meta).unwrap(),
-        [Extent::new(StoredAddress::new(start - base), ByteLength::new(PAGE - 19)).unwrap()]
+        [Extent::new(
+            RelativeAddress::new(start - base),
+            ByteLength::new(PAGE - 19)
+        )
+        .unwrap()]
     );
     assert_eq!(
         engine

@@ -20,14 +20,14 @@
 //! ```
 
 use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::MessageType;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private as format;
@@ -185,7 +185,7 @@ fn header(file: &File, bytes: &[u8], address: u64) -> ObjectHeader {
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),
         widths(file),
-        BaseAddress::new(file.resolve_address(StoredAddress::ZERO).unwrap().get()),
+        BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get()),
     )
     .unwrap()
 }

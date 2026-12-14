@@ -6,9 +6,9 @@
 
 use alloc::vec::Vec;
 
-use crate::address::DecodedStoredAddress;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::DecodedRelativeAddress;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::convert::{self, Narrow};
 use crate::error::FormatError;
 use crate::width;
@@ -155,7 +155,7 @@ pub(crate) fn read_optional_offset_width(
     width: OffsetWidth,
 ) -> Result<Option<u64>, FormatError> {
     let addr = read_offset_width(data, pos, width)?;
-    if StoredAddress::new(addr).is_undefined(width) {
+    if RelativeAddress::new(addr).is_undefined(width) {
         Ok(None)
     } else {
         Ok(Some(addr))
@@ -207,7 +207,7 @@ pub(crate) fn require_offset(val: u64, width: OffsetWidth) -> Result<(), FormatE
 pub fn write_stored_address_at(
     buf: &mut [u8],
     pos: usize,
-    addr: StoredAddress,
+    addr: RelativeAddress,
     width: OffsetWidth,
 ) -> Result<(), FormatError> {
     if !width::offset_width_holds(width, addr.get()) {
@@ -238,7 +238,7 @@ pub fn write_stored_address_at(
 pub fn write_defined_stored_address_at(
     buf: &mut [u8],
     pos: usize,
-    address: StoredAddress,
+    address: RelativeAddress,
     width: OffsetWidth,
 ) -> Result<(), FormatError> {
     require_defined_offset(address.get(), width)?;
@@ -254,10 +254,10 @@ pub fn write_defined_stored_address_at(
 /// sentinel value for `width`, and leaves `buf` unchanged.
 pub(crate) fn try_write_decoded_address(
     buf: &mut Vec<u8>,
-    addr: DecodedStoredAddress,
+    addr: DecodedRelativeAddress,
     width: OffsetWidth,
 ) -> Result<(), FormatError> {
-    let stored = addr.to_stored(width)?;
+    let stored = addr.to_relative(width)?;
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the converted address fits the selected width"
@@ -284,7 +284,7 @@ pub(crate) fn try_write_defined_offset(
 ) -> Result<(), FormatError> {
     try_write_decoded_address(
         buf,
-        DecodedStoredAddress::Defined(StoredAddress::new(val)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(val)),
         width,
     )
 }
@@ -296,8 +296,8 @@ pub(crate) fn try_write_defined_offset(
 /// Returns [`FormatError::AddressTooLarge`] if `val` exceeds `width`, or
 /// [`FormatError::DefinedAddressIsUndefined`] if it equals that width's undefined marker.
 pub(crate) fn require_defined_offset(val: u64, width: OffsetWidth) -> Result<(), FormatError> {
-    DecodedStoredAddress::Defined(StoredAddress::new(val))
-        .to_stored(width)
+    DecodedRelativeAddress::Defined(RelativeAddress::new(val))
+        .to_relative(width)
         .map(|_| ())
 }
 
@@ -677,24 +677,24 @@ impl<'a> ByteCursor<'a> {
     }
 
     /// Reads a file address of `width` bytes.
-    pub(crate) fn address(&mut self, width: OffsetWidth) -> Result<StoredAddress, UnexpectedEof> {
-        Ok(StoredAddress::new(match width {
+    pub(crate) fn address(&mut self, width: OffsetWidth) -> Result<RelativeAddress, UnexpectedEof> {
+        Ok(RelativeAddress::new(match width {
             OffsetWidth::Two => u64::from(u16::from_le_bytes(*self.take_array()?)),
             OffsetWidth::Four => u64::from(u32::from_le_bytes(*self.take_array()?)),
             OffsetWidth::Eight => u64::from_le_bytes(*self.take_array()?),
         }))
     }
 
-    /// Reads a file address of `width` bytes, decoded as [`DecodedStoredAddress`].
+    /// Reads a file address of `width` bytes, decoded as [`DecodedRelativeAddress`].
     pub(crate) fn decoded_address(
         &mut self,
         width: OffsetWidth,
-    ) -> Result<DecodedStoredAddress, UnexpectedEof> {
+    ) -> Result<DecodedRelativeAddress, UnexpectedEof> {
         let address = self.address(width)?;
         Ok(if address.is_undefined(width) {
-            DecodedStoredAddress::Undefined
+            DecodedRelativeAddress::Undefined
         } else {
-            DecodedStoredAddress::Defined(address)
+            DecodedRelativeAddress::Defined(address)
         })
     }
 
@@ -1323,7 +1323,7 @@ mod tests {
     ) {
         let mut buf = vec![0xAA; 12];
 
-        write_stored_address_at(&mut buf, 3, StoredAddress::new(address), width).unwrap();
+        write_stored_address_at(&mut buf, 3, RelativeAddress::new(address), width).unwrap();
 
         let expected = [
             vec![0xAA; 3],
@@ -1362,7 +1362,7 @@ mod tests {
         let mut buf = vec![0xAA; 12];
 
         assert_eq!(
-            write_stored_address_at(&mut buf, pos, StoredAddress::new(address), width),
+            write_stored_address_at(&mut buf, pos, RelativeAddress::new(address), width),
             Err(expected),
         );
         assert_eq!(buf, vec![0xAA; 12]);
@@ -1385,7 +1385,7 @@ mod tests {
         let mut buf = vec![1, 2, 3];
         let err = try_write_decoded_address(
             &mut buf,
-            DecodedStoredAddress::Defined(StoredAddress::new(sentinel)),
+            DecodedRelativeAddress::Defined(RelativeAddress::new(sentinel)),
             width,
         )
         .unwrap_err();
@@ -1412,7 +1412,7 @@ mod tests {
         let mut buf = vec![4, 5, 6];
         let err = try_write_decoded_address(
             &mut buf,
-            DecodedStoredAddress::Defined(StoredAddress::new(addr)),
+            DecodedRelativeAddress::Defined(RelativeAddress::new(addr)),
             width,
         )
         .unwrap_err();
@@ -1428,17 +1428,17 @@ mod tests {
     }
 
     #[rstest::rstest]
-    #[case::undefined_two(OffsetWidth::Two, DecodedStoredAddress::Undefined, vec![0xFF, 0xFF])]
-    #[case::undefined_four(OffsetWidth::Four, DecodedStoredAddress::Undefined, vec![0xFF, 0xFF, 0xFF, 0xFF])]
-    #[case::undefined_eight(OffsetWidth::Eight, DecodedStoredAddress::Undefined, vec![0xFF; 8])]
-    #[case::defined_two_max(OffsetWidth::Two, DecodedStoredAddress::Defined(StoredAddress::new(0xFFFE)), vec![0xFE, 0xFF])]
-    #[case::defined_four_sentinel_two(OffsetWidth::Four, DecodedStoredAddress::Defined(StoredAddress::new(0xFFFF)), vec![0xFF, 0xFF, 0, 0])]
-    #[case::defined_four_max(OffsetWidth::Four, DecodedStoredAddress::Defined(StoredAddress::new(0xFFFF_FFFE)), vec![0xFE, 0xFF, 0xFF, 0xFF])]
-    #[case::defined_eight_sentinel_four(OffsetWidth::Eight, DecodedStoredAddress::Defined(StoredAddress::new(0xFFFF_FFFF)), vec![0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0])]
-    #[case::defined_eight_max(OffsetWidth::Eight, DecodedStoredAddress::Defined(StoredAddress::new(u64::MAX - 1)), vec![0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])]
+    #[case::undefined_two(OffsetWidth::Two, DecodedRelativeAddress::Undefined, vec![0xFF, 0xFF])]
+    #[case::undefined_four(OffsetWidth::Four, DecodedRelativeAddress::Undefined, vec![0xFF, 0xFF, 0xFF, 0xFF])]
+    #[case::undefined_eight(OffsetWidth::Eight, DecodedRelativeAddress::Undefined, vec![0xFF; 8])]
+    #[case::defined_two_max(OffsetWidth::Two, DecodedRelativeAddress::Defined(RelativeAddress::new(0xFFFE)), vec![0xFE, 0xFF])]
+    #[case::defined_four_sentinel_two(OffsetWidth::Four, DecodedRelativeAddress::Defined(RelativeAddress::new(0xFFFF)), vec![0xFF, 0xFF, 0, 0])]
+    #[case::defined_four_max(OffsetWidth::Four, DecodedRelativeAddress::Defined(RelativeAddress::new(0xFFFF_FFFE)), vec![0xFE, 0xFF, 0xFF, 0xFF])]
+    #[case::defined_eight_sentinel_four(OffsetWidth::Eight, DecodedRelativeAddress::Defined(RelativeAddress::new(0xFFFF_FFFF)), vec![0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0])]
+    #[case::defined_eight_max(OffsetWidth::Eight, DecodedRelativeAddress::Defined(RelativeAddress::new(u64::MAX - 1)), vec![0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])]
     fn writing_a_valid_decoded_address_succeeds(
         #[case] width: OffsetWidth,
-        #[case] addr: DecodedStoredAddress,
+        #[case] addr: DecodedRelativeAddress,
         #[case] expected: Vec<u8>,
     ) {
         let mut buf = Vec::new();

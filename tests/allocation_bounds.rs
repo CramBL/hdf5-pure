@@ -39,15 +39,15 @@ use hdf5_pure::FixedAscii;
 use hdf5_pure::H5Element;
 use hdf5_pure::MessageType as ParsedMessageType;
 use hdf5_pure::OffsetWidth;
+use hdf5_pure::RelativeAddress;
 use hdf5_pure::RepackOptions;
-use hdf5_pure::StoredAddress;
 use hdf5_pure::StringPadding;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
     ChunkCacheStats, File, FileAccessProperties, FileBuilder, FileSpaceStrategy, MaxExtent,
     SyncPolicy,
 };
-use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
 use hdf5_pure_core::{BaseAddress, PhysicalAddress, SuperblockStatus};
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexFields;
@@ -104,9 +104,9 @@ fn superblock_preparation_and_stack_encoding_allocate_nothing() {
             layout,
             SuperblockStatus::Three(0x80),
             BaseAddress::new(512),
-            Some(StoredAddress::new(64)),
+            Some(RelativeAddress::new(64)),
             PhysicalAddress::new(4096),
-            StoredAddress::new(96),
+            RelativeAddress::new(96),
         )
         .unwrap();
         let mut bytes = [0xa5; write::Superblock::MAX_ENCODED_SIZE];
@@ -165,7 +165,7 @@ fn parsing_ten_thousand_hard_link_messages_has_bounded_allocations() {
         let name = format!("link_{index:05}");
         let address = (u64::try_from(index).unwrap() + 1) * 64;
         encoded_links.push(HardLink::new(&name, address).build(Widths::EIGHT));
-        expected.push((name.into_bytes(), StoredAddress::new(address)));
+        expected.push((name.into_bytes(), RelativeAddress::new(address)));
     }
 
     let info_bytes = LinkInfoMessage::compact(OffsetWidth::Eight, None, false)
@@ -2476,7 +2476,7 @@ fn prepared_attribute_body_allocates_only_for_owned_output(
     #[case] address: Option<u64>,
     #[case] region: &str,
 ) {
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::{AttributeMessage, Dataspace, DatatypeLocation};
     use hdf5_pure_format::LengthWidth;
     use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
@@ -2494,7 +2494,7 @@ fn prepared_attribute_body_allocates_only_for_owned_output(
         dataspace: Dataspace::simple(dimensions.to_vec(), None).unwrap(),
         raw_data,
         datatype_location: address.map_or(DatatypeLocation::Inline, |address| {
-            DatatypeLocation::Committed(StoredAddress::new(address))
+            DatatypeLocation::Committed(RelativeAddress::new(address))
         }),
     };
     let widths = FormatWidths {
@@ -3029,9 +3029,9 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
     let end = (start + capacity).div_ceil(4_096) * 4_096;
     superblock.eof_address = u64::try_from(end).unwrap();
     superblock.superblock_extension_address =
-        Some(StoredAddress::new(u64::try_from(start).unwrap()));
-    info.eoa_pre_fsm = Some(hdf5_pure::DecodedStoredAddress::Defined(
-        StoredAddress::new(u64::try_from(end).unwrap()),
+        Some(RelativeAddress::new(u64::try_from(start).unwrap()));
+    info.eoa_pre_fsm = Some(hdf5_pure::DecodedRelativeAddress::Defined(
+        RelativeAddress::new(u64::try_from(end).unwrap()),
     ));
     let mut header = Header::new()
         .flags(flags)

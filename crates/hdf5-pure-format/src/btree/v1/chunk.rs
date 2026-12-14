@@ -2,7 +2,7 @@ use hdf5_pure_core::__private::{Address, ReadAt};
 use hdf5_pure_core::MetadataBytes;
 
 use super::header::{self, BTreeV1NodeHeader, BTreeV1NodeType};
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
@@ -151,7 +151,7 @@ impl<'a> BTreeV1ChunkNode<'a> {
     /// out when they check the length of the node.
     pub fn entries(
         &self,
-    ) -> impl ExactSizeIterator<Item = Result<(BTreeV1ChunkKey<'a>, StoredAddress), FormatError>> + 'a
+    ) -> impl ExactSizeIterator<Item = Result<(BTreeV1ChunkKey<'a>, RelativeAddress), FormatError>> + 'a
     {
         let layout = self.layout;
         let body = self.body;
@@ -167,7 +167,7 @@ impl<'a> BTreeV1ChunkNode<'a> {
     /// An item is an error where the item of [`entries`](Self::entries) is.
     pub fn children(
         &self,
-    ) -> impl ExactSizeIterator<Item = Result<StoredAddress, FormatError>> + 'a {
+    ) -> impl ExactSizeIterator<Item = Result<RelativeAddress, FormatError>> + 'a {
         self.entries().map(|entry| entry.map(|(_, child)| child))
     }
 
@@ -198,7 +198,7 @@ impl<'a> BTreeV1ChunkNode<'a> {
     pub fn child_ranges(
         &self,
     ) -> impl ExactSizeIterator<
-        Item = Result<(BTreeV1ChunkKey<'a>, StoredAddress, BTreeV1ChunkKey<'a>), FormatError>,
+        Item = Result<(BTreeV1ChunkKey<'a>, RelativeAddress, BTreeV1ChunkKey<'a>), FormatError>,
     > + 'a {
         let layout = self.layout;
         let body = self.body;
@@ -375,12 +375,12 @@ impl ChunkNodeLayout {
     fn split_entry<'a>(
         &self,
         entry: &'a [u8],
-    ) -> Result<(BTreeV1ChunkKey<'a>, StoredAddress), FormatError> {
+    ) -> Result<(BTreeV1ChunkKey<'a>, RelativeAddress), FormatError> {
         let internal =
             || FormatError::Internal("a chunk node entry is shorter than its key".into());
         let (key, child) = entry.split_at_checked(self.key_size).ok_or_else(internal)?;
         let address = bytes::read_offset_width(child, 0, self.offset_width)?;
-        Ok((self.parse_key(key)?, StoredAddress::new(address)))
+        Ok((self.parse_key(key)?, RelativeAddress::new(address)))
     }
 
     fn parse_key<'a>(&self, key: &'a [u8]) -> Result<BTreeV1ChunkKey<'a>, FormatError> {

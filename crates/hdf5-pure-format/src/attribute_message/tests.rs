@@ -9,8 +9,8 @@ use test_util::shared_message::{COMMITTED, HEAP};
 
 use super::message::*;
 use super::read;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::codec::{DecodePrefix, Encode};
 use crate::dataspace::Dataspace;
 use crate::datatype::byte_order::DatatypeByteOrder;
@@ -338,7 +338,7 @@ fn a_shared_datatype_field_is_resolved_not_decoded() {
     ));
     assert_eq!(
         attr.datatype_location,
-        DatatypeLocation::Committed(StoredAddress::new(0x320)),
+        DatatypeLocation::Committed(RelativeAddress::new(0x320)),
         "the attribute must record which committed object it named, not just that it named one"
     );
 }
@@ -488,7 +488,7 @@ fn a_truncated_attribute_payload_is_rejected() {
     attribute::Flags::NONE
 )]
 #[case::committed(
-    DatatypeLocation::Committed(StoredAddress::new(800)),
+    DatatypeLocation::Committed(RelativeAddress::new(800)),
     datatype::committed_reference(800),
     attribute::Flags::SHARED_DATATYPE
 )]
@@ -664,7 +664,7 @@ fn datatype_inspection_resolves_shared_fields_once(#[case] reject: bool) {
         assert_eq!(parsed.raw_data, b"abcd");
         assert_eq!(
             parsed.datatype_location,
-            DatatypeLocation::Committed(StoredAddress::new(0x320))
+            DatatypeLocation::Committed(RelativeAddress::new(0x320))
         );
         assert_eq!(parsed.dataspace, Dataspace::scalar());
     }
@@ -744,7 +744,7 @@ fn committed_reference(address: u64) -> SharedMessageRef {
     SharedMessageRef {
         version: 2,
         ref_type: COMMITTED,
-        location: SharedLocation::ObjectHeader(StoredAddress::new(address)),
+        location: SharedLocation::ObjectHeader(RelativeAddress::new(address)),
     }
 }
 

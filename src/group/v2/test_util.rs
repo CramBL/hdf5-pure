@@ -5,7 +5,7 @@ use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::convert::Narrow;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::fractal_heap::test_source::ObservedSource;
@@ -93,7 +93,7 @@ pub(super) fn assert_dense_walk(bytes: Vec<u8>, region: &str) {
 }
 
 /// Returns group `g`'s object header, dense-link info, heap address, and file widths.
-fn dense_link_info(bytes: &[u8]) -> (ObjectHeader, LinkInfoMessage, StoredAddress, FormatWidths) {
+fn dense_link_info(bytes: &[u8]) -> (ObjectHeader, LinkInfoMessage, RelativeAddress, FormatWidths) {
     let superblock = crate::superblock::read(bytes).unwrap().superblock;
     let widths = test_widths(&superblock);
     let group_addr = group_v2::resolve_path_any_from_bytes(

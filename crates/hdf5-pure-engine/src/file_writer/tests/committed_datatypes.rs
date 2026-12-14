@@ -160,7 +160,7 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
     );
     assert_eq!(
         msg.data,
-        write::SharedReference::object_header(OFFSET_WIDTH, StoredAddress::new(type_addr))
+        write::SharedReference::object_header(OFFSET_WIDTH, RelativeAddress::new(type_addr))
             .unwrap()
             .to_bytes()
             .unwrap(),

@@ -36,9 +36,9 @@ use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::FileSpaceInfoFields;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DEFAULT_THRESHOLD;
@@ -237,7 +237,7 @@ fn c_written_fixed_width_root_updates_reach_stable_physical_length(
             .iter()
             .zip(sections.sections())
         {
-            let _: StoredAddress = stored.address();
+            let _: RelativeAddress = stored.address();
             let _: PhysicalAddress = physical.address();
             assert_eq!(
                 physical.address().get(),
@@ -620,7 +620,7 @@ fn created_page_tail_survives_reference_library_mutation(
     if !c_created && page == 512 && attribute_len == 18 && (raw_len == 511 || raw_len == 513) {
         assert_eq!(
             file.file_space_info().unwrap().unwrap().manager_addrs[0],
-            hdf5_pure::DecodedStoredAddress::Undefined
+            hdf5_pure::DecodedRelativeAddress::Undefined
         );
         let pages = if raw_len == 511 { 2 } else { 3 };
         assert_eq!(file.file_size(), base + pages * page);
@@ -2245,8 +2245,8 @@ fn c_library_reads_managers_we_placed_mid_file() {
         .manager_addrs
         .iter()
         .filter_map(|&a| match a {
-            hdf5_pure::DecodedStoredAddress::Defined(stored) => Some(stored.get()),
-            hdf5_pure::DecodedStoredAddress::Undefined => None,
+            hdf5_pure::DecodedRelativeAddress::Defined(stored) => Some(stored.get()),
+            hdf5_pure::DecodedRelativeAddress::Undefined => None,
         })
         .collect();
     assert!(!managers.is_empty(), "the file has free space to record");
@@ -2530,7 +2530,7 @@ fn the_serializer_writes_the_message_libhdf5_writes_at_the_widths_of_its_file(
     assert!(
         info.manager_addrs
             .iter()
-            .any(|&addr| matches!(addr, hdf5_pure::DecodedStoredAddress::Defined(_))),
+            .any(|&addr| matches!(addr, hdf5_pure::DecodedRelativeAddress::Defined(_))),
         "libhdf5 records a manager for the deleted dataset's space"
     );
     let encoded = hdf5_pure_format::__private::write::FileSpaceInfo::new(widths, &info)
@@ -2599,8 +2599,8 @@ fn libhdf5_truncates_the_maximum_section_size_and_writes_section_sizes_as_wide_a
     let headers: Vec<FreeSpaceManagerHeader> = manager_addrs
         .into_iter()
         .filter_map(|addr| match addr {
-            hdf5_pure::DecodedStoredAddress::Defined(stored) => Some(stored),
-            hdf5_pure::DecodedStoredAddress::Undefined => None,
+            hdf5_pure::DecodedRelativeAddress::Defined(stored) => Some(stored),
+            hdf5_pure::DecodedRelativeAddress::Undefined => None,
         })
         .map(|stored| {
             FreeSpaceManagerHeader::parse(widths, &bytes[usize::try_from(stored.get()).unwrap()..])
@@ -2793,7 +2793,7 @@ fn the_free_sections_libhdf5_persists_are_read_at_the_widths_of_its_file(
     let free = assert_supported_free_sections(&path);
     let reader = File::open(&path).unwrap();
     let width = reader.superblock().offset_size;
-    let undefined = StoredAddress::undefined(width);
+    let undefined = RelativeAddress::undefined(width);
     let expected = FormatError::DefinedAddressIsUndefined {
         address: undefined.get(),
         offset_size: width.get(),
@@ -2896,8 +2896,8 @@ fn the_sections_libhdf5_persists_in_an_oversized_section_list_are_read() {
         .manager_addrs
         .iter()
         .filter_map(|&addr| match addr {
-            hdf5_pure::DecodedStoredAddress::Defined(stored) => Some(stored),
-            hdf5_pure::DecodedStoredAddress::Undefined => None,
+            hdf5_pure::DecodedRelativeAddress::Defined(stored) => Some(stored),
+            hdf5_pure::DecodedRelativeAddress::Undefined => None,
         })
         .map(|stored| {
             let header = FreeSpaceManagerHeader::parse(
@@ -2957,8 +2957,8 @@ fn libhdf5_loads_the_managers_the_serializer_writes_at_the_widths_of_its_file(
         .manager_addrs
         .iter()
         .filter_map(|&addr| match addr {
-            hdf5_pure::DecodedStoredAddress::Defined(stored) => Some(stored.get()),
-            hdf5_pure::DecodedStoredAddress::Undefined => None,
+            hdf5_pure::DecodedRelativeAddress::Defined(stored) => Some(stored.get()),
+            hdf5_pure::DecodedRelativeAddress::Undefined => None,
         })
         .collect();
     drop(file);
@@ -2973,14 +2973,14 @@ fn libhdf5_loads_the_managers_the_serializer_writes_at_the_widths_of_its_file(
         let manager_sections = hdf5_pure_format::__private::parse_section_info(
             widths,
             &bytes[fsse_at..fsse_at + fsse_used],
-            StoredAddress::new(addr),
+            RelativeAddress::new(addr),
             &header,
         )
         .unwrap();
         let (fshd, fsse) = hdf5_pure_format::__private::serialize_free_space_manager(
             widths,
             &manager_sections,
-            StoredAddress::new(addr),
+            RelativeAddress::new(addr),
             header.section_list_addr(),
             SECTION_CLASS_SIMPLE,
         )
@@ -3127,8 +3127,8 @@ fn enlarged_section_list_file(path: &Path, userblock: u64) -> (PersistedFreeSect
         .manager_addrs
         .iter()
         .filter_map(|&addr| match addr {
-            hdf5_pure::DecodedStoredAddress::Defined(stored) => Some(stored),
-            hdf5_pure::DecodedStoredAddress::Undefined => None,
+            hdf5_pure::DecodedRelativeAddress::Defined(stored) => Some(stored),
+            hdf5_pure::DecodedRelativeAddress::Undefined => None,
         })
         .map(|stored| {
             let at = usize::try_from(base.resolve(stored).unwrap().get()).unwrap();
@@ -3404,8 +3404,8 @@ fn deleted_dataset_manager_block(path: &std::path::Path, block: ManagerBlock) ->
     let (fshd_at, header) = manager_addrs
         .into_iter()
         .filter_map(|addr| match addr {
-            hdf5_pure::DecodedStoredAddress::Defined(stored) => Some(stored),
-            hdf5_pure::DecodedStoredAddress::Undefined => None,
+            hdf5_pure::DecodedRelativeAddress::Defined(stored) => Some(stored),
+            hdf5_pure::DecodedRelativeAddress::Undefined => None,
         })
         .map(|stored| {
             let at = usize::try_from(stored.get()).unwrap();
@@ -3576,7 +3576,7 @@ fn unmanaged_file_space_info(strategy: FileSpaceStrategy) -> FileSpaceInfo {
         threshold: DEFAULT_THRESHOLD,
         page_size: FileSpacePageSize::DEFAULT,
         page_end_meta_threshold: 0,
-        eoa_pre_fsm: Some(hdf5_pure::DecodedStoredAddress::Undefined),
+        eoa_pre_fsm: Some(hdf5_pure::DecodedRelativeAddress::Undefined),
         manager_addrs: Vec::new(),
     }
     .build()
@@ -3689,7 +3689,7 @@ fn assert_version_0_free_space_reads_as_libhdf5_reads_it(
     let freed =
         write_c_persisted_with_a_hole(&path, Driver::Sec2, sizeof_addr, sizeof_size, userblock);
     let undefined =
-        StoredAddress::undefined(OffsetWidth::try_from(sizeof_addr as u8).unwrap()).get();
+        RelativeAddress::undefined(OffsetWidth::try_from(sizeof_addr as u8).unwrap()).get();
     let version_1 = rewrite_as_version_0(
         &path,
         Widths::new(sizeof_addr.into(), sizeof_size.into()),
@@ -3901,7 +3901,7 @@ fn libhdf5_reads_its_file_after_an_edit_reuses_the_free_space_it_persisted(
         .zip(persisted.free_sections().sections())
     {
         let _: PhysicalAddress = physical.address();
-        let _: StoredAddress = stored.address();
+        let _: RelativeAddress = stored.address();
         assert_eq!(physical.address().get(), stored.address().get() + userblock);
         assert_eq!(physical.length(), stored.length());
     }
@@ -4073,7 +4073,7 @@ fn libhdf5_reads_its_paged_file_after_an_edit_reuses_the_free_space_it_persisted
     assert_eq!(reusable.section_count(), recovered.clone().count());
     for (physical, stored) in reusable.sections().iter().zip(recovered) {
         let _: PhysicalAddress = physical.address();
-        let _: StoredAddress = stored.address();
+        let _: RelativeAddress = stored.address();
         assert_eq!(physical.address().get(), stored.address().get() + userblock);
         assert_eq!(physical.length(), stored.length());
     }
@@ -4245,14 +4245,14 @@ fn rewrite_as_version_0(path: &Path, widths: Widths, undefined: u64) -> FileSpac
         .split_at(file_space_info::VERSION_0_MANAGERS);
     assert_eq!(
         unused,
-        [hdf5_pure::DecodedStoredAddress::Undefined;
+        [hdf5_pure::DecodedRelativeAddress::Undefined;
             NUM_FILE_FSM_MANAGERS - file_space_info::VERSION_0_MANAGERS]
     );
     let v0_raw_managers: Vec<u64> = version_0_managers
         .iter()
         .map(|&m| match m {
-            hdf5_pure::DecodedStoredAddress::Defined(addr) => addr.get(),
-            hdf5_pure::DecodedStoredAddress::Undefined => undefined,
+            hdf5_pure::DecodedRelativeAddress::Defined(addr) => addr.get(),
+            hdf5_pure::DecodedRelativeAddress::Undefined => undefined,
         })
         .collect();
     file_space_info::replace_message(
@@ -4284,7 +4284,7 @@ fn version_0_mapped(
     strategy: FileSpaceStrategy,
     persist: bool,
     threshold: u64,
-    manager_addrs: Vec<hdf5_pure::DecodedStoredAddress>,
+    manager_addrs: Vec<hdf5_pure::DecodedRelativeAddress>,
 ) -> FileSpaceInfo {
     FileSpaceInfoFields {
         strategy,
@@ -5133,7 +5133,7 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
         assert_eq!(ours.file_size(), len, "{label}: superblock EOF matches");
         let free_ours = ours.persisted_free_sections().unwrap().unwrap();
         for section in free_ours.free_sections().sections() {
-            let _: StoredAddress = section.address();
+            let _: RelativeAddress = section.address();
             let (addr, size) = (section.address().get(), section.length().get());
             assert!(
                 addr + size <= len,
@@ -5643,11 +5643,11 @@ fn a_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocation_for
             c_file.free_space(),
         ),
         (
-            Some(hdf5_pure::DecodedStoredAddress::Defined(
-                hdf5_pure::StoredAddress::new(len)
+            Some(hdf5_pure::DecodedRelativeAddress::Defined(
+                hdf5_pure::RelativeAddress::new(len)
             )),
             len,
-            vec![hdf5_pure::DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS],
+            vec![hdf5_pure::DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS],
             0,
             vec![1; 100],
             0
@@ -6002,11 +6002,11 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
             c_free_space,
         ),
         (
-            Some(hdf5_pure::DecodedStoredAddress::Defined(
-                hdf5_pure::StoredAddress::new(len)
+            Some(hdf5_pure::DecodedRelativeAddress::Defined(
+                hdf5_pure::RelativeAddress::new(len)
             )),
             len,
-            vec![hdf5_pure::DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS],
+            vec![hdf5_pure::DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS],
             0,
             vec![1; PAGE_ELEMENTS],
             0
@@ -6161,7 +6161,7 @@ fn c_create_n(file: &libhdf5::File) {
 }
 
 fn assert_section_map(
-    sections: &FreeSections<StoredAddress>,
+    sections: &FreeSections<RelativeAddress>,
     expected: &[(u64, u64)],
     boundary: u64,
 ) {
@@ -6178,18 +6178,18 @@ fn assert_section_map(
         assert!(address >= previous_end);
         previous_end = address.checked_add(length).unwrap();
         assert!(previous_end <= boundary);
-        let _: StoredAddress = section.address();
+        let _: RelativeAddress = section.address();
         assert_eq!(section.address().get(), address);
         assert_eq!(section.length().get(), length);
     }
 }
 
-fn covered_free_bytes(sections: &FreeSections<StoredAddress>, extent: &Range<u64>) -> u64 {
+fn covered_free_bytes(sections: &FreeSections<RelativeAddress>, extent: &Range<u64>) -> u64 {
     sections
         .sections()
         .iter()
         .map(|section| {
-            let _: StoredAddress = section.address();
+            let _: RelativeAddress = section.address();
             section
                 .end_address()
                 .get()
@@ -6212,7 +6212,7 @@ fn assert_supported_free_sections(path: &Path) -> PersistedFreeSections {
         .unwrap();
     assert_eq!(buffered, streamed);
     let all = buffered.free_sections();
-    let _: &FreeSections<StoredAddress> = all;
+    let _: &FreeSections<RelativeAddress> = all;
     assert_eq!(
         buffered
             .managers()

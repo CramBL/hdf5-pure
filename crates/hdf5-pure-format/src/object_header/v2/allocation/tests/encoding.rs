@@ -11,7 +11,7 @@ use super::super::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
 use super::support::{
     self, EmptyRecords, FOUR_BYTE_CHUNK_SIZE, TRACKED, TRACKED_FLAGS, TWO_BYTE_CHUNK_SIZE,
 };
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::convert::Narrow;
 use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 use crate::message_flags::MessageFlags;
@@ -50,7 +50,7 @@ fn one_chunk_matches_independent_bytes(
         test_util::checksum::append(&mut expected);
     }
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let address = StoredAddress::new(128);
+    let address = RelativeAddress::new(128);
     let len = (minimal.len() + extra).to_u64();
     let plan = if placed {
         ObjectHeaderAllocationGeometry::new(prefix, widths, &messages)
@@ -63,7 +63,7 @@ fn one_chunk_matches_independent_bytes(
     assert_eq!(plan.encode().unwrap(), expected);
     assert_eq!(
         plan.chunks().collect::<Vec<_>>(),
-        [(StoredAddress::new(128), expected.len().to_u64())]
+        [(RelativeAddress::new(128), expected.len().to_u64())]
     );
 }
 
@@ -82,7 +82,7 @@ fn continued_padding_matches_independent_bytes(
     let plan = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::with_layout(layout),
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         allocation.to_u64(),
         &messages,
     )
@@ -94,7 +94,7 @@ fn continued_padding_matches_independent_bytes(
     )
     .unwrap();
     let allocations = geometry
-        .contiguous_allocations(StoredAddress::new(128), allocation.to_u64())
+        .contiguous_allocations(RelativeAddress::new(128), allocation.to_u64())
         .unwrap();
     assert_eq!(
         allocations
@@ -176,7 +176,7 @@ fn prefix_growth_uses_owned_capacity(
     let plan = ObjectHeaderAllocation::new(
         prefix,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         allocation.to_u64(),
         &records,
     )
@@ -215,7 +215,7 @@ fn padding_keeps_optional_fields_and_discards_old_nil_records(
     let plan = ObjectHeaderAllocation::new(
         prefix,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         131_123,
         &records,
     )
@@ -228,7 +228,7 @@ fn padding_keeps_optional_fields_and_discards_old_nil_records(
         )
         .unwrap()
         .into_placed_allocation(plan.chunks().enumerate().map(|(index, (_, len))| {
-            AddressRange::new(StoredAddress::new(128 + index.to_u64() * 262_144), len).unwrap()
+            AddressRange::new(RelativeAddress::new(128 + index.to_u64() * 262_144), len).unwrap()
         }))
         .unwrap()
     } else {
@@ -267,14 +267,14 @@ fn chunk_geometry_is_bounded_independently_of_native_coalescing(
     let plan = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         allocation,
         &records,
     )
     .unwrap();
     assert_eq!(plan.chunks().len(), count);
     let chunks = plan.chunks().collect::<Vec<_>>();
-    assert_eq!(chunks.first().unwrap().0, StoredAddress::new(128));
+    assert_eq!(chunks.first().unwrap().0, RelativeAddress::new(128));
     assert_eq!(
         chunks.last().unwrap().0.get() + chunks.last().unwrap().1,
         128 + allocation
@@ -299,7 +299,7 @@ fn root_size_width_matches_independent_thresholds(
     let plan = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         allocation,
         &records,
     )
@@ -332,7 +332,7 @@ fn the_first_continuation_has_independently_measured_geometry(
     let plan = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::with_layout(layout),
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         allocation,
         &records,
     )
@@ -340,8 +340,8 @@ fn the_first_continuation_has_independently_measured_geometry(
     assert_eq!(
         plan.chunks().collect::<Vec<_>>(),
         [
-            (StoredAddress::new(128), root_len),
-            (StoredAddress::new(128 + root_len), child_len)
+            (RelativeAddress::new(128), root_len),
+            (RelativeAddress::new(128 + root_len), child_len)
         ]
     );
     let expected_root = independent::Header::new()
@@ -386,7 +386,7 @@ fn empty_chunks_match_independent_zero_body_or_nil_bytes(
     let plan = ObjectHeaderAllocation::new(
         prefix,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         allocation,
         &records,
     )
@@ -399,7 +399,7 @@ fn empty_chunks_match_independent_zero_body_or_nil_bytes(
     assert_eq!(plan.encode().unwrap(), expected);
     assert_eq!(
         plan.chunks().collect::<Vec<_>>(),
-        [(StoredAddress::new(128), allocation)]
+        [(RelativeAddress::new(128), allocation)]
     );
 }
 
@@ -454,13 +454,12 @@ fn chosen_chunks_match_independent_bytes(
     };
     let plan = if separated {
         geometry.into_placed_allocation(
-            addresses
-                .into_iter()
-                .zip(lengths)
-                .map(|(address, len)| AddressRange::new(StoredAddress::new(address), len).unwrap()),
+            addresses.into_iter().zip(lengths).map(|(address, len)| {
+                AddressRange::new(RelativeAddress::new(address), len).unwrap()
+            }),
         )
     } else {
-        geometry.into_chunked_allocation(StoredAddress::new(128), lengths.iter().sum(), &lengths)
+        geometry.into_chunked_allocation(RelativeAddress::new(128), lengths.iter().sum(), &lengths)
     }
     .unwrap();
     assert_eq!(
@@ -468,7 +467,7 @@ fn chosen_chunks_match_independent_bytes(
         addresses
             .into_iter()
             .zip(lengths)
-            .map(|(address, len)| (StoredAddress::new(address), len))
+            .map(|(address, len)| (RelativeAddress::new(address), len))
             .collect::<Vec<_>>()
     );
     let chunks = plan.chunks().collect::<Vec<_>>();

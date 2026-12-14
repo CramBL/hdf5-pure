@@ -7,10 +7,10 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::ReadAt;
 #[cfg(test)]
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 #[cfg(test)]
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
@@ -37,11 +37,11 @@ pub(super) fn read_persisted_sections_from_slice(
     data: &[u8],
     widths: FormatWidths,
     base: BaseAddress,
-    manager_addrs: &[DecodedStoredAddress],
+    manager_addrs: &[DecodedRelativeAddress],
 ) -> Result<Vec<FreeSection>, FormatError> {
     let mut sections = Vec::new();
     for &addr in manager_addrs {
-        let DecodedStoredAddress::Defined(addr) = addr else {
+        let DecodedRelativeAddress::Defined(addr) = addr else {
             continue;
         };
         let a = base.resolve(addr)?.get().to_usize()?;
@@ -105,7 +105,7 @@ pub type PersistedSections = (Vec<FreeSection>, Vec<FileRange>);
 /// and [`parse_section_info`](hdf5_pure_format::__private::parse_section_info) for each block.
 pub fn read_persisted_sections(
     view: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
-    manager_addrs: &[DecodedStoredAddress],
+    manager_addrs: &[DecodedRelativeAddress],
 ) -> Result<PersistedSections, FormatError> {
     let widths = view.widths();
     let mut sections = Vec::new();
@@ -130,7 +130,7 @@ pub fn read_persisted_sections(
 /// [`read_persisted_sections`].
 pub fn read_persisted_allocations(
     view: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
-    manager_addrs: &[DecodedStoredAddress],
+    manager_addrs: &[DecodedRelativeAddress],
 ) -> Result<Vec<FileRange>, FormatError> {
     let widths = view.widths();
     read_persisted_with_sections(view, manager_addrs, |address, header, bytes| {
@@ -155,9 +155,9 @@ pub fn read_persisted_allocations(
 /// of [`read_persisted_sections`].
 fn read_persisted_with_sections(
     view: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
-    manager_addrs: &[DecodedStoredAddress],
+    manager_addrs: &[DecodedRelativeAddress],
     mut read_sections: impl FnMut(
-        StoredAddress,
+        RelativeAddress,
         &FreeSpaceManagerHeader,
         &[u8],
     ) -> Result<(), FormatError>,
@@ -168,7 +168,7 @@ fn read_persisted_with_sections(
     let mut blocks = Vec::new();
     let hdr_len = hdf5_pure_format::__private::free_space_manager_header_len(widths);
     for &addr in manager_addrs {
-        let DecodedStoredAddress::Defined(addr) = addr else {
+        let DecodedRelativeAddress::Defined(addr) = addr else {
             continue;
         };
         let a = context.to_physical(addr)?;

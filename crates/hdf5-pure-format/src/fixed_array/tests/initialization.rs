@@ -10,8 +10,8 @@ use super::support::CHUNK_BYTES;
 use super::support::DATA_AT;
 use super::support::HEADER_AT;
 use super::support::PAGE_BITS;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::chunk_record::ChunkRecord;
 use crate::error::FormatError;
 use crate::fixed_array::FixedArrayDataBlock;
@@ -47,7 +47,10 @@ fn initialized_page_emission_matches_independent_bytes(
         .with_page_bits(PAGE_BITS)
         .unwrap();
     let placed = plan
-        .place(StoredAddress::new(HEADER_AT), StoredAddress::new(DATA_AT))
+        .place(
+            RelativeAddress::new(HEADER_AT),
+            RelativeAddress::new(DATA_AT),
+        )
         .unwrap();
     let encoded_header = placed.serialize_header().unwrap();
     assert_eq!(
@@ -65,7 +68,7 @@ fn initialized_page_emission_matches_independent_bytes(
     let page = block.page_for_slot(first).unwrap().unwrap();
     let slot = if first == 0 { 7 } else { 16 };
     let record = ChunkRecord {
-        address: StoredAddress::new(0x3456),
+        address: RelativeAddress::new(0x3456),
         stored_size: 255,
         filter_mask: 0x1122_3344,
     };
@@ -120,9 +123,9 @@ fn initialized_page_emission_matches_independent_bytes(
 }
 
 #[rstest]
-#[case::size(Some(ChunkRecord { address: StoredAddress::new(32), stored_size: 65_536, filter_mask: 0 }), FormatError::LengthTooLarge { length: 65_536, length_size: 2 })]
-#[case::sentinel(Some(ChunkRecord { address: StoredAddress::new(65_535), stored_size: 1, filter_mask: 0 }), FormatError::DefinedAddressIsUndefined { address: 65_535, offset_size: 2 })]
-#[case::address(Some(ChunkRecord { address: StoredAddress::new(65_536), stored_size: 1, filter_mask: 0 }), FormatError::AddressTooLarge { address: 65_536, offset_size: 2 })]
+#[case::size(Some(ChunkRecord { address: RelativeAddress::new(32), stored_size: 65_536, filter_mask: 0 }), FormatError::LengthTooLarge { length: 65_536, length_size: 2 })]
+#[case::sentinel(Some(ChunkRecord { address: RelativeAddress::new(65_535), stored_size: 1, filter_mask: 0 }), FormatError::DefinedAddressIsUndefined { address: 65_535, offset_size: 2 })]
+#[case::address(Some(ChunkRecord { address: RelativeAddress::new(65_536), stored_size: 1, filter_mask: 0 }), FormatError::AddressTooLarge { address: 65_536, offset_size: 2 })]
 fn page_emission_rejects_a_later_record_before_writing(
     #[case] record: Option<ChunkRecord>,
     #[case] expected: FormatError,
@@ -163,7 +166,7 @@ fn page_emission_rejects_a_later_record_before_writing(
         &[
             None,
             Some(ChunkRecord {
-                address: StoredAddress::new(65_534),
+                address: RelativeAddress::new(65_534),
                 stored_size: 65_535,
                 filter_mask: u32::MAX,
             }),
@@ -207,7 +210,7 @@ fn initialized_page_emission_bounds_its_windows() {
     page.emit_records::<FormatError>(
         &window,
         &[Some(ChunkRecord {
-            address: StoredAddress::new(32),
+            address: RelativeAddress::new(32),
             stored_size: CHUNK_BYTES,
             filter_mask: 0,
         })],
@@ -266,7 +269,7 @@ fn empty_emission_preserves_parsed_geometry_and_independent_widths(
     assert_eq!(header.page_bits(), PAGE_BITS);
     assert!(header.data_block().is_none());
     let placement = header
-        .initialization_at(StoredAddress::new(DATA_AT))
+        .initialization_at(RelativeAddress::new(DATA_AT))
         .unwrap();
     let encoded_header = placement.serialize_header().unwrap();
     assert_eq!(
@@ -343,7 +346,10 @@ fn empty_emission_bounds_output_windows(
     )
     .unwrap();
     let placed = plan
-        .place(StoredAddress::new(HEADER_AT), StoredAddress::new(DATA_AT))
+        .place(
+            RelativeAddress::new(HEADER_AT),
+            RelativeAddress::new(DATA_AT),
+        )
         .unwrap();
     let mut total = 0;
     let mut calls = 0;
@@ -412,7 +418,7 @@ fn parsed_initialization_rejects_unrepresentable_allocations(
     let header = support::parse_header(widths, 512, &input);
     assert_eq!(
         header
-            .initialization_at(StoredAddress::new(at))
+            .initialization_at(RelativeAddress::new(at))
             .unwrap_err(),
         expected
     );
@@ -444,7 +450,7 @@ fn parsed_initialization_rejects_an_overflowing_collection() {
         ),
     );
     let error = header
-        .initialization_at(StoredAddress::new(DATA_AT))
+        .initialization_at(RelativeAddress::new(DATA_AT))
         .unwrap_err();
     assert!(
         matches!(error, FormatError::InvalidFixedArrayGeometry),
@@ -464,7 +470,10 @@ fn empty_emission_stops_at_the_original_sink_error(#[case] format: bool) {
     )
     .unwrap();
     let placement = plan
-        .place(StoredAddress::new(HEADER_AT), StoredAddress::new(DATA_AT))
+        .place(
+            RelativeAddress::new(HEADER_AT),
+            RelativeAddress::new(DATA_AT),
+        )
         .unwrap();
     let mut calls = 0;
     let error = placement

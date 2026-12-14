@@ -2,8 +2,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use crate::__private as format_boundary;
-use crate::address::DecodedStoredAddress;
-use crate::address::StoredAddress;
+use crate::address::DecodedRelativeAddress;
+use crate::address::RelativeAddress;
 use crate::attribute_info::AttributeCreationOrderIndex;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::AttributeMessage;
@@ -141,15 +141,15 @@ impl DenseAttrPlan {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::FormatError;
     /// use hdf5_pure_format::__private::{dense_attrs_plan, DenseAttrCreationOrder};
     ///
     /// let plan = dense_attrs_plan(&[], DenseAttrCreationOrder::Untracked)?;
     /// let mut next = 0x8000;
     /// let addresses: Vec<_> = plan.block_lengths().map(|length| {
-    ///     let address = StoredAddress::new(next);
+    ///     let address = RelativeAddress::new(next);
     ///     next += length + 256;
     ///     address
     /// }).collect();
@@ -164,7 +164,7 @@ impl DenseAttrPlan {
     /// ```
     pub fn place(
         &self,
-        addresses: &[StoredAddress],
+        addresses: &[RelativeAddress],
     ) -> Result<DenseAttrPlacement<'_>, FormatError> {
         DenseAttrPlacement::new(self, addresses)
     }
@@ -186,14 +186,14 @@ impl DenseAttrPlan {
     /// [`u64::MAX`].
     pub fn attribute_info_for_heap(
         &self,
-        heap_address: StoredAddress,
+        heap_address: RelativeAddress,
     ) -> Result<AttributeInfoMessage, FormatError> {
         self.extent(heap_address)?;
         AttributeInfoMessage::new(
             self.geometry.widths().offsets,
             self.geometry.indexes().next_index(),
-            DecodedStoredAddress::Defined(heap_address),
-            DecodedStoredAddress::Defined(
+            DecodedRelativeAddress::Defined(heap_address),
+            DecodedRelativeAddress::Defined(
                 heap_address.checked_add(self.geometry.offsets().btree_off)?,
             ),
             if self.geometry.indexes().indexed() {
@@ -211,7 +211,7 @@ impl DenseAttrPlan {
     /// # Errors
     ///
     /// Returns the start and exclusive-end errors of [`Self::block_end`].
-    fn extent(&self, base: StoredAddress) -> Result<(), FormatError> {
+    fn extent(&self, base: RelativeAddress) -> Result<(), FormatError> {
         self.block_end(base, self.geometry().offsets().total_len)
             .map(|_| ())
     }
@@ -227,11 +227,11 @@ impl DenseAttrPlan {
     /// [`FormatError::OffsetOverflow`] if the end exceeds [`u64::MAX`].
     pub(super) fn block_end(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         length: u64,
     ) -> Result<u64, FormatError> {
         let offsets = self.geometry().widths().offsets;
-        let maximum = StoredAddress::undefined(offsets).get();
+        let maximum = RelativeAddress::undefined(offsets).get();
         if address.get() == maximum {
             return Err(FormatError::DefinedAddressIsUndefined {
                 address: address.get(),

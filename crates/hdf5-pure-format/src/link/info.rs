@@ -6,7 +6,7 @@
 //!
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_linkinfo
 
-use crate::address::{DecodedStoredAddress, StoredAddress};
+use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
@@ -24,9 +24,9 @@ pub struct LinkInfoMessage {
     offset_width: OffsetWidth,
     flags: u8,
     max_creation_order: u64,
-    fractal_heap_address: StoredAddress,
-    btree_name_index_address: StoredAddress,
-    creation_order_index: StoredAddress,
+    fractal_heap_address: RelativeAddress,
+    btree_name_index_address: RelativeAddress,
+    creation_order_index: RelativeAddress,
 }
 
 impl LinkInfoMessage {
@@ -44,17 +44,17 @@ impl LinkInfoMessage {
     pub fn new(
         offset_width: OffsetWidth,
         max_creation_order: Option<u64>,
-        fractal_heap_address: Option<StoredAddress>,
-        btree_name_index_address: Option<StoredAddress>,
+        fractal_heap_address: Option<RelativeAddress>,
+        btree_name_index_address: Option<RelativeAddress>,
         creation_order_index: LinkCreationOrderIndex,
     ) -> Result<Self, FormatError> {
-        let stored = |address: Option<StoredAddress>| {
+        let stored = |address: Option<RelativeAddress>| {
             address
                 .map_or(
-                    DecodedStoredAddress::Undefined,
-                    DecodedStoredAddress::Defined,
+                    DecodedRelativeAddress::Undefined,
+                    DecodedRelativeAddress::Defined,
                 )
-                .to_stored(offset_width)
+                .to_relative(offset_width)
         };
         let heap = stored(fractal_heap_address)?;
         let name_index = stored(btree_name_index_address)?;
@@ -81,7 +81,7 @@ impl LinkInfoMessage {
         max_creation_order: Option<u64>,
         indexed: bool,
     ) -> Self {
-        let undefined = StoredAddress::undefined(offset_width);
+        let undefined = RelativeAddress::undefined(offset_width);
         Self::from_stored(
             offset_width,
             max_creation_order,
@@ -108,9 +108,9 @@ impl LinkInfoMessage {
     pub(crate) fn set_defined_address(
         &mut self,
         field: LinkInfoAddressField,
-        address: StoredAddress,
+        address: RelativeAddress,
     ) -> Result<(), FormatError> {
-        let address = DecodedStoredAddress::Defined(address).to_stored(self.offset_width)?;
+        let address = DecodedRelativeAddress::Defined(address).to_relative(self.offset_width)?;
         match field {
             LinkInfoAddressField::Heap => self.fractal_heap_address = address,
             LinkInfoAddressField::NameIndex => self.btree_name_index_address = address,
@@ -133,12 +133,12 @@ impl LinkInfoMessage {
     }
 
     /// Returns the dense link heap address, or [`None`] if undefined.
-    pub fn fractal_heap_address(&self) -> Option<StoredAddress> {
+    pub fn fractal_heap_address(&self) -> Option<RelativeAddress> {
         self.defined_address(self.fractal_heap_address)
     }
 
     /// Returns the name-index B-tree address, or [`None`] if undefined.
-    pub fn btree_name_index_address(&self) -> Option<StoredAddress> {
+    pub fn btree_name_index_address(&self) -> Option<RelativeAddress> {
         self.defined_address(self.btree_name_index_address)
     }
 
@@ -198,9 +198,9 @@ impl LinkInfoMessage {
     fn from_stored(
         offset_width: OffsetWidth,
         max_creation_order: Option<u64>,
-        fractal_heap_address: StoredAddress,
-        btree_name_index_address: StoredAddress,
-        creation_order_index: Option<StoredAddress>,
+        fractal_heap_address: RelativeAddress,
+        btree_name_index_address: RelativeAddress,
+        creation_order_index: Option<RelativeAddress>,
     ) -> Self {
         Self {
             offset_width,
@@ -210,11 +210,11 @@ impl LinkInfoMessage {
             fractal_heap_address,
             btree_name_index_address,
             creation_order_index: creation_order_index
-                .unwrap_or_else(|| StoredAddress::undefined(offset_width)),
+                .unwrap_or_else(|| RelativeAddress::undefined(offset_width)),
         }
     }
 
-    fn defined_address(&self, address: StoredAddress) -> Option<StoredAddress> {
+    fn defined_address(&self, address: RelativeAddress) -> Option<RelativeAddress> {
         (!address.is_undefined(self.offset_width)).then_some(address)
     }
 
@@ -334,14 +334,14 @@ pub enum LinkCreationOrderIndex {
     /// The body omits the creation-order index field.
     Absent,
     /// The body stores a defined index address.
-    Defined(StoredAddress),
+    Defined(RelativeAddress),
     /// The body stores the undefined address at its offset width.
     Undefined,
 }
 
 impl LinkCreationOrderIndex {
     /// Returns the defined index address when present.
-    pub const fn defined_address(self) -> Option<StoredAddress> {
+    pub const fn defined_address(self) -> Option<RelativeAddress> {
         if let Self::Defined(address) = self {
             Some(address)
         } else {

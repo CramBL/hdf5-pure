@@ -19,7 +19,7 @@ fn allocation_padding_retains_small_tails_and_promotes_complete_interiors(
     let tail = PagedTail {
         allocation: super::extent(PAGE, 3 * PAGE),
         post: super::paged_free_space(&[vec![], vec![], vec![]]),
-        final_eoa: StoredAddress::new(4 * PAGE),
+        final_eoa: RelativeAddress::new(4 * PAGE),
         appended: true,
         request: ReservationRequest::new(
             NonZeroByteLength::new(3 * PAGE).unwrap(),
@@ -63,7 +63,7 @@ fn allocation_padding_rejects_unowned_or_already_free_bytes(
     let tail = PagedTail {
         allocation: super::extent(PAGE, 3 * PAGE),
         post: super::paged_free_space(&[vec![(PAGE + 1, 1)], vec![], vec![]]),
-        final_eoa: StoredAddress::new(4 * PAGE),
+        final_eoa: RelativeAddress::new(4 * PAGE),
         appended: true,
         request: ReservationRequest::new(
             NonZeroByteLength::new(3 * PAGE).unwrap(),
@@ -87,7 +87,7 @@ fn allocation_padding_rejects_invalid_batches(
     let tail = PagedTail {
         allocation: super::extent(PAGE, 3 * PAGE),
         post: super::paged_free_space(&[vec![], vec![], vec![]]),
-        final_eoa: StoredAddress::new(4 * PAGE),
+        final_eoa: RelativeAddress::new(4 * PAGE),
         appended: true,
         request: ReservationRequest::new(
             NonZeroByteLength::new(3 * PAGE).unwrap(),

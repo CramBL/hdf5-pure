@@ -1,11 +1,11 @@
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_metadata::__private::AddressMap;
@@ -82,14 +82,14 @@ fn measured_allocations_preserve_native_manager_sections(
     let native_sections = format::parse_section_info(
         widths,
         &expected_list,
-        StoredAddress::new(header_address),
+        RelativeAddress::new(header_address),
         &native_header,
     )
     .unwrap();
     assert_eq!(
         native_sections,
         [format::FreeSection {
-            addr: StoredAddress::new(free_address),
+            addr: RelativeAddress::new(free_address),
             size: 1600,
         }]
     );
@@ -168,8 +168,8 @@ fn encoding_a_placed_manager_allocates_one_section_list_buffer() {
     assert_eq!(
         encoded.blocks(),
         [
-            (StoredAddress::new(header_address), header.as_slice()),
-            (StoredAddress::new(list_address), list.as_slice()),
+            (RelativeAddress::new(header_address), header.as_slice()),
+            (RelativeAddress::new(list_address), list.as_slice()),
         ]
     );
 }
@@ -272,7 +272,7 @@ fn independent_allocations_retain_complete_capacity_and_manager_identity(
             format::parse_section_info(widths, block.section_list(), block.header_address, &header)
                 .unwrap(),
             [format::FreeSection {
-                addr: StoredAddress::new(address),
+                addr: RelativeAddress::new(address),
                 size
             }]
         );
@@ -282,8 +282,8 @@ fn independent_allocations_retain_complete_capacity_and_manager_identity(
         bytes[list_start..list_start + block.section_list().len()]
             .copy_from_slice(block.section_list());
     }
-    let managers =
-        [512, 1024, 1536].map(|address| DecodedStoredAddress::Defined(StoredAddress::new(address)));
+    let managers = [512, 1024, 1536]
+        .map(|address| DecodedRelativeAddress::Defined(RelativeAddress::new(address)));
     let (sections, ranges) = free_space_manager::read_persisted_sections(
         PhysicalView::with_format(
             bytes.as_slice(),
@@ -299,15 +299,15 @@ fn independent_allocations_retain_complete_capacity_and_manager_identity(
         sections,
         [
             format::FreeSection {
-                addr: StoredAddress::new(100),
+                addr: RelativeAddress::new(100),
                 size: 200
             },
             format::FreeSection {
-                addr: StoredAddress::new(5000),
+                addr: RelativeAddress::new(5000),
                 size: 200
             },
             format::FreeSection {
-                addr: StoredAddress::new(8192),
+                addr: RelativeAddress::new(8192),
                 size: 4096
             },
         ]
@@ -334,7 +334,7 @@ fn empty_manager_placement_preserves_the_contiguous_start(#[case] start: u64) {
     let free = FreeList::new();
     let projection = ManagerProjection::new(AdmittedFreeSnapshot::flat(&free), widths).unwrap();
     assert_eq!(projection.block_lengths().len(), 0);
-    let plan = projection.into_plan(StoredAddress::new(start)).unwrap();
+    let plan = projection.into_plan(RelativeAddress::new(start)).unwrap();
     assert_eq!(plan.end_of_managers.get(), start);
     assert!(
         plan.slots
@@ -342,7 +342,9 @@ fn empty_manager_placement_preserves_the_contiguous_start(#[case] start: u64) {
             .all(|address| address.is_undefined(widths.offsets))
     );
     assert_eq!(
-        plan.encode(StoredAddress::new(start + 7)).unwrap().count(),
+        plan.encode(RelativeAddress::new(start + 7))
+            .unwrap()
+            .count(),
         0
     );
     let projection = ManagerProjection::new(AdmittedFreeSnapshot::flat(&free), widths).unwrap();
@@ -454,10 +456,10 @@ fn complete_allocations_can_end_at_the_widths_undefined_address() {
 #[test]
 fn surplus_capacity_cannot_cover_a_projected_free_section() {
     let plan = flat_projection(FormatWidths::from_sizes(8, 8).unwrap())
-        .into_plan(StoredAddress::new(500))
+        .into_plan(RelativeAddress::new(500))
         .unwrap();
     let error = plan
-        .encode(StoredAddress::new(3000))
+        .encode(RelativeAddress::new(3000))
         .map(|_| ())
         .unwrap_err();
     assert_eq!(
@@ -476,7 +478,7 @@ fn surplus_capacity_cannot_extend_a_nonfinal_section_list() {
         })
         .unwrap();
     let error = plan
-        .encode(StoredAddress::new(3500))
+        .encode(RelativeAddress::new(3500))
         .map(|_| ())
         .unwrap_err();
     assert_eq!(
@@ -529,5 +531,5 @@ fn paged_projection(widths: FormatWidths) -> ManagerProjection {
 }
 
 fn extent(start: u64, length: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(length)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
 }

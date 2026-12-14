@@ -8,8 +8,8 @@ use super::support::Fixture;
 use super::support::WIDTHS;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::chunk_record;
 use crate::chunk_record::ChunkRecord;
 use crate::chunk_record::IndexSlots;
@@ -93,13 +93,13 @@ fn a_page_parses_from_a_region_holding_only_that_page() {
 #[test]
 fn page_bitmap_equality_includes_the_owning_header() {
     let build_data_block = |header_address| {
-        let header_address = StoredAddress::new(header_address);
+        let header_address = RelativeAddress::new(header_address);
         let locator = FixedArrayHeaderLocator::new(WIDTHS, BaseAddress::ZERO, header_address);
         let [(_, header), (_, block)] = FixedArrayPlan::new(3, 8, WIDTHS, false)
             .unwrap()
             .with_page_bits(1)
             .unwrap()
-            .place(header_address, StoredAddress::new(256))
+            .place(header_address, RelativeAddress::new(256))
             .unwrap()
             .serialize_blocks(&IndexSlots::new(&[], &[], 3).unwrap())
             .unwrap();

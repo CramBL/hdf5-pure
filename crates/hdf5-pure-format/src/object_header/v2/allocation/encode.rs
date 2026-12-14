@@ -1,4 +1,4 @@
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes::UnexpectedEof;
 use crate::checksum;
 use crate::codec::{Encode, Sealed};
@@ -168,7 +168,7 @@ impl Sealed for ObjectHeaderChunkEncoding<'_> {}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ContinuationTarget {
-    pub(super) address: StoredAddress,
+    pub(super) address: RelativeAddress,
     pub(super) len: usize,
     pub(super) widths: FormatWidths,
 }

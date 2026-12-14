@@ -24,8 +24,8 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ReadAt;
 
-use crate::address::DecodedStoredAddress;
-use crate::address::StoredAddress;
+use crate::address::DecodedRelativeAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
@@ -87,7 +87,7 @@ const LOCATION_OBJECT_HEADER: u8 = 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SharedMessageTableMessage {
     /// The address of the master table.
-    pub table_address: StoredAddress,
+    pub table_address: RelativeAddress,
     /// The number of indexes in the master table. The master table does not store the count, so
     /// its parser takes it from the message.
     pub index_count: u8,
@@ -193,10 +193,10 @@ pub struct SohmIndexHeader {
     /// Whether [`index_address`](Self::index_address) is a list or a B-tree.
     pub kind: SohmIndexKind,
     /// The address of the list or the B-tree, or `None` while the index is empty.
-    pub index_address: Option<StoredAddress>,
+    pub index_address: Option<RelativeAddress>,
     /// The address of the fractal heap with the messages of the index, or `None` while the index
     /// is empty.
-    pub heap_address: Option<StoredAddress>,
+    pub heap_address: Option<RelativeAddress>,
 }
 
 impl SohmIndexHeader {
@@ -265,7 +265,7 @@ impl SohmTable {
     /// Returns [`FormatError::InvalidSohmIndexCount`] if `message.index_count` is 0 or above 8,
     /// any error from [`ReadAt::read_metadata`], and the errors of [`Self::decode_frame`].
     pub fn read_from_source(
-        source: &(impl ReadAt<StoredAddress> + ?Sized),
+        source: &(impl ReadAt<RelativeAddress> + ?Sized),
         message: &SharedMessageTableMessage,
         offset_width: OffsetWidth,
     ) -> Result<Self, FormatError> {
@@ -332,12 +332,12 @@ impl DecodePrefix<'_> for SohmTable {
             let btree_min = cursor.u16()?;
             let message_count = cursor.u16()?;
             let index_address = match cursor.decoded_address(offset_width)? {
-                DecodedStoredAddress::Defined(address) => Some(address),
-                DecodedStoredAddress::Undefined => None,
+                DecodedRelativeAddress::Defined(address) => Some(address),
+                DecodedRelativeAddress::Undefined => None,
             };
             let heap_address = match cursor.decoded_address(offset_width)? {
-                DecodedStoredAddress::Defined(address) => Some(address),
-                DecodedStoredAddress::Undefined => None,
+                DecodedRelativeAddress::Defined(address) => Some(address),
+                DecodedRelativeAddress::Undefined => None,
             };
             indexes.push(SohmIndexHeader {
                 message_type_flags,
@@ -440,7 +440,7 @@ pub enum SohmLocation {
         /// another message of its type in the header.
         creation_index: u16,
         /// The address of the object header.
-        address: StoredAddress,
+        address: RelativeAddress,
     },
 }
 
@@ -661,7 +661,7 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
-    use crate::address::StoredAddressExt;
+    use crate::address::RelativeAddressExt;
 
     /// Returns a master table with one header per index of `indexes`, checksum included.
     fn table_image(indexes: &[SohmIndexHeader]) -> Vec<u8> {
@@ -677,8 +677,8 @@ mod tests {
                 list_max: index.list_max,
                 btree_min: index.btree_min,
                 message_count: index.message_count,
-                index_address: index.index_address.map(StoredAddress::get),
-                heap_address: index.heap_address.map(StoredAddress::get),
+                index_address: index.index_address.map(RelativeAddress::get),
+                heap_address: index.heap_address.map(RelativeAddress::get),
             })
             .collect();
         sohm::table(&indexes, Widths::EIGHT)
@@ -699,8 +699,8 @@ mod tests {
             btree_min: 40,
             message_count: 2,
             kind: SohmIndexKind::List,
-            index_address: Some(StoredAddress::new(0x1234)),
-            heap_address: Some(StoredAddress::new(0x5678)),
+            index_address: Some(RelativeAddress::new(0x1234)),
+            heap_address: Some(RelativeAddress::new(0x5678)),
         }
     }
 
@@ -713,7 +713,7 @@ mod tests {
         data.push(3);
 
         let message = SharedMessageTableMessage::decode_frame(&data, OffsetWidth::Eight).unwrap();
-        assert_eq!(message.table_address, StoredAddress::new(0x400));
+        assert_eq!(message.table_address, RelativeAddress::new(0x400));
         assert_eq!(message.index_count, 3);
     }
 
@@ -860,7 +860,7 @@ mod tests {
         datatypes.message_type_flags = 1 << 3;
         let mut attributes = sample_index();
         attributes.message_type_flags = 1 << 12;
-        attributes.heap_address = Some(StoredAddress::new(0x9999));
+        attributes.heap_address = Some(RelativeAddress::new(0x9999));
         let table = SohmTable {
             indexes: vec![datatypes, attributes],
         };
@@ -870,11 +870,11 @@ mod tests {
                 .index_for(MessageType::ATTRIBUTE)
                 .unwrap()
                 .heap_address,
-            Some(StoredAddress::new(0x9999))
+            Some(RelativeAddress::new(0x9999))
         );
         assert_eq!(
             table.index_for(MessageType::DATATYPE).unwrap().heap_address,
-            Some(StoredAddress::new(0x5678))
+            Some(RelativeAddress::new(0x5678))
         );
         assert!(table.index_for(MessageType::FILL_VALUE).is_none());
     }
@@ -953,7 +953,7 @@ mod tests {
             SohmLocation::ObjectHeader {
                 message_type: 0x0C,
                 creation_index: 4,
-                address: StoredAddress::new(0x2000),
+                address: RelativeAddress::new(0x2000),
             }
         );
     }
@@ -1045,12 +1045,16 @@ mod tests {
     fn a_table_is_read_from_the_address_its_message_stores() {
         struct StoredSlice<'a>(&'a [u8]);
 
-        impl ReadAt<StoredAddress> for StoredSlice<'_> {
+        impl ReadAt<RelativeAddress> for StoredSlice<'_> {
             fn len(&self) -> u64 {
                 ReadAt::len(self.0)
             }
 
-            fn read_into(&self, address: StoredAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+            fn read_into(
+                &self,
+                address: RelativeAddress,
+                buf: &mut [u8],
+            ) -> Result<(), FormatError> {
                 self.0
                     .read_into(hdf5_pure_core::PhysicalAddress::new(address.get()), buf)
             }
@@ -1073,7 +1077,7 @@ mod tests {
         image.place(0x40, &table);
         let file = image.build();
         let table_message = SharedMessageTableMessage {
-            table_address: StoredAddress::new(0x40),
+            table_address: RelativeAddress::new(0x40),
             index_count: 1,
         };
         let expected_table = SohmTable {
@@ -1084,7 +1088,7 @@ mod tests {
                 btree_min: 40,
                 message_count: 1,
                 kind: SohmIndexKind::List,
-                index_address: Some(StoredAddress::new(0x100)),
+                index_address: Some(RelativeAddress::new(0x100)),
                 heap_address: None,
             }],
         };

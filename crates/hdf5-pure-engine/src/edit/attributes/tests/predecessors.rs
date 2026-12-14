@@ -1,7 +1,7 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
@@ -144,7 +144,9 @@ fn attribute_predecessors_retain_resolved_committed_datatypes(#[case] initial: I
             datatype: global_heap_fixture::vlen_string(),
             dataspace: Dataspace::scalar(),
             raw_data: global_heap::reference(6, collections[0], 1, Widths::EIGHT),
-            datatype_location: format::DatatypeLocation::Committed(StoredAddress::new(definition)),
+            datatype_location: format::DatatypeLocation::Committed(RelativeAddress::new(
+                definition
+            )),
         }]
     );
     drop(engine);

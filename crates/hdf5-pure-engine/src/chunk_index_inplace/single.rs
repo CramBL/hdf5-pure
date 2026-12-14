@@ -4,10 +4,10 @@ use alloc::vec;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private as filters;
 use hdf5_pure_data::__private::AppendExtentVisibility;
 use hdf5_pure_data::__private::AppendTailRequest;
@@ -214,7 +214,7 @@ impl SingleIndex {
         )?;
         for chunk in core::iter::once(&chunk).chain(completed.iter()) {
             self.field.encode(Some(ChunkRecord {
-                address: StoredAddress::new(0),
+                address: RelativeAddress::new(0),
                 stored_size: chunk.stored_size(),
                 filter_mask: chunk.filter_mask(),
             }))?;

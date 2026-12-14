@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
 use hdf5_pure_format::__private::SectionInfoCounts;
@@ -27,7 +27,7 @@ pub(super) struct PageLayout {
     pub(super) extension: Vec<Extent>,
     pub(super) managers: Vec<(ManagerKind, [Extent; 2])>,
     pub(super) gaps: Vec<Extent>,
-    pub(super) end: StoredAddress,
+    pub(super) end: RelativeAddress,
     /// The small metadata manager's section and distinct-size counts, in that order.
     pub(super) metadata_counts: (u64, u64),
 }
@@ -47,8 +47,8 @@ impl PageLayout {
     pub(super) fn new(
         geometry: &ObjectHeaderAllocationGeometry<'_>,
         page: FileSpacePageSize,
-        start: StoredAddress,
-        end: Option<StoredAddress>,
+        start: RelativeAddress,
+        end: Option<RelativeAddress>,
         base: &ManagerProjection,
         controls: bool,
     ) -> Result<Option<Self>, FormatError> {
@@ -187,7 +187,7 @@ impl Arena {
     fn new(
         geometry: &ObjectHeaderAllocationGeometry<'_>,
         page: FileSpacePageSize,
-        start: StoredAddress,
+        start: RelativeAddress,
         minimum: u64,
         count: u64,
     ) -> Result<Self, FormatError> {
@@ -227,7 +227,7 @@ impl Arena {
         })
     }
 
-    fn end(&self) -> StoredAddress {
+    fn end(&self) -> RelativeAddress {
         let Self {
             root,
             cells,
@@ -311,7 +311,7 @@ fn control_count(sections: u64, window: u64) -> Result<u64, FormatError> {
 pub(super) fn root_allocation(
     geometry: &ObjectHeaderAllocationGeometry<'_>,
     page: FileSpacePageSize,
-    start: StoredAddress,
+    start: RelativeAddress,
 ) -> Result<Extent, FormatError> {
     let minimum = *geometry.continuation_chunk_lengths(true).start();
     let len = geometry
@@ -384,7 +384,7 @@ impl SectionSummary<'_> {
 
 fn place_after(
     page: FileSpacePageSize,
-    cursor: &mut StoredAddress,
+    cursor: &mut RelativeAddress,
     len: u64,
     gaps: &mut Vec<Extent>,
     summary: &mut SectionSummary<'_>,
@@ -481,7 +481,7 @@ fn padding_chunks(
 /// alignment or the exclusive end exceeds [`u64::MAX`].
 pub(super) fn place(
     page: FileSpacePageSize,
-    start: StoredAddress,
+    start: RelativeAddress,
     len: u64,
 ) -> Result<Extent, FormatError> {
     let size = NonZeroByteLength::new(len)
@@ -492,14 +492,14 @@ pub(super) fn place(
         .extent())
 }
 
-fn extent(start: StoredAddress, len: u64) -> Result<Extent, FormatError> {
+fn extent(start: RelativeAddress, len: u64) -> Result<Extent, FormatError> {
     Extent::new(start, ByteLength::new(len)).ok_or(FormatError::OffsetOverflow {
         offset: start.get(),
         length: len,
     })
 }
 
-fn distance(start: StoredAddress, end: StoredAddress) -> Result<u64, FormatError> {
+fn distance(start: RelativeAddress, end: RelativeAddress) -> Result<u64, FormatError> {
     end.checked_distance_from(start)
         .ok_or_else(|| FormatError::Internal("a PAGE range ends before it starts".into()))
 }

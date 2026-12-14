@@ -42,7 +42,7 @@ fn group_reads_preserve_metadata_ownership_and_cache_admission(
     use test_util::symbol_table;
     use test_util::widths::Widths;
 
-    use crate::address::{ImageFormat, StoredAddress, StoredAddressExt};
+    use crate::address::{ImageFormat, RelativeAddress, RelativeAddressExt};
     use crate::datatype::CharacterSet;
     use crate::error::FormatError;
     use crate::source::{self, BytesSource, MetadataCacheConfig, MetadataCachingSource, Source};
@@ -93,8 +93,8 @@ fn group_reads_preserve_metadata_ownership_and_cache_admission(
         &local_heap::Segment::of_names(segment_at, &names).header(widths),
     );
     let message = SymbolTableMessage {
-        btree_address: StoredAddress::new(btree_at as u64),
-        local_heap_address: StoredAddress::ZERO,
+        btree_address: RelativeAddress::new(btree_at as u64),
+        local_heap_address: RelativeAddress::ZERO,
     };
     let mut file = vec![0; usize::try_from(base).unwrap()];
     file.extend_from_slice(&image.build());
@@ -104,7 +104,7 @@ fn group_reads_preserve_metadata_ownership_and_cache_admission(
             b"alpha".to_vec(),
             CharacterSet::Ascii,
             OwnedLinkTarget::Hard {
-                object_header_address: StoredAddress::new(0x1000),
+                object_header_address: RelativeAddress::new(0x1000),
             },
             None,
         )
@@ -113,7 +113,7 @@ fn group_reads_preserve_metadata_ownership_and_cache_admission(
             b"beta".to_vec(),
             CharacterSet::Ascii,
             OwnedLinkTarget::Hard {
-                object_header_address: StoredAddress::new(0x2000),
+                object_header_address: RelativeAddress::new(0x2000),
             },
             None,
         )

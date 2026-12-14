@@ -13,8 +13,8 @@ use alloc::vec::Vec;
 use core::mem::MaybeUninit;
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{AddressRange, FormatError, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{AddressRange, FormatError, RelativeAddress};
 use hdf5_pure_filter::__private::{ChunkContext, FilterScratch};
 use hdf5_pure_format::__private::{ChunkedLayoutFlags, FilterPipeline, Narrow};
 use hdf5_pure_metadata::__private::chunk_index::{ChunkFiltering, ChunkInfo};
@@ -38,7 +38,7 @@ pub enum WholeReadPlan {
     /// Nonempty contiguous storage at a stored-coordinate byte range.
     Contiguous {
         /// The stored-coordinate byte range of the payload.
-        range: AddressRange<StoredAddress>,
+        range: AddressRange<RelativeAddress>,
         /// The payload length in bytes.
         byte_len: usize,
     },
@@ -131,13 +131,13 @@ pub fn plan_region_read<'a, 'spec>(
 
 /// A stored-coordinate run plan for reading a contiguous dataset region.
 pub struct ContiguousRegionPlan<'a, 'spec> {
-    address: StoredAddress,
-    end: StoredAddress,
+    address: RelativeAddress,
+    end: RelativeAddress,
     region: &'a ReadRegion<'spec>,
 }
 
 impl<'a, 'spec> ContiguousRegionPlan<'a, 'spec> {
-    fn new(address: StoredAddress, region: &'a ReadRegion<'spec>) -> Result<Self, FormatError> {
+    fn new(address: RelativeAddress, region: &'a ReadRegion<'spec>) -> Result<Self, FormatError> {
         let end = address.checked_add(region.end_offset()?)?;
         Ok(Self {
             address,
@@ -153,7 +153,7 @@ impl<'a, 'spec> ContiguousRegionPlan<'a, 'spec> {
     /// Returns [`FormatError::UnexpectedSourceEof`] if the region's exclusive end address exceeds
     /// `available`.
     pub fn require_within(&self, available: u64) -> Result<(), FormatError> {
-        if self.end > StoredAddress::new(available) {
+        if self.end > RelativeAddress::new(available) {
             return Err(FormatError::UnexpectedSourceEof {
                 expected: self.end.get(),
                 available,
@@ -175,7 +175,7 @@ impl<'a, 'spec> ContiguousRegionPlan<'a, 'spec> {
     /// returned by `visit`.
     pub fn visit_runs(
         &self,
-        mut visit: impl FnMut(StoredAddress, usize) -> Result<(), FormatError>,
+        mut visit: impl FnMut(RelativeAddress, usize) -> Result<(), FormatError>,
     ) -> Result<(), FormatError> {
         self.region
             .visit_runs(|offset, length| visit(self.address.checked_add(offset)?, length))
@@ -1458,7 +1458,7 @@ mod tests {
                 offsets: chunk.offsets,
                 chunk_size: StoredChunkSize::v4(chunk_dims.iter().product::<u64>() * 4),
                 filter_mask: 0,
-                address: StoredAddress::new(0x1000 - u64::try_from(slot).unwrap() * 32),
+                address: RelativeAddress::new(0x1000 - u64::try_from(slot).unwrap() * 32),
             })
             .collect();
         ParsedChunkIndex::new(chunks, chunk_dims, ds_dims).unwrap()
@@ -1584,7 +1584,7 @@ mod tests {
                 offsets: vec![offset],
                 chunk_size: StoredChunkSize::v4(8),
                 filter_mask: 0,
-                address: StoredAddress::new(0x1000 + i as u64 * 16),
+                address: RelativeAddress::new(0x1000 + i as u64 * 16),
             })
             .collect();
         let index = ParsedChunkIndex::new(chunks, &[2], &[4]).unwrap();
@@ -1657,7 +1657,7 @@ mod tests {
                 offsets: offsets.to_vec(),
                 chunk_size: StoredChunkSize::v4(elements * 4),
                 filter_mask: 0,
-                address: StoredAddress::new(0x1000),
+                address: RelativeAddress::new(0x1000),
             }],
             chunk_dims,
             ds_dims,
@@ -2147,7 +2147,7 @@ mod tests {
             offsets: vec![offset],
             chunk_size: StoredChunkSize::v4(16),
             filter_mask: 0,
-            address: StoredAddress::new(0x1000),
+            address: RelativeAddress::new(0x1000),
         };
         let filtering = ChunkFiltering::for_chunk(flags, &[4], &[extent], &chunk);
         let stored = match (pipeline.as_ref(), filtering) {
@@ -2180,7 +2180,7 @@ mod tests {
             offsets: vec![0, 0],
             chunk_size: StoredChunkSize::v4(16),
             filter_mask: 0,
-            address: StoredAddress::new(0x1000),
+            address: RelativeAddress::new(0x1000),
         };
         let ctx = basic_chunk_context(&[2, 2], 4);
         let mut scratch = FilterScratch::new();
@@ -2209,7 +2209,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions,
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(0x1000)),
+                address: Some(RelativeAddress::new(0x1000)),
             },
         }
     }
@@ -2217,7 +2217,7 @@ mod tests {
     #[rstest]
     #[case::compact(DataLayout::Compact { data: Vec::new() })]
     #[case::contiguous(DataLayout::Contiguous {
-        address: Some(StoredAddress::new(0x1000)),
+        address: Some(RelativeAddress::new(0x1000)),
         size: 0,
     })]
     #[case::contiguous_unallocated(DataLayout::Contiguous {
@@ -2285,7 +2285,7 @@ mod tests {
 
     #[test]
     fn plan_whole_read_computes_contiguous_address_range() {
-        let address = StoredAddress::new(256);
+        let address = RelativeAddress::new(256);
         let layout = DataLayout::Contiguous {
             address: Some(address),
             size: 16,
@@ -2317,7 +2317,7 @@ mod tests {
     #[rstest]
     #[case::compact(DataLayout::Compact { data: vec![0; 16] })]
     #[case::contiguous(DataLayout::Contiguous {
-        address: Some(StoredAddress::new(0x1000)),
+        address: Some(RelativeAddress::new(0x1000)),
         size: 16,
     })]
     #[case::contiguous_unallocated(DataLayout::Contiguous {
@@ -2421,7 +2421,7 @@ mod tests {
     #[test]
     fn plan_region_read_builds_contiguous_runs_and_checks_eof() {
         let layout = DataLayout::Contiguous {
-            address: Some(StoredAddress::new(100)),
+            address: Some(RelativeAddress::new(100)),
             size: 16,
         };
         let dataspace = Dataspace::simple(vec![4, 4], None).unwrap();
@@ -2449,7 +2449,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             runs,
-            vec![(StoredAddress::new(106), 2), (StoredAddress::new(110), 2)]
+            vec![
+                (RelativeAddress::new(106), 2),
+                (RelativeAddress::new(110), 2)
+            ]
         );
     }
 

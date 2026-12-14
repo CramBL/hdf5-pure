@@ -1,6 +1,6 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{
-    CharacterSet, FormatError, LengthWidth, MaxExtent, OffsetWidth, StoredAddress,
+    CharacterSet, FormatError, LengthWidth, MaxExtent, OffsetWidth, RelativeAddress,
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
@@ -59,7 +59,7 @@ fn assert_fixed_array_fields(widths: FormatWidths, wire: Widths, entries: u64) {
     const PAGE_BITS: u8 = 10;
     let records: Vec<_> = (0..entries)
         .map(|slot| format::ChunkRecord {
-            address: StoredAddress::new(1024 + 4 * slot),
+            address: RelativeAddress::new(1024 + 4 * slot),
             stored_size: 4,
             filter_mask: 0,
         })
@@ -78,11 +78,11 @@ fn assert_fixed_array_fields(widths: FormatWidths, wire: Widths, entries: u64) {
     let block = HEADER + header_len;
     let plan = format::FixedArrayPlan::new(entries, 4, widths, false).unwrap();
     let placement = plan
-        .place(StoredAddress::new(HEADER), StoredAddress::new(block))
+        .place(RelativeAddress::new(HEADER), RelativeAddress::new(block))
         .unwrap();
     let expected = [
         (
-            StoredAddress::new(HEADER),
+            RelativeAddress::new(HEADER),
             fixed_array::header(
                 wire,
                 fixed_array::Client::Unfiltered,
@@ -92,7 +92,7 @@ fn assert_fixed_array_fields(widths: FormatWidths, wire: Widths, entries: u64) {
             ),
         ),
         (
-            StoredAddress::new(block),
+            RelativeAddress::new(block),
             fixed_array::data_block(
                 wire,
                 fixed_array::Client::Unfiltered,
@@ -124,7 +124,7 @@ fn assert_manager_fields(widths: FormatWidths, wire: Widths, entries: u64, mixed
     };
     let sections: Vec<_> = (0..entries)
         .map(|slot| format::FreeSection {
-            addr: StoredAddress::new(first + stride * slot),
+            addr: RelativeAddress::new(first + stride * slot),
             size: if mixed && slot % 2 == 1 { 24 } else { 16 },
         })
         .collect();
@@ -172,8 +172,8 @@ fn assert_manager_fields(widths: FormatWidths, wire: Widths, entries: u64, mixed
     let (header, list) = format::serialize_free_space_manager(
         widths,
         &sections,
-        StoredAddress::new(HEADER),
-        StoredAddress::new(LIST),
+        RelativeAddress::new(HEADER),
+        RelativeAddress::new(LIST),
         format::SECTION_CLASS_SIMPLE,
     )
     .unwrap();
@@ -181,7 +181,7 @@ fn assert_manager_fields(widths: FormatWidths, wire: Widths, entries: u64, mixed
     assert_eq!(list, expected_list);
     let header = format::FreeSpaceManagerHeader::parse(widths, &header).unwrap();
     let mut parsed =
-        format::parse_section_info(widths, &list, StoredAddress::new(HEADER), &header).unwrap();
+        format::parse_section_info(widths, &list, RelativeAddress::new(HEADER), &header).unwrap();
     parsed.sort_unstable_by_key(|section| section.addr);
     assert_eq!(parsed, sections);
 }
@@ -470,7 +470,7 @@ fn contiguous_layout_fields_use_independent_widths(
     assert_eq!(
         format::write::DataLayout::contiguous(
             LayoutVersion::Four,
-            Some(StoredAddress::new(address)),
+            Some(RelativeAddress::new(address)),
             size,
             widths,
         )
@@ -484,7 +484,7 @@ fn contiguous_layout_fields_use_independent_widths(
             .unwrap()
             .into_layout(),
         DataLayout::Contiguous {
-            address: Some(StoredAddress::new(address)),
+            address: Some(RelativeAddress::new(address)),
             size
         },
     );
@@ -505,7 +505,7 @@ fn contiguous_layout_rejects_unrepresentable_fields(
     assert_eq!(
         format::write::DataLayout::contiguous(
             LayoutVersion::Four,
-            Some(StoredAddress::new(address)),
+            Some(RelativeAddress::new(address)),
             size,
             FormatWidths { offsets, lengths },
         )
@@ -561,7 +561,7 @@ fn filtered_single_chunk_layouts_reject_unrepresentable_sizes(
                     filtered_size,
                     filter_mask: 0
                 }),
-                address: Some(StoredAddress::new(32)),
+                address: Some(RelativeAddress::new(32)),
             },
             FormatWidths {
                 offsets: OffsetWidth::Eight,
@@ -589,7 +589,7 @@ fn committed_references_and_hard_links_reject_undefined_targets(
         offset_size: width.get(),
     };
     assert_eq!(
-        format::write::SharedReference::object_header(width, StoredAddress::new(address))
+        format::write::SharedReference::object_header(width, RelativeAddress::new(address))
             .unwrap_err(),
         expected
     );
@@ -597,7 +597,7 @@ fn committed_references_and_hard_links_reject_undefined_targets(
         LinkMessage {
             name: "link".into(),
             link_target: LinkTarget::Hard {
-                object_header_address: StoredAddress::new(address)
+                object_header_address: RelativeAddress::new(address)
             },
             creation_order: None,
             charset: CharacterSet::Ascii
@@ -619,7 +619,7 @@ fn metadata_addresses_outside_the_selected_width_are_rejected(
         address,
         offset_size: width.get(),
     };
-    let address = StoredAddress::new(address);
+    let address = RelativeAddress::new(address);
     assert_eq!(
         format::write::SharedReference::object_header(width, address).unwrap_err(),
         expected
@@ -665,9 +665,9 @@ fn fractal_heap_length_fields_reject_unrepresentable_values(
 }
 
 #[rstest]
-#[case::heap_index(|header: &mut FractalHeapHeader| header.btree_huge_objects_address = StoredAddress::new(0x1_0000))]
-#[case::free_space_manager(|header: &mut FractalHeapHeader| header.managed_block_free_space_manager_address = StoredAddress::new(0x1_0000))]
-#[case::root_block(|header: &mut FractalHeapHeader| header.root_block_address = StoredAddress::new(0x1_0000))]
+#[case::heap_index(|header: &mut FractalHeapHeader| header.btree_huge_objects_address = RelativeAddress::new(0x1_0000))]
+#[case::free_space_manager(|header: &mut FractalHeapHeader| header.managed_block_free_space_manager_address = RelativeAddress::new(0x1_0000))]
+#[case::root_block(|header: &mut FractalHeapHeader| header.root_block_address = RelativeAddress::new(0x1_0000))]
 fn fractal_heap_addresses_outside_the_selected_width_are_rejected(
     #[case] change: fn(&mut FractalHeapHeader),
 ) {
@@ -699,7 +699,7 @@ fn extensible_array_block_writer_rejects_an_unrepresentable_owner_address() {
         OffsetWidth::Two,
         EA_CLIENT_ID_UNFILTERED,
         2,
-        StoredAddress::new(0x1_0000),
+        RelativeAddress::new(0x1_0000),
     ) else {
         panic!("expected an address width error");
     };

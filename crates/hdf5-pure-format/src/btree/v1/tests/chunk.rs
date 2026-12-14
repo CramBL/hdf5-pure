@@ -6,7 +6,7 @@ use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
 use test_util::widths::Widths;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::btree::v1::{BTreeV1ChunkNode, BTreeV1ChunkNodeBytes};
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -17,7 +17,7 @@ mod fixture;
 
 /// Returns the size, the filter mask, and the offsets of each key of `node`, with the child
 /// after it.
-fn entries(node: BTreeV1ChunkNode<'_>) -> Vec<(u32, u32, Vec<u64>, StoredAddress)> {
+fn entries(node: BTreeV1ChunkNode<'_>) -> Vec<(u32, u32, Vec<u64>, RelativeAddress)> {
     node.entries()
         .map(|entry| {
             let (key, child) = entry.unwrap();
@@ -86,8 +86,8 @@ fn chunk_readers_decode_leaf_and_internal_nodes(
     );
     let offset_width = OffsetWidth::try_from(u8::try_from(widths.offset).unwrap()).unwrap();
     let expected = vec![
-        (160, 0, vec![0, 0], StoredAddress::new(0x1000)),
-        (96, 2, vec![20, 0], StoredAddress::new(0x2000)),
+        (160, 0, vec![0, 0], RelativeAddress::new(0x1000)),
+        (96, 2, vec![20, 0], RelativeAddress::new(0x2000)),
     ];
 
     let parsed = BTreeV1ChunkNode::parse_at(&node, 0, offset_width, 2).unwrap();
@@ -102,7 +102,7 @@ fn chunk_readers_decode_leaf_and_internal_nodes(
     assert_eq!(entries(parsed), expected);
     assert_eq!(
         parsed.children().map(Result::unwrap).collect::<Vec<_>>(),
-        vec![StoredAddress::new(0x1000), StoredAddress::new(0x2000)]
+        vec![RelativeAddress::new(0x1000), RelativeAddress::new(0x2000)]
     );
 
     let source = RecordingSource {
@@ -371,7 +371,7 @@ fn chunk_reader_shares_the_source_body_allocation() {
     assert_eq!(first.node().stored_len(), 80);
     assert_eq!(
         entries(first.node()),
-        vec![(160, 2, vec![20, 0], StoredAddress::new(0x1000))]
+        vec![(160, 2, vec![20, 0], RelativeAddress::new(0x1000))]
     );
     assert_eq!(entries(second.node()), entries(first.node()));
 }
@@ -462,8 +462,12 @@ fn chunk_node_exposes_trailing_key_and_child_ranges(
         assert_eq!(
             ranges,
             vec![
-                (vec![0, 0, 0], StoredAddress::new(0x1000), vec![10, 6, 0]),
-                (vec![10, 6, 0], StoredAddress::new(0x2000), vec![20, 12, 0]),
+                (vec![0, 0, 0], RelativeAddress::new(0x1000), vec![10, 6, 0]),
+                (
+                    vec![10, 6, 0],
+                    RelativeAddress::new(0x2000),
+                    vec![20, 12, 0]
+                ),
             ]
         );
     }

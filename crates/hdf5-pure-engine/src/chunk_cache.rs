@@ -796,8 +796,8 @@ mod tests {
     use alloc::vec;
     use core::marker::PhantomData;
 
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
     use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;
     use rstest::rstest;
@@ -811,7 +811,7 @@ mod tests {
                 chunk_size: StoredChunkSize::btree_v1(80),
                 filter_mask: 0,
                 offsets: vec![0, 0],
-                address: StoredAddress::new(0x1000),
+                address: RelativeAddress::new(0x1000),
             }],
             &[10],
             &[10],

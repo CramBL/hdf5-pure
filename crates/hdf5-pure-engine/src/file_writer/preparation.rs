@@ -5,13 +5,13 @@ use alloc::vec::Vec;
 use core::num::{NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private as filters;
 use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_format::__private::AttributeInfoMessage;
@@ -197,7 +197,7 @@ impl PreparedDataset {
                 dt,
                 element_size,
                 dt_location: match committed_datatype_target {
-                    Some(_) => DatatypeLocation::Committed(StoredAddress::ZERO),
+                    Some(_) => DatatypeLocation::Committed(RelativeAddress::ZERO),
                     None => DatatypeLocation::Inline,
                 },
                 committed_datatype_target,
@@ -254,7 +254,7 @@ impl PreparedDataset {
     /// absent. Propagates chunk measurement, filter, and header serialization errors.
     pub(super) fn measure(
         &self,
-        data_address: StoredAddress,
+        data_address: RelativeAddress,
         chunk_set: Option<&CompressedChunkSet>,
         dense_attr_info: Option<&AttributeInfoMessage>,
         libver: LibVer,
@@ -317,7 +317,7 @@ impl PreparedDataset {
     /// Propagates chunk preparation, array planning, header serialization, and descriptor errors.
     pub(super) fn measure_source(
         &self,
-        data_address: StoredAddress,
+        data_address: RelativeAddress,
         chunk_set: Option<&CompressedChunkSet>,
         dense_attr_info: Option<&AttributeInfoMessage>,
         libver: LibVer,
@@ -351,7 +351,7 @@ impl PreparedDataset {
     /// Returns the errors of [`Self::build_header`].
     fn measure_prepared(
         &self,
-        data_address: StoredAddress,
+        data_address: RelativeAddress,
         data: DataMeasure,
         messages: Option<(write::DataLayout<'_>, Option<&[u8]>)>,
         dense_attr_info: Option<&AttributeInfoMessage>,
@@ -377,7 +377,7 @@ impl PreparedDataset {
     /// exceeds the encoded size limit. Propagates fill-value and layout serialization errors.
     pub(super) fn build_header(
         &self,
-        data_address: StoredAddress,
+        data_address: RelativeAddress,
         chunked_messages: Option<(write::DataLayout<'_>, Option<&[u8]>)>,
         dense_attr_info: Option<&AttributeInfoMessage>,
         libver: LibVer,
@@ -479,10 +479,10 @@ impl PreparedDataset {
     /// Propagates chunk preparation and layout serialization errors.
     pub(super) fn build_chunked<'a>(
         &self,
-        data_address: StoredAddress,
+        data_address: RelativeAddress,
         chunk_set: Option<&'a CompressedChunkSet>,
         measure: &'a DataMeasure,
-        array_address: Option<StoredAddress>,
+        array_address: Option<RelativeAddress>,
     ) -> Result<ChunkedBuilt<'a>, FormatError> {
         if let Some(rc) = self.storage.chunks() {
             // Verbatim chunks are always streamed: the layout is planned from
@@ -561,7 +561,7 @@ impl PreparedDataset {
     /// absent. Propagates errors from planning verbatim chunks or measuring encoded chunks.
     pub(super) fn measure_chunked<'a>(
         &self,
-        data_address: StoredAddress,
+        data_address: RelativeAddress,
         chunk_set: Option<&'a CompressedChunkSet>,
     ) -> Result<ChunkedMeasure<'a>, FormatError> {
         if let Some(rc) = self.storage.chunks() {
@@ -607,7 +607,7 @@ impl PreparedDataset {
     /// Propagates verbatim chunk preparation, array planning, and layout serialization errors.
     pub(super) fn measure_chunked_storage<'a>(
         &'a self,
-        data_address: StoredAddress,
+        data_address: RelativeAddress,
         chunk_set: Option<&'a CompressedChunkSet>,
     ) -> Result<(ChunkedHeader<'a>, DataMeasure), FormatError> {
         self.prepare_chunks(data_address, chunk_set)?.into_measure()
@@ -623,7 +623,7 @@ impl PreparedDataset {
     /// provider metadata errors from [`VerbatimChunks::new`].
     fn prepare_chunks<'a>(
         &'a self,
-        data_address: StoredAddress,
+        data_address: RelativeAddress,
         chunk_set: Option<&'a CompressedChunkSet>,
     ) -> Result<PreparedChunks<'a>, FormatError> {
         let storage = if let Some(rc) = self.storage.chunks() {
@@ -662,7 +662,7 @@ impl PreparedDataset {
 ///
 /// Encoded chunks and filter-pipeline bytes are borrowed. Provider records are owned.
 struct PreparedChunks<'a> {
-    data_address: StoredAddress,
+    data_address: RelativeAddress,
     storage: PreparedChunkStorage<'a>,
 }
 
@@ -834,7 +834,7 @@ pub(super) enum DsData<'a> {
     /// Borrowed encoded chunks with their payload start and optional array placement.
     Encoded {
         chunks: &'a CompressedChunkSet,
-        data_address: StoredAddress,
+        data_address: RelativeAddress,
         array: Option<ArrayEmission<'a>>,
         len: u64,
     },
@@ -930,7 +930,7 @@ impl DsData<'_> {
     /// errors as [`EmissionError::Format`].
     pub(super) fn emit_array<E>(
         &self,
-        emit: impl FnMut(StoredAddress, &[u8]) -> Result<(), E>,
+        emit: impl FnMut(RelativeAddress, &[u8]) -> Result<(), E>,
     ) -> Result<(), EmissionError<E>> {
         self.emit_array_with(None, emit)
     }
@@ -951,7 +951,7 @@ impl DsData<'_> {
         &self,
         writer: &mut W,
         base: BaseAddress,
-        addresses: &[StoredAddress],
+        addresses: &[RelativeAddress],
     ) -> Result<(), EmissionError<W::Error>> {
         self.emit_array_with(Some(addresses), |address, bytes| {
             put_placed_array_block(writer, base, address, bytes)
@@ -970,8 +970,8 @@ impl DsData<'_> {
 
     fn emit_array_with<E>(
         &self,
-        addresses: Option<&[StoredAddress]>,
-        emit: impl FnMut(StoredAddress, &[u8]) -> Result<(), E>,
+        addresses: Option<&[RelativeAddress]>,
+        emit: impl FnMut(RelativeAddress, &[u8]) -> Result<(), E>,
     ) -> Result<(), EmissionError<E>> {
         match self {
             Self::Encoded {
@@ -1002,7 +1002,7 @@ impl DsData<'_> {
 /// Individual block placements are supplied during emission.
 pub(super) struct ArrayEmission<'a> {
     measure: &'a ArrayMeasure,
-    address: StoredAddress,
+    address: RelativeAddress,
 }
 
 impl<'a> ArrayEmission<'a> {
@@ -1019,7 +1019,7 @@ impl<'a> ArrayEmission<'a> {
     fn new(
         data: &'a DataMeasure,
         kind: Option<ChunkArrayKind>,
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
     ) -> Result<Option<Self>, FormatError> {
         match (&data.array, kind, address) {
             (None, None, None) => Ok(None),
@@ -1043,8 +1043,8 @@ impl<'a> ArrayEmission<'a> {
     fn emit<E>(
         &self,
         slots: &IndexSlots<'_>,
-        addresses: Option<&[StoredAddress]>,
-        emit: impl FnMut(StoredAddress, &[u8]) -> Result<(), E>,
+        addresses: Option<&[RelativeAddress]>,
+        emit: impl FnMut(RelativeAddress, &[u8]) -> Result<(), E>,
     ) -> Result<(), EmissionError<E>> {
         let Self { measure, address } = self;
         match addresses {
@@ -1076,7 +1076,7 @@ pub(super) fn emit_empty_index<W: ByteWriter>(
     writer: &mut W,
     base: BaseAddress,
     index: EmptyChunkIndex,
-    address: StoredAddress,
+    address: RelativeAddress,
 ) -> Result<(), EmissionError<W::Error>> {
     index
         .write_at(address, |address, bytes| {
@@ -1106,7 +1106,7 @@ pub(super) fn emit_array<W: ByteWriter>(
     base: BaseAddress,
     measure: &ArrayMeasure,
     slots: &IndexSlots<'_>,
-    address: StoredAddress,
+    address: RelativeAddress,
 ) -> Result<(), EmissionError<W::Error>> {
     measure
         .write_consecutive(slots, address, |address, bytes| {
@@ -1137,7 +1137,7 @@ pub(super) fn emit_array_at<W: ByteWriter>(
     base: BaseAddress,
     measure: &ArrayMeasure,
     slots: &IndexSlots<'_>,
-    addresses: &[StoredAddress],
+    addresses: &[RelativeAddress],
 ) -> Result<(), EmissionError<W::Error>> {
     measure
         .write_at(slots, addresses, |address, bytes| {
@@ -1167,7 +1167,7 @@ pub(super) fn emit_empty_index_at<W: ByteWriter>(
     writer: &mut W,
     base: BaseAddress,
     index: EmptyChunkIndex,
-    addresses: &[StoredAddress],
+    addresses: &[RelativeAddress],
 ) -> Result<(), EmissionError<W::Error>> {
     index
         .write_blocks_at(addresses, |address, bytes| {
@@ -1186,7 +1186,7 @@ pub(super) fn emit_empty_index_at<W: ByteWriter>(
 fn put_placed_array_block<W: ByteWriter>(
     writer: &mut W,
     base: BaseAddress,
-    address: StoredAddress,
+    address: RelativeAddress,
     bytes: &[u8],
 ) -> Result<(), EmissionError<W::Error>> {
     let start = Reservation::new(base, address, ByteLength::new(bytes.len().to_u64()), ())?.start();
@@ -1211,7 +1211,7 @@ fn put_placed_array_block<W: ByteWriter>(
 fn put_array_block<W: ByteWriter>(
     writer: &mut W,
     base: BaseAddress,
-    address: StoredAddress,
+    address: RelativeAddress,
     bytes: &[u8],
 ) -> Result<(), EmissionError<W::Error>> {
     let reservation = Reservation::new(base, address, ByteLength::new(bytes.len().to_u64()), ())?;
@@ -1357,7 +1357,7 @@ mod tests {
 
     use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::AttrValue;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::Datatype;
@@ -1365,7 +1365,7 @@ mod tests {
     use hdf5_pure_core::MaxExtent;
     use hdf5_pure_core::OffsetWidth;
     use hdf5_pure_core::PhysicalAddress;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_core::VariableLengthType;
     use hdf5_pure_format::__private as format;
     use hdf5_pure_format::__private::AttributeMessage;
@@ -1457,7 +1457,7 @@ mod tests {
         assert_eq!(dataset.ds.dimensions(), [4]);
         assert_eq!(dataset.is_chunked(), chunked);
         let measured = dataset.measure(
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             None,
             None,
             LibVer::V110,
@@ -1491,10 +1491,10 @@ mod tests {
         let data = if chunked {
             dataset
                 .build_chunked(
-                    StoredAddress::ZERO,
+                    RelativeAddress::ZERO,
                     None,
                     &measured.data,
-                    measured.data.array_address(StoredAddress::ZERO).unwrap(),
+                    measured.data.array_address(RelativeAddress::ZERO).unwrap(),
                 )
                 .unwrap()
                 .data
@@ -1535,7 +1535,7 @@ mod tests {
             PreparedDataset::prepare(builder, &mut SharedHeapCollections::new()).unwrap();
         let chunks = dataset.compress_chunks().unwrap();
         let (_, data) = dataset
-            .measure_chunked_storage(StoredAddress::new(4096), Some(&chunks))
+            .measure_chunked_storage(RelativeAddress::new(4096), Some(&chunks))
             .unwrap();
         let lengths = match data.array.as_ref() {
             Some(super::super::layout::ArrayMeasure::Fixed(plan)) => {
@@ -1556,10 +1556,10 @@ mod tests {
         );
         let built = dataset
             .build_chunked(
-                StoredAddress::new(4096),
+                RelativeAddress::new(4096),
                 Some(&chunks),
                 &data,
-                data.array_address(StoredAddress::new(4096)).unwrap(),
+                data.array_address(RelativeAddress::new(4096)).unwrap(),
             )
             .unwrap();
         assert_eq!(ByteLength::new(built.data.len()), data.length().unwrap());
@@ -1612,12 +1612,12 @@ mod tests {
         );
         let result = if build {
             dataset
-                .build_chunked(StoredAddress::ZERO, None, &empty, None)
+                .build_chunked(RelativeAddress::ZERO, None, &empty, None)
                 .map(|_| ())
         } else {
             dataset
                 .measure(
-                    StoredAddress::new(0),
+                    RelativeAddress::new(0),
                     None,
                     None,
                     LibVer::V110,
@@ -1662,8 +1662,8 @@ mod tests {
         let width = if filtered { 12 } else { 8 };
         assert_eq!(payload.len(), 2 * width);
         let reads = Arc::new(AtomicUsize::new(0));
-        let address = StoredAddress::new((1 << 32) + 8_192);
-        let array_address = StoredAddress::new((1 << 32) + 128);
+        let address = RelativeAddress::new((1 << 32) + 8_192);
+        let array_address = RelativeAddress::new((1 << 32) + 128);
         let records = [
             ChunkRecord {
                 address,
@@ -1840,16 +1840,21 @@ mod tests {
             PreparedDataset::prepare(builder, &mut SharedHeapCollections::new()).unwrap();
         let chunks = dataset.compress_chunks().unwrap();
         let (_, measured) = dataset
-            .measure_chunked_storage(StoredAddress::ZERO, Some(&chunks))
+            .measure_chunked_storage(RelativeAddress::ZERO, Some(&chunks))
             .unwrap();
         let (control, positive) = allocation::measure(control, || vec![0_u8; 1_024]);
         assert!(positive.blocks > 0, "{positive}");
         assert_eq!(positive.peak_bytes, 1_024, "{positive}");
         drop(control);
-        let index_address = measured.array_address(StoredAddress::ZERO).unwrap();
+        let index_address = measured.array_address(RelativeAddress::ZERO).unwrap();
         let (built, planned) = allocation::measure(region, || {
             dataset
-                .build_chunked(StoredAddress::ZERO, Some(&chunks), &measured, index_address)
+                .build_chunked(
+                    RelativeAddress::ZERO,
+                    Some(&chunks),
+                    &measured,
+                    index_address,
+                )
                 .unwrap()
         });
         let retained = built.pipeline_message.as_ref().map_or(0, Vec::capacity);
@@ -1931,7 +1936,7 @@ mod tests {
         );
         let (dataset, _) =
             PreparedDataset::prepare(builder, &mut SharedHeapCollections::new()).unwrap();
-        let address = StoredAddress::new(u64::MAX - 16);
+        let address = RelativeAddress::new(u64::MAX - 16);
         let prepared = dataset.prepare_chunks(address, None).unwrap();
         let records = [
             ChunkRecord {
@@ -1954,7 +1959,7 @@ mod tests {
                 widths.offsets,
                 widths.lengths,
                 filtered,
-                StoredAddress::ZERO,
+                RelativeAddress::ZERO,
             )
         } else {
             format::build_fixed_array_at(
@@ -1963,7 +1968,7 @@ mod tests {
                 widths.offsets,
                 widths.lengths,
                 filtered,
-                StoredAddress::ZERO,
+                RelativeAddress::ZERO,
             )
         }
         .unwrap();
@@ -2015,14 +2020,14 @@ mod tests {
             PreparedDataset::prepare(builder, &mut SharedHeapCollections::new()).unwrap();
         let chunks = dataset.compress_chunks().unwrap();
         let (_, measured) = dataset
-            .measure_chunked_storage(StoredAddress::ZERO, Some(&chunks))
+            .measure_chunked_storage(RelativeAddress::ZERO, Some(&chunks))
             .unwrap();
         let error = dataset
             .build_chunked(
-                StoredAddress::ZERO,
+                RelativeAddress::ZERO,
                 Some(&chunks),
                 &measured,
-                array_address.map(StoredAddress::new),
+                array_address.map(RelativeAddress::new),
             )
             .err()
             .unwrap();
@@ -2080,14 +2085,14 @@ mod tests {
             PreparedDataset::prepare(other, &mut SharedHeapCollections::new()).unwrap();
         let other_chunks = other.compress_chunks().unwrap();
         let (_, measured) = other
-            .measure_chunked_storage(StoredAddress::ZERO, Some(&other_chunks))
+            .measure_chunked_storage(RelativeAddress::ZERO, Some(&other_chunks))
             .unwrap();
         let error = dataset
             .build_chunked(
-                StoredAddress::ZERO,
+                RelativeAddress::ZERO,
                 (!verbatim).then_some(&chunks),
                 &measured,
-                measured.array_address(StoredAddress::ZERO).unwrap(),
+                measured.array_address(RelativeAddress::ZERO).unwrap(),
             )
             .err()
             .unwrap();
@@ -2119,7 +2124,7 @@ mod tests {
         let result = super::put_array_block(
             &mut sink,
             BaseAddress::new(base),
-            StoredAddress::new(address),
+            RelativeAddress::new(address),
             b"abc",
         );
         if let Some(expected) = expected {
@@ -2150,7 +2155,7 @@ mod tests {
         let result = super::put_placed_array_block(
             &mut writer,
             BaseAddress::new(base),
-            StoredAddress::new(address),
+            RelativeAddress::new(address),
             b"abc",
         );
         if let Some(expected) = expected {

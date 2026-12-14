@@ -3,7 +3,7 @@ use rstest::rstest;
 use test_util::free_space;
 
 use super::*;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddressExt;
 use crate::free_space_manager::geometry::FILE_FSM_MAX_SECTION_SIZE;
 use crate::free_space_manager::header::CHECKSUM_LEN;
 use crate::free_space_manager::{
@@ -53,7 +53,7 @@ fn region_sequence_parses_c_library_manager(
     use crate::__private::FreeSpaceManagerHeaderRef;
 
     let base = BaseAddress::new(512);
-    let header_addr = StoredAddress::new(header_at);
+    let header_addr = RelativeAddress::new(header_at);
     let header_ref =
         FreeSpaceManagerHeaderRef::new(widths, base.resolve(header_addr).unwrap()).unwrap();
     assert_eq!(header_ref.range(), header_ref.parse_range());
@@ -72,7 +72,7 @@ fn region_sequence_parses_c_library_manager(
             total_sections: 1,
             addr_space_bits: AddressSpaceBits::new(63).unwrap(),
             max_section_size,
-            section_list_addr: StoredAddress::new(list_at),
+            section_list_addr: RelativeAddress::new(list_at),
             section_list_used: list_bytes.len() as u64,
             section_list_allocated: list_bytes.len() as u64,
         }
@@ -87,7 +87,7 @@ fn region_sequence_parses_c_library_manager(
     assert_eq!(frame.expand_percent(), FILE_FSM_EXPAND_PCT);
     assert_eq!(frame.addr_space_bits(), 63);
     assert_eq!(frame.max_section_size(), max_section_size);
-    let DecodedStoredAddress::Defined(list_addr) = frame.section_list_addr() else {
+    let DecodedRelativeAddress::Defined(list_addr) = frame.section_list_addr() else {
         panic!("expected a defined section list")
     };
     assert_eq!(list_addr.get(), list_at);
@@ -171,7 +171,7 @@ fn a_c_library_manager_parses_at_the_widths_of_its_file(
             total_sections: 1,
             addr_space_bits: AddressSpaceBits::new(63).unwrap(),
             max_section_size: width::length_width_max(widths.lengths),
-            section_list_addr: StoredAddress::new(section_list_addr),
+            section_list_addr: RelativeAddress::new(section_list_addr),
             section_list_used,
             section_list_allocated: section_list_used,
         }
@@ -184,7 +184,7 @@ fn a_c_library_manager_parses_at_the_widths_of_its_file(
         free_space_manager::parse_section_info(
             widths,
             &section_list,
-            StoredAddress::new(header_addr),
+            RelativeAddress::new(header_addr),
             &header
         ),
         Ok(vec![test_support::section(3648, 1600)])
@@ -214,7 +214,12 @@ fn section_sizes_under_a_truncated_driver_address_are_as_wide_as_section_offsets
     };
 
     assert_eq!(
-        free_space_manager::parse_section_info(widths, &list, StoredAddress::new(0x0217), &header),
+        free_space_manager::parse_section_info(
+            widths,
+            &list,
+            RelativeAddress::new(0x0217),
+            &header
+        ),
         Ok(vec![test_support::section(3648, 1600)])
     );
 }
@@ -238,7 +243,7 @@ fn unused_bytes_between_the_sections_and_the_checksum_are_accepted(#[case] paddi
         free_space_manager::parse_section_info(
             test_support::widths(8, 8),
             &list,
-            StoredAddress::new(0x80),
+            RelativeAddress::new(0x80),
             &FreeSpaceManagerHeader {
                 total_space: 100,
                 ..header_of(&list, 1)
@@ -280,7 +285,7 @@ fn truncated_section_groups_report_the_required_end(
     };
 
     assert_eq!(
-        free_space_manager::parse_section_info(widths, &list, StoredAddress::new(0x80), &header),
+        free_space_manager::parse_section_info(widths, &list, RelativeAddress::new(0x80), &header),
         Err(FormatError::UnexpectedEof {
             expected,
             available
@@ -317,7 +322,7 @@ fn section_visits_stop_at_an_invalid_count_or_class(
         free_space_manager::visit_section_info(
             widths,
             &list,
-            StoredAddress::new(0x80),
+            RelativeAddress::new(0x80),
             &header,
             |section| visited.push(section)
         ),
@@ -325,7 +330,7 @@ fn section_visits_stop_at_an_invalid_count_or_class(
     );
     assert_eq!(visited, expected_visits);
     assert_eq!(
-        free_space_manager::parse_section_info(widths, &list, StoredAddress::new(0x80), &header),
+        free_space_manager::parse_section_info(widths, &list, RelativeAddress::new(0x80), &header),
         Err(expected)
     );
 }
@@ -411,7 +416,7 @@ fn an_empty_manager_header_retains_its_section_list_geometry() {
             total_sections: 0,
             addr_space_bits: AddressSpaceBits::new(63).unwrap(),
             max_section_size: FILE_FSM_MAX_SECTION_SIZE,
-            section_list_addr: StoredAddress::new(u64::MAX),
+            section_list_addr: RelativeAddress::new(u64::MAX),
             section_list_used: 17,
             section_list_allocated: 17,
         })
@@ -426,7 +431,7 @@ fn header_of(list: &[u8], total_sections: u64) -> FreeSpaceManagerHeader {
         total_sections,
         addr_space_bits: AddressSpaceBits::new(63).unwrap(),
         max_section_size: FILE_FSM_MAX_SECTION_SIZE,
-        section_list_addr: StoredAddress::new(0x100),
+        section_list_addr: RelativeAddress::new(0x100),
         section_list_used: list.len() as u64,
         section_list_allocated: list.len() as u64,
     }

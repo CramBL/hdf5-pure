@@ -14,7 +14,7 @@ use crate::type_builders;
 
 #[rstest]
 #[case::inline(DatatypeLocation::Inline)]
-#[case::committed(DatatypeLocation::Committed(StoredAddress::new(0x1234)))]
+#[case::committed(DatatypeLocation::Committed(RelativeAddress::new(0x1234)))]
 fn dataset_header_matches_independent_bytes(#[case] location: DatatypeLocation) {
     let datatype = type_builders::make_u8_type();
     let dataspace = support::test_dataset_space();

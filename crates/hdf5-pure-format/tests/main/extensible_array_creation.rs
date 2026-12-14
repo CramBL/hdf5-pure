@@ -1,6 +1,6 @@
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::{BaseAddress, FormatError, StoredAddress};
+use hdf5_pure_core::{BaseAddress, FormatError, RelativeAddress};
 use hdf5_pure_format::__private::{
     ChunkIndexLayout, DataLayout, Encode, ExtensibleArrayCreationParameters,
     ExtensibleArrayHeaderLocator, ExtensibleArrayHeaderWithoutIndexBlock,
@@ -69,7 +69,7 @@ fn standalone_header_encodes_absent_index_storage(
     );
 
     let base = BaseAddress::new(512);
-    let address = StoredAddress::new(1024);
+    let address = RelativeAddress::new(1024);
     let locator = ExtensibleArrayHeaderLocator::new(widths, base, address);
     let range = FileRange::new(PhysicalAddress::new(1536), length as u64).unwrap();
     assert_eq!(locator.parse_range().unwrap(), range);
@@ -164,7 +164,7 @@ fn standalone_header_checksum_corruption_is_rejected() {
     let locator = ExtensibleArrayHeaderLocator::new(
         FormatWidths::from_sizes(4, 2).unwrap(),
         BaseAddress::ZERO,
-        StoredAddress::new(512),
+        RelativeAddress::new(512),
     );
     let region = FileRegion::new(locator.parse_range().unwrap(), &body).unwrap();
     assert_eq!(
@@ -190,7 +190,7 @@ fn initialization_preserves_creation_geometry_and_complete_allocations(
     assert_eq!(creation.encode(), parameters);
     let widths = FormatWidths::from_sizes(offsets.get(), lengths.get()).unwrap();
     let initialization = ExtensibleArrayInitialization::new(creation, 4, widths, filtered).unwrap();
-    let address = StoredAddress::new(1024);
+    let address = RelativeAddress::new(1024);
     let encoded = initialization.encode_at(address).unwrap();
     let range = FileRange::new(
         PhysicalAddress::new(base + address.get()),
@@ -258,9 +258,9 @@ fn placed_header_preserves_a_defined_index_address_of_zero() {
     let widths = FormatWidths::from_sizes(2, 4).unwrap();
     let plan =
         ExtensibleArrayPlan::new(creation, SlotOccupancy::Slots(&[]), 0, 4, widths, false).unwrap();
-    let header_address = StoredAddress::new(1024);
+    let header_address = RelativeAddress::new(1024);
     let placement = plan
-        .place(&[header_address, StoredAddress::new(0)])
+        .place(&[header_address, RelativeAddress::new(0)])
         .unwrap();
     let slots = IndexSlots::dense(&[]);
     let encoding = placement.encoding(&slots).unwrap();
@@ -371,9 +371,9 @@ fn initialization_rejects_complete_allocations_past_the_address_domain(
         false,
     )
     .unwrap();
-    let address = StoredAddress::undefined(offsets).get() - initialization.allocation_len() + 1;
+    let address = RelativeAddress::undefined(offsets).get() - initialization.allocation_len() + 1;
     let error = initialization
-        .encode_at(StoredAddress::new(address))
+        .encode_at(RelativeAddress::new(address))
         .unwrap_err();
     if offsets == OffsetWidth::Eight {
         assert_eq!(error, FormatError::InvalidExtensibleArrayGeometry);
@@ -381,7 +381,7 @@ fn initialization_rejects_complete_allocations_past_the_address_domain(
         assert_eq!(
             error,
             FormatError::AddressTooLarge {
-                address: StoredAddress::undefined(offsets).get() + 1,
+                address: RelativeAddress::undefined(offsets).get() + 1,
                 offset_size: offsets.get(),
             }
         );

@@ -1,10 +1,10 @@
 use std::borrow::Cow;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::DecodeFrame;
@@ -35,12 +35,12 @@ fn contiguous_dense_attribute_placement_preserves_bytes(
     let attrs = dense_attrs(&sizes, creation);
     let lengths: Vec<_> = attrs.block_lengths().collect();
     assert_eq!(lengths.iter().sum::<u64>(), attrs.blob_len());
-    let base = StoredAddress::new(0x8000);
+    let base = RelativeAddress::new(0x8000);
     let mut cursor = base.get();
     let addresses: Vec<_> = lengths
         .iter()
         .map(|length| {
-            let address = StoredAddress::new(cursor);
+            let address = RelativeAddress::new(cursor);
             cursor += length;
             address
         })
@@ -83,7 +83,7 @@ fn dense_attribute_geometry_classifies_and_borrows_huge_payloads(
     let plan = finalize(attrs);
     assert_eq!(plan.block_kinds().collect::<Vec<_>>(), kinds);
     let mut cursor = 512u64;
-    let mut addresses = vec![StoredAddress::ZERO; plan.block_lengths().len()];
+    let mut addresses = vec![RelativeAddress::ZERO; plan.block_lengths().len()];
     for (index, length) in plan
         .block_lengths()
         .enumerate()
@@ -92,7 +92,7 @@ fn dense_attribute_geometry_classifies_and_borrows_huge_payloads(
         .rev()
     {
         cursor = cursor.div_ceil(512) * 512;
-        addresses[index] = StoredAddress::new(cursor);
+        addresses[index] = RelativeAddress::new(cursor);
         cursor += length + 512;
     }
     let placed = plan.place(&addresses).unwrap();
@@ -180,7 +180,7 @@ fn dense_attribute_placement_rejects_incomplete_or_overlapping_ranges(
     #[case] expected: FormatError,
 ) {
     let pending = dense_attrs(&[8, 70_000, 80_000], Some(true));
-    let addresses: Vec<_> = addresses.into_iter().map(StoredAddress::new).collect();
+    let addresses: Vec<_> = addresses.into_iter().map(RelativeAddress::new).collect();
     assert_eq!(pending.attribute_info(&addresses).unwrap_err(), expected);
     let plan = finalize(pending);
     assert_eq!(plan.place(&addresses).err().unwrap(), expected);
@@ -230,15 +230,15 @@ fn assert_invalid_extent(widths: FormatWidths, sizes: &[u32], component: usize, 
     let mut addresses = plan
         .block_lengths()
         .map(|length| {
-            let start = StoredAddress::new(cursor);
+            let start = RelativeAddress::new(cursor);
             cursor += length;
             start
         })
         .collect::<Vec<_>>();
     let length = plan.block_lengths().nth(component).unwrap();
-    let maximum = StoredAddress::undefined(widths.offsets).get();
+    let maximum = RelativeAddress::undefined(widths.offsets).get();
     let address = if undefined { maximum } else { maximum - 1 };
-    addresses[component] = StoredAddress::new(address);
+    addresses[component] = RelativeAddress::new(address);
     let expected = if undefined {
         FormatError::DefinedAddressIsUndefined {
             address,
@@ -276,13 +276,13 @@ fn dense_attribute_placement_rejects_unrepresentable_starts(
     let mut addresses = plan
         .block_lengths()
         .map(|length| {
-            let start = StoredAddress::new(cursor);
+            let start = RelativeAddress::new(cursor);
             cursor += length;
             start
         })
         .collect::<Vec<_>>();
-    let address = StoredAddress::undefined(offsets).get() + 1;
-    addresses[component] = StoredAddress::new(address);
+    let address = RelativeAddress::undefined(offsets).get() + 1;
+    addresses[component] = RelativeAddress::new(address);
     let expected = FormatError::AddressTooLarge {
         address,
         offset_size: offsets.get(),
@@ -319,14 +319,14 @@ fn dense_attribute_placement_accepts_the_maximum_exclusive_end(
     let mut addresses = plan
         .block_lengths()
         .map(|length| {
-            let start = StoredAddress::new(cursor);
+            let start = RelativeAddress::new(cursor);
             cursor += length;
             start
         })
         .collect::<Vec<_>>();
     let length = plan.block_lengths().nth(component).unwrap();
-    let maximum = StoredAddress::undefined(offsets).get();
-    addresses[component] = StoredAddress::new(maximum - length);
+    let maximum = RelativeAddress::undefined(offsets).get();
+    addresses[component] = RelativeAddress::new(maximum - length);
     let placed = plan.place(&addresses).unwrap();
     let blocks = placed
         .serialize_blocks()
@@ -355,7 +355,7 @@ fn finalized_payloads_use_the_planned_placement(#[case] size: u32) {
     let addresses = attrs
         .block_lengths()
         .enumerate()
-        .map(|(index, _)| StoredAddress::new(index as u64 * 100_000))
+        .map(|(index, _)| RelativeAddress::new(index as u64 * 100_000))
         .collect::<Vec<_>>();
     let metadata = attrs.attribute_info(&addresses).unwrap();
     let payload = vec![b'z'; size as usize];
@@ -414,7 +414,7 @@ fn direct_huge_tracker_records_follow_addresses_in_an_independent_placement() {
     let mut addresses = lengths
         .iter()
         .map(|length| {
-            let address = StoredAddress::new(cursor);
+            let address = RelativeAddress::new(cursor);
             cursor += length;
             address
         })
@@ -501,7 +501,7 @@ fn dense_attribute_block_encodings_match_serialize_blocks_and_respect_bounds(
     let addresses: Vec<_> = plan
         .block_lengths()
         .map(|length| {
-            let address = StoredAddress::new(cursor);
+            let address = RelativeAddress::new(cursor);
             cursor += length + 64;
             address
         })

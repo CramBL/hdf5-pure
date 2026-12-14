@@ -23,9 +23,9 @@ use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FormatError;
 use hdf5_pure::Source;
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::{BaseAddress, StoredAddress};
+use hdf5_pure_core::{BaseAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
     BTREE_V2_ATTRIBUTE_NAME, BTREE_V2_LINK_CREATION_ORDER, BTREE_V2_LINK_NAME, BTreeV2Header,
     BTreeV2Layout, FormatWidths, FractalHeapBlock, FractalHeapBlockLayout, FractalHeapGeometry,
@@ -645,7 +645,7 @@ fn repair_direct_heap_checksum(bytes: &mut [u8]) {
         &header,
         OffsetWidth::Eight,
         LengthWidth::Eight,
-        StoredAddress::new(at as u64),
+        RelativeAddress::new(at as u64),
     )
     .unwrap();
     let Some(FractalHeapBlock::Direct(block)) = heap.root().unwrap() else {
@@ -844,7 +844,7 @@ fn caller_supplied_regions_parse_c_written_heap_blocks(
     if huge_only {
         assert_eq!(heap.root().unwrap(), None);
         assert_eq!(header.huge_objects_count, count as u64);
-        assert_eq!(direct, Vec::<(StoredAddress, u64)>::new());
+        assert_eq!(direct, Vec::<(RelativeAddress, u64)>::new());
     } else {
         assert!(!direct.is_empty());
         assert_eq!(header.managed_objects_count, count as u64);
@@ -1131,7 +1131,7 @@ fn c_written_managed_ids_use_the_shared_geometry_and_field_encoding(
             *id
         );
     }
-    let owner = StoredAddress::new(heap_at as u64);
+    let owner = RelativeAddress::new(heap_at as u64);
     let block_layout =
         FractalHeapBlockLayout::new(&header, OffsetWidth::Eight, LengthWidth::Eight, owner)
             .unwrap();

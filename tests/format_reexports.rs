@@ -178,6 +178,28 @@ fn deprecated_message_type_names_remain_usable() {
     assert_eq!(unknown.to_u16(), 0x00FF);
 }
 
+#[expect(
+    deprecated,
+    reason = "checks that deprecated address type aliases remain exported and match the relative address types"
+)]
+#[test]
+fn deprecated_address_aliases_match_relative_address_types() {
+    let stored: hdf5_pure::StoredAddress =
+        hdf5_pure::RelativeAddress::undefined(hdf5_pure::OffsetWidth::Two);
+    let core_stored: hdf5_pure_core::StoredAddress = stored;
+    let relative: hdf5_pure::RelativeAddress = core_stored;
+    assert_eq!(relative.get(), 0xFFFF);
+
+    let decoded: hdf5_pure::DecodedStoredAddress =
+        hdf5_pure::DecodedRelativeAddress::Defined(stored);
+    let core_decoded: hdf5_pure_core::DecodedStoredAddress = decoded;
+    let relative_decoded: hdf5_pure::DecodedRelativeAddress = core_decoded;
+    assert_eq!(
+        relative_decoded,
+        hdf5_pure::DecodedRelativeAddress::Defined(relative)
+    );
+}
+
 #[test]
 fn existing_error_signatures_and_shapes_compile() {
     fn element_size(datatype: &Datatype) -> Result<NonZeroU32, FormatError> {
@@ -314,23 +336,23 @@ fn width_and_undefined_address_apis_are_public() {
     assert_eq!(hdf5_pure::LengthWidth::Eight.get(), 8);
 
     assert_eq!(
-        hdf5_pure::StoredAddress::undefined(hdf5_pure::OffsetWidth::Two).get(),
+        hdf5_pure::RelativeAddress::undefined(hdf5_pure::OffsetWidth::Two).get(),
         0xFFFF
     );
     assert_eq!(
-        hdf5_pure::StoredAddress::undefined(hdf5_pure::OffsetWidth::Four).get(),
+        hdf5_pure::RelativeAddress::undefined(hdf5_pure::OffsetWidth::Four).get(),
         0xFFFF_FFFF
     );
     assert_eq!(
-        hdf5_pure::StoredAddress::undefined(hdf5_pure::OffsetWidth::Eight).get(),
+        hdf5_pure::RelativeAddress::undefined(hdf5_pure::OffsetWidth::Eight).get(),
         u64::MAX
     );
     assert!(
-        hdf5_pure::StoredAddress::undefined(hdf5_pure::OffsetWidth::Two)
+        hdf5_pure::RelativeAddress::undefined(hdf5_pure::OffsetWidth::Two)
             .is_undefined(hdf5_pure::OffsetWidth::Two)
     );
     assert!(
-        !hdf5_pure::StoredAddress::undefined(hdf5_pure::OffsetWidth::Two)
+        !hdf5_pure::RelativeAddress::undefined(hdf5_pure::OffsetWidth::Two)
             .is_undefined(hdf5_pure::OffsetWidth::Four)
     );
 }

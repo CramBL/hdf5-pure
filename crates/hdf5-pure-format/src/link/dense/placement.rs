@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use super::plan::DenseLinkPlan;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::btree::v2::write::{BTreeV2HeaderEncoding, BTreeV2NodeEncoding, BTreeV2Placement};
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
@@ -16,7 +16,7 @@ use crate::link::info::{LinkInfoAddressField, LinkInfoMessage};
 /// The caller allocates storage and writes each serialized block at its stored address.
 pub struct DenseLinkPlacement<'a> {
     plan: &'a DenseLinkPlan,
-    addresses: Vec<StoredAddress>,
+    addresses: Vec<RelativeAddress>,
     objects: Vec<&'a [u8]>,
     heap: ManagedHeapPlacement<'a>,
     name: BTreeV2Placement<'a>,
@@ -27,7 +27,7 @@ pub struct DenseLinkPlacement<'a> {
 impl<'a> DenseLinkPlacement<'a> {
     pub(super) fn new(
         plan: &'a DenseLinkPlan,
-        addresses: &[StoredAddress],
+        addresses: &[RelativeAddress],
     ) -> Result<Self, FormatError> {
         let expected = plan.block_count();
         if addresses.len() != expected {
@@ -61,7 +61,7 @@ impl<'a> DenseLinkPlacement<'a> {
                     offset: address.get(),
                     length,
                 })?;
-            if end > StoredAddress::undefined(plan.widths().offsets).get() {
+            if end > RelativeAddress::undefined(plan.widths().offsets).get() {
                 return Err(FormatError::AddressTooLarge {
                     address: end,
                     offset_size: plan.widths().offsets.get(),
@@ -101,7 +101,7 @@ impl<'a> DenseLinkPlacement<'a> {
     /// Returns each block's stored address and complete serialized length in placement order.
     ///
     /// The order is the same as [`DenseLinkPlan::block_lengths`].
-    pub fn blocks(&self) -> impl ExactSizeIterator<Item = (StoredAddress, u64)> + '_ {
+    pub fn blocks(&self) -> impl ExactSizeIterator<Item = (RelativeAddress, u64)> + '_ {
         self.addresses
             .iter()
             .copied()
@@ -133,8 +133,8 @@ impl<'a> DenseLinkPlacement<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::{CharacterSet, LengthWidth, OffsetWidth};
     /// use hdf5_pure_format::__private::{
     ///     DenseLinkPlan, DenseLinkPlanError, Encode, GroupLinkStorage, LinkInfoMessage,
@@ -153,7 +153,7 @@ impl<'a> DenseLinkPlacement<'a> {
     /// let addresses: Vec<_> = plan
     ///     .block_lengths()
     ///     .map(|length| {
-    ///         let address = StoredAddress::new(cursor);
+    ///         let address = RelativeAddress::new(cursor);
     ///         cursor += length + 64;
     ///         address
     ///     })
@@ -173,7 +173,7 @@ impl<'a> DenseLinkPlacement<'a> {
     pub fn block_encodings(
         &self,
     ) -> Result<
-        impl ExactSizeIterator<Item = (StoredAddress, DenseLinkBlockEncoding<'_>)> + '_,
+        impl ExactSizeIterator<Item = (RelativeAddress, DenseLinkBlockEncoding<'_>)> + '_,
         FormatError,
     > {
         let Self {
@@ -245,7 +245,7 @@ impl<'a> DenseLinkPlacement<'a> {
     pub fn serialize_blocks(
         &self,
     ) -> Result<
-        impl ExactSizeIterator<Item = Result<(StoredAddress, Vec<u8>), FormatError>> + '_,
+        impl ExactSizeIterator<Item = Result<(RelativeAddress, Vec<u8>), FormatError>> + '_,
         FormatError,
     > {
         Ok(self

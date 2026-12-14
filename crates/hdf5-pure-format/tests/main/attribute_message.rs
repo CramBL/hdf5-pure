@@ -1,9 +1,9 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::CompoundMember;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::{
     CharacterSet, DatatypeByteOrder, FloatingPointType, FormatError, LengthWidth, MaxExtent,
-    OffsetWidth, StoredAddress, StringPadding, VariableLengthType,
+    OffsetWidth, RelativeAddress, StringPadding, VariableLengthType,
 };
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
@@ -545,7 +545,7 @@ fn f64_attribute() -> AttributeMessage {
 
 fn f64_committed_attribute() -> AttributeMessage {
     AttributeMessage {
-        datatype_location: DatatypeLocation::Committed(StoredAddress::new(0x1234)),
+        datatype_location: DatatypeLocation::Committed(RelativeAddress::new(0x1234)),
         ..f64_attribute()
     }
 }
@@ -586,7 +586,7 @@ fn inline_attribute() -> AttributeMessage {
 
 fn committed_attribute(address: u64) -> AttributeMessage {
     AttributeMessage {
-        datatype_location: DatatypeLocation::Committed(StoredAddress::new(address)),
+        datatype_location: DatatypeLocation::Committed(RelativeAddress::new(address)),
         ..inline_attribute()
     }
 }

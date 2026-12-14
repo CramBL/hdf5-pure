@@ -1,11 +1,11 @@
 use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::ManagerKind;
@@ -75,9 +75,9 @@ fn immediate_allocations_use_only_matching_partial_page_holes(
     engine.pad_to_page().unwrap();
     let start = engine.image.len();
     engine.append(&[17; 1_536]).unwrap();
-    let raw = Extent::new(StoredAddress::new(start + page + 16), ByteLength::new(64)).unwrap();
+    let raw = Extent::new(RelativeAddress::new(start + page + 16), ByteLength::new(64)).unwrap();
     let meta = Extent::new(
-        StoredAddress::new(start + 2 * page + 16),
+        RelativeAddress::new(start + 2 * page + 16),
         ByteLength::new(64),
     )
     .unwrap();

@@ -3,9 +3,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
-use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, RelativeAddressExt};
 use hdf5_pure_core::{
-    BaseAddress, CharacterSet, FormatError, OffsetWidth, PhysicalAddress, StoredAddress,
+    BaseAddress, CharacterSet, FormatError, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::BTreeV1NodeHeader;
 use hdf5_pure_format::__private::FormatWidths;
@@ -59,7 +59,7 @@ impl Child {
     fn link_target(self) -> LinkTarget {
         match self {
             Self::Uncached(_, address) | Self::CachedGroup(_, address) => LinkTarget::Hard {
-                object_header_address: StoredAddress::new(address),
+                object_header_address: RelativeAddress::new(address),
             },
             Self::Soft(_, target) => LinkTarget::soft(String::from(target)),
         }
@@ -72,7 +72,7 @@ impl Child {
     fn owned_link(self) -> OwnedLink {
         let target = match self {
             Self::Uncached(_, address) | Self::CachedGroup(_, address) => OwnedLinkTarget::Hard {
-                object_header_address: StoredAddress::new(address),
+                object_header_address: RelativeAddress::new(address),
             },
             Self::Soft(_, target) => OwnedLinkTarget::soft(target.as_bytes().to_vec()),
         };
@@ -229,8 +229,8 @@ fn group(nodes: &[&[Child]], widths: Widths, data_segment: DataSegment) -> Group
     Group {
         bytes: image.build(),
         message: SymbolTableMessage {
-            btree_address: StoredAddress::new(btree_at as u64),
-            local_heap_address: StoredAddress::ZERO,
+            btree_address: RelativeAddress::new(btree_at as u64),
+            local_heap_address: RelativeAddress::ZERO,
         },
         heap_header_len: header_len,
         data_segment: (segment_at, segment.bytes.len()),
@@ -251,20 +251,20 @@ fn k(k: u16) -> Option<NonZeroU16> {
     NonZeroU16::new(k)
 }
 
-fn listed(entries: Vec<GroupEntry>) -> Vec<(String, StoredAddress)> {
+fn listed(entries: Vec<GroupEntry>) -> Vec<(String, RelativeAddress)> {
     entries
         .into_iter()
         .map(|entry| (entry.name, entry.object_header_address))
         .collect()
 }
 
-fn hard_children(nodes: &[&[Child]]) -> Vec<(String, StoredAddress)> {
+fn hard_children(nodes: &[&[Child]]) -> Vec<(String, RelativeAddress)> {
     nodes
         .iter()
         .flat_map(|children| children.iter())
         .filter_map(|child| match *child {
             Child::Uncached(name, address) | Child::CachedGroup(name, address) => {
-                Some((String::from(name), StoredAddress::new(address)))
+                Some((String::from(name), RelativeAddress::new(address)))
             }
             Child::Soft(..) => None,
         })
@@ -276,7 +276,7 @@ fn read_both(
     widths: Widths,
     base: u64,
     group_leaf_node_k: Option<NonZeroU16>,
-) -> [Result<Vec<(String, StoredAddress)>, FormatError>; 2] {
+) -> [Result<Vec<(String, RelativeAddress)>, FormatError>; 2] {
     let widths = format_widths(widths);
     [
         resolve_v1_group_entries_from_bytes(
@@ -682,7 +682,7 @@ fn a_malformed_symbol_table_node_is_rejected(
 #[case::unknown_capacity(None, Ok(hard_children(THREE_NODES)))]
 fn a_node_holds_at_most_twice_the_group_leaf_node_k(
     #[case] group_leaf_node_k: Option<NonZeroU16>,
-    #[case] expected: Result<Vec<(String, StoredAddress)>, FormatError>,
+    #[case] expected: Result<Vec<(String, RelativeAddress)>, FormatError>,
 ) {
     let group = group(THREE_NODES, Widths::EIGHT, DataSegment::FollowsHeader);
     assert_eq!(

@@ -9,7 +9,7 @@
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
@@ -452,7 +452,7 @@ impl Ownership {
             .map(|chunk| chunk.span),
         );
         for address in &info.manager_addrs {
-            let DecodedStoredAddress::Defined(address) = address else {
+            let DecodedRelativeAddress::Defined(address) = address else {
                 continue;
             };
             let at = addresses.to_physical(*address).unwrap().get();

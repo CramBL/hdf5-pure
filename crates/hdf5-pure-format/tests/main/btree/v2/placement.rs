@@ -1,8 +1,8 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::BTREE_V2_LINK_NAME;
 use hdf5_pure_format::__private::BTREE_V2_NODE_SIZE;
 use hdf5_pure_format::__private::BTreeV2Header;
@@ -46,7 +46,7 @@ fn independently_placed_nodes_preserve_records_and_checksums(
     };
     let addresses: Vec<_> = (0..plan.block_lengths().len())
         .rev()
-        .map(|index| StoredAddress::new(base + index as u64 * 549))
+        .map(|index| RelativeAddress::new(base + index as u64 * 549))
         .collect();
     let placement = plan.place(&addresses).unwrap();
     assert_eq!(
@@ -77,7 +77,7 @@ fn independently_placed_nodes_preserve_records_and_checksums(
         addresses
             .last()
             .copied()
-            .unwrap_or_else(|| StoredAddress::undefined(width))
+            .unwrap_or_else(|| RelativeAddress::undefined(width))
     );
     let layout = BTreeV2Layout::new(&header, width).unwrap();
     let mut pending: Vec<_> = layout.root().into_iter().collect();
@@ -114,14 +114,14 @@ fn independently_placed_nodes_preserve_records_and_checksums(
 fn contiguous_placement_preserves_serialization(#[case] count: usize) {
     let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, count, 11, 512, OffsetWidth::Eight).unwrap();
     let addresses: Vec<_> = (0..plan.block_lengths().len())
-        .map(|index| StoredAddress::new(1024 + index as u64 * 512))
+        .map(|index| RelativeAddress::new(1024 + index as u64 * 512))
         .collect();
     let placement = plan.place(&addresses).unwrap();
     let records = vec![37; count * 11];
     let legacy = plan
         .serialize(
             &records,
-            StoredAddress::new(1024),
+            RelativeAddress::new(1024),
             OffsetWidth::Eight,
             LengthWidth::Eight,
         )
@@ -149,7 +149,7 @@ fn placement_rejects_invalid_node_addresses(
     #[case] expected: FormatError,
 ) {
     let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, 2, 11, 512, OffsetWidth::Two).unwrap();
-    let addresses: Vec<_> = addresses.into_iter().map(StoredAddress::new).collect();
+    let addresses: Vec<_> = addresses.into_iter().map(RelativeAddress::new).collect();
     assert_eq!(plan.place(&addresses).err().unwrap(), expected);
 }
 
@@ -163,7 +163,7 @@ fn placement_rejects_overlapping_nodes(
     #[case] second: usize,
 ) {
     let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, 50, 11, 512, OffsetWidth::Eight).unwrap();
-    let addresses = addresses.map(StoredAddress::new);
+    let addresses = addresses.map(RelativeAddress::new);
     assert_eq!(
         plan.place(&addresses).err().unwrap(),
         FormatError::BTreeV2NodeOverlap { first, second }
@@ -174,7 +174,7 @@ fn placement_rejects_overlapping_nodes(
 fn placement_rejects_overflowing_node_ends() {
     let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, 2, 11, 512, OffsetWidth::Eight).unwrap();
     assert_eq!(
-        plan.place(&[StoredAddress::new(u64::MAX - 1)])
+        plan.place(&[RelativeAddress::new(u64::MAX - 1)])
             .err()
             .unwrap(),
         FormatError::OffsetOverflow {
@@ -189,7 +189,7 @@ fn placement_rejects_overflowing_node_ends() {
 #[case::extra(vec![0; 23])]
 fn node_serialization_rejects_another_record_length(#[case] records: Vec<u8>) {
     let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, 2, 11, 512, OffsetWidth::Eight).unwrap();
-    let placement = plan.place(&[StoredAddress::new(0)]).unwrap();
+    let placement = plan.place(&[RelativeAddress::new(0)]).unwrap();
     assert_eq!(
         placement.serialize_nodes(&records).err().unwrap(),
         FormatError::Internal("record buffer length differs from the planned records".into())
@@ -200,7 +200,7 @@ fn node_serialization_rejects_another_record_length(#[case] records: Vec<u8>) {
 fn header_serialization_rejects_an_unrepresentable_total() {
     let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, 65_536, 11, 512, OffsetWidth::Eight).unwrap();
     let addresses: Vec<_> = (0..plan.block_lengths().len())
-        .map(|index| StoredAddress::new(index as u64 * 512))
+        .map(|index| RelativeAddress::new(index as u64 * 512))
         .collect();
     let placement = plan.place(&addresses).unwrap();
     assert_eq!(
@@ -215,10 +215,10 @@ fn header_serialization_rejects_an_unrepresentable_total() {
 #[test]
 fn placement_accepts_the_maximum_exclusive_end() {
     let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, 2, 11, 512, OffsetWidth::Two).unwrap();
-    let placement = plan.place(&[StoredAddress::new(65_023)]).unwrap();
+    let placement = plan.place(&[RelativeAddress::new(65_023)]).unwrap();
     assert_eq!(
         placement.blocks().collect::<Vec<_>>(),
-        [(StoredAddress::new(65_023), 512)]
+        [(RelativeAddress::new(65_023), 512)]
     );
     assert_eq!(
         placement
@@ -241,7 +241,7 @@ fn contiguous_serialization_rejects_another_address_width(#[case] width: OffsetW
     let error = plan
         .serialize(
             &[0; 22],
-            StoredAddress::new(1024),
+            RelativeAddress::new(1024),
             width,
             LengthWidth::Eight,
         )
@@ -297,7 +297,7 @@ fn minimum_node_geometry_preserves_a_complete_record(#[case] offsets: OffsetWidt
     let image = plan
         .serialize(
             &records,
-            StoredAddress::new(1024),
+            RelativeAddress::new(1024),
             offsets,
             LengthWidth::Eight,
         )
@@ -328,16 +328,16 @@ fn contiguous_nodes_at_the_address_limit_preserve_order_and_checksums(
 ) {
     let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, 50, 11, 512, offsets).unwrap();
     assert_eq!(plan.block_lengths().collect::<Vec<_>>(), [512; 3]);
-    let base = StoredAddress::undefined(offsets).get() - plan.nodes_size();
+    let base = RelativeAddress::undefined(offsets).get() - plan.nodes_size();
     let records: Vec<u8> = (0u8..50).flat_map(|index| [index; 11]).collect();
     let image = plan
-        .serialize(&records, StoredAddress::new(base), offsets, lengths)
+        .serialize(&records, RelativeAddress::new(base), offsets, lengths)
         .unwrap();
     let header =
         BTreeV2Header::decode_frame(&image.header, FormatWidths { offsets, lengths }).unwrap();
     assert_eq!(
         header.root_node_address.get(),
-        StoredAddress::undefined(offsets).get() - 512
+        RelativeAddress::undefined(offsets).get() - 512
     );
     assert_eq!(header.depth, 1);
     assert_eq!(header.total_records, 50);
@@ -358,7 +358,12 @@ fn contiguous_serialization_checks_the_total_before_encoding(
 ) {
     let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, count, 11, 512, OffsetWidth::Eight).unwrap();
     let records = vec![53; count * 11];
-    let result = plan.serialize(&records, StoredAddress::new(0), OffsetWidth::Eight, lengths);
+    let result = plan.serialize(
+        &records,
+        RelativeAddress::new(0),
+        OffsetWidth::Eight,
+        lengths,
+    );
     if lengths == LengthWidth::Two && count == 65_536 {
         assert_eq!(
             result.err().unwrap(),
@@ -388,7 +393,7 @@ fn contiguous_serialization_checks_the_total_before_encoding(
 #[case::eight(OffsetWidth::Eight)]
 fn placement_rejects_each_undefined_node_address(#[case] offsets: OffsetWidth) {
     let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, 1, 11, 512, offsets).unwrap();
-    let undefined = StoredAddress::undefined(offsets);
+    let undefined = RelativeAddress::undefined(offsets);
     assert_eq!(
         plan.place(&[undefined]).err().unwrap(),
         FormatError::DefinedAddressIsUndefined {
@@ -406,11 +411,11 @@ fn contiguous_serialization_rejects_unrepresentable_node_addresses(
     #[values(false, true)] undefined: bool,
 ) {
     let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, 1, 11, 512, offsets).unwrap();
-    let address = StoredAddress::undefined(offsets).get() + u64::from(!undefined);
+    let address = RelativeAddress::undefined(offsets).get() + u64::from(!undefined);
     let error = plan
         .serialize(
             &[0; 11],
-            StoredAddress::new(address),
+            RelativeAddress::new(address),
             offsets,
             LengthWidth::Eight,
         )

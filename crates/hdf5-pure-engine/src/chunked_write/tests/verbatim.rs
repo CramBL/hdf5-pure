@@ -2,9 +2,9 @@ use alloc::borrow::Cow;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::MaxExtent;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
@@ -49,7 +49,7 @@ fn prepared_verbatim_chunks_retain_records_and_shared_array_geometry(
         support::nonzero_usize(8),
         ChunkedLayoutFlags::NONE,
         filtered.then_some(&[][..]),
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         maxshape,
     )
     .unwrap();
@@ -62,7 +62,7 @@ fn prepared_verbatim_chunks_retain_records_and_shared_array_geometry(
     let records = prepared.records.as_ptr();
     let capacity = prepared.records.capacity();
     prepared
-        .assign_data_address(StoredAddress::new(1 << 40))
+        .assign_data_address(RelativeAddress::new(1 << 40))
         .unwrap();
     assert_eq!(prepared.records.as_ptr(), records);
     assert_eq!(prepared.records.capacity(), capacity);
@@ -96,7 +96,7 @@ fn prepared_verbatim_chunks_retain_records_and_shared_array_geometry(
         _ => panic!("unexpected array geometry"),
     }
     let message = prepared
-        .build_layout(StoredAddress::new(8_192))
+        .build_layout(RelativeAddress::new(8_192))
         .unwrap()
         .to_bytes();
     let DataLayout::Chunked {
@@ -147,14 +147,14 @@ fn assigning_verbatim_addresses_preserves_records_on_overflow(
         support::nonzero_usize(8),
         ChunkedLayoutFlags::NONE,
         None,
-        StoredAddress::new(512),
+        RelativeAddress::new(512),
         None,
     )
     .unwrap();
     let before = prepared.records.clone();
     if overflow {
         let error = prepared
-            .assign_data_address(StoredAddress::new(address))
+            .assign_data_address(RelativeAddress::new(address))
             .unwrap_err();
         assert_eq!(
             error,
@@ -167,7 +167,7 @@ fn assigning_verbatim_addresses_preserves_records_on_overflow(
         assert_eq!(prepared.data_address.get(), 512);
     } else {
         prepared
-            .assign_data_address(StoredAddress::new(address))
+            .assign_data_address(RelativeAddress::new(address))
             .unwrap();
         assert_eq!(prepared.records.last().unwrap().address.get(), u64::MAX - 8);
         assert_eq!(prepared.data_address.get(), address);
@@ -199,7 +199,7 @@ fn payload_descriptor_relocation_preserves_records_and_capacity(
         support::nonzero_usize(8),
         ChunkedLayoutFlags::NONE,
         Some(&[]),
-        StoredAddress::new(512),
+        RelativeAddress::new(512),
         Some(&[MaxExtent::Fixed(2), MaxExtent::Fixed(8)]),
     )
     .unwrap();
@@ -208,7 +208,7 @@ fn payload_descriptor_relocation_preserves_records_and_capacity(
     let records = payload.records.as_ptr();
     let capacity = payload.records.capacity();
     let slots = payload.slot_of_chunk.clone();
-    let result = payload.assign_data_address(StoredAddress::new(address));
+    let result = payload.assign_data_address(RelativeAddress::new(address));
     if overflow {
         assert_eq!(
             result.unwrap_err(),
@@ -221,8 +221,8 @@ fn payload_descriptor_relocation_preserves_records_and_capacity(
     } else {
         result.unwrap();
         let mut expected = before;
-        expected[0].address = StoredAddress::new(address);
-        expected[1].address = StoredAddress::new(address + 7);
+        expected[0].address = RelativeAddress::new(address);
+        expected[1].address = RelativeAddress::new(address + 7);
         assert_eq!(payload.records, expected);
     }
     assert_eq!(payload.records.as_ptr(), records);
@@ -252,7 +252,7 @@ fn verbatim_preparation_checks_stored_dimension_widths(
         support::nonzero_usize(1),
         ChunkedLayoutFlags::NONE,
         None,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         None,
     );
     if too_wide {
@@ -270,7 +270,7 @@ fn verbatim_preparation_checks_stored_dimension_widths(
         let prepared = result.unwrap();
         assert_eq!(prepared.payload_len(), dimension);
         let message = prepared
-            .build_layout(StoredAddress::new(512))
+            .build_layout(RelativeAddress::new(512))
             .unwrap()
             .to_bytes();
         let DataLayout::Chunked {
@@ -305,7 +305,7 @@ fn verbatim_preparation_rejects_payload_length_overflow() {
         support::nonzero_usize(1),
         ChunkedLayoutFlags::NONE,
         None,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         None,
     ) else {
         panic!("expected payload length overflow");
@@ -336,7 +336,7 @@ fn a_verbatim_plan_reserves_only_the_chunks_and_the_index() {
         support::nonzero_usize(8),
         ChunkedLayoutFlags::NONE,
         Some(&[]),
-        StoredAddress::new(0x1000),
+        RelativeAddress::new(0x1000),
         None,
     )
     .unwrap();
@@ -398,7 +398,7 @@ fn a_verbatim_plan_reserves_only_the_chunks_and_the_index() {
             support::nonzero_usize(8),
             ChunkedLayoutFlags::NONE,
             Some(&[]),
-            StoredAddress::new(0x1000),
+            RelativeAddress::new(0x1000),
             maxshape,
         )
         .unwrap();
@@ -441,7 +441,7 @@ fn a_verbatim_plan_with_no_chunks_is_rejected() {
         support::nonzero_usize(8),
         ChunkedLayoutFlags::NONE,
         None,
-        StoredAddress::new(0x1000),
+        RelativeAddress::new(0x1000),
         None,
     );
     let Err(err) = result else {
@@ -469,7 +469,7 @@ fn a_verbatim_chunk_too_large_for_its_index_field_fails() {
         support::nonzero_usize(1),
         ChunkedLayoutFlags::NONE,
         Some(&[]),
-        StoredAddress::new(0x1000),
+        RelativeAddress::new(0x1000),
         None,
     )
     .err()
@@ -515,7 +515,7 @@ fn a_verbatim_plan_stores_the_partial_edge_chunk_flag_it_is_given(
         support::nonzero_usize(8),
         flags,
         pipeline_message,
-        StoredAddress::new(0x1000),
+        RelativeAddress::new(0x1000),
         maxshape,
     )
     .unwrap();
@@ -552,7 +552,7 @@ fn verbatim_placement_rejects_address_overflow(
         support::nonzero_usize(8),
         ChunkedLayoutFlags::NONE,
         None,
-        StoredAddress::new(start),
+        RelativeAddress::new(start),
         None,
     )
     .map(|_| ())

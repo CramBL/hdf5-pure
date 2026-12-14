@@ -1,6 +1,6 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{
-    AttributeInfoField, DecodedStoredAddress, FormatError, OffsetWidth, StoredAddress,
+    AttributeInfoField, DecodedRelativeAddress, FormatError, OffsetWidth, RelativeAddress,
 };
 use hdf5_pure_format::__private::{
     AttributeCreationOrderIndex, AttributeInfoMessage, AttributeInfoOutputTooSmall, BodyOrigin,
@@ -299,9 +299,9 @@ fn attribute_info_checks_address_fits_in_wire_order(
         AttributeInfoMessage::new(
             OffsetWidth::Two,
             None,
-            DecodedStoredAddress::Defined(StoredAddress::new(heap)),
-            DecodedStoredAddress::Defined(StoredAddress::new(name)),
-            AttributeCreationOrderIndex::Defined(StoredAddress::new(creation)),
+            DecodedRelativeAddress::Defined(RelativeAddress::new(heap)),
+            DecodedRelativeAddress::Defined(RelativeAddress::new(name)),
+            AttributeCreationOrderIndex::Defined(RelativeAddress::new(creation)),
         )
         .unwrap_err(),
         expected
@@ -326,7 +326,7 @@ fn narrower_undefined_markers_are_defined_at_the_selected_width(
     let decoded = AttributeInfoMessage::decode_frame(&body, offset_width(fixture)).unwrap();
     assert_eq!(
         decoded.fractal_heap_address(),
-        Some(StoredAddress::new(address))
+        Some(RelativeAddress::new(address))
     );
     assert_eq!(message(fixture).to_bytes().unwrap(), body);
 }
@@ -362,7 +362,7 @@ fn attribute_info_keeps_the_index_after_a_failed_address_update(
     let mut info = message(defined_addresses(Width::Two, Some(7), true));
     let original = info;
     assert_eq!(
-        info.set_creation_order_index(AttributeCreationOrderIndex::Defined(StoredAddress::new(
+        info.set_creation_order_index(AttributeCreationOrderIndex::Defined(RelativeAddress::new(
             address
         )))
         .unwrap_err(),
@@ -595,9 +595,9 @@ fn message(fixture: AttributeInfo) -> AttributeInfoMessage {
     .unwrap()
 }
 
-fn decoded_address(address: Option<u64>) -> DecodedStoredAddress {
-    address.map_or(DecodedStoredAddress::Undefined, |bits| {
-        DecodedStoredAddress::Defined(StoredAddress::new(bits))
+fn decoded_address(address: Option<u64>) -> DecodedRelativeAddress {
+    address.map_or(DecodedRelativeAddress::Undefined, |bits| {
+        DecodedRelativeAddress::Defined(RelativeAddress::new(bits))
     })
 }
 
@@ -605,7 +605,7 @@ fn creation_order_index(index: CreationOrderIndex) -> AttributeCreationOrderInde
     match index {
         CreationOrderIndex::Absent => AttributeCreationOrderIndex::Absent,
         CreationOrderIndex::Defined(bits) => {
-            AttributeCreationOrderIndex::Defined(StoredAddress::new(bits))
+            AttributeCreationOrderIndex::Defined(RelativeAddress::new(bits))
         }
         CreationOrderIndex::Undefined => AttributeCreationOrderIndex::Undefined,
     }
@@ -647,7 +647,7 @@ enum AddressField {
 
 impl AddressField {
     fn construct(self, width: OffsetWidth, bits: u64) -> Result<AttributeInfoMessage, FormatError> {
-        let address = StoredAddress::new(bits);
+        let address = RelativeAddress::new(bits);
         let (heap, name, index) = match self {
             Self::Heap => (Some(bits), None, AttributeCreationOrderIndex::Undefined),
             Self::NameIndex => (None, Some(bits), AttributeCreationOrderIndex::Undefined),

@@ -5,7 +5,7 @@ use core::cmp::Ordering;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
-use hdf5_pure_core::{AddressRange, FormatError, OffsetWidth, StoredAddress};
+use hdf5_pure_core::{AddressRange, FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::BTreeV1ChunkKey;
 use hdf5_pure_format::__private::BTreeV1ChunkNode;
 use hdf5_pure_format::__private::BTreeV1ChunkNodeBytes;
@@ -49,7 +49,7 @@ use super::descriptors::{
 /// entry decoding.
 pub fn collect_chunk_info_from_slice(
     file_data: &[u8],
-    btree_address: StoredAddress,
+    btree_address: RelativeAddress,
     ndims: usize,
     offset_width: OffsetWidth,
 ) -> Result<Vec<ChunkInfo>, FormatError> {
@@ -78,12 +78,12 @@ pub fn collect_chunk_info_from_slice(
 /// Returns [`FormatError::OffsetOverflow`] if a node's exclusive end exceeds [`u64::MAX`].
 /// Returns admission, key-order, node-reading, and parsing errors as in
 /// [`collect_chunk_info`].
-pub fn collect_chunk_btree_node_spans<S: ReadAt<StoredAddress> + ?Sized>(
+pub fn collect_chunk_btree_node_spans<S: ReadAt<RelativeAddress> + ?Sized>(
     source: &S,
-    btree_address: StoredAddress,
+    btree_address: RelativeAddress,
     ndims: usize,
     offset_width: OffsetWidth,
-) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
+) -> Result<Vec<AddressRange<RelativeAddress>>, FormatError> {
     collect_chunk_tree(
         |address| {
             BTreeV1ChunkNodeBytes::read_from_source(source, address, offset_width, ndims)
@@ -112,9 +112,9 @@ pub fn collect_chunk_btree_node_spans<S: ReadAt<StoredAddress> + ?Sized>(
 ///
 /// Returns the admission and key-order errors of [`collect_chunk_info_from_slice`], and errors
 /// from [`ReadAt`] reads, node parsing, or entry decoding.
-pub fn collect_chunk_info<S: ReadAt<StoredAddress> + ?Sized>(
+pub fn collect_chunk_info<S: ReadAt<RelativeAddress> + ?Sized>(
     source: &S,
-    btree_address: StoredAddress,
+    btree_address: RelativeAddress,
     ndims: usize,
     offset_width: OffsetWidth,
 ) -> Result<Vec<ChunkInfo>, FormatError> {
@@ -142,8 +142,8 @@ pub fn collect_chunk_info<S: ReadAt<StoredAddress> + ?Sized>(
 /// stores a child's left key greater than or equal to its right key, and errors from [`ReadAt`]
 /// reads, tree admission, or node parsing.
 pub fn collect_btree_v1_chunks(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    btree_address: StoredAddress,
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
+    btree_address: RelativeAddress,
     chunk_dimensions: &[u64],
     dataspace: &Dataspace,
     offset_width: OffsetWidth,
@@ -164,8 +164,8 @@ pub fn collect_btree_v1_chunks(
 }
 
 fn collect_btree_v1_chunks_with<'a>(
-    read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
-    btree_address: StoredAddress,
+    read: impl FnMut(RelativeAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
+    btree_address: RelativeAddress,
     chunk_dimensions: &[u64],
     dataspace: &Dataspace,
     offset_width: OffsetWidth,
@@ -286,7 +286,7 @@ pub fn collect_resident_chunks_for_layout(
 /// child's left key greater than or equal to its right key, and propagates what the index
 /// walkers report for malformed structures.
 pub fn collect_chunks_for_layout(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     index: ChunkIndexLayout,
     chunk_dimensions: &[u64],
     dataspace: &Dataspace,
@@ -355,7 +355,7 @@ pub fn collect_chunks_for_layout(
 /// Returns [`FormatError::ChunkedReadError`] if `layout` is not chunked, its chunk dimensions are
 /// empty, or its element size is zero, and errors from [`collect_chunks_for_layout`].
 pub fn enumerate_chunks(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     layout: &DataLayout,
     dataspace: &Dataspace,
     widths: FormatWidths,
@@ -390,7 +390,7 @@ pub fn enumerate_chunks(
 /// are invalid, or [`FormatError::OffsetOverflow`] if a chunk's exclusive end exceeds
 /// [`u64::MAX`]. Propagates index walker errors.
 pub fn collect_chunked_storage_spans(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     layout: &DataLayout,
     dataspace: &Dataspace,
     widths: FormatWidths,
@@ -408,7 +408,7 @@ pub fn collect_chunked_storage_spans(
     let dimensions = ChunkDimensions::parse(chunk_dimensions)?;
     let elem_size = dimensions.nonzero_element_size()?.get();
 
-    let mut data: Vec<AddressRange<StoredAddress>> = Vec::new();
+    let mut data: Vec<AddressRange<RelativeAddress>> = Vec::new();
 
     if let ChunkIndexLayout::FixedArray {
         address: Some(address),
@@ -456,10 +456,10 @@ pub fn collect_chunked_storage_spans(
 /// Returns [`FormatError::ChunkedReadError`] if `layout` is not chunked. Propagates errors from
 /// the selected index walker.
 pub fn chunk_index_spans(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     layout: &DataLayout,
     widths: FormatWidths,
-) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
+) -> Result<Vec<AddressRange<RelativeAddress>>, FormatError> {
     let chunked = ChunkedLayout::parse(layout, "chunk_index_spans")?;
     collect_chunk_index_spans(
         source,
@@ -470,9 +470,9 @@ pub fn chunk_index_spans(
 }
 
 fn collect_chunk_records<'a>(
-    read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
+    read: impl FnMut(RelativeAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
     width: OffsetWidth,
-    root: StoredAddress,
+    root: RelativeAddress,
 ) -> Result<Vec<ChunkInfo>, FormatError> {
     collect_chunk_tree(
         read,
@@ -499,15 +499,15 @@ fn collect_chunk_records<'a>(
 /// greater than or equal to its right key, and admission, node-reading, level-checking, or
 /// consumer errors.
 fn collect_chunk_tree<'a, T>(
-    mut read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
+    mut read: impl FnMut(RelativeAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
     mut consume: impl FnMut(
-        StoredAddress,
+        RelativeAddress,
         &CheckedChunkNode<'_>,
         &mut Vec<T>,
     ) -> Result<(), FormatError>,
     mut include_child: impl FnMut(BTreeV1ChunkKey<'_>, BTreeV1ChunkKey<'_>) -> bool,
     width: OffsetWidth,
-    root: StoredAddress,
+    root: RelativeAddress,
 ) -> Result<Vec<T>, FormatError> {
     let mut visits = V1TreeVisitState::new(root, width);
     let mut result = Vec::new();
@@ -589,7 +589,7 @@ impl<'a> CheckedChunkNode<'a> {
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_implicit
 fn generate_implicit_chunks(
-    data_address: StoredAddress,
+    data_address: RelativeAddress,
     grid: &ChunkGrid,
     element_size: u64,
 ) -> Result<Vec<ChunkInfo>, FormatError> {
@@ -642,7 +642,7 @@ fn index_grid(
 ///
 /// Returns [`FormatError::ChunkedReadError`] if the logical chunk byte size overflows [`u64`].
 fn collect_single_chunk(
-    address: StoredAddress,
+    address: RelativeAddress,
     filtered: Option<FilteredSingleChunk>,
     dimensions: ChunkDimensions<'_>,
     elem_size: u64,
@@ -667,8 +667,8 @@ fn collect_single_chunk(
 /// Returns [`FormatError::ChunkedReadError`] for invalid chunk geometry or out-of-range slot
 /// offsets, and propagates errors from [`fixed_array::read_chunks`].
 fn collect_fixed_array_chunks(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    address: StoredAddress,
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
+    address: RelativeAddress,
     spatial_dims: &[u64],
     dataspace: &Dataspace,
     elem_size: u64,
@@ -696,8 +696,8 @@ fn collect_fixed_array_chunks(
 /// Returns [`FormatError::ChunkedReadError`] for invalid chunk geometry or out-of-range slot
 /// offsets, and propagates errors from [`extensible_array::read_chunks`].
 fn collect_extensible_array_chunks(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    address: StoredAddress,
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
+    address: RelativeAddress,
     spatial_dims: &[u64],
     dataspace: &Dataspace,
     elem_size: u64,
@@ -720,8 +720,8 @@ fn collect_extensible_array_chunks(
 
 /// Decodes every allocated chunk record in a version 2 B-tree.
 fn collect_btree_v2_chunks(
-    source: &BTreeV2Source<'_, impl ReadAt<StoredAddress> + ?Sized>,
-    header_address: StoredAddress,
+    source: &BTreeV2Source<'_, impl ReadAt<RelativeAddress> + ?Sized>,
+    header_address: RelativeAddress,
     chunk_dims: &[u64],
     dataspace: &Dataspace,
     elem_size: u64,
@@ -809,11 +809,11 @@ fn collect_btree_v2_chunks(
 ///
 /// Propagates errors from the selected index walker.
 fn collect_chunk_index_spans(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     index: ChunkIndexLayout,
     ndims: usize,
     widths: FormatWidths,
-) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
+) -> Result<Vec<AddressRange<RelativeAddress>>, FormatError> {
     // An undefined index address means the index structure was never written.
     let Some(index_addr) = index.address() else {
         return Ok(Vec::new());
@@ -840,8 +840,8 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::{MaxExtent, StoredAddress};
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::{MaxExtent, RelativeAddress};
     use rstest::rstest;
 
     use crate::chunk_grid::{ChunkGrid, GridOrder};
@@ -914,7 +914,7 @@ mod tests {
         let grid =
             ChunkGrid::new(&chunk_dims, &dims, max_dims.as_deref(), GridOrder::RowMajor).unwrap();
         let chunks =
-            super::generate_implicit_chunks(StoredAddress::new(0x1000), &grid, element_size)
+            super::generate_implicit_chunks(RelativeAddress::new(0x1000), &grid, element_size)
                 .unwrap();
         let actual: Vec<_> = chunks
             .into_iter()

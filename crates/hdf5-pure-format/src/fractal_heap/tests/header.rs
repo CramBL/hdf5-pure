@@ -5,7 +5,7 @@ use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 use super::*;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddressExt;
 use crate::filter_pipeline::FilterDescription;
 use crate::filter_pipeline::FilterPipeline;
 use crate::fractal_heap::test_support;
@@ -613,9 +613,9 @@ fn a_header_parses_to_its_fields() {
         flags: 0,
         max_managed_object_size: 64,
         next_huge_object_id: 0,
-        btree_huge_objects_address: StoredAddress::new(u64::MAX),
+        btree_huge_objects_address: RelativeAddress::new(u64::MAX),
         free_space_in_managed_blocks: 0,
-        managed_block_free_space_manager_address: StoredAddress::new(u64::MAX),
+        managed_block_free_space_manager_address: RelativeAddress::new(u64::MAX),
         managed_space: 0,
         allocated_managed_space: 0,
         direct_block_allocation_iterator_offset: 0,
@@ -629,7 +629,7 @@ fn a_header_parses_to_its_fields() {
         max_direct_block_size: 1024,
         max_heap_size: 16,
         start_root_rows: 2,
-        root_block_address: StoredAddress::new(256),
+        root_block_address: RelativeAddress::new(256),
         current_rows_in_root_indirect_block: 0,
     };
 
@@ -699,9 +699,9 @@ fn unfiltered_header() -> FractalHeapHeader {
         flags: 0,
         max_managed_object_size: 64,
         next_huge_object_id: 0,
-        btree_huge_objects_address: StoredAddress::new(u64::MAX),
+        btree_huge_objects_address: RelativeAddress::new(u64::MAX),
         free_space_in_managed_blocks: 0,
-        managed_block_free_space_manager_address: StoredAddress::new(u64::MAX),
+        managed_block_free_space_manager_address: RelativeAddress::new(u64::MAX),
         managed_space: 0,
         allocated_managed_space: 0,
         direct_block_allocation_iterator_offset: 0,
@@ -715,7 +715,7 @@ fn unfiltered_header() -> FractalHeapHeader {
         max_direct_block_size: 1024,
         max_heap_size: 16,
         start_root_rows: 2,
-        root_block_address: StoredAddress::new(256),
+        root_block_address: RelativeAddress::new(256),
         current_rows_in_root_indirect_block: 0,
     }
 }

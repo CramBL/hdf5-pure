@@ -9,7 +9,7 @@ use alloc::sync::Arc;
 use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 use hdf5_pure_core::BaseAddress;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::btree::v2::{
     self as btree_v2, BTreeV2Header, HugeObjectRecordContext, HugeObjectRecordDecoder,
     HugeObjectTrackerRecord,
@@ -92,7 +92,7 @@ impl FractalHeapHugeObjectLayout {
     /// ```
     /// # use hdf5_pure_core::BaseAddress;
     /// # use hdf5_pure_core::__private::{
-    /// #     BaseAddressExt, FileRange, FileRegion, StoredAddressExt,
+    /// #     BaseAddressExt, FileRange, FileRegion, RelativeAddressExt,
     /// # };
     /// # use hdf5_pure_core::PhysicalAddress;
     /// # use hdf5_pure_format::FormatError;
@@ -105,7 +105,7 @@ impl FractalHeapHugeObjectLayout {
     /// # let encoded = fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT);
     /// # let mut header = FractalHeapHeader::decode_frame(&encoded, widths)?;
     /// # header.heap_id_length = 17;
-    /// # header.btree_huge_objects_address = hdf5_pure_core::StoredAddress::new(256);
+    /// # header.btree_huge_objects_address = hdf5_pure_core::RelativeAddress::new(256);
     /// let objects = FractalHeapHugeObjectLayout::new(
     ///     &header, widths, BaseAddress::new(512), HugeIndirectKeyEncoding::Libhdf5,
     /// )?;
@@ -143,7 +143,7 @@ impl FractalHeapHugeObjectLayout {
     ///
     /// ```
     /// # use hdf5_pure_core::BaseAddress;
-    /// # use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
+    /// # use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
     /// #     DecodeFrame, FormatWidths, FractalHeapHeader, FractalHeapHugeObjectId,
@@ -155,7 +155,7 @@ impl FractalHeapHugeObjectLayout {
     /// # let encoded = fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT);
     /// # let mut header = FractalHeapHeader::decode_frame(&encoded, widths)?;
     /// # header.heap_id_length = 17;
-    /// # header.btree_huge_objects_address = hdf5_pure_core::StoredAddress::new(256);
+    /// # header.btree_huge_objects_address = hdf5_pure_core::RelativeAddress::new(256);
     /// # let objects = FractalHeapHugeObjectLayout::new(
     /// #     &header, widths, BaseAddress::new(512), HugeIndirectKeyEncoding::Libhdf5,
     /// # )?;
@@ -284,7 +284,7 @@ impl FractalHeapHugeObjectLayout {
     ///
     /// ```
     /// # use hdf5_pure_core::BaseAddress;
-    /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRegion, StoredAddressExt};
+    /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRegion, RelativeAddressExt};
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
     /// #     BTREE_V2_HUGE_OBJECT, DecodeFrame, FormatWidths, FractalHeapHeader,
@@ -296,7 +296,7 @@ impl FractalHeapHugeObjectLayout {
     /// # let encoded = fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT);
     /// # let mut header = FractalHeapHeader::decode_frame(&encoded, widths)?;
     /// # header.heap_id_length = 2;
-    /// # header.btree_huge_objects_address = hdf5_pure_core::StoredAddress::new(256);
+    /// # header.btree_huge_objects_address = hdf5_pure_core::RelativeAddress::new(256);
     /// # let objects = FractalHeapHugeObjectLayout::new(
     /// #     &header, widths, BaseAddress::ZERO, HugeIndirectKeyEncoding::Libhdf5,
     /// # )?;
@@ -343,7 +343,7 @@ impl FractalHeapHugeObjectLayout {
     ///
     /// ```
     /// # use hdf5_pure_core::BaseAddress;
-    /// # use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
+    /// # use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
     /// #     DecodeFrame, FILTER_PIPELINE_VERSION_TWO, FilterPipeline, FormatWidths,
@@ -355,7 +355,7 @@ impl FractalHeapHugeObjectLayout {
     /// # let encoded = fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT);
     /// # let mut header = FractalHeapHeader::decode_frame(&encoded, widths)?;
     /// # header.heap_id_length = 29;
-    /// # header.btree_huge_objects_address = hdf5_pure_core::StoredAddress::new(256);
+    /// # header.btree_huge_objects_address = hdf5_pure_core::RelativeAddress::new(256);
     /// # header.filtering = FractalHeapFiltering::Filtered {
     /// #     root_direct_block_size: 0, root_filter_mask: 0,
     /// #     pipeline: FilterPipeline::new(FILTER_PIPELINE_VERSION_TWO, Vec::new())?,
@@ -416,11 +416,11 @@ impl FractalHeapHugeObjectLayout {
 
     fn reference(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         length: u64,
         payload: HugeObjectPayload,
     ) -> Result<FractalHeapHugeObjectRef, FormatError> {
-        if address.get() >= StoredAddress::undefined(self.context.widths.offsets).get()
+        if address.get() >= RelativeAddress::undefined(self.context.widths.offsets).get()
             || length == 0
         {
             return Err(FormatError::InvalidFractalHeapGeometry);

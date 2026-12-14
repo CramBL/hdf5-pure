@@ -1,6 +1,6 @@
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
 use hdf5_pure_space::__private::{
     AllocationClass, Extent, FreeListError, ManagerKind, PageType, SessionSpace,
 };
@@ -170,5 +170,5 @@ fn sections(input: &[(Option<ManagerKind>, u64, u64)]) -> Vec<(Option<ManagerKin
 }
 
 fn extent(start: u64, len: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(len)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()
 }

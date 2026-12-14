@@ -5,14 +5,14 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use rstest::rstest;
 use test_util::publication as publication_bytes;
@@ -93,7 +93,7 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
             .reusable_free_bytes()
     );
     for (section, &(address, length)) in reusable.sections().iter().zip(&expected) {
-        let stored = StoredAddress::new(address);
+        let stored = RelativeAddress::new(address);
         let physical: PhysicalAddress = section.address();
         let end: PhysicalAddress = section.end_address();
         assert_eq!(physical, session.resolve_address(stored).unwrap());
@@ -148,8 +148,8 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
             .sum::<usize>()
     );
     for (section, &(address, length)) in report.free_sections().sections().iter().zip(&expected) {
-        let stored: StoredAddress = section.address();
-        let end: StoredAddress = section.end_address();
+        let stored: RelativeAddress = section.address();
+        let end: RelativeAddress = section.end_address();
         assert_eq!(stored.get(), address);
         assert_eq!(end.get(), address.checked_add(length).unwrap());
         let physical = reader.resolve_address(stored).unwrap();

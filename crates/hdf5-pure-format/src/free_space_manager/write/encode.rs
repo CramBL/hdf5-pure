@@ -1,6 +1,6 @@
 use core::num::NonZeroU64;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes::UnexpectedEof;
 use crate::checksum;
 use crate::codec::{Encode, Sealed};
@@ -72,7 +72,7 @@ pub struct FreeSpaceManagerHeaderEncoding {
     total_sections: u64,
     address_space: AddressSpaceBits,
     max_section_size: NonZeroU64,
-    section_list_address: StoredAddress,
+    section_list_address: RelativeAddress,
     section_list_len: u64,
 }
 
@@ -147,7 +147,7 @@ impl Sealed for FreeSpaceManagerHeaderEncoding {}
 #[derive(Clone, Copy, Debug)]
 pub struct FreeSpaceManagerSectionListEncoding<'a> {
     plan: &'a FreeSpaceManager,
-    header_address: StoredAddress,
+    header_address: RelativeAddress,
     allocation_len: usize,
 }
 

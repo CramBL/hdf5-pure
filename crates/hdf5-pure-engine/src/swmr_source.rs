@@ -301,8 +301,8 @@ mod tests {
     use alloc::boxed::Box;
     use alloc::string::String;
 
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::{MessageType, StoredAddress};
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::{MessageType, RelativeAddress};
     use rstest::rstest;
 
     use super::ChecksumMismatchError;
@@ -337,7 +337,7 @@ mod tests {
     #[case::persisted_free_space(
         Error::PersistedFreeSpace {
             manager_slot: 0,
-            header_address: StoredAddress::new(64),
+            header_address: RelativeAddress::new(64),
             section_list_address: None,
             section: None,
             source: Box::new(Error::Format(checksum_mismatch())),
@@ -348,7 +348,7 @@ mod tests {
     #[case::non_checksum_persisted_free_space(
         Error::PersistedFreeSpace {
             manager_slot: 0,
-            header_address: StoredAddress::new(64),
+            header_address: RelativeAddress::new(64),
             section_list_address: None,
             section: None,
             source: Box::new(Error::Format(FormatError::InvalidBTreeSignature)),

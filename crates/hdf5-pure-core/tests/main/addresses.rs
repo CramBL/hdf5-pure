@@ -1,13 +1,13 @@
-use hdf5_pure_core::DecodedStoredAddress;
-use hdf5_pure_core::{FormatError, OffsetWidth, PhysicalAddress, StoredAddress};
+use hdf5_pure_core::DecodedRelativeAddress;
+use hdf5_pure_core::{FormatError, OffsetWidth, PhysicalAddress, RelativeAddress};
 
 #[test]
 fn public_addresses_keep_their_coordinate_types() {
-    let stored: StoredAddress = StoredAddress::undefined(OffsetWidth::Eight);
+    let stored: RelativeAddress = RelativeAddress::undefined(OffsetWidth::Eight);
     assert_eq!(stored.get(), u64::MAX);
     assert_eq!(
-        DecodedStoredAddress::Undefined
-            .to_stored(OffsetWidth::Eight)
+        DecodedRelativeAddress::Undefined
+            .to_relative(OffsetWidth::Eight)
             .unwrap(),
         stored,
     );
@@ -65,11 +65,11 @@ fn stored_address_displacements_are_checked(
 ) {
     let address = stored(address);
     assert_eq!(
-        address.checked_add(length).map(StoredAddress::get),
+        address.checked_add(length).map(RelativeAddress::get),
         advanced
     );
     assert_eq!(
-        address.checked_sub(length).map(StoredAddress::get),
+        address.checked_sub(length).map(RelativeAddress::get),
         retreated
     );
 }
@@ -114,8 +114,8 @@ fn stored_address_distances_require_ordered_endpoints(
     assert_eq!(stored(end).cmp(&stored(start)), end.cmp(&start));
 }
 
-fn stored(value: u64) -> StoredAddress {
-    use hdf5_pure_core::__private::StoredAddressExt;
+fn stored(value: u64) -> RelativeAddress {
+    use hdf5_pure_core::__private::RelativeAddressExt;
 
-    StoredAddress::new(value)
+    RelativeAddress::new(value)
 }

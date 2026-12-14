@@ -2,7 +2,7 @@ use super::FixedArrayPlacement;
 use super::geometry;
 use super::geometry::Geometry;
 use super::header;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::chunk_record::ChunkElement;
 use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
@@ -21,22 +21,22 @@ use crate::width::LengthWidth;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::StoredAddress;
-/// use hdf5_pure_core::__private::StoredAddressExt;
+/// use hdf5_pure_core::RelativeAddress;
+/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_format::__private::ChunkRecord;
 /// use hdf5_pure_format::__private::FixedArrayPlan;
 /// use hdf5_pure_format::__private::FormatWidths;
 /// use hdf5_pure_format::__private::IndexSlots;
 ///
 /// let chunks = [ChunkRecord {
-///     address: StoredAddress::new(4_096),
+///     address: RelativeAddress::new(4_096),
 ///     stored_size: 128,
 ///     filter_mask: 0,
 /// }];
 /// let plan = FixedArrayPlan::new(1, 128, FormatWidths::from_sizes(8, 8)?, false)?;
 /// assert_eq!(plan.block_lengths().collect::<Vec<_>>(), [28, 26]);
 ///
-/// let placement = plan.place(StoredAddress::new(1_024), StoredAddress::new(512))?;
+/// let placement = plan.place(RelativeAddress::new(1_024), RelativeAddress::new(512))?;
 /// let [(header_at, header), (data_at, data)] =
 ///     placement.serialize_blocks(&IndexSlots::dense(&chunks))?;
 /// assert_eq!((header_at.get(), header.len()), (1_024, 28));
@@ -97,8 +97,8 @@ impl FixedArrayPlan {
     /// [`FormatError::FixedArrayBlockOverlap`] if the ranges overlap.
     pub fn place(
         self,
-        header: StoredAddress,
-        data_block: StoredAddress,
+        header: RelativeAddress,
+        data_block: RelativeAddress,
     ) -> Result<FixedArrayPlacement, FormatError> {
         FixedArrayPlacement::new(self, header, data_block)
     }
@@ -133,8 +133,8 @@ impl FixedArrayPlan {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::StoredAddress;
-    /// use hdf5_pure_core::__private::StoredAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_format::{__private as format, FormatError};
     ///
     /// let plan = format::FixedArrayPlan::new(
@@ -144,7 +144,7 @@ impl FixedArrayPlan {
     /// assert_eq!(plan.block_lengths().collect::<Vec<_>>(), [18, 93]);
     /// let mut output = [0xcc; 10];
     /// let length = plan.encode_record(&mut output, Some(format::ChunkRecord {
-    ///     address: StoredAddress::new(0x1234), stored_size: 0x56, filter_mask: 3,
+    ///     address: RelativeAddress::new(0x1234), stored_size: 0x56, filter_mask: 3,
     /// }))?;
     /// assert_eq!(length, 8);
     /// assert_eq!(output, [0x34, 0x12, 0x56, 0, 3, 0, 0, 0, 0xcc, 0xcc]);

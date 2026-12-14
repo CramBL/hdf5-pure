@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::AttributeMessage;
 use crate::btree::v2::{AttributeCreationOrderRecord, AttributeNameRecord};
@@ -49,13 +49,13 @@ impl DenseAttrPlan {
     /// the reservation. Returns [`FormatError::LengthTooLarge`] if a heap or index field exceeds
     /// the retained length width. Propagates heap-header, index-header, heap-ID, and huge-object
     /// record encoding and parsing errors.
-    pub fn build(&self, heap_address: StoredAddress) -> Result<DenseAttrBlob, FormatError> {
+    pub fn build(&self, heap_address: RelativeAddress) -> Result<DenseAttrBlob, FormatError> {
         let attribute_info = self.attribute_info_for_heap(heap_address)?;
         let mut cursor = heap_address.get();
-        let addresses: Vec<StoredAddress> = self
+        let addresses: Vec<RelativeAddress> = self
             .block_lengths()
             .map(|length| {
-                let address = StoredAddress::new(cursor);
+                let address = RelativeAddress::new(cursor);
                 cursor += length;
                 address
             })
@@ -80,8 +80,8 @@ impl DenseAttrPlan {
 
     pub(super) fn heap_header(
         &self,
-        root: StoredAddress,
-        huge_index: StoredAddress,
+        root: RelativeAddress,
+        huge_index: RelativeAddress,
     ) -> FractalHeapHeader {
         let widths = self.geometry().widths();
         let geometry = self.geometry();
@@ -92,12 +92,12 @@ impl DenseAttrPlan {
             max_managed_object_size: self.geometry().max_managed(),
             next_huge_object_id: geometry.huge_count() as u64,
             btree_huge_objects_address: if geometry.huge_count() == 0 {
-                StoredAddress::undefined(widths.offsets)
+                RelativeAddress::undefined(widths.offsets)
             } else {
                 huge_index
             },
             free_space_in_managed_blocks: geometry.managed_plan().free_space(),
-            managed_block_free_space_manager_address: StoredAddress::undefined(widths.offsets),
+            managed_block_free_space_manager_address: RelativeAddress::undefined(widths.offsets),
             managed_space: geometry.managed_plan().managed_space(),
             allocated_managed_space: geometry.managed_plan().allocated_space(),
             direct_block_allocation_iterator_offset: geometry.managed_plan().allocation_iterator(),
@@ -134,7 +134,7 @@ impl DenseAttrPlan {
 pub fn build_dense_attrs(
     attrs: &[AttributeMessage],
     creation: DenseAttrCreationOrder,
-    heap_address: StoredAddress,
+    heap_address: RelativeAddress,
 ) -> Result<DenseAttrBlob, FormatError> {
     plan::dense_attrs_plan(attrs, creation)?.build(heap_address)
 }

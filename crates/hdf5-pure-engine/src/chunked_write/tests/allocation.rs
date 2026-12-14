@@ -6,9 +6,9 @@
 
 use core::mem;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FillTime;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private::ChunkEncoding;
 use hdf5_pure_data::__private::ChunkTraversal;
 use hdf5_pure_data::__private::EncodedChunk;
@@ -329,7 +329,7 @@ fn verbatim_preparation_retains_records_without_materializing_payloads(#[case] c
                 support::nonzero_usize(1),
                 ChunkedLayoutFlags::NONE,
                 None,
-                StoredAddress::ZERO,
+                RelativeAddress::ZERO,
                 None,
             )
             .unwrap()

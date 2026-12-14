@@ -9,7 +9,7 @@
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::PhysicalAddress;
-use hdf5_pure::StoredAddress;
+use hdf5_pure::RelativeAddress;
 use hdf5_pure::{File, FileBuilder, FileSpaceStrategy};
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 
@@ -274,7 +274,7 @@ proptest! {
         if let Some(report) = &sections {
             for extent in &dropped {
                 for section in report.free_sections().sections() {
-                    let _: StoredAddress = section.address();
+                    let _: RelativeAddress = section.address();
                     prop_assert!(
                         section.end_address().get() <= extent.start || section.address().get() >= extent.end,
                         "stored section {section:?} overlaps {extent:?}"

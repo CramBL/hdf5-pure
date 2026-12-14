@@ -2,7 +2,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::bytes;
 use crate::codec::DecodeFrame;
 use crate::convert::Narrow;
@@ -52,7 +52,7 @@ use super::section_list::{FreeSpaceManagerSectionListContext, FreeSpaceManagerSe
 pub fn parse_section_info(
     widths: FormatWidths,
     data: &[u8],
-    header_addr: StoredAddress,
+    header_addr: RelativeAddress,
     header: &FreeSpaceManagerHeader,
 ) -> Result<Vec<FreeSection>, FormatError> {
     SectionInfo::parse(widths, data, header_addr, header)?.collect()
@@ -70,7 +70,7 @@ pub fn parse_section_info(
 pub fn visit_section_info(
     widths: FormatWidths,
     data: &[u8],
-    header_addr: StoredAddress,
+    header_addr: RelativeAddress,
     header: &FreeSpaceManagerHeader,
     visit: impl FnMut(FreeSection),
 ) -> Result<(), FormatError> {
@@ -102,7 +102,7 @@ impl<'a> SectionInfo<'a> {
     fn parse(
         widths: FormatWidths,
         data: &'a [u8],
-        header_addr: StoredAddress,
+        header_addr: RelativeAddress,
         header: &FreeSpaceManagerHeader,
     ) -> Result<Self, FormatError> {
         let used = header.section_list_used().to_usize()?;
@@ -214,7 +214,7 @@ impl SectionFields {
                     });
                 }
                 visit(FreeSection {
-                    addr: StoredAddress::new(read_uint_le(&record[..self.offset()])),
+                    addr: RelativeAddress::new(read_uint_le(&record[..self.offset()])),
                     size: size.get(),
                 });
             }

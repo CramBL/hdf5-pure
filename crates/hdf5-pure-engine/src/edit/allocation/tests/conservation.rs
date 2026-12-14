@@ -12,14 +12,14 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
@@ -794,7 +794,7 @@ impl Observation {
             .map(|range| Fact::new(AllocationKind::Manager, range.start().get(), range.length()))
             .collect::<Vec<_>>();
         for address in &info.manager_addrs {
-            let DecodedStoredAddress::Defined(address) = address else {
+            let DecodedRelativeAddress::Defined(address) = address else {
                 continue;
             };
             let at = usize::try_from(addresses.to_physical(*address).unwrap().get()).unwrap();
@@ -1271,22 +1271,22 @@ fn replace_free_sections(original: &[u8], coverage: &Coverage) -> Vec<u8> {
         .intervals()
         .iter()
         .map(|interval| format::FreeSection {
-            addr: StoredAddress::new(interval.start()),
+            addr: RelativeAddress::new(interval.start()),
             size: interval.length(),
         })
         .collect::<Vec<_>>();
     let (header, list) = format::serialize_free_space_manager(
         context.widths(),
         &sections,
-        StoredAddress::new(header_at),
-        StoredAddress::new(list_at),
+        RelativeAddress::new(header_at),
+        RelativeAddress::new(list_at),
         format::SECTION_CLASS_SIMPLE,
     )
     .unwrap();
     bytes.extend(header);
     bytes.extend(list);
-    info.manager_addrs.fill(DecodedStoredAddress::Undefined);
-    info.manager_addrs[0] = DecodedStoredAddress::Defined(StoredAddress::new(header_at));
+    info.manager_addrs.fill(DecodedRelativeAddress::Undefined);
+    info.manager_addrs[0] = DecodedRelativeAddress::Defined(RelativeAddress::new(header_at));
     let encoded = format::write::FileSpaceInfo::new(context.widths(), &info)
         .unwrap()
         .to_bytes()
@@ -1347,7 +1347,7 @@ impl ElementBlock {
 fn index_element_blocks(
     source: &impl Source,
     widths: hdf5_pure_format::__private::FormatWidths,
-    address: StoredAddress,
+    address: RelativeAddress,
 ) -> Vec<ElementBlock> {
     let header =
         extensible_array::read_header(&source::zero_base_source(source), widths, address).unwrap();

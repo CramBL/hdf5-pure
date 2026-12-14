@@ -2,7 +2,7 @@ use alloc::vec;
 use core::cell::Cell;
 
 use super::*;
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::codec::DecodeFrame;
 use crate::data_layout::{
     ChunkIndexV4, ChunkedLayoutFlags, FilteredSingleChunk, LayoutVersion, read, write,
@@ -52,7 +52,7 @@ fn message_writes_data_layout_into_bounded_slice() {
         write::DataLayout::compact(LayoutVersion::Four, &[0x11, 0x22, 0x33]).unwrap(),
         write::DataLayout::contiguous(
             LayoutVersion::Three,
-            Some(StoredAddress::new(0x1000)),
+            Some(RelativeAddress::new(0x1000)),
             256,
             widths,
         )
@@ -66,7 +66,7 @@ fn message_writes_data_layout_into_bounded_slice() {
                     filtered_size: 128,
                     filter_mask: 1,
                 }),
-                address: Some(StoredAddress::new(0x2000)),
+                address: Some(RelativeAddress::new(0x2000)),
             },
             widths,
         )

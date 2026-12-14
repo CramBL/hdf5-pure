@@ -3,8 +3,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::RelativeAddress;
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
 use rstest::rstest;
@@ -203,10 +203,10 @@ fn complete_flat_release_shrinks_only_dropped_tails(
     assert_eq!(
         free.release_all(
             ByteLength::new(16),
-            StoredAddress::new(eoa),
+            RelativeAddress::new(eoa),
             returns(returned).into_iter().map(|(extent, ())| extent)
         ),
-        StoredAddress::new(expected_eoa)
+        RelativeAddress::new(expected_eoa)
     );
     assert_eq!(free.sections(), expected_free);
     assert_eq!(
@@ -292,5 +292,5 @@ fn returns(regions: &[(u64, u64)]) -> Vec<(Extent, ())> {
 }
 
 fn extent(start: u64, len: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(len)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()
 }

@@ -23,7 +23,7 @@ use std::path::Path;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
@@ -32,7 +32,7 @@ use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_engine::ChunkIndex;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FreeSpaceManagerRole;
@@ -109,7 +109,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
         widths,
-        BaseAddress::new(file.resolve_address(StoredAddress::ZERO).unwrap().get()),
+        BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get()),
     )
     .unwrap();
     let space = header
@@ -151,7 +151,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
     .unwrap();
     let locator = ExtensibleArrayHeaderLocator::new(
         widths,
-        BaseAddress::new(file.resolve_address(StoredAddress::ZERO).unwrap().get()),
+        BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get()),
         address,
     );
     let array = locator.parse(region).unwrap();

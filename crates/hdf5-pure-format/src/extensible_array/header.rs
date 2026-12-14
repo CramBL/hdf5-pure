@@ -8,7 +8,7 @@ use super::creation::{
 };
 use super::geometry::{ExtensibleArrayGeometry, Layout};
 use super::statistics::ExtensibleArrayStats;
-use crate::address::{BaseAddress, BaseAddressExt, StoredAddress};
+use crate::address::{BaseAddress, BaseAddressExt, RelativeAddress};
 use crate::bytes;
 use crate::checksum;
 use crate::chunk_record::{ArrayClient, ChunkElementEncoding, InvalidElementEncoding};
@@ -26,12 +26,12 @@ use crate::width::FormatWidths;
 pub struct ExtensibleArrayHeaderLocator {
     widths: FormatWidths,
     base: BaseAddress,
-    address: StoredAddress,
+    address: RelativeAddress,
 }
 
 impl ExtensibleArrayHeaderLocator {
     /// Creates the locator of the header at the base-relative `address`.
-    pub const fn new(widths: FormatWidths, base: BaseAddress, address: StoredAddress) -> Self {
+    pub const fn new(widths: FormatWidths, base: BaseAddress, address: RelativeAddress) -> Self {
         Self {
             widths,
             base,
@@ -156,7 +156,7 @@ pub struct ExtensibleArrayHeader {
     element_size: u8,
     creation: ExtensibleArrayCreationParameters,
     stored_statistics: ExtensibleArrayStats,
-    index_block_address: StoredAddress,
+    index_block_address: RelativeAddress,
 }
 
 impl ExtensibleArrayHeader {
@@ -281,7 +281,7 @@ impl ExtensibleArrayHeader {
     }
 
     /// Returns the stored index-block address, including the file-width undefined address.
-    pub const fn index_block_address(&self) -> StoredAddress {
+    pub const fn index_block_address(&self) -> RelativeAddress {
         self.index_block_address
     }
 

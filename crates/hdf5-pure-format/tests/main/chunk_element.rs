@@ -1,5 +1,5 @@
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     ChunkElement, ChunkElementContext, ChunkElementEncoding, ChunkRecord, DecodeFrame,
     DecodePrefix, Encode, write,
@@ -37,7 +37,7 @@ fn unfiltered_elements_round_trip_through_encode_prefix_and_frame(#[case] offset
     let chunk_byte_size = 4_096;
     let context = ChunkElementContext::new(encoding, chunk_byte_size);
     let record = ChunkRecord {
-        address: StoredAddress::new(sample_address(offsets)),
+        address: RelativeAddress::new(sample_address(offsets)),
         stored_size: chunk_byte_size,
         filter_mask: 0,
     };
@@ -56,7 +56,7 @@ fn unfiltered_elements_round_trip_through_encode_prefix_and_frame(#[case] offset
 
         let expected_address = match element {
             ChunkElement::Occupied(record) => record.address.get(),
-            ChunkElement::Unallocated => StoredAddress::undefined(offsets).get(),
+            ChunkElement::Unallocated => RelativeAddress::undefined(offsets).get(),
         };
         assert_eq!(
             &output[..encoding.element_size()],
@@ -99,7 +99,7 @@ fn filtered_elements_round_trip_across_all_offset_and_size_widths(
     let context = encoding.decode_context(99_999);
     let stored_size = max_value_for_bytes(chunk_size_len);
     let record = ChunkRecord {
-        address: StoredAddress::new(sample_address(offsets)),
+        address: RelativeAddress::new(sample_address(offsets)),
         stored_size,
         filter_mask: 0x05a0_0003,
     };
@@ -261,7 +261,7 @@ fn checked_chunk_element_rejects_invalid_addresses(
     #[case] expected: FormatError,
 ) {
     let record = ChunkRecord {
-        address: StoredAddress::new(address),
+        address: RelativeAddress::new(address),
         stored_size: 16,
         filter_mask: 0,
     };
@@ -290,7 +290,7 @@ fn checked_chunk_element_rejects_filtered_stored_size_overflow(
 ) {
     let encoding = ChunkElementEncoding::filtered(OffsetWidth::Eight, chunk_size_len).unwrap();
     let record = ChunkRecord {
-        address: StoredAddress::new(0x1000),
+        address: RelativeAddress::new(0x1000),
         stored_size,
         filter_mask: 0,
     };
@@ -308,7 +308,7 @@ fn checked_chunk_element_rejects_filtered_stored_size_overflow(
 #[case::filtered(ChunkElementEncoding::filtered(OffsetWidth::Four, 3).unwrap())]
 fn encoding_into_a_short_buffer_leaves_output_unchanged(#[case] encoding: ChunkElementEncoding) {
     let record = ChunkRecord {
-        address: StoredAddress::new(0x1234),
+        address: RelativeAddress::new(0x1234),
         stored_size: 0x5678,
         filter_mask: 7,
     };
@@ -335,7 +335,7 @@ fn element_sequence_accounts_for_occupied_and_unallocated_slots(
 ) {
     let chunk_byte_size = 512;
     let first = ChunkRecord {
-        address: StoredAddress::new(0x1000),
+        address: RelativeAddress::new(0x1000),
         stored_size: if encoding.is_filtered() {
             128
         } else {
@@ -344,7 +344,7 @@ fn element_sequence_accounts_for_occupied_and_unallocated_slots(
         filter_mask: if encoding.is_filtered() { 1 } else { 0 },
     };
     let third = ChunkRecord {
-        address: StoredAddress::new(0x2000),
+        address: RelativeAddress::new(0x2000),
         stored_size: if encoding.is_filtered() {
             256
         } else {
@@ -406,7 +406,7 @@ fn element_sequence_rejects_trailing_partial_element_bytes(
     for slot in 0..complete_elements {
         let element = if slot % 2 == 0 {
             ChunkElement::Occupied(ChunkRecord {
-                address: StoredAddress::new(0x100 + slot as u64 * 16),
+                address: RelativeAddress::new(0x100 + slot as u64 * 16),
                 stored_size: 32,
                 filter_mask: 0,
             })

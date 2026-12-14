@@ -1,6 +1,6 @@
 use alloc::vec;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::btree::v2::write::{BTREE_V2_NODE_SIZE, BTreeV2Plan, BTreeV2WriteDialect};
 use crate::btree::v2::{self as btree_v2, BTreeV2Header};
 use crate::codec::DecodePrefix;
@@ -32,7 +32,7 @@ fn internal_child_record_counts_use_the_leaf_capacity_width() {
     assert_eq!(plan.info.max_nrec_size(), 2);
     let records = vec![0; 100_000 * usize::from(NAME_RECORD_LEN)];
     let nodes_address =
-        StoredAddress::new(btree_v2::btree_v2_header_size(OFFSET_WIDTH, LENGTH_WIDTH) as u64);
+        RelativeAddress::new(btree_v2::btree_v2_header_size(OFFSET_WIDTH, LENGTH_WIDTH) as u64);
     let image = plan
         .serialize(&records, nodes_address, OFFSET_WIDTH, LENGTH_WIDTH)
         .unwrap();

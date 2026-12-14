@@ -1,5 +1,5 @@
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::bytes;
 use crate::bytes::ByteCursor;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
@@ -29,7 +29,7 @@ pub(super) const REF_TYPE_COMMITTED: u8 = 2;
 pub enum SharedLocation {
     /// In another object header, at this address. A committed (`H5Tcommit`)
     /// datatype is stored this way, as is every version 1 reference.
-    ObjectHeader(StoredAddress),
+    ObjectHeader(RelativeAddress),
     /// In the file's shared object header message heap, under this fractal-heap
     /// id. Written only when a file enables SOHM indexes (`H5Pset_shared_mesg_*`).
     SohmHeap([u8; FHEAP_ID_LEN]),
@@ -65,7 +65,7 @@ pub struct SharedMessageRef {
 impl SharedMessageRef {
     /// Returns the address of the object header that holds the message, or `None` for a message
     /// in the shared-message heap.
-    pub fn object_header_address(&self) -> Option<StoredAddress> {
+    pub fn object_header_address(&self) -> Option<RelativeAddress> {
         match self.location {
             SharedLocation::ObjectHeader(address) => Some(address),
             SharedLocation::SohmHeap(_) => None,
@@ -159,7 +159,7 @@ pub enum DatatypeLocation {
     Inline,
     /// In the committed datatype whose object header is at this address, in the file the message
     /// belongs to.
-    Committed(StoredAddress),
+    Committed(RelativeAddress),
 }
 
 impl DatatypeLocation {
@@ -178,10 +178,10 @@ impl DatatypeLocation {
 fn symbol_table_entry_address(
     cursor: &mut ByteCursor<'_>,
     widths: FormatWidths,
-) -> Result<StoredAddress, FormatError> {
+) -> Result<RelativeAddress, FormatError> {
     let skipped = VERSION_1_RESERVED_LEN + usize::from(widths.lengths.get());
     let entry = cursor.take(skipped + usize::from(widths.offsets.get()))?;
-    Ok(StoredAddress::new(bytes::read_offset_width(
+    Ok(RelativeAddress::new(bytes::read_offset_width(
         entry,
         skipped,
         widths.offsets,

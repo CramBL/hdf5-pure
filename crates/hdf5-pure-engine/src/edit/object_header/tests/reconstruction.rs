@@ -2,7 +2,7 @@ use core::num::NonZeroUsize;
 use std::cell::Cell;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
@@ -43,7 +43,7 @@ fn continuation_reconstruction_retains_both_widths(
 ) {
     let widths = FormatWidths { offsets, lengths };
     let wire = Widths::new(usize::from(offsets.get()), usize::from(lengths.get()));
-    let undefined = StoredAddress::undefined(offsets).get();
+    let undefined = RelativeAddress::undefined(offsets).get();
     let info = Message::new(
         WireType::FILE_SPACE_INFO,
         &info_bytes::version_0(
@@ -195,11 +195,11 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
         ByteLength::new(9),
         FileSpacePageSize::try_from(8_192).unwrap(),
         core::array::from_fn(|index| {
-            DecodedStoredAddress::Defined(StoredAddress::new(
+            DecodedRelativeAddress::Defined(RelativeAddress::new(
                 32_768 + u64::try_from(index).unwrap() * 4_096,
             ))
         }),
-        StoredAddress::new(1_048_576),
+        RelativeAddress::new(1_048_576),
     );
     let final_body = write::FileSpaceInfo::new(WIDTHS, &final_info)
         .unwrap()
@@ -209,7 +209,7 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
     let replacement = prepared.rewrite(&final_info).unwrap();
     assert_eq!(&replacement[..], &expected_records(&final_body));
     assert_eq!(replacement.props(), fixture.props);
-    let allocation = Extent::new(StoredAddress::new(1_024), ByteLength::new(262_144)).unwrap();
+    let allocation = Extent::new(RelativeAddress::new(1_024), ByteLength::new(262_144)).unwrap();
     let header = NormalizedHeader::new(&replacement).unwrap();
     let encoded = header
         .geometry()
@@ -364,7 +364,7 @@ fn opening_extension_reuses_one_source_pass_and_retains_only_facts(#[case] chunk
     assert_eq!(info.threshold, 1);
     assert_eq!(
         info.manager_addrs,
-        vec![DecodedStoredAddress::Undefined; info_bytes::VERSION_0_MANAGERS]
+        vec![DecodedRelativeAddress::Undefined; info_bytes::VERSION_0_MANAGERS]
     );
     let allocations = facts.allocations.unwrap();
     assert_eq!(allocations.len(), chunks);

@@ -3,9 +3,9 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::Datatype;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 
 use crate::bytes;
 use crate::codec::{DecodeFrame, Encode};
@@ -120,7 +120,7 @@ pub fn narrow_variable_length_references(
             bytes::write_stored_address_at(
                 raw,
                 address_at,
-                StoredAddress::new(ordinal.to_u64() + 1),
+                RelativeAddress::new(ordinal.to_u64() + 1),
                 OffsetWidth::Eight,
             )?;
         }
@@ -313,7 +313,7 @@ impl ElementLayout {
                 } else {
                     address
                 };
-                let narrowed_address = StoredAddress::new(address);
+                let narrowed_address = RelativeAddress::new(address);
                 let narrowed =
                     VariableLengthDescriptor::new(offsets, count, narrowed_address, index)?;
                 if narrowed_address.is_undefined(offsets) {

@@ -8,12 +8,12 @@ use std::sync::atomic::AtomicU64;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
@@ -23,7 +23,7 @@ use hdf5_pure_core::FloatingPointType;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LinkInfoMessage;
@@ -645,7 +645,7 @@ pub(in crate::edit) fn assert_hard_link_undo(path: &Path, buffering: WriteBuffer
     let mut s = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     s.set_write_buffering(buffering).unwrap();
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(StoredAddress::ZERO);
+    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     for (name, data) in [("/aa", [9, 9, 9]), ("/bb", [8, 8, 8])] {
@@ -735,7 +735,7 @@ pub(in crate::edit) fn assert_generic_large_sections(
     let slot6 = info.manager_addrs[6];
     assert_ne!(
         slot6,
-        DecodedStoredAddress::Undefined,
+        DecodedRelativeAddress::Undefined,
         "the large manager is populated"
     );
     let (sections, _) = free_space_manager::read_persisted_sections(
@@ -773,7 +773,7 @@ pub(in crate::edit) fn assert_generic_large_sections(
         .to_vec();
     let reusable: Vec<_> = s.space.reusable_sections().collect();
     for &(addr, size) in &fragments {
-        let fragment = FreeExtent::new(StoredAddress::new(addr), ByteLength::new(size))
+        let fragment = FreeExtent::new(RelativeAddress::new(addr), ByteLength::new(size))
             .expect("wire sections are non-empty");
         assert!(
             unclassified.contains(&fragment),

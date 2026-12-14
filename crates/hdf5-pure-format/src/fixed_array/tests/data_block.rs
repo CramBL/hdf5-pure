@@ -5,8 +5,8 @@ use rstest::rstest;
 use super::support::ARRAY_AT;
 use super::support::Fixture;
 use super::support::WIDTHS;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::chunk_record;
 use crate::chunk_record::IndexSlots;
 use crate::error::FormatError;
@@ -37,7 +37,7 @@ fn a_slot_that_stores_the_undefined_address_has_no_record() {
         OffsetWidth::Eight,
         LengthWidth::Eight,
         true,
-        StoredAddress::new(ARRAY_AT),
+        RelativeAddress::new(ARRAY_AT),
     )
     .unwrap();
     let mut fixture = Fixture::new(0, false);

@@ -2,14 +2,14 @@ use std::iter;
 use std::slice;
 
 use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private as checksum;
 use hdf5_pure_format::__private::FormatWidths;
@@ -216,7 +216,7 @@ fn stored_and_reusable_views_have_distinct_coordinates(
             .sum::<u64>()
     );
     assert!(report.free_sections().section_count() > 0);
-    let _: &FreeSections<StoredAddress> = report.free_sections();
+    let _: &FreeSections<RelativeAddress> = report.free_sections();
     assert_eq!(
         report
             .managers()
@@ -699,13 +699,15 @@ fn relocated_sources_preserve_stored_section_coordinates(
     let effective_base = u64::try_from(signature).unwrap();
     if effective_base == 0 {
         assert_eq!(
-            addresses.to_physical(StoredAddress::new(u64::MAX)).unwrap(),
+            addresses
+                .to_physical(RelativeAddress::new(u64::MAX))
+                .unwrap(),
             PhysicalAddress::new(u64::MAX)
         );
     } else {
         assert_eq!(
             addresses
-                .to_physical(StoredAddress::new(u64::MAX))
+                .to_physical(RelativeAddress::new(u64::MAX))
                 .unwrap_err(),
             FormatError::OffsetOverflow {
                 offset: u64::MAX,
@@ -726,8 +728,8 @@ fn relocated_sources_preserve_stored_section_coordinates(
     assert_eq!(report, expected);
     assert_eq!(file.file_space_settings().unwrap(), expected_settings);
     for section in report.free_sections().sections() {
-        let address: StoredAddress = section.address();
-        let end: StoredAddress = section.end_address();
+        let address: RelativeAddress = section.address();
+        let end: RelativeAddress = section.end_address();
         let physical = file.resolve_address(address).unwrap();
         let physical_end = file.resolve_address(end).unwrap();
         assert_eq!(

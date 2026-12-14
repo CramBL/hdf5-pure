@@ -1,7 +1,7 @@
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, FormatError, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, FormatError, RelativeAddress};
 use hdf5_pure_space::__private::{
     AllocationClass, Extent, FreeClass, ManagerKind, PageType, ReservationRequest, SessionSpace,
 };
@@ -400,7 +400,7 @@ fn aggregate_returns_keep_current_threshold_admission_inside_a_batch(
     )
     .unwrap();
     let mut batch = space.reservation_batch(count);
-    assert!(batch.release_aggregate(StoredAddress::new(1000), extent(start, length)));
+    assert!(batch.release_aggregate(RelativeAddress::new(1000), extent(start, length)));
     assert_eq!(
         batch
             .reserve(request(96, PageType::Raw))
@@ -425,8 +425,8 @@ fn returning_batches_preserve_added_space_and_allocation_remainders(
 ) {
     let mut space = flat(initial);
     let mut batch = space.reservation_batch_with_returns(3);
-    assert!(batch.release_aggregate(StoredAddress::new(1000), extent(100, 32)));
-    assert!(batch.release_aggregate(StoredAddress::new(1000), extent(200, 64)));
+    assert!(batch.release_aggregate(RelativeAddress::new(1000), extent(100, 32)));
+    assert!(batch.release_aggregate(RelativeAddress::new(1000), extent(200, 64)));
     assert_eq!(
         batch.reserve(request(16, PageType::Raw)).unwrap().extent(),
         extent(100, 16)
@@ -457,21 +457,27 @@ fn block_placement_uses_complete_page_geometry(
 ) {
     let block = request(size, PageType::Meta).for_block();
     let placement = block
-        .place_after(StoredAddress::new(start), Some(FileSpacePageSize::DEFAULT))
+        .place_after(
+            RelativeAddress::new(start),
+            Some(FileSpacePageSize::DEFAULT),
+        )
         .unwrap();
     assert_eq!(placement.extent(), extent(expected, size));
     assert_eq!(placement.request(), block);
     assert!(placement.request().is_block());
     assert_eq!(
         block
-            .place_after(StoredAddress::new(start), None)
+            .place_after(RelativeAddress::new(start), None)
             .unwrap()
             .extent(),
         extent(start, size)
     );
     assert_eq!(
         request(size, PageType::Meta)
-            .place_after(StoredAddress::new(start), Some(FileSpacePageSize::DEFAULT))
+            .place_after(
+                RelativeAddress::new(start),
+                Some(FileSpacePageSize::DEFAULT)
+            )
             .unwrap()
             .extent(),
         extent(start, size)
@@ -488,7 +494,7 @@ fn block_geometry_uses_the_configured_page_size(#[case] page_size: FileSpacePage
     let small = request(100, PageType::Meta).for_block();
     assert_eq!(
         small
-            .place_after(StoredAddress::new(page - 99), Some(page_size))
+            .place_after(RelativeAddress::new(page - 99), Some(page_size))
             .unwrap()
             .extent(),
         extent(page, 100)
@@ -496,7 +502,7 @@ fn block_geometry_uses_the_configured_page_size(#[case] page_size: FileSpacePage
     let large = request(page + 1, PageType::Meta).for_block();
     assert_eq!(
         large
-            .place_after(StoredAddress::new(page + 1), Some(page_size))
+            .place_after(RelativeAddress::new(page + 1), Some(page_size))
             .unwrap()
             .extent(),
         extent(2 * page, page + 1)
@@ -515,7 +521,10 @@ fn block_placement_rejects_unrepresentable_geometry(
     assert_eq!(
         request(size, PageType::Meta)
             .for_block()
-            .place_after(StoredAddress::new(start), Some(FileSpacePageSize::DEFAULT))
+            .place_after(
+                RelativeAddress::new(start),
+                Some(FileSpacePageSize::DEFAULT)
+            )
             .unwrap_err(),
         FormatError::OffsetOverflow { offset, length }
     );
@@ -706,5 +715,5 @@ fn request(size: u64, page_type: PageType) -> ReservationRequest {
 }
 
 fn extent(start: u64, length: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(length)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
 }

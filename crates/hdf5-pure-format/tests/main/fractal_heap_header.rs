@@ -1,5 +1,5 @@
-use hdf5_pure_core::__private::{FileRange, FileRegion, StoredAddressExt};
-use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, PhysicalAddress, StoredAddress};
+use hdf5_pure_core::__private::{FileRange, FileRegion, RelativeAddressExt};
+use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
     DecodeFrame, DecodePrefix, Encode, FilterDescription, FilterPipeline, FormatWidths,
     FractalHeapFiltering, FractalHeapHeader, FractalHeapHeaderEncoding, FractalHeapHeaderFrame,
@@ -266,15 +266,15 @@ fn unfiltered_header_encoding_rejects_filtered_header() {
 
 #[rstest]
 #[case::root_address(
-    |h: &mut FractalHeapHeader| h.root_block_address = StoredAddress::new(0x1_0000),
+    |h: &mut FractalHeapHeader| h.root_block_address = RelativeAddress::new(0x1_0000),
     FormatError::AddressTooLarge { address: 0x1_0000, offset_size: 2 }
 )]
 #[case::btree_address(
-    |h: &mut FractalHeapHeader| h.btree_huge_objects_address = StoredAddress::new(0x2_0000),
+    |h: &mut FractalHeapHeader| h.btree_huge_objects_address = RelativeAddress::new(0x2_0000),
     FormatError::AddressTooLarge { address: 0x2_0000, offset_size: 2 }
 )]
 #[case::free_space_address(
-    |h: &mut FractalHeapHeader| h.managed_block_free_space_manager_address = StoredAddress::new(0x3_0000),
+    |h: &mut FractalHeapHeader| h.managed_block_free_space_manager_address = RelativeAddress::new(0x3_0000),
     FormatError::AddressTooLarge { address: 0x3_0000, offset_size: 2 }
 )]
 #[case::managed_space_length(

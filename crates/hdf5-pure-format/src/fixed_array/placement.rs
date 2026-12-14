@@ -1,7 +1,7 @@
 use hdf5_pure_core::AddressRange;
 
 use super::FixedArrayPlan;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
@@ -13,15 +13,15 @@ use crate::width::OffsetWidth;
 #[derive(Clone, Copy, Debug)]
 pub struct FixedArrayPlacement {
     plan: FixedArrayPlan,
-    header: AddressRange<StoredAddress>,
-    data_block: AddressRange<StoredAddress>,
+    header: AddressRange<RelativeAddress>,
+    data_block: AddressRange<RelativeAddress>,
 }
 
 impl FixedArrayPlacement {
     pub(super) fn new(
         plan: FixedArrayPlan,
-        header: StoredAddress,
-        data_block: StoredAddress,
+        header: RelativeAddress,
+        data_block: RelativeAddress,
     ) -> Result<Self, FormatError> {
         let widths = plan.widths();
         let [header_length, data_block_length] = plan.block_sizes();
@@ -43,7 +43,7 @@ impl FixedArrayPlacement {
     /// Returns each block's stored address and complete length, header first.
     ///
     /// The order is independent of the blocks' address order.
-    pub fn blocks(&self) -> impl ExactSizeIterator<Item = (StoredAddress, u64)> {
+    pub fn blocks(&self) -> impl ExactSizeIterator<Item = (RelativeAddress, u64)> {
         self.ranges()
             .into_iter()
             .map(|range| (range.start(), range.length()))
@@ -53,16 +53,16 @@ impl FixedArrayPlacement {
         self.plan
     }
 
-    pub(super) fn ranges(&self) -> [AddressRange<StoredAddress>; 2] {
+    pub(super) fn ranges(&self) -> [AddressRange<RelativeAddress>; 2] {
         [self.header, self.data_block]
     }
 
     fn range(
         offsets: OffsetWidth,
-        address: StoredAddress,
+        address: RelativeAddress,
         length: u64,
-    ) -> Result<AddressRange<StoredAddress>, FormatError> {
-        let maximum = StoredAddress::undefined(offsets).get();
+    ) -> Result<AddressRange<RelativeAddress>, FormatError> {
+        let maximum = RelativeAddress::undefined(offsets).get();
         bytes::require_defined_offset(address.get(), offsets)?;
         let range = AddressRange::new(address, length)?;
         if range.end().get() > maximum {

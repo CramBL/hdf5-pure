@@ -1,8 +1,8 @@
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::FreeClass;
@@ -43,7 +43,11 @@ fn retained_view_preserves_exact_unclassified_dead_and_padding_ranges() {
         [(None, extent(8, 16))],
     )
     .unwrap();
-    space.record_freed(StoredAddress::new(4_096), extent(520, 16), FreeClass::Dead);
+    space.record_freed(
+        RelativeAddress::new(4_096),
+        extent(520, 16),
+        FreeClass::Dead,
+    );
     space.record_page_padding(PageTransition::Pad {
         extent: extent(2_056, 504),
         track_as: Some(PageType::Meta),
@@ -136,7 +140,11 @@ fn retained_view_follows_promotion_and_complete_allocator_restoration() {
         ByteLength::new(1),
         FileSpacePageSize::MIN,
     );
-    space.record_freed(StoredAddress::new(4_096), extent(512, 256), FreeClass::Dead);
+    space.record_freed(
+        RelativeAddress::new(4_096),
+        extent(512, 256),
+        FreeClass::Dead,
+    );
     let prior = space.append_snapshot();
     assert_eq!(
         space
@@ -147,7 +155,7 @@ fn retained_view_follows_promotion_and_complete_allocator_restoration() {
     );
     assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
     space.record_freed(
-        StoredAddress::new(4_096),
+        RelativeAddress::new(4_096),
         extent(768, 256),
         FreeClass::Page(PageType::Meta),
     );
@@ -168,5 +176,5 @@ fn retained_view_follows_promotion_and_complete_allocator_restoration() {
 }
 
 fn extent(start: u64, length: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(length)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
 }

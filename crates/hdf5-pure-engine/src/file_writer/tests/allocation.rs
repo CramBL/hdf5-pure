@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::write;
 use rstest::rstest;
@@ -131,7 +131,7 @@ fn paged_creation_bounds_metadata_and_reads_each_payload_once(
 
 #[test]
 fn compact_group_header_bounds_allocations_for_many_short_links() {
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_format::__private::{GroupInfo, GroupPhaseChange};
     use test_util::group_info::{GroupInfo as GroupInfoFixture, PhaseChange};
     use test_util::link_info::{Body, CreationIndex, Width};
@@ -145,7 +145,9 @@ fn compact_group_header_bounds_allocations_for_many_short_links() {
     const MAX_COMPACT: u16 = 10_001;
     const MIN_DENSE: u16 = 6;
     let links: Vec<_> = (0..MAX_COMPACT - 1)
-        .map(|index| super::super::make_link(&format!("l{index:04x}"), StoredAddress::new(0x1234)))
+        .map(|index| {
+            super::super::make_link(&format!("l{index:04x}"), RelativeAddress::new(0x1234))
+        })
         .collect();
     let group_info = GroupInfo::new(
         Some(GroupPhaseChange::new(MAX_COMPACT, MIN_DENSE).unwrap()),

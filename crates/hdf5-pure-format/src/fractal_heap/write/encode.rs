@@ -1,4 +1,4 @@
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::bytes::{SliceWriter, UnexpectedEof};
 use crate::checksum;
 use crate::codec::{Encode, Sealed};
@@ -31,7 +31,7 @@ impl<'a> ManagedHeapBlockEncoding<'a> {
         plan: &'a ManagedHeapPlan,
         index: usize,
         objects: &'a [&'a [u8]],
-        owner: StoredAddress,
+        owner: RelativeAddress,
         addresses: CheckedBlockAddresses<'a>,
     ) -> Self {
         if index < plan.indirect_count() {
@@ -97,7 +97,7 @@ impl Sealed for ManagedHeapBlockEncoding<'_> {}
 pub struct ManagedHeapDirectBlockEncoding<'a> {
     plan: &'a ManagedHeapPlan,
     objects: &'a [&'a [u8]],
-    owner: StoredAddress,
+    owner: RelativeAddress,
     direct_index: usize,
 }
 
@@ -108,7 +108,7 @@ impl ManagedHeapDirectBlockEncoding<'_> {
     }
 
     /// Returns the owning heap header's stored address.
-    pub fn owner(&self) -> StoredAddress {
+    pub fn owner(&self) -> RelativeAddress {
         self.owner
     }
 }
@@ -188,7 +188,7 @@ impl Sealed for ManagedHeapDirectBlockEncoding<'_> {}
 pub struct ManagedHeapIndirectBlockEncoding<'a> {
     plan: &'a ManagedHeapPlan,
     addresses: CheckedBlockAddresses<'a>,
-    owner: StoredAddress,
+    owner: RelativeAddress,
     indirect_index: usize,
 }
 
@@ -199,7 +199,7 @@ impl ManagedHeapIndirectBlockEncoding<'_> {
     }
 
     /// Returns the owning heap header's stored address.
-    pub fn owner(&self) -> StoredAddress {
+    pub fn owner(&self) -> RelativeAddress {
         self.owner
     }
 
@@ -243,7 +243,7 @@ impl Encode for ManagedHeapIndirectBlockEncoding<'_> {
             block.heap_offset,
             self.plan.block_offset_bytes(),
         );
-        let undefined = StoredAddress::undefined(self.plan.offset_width());
+        let undefined = RelativeAddress::undefined(self.plan.offset_width());
         let offset_width = usize::from(self.plan.offset_width().get());
         for entry in &block.entries {
             let address = match entry {
@@ -266,17 +266,17 @@ impl Sealed for ManagedHeapIndirectBlockEncoding<'_> {}
 
 #[derive(Clone, Copy)]
 pub(super) enum CheckedBlockAddresses<'a> {
-    Contiguous(StoredAddress),
-    Placed(&'a [StoredAddress]),
+    Contiguous(RelativeAddress),
+    Placed(&'a [RelativeAddress]),
 }
 
 impl CheckedBlockAddresses<'_> {
-    pub(super) fn address(self, plan: &ManagedHeapPlan, index: usize) -> StoredAddress {
+    pub(super) fn address(self, plan: &ManagedHeapPlan, index: usize) -> RelativeAddress {
         match self {
             Self::Contiguous(region_address) => {
                 let offset = plan.block_offset(index);
                 debug_assert!(region_address.get().checked_add(offset).is_some());
-                StoredAddress::new(region_address.get() + offset)
+                RelativeAddress::new(region_address.get() + offset)
             }
             Self::Placed(addresses) => addresses[index],
         }
@@ -286,7 +286,7 @@ impl CheckedBlockAddresses<'_> {
 fn write_block_prefix(
     writer: &mut SliceWriter<'_>,
     signature: &[u8; 4],
-    owner: StoredAddress,
+    owner: RelativeAddress,
     offset_width: OffsetWidth,
     heap_offset: u64,
     block_offset_bytes: usize,

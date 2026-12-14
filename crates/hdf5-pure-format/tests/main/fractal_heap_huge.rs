@@ -1,6 +1,6 @@
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::{BaseAddress, FormatError, StoredAddress};
+use hdf5_pure_core::{BaseAddress, FormatError, RelativeAddress};
 use hdf5_pure_format::__private::{
     DecodeFrame, FILTER_PIPELINE_VERSION_TWO as VERSION_TWO, FilterDescription, FilterPipeline,
     FormatWidths, FractalHeapFiltering, FractalHeapHeader, FractalHeapHugeObjectFilters,
@@ -351,7 +351,7 @@ fn huge_references_reject_physical_range_overflow(
     #[case] expected: FormatError,
 ) {
     let mut fixture = Fixture::new(true, true, 0, address, EIGHT_WIDTHS);
-    fixture.header.btree_huge_objects_address = StoredAddress::new(0);
+    fixture.header.btree_huge_objects_address = RelativeAddress::new(0);
     fixture.layout = FractalHeapHugeObjectLayout::new(
         &fixture.header,
         fixture.widths,
@@ -365,7 +365,7 @@ fn huge_references_reject_physical_range_overflow(
 #[rstest]
 fn huge_layouts_require_a_defined_tracker(#[values(false, true)] direct: bool) {
     let mut fixture = Fixture::new(true, direct, 0, 512, EIGHT_WIDTHS);
-    fixture.header.btree_huge_objects_address = StoredAddress::undefined(OffsetWidth::Eight);
+    fixture.header.btree_huge_objects_address = RelativeAddress::undefined(OffsetWidth::Eight);
     assert_eq!(
         FractalHeapHugeObjectLayout::new(
             &fixture.header,
@@ -534,8 +534,8 @@ impl Fixture {
             },
         )
         .unwrap();
-        header.root_block_address = StoredAddress::undefined(widths.offsets);
-        header.btree_huge_objects_address = StoredAddress::new(256);
+        header.root_block_address = RelativeAddress::undefined(widths.offsets);
+        header.btree_huge_objects_address = RelativeAddress::new(256);
         header.heap_id_length = if direct { 64 } else { 2 };
         let pipeline = FilterPipeline::new(
             VERSION_TWO,

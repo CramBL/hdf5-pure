@@ -1,11 +1,11 @@
 use std::io::ErrorKind;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{self as format, Encode};
 use hdf5_pure_space::__private::AllocationClass;
 use rstest::rstest;
@@ -138,7 +138,7 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
     let extension = engine.context.superblock().superblock_extension_address;
     let root = engine.context.superblock().root_group_address;
     let mut invalid = engine.context.superblock().clone();
-    invalid.superblock_extension_address = Some(StoredAddress::ZERO);
+    invalid.superblock_extension_address = Some(RelativeAddress::ZERO);
     let proposed = engine.context.propose(invalid).unwrap();
     engine.context.adopt(proposed).unwrap();
     engine

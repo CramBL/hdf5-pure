@@ -1,7 +1,7 @@
-use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
 use hdf5_pure_core::{
-    BaseAddress, DecodedStoredAddress, FileSpaceStrategy, FormatError, LengthWidth, OffsetWidth,
-    PhysicalAddress, StoredAddress,
+    BaseAddress, DecodedRelativeAddress, FileSpaceStrategy, FormatError, LengthWidth, OffsetWidth,
+    PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::{AccessMode, FormatWidths};
 use rstest::rstest;
@@ -109,7 +109,7 @@ fn extension_facts_preserve_independent_message_results(
             );
             assert_eq!(
                 info.manager_addrs,
-                vec![DecodedStoredAddress::Undefined; file_space_info::VERSION_0_MANAGERS]
+                vec![DecodedRelativeAddress::Undefined; file_space_info::VERSION_0_MANAGERS]
             );
             assert_eq!(info.page_size.get(), 4_096);
             assert_eq!(info.page_end_meta_threshold, 0);
@@ -127,7 +127,7 @@ fn extension_facts_preserve_independent_message_results(
         ),
         _ => {
             let table = facts.shared_table.unwrap().unwrap();
-            assert_eq!(table.table_address, StoredAddress::new(8_192));
+            assert_eq!(table.table_address, RelativeAddress::new(8_192));
             assert_eq!(table.index_count, 2);
         }
     }
@@ -203,7 +203,7 @@ fn a_shared_table_query_skips_file_space_decoding_and_allocation() {
         ExtensionSummary::read(view, AccessMode::ReadWrite, address, None).unwrap()
     });
     let selected = selected.into_message().unwrap().unwrap();
-    assert_eq!(selected.table_address, StoredAddress::new(8_192));
+    assert_eq!(selected.table_address, RelativeAddress::new(8_192));
     assert_eq!(selected.index_count, 2);
     assert_eq!(combined.shared_table.unwrap(), Some(selected));
     let info = combined.file_space.unwrap().unwrap();
@@ -211,7 +211,7 @@ fn a_shared_table_query_skips_file_space_decoding_and_allocation() {
     assert_eq!(info.threshold, 7);
     assert_eq!(
         info.manager_addrs,
-        vec![DecodedStoredAddress::Undefined; file_space_info::VERSION_0_MANAGERS]
+        vec![DecodedRelativeAddress::Undefined; file_space_info::VERSION_0_MANAGERS]
     );
     assert!(control.blocks > 0, "{control}");
     assert!(

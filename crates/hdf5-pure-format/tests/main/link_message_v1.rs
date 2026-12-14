@@ -1,7 +1,7 @@
 use core::error::Error;
 
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{CharacterSet, FormatError, OffsetWidth, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{CharacterSet, FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
     LinkMessage, LinkMessageV1, LinkMessageView, LinkName, LinkOutputTooSmall, LinkProjectionError,
@@ -47,7 +47,7 @@ fn borrowed_hard_link_preserves_raw_fields_and_the_target_range(
     assert_eq!(
         view.target(),
         LinkTargetView::Hard {
-            object_header_address: StoredAddress::new(address),
+            object_header_address: RelativeAddress::new(address),
             explicit_type: false,
         }
     );
@@ -56,7 +56,7 @@ fn borrowed_hard_link_preserves_raw_fields_and_the_target_range(
         LinkMessage {
             name: "r\u{fffd}".into(),
             link_target: LinkTarget::Hard {
-                object_header_address: StoredAddress::new(address),
+                object_header_address: RelativeAddress::new(address),
             },
             creation_order: Some(23),
             charset: CharacterSet::Ascii,
@@ -281,7 +281,7 @@ fn hard_link_discovery_preserves_an_invalid_name_for_the_caller() {
         .unwrap();
     assert_eq!(name, b".");
     assert!(core::ptr::eq(name, &bytes[3..4]));
-    assert_eq!(address, StoredAddress::new(42));
+    assert_eq!(address, RelativeAddress::new(42));
     assert_eq!(
         LinkMessageView::parse_prefix(&bytes, OffsetWidth::Eight).unwrap_err(),
         FormatError::InvalidLinkNameBytes(b".".to_vec()),
@@ -542,7 +542,7 @@ fn hard_target_width_errors_are_preserved_by_length_and_encoding() {
     let link = LinkMessageV1::new(
         LinkName::new(b"x".to_vec()).unwrap(),
         LinkTargetV1::Hard {
-            object_header_address: StoredAddress::new(65_536),
+            object_header_address: RelativeAddress::new(65_536),
             explicit_type: false,
         },
         None,
@@ -609,7 +609,7 @@ fn hard_targets_use_the_supplied_address_width(#[case] bytes: &[u8], #[case] wid
 #[rstest]
 #[case::hard(
     "x",
-    LinkTarget::Hard { object_header_address: StoredAddress::new(0x1234) },
+    LinkTarget::Hard { object_header_address: RelativeAddress::new(0x1234) },
     None,
     CharacterSet::Ascii,
     HardLink::new("x", 0x1234).build(Widths::new(2, 8)),
@@ -630,7 +630,7 @@ fn hard_targets_use_the_supplied_address_width(#[case] bytes: &[u8], #[case] wid
 )]
 #[case::utf8_with_creation_order(
     "données",
-    LinkTarget::Hard { object_header_address: StoredAddress::new(0x1234) },
+    LinkTarget::Hard { object_header_address: RelativeAddress::new(0x1234) },
     Some(19),
     CharacterSet::Utf8,
     HardLink::new("données", 0x1234)
@@ -666,8 +666,8 @@ fn canonical_text_encoder_and_direct_conversion_match_independent_bytes(
 #[case::empty_soft("x", LinkTarget::soft(String::new()), FormatError::InvalidLinkTarget)]
 #[case::nul_external("x", LinkTarget::external("source\0.h5".into(), "/target".into()), FormatError::InvalidLinkTarget)]
 #[case::long_soft("x", LinkTarget::soft("x".repeat(65_536)), FormatError::LengthTooLarge { length: 65_536, length_size: 2 })]
-#[case::width("x", LinkTarget::Hard { object_header_address: StoredAddress::new(0x1_0000) }, FormatError::AddressTooLarge { address: 0x1_0000, offset_size: 2 })]
-#[case::undefined("x", LinkTarget::Hard { object_header_address: StoredAddress::new(0xffff) }, FormatError::DefinedAddressIsUndefined { address: 0xffff, offset_size: 2 })]
+#[case::width("x", LinkTarget::Hard { object_header_address: RelativeAddress::new(0x1_0000) }, FormatError::AddressTooLarge { address: 0x1_0000, offset_size: 2 })]
+#[case::undefined("x", LinkTarget::Hard { object_header_address: RelativeAddress::new(0xffff) }, FormatError::DefinedAddressIsUndefined { address: 0xffff, offset_size: 2 })]
 fn canonical_encoder_and_direct_conversion_return_the_same_errors(
     #[case] name: &str,
     #[case] link_target: LinkTarget,
@@ -772,7 +772,7 @@ fn assert_bounded(link: &write::Link<'_>, expected: &[u8]) {
 
 fn hard(explicit_type: bool) -> LinkTargetV1 {
     LinkTargetV1::Hard {
-        object_header_address: StoredAddress::new(0x1234),
+        object_header_address: RelativeAddress::new(0x1234),
         explicit_type,
     }
 }

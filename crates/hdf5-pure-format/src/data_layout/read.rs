@@ -11,7 +11,7 @@ use super::layout::{
     LAYOUT_CLASS_COMPACT, LAYOUT_CLASS_CONTIGUOUS, LAYOUT_CLASS_VIRTUAL, LAYOUT_PROPERTIES_OFFSET,
     LayoutVersion, SingleChunkField,
 };
-use crate::address::{DecodedStoredAddress, StoredAddress};
+use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::bytes::ByteCursor;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
@@ -171,7 +171,7 @@ enum LayoutStorage {
         data: Vec<u8>,
     },
     Contiguous {
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
         size: u64,
     },
     Chunked(ChunkedLayout),
@@ -405,17 +405,17 @@ fn decode_v4_chunk_index(
 fn read_optional_address(
     cursor: &mut ByteCursor<'_>,
     offsets: OffsetWidth,
-) -> Result<Option<StoredAddress>, FormatError> {
+) -> Result<Option<RelativeAddress>, FormatError> {
     Ok(match cursor.decoded_address(offsets)? {
-        DecodedStoredAddress::Defined(address) => Some(address),
-        DecodedStoredAddress::Undefined => None,
+        DecodedRelativeAddress::Defined(address) => Some(address),
+        DecodedRelativeAddress::Undefined => None,
     })
 }
 
 fn read_index_address_field(
     cursor: &mut ByteCursor<'_>,
     offsets: OffsetWidth,
-) -> Result<(Option<StoredAddress>, IndexAddressField), FormatError> {
+) -> Result<(Option<RelativeAddress>, IndexAddressField), FormatError> {
     let start = cursor.position();
     let address = read_optional_address(cursor, offsets)?;
     let end = cursor.position();

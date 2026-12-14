@@ -5,7 +5,7 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 
 use super::admission::TrackedSpace;
 use super::allocation::AllocationClass;
@@ -22,7 +22,7 @@ use super::snapshot::RetainedExtent;
 
 /// The reusable-space strategy active for one editing session.
 ///
-/// Extent endpoints and end-of-allocation positions are [`StoredAddress`] values relative to
+/// Extent endpoints and end-of-allocation positions are [`RelativeAddress`] values relative to
 /// the file's address base.
 pub enum SessionSpace {
     /// Reusable allocation is disabled.
@@ -162,11 +162,11 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{AllocationClass, Extent, ManagerKind, SessionSpace};
     ///
-    /// let metadata = Extent::new(StoredAddress::new(4_096), ByteLength::new(1_024)).unwrap();
+    /// let metadata = Extent::new(RelativeAddress::new(4_096), ByteLength::new(1_024)).unwrap();
     /// let raw = Extent::new(metadata.end(), ByteLength::new(3_072)).unwrap();
     /// let mut space = SessionSpace::from_persisted(
     ///     Some(FileSpaceStrategy::Page),
@@ -233,15 +233,15 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{FreeClass, PageType, SessionSpace};
     ///
     /// let page_size = FileSpacePageSize::DEFAULT;
     /// let space = SessionSpace::from_strategy(
     ///     Some(FileSpaceStrategy::Page), ByteLength::new(1), page_size,
     /// );
-    /// let stored_address = StoredAddress::new(page_size.get());
+    /// let stored_address = RelativeAddress::new(page_size.get());
     /// let complete_length = ByteLength::new(page_size.get() + 1);
     /// assert_eq!(
     ///     space.object_header_free_class(stored_address, complete_length),
@@ -258,7 +258,7 @@ impl SessionSpace {
     /// ```
     pub fn object_header_free_class(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         length: ByteLength,
     ) -> FreeClass {
         if self.page_size().is_some_and(|page| {
@@ -299,12 +299,12 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{AllocationClass, Extent, ReservationRequest, SessionSpace};
     ///
     /// let extent = |start, len| {
-    ///     Extent::new(StoredAddress::new(start), ByteLength::new(len)).unwrap()
+    ///     Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()
     /// };
     /// let mut space = SessionSpace::from_persisted(
     ///     Some(FileSpaceStrategy::FsmAggr),
@@ -352,24 +352,24 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{AllocationClass, Extent, ReservationRequest, SessionSpace};
     ///
     /// let mut space = SessionSpace::from_strategy(
     ///     Some(FileSpaceStrategy::FsmAggr), ByteLength::new(1), FileSpacePageSize::DEFAULT,
     /// );
-    /// let spare = Extent::new(StoredAddress::new(100), ByteLength::new(32)).unwrap();
+    /// let spare = Extent::new(RelativeAddress::new(100), ByteLength::new(32)).unwrap();
     /// let mut batch = space.reservation_batch_with_returns(2);
-    /// assert!(batch.release_aggregate(StoredAddress::new(1_000), spare));
+    /// assert!(batch.release_aggregate(RelativeAddress::new(1_000), spare));
     /// let request = ReservationRequest::new(
     ///     NonZeroByteLength::new(16).unwrap(), AllocationClass::Raw,
     /// );
     /// assert_eq!(batch.reserve(request).unwrap().extent(),
-    ///     Extent::new(StoredAddress::new(100), ByteLength::new(16)).unwrap());
+    ///     Extent::new(RelativeAddress::new(100), ByteLength::new(16)).unwrap());
     /// batch.finish();
     /// assert_eq!(space.reusable_sections().collect::<Vec<_>>(),
-    ///     [Extent::new(StoredAddress::new(116), ByteLength::new(16)).unwrap()]);
+    ///     [Extent::new(RelativeAddress::new(116), ByteLength::new(16)).unwrap()]);
     /// ```
     pub fn reservation_batch_with_returns(&mut self, requests: usize) -> ReservationBatch<'_> {
         if requests <= 1 {
@@ -396,7 +396,11 @@ impl SessionSpace {
     /// than the tracking threshold. Equal-sized regions are selected by lowest address.
     /// Returns `None` and preserves the session if `len` is zero, no region fits, or the strategy
     /// is disabled or paged.
-    pub fn allocate_flat_below(&mut self, len: ByteLength, limit: StoredAddress) -> Option<Extent> {
+    pub fn allocate_flat_below(
+        &mut self,
+        len: ByteLength,
+        limit: RelativeAddress,
+    ) -> Option<Extent> {
         let Self::Flat(space) = self else {
             return None;
         };
@@ -413,8 +417,8 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{
     ///     AllocationClass, Extent, ManagerKind, PageType, SessionSpace,
     /// };
@@ -424,7 +428,7 @@ impl SessionSpace {
     /// );
     /// space.seed_persisted(
     ///     Some(ManagerKind::PagedSmallRaw),
-    ///     Extent::new(StoredAddress::new(8_208), ByteLength::new(256)).unwrap(),
+    ///     Extent::new(RelativeAddress::new(8_208), ByteLength::new(256)).unwrap(),
     /// );
     /// space.finish_seed();
     /// let raw = space.allocate(ByteLength::new(64), AllocationClass::Raw).unwrap();
@@ -432,7 +436,7 @@ impl SessionSpace {
     /// let index = space.allocate_with_page_type(
     ///     ByteLength::new(64), AllocationClass::Metadata, PageType::Raw,
     /// ).unwrap();
-    /// assert_eq!(index, Extent::new(StoredAddress::new(8_208), ByteLength::new(64)).unwrap());
+    /// assert_eq!(index, Extent::new(RelativeAddress::new(8_208), ByteLength::new(64)).unwrap());
     /// space.return_allocation_with_page_type(index, AllocationClass::Metadata, PageType::Raw);
     /// assert_eq!(space.allocate(ByteLength::new(64), AllocationClass::Raw), Some(index));
     /// ```
@@ -532,11 +536,11 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{Extent, RetainedKind, SessionSpace};
     ///
-    /// let fragment = Extent::new(StoredAddress::new(8), ByteLength::new(16)).unwrap();
+    /// let fragment = Extent::new(RelativeAddress::new(8), ByteLength::new(16)).unwrap();
     /// let space = SessionSpace::from_persisted(
     ///     Some(FileSpaceStrategy::Page),
     ///     ByteLength::new(1),
@@ -572,11 +576,11 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{AllocationClass, Extent, FreeClass, SessionSpace};
     ///
-    /// let free = Extent::new(StoredAddress::new(4_096), ByteLength::new(64)).unwrap();
+    /// let free = Extent::new(RelativeAddress::new(4_096), ByteLength::new(64)).unwrap();
     /// let mut space = SessionSpace::from_persisted(
     ///     Some(FileSpaceStrategy::FsmAggr),
     ///     ByteLength::new(1),
@@ -601,7 +605,7 @@ impl SessionSpace {
     }
 
     /// Returns the start of the free run reaching `eoa` under this strategy.
-    pub fn trailing_run_start(&self, eoa: StoredAddress) -> StoredAddress {
+    pub fn trailing_run_start(&self, eoa: RelativeAddress) -> RelativeAddress {
         match self {
             Self::Disabled => eoa,
             Self::Flat(space) => list::trailing_run_start([&space.free], eoa),
@@ -613,9 +617,9 @@ impl SessionSpace {
     /// released from the file tail.
     pub fn release_freed(
         &mut self,
-        eof: StoredAddress,
+        eof: RelativeAddress,
         extents: impl IntoIterator<Item = Extent>,
-    ) -> Option<StoredAddress> {
+    ) -> Option<RelativeAddress> {
         let Self::Flat(space) = self else {
             return None;
         };
@@ -634,8 +638,8 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{
     ///     AllocationClass, Extent, FreeClass, PageType, SessionSpace,
     /// };
@@ -643,12 +647,12 @@ impl SessionSpace {
     /// let mut space = SessionSpace::from_strategy(
     ///     Some(FileSpaceStrategy::Page), ByteLength::new(64), FileSpacePageSize::DEFAULT,
     /// );
-    /// let retired = Extent::new(StoredAddress::new(8_192), ByteLength::new(128)).unwrap();
-    /// space.record_freed(StoredAddress::new(12_288), retired, FreeClass::Page(PageType::Raw));
+    /// let retired = Extent::new(RelativeAddress::new(8_192), ByteLength::new(128)).unwrap();
+    /// space.record_freed(RelativeAddress::new(12_288), retired, FreeClass::Page(PageType::Raw));
     /// assert_eq!(space.allocate(ByteLength::new(128), AllocationClass::Metadata), None);
     /// assert_eq!(space.allocate(ByteLength::new(128), AllocationClass::Raw), Some(retired));
     /// ```
-    pub fn record_freed(&mut self, eoa: StoredAddress, extent: Extent, class: FreeClass) {
+    pub fn record_freed(&mut self, eoa: RelativeAddress, extent: Extent, class: FreeClass) {
         match self {
             Self::Disabled => {}
             Self::Flat(space) => {
@@ -666,9 +670,9 @@ impl SessionSpace {
     /// Builds the flat free-space state that a persisting commit would publish.
     pub fn flat_post_free(
         &self,
-        eof: StoredAddress,
+        eof: RelativeAddress,
         extents: impl IntoIterator<Item = Extent>,
-    ) -> Option<(FreeList, StoredAddress)> {
+    ) -> Option<(FreeList, RelativeAddress)> {
         let Self::Flat(space) = self else {
             return None;
         };
@@ -692,10 +696,10 @@ impl SessionSpace {
     /// Builds the PAGE free-space state that a persisting commit would publish.
     pub fn paged_post_free(
         &self,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         freed: impl IntoIterator<Item = (Extent, FreeClass)>,
         old_blocks: impl IntoIterator<Item = Extent>,
-    ) -> Option<(PagedPostFree, StoredAddress)> {
+    ) -> Option<(PagedPostFree, RelativeAddress)> {
         let Self::Paged(space) = self else {
             return None;
         };
@@ -734,14 +738,14 @@ impl SessionSpace {
     /// metadata space and returns `None` if no extent fits. Pending `freed` extents and live
     /// `old_blocks` become free in the planned state but cannot fund the reservation.
     ///
-    /// All addresses are stored addresses. The caller passes a page-aligned `eoa` and a nonzero
+    /// All addresses are relative addresses. The caller passes a page-aligned `eoa` and a nonzero
     /// `capacity`. The result includes page padding, threshold admission, and trailing-page release.
     ///
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::Extent;
     /// use hdf5_pure_space::__private::FreeClass;
     /// use hdf5_pure_space::__private::ManagerKind;
@@ -751,41 +755,41 @@ impl SessionSpace {
     /// let mut space = SessionSpace::from_strategy(
     ///     Some(FileSpaceStrategy::Page), ByteLength::new(1), FileSpacePageSize::DEFAULT,
     /// );
-    /// let durable = Extent::new(StoredAddress::new(4_096), ByteLength::new(512)).unwrap();
+    /// let durable = Extent::new(RelativeAddress::new(4_096), ByteLength::new(512)).unwrap();
     /// space.seed_persisted(Some(ManagerKind::PagedSmallMetadata), durable);
     /// let freed = [(
-    ///     Extent::new(StoredAddress::new(8_192), ByteLength::new(128)).unwrap(),
+    ///     Extent::new(RelativeAddress::new(8_192), ByteLength::new(128)).unwrap(),
     ///     FreeClass::Page(PageType::Meta),
     /// )];
-    /// let old_blocks = [Extent::new(StoredAddress::new(8_448), ByteLength::new(128)).unwrap()];
+    /// let old_blocks = [Extent::new(RelativeAddress::new(8_448), ByteLength::new(128)).unwrap()];
     /// let limit = space.paged_tail_section_limit(
     ///     freed.iter().map(|&(extent, _)| extent).chain(old_blocks),
     /// )?;
     ///
     /// let reused = space.plan_paged_tail(
-    ///     StoredAddress::new(12_288), &freed, &old_blocks, ByteLength::new(256), false,
+    ///     RelativeAddress::new(12_288), &freed, &old_blocks, ByteLength::new(256), false,
     /// )?.unwrap();
     /// assert_eq!(
     ///     reused.allocation,
-    ///     Extent::new(StoredAddress::new(4_096), ByteLength::new(256)).unwrap(),
+    ///     Extent::new(RelativeAddress::new(4_096), ByteLength::new(256)).unwrap(),
     /// );
     /// assert_eq!(reused.post.sections().metadata(), [
-    ///     Extent::new(StoredAddress::new(4_352), ByteLength::new(256)).unwrap(),
+    ///     Extent::new(RelativeAddress::new(4_352), ByteLength::new(256)).unwrap(),
     ///     freed[0].0, old_blocks[0],
     /// ]);
     /// assert!(reused.post.sections().metadata().len() <= limit);
     /// assert_eq!(space.paged_sections().unwrap().metadata(), [durable]);
     ///
     /// let appended = space.plan_paged_tail(
-    ///     StoredAddress::new(12_288), &freed, &old_blocks, ByteLength::new(256), true,
+    ///     RelativeAddress::new(12_288), &freed, &old_blocks, ByteLength::new(256), true,
     /// )?.unwrap();
     /// assert_eq!(
     ///     appended.allocation,
-    ///     Extent::new(StoredAddress::new(12_288), ByteLength::new(256)).unwrap(),
+    ///     Extent::new(RelativeAddress::new(12_288), ByteLength::new(256)).unwrap(),
     /// );
-    /// assert_eq!(appended.final_eoa, StoredAddress::new(16_384));
+    /// assert_eq!(appended.final_eoa, RelativeAddress::new(16_384));
     /// assert_eq!(appended.post.sections().metadata().last(),
-    ///     Some(&Extent::new(StoredAddress::new(12_544), ByteLength::new(3_840)).unwrap()));
+    ///     Some(&Extent::new(RelativeAddress::new(12_544), ByteLength::new(3_840)).unwrap()));
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
     ///
@@ -796,7 +800,7 @@ impl SessionSpace {
     /// exceeds [`u64::MAX`].
     pub fn plan_paged_tail(
         &self,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         freed: &[(Extent, FreeClass)],
         old_blocks: &[Extent],
         capacity: ByteLength,
@@ -825,7 +829,7 @@ impl SessionSpace {
     /// overflow.
     pub fn plan_paged_block_tail(
         &self,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         freed: &[(Extent, FreeClass)],
         old_blocks: &[Extent],
         capacity: NonZeroByteLength,
@@ -856,7 +860,7 @@ impl SessionSpace {
     /// [`FormatError::OffsetOverflow`] if the next page boundary exceeds [`u64::MAX`].
     pub fn plan_paged_append(
         &self,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         freed: &[(Extent, FreeClass)],
         old_blocks: &[Extent],
     ) -> Result<PagedAppend, FormatError> {
@@ -892,7 +896,7 @@ impl SessionSpace {
     /// Returns the transition required before appending `ty`, or `None` for an unpaged strategy.
     pub fn plan_transition(
         &self,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         ty: PageType,
     ) -> Result<Option<PageTransition>, FormatError> {
         match self {
@@ -909,7 +913,10 @@ impl SessionSpace {
     }
 
     /// Returns PAGE-boundary padding, or `None` for an unpaged or aligned file.
-    pub fn page_padding(&self, eoa: StoredAddress) -> Result<Option<PageTransition>, FormatError> {
+    pub fn page_padding(
+        &self,
+        eoa: RelativeAddress,
+    ) -> Result<Option<PageTransition>, FormatError> {
         match self {
             Self::Paged(space) => space.paged.page_padding(eoa),
             Self::Disabled | Self::Flat(_) => Ok(None),
@@ -966,8 +973,8 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{
     ///     AllocationClass, Extent, ManagerKind, PageTransition, PageType, SessionSpace,
     /// };
@@ -975,15 +982,15 @@ impl SessionSpace {
     /// let mut space = SessionSpace::from_strategy(
     ///     Some(FileSpaceStrategy::Page), ByteLength::new(1), FileSpacePageSize::DEFAULT,
     /// );
-    /// let free = Extent::new(StoredAddress::new(4_112), ByteLength::new(100)).unwrap();
+    /// let free = Extent::new(RelativeAddress::new(4_112), ByteLength::new(100)).unwrap();
     /// space.seed_persisted(Some(ManagerKind::PagedSmallRaw), free);
     /// space.record_transition(PageType::Raw, PageTransition::Unchanged);
     /// let snapshot = space.append_snapshot();
     /// assert_eq!(
     ///     space.allocate(ByteLength::new(50), AllocationClass::Raw),
-    ///     Extent::new(StoredAddress::new(4_112), ByteLength::new(50)),
+    ///     Extent::new(RelativeAddress::new(4_112), ByteLength::new(50)),
     /// );
-    /// let padding = space.page_padding(StoredAddress::new(8_208))?.unwrap();
+    /// let padding = space.page_padding(RelativeAddress::new(8_208))?.unwrap();
     /// space.record_page_padding(padding);
     /// space.record_transition(PageType::Meta, PageTransition::Unchanged);
     /// space.restore_append(snapshot);
@@ -1040,8 +1047,8 @@ mod tests {
     use alloc::vec::Vec;
 
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
 
     use super::*;
@@ -1056,7 +1063,7 @@ mod tests {
             ByteLength::new(1),
             FileSpacePageSize::DEFAULT,
         );
-        let original = Extent::new(StoredAddress::new(4_112), ByteLength::new(100)).unwrap();
+        let original = Extent::new(RelativeAddress::new(4_112), ByteLength::new(100)).unwrap();
         space.seed_persisted(Some(ManagerKind::PagedSmallRaw), original);
         space.record_transition(PageType::Raw, PageTransition::Unchanged);
         let snapshot = space.append_snapshot();
@@ -1068,10 +1075,10 @@ mod tests {
             if strategy == FileSpaceStrategy::None {
                 None
             } else {
-                Extent::new(StoredAddress::new(4_112), ByteLength::new(50))
+                Extent::new(RelativeAddress::new(4_112), ByteLength::new(50))
             }
         );
-        if let Some(transition) = space.page_padding(StoredAddress::new(8_208)).unwrap() {
+        if let Some(transition) = space.page_padding(RelativeAddress::new(8_208)).unwrap() {
             space.record_page_padding(transition);
         }
         space.record_transition(PageType::Meta, PageTransition::Unchanged);
@@ -1111,11 +1118,11 @@ mod tests {
         };
         space.seed_persisted(
             None,
-            Extent::new(StoredAddress::new(100), ByteLength::new(100)).unwrap(),
+            Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap(),
         );
         space.seed_persisted(
             None,
-            Extent::new(StoredAddress::new(300), ByteLength::new(60)).unwrap(),
+            Extent::new(RelativeAddress::new(300), ByteLength::new(60)).unwrap(),
         );
         assert_eq!(total(&space), ByteLength::new(160));
         let snapshot = space.allocation_snapshot();
@@ -1124,21 +1131,21 @@ mod tests {
             .unwrap();
         assert_eq!(
             allocation,
-            Extent::new(StoredAddress::new(300), ByteLength::new(40)).unwrap()
+            Extent::new(RelativeAddress::new(300), ByteLength::new(40)).unwrap()
         );
         assert_eq!(total(&space), ByteLength::new(120));
         space.return_allocation(allocation, AllocationClass::Raw);
         assert_eq!(total(&space), ByteLength::new(160));
         let (post, eoa) = space
             .flat_post_free(
-                StoredAddress::new(1_000),
+                RelativeAddress::new(1_000),
                 [
-                    Extent::new(StoredAddress::new(500), ByteLength::new(30)).unwrap(),
-                    Extent::new(StoredAddress::new(550), ByteLength::new(100)).unwrap(),
+                    Extent::new(RelativeAddress::new(500), ByteLength::new(30)).unwrap(),
+                    Extent::new(RelativeAddress::new(550), ByteLength::new(100)).unwrap(),
                 ],
             )
             .unwrap();
-        assert_eq!(eoa, StoredAddress::new(1_000));
+        assert_eq!(eoa, RelativeAddress::new(1_000));
         assert_eq!(post.total_bytes(), ByteLength::new(260));
         assert_eq!(total(&space), ByteLength::new(160));
         space.adopt_flat_post_free(post);
@@ -1148,16 +1155,16 @@ mod tests {
         assert_eq!(
             space.reusable_sections().collect::<Vec<_>>(),
             [
-                Extent::new(StoredAddress::new(100), ByteLength::new(100)).unwrap(),
-                Extent::new(StoredAddress::new(300), ByteLength::new(60)).unwrap()
+                Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap(),
+                Extent::new(RelativeAddress::new(300), ByteLength::new(60)).unwrap()
             ]
         );
         assert_eq!(
             space.release_freed(
-                StoredAddress::new(1_000),
-                [Extent::new(StoredAddress::new(900), ByteLength::new(100)).unwrap()]
+                RelativeAddress::new(1_000),
+                [Extent::new(RelativeAddress::new(900), ByteLength::new(100)).unwrap()]
             ),
-            Some(StoredAddress::new(900))
+            Some(RelativeAddress::new(900))
         );
         assert_eq!(total(&space), ByteLength::new(160));
     }
@@ -1171,32 +1178,32 @@ mod tests {
         );
         space.seed_persisted(
             None,
-            Extent::new(StoredAddress::new(100), ByteLength::new(100)).unwrap(),
+            Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap(),
         );
         space.seed_persisted(
             None,
-            Extent::new(StoredAddress::new(300), ByteLength::new(60)).unwrap(),
+            Extent::new(RelativeAddress::new(300), ByteLength::new(60)).unwrap(),
         );
         assert_eq!(
-            space.allocate_flat_below(ByteLength::new(40), StoredAddress::new(340)),
-            Extent::new(StoredAddress::new(300), ByteLength::new(40))
+            space.allocate_flat_below(ByteLength::new(40), RelativeAddress::new(340)),
+            Extent::new(RelativeAddress::new(300), ByteLength::new(40))
         );
         assert_eq!(
             space.reusable_sections().collect::<Vec<_>>(),
             [
-                Extent::new(StoredAddress::new(100), ByteLength::new(100)).unwrap(),
-                Extent::new(StoredAddress::new(340), ByteLength::new(20)).unwrap()
+                Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap(),
+                Extent::new(RelativeAddress::new(340), ByteLength::new(20)).unwrap()
             ]
         );
         space.return_allocation(
-            Extent::new(StoredAddress::new(300), ByteLength::new(40)).unwrap(),
+            Extent::new(RelativeAddress::new(300), ByteLength::new(40)).unwrap(),
             AllocationClass::Metadata,
         );
         assert_eq!(
             space.reusable_sections().collect::<Vec<_>>(),
             [
-                Extent::new(StoredAddress::new(100), ByteLength::new(100)).unwrap(),
-                Extent::new(StoredAddress::new(300), ByteLength::new(60)).unwrap()
+                Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap(),
+                Extent::new(RelativeAddress::new(300), ByteLength::new(60)).unwrap()
             ]
         );
     }
@@ -1227,12 +1234,12 @@ mod tests {
         if neighbor {
             space.seed_persisted(
                 Some(ManagerKind::PagedSmallRaw),
-                Extent::new(StoredAddress::new(start), ByteLength::new(16)).unwrap(),
+                Extent::new(RelativeAddress::new(start), ByteLength::new(16)).unwrap(),
             );
         }
         space.finish_seed();
         let extent = Extent::new(
-            StoredAddress::new(start + if neighbor { 16 } else { 0 }),
+            RelativeAddress::new(start + if neighbor { 16 } else { 0 }),
             ByteLength::new(len),
         )
         .unwrap();
@@ -1248,7 +1255,7 @@ mod tests {
         if expected > 0 {
             assert_eq!(
                 space.allocate(ByteLength::new(expected), AllocationClass::Raw),
-                Extent::new(StoredAddress::new(start), ByteLength::new(expected))
+                Extent::new(RelativeAddress::new(start), ByteLength::new(expected))
             );
         } else {
             assert_eq!(
@@ -1269,12 +1276,12 @@ mod tests {
             SessionSpace::from_strategy(strategy, ByteLength::new(1), FileSpacePageSize::DEFAULT);
         space.seed_persisted(
             Some(ManagerKind::PagedSmallMetadata),
-            Extent::new(StoredAddress::new(4_112), ByteLength::new(128)).unwrap(),
+            Extent::new(RelativeAddress::new(4_112), ByteLength::new(128)).unwrap(),
         );
         space.finish_seed();
         let before = space.reusable_sections().collect::<Vec<_>>();
         assert_eq!(
-            space.allocate_flat_below(ByteLength::new(64), StoredAddress::new(4_176)),
+            space.allocate_flat_below(ByteLength::new(64), RelativeAddress::new(4_176)),
             None
         );
         assert_eq!(space.reusable_sections().collect::<Vec<_>>(), before);
@@ -1298,7 +1305,7 @@ mod tests {
         );
         assert_eq!(
             space.object_header_free_class(
-                StoredAddress::new(2 * page_size + offset),
+                RelativeAddress::new(2 * page_size + offset),
                 ByteLength::new(page_size.checked_add_signed(length_delta).unwrap())
             ),
             expected,
@@ -1318,7 +1325,7 @@ mod tests {
         let space =
             SessionSpace::from_strategy(strategy, ByteLength::new(1), FileSpacePageSize::DEFAULT);
         assert_eq!(
-            space.object_header_free_class(StoredAddress::new(4_096), ByteLength::new(8_193)),
+            space.object_header_free_class(RelativeAddress::new(4_096), ByteLength::new(8_193)),
             FreeClass::Page(PageType::Meta)
         );
     }
@@ -1338,14 +1345,14 @@ mod tests {
         );
         space.seed_persisted(
             Some(ManagerKind::PagedSmallMetadata),
-            Extent::new(StoredAddress::new(4_112), ByteLength::new(128)).unwrap(),
+            Extent::new(RelativeAddress::new(4_112), ByteLength::new(128)).unwrap(),
         );
         space.seed_persisted(
             Some(ManagerKind::PagedSmallRaw),
-            Extent::new(StoredAddress::new(8_208), ByteLength::new(256)).unwrap(),
+            Extent::new(RelativeAddress::new(8_208), ByteLength::new(256)).unwrap(),
         );
         space.finish_seed();
-        let expected = Extent::new(StoredAddress::new(address), ByteLength::new(64)).unwrap();
+        let expected = Extent::new(RelativeAddress::new(address), ByteLength::new(64)).unwrap();
         assert_eq!(space.allocate(ByteLength::new(64), class), Some(expected));
         space.return_allocation(expected, class);
         assert_eq!(
@@ -1368,11 +1375,11 @@ mod tests {
         );
         space.seed_persisted(
             Some(ManagerKind::PagedSmallMetadata),
-            Extent::new(StoredAddress::new(4_112), ByteLength::new(128)).unwrap(),
+            Extent::new(RelativeAddress::new(4_112), ByteLength::new(128)).unwrap(),
         );
         space.seed_persisted(
             Some(ManagerKind::PagedSmallRaw),
-            Extent::new(StoredAddress::new(8_208), ByteLength::new(256)).unwrap(),
+            Extent::new(RelativeAddress::new(8_208), ByteLength::new(256)).unwrap(),
         );
         space.finish_seed();
         let snapshot = space.allocation_snapshot();
@@ -1385,7 +1392,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             index,
-            Extent::new(StoredAddress::new(8_208), ByteLength::new(64)).unwrap()
+            Extent::new(RelativeAddress::new(8_208), ByteLength::new(64)).unwrap()
         );
         space.return_allocation_with_page_type(index, AllocationClass::Metadata, PageType::Raw);
         assert_eq!(
@@ -1399,7 +1406,7 @@ mod tests {
         );
         assert_eq!(
             space.allocate(ByteLength::new(64), AllocationClass::Metadata),
-            Some(Extent::new(StoredAddress::new(4_112), ByteLength::new(64)).unwrap())
+            Some(Extent::new(RelativeAddress::new(4_112), ByteLength::new(64)).unwrap())
         );
     }
 

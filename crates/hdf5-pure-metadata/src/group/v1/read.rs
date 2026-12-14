@@ -4,7 +4,7 @@ use core::num::NonZeroU16;
 
 use hdf5_pure_core::__private::{FileRegion, ReadAt};
 use hdf5_pure_core::{
-    CharacterSet, FormatError, OffsetWidth, PhysicalAddress, StoredAddress, Superblock,
+    CharacterSet, FormatError, OffsetWidth, PhysicalAddress, RelativeAddress, Superblock,
 };
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LinkStorageError;
@@ -30,7 +30,7 @@ pub struct GroupEntry {
     /// Name of the child object.
     pub name: String,
     /// Address of the child's object header.
-    pub object_header_address: StoredAddress,
+    pub object_header_address: RelativeAddress,
 }
 
 /// Returns one entry per child using validated file widths.
@@ -268,7 +268,7 @@ fn visit_links<E: From<FormatError>>(
     widths: FormatWidths,
     addresses: AddressMap,
     group_leaf_node_k: Option<NonZeroU16>,
-    symbol_table_nodes: impl FnOnce() -> Result<Vec<StoredAddress>, FormatError>,
+    symbol_table_nodes: impl FnOnce() -> Result<Vec<RelativeAddress>, FormatError>,
     mut visit: impl FnMut(LinkRef<'_>) -> Result<(), E>,
 ) -> Result<(), E> {
     let heap = read_local_heap(file, sym_table_msg, widths, addresses)?;
@@ -361,7 +361,7 @@ impl<'a> LinkRef<'a> {
 #[derive(Clone, Copy, Debug)]
 pub(super) enum TargetRef<'a> {
     /// The object header address the symbol table entry stores.
-    Hard(StoredAddress),
+    Hard(RelativeAddress),
     /// The value of a symbolic link.
     Soft(SoftValue<'a>),
 }
@@ -433,7 +433,7 @@ fn read_symbol_table_node(
     widths: FormatWidths,
     addresses: AddressMap,
     group_leaf_node_k: Option<NonZeroU16>,
-    address: StoredAddress,
+    address: RelativeAddress,
 ) -> Result<SymbolTableNode, FormatError> {
     let locator = SymbolTableNodeLocator::new(
         widths,

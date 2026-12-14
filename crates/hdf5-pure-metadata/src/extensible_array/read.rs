@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use core::iter::Peekable;
 
 use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, ReadAt};
-use hdf5_pure_core::{AddressRange, BaseAddress, FormatError, MetadataBytes, StoredAddress};
+use hdf5_pure_core::{AddressRange, BaseAddress, FormatError, MetadataBytes, RelativeAddress};
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ExtensibleArray;
 use hdf5_pure_format::__private::ExtensibleArrayDataBlock;
@@ -42,9 +42,9 @@ use crate::address::AddressMap;
 /// [`ExtensibleArrayDataBlockRef::parse`], and [`ExtensibleArrayPageRef::parse`] return, and the
 /// error `visit` returns.
 pub fn read_chunks(
-    file: &(impl ReadAt<StoredAddress> + ?Sized),
+    file: &(impl ReadAt<RelativeAddress> + ?Sized),
     widths: FormatWidths,
-    address: StoredAddress,
+    address: RelativeAddress,
     chunk_byte_size: u64,
     mut visit: impl FnMut(u64, ChunkRecord) -> Result<(), FormatError>,
 ) -> Result<(), FormatError> {
@@ -106,10 +106,10 @@ pub fn read_chunks(
 /// [`ExtensibleArraySuperBlockRef::parse`](hdf5_pure_format::__private::ExtensibleArraySuperBlockRef::parse)
 /// return.
 pub fn index_spans(
-    file: &(impl ReadAt<StoredAddress> + ?Sized),
+    file: &(impl ReadAt<RelativeAddress> + ?Sized),
     widths: FormatWidths,
-    address: StoredAddress,
-) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
+    address: RelativeAddress,
+) -> Result<Vec<AddressRange<RelativeAddress>>, FormatError> {
     let header = read_header(file, widths, address)?;
     let mut spans = vec![stored_range(header.range())?];
     let Some(index_block) = header.index_block() else {
@@ -146,9 +146,9 @@ pub fn index_spans(
 /// [`FormatError::ValueTooLargeForPlatform`] if the header length does not fit in a `usize`, read
 /// errors from [`ReadAt`], and the errors [`ExtensibleArrayHeaderLocator::parse`] returns.
 pub fn read_header(
-    file: &(impl ReadAt<StoredAddress> + ?Sized),
+    file: &(impl ReadAt<RelativeAddress> + ?Sized),
     widths: FormatWidths,
-    address: StoredAddress,
+    address: RelativeAddress,
 ) -> Result<ExtensibleArray, FormatError> {
     let locator = ExtensibleArrayHeaderLocator::new(widths, BaseAddress::ZERO, address);
     let range = locator.parse_range()?;
@@ -159,7 +159,7 @@ pub fn read_header(
 // each later run of adjacent initialized pages, with one read each, while the length of a read
 // fits a `usize`. No uninitialized page is read.
 fn read_data_block(
-    file: &(impl ReadAt<StoredAddress> + ?Sized),
+    file: &(impl ReadAt<RelativeAddress> + ?Sized),
     block: ExtensibleArrayDataBlockRef<'_>,
     visit_elements: &mut impl FnMut(ExtensibleArrayElements<'_>) -> Result<(), FormatError>,
 ) -> Result<(), FormatError> {
@@ -233,13 +233,13 @@ fn visit_pages(
 }
 
 fn read_stored_range<'a>(
-    file: &'a (impl ReadAt<StoredAddress> + ?Sized),
+    file: &'a (impl ReadAt<RelativeAddress> + ?Sized),
     range: FileRange,
 ) -> Result<MetadataBytes<'a>, FormatError> {
     let range = stored_range(range)?;
     file.read_metadata(range.start(), range.length().to_usize()?)
 }
 
-fn stored_range(range: FileRange) -> Result<AddressRange<StoredAddress>, FormatError> {
+fn stored_range(range: FileRange) -> Result<AddressRange<RelativeAddress>, FormatError> {
     AddressMap::from_effective_base(BaseAddress::ZERO).to_stored_range(range)
 }

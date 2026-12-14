@@ -3,8 +3,8 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::ElementSize;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{Datatype, FormatError, OffsetWidth, StoredAddress, VlenStringReadOptions};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{Datatype, FormatError, OffsetWidth, RelativeAddress, VlenStringReadOptions};
 pub use hdf5_pure_format::__private::EmbeddedVlenSlots;
 use hdf5_pure_format::__private::{
     self as format, DecodePrefix, Encode, GLOBAL_HEAP_MAX_OBJECTS, Narrow, VariableLengthDescriptor,
@@ -276,7 +276,7 @@ pub fn vl_string_reference_bytes(strings: &[String]) -> Result<Vec<u8>, FormatEr
         let descriptor = VariableLengthDescriptor::new(
             OffsetWidth::Eight,
             element_count,
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             (i % GLOBAL_HEAP_MAX_OBJECTS + 1) as u32,
         )?;
         let written = descriptor.encode_into(&mut encoded)?;

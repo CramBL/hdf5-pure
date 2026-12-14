@@ -4,7 +4,7 @@ use hdf5_pure_core::AddressRange;
 
 use super::encode::Pointer;
 use super::placement;
-use crate::address::{DecodedStoredAddress, StoredAddress};
+use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::bytes::UnexpectedEof;
 use crate::checksum;
 use crate::chunk_record::{
@@ -26,7 +26,7 @@ use crate::width::OffsetWidth;
 #[derive(Clone, Copy)]
 pub struct ExtensibleArrayBlockWriter {
     layout: Layout,
-    owner: StoredAddress,
+    owner: RelativeAddress,
 }
 
 impl ExtensibleArrayBlockWriter {
@@ -47,7 +47,7 @@ impl ExtensibleArrayBlockWriter {
         offsets: OffsetWidth,
         client: u8,
         element_size: u8,
-        owner: StoredAddress,
+        owner: RelativeAddress,
     ) -> Result<Self, FormatError> {
         let encoding =
             ChunkElementEncoding::from_header(offsets, client, element_size).map_err(|error| {
@@ -68,7 +68,7 @@ impl ExtensibleArrayBlockWriter {
         {
             return Err(FormatError::InvalidExtensibleArrayGeometry);
         }
-        let owner = DecodedStoredAddress::Defined(owner).to_stored(offsets)?;
+        let owner = DecodedRelativeAddress::Defined(owner).to_relative(offsets)?;
         Ok(Self {
             layout: creation.layout(encoding),
             owner,
@@ -98,8 +98,8 @@ impl ExtensibleArrayBlockWriter {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::{OffsetWidth, StoredAddress};
-    /// use hdf5_pure_core::__private::StoredAddressExt;
+    /// use hdf5_pure_core::{OffsetWidth, RelativeAddress};
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_format::__private::{
     ///     EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter, ExtensibleArrayCreationParameters,
     /// };
@@ -109,7 +109,7 @@ impl ExtensibleArrayBlockWriter {
     ///     OffsetWidth::Four,
     ///     EA_CLIENT_ID_UNFILTERED,
     ///     4,
-    ///     StoredAddress::new(1_024),
+    ///     RelativeAddress::new(1_024),
     /// )?;
     /// let block = writer.secondary_block(0, None, None)?;
     /// let mut bytes = vec![0; block.encoded_size()];
@@ -121,7 +121,7 @@ impl ExtensibleArrayBlockWriter {
         self,
         index: u32,
         bitmap: Option<&'a [u8]>,
-        children: Option<&'a [Option<StoredAddress>]>,
+        children: Option<&'a [Option<RelativeAddress>]>,
     ) -> Result<ExtensibleArrayBlockEncoding<'a>, FormatError> {
         let layout = self.layout;
         let index = layout
@@ -178,8 +178,8 @@ impl ExtensibleArrayBlockWriter {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::{OffsetWidth, StoredAddress};
-    /// use hdf5_pure_core::__private::StoredAddressExt;
+    /// use hdf5_pure_core::{OffsetWidth, RelativeAddress};
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_format::__private::{
     ///     EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter, ExtensibleArrayCreationParameters,
     ///     IndexSlots,
@@ -190,7 +190,7 @@ impl ExtensibleArrayBlockWriter {
     ///     OffsetWidth::Four,
     ///     EA_CLIENT_ID_UNFILTERED,
     ///     4,
-    ///     StoredAddress::new(1_024),
+    ///     RelativeAddress::new(1_024),
     /// )?;
     /// let slots = IndexSlots::dense(&[]);
     /// let block = writer.data_block(0, &slots)?;
@@ -253,7 +253,7 @@ impl ExtensibleArrayBlockWriter {
     }
 
     /// Uses the layout and checked header address of a placement.
-    pub(super) fn placed(layout: Layout, owner: StoredAddress) -> Self {
+    pub(super) fn placed(layout: Layout, owner: RelativeAddress) -> Self {
         Self { layout, owner }
     }
 
@@ -631,14 +631,14 @@ pub(super) enum Addresses<'a> {
     Empty,
     Placed {
         children: &'a [Pointer],
-        ranges: &'a [AddressRange<StoredAddress>],
+        ranges: &'a [AddressRange<RelativeAddress>],
     },
-    Provided(&'a [Option<StoredAddress>]),
+    Provided(&'a [Option<RelativeAddress>]),
 }
 
 impl Addresses<'_> {
     fn write(&self, output: &mut [u8], width: OffsetWidth) {
-        let undefined = StoredAddress::undefined(width);
+        let undefined = RelativeAddress::undefined(width);
         let fields = output.chunks_exact_mut(usize::from(width.get()));
         match self {
             Self::Empty => output.fill(undefined.get().to_le_bytes()[0]),
@@ -734,7 +734,7 @@ fn require_len(expected: usize, actual: usize) -> Result<(), FormatError> {
 
 fn require_page_owners(
     bitmap: &[u8],
-    children: &[Option<StoredAddress>],
+    children: &[Option<RelativeAddress>],
     child_count: u64,
     pages_per_child: u64,
 ) -> Result<(), FormatError> {
@@ -784,7 +784,7 @@ pub(super) fn write_checksummed(output: &mut [u8], write: impl FnOnce(&mut [u8])
     stored.copy_from_slice(&checksum::jenkins_lookup3(body).to_le_bytes());
 }
 
-fn write_address(field: &mut [u8], address: StoredAddress) {
+fn write_address(field: &mut [u8], address: RelativeAddress) {
     field.copy_from_slice(&address.get().to_le_bytes()[..field.len()]);
 }
 
@@ -799,7 +799,7 @@ mod tests {
     use test_util::extensible_array as fixture;
 
     use super::*;
-    use crate::address::StoredAddressExt;
+    use crate::address::RelativeAddressExt;
     use crate::chunk_record::ChunkRecord;
     use crate::extensible_array::SlotOccupancy;
     use crate::extensible_array::write::ExtensibleArrayPlan;
@@ -833,14 +833,14 @@ mod tests {
         let offsets = usize::from(offsets);
         let records = [(201, 5, 0x90), (202, 13, 0x80), (203, 17, 0x0102_0304)].map(
             |(address, stored_size, filter_mask)| ChunkRecord {
-                address: StoredAddress::new(address),
+                address: RelativeAddress::new(address),
                 stored_size,
                 filter_mask,
             },
         );
         let slots = IndexSlots::new(&records, &[1, 2, 12], 13).unwrap();
-        let addresses = [128, 1024, 256, 512, 768].map(StoredAddress::new);
-        let [header, index, direct, paged, secondary] = addresses.map(StoredAddress::get);
+        let addresses = [128, 1024, 256, 512, 768].map(RelativeAddress::new);
+        let [header, index, direct, paged, secondary] = addresses.map(RelativeAddress::get);
 
         let direct_bytes =
             fixture_block(DATA_SIGNATURE, client, header, offsets, Some(0), |bytes| {
@@ -1020,12 +1020,12 @@ mod tests {
     ) {
         let records = [
             ChunkRecord {
-                address: StoredAddress::new(201),
+                address: RelativeAddress::new(201),
                 stored_size: 5,
                 filter_mask: 0,
             },
             ChunkRecord {
-                address: StoredAddress::new(address),
+                address: RelativeAddress::new(address),
                 stored_size,
                 filter_mask: 0,
             },
@@ -1037,12 +1037,12 @@ mod tests {
     #[rstest]
     #[case::bitmap(Some(&[0x40][..]), None, FormatError::DataSizeMismatch { expected: 2, actual: 1 })]
     #[case::children(None, Some(&[None][..]), FormatError::DataSizeMismatch { expected: 2, actual: 1 })]
-    #[case::address(None, Some(&[None, Some(StoredAddress::new(65_536))][..]), FormatError::AddressTooLarge { address: 65_536, offset_size: 2 })]
+    #[case::address(None, Some(&[None, Some(RelativeAddress::new(65_536))][..]), FormatError::AddressTooLarge { address: 65_536, offset_size: 2 })]
     #[case::missing_children(Some(&[0x40, 0][..]), None, FormatError::InvalidExtensibleArrayGeometry)]
-    #[case::missing_second_child(Some(&[0x20, 0][..]), Some(&[Some(StoredAddress::new(512)), None][..]), FormatError::InvalidExtensibleArrayGeometry)]
+    #[case::missing_second_child(Some(&[0x20, 0][..]), Some(&[Some(RelativeAddress::new(512)), None][..]), FormatError::InvalidExtensibleArrayGeometry)]
     fn secondary_block_writer_rejects_invalid_body_fields(
         #[case] bitmap: Option<&[u8]>,
-        #[case] addresses: Option<&[Option<StoredAddress>]>,
+        #[case] addresses: Option<&[Option<RelativeAddress>]>,
         #[case] error: FormatError,
     ) {
         assert_eq!(
@@ -1056,8 +1056,10 @@ mod tests {
     #[test]
     fn secondary_block_writer_rejects_a_defined_child_with_an_unencodable_offset() {
         let mut children = [None; 16];
-        children[..2]
-            .copy_from_slice(&[Some(StoredAddress::new(512)), Some(StoredAddress::new(768))]);
+        children[..2].copy_from_slice(&[
+            Some(RelativeAddress::new(512)),
+            Some(RelativeAddress::new(768)),
+        ]);
         assert_eq!(
             filtered_writer()
                 .secondary_block(6, None, Some(&children))
@@ -1077,10 +1079,10 @@ mod tests {
             OffsetWidth::Two,
             client.id(),
             client.element_size(fixture::Width::Two),
-            StoredAddress::new(128),
+            RelativeAddress::new(128),
         )
         .unwrap();
-        let children = [Some(StoredAddress::new(65_534)), None];
+        let children = [Some(RelativeAddress::new(65_534)), None];
         assert_eq!(
             writer.secondary_block(1, None, Some(&children)).err(),
             Some(FormatError::AddressTooLarge {
@@ -1134,7 +1136,7 @@ mod tests {
             OffsetWidth::Two,
             client.id(),
             client.element_size(fixture::Width::Two),
-            StoredAddress::new(128),
+            RelativeAddress::new(128),
         )
         .unwrap()
     }

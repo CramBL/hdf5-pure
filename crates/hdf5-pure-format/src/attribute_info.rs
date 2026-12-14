@@ -4,7 +4,7 @@ use core::fmt;
 
 use hdf5_pure_core::AttributeInfoField;
 
-use crate::address::{DecodedStoredAddress, StoredAddress};
+use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::bytes;
 use crate::bytes::ByteCursor;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
@@ -26,9 +26,9 @@ pub struct AttributeInfoMessage {
     offset_width: OffsetWidth,
     flags: u8,
     max_creation_index: u16,
-    fractal_heap_address: StoredAddress,
-    btree_name_index_address: StoredAddress,
-    btree_creation_order_address: StoredAddress,
+    fractal_heap_address: RelativeAddress,
+    btree_name_index_address: RelativeAddress,
+    btree_creation_order_address: RelativeAddress,
 }
 
 impl AttributeInfoMessage {
@@ -36,7 +36,7 @@ impl AttributeInfoMessage {
     ///
     /// Pass a maximum creation index to enable tracking. Use [`AttributeCreationOrderIndex`]
     /// to specify whether the creation-order index field is present and whether its address is
-    /// defined. Pass [`DecodedStoredAddress::Undefined`] for an unallocated heap or name B-tree.
+    /// defined. Pass [`DecodedRelativeAddress::Undefined`] for an unallocated heap or name B-tree.
     ///
     /// # Errors
     ///
@@ -48,16 +48,16 @@ impl AttributeInfoMessage {
     /// Creates a message for dense attributes with a creation-order index.
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::{DecodedStoredAddress, OffsetWidth, StoredAddress};
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::{DecodedRelativeAddress, OffsetWidth, RelativeAddress};
     /// use hdf5_pure_format::__private::{AttributeCreationOrderIndex, AttributeInfoMessage};
     ///
-    /// let index = StoredAddress::new(0x3000);
+    /// let index = RelativeAddress::new(0x3000);
     /// let info = AttributeInfoMessage::new(
     ///     OffsetWidth::Two,
     ///     Some(4),
-    ///     DecodedStoredAddress::Defined(StoredAddress::new(0x1000)),
-    ///     DecodedStoredAddress::Defined(StoredAddress::new(0x2000)),
+    ///     DecodedRelativeAddress::Defined(RelativeAddress::new(0x1000)),
+    ///     DecodedRelativeAddress::Defined(RelativeAddress::new(0x2000)),
     ///     AttributeCreationOrderIndex::Defined(index),
     /// )?;
     /// assert_eq!(info.creation_order_index().defined_address(), Some(index));
@@ -66,15 +66,15 @@ impl AttributeInfoMessage {
     pub fn new(
         offset_width: OffsetWidth,
         max_creation_index: Option<u16>,
-        fractal_heap_address: DecodedStoredAddress,
-        btree_name_index_address: DecodedStoredAddress,
+        fractal_heap_address: DecodedRelativeAddress,
+        btree_name_index_address: DecodedRelativeAddress,
         creation_order_index: AttributeCreationOrderIndex,
     ) -> Result<Self, FormatError> {
         Ok(Self::from_stored(
             offset_width,
             max_creation_index,
-            fractal_heap_address.to_stored(offset_width)?,
-            btree_name_index_address.to_stored(offset_width)?,
+            fractal_heap_address.to_relative(offset_width)?,
+            btree_name_index_address.to_relative(offset_width)?,
             creation_order_index.to_stored(offset_width)?,
         ))
     }
@@ -89,7 +89,7 @@ impl AttributeInfoMessage {
         max_creation_index: Option<u16>,
         indexed: bool,
     ) -> Self {
-        let undefined = StoredAddress::undefined(offset_width);
+        let undefined = RelativeAddress::undefined(offset_width);
         Self::from_stored(
             offset_width,
             max_creation_index,
@@ -121,7 +121,7 @@ impl AttributeInfoMessage {
         self.flags =
             (self.flags & !INDEX_CREATION_ORDER) | address.map_or(0, |_| INDEX_CREATION_ORDER);
         self.btree_creation_order_address =
-            address.unwrap_or_else(|| StoredAddress::undefined(self.offset_width));
+            address.unwrap_or_else(|| RelativeAddress::undefined(self.offset_width));
         Ok(())
     }
 
@@ -132,13 +132,13 @@ impl AttributeInfoMessage {
     }
 
     /// Returns the address of the dense attribute heap, or `None` if undefined.
-    pub fn fractal_heap_address(&self) -> Option<StoredAddress> {
+    pub fn fractal_heap_address(&self) -> Option<RelativeAddress> {
         (!self.fractal_heap_address.is_undefined(self.offset_width))
             .then_some(self.fractal_heap_address)
     }
 
     /// Returns the address of the name B-tree, or `None` if undefined.
-    pub fn btree_name_index_address(&self) -> Option<StoredAddress> {
+    pub fn btree_name_index_address(&self) -> Option<RelativeAddress> {
         (!self
             .btree_name_index_address
             .is_undefined(self.offset_width))
@@ -213,9 +213,9 @@ impl AttributeInfoMessage {
     fn from_stored(
         offset_width: OffsetWidth,
         max_creation_index: Option<u16>,
-        fractal_heap_address: StoredAddress,
-        btree_name_index_address: StoredAddress,
-        btree_creation_order_address: Option<StoredAddress>,
+        fractal_heap_address: RelativeAddress,
+        btree_name_index_address: RelativeAddress,
+        btree_creation_order_address: Option<RelativeAddress>,
     ) -> Self {
         Self {
             offset_width,
@@ -225,7 +225,7 @@ impl AttributeInfoMessage {
             fractal_heap_address,
             btree_name_index_address,
             btree_creation_order_address: btree_creation_order_address
-                .unwrap_or_else(|| StoredAddress::undefined(offset_width)),
+                .unwrap_or_else(|| RelativeAddress::undefined(offset_width)),
         }
     }
 
@@ -405,14 +405,14 @@ pub enum AttributeCreationOrderIndex {
     /// The object has no creation-order index field.
     Absent,
     /// The object stores a defined address for the index B-tree.
-    Defined(StoredAddress),
+    Defined(RelativeAddress),
     /// The object stores the undefined address for the index B-tree.
     Undefined,
 }
 
 impl AttributeCreationOrderIndex {
     /// Returns the B-tree address when the index field is present and the address is defined.
-    pub fn defined_address(self) -> Option<StoredAddress> {
+    pub fn defined_address(self) -> Option<RelativeAddress> {
         match self {
             Self::Defined(address) => Some(address),
             Self::Absent | Self::Undefined => None,
@@ -427,13 +427,13 @@ impl AttributeCreationOrderIndex {
     /// # Errors
     ///
     /// Returns the address errors documented by [`AttributeInfoMessage::new`].
-    fn to_stored(self, offset_width: OffsetWidth) -> Result<Option<StoredAddress>, FormatError> {
+    fn to_stored(self, offset_width: OffsetWidth) -> Result<Option<RelativeAddress>, FormatError> {
         match self {
             Self::Absent => Ok(None),
-            Self::Defined(address) => DecodedStoredAddress::Defined(address)
-                .to_stored(offset_width)
+            Self::Defined(address) => DecodedRelativeAddress::Defined(address)
+                .to_relative(offset_width)
                 .map(Some),
-            Self::Undefined => Ok(Some(StoredAddress::undefined(offset_width))),
+            Self::Undefined => Ok(Some(RelativeAddress::undefined(offset_width))),
         }
     }
 }
@@ -509,14 +509,16 @@ const INDEX_CREATION_ORDER: u8 = 0x02;
 #[cfg(test)]
 mod tests {
     use super::{AttributeCreationOrderIndex, AttributeInfoMessage};
-    use crate::address::{StoredAddress, StoredAddressExt};
+    use crate::address::{RelativeAddress, RelativeAddressExt};
     use crate::width::OffsetWidth;
 
     #[test]
     fn inactive_creation_order_fields_have_canonical_values() {
         let mut info = AttributeInfoMessage::compact(OffsetWidth::Two, Some(17), true);
-        info.set_creation_order_index(AttributeCreationOrderIndex::Defined(StoredAddress::new(19)))
-            .unwrap();
+        info.set_creation_order_index(AttributeCreationOrderIndex::Defined(RelativeAddress::new(
+            19,
+        )))
+        .unwrap();
 
         info.set_max_creation_index(None);
         info.set_creation_order_index(AttributeCreationOrderIndex::Absent)
@@ -525,7 +527,7 @@ mod tests {
         assert_eq!(info.max_creation_index, 0);
         assert_eq!(
             info.btree_creation_order_address,
-            StoredAddress::undefined(OffsetWidth::Two)
+            RelativeAddress::undefined(OffsetWidth::Two)
         );
         assert_eq!(
             info,

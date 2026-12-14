@@ -13,7 +13,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_data::__private::RawReadSpec;
 use hdf5_pure_data::__private::RawReadStorage;
@@ -376,7 +376,7 @@ impl WriteEngine {
 
     fn collect_contiguous_collections(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         len: u64,
         slots: &ReferenceSlots,
         referenced: &mut impl HeapReferenceSink,

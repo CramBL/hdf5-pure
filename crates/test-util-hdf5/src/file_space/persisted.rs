@@ -2,12 +2,12 @@
 
 use std::path::Path;
 
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileBuilder;
@@ -128,7 +128,7 @@ impl PersistedImage {
         assert_eq!(chunks.len(), 1);
         let range = chunks[0];
         drop(file);
-        info.manager_addrs.fill(DecodedStoredAddress::Undefined);
+        info.manager_addrs.fill(DecodedRelativeAddress::Undefined);
         superblock.eof_address = EOF;
         bytes.resize(usize::try_from(EOF).unwrap(), 0);
         Self {
@@ -160,7 +160,7 @@ impl PersistedImage {
         self.bytes[at..at + header.len()].copy_from_slice(&header);
         self.bytes[at + header.len()..at + header.len() + list.len()].copy_from_slice(&list);
         self.info.manager_addrs[slot.index()] =
-            DecodedStoredAddress::Defined(StoredAddress::new(address));
+            DecodedRelativeAddress::Defined(RelativeAddress::new(address));
     }
 
     /// Serializes the file-space message and superblock, writes the file, and returns its bytes.

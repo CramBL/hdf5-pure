@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::chunk_record::{self, ChunkRecord, IndexSlots};
 use crate::extensible_array::{self, ExtensibleArrayStats, SlotOccupancy};
 use crate::width::{LengthWidth, OffsetWidth};
@@ -10,12 +10,12 @@ use crate::width::{LengthWidth, OffsetWidth};
 fn header_and_index_block_signatures_appear_at_their_expected_offsets() {
     let chunks = vec![
         ChunkRecord {
-            address: StoredAddress::new(0x1000),
+            address: RelativeAddress::new(0x1000),
             stored_size: 80,
             filter_mask: 0,
         },
         ChunkRecord {
-            address: StoredAddress::new(0x1050),
+            address: RelativeAddress::new(0x1050),
             stored_size: 80,
             filter_mask: 0,
         },
@@ -26,7 +26,7 @@ fn header_and_index_block_signatures_appear_at_their_expected_offsets() {
         OffsetWidth::Eight,
         LengthWidth::Eight,
         false,
-        StoredAddress::new(0x2000),
+        RelativeAddress::new(0x2000),
     )
     .unwrap();
     assert_eq!(&ea[0..4], b"EAHD");
@@ -40,7 +40,7 @@ fn extensible_array_stats_matches_what_it_builds() {
     for &n in &[1u64, 4, 20, 100, 244, 300, 2000, 50000, 131056, 140000] {
         let chunks: Vec<ChunkRecord> = (0..n)
             .map(|i| ChunkRecord {
-                address: StoredAddress::new(0x1000 + i * 8),
+                address: RelativeAddress::new(0x1000 + i * 8),
                 stored_size: 8,
                 filter_mask: 0,
             })
@@ -51,7 +51,7 @@ fn extensible_array_stats_matches_what_it_builds() {
             OffsetWidth::Eight,
             LengthWidth::Eight,
             false,
-            StoredAddress::new(0x100000),
+            RelativeAddress::new(0x100000),
         )
         .unwrap();
         // Parse the 6 stats from the EAHD (12-byte fixed prefix, then 6 * ls).
@@ -92,7 +92,7 @@ fn extensible_array_len_matches_what_it_builds() {
     ) {
         let chunks: Vec<ChunkRecord> = (0..n)
             .map(|i| ChunkRecord {
-                address: StoredAddress::new(0x1000 + i * 8),
+                address: RelativeAddress::new(0x1000 + i * 8),
                 stored_size: 8,
                 filter_mask: 0,
             })
@@ -111,7 +111,7 @@ fn extensible_array_len_matches_what_it_builds() {
             offset_size,
             length_size,
             has_filters,
-            StoredAddress::new(0x10_0000),
+            RelativeAddress::new(0x10_0000),
         )
         .unwrap();
         assert_eq!(

@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -28,19 +28,19 @@ impl ManagedHeapPlan {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::{ManagedHeapPlan, OffsetWidth};
     ///
     /// let plan = ManagedHeapPlan::group_links(&[491, 1], OffsetWidth::Eight).unwrap();
-    /// let addresses = [128, 1024, 2048].map(StoredAddress::new);
+    /// let addresses = [128, 1024, 2048].map(RelativeAddress::new);
     /// let placement = plan.place(&addresses).unwrap();
     /// assert_eq!(placement.root_address(), addresses[0]);
     /// assert_eq!(placement.blocks().map(|block| block.0).collect::<Vec<_>>(), addresses);
     /// ```
     pub fn place(
         &self,
-        addresses: &[StoredAddress],
+        addresses: &[RelativeAddress],
     ) -> Result<ManagedHeapPlacement<'_>, FormatError> {
         let expected = self.block_lengths().len();
         if addresses.len() != expected {
@@ -99,10 +99,10 @@ impl ManagedHeapPlan {
     pub fn block_encodings<'a>(
         &'a self,
         objects: &'a [&'a [u8]],
-        region_address: StoredAddress,
-        heap_header_address: StoredAddress,
+        region_address: RelativeAddress,
+        heap_header_address: RelativeAddress,
     ) -> Result<
-        impl ExactSizeIterator<Item = (StoredAddress, ManagedHeapBlockEncoding<'a>)> + 'a,
+        impl ExactSizeIterator<Item = (RelativeAddress, ManagedHeapBlockEncoding<'a>)> + 'a,
         FormatError,
     > {
         self.check_objects(objects)?;
@@ -149,8 +149,8 @@ impl ManagedHeapPlan {
     pub fn serialize(
         &self,
         objects: &[&[u8]],
-        region_address: StoredAddress,
-        heap_header_address: StoredAddress,
+        region_address: RelativeAddress,
+        heap_header_address: RelativeAddress,
     ) -> Result<Vec<u8>, FormatError> {
         let blocks = self.block_encodings(objects, region_address, heap_header_address)?;
         let mut region = vec![0; self.region_size().to_usize()?];
@@ -171,19 +171,19 @@ impl ManagedHeapPlan {
 /// header separately.
 pub struct ManagedHeapPlacement<'a> {
     plan: &'a ManagedHeapPlan,
-    addresses: Vec<StoredAddress>,
+    addresses: Vec<RelativeAddress>,
 }
 
 impl ManagedHeapPlacement<'_> {
     /// Returns the root block's stored address for the heap header.
-    pub fn root_address(&self) -> StoredAddress {
+    pub fn root_address(&self) -> RelativeAddress {
         self.addresses[self.plan.root_index()]
     }
 
     /// Returns each block's stored address and complete serialized length in placement order.
     ///
     /// The order is the same as [`ManagedHeapPlan::block_lengths`].
-    pub fn blocks(&self) -> impl ExactSizeIterator<Item = (StoredAddress, u64)> + '_ {
+    pub fn blocks(&self) -> impl ExactSizeIterator<Item = (RelativeAddress, u64)> + '_ {
         self.addresses
             .iter()
             .copied()
@@ -212,16 +212,16 @@ impl ManagedHeapPlacement<'_> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::{Encode, ManagedHeapPlan, OffsetWidth};
     ///
     /// let plan = ManagedHeapPlan::group_links(&[491, 1], OffsetWidth::Eight).unwrap();
-    /// let addresses = [128, 1024, 2048].map(StoredAddress::new);
+    /// let addresses = [128, 1024, 2048].map(RelativeAddress::new);
     /// let placement = plan.place(&addresses).unwrap();
     /// let objects: &[&[u8]] = &[&[7; 491], &[9]];
     /// let encodings = placement
-    ///     .block_encodings(objects, StoredAddress::new(64))
+    ///     .block_encodings(objects, RelativeAddress::new(64))
     ///     .unwrap();
     /// let mut buffer = Vec::new();
     /// for ((expected_address, expected_len), (address, block)) in placement.blocks().zip(encodings) {
@@ -234,9 +234,9 @@ impl ManagedHeapPlacement<'_> {
     pub fn block_encodings<'b>(
         &'b self,
         objects: &'b [&'b [u8]],
-        heap_header_address: StoredAddress,
+        heap_header_address: RelativeAddress,
     ) -> Result<
-        impl ExactSizeIterator<Item = (StoredAddress, ManagedHeapBlockEncoding<'b>)> + 'b,
+        impl ExactSizeIterator<Item = (RelativeAddress, ManagedHeapBlockEncoding<'b>)> + 'b,
         FormatError,
     > {
         self.plan.check_objects(objects)?;
@@ -282,15 +282,15 @@ impl ManagedHeapPlacement<'_> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::{ManagedHeapPlan, OffsetWidth};
     ///
     /// let plan = ManagedHeapPlan::group_links(&[491, 1], OffsetWidth::Eight).unwrap();
-    /// let addresses = [128, 1024, 2048].map(StoredAddress::new);
+    /// let addresses = [128, 1024, 2048].map(RelativeAddress::new);
     /// let placement = plan.place(&addresses).unwrap();
     /// let objects: &[&[u8]] = &[&[7; 491], &[9]];
-    /// let blocks = placement.serialize_blocks(objects, StoredAddress::new(64)).unwrap();
+    /// let blocks = placement.serialize_blocks(objects, RelativeAddress::new(64)).unwrap();
     /// for ((address, length), encoded) in placement.blocks().zip(blocks) {
     ///     let (stored_address, bytes) = encoded.unwrap();
     ///     assert_eq!(stored_address, address);
@@ -300,9 +300,9 @@ impl ManagedHeapPlacement<'_> {
     pub fn serialize_blocks<'b>(
         &'b self,
         objects: &'b [&'b [u8]],
-        heap_header_address: StoredAddress,
+        heap_header_address: RelativeAddress,
     ) -> Result<
-        impl ExactSizeIterator<Item = Result<(StoredAddress, Vec<u8>), FormatError>> + 'b,
+        impl ExactSizeIterator<Item = Result<(RelativeAddress, Vec<u8>), FormatError>> + 'b,
         FormatError,
     > {
         Ok(self

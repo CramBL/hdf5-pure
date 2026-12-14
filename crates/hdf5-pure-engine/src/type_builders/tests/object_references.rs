@@ -1,6 +1,6 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::DeflateLevel;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use rstest::rstest;
 
 use crate::CompoundTypeBuilder;
@@ -18,8 +18,8 @@ fn chunked_reference_patches_preserve_embedded_values(#[case] embedded: bool) {
         .with_path_references(&["target"]);
     let targets = vec![
         ObjectRefTarget::Path(ObjectPathBuf::parse("target")),
-        ObjectRefTarget::Raw(StoredAddress::new(0)),
-        ObjectRefTarget::Raw(StoredAddress::new(u64::MAX)),
+        ObjectRefTarget::Raw(RelativeAddress::new(0)),
+        ObjectRefTarget::Raw(RelativeAddress::new(u64::MAX)),
     ];
     let dataset = builder.create_dataset("refs");
     if embedded {

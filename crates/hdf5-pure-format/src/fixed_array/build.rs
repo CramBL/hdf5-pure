@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use super::FixedArrayPlan;
 use super::emit;
 use super::header;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::chunk_record::IndexSlots;
 use crate::codec::Encode;
 use crate::convert::Narrow;
@@ -56,7 +56,7 @@ pub fn build_fixed_array_at(
     offset_size: OffsetWidth,
     length_size: LengthWidth,
     has_filters: bool,
-    fa_address: StoredAddress,
+    fa_address: RelativeAddress,
 ) -> Result<Vec<u8>, FormatError> {
     let plan = FixedArrayPlan::new(
         slots.len().to_u64(),

@@ -6,8 +6,8 @@ use rstest::rstest;
 use test_util::bytes as test_bytes;
 
 use super::*;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::btree::v2::BTREE_V2_ATTRIBUTE_NAME;
 use crate::btree::v2::BTreeV2Record;
 use crate::codec::{DecodeFrame, DecodePrefix};
@@ -34,7 +34,7 @@ fn type_10_chunk_records_decode_scaled_offsets() {
     test_bytes::push_uint(&mut data, 11, 8);
     let record = context.decode(&BTreeV2Record { data }).unwrap();
 
-    assert_eq!(record.address, StoredAddress::new(0x1020_3040));
+    assert_eq!(record.address, RelativeAddress::new(0x1020_3040));
     assert_eq!(record.stored_size, 80);
     assert_eq!(record.filter_mask, 0);
     assert_eq!(record.scaled_offsets, vec![2, 7, 11]);
@@ -57,7 +57,7 @@ fn type_10_chunk_records_support_8_byte_offsets_and_rank_1() {
     test_bytes::push_uint(&mut data, 9, 8);
     let record = context.decode(&BTreeV2Record { data }).unwrap();
 
-    assert_eq!(record.address, StoredAddress::new(0x1020_3040_5060_7080));
+    assert_eq!(record.address, RelativeAddress::new(0x1020_3040_5060_7080));
     assert_eq!(record.scaled_offsets, vec![9]);
 }
 
@@ -82,7 +82,7 @@ fn type_11_chunk_records_decode_size_mask_and_scaled_offsets() {
     test_bytes::push_uint(&mut data, 4, 8);
     let record = context.decode(&BTreeV2Record { data }).unwrap();
 
-    assert_eq!(record.address, StoredAddress::new(0x1234));
+    assert_eq!(record.address, RelativeAddress::new(0x1234));
     assert_eq!(record.stored_size, 57);
     assert_eq!(record.filter_mask, 5);
     assert_eq!(record.scaled_offsets, vec![3, 4]);
@@ -199,7 +199,7 @@ fn chunk_record_codecs_enforce_consumed_length_trailing_bytes_and_truncation(
     test_bytes::push_uint(&mut bytes, 4, 8);
 
     let expected = BTreeV2ChunkRecord {
-        address: StoredAddress::new(0x1234),
+        address: RelativeAddress::new(0x1234),
         stored_size: if tree_type == BTREE_V2_FILTERED_CHUNK {
             57
         } else {

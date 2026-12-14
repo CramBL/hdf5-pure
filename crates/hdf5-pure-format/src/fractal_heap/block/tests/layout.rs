@@ -6,8 +6,8 @@ use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 use super::support;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::checksum;
 use crate::codec::DecodeFrame;
 use crate::error::FormatError;
@@ -182,12 +182,16 @@ fn empty_managed_heaps_can_still_contain_huge_objects(#[case] offsets: OffsetWid
         },
     )
     .unwrap();
-    header.root_block_address = StoredAddress::undefined(offsets);
+    header.root_block_address = RelativeAddress::undefined(offsets);
     header.huge_objects_count = 3;
     header.huge_objects_size = 300_000;
-    let heap =
-        FractalHeapBlockLayout::new(&header, offsets, LengthWidth::Eight, StoredAddress::new(96))
-            .unwrap();
+    let heap = FractalHeapBlockLayout::new(
+        &header,
+        offsets,
+        LengthWidth::Eight,
+        RelativeAddress::new(96),
+    )
+    .unwrap();
     assert_eq!(heap.root().unwrap(), None);
 }
 
@@ -212,7 +216,7 @@ fn block_layout_rejects_invalid_header_geometry(#[case] mutation: u8, #[case] ow
     .unwrap();
     match mutation {
         0 => {}
-        1 => header.root_block_address = StoredAddress::new(0x1_0000),
+        1 => header.root_block_address = RelativeAddress::new(0x1_0000),
         2 => header.current_rows_in_root_indirect_block = 9,
         3 => header.table_width = 3,
         4 | 5 => {
@@ -241,7 +245,7 @@ fn block_layout_rejects_invalid_header_geometry(#[case] mutation: u8, #[case] ow
             &header,
             OffsetWidth::Two,
             LengthWidth::Eight,
-            StoredAddress::new(owner)
+            RelativeAddress::new(owner)
         )
         .unwrap_err(),
         FormatError::InvalidFractalHeapGeometry

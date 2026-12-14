@@ -1,9 +1,9 @@
 use alloc::format;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::MaxExtent;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_format::__private as format_private;
 use hdf5_pure_format::__private::ChunkIndexLayout;
@@ -108,7 +108,7 @@ fn chunk_index_storage_matches_the_requested_allocation(
     .unwrap();
     assert!(set.chunks().is_empty());
     let length = chunked_write::chunked_data_len(&set).unwrap();
-    let plan = chunked_write::plan_chunked_at(&set, StoredAddress::new(512)).unwrap();
+    let plan = chunked_write::plan_chunked_at(&set, RelativeAddress::new(512)).unwrap();
     assert_eq!(length, plan.data_len);
     assert_eq!(plan.index.len() as u64, length);
     let layout_message = plan.layout.to_bytes();
@@ -130,7 +130,7 @@ fn chunk_index_storage_matches_the_requested_allocation(
     match index {
         ChunkIndexLayout::ExtensibleArray { address, .. } => {
             assert!(maxshape.is_some());
-            assert_eq!(address, (!deferred).then_some(StoredAddress::new(512)));
+            assert_eq!(address, (!deferred).then_some(RelativeAddress::new(512)));
         }
         ChunkIndexLayout::FixedArray { address, .. } => {
             assert!(maxshape.is_none());

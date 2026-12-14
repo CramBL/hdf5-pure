@@ -2,7 +2,7 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::{AddressRange, FormatError, StoredAddress};
+use hdf5_pure_core::{AddressRange, FormatError, RelativeAddress};
 use hdf5_pure_format::__private::BTreeV1ChunkNode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkRecord;
@@ -105,7 +105,7 @@ pub struct ChunkInfo {
     ///
     /// A caller that reads the bytes from a source that is not framed at the base address adds
     /// the base first.
-    pub address: StoredAddress,
+    pub address: RelativeAddress,
 }
 
 impl ChunkInfo {
@@ -195,7 +195,7 @@ impl ChunkInfo {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the range end exceeds [`u64::MAX`].
-    pub fn stored_range(&self) -> Result<AddressRange<StoredAddress>, FormatError> {
+    pub fn stored_range(&self) -> Result<AddressRange<RelativeAddress>, FormatError> {
         AddressRange::new(self.address, self.chunk_size.get())
     }
 
@@ -206,7 +206,7 @@ impl ChunkInfo {
     /// Returns [`FormatError::OffsetOverflow`] if the range end exceeds [`u64::MAX`].
     pub fn non_empty_stored_range(
         &self,
-    ) -> Result<Option<AddressRange<StoredAddress>>, FormatError> {
+    ) -> Result<Option<AddressRange<RelativeAddress>>, FormatError> {
         if self.chunk_size.is_zero() {
             return Ok(None);
         }
@@ -267,8 +267,8 @@ impl StoredChunkSize {
 /// the PAGE class appropriate to each index kind and its proven placement.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChunkedStorageSpans {
-    pub data: Vec<AddressRange<StoredAddress>>,
-    pub index: Vec<AddressRange<StoredAddress>>,
+    pub data: Vec<AddressRange<RelativeAddress>>,
+    pub index: Vec<AddressRange<RelativeAddress>>,
 }
 
 /// Checked chunk dimensions split into spatial extents and trailing element size.

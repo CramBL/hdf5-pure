@@ -1,12 +1,12 @@
 use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{DenseAttrCreationOrder, ObjectHeaderPrefix};
 use hdf5_pure_metadata::__private::fractal_heap_storage;
@@ -175,12 +175,16 @@ fn engine() -> (tempfile::TempDir, WriteEngine, u64) {
     engine.space =
         SessionSpace::from_strategy(Some(FileSpaceStrategy::Page), ByteLength::new(1), page);
     engine.space.return_allocation(
-        Extent::new(StoredAddress::new(start + 1_024), ByteLength::new(131_072)).unwrap(),
+        Extent::new(
+            RelativeAddress::new(start + 1_024),
+            ByteLength::new(131_072),
+        )
+        .unwrap(),
         AllocationClass::Raw,
     );
     engine.space.return_allocation(
         Extent::new(
-            StoredAddress::new(start + PAGE + 1_024),
+            RelativeAddress::new(start + PAGE + 1_024),
             ByteLength::new(8_192),
         )
         .unwrap(),

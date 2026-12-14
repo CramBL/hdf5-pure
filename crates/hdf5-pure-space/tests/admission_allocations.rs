@@ -5,8 +5,8 @@
 use std::hint::black_box;
 use std::mem::size_of;
 
-use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
 use hdf5_pure_space::__private::{
     Extent, FreeClass, FreeList, ManagerKind, PageType, PagedPostFree, SessionSpace, TrackedSpace,
 };
@@ -78,7 +78,7 @@ fn page_return_allocations_scale_with_fragmented_extents(
             .map(|&extent| (Some(ManagerKind::PagedLargeGeneric), extent)),
     )
     .unwrap();
-    let eoa = StoredAddress::new((2 * count + 6) * PAGE);
+    let eoa = RelativeAddress::new((2 * count + 6) * PAGE);
     let region = format!("paged_fragmented_{count}_{reverse}");
     let limit = 4_096 + 512 * count;
     let (result, usage) = measure(&region, || {
@@ -102,7 +102,7 @@ fn whole_page_returns_do_not_allocate_by_page_count(#[case] pages: u64) {
     );
     let run = extent(PAGE, pages * PAGE);
     let isolated = extent((pages + 3) * PAGE, PAGE);
-    let eoa = StoredAddress::new((pages + 10) * PAGE);
+    let eoa = RelativeAddress::new((pages + 10) * PAGE);
     let (result, usage) = measure(&format!("paged_run_{pages}"), || {
         space.paged_post_free(eoa, [(run, PageType::Meta.into()), (isolated, RAW)], [])
     });
@@ -134,8 +134,8 @@ fn fragmented_returns(count: u64, size: u64) -> FragmentedReturns {
 }
 
 fn assert_page_sections(
-    result: Option<(PagedPostFree, StoredAddress)>,
-    eoa: StoredAddress,
+    result: Option<(PagedPostFree, RelativeAddress)>,
+    eoa: RelativeAddress,
     expected: &[Extent],
 ) {
     let (post, result_eoa) = result.unwrap();
@@ -180,5 +180,5 @@ fn total(extents: &[Extent]) -> ByteLength {
 }
 
 fn extent(start: u64, len: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(len)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()
 }

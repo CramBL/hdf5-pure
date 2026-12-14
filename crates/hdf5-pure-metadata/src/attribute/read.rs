@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
 use hdf5_pure_core::{
-    Datatype, FormatError, MessageType, OffsetWidth, PhysicalAddress, StoredAddress,
+    Datatype, FormatError, MessageType, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
@@ -212,10 +212,10 @@ pub fn inspect_attribute_collection(
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
 pub fn collect_dense_attribute_index_storage_extents(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     attr_info: &AttributeInfoMessage,
     widths: FormatWidths,
-) -> Result<Vec<NonEmptyRange<StoredAddress>>, FormatError> {
+) -> Result<Vec<NonEmptyRange<RelativeAddress>>, FormatError> {
     let Some(fractal_heap_address) = attr_info.fractal_heap_address() else {
         return Ok(Vec::new());
     };
@@ -448,7 +448,7 @@ pub(super) fn extract_dense_attributes_from_bytes(
     source: StoredBytes<'_>,
     access_mode: AccessMode,
     attr_info: &AttributeInfoMessage,
-    fh_addr: StoredAddress,
+    fh_addr: RelativeAddress,
     widths: FormatWidths,
     sohm: Option<&SohmTable>,
 ) -> Result<Vec<AttributeMessage>, FormatError> {
@@ -514,7 +514,7 @@ pub(super) fn extract_dense_attributes(
     source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     access_mode: AccessMode,
     attr_info: &AttributeInfoMessage,
-    fh_addr: StoredAddress,
+    fh_addr: RelativeAddress,
     sohm: Option<&SohmTable>,
     parse: &mut impl FnMut(
         BorrowedBody<'_>,
@@ -567,10 +567,10 @@ pub(super) fn extract_dense_attributes(
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
 pub fn visit_dense_attribute_messages_from_source(
-    source: &dyn ReadAt<StoredAddress>,
+    source: &dyn ReadAt<RelativeAddress>,
     access_mode: AccessMode,
     attr_info: &AttributeInfoMessage,
-    fh_addr: StoredAddress,
+    fh_addr: RelativeAddress,
     widths: FormatWidths,
     sohm: Option<&SohmTable>,
     mut select: impl FnMut(MessageFlags) -> bool,

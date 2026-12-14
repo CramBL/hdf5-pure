@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::TraversalLimit;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
@@ -103,7 +103,7 @@ fn a_repack_rejects_a_root_that_is_not_a_group() {
         ..
     } = hdf5_pure_metadata::__private::superblock::read(bytes.as_slice()).unwrap();
     assert!(superblock.base_address.is_zero());
-    superblock.root_group_address = StoredAddress::new(dataset);
+    superblock.root_group_address = RelativeAddress::new(dataset);
     let rewritten = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()

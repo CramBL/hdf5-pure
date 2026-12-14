@@ -3,10 +3,10 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, ReadAt, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, ReadAt, RelativeAddressExt};
 use hdf5_pure_core::{
     AddressRange, BaseAddress, FormatError, LengthWidth, MaxExtent, OffsetWidth, PhysicalAddress,
-    StoredAddress,
+    RelativeAddress,
 };
 use hdf5_pure_format::__private::{
     BTREE_V2_CHUNK, BTREE_V2_FILTERED_CHUNK, BTreeV2ChunkRecordContext, ChunkIndexLayout,
@@ -87,8 +87,8 @@ struct IndexFixture {
     layout: DataLayout,
     dataspace: Dataspace,
     expected_chunks: Vec<ChunkInfo>,
-    expected_index_spans: Vec<AddressRange<StoredAddress>>,
-    payload_ranges: Vec<AddressRange<StoredAddress>>,
+    expected_index_spans: Vec<AddressRange<RelativeAddress>>,
+    payload_ranges: Vec<AddressRange<RelativeAddress>>,
 }
 
 fn build_btree_v1_leaf(chunks: &[ChunkInfo], ndims: usize) -> Vec<u8> {
@@ -143,9 +143,9 @@ fn build_btree_v2_record(
 }
 
 fn build_fixture(kind: IndexFixtureKind) -> IndexFixture {
-    let index_addr = StoredAddress::new(0x100);
-    let chunk0_addr = StoredAddress::new(0x1000);
-    let chunk1_addr = StoredAddress::new(0x1100);
+    let index_addr = RelativeAddress::new(0x100);
+    let chunk0_addr = RelativeAddress::new(0x1000);
+    let chunk1_addr = RelativeAddress::new(0x1100);
     match kind {
         IndexFixtureKind::BTreeV1 => {
             let chunks = vec![
@@ -446,7 +446,7 @@ fn build_fixture(kind: IndexFixtureKind) -> IndexFixture {
                 &[1],
                 filtered.then_some((size1, mask1)),
             );
-            let leaf_addr = StoredAddress::new(0x400);
+            let leaf_addr = RelativeAddress::new(0x400);
             let node_size = 512u32;
             let record_size = rec0.len() as u16;
             let leaf = btree_v2::leaf(tree_type, &[rec0, rec1]);
@@ -681,26 +681,26 @@ fn chunk_info_stored_range_rejects_overflow_and_omits_zero_length_chunks() {
         chunk_size: StoredChunkSize::v4(16),
         filter_mask: 0,
         offsets: vec![0],
-        address: StoredAddress::new(64),
+        address: RelativeAddress::new(64),
     };
     assert_eq!(
         normal.stored_range().unwrap(),
-        AddressRange::new(StoredAddress::new(64), 16).unwrap()
+        AddressRange::new(RelativeAddress::new(64), 16).unwrap()
     );
     assert_eq!(
         normal.non_empty_stored_range().unwrap(),
-        Some(AddressRange::new(StoredAddress::new(64), 16).unwrap())
+        Some(AddressRange::new(RelativeAddress::new(64), 16).unwrap())
     );
 
     let zero = ChunkInfo {
         chunk_size: StoredChunkSize::v4(0),
         filter_mask: 0,
         offsets: vec![0],
-        address: StoredAddress::new(64),
+        address: RelativeAddress::new(64),
     };
     assert_eq!(
         zero.stored_range().unwrap(),
-        AddressRange::new(StoredAddress::new(64), 0).unwrap()
+        AddressRange::new(RelativeAddress::new(64), 0).unwrap()
     );
     assert_eq!(zero.non_empty_stored_range().unwrap(), None);
 
@@ -708,7 +708,7 @@ fn chunk_info_stored_range_rejects_overflow_and_omits_zero_length_chunks() {
         chunk_size: StoredChunkSize::v4(16),
         filter_mask: 0,
         offsets: vec![0],
-        address: StoredAddress::new(u64::MAX - 4),
+        address: RelativeAddress::new(u64::MAX - 4),
     };
     assert_eq!(
         overflowing.stored_range().unwrap_err(),
@@ -792,7 +792,7 @@ fn chunk_filtering_reflects_layout_flags_and_dataset_extent(
         chunk_size: StoredChunkSize::v4(64),
         filter_mask: 0x3,
         offsets: offsets.to_vec(),
-        address: StoredAddress::new(0x200),
+        address: RelativeAddress::new(0x200),
     };
     assert_eq!(
         ChunkFiltering::for_chunk(flags, &[4, 4], &[6, 8], &chunk),
@@ -833,13 +833,13 @@ fn btree_v1_window_pruning_skips_disjoint_leaves_and_payloads_through_portable_r
             chunk_size: StoredChunkSize::btree_v1(CHUNK_BYTES as u32),
             filter_mask: 0,
             offsets: vec![0, 0],
-            address: StoredAddress::new(0x1000),
+            address: RelativeAddress::new(0x1000),
         },
         ChunkInfo {
             chunk_size: StoredChunkSize::btree_v1(CHUNK_BYTES as u32),
             filter_mask: 0,
             offsets: vec![4, 0],
-            address: StoredAddress::new(0x1040),
+            address: RelativeAddress::new(0x1040),
         },
     ];
     let right_chunks = vec![
@@ -847,13 +847,13 @@ fn btree_v1_window_pruning_skips_disjoint_leaves_and_payloads_through_portable_r
             chunk_size: StoredChunkSize::btree_v1(CHUNK_BYTES as u32),
             filter_mask: 0,
             offsets: vec![8, 0],
-            address: StoredAddress::new(0x1080),
+            address: RelativeAddress::new(0x1080),
         },
         ChunkInfo {
             chunk_size: StoredChunkSize::btree_v1(CHUNK_BYTES as u32),
             filter_mask: 0,
             offsets: vec![12, 0],
-            address: StoredAddress::new(0x10c0),
+            address: RelativeAddress::new(0x10c0),
         },
     ];
     let left_leaf = build_btree_v1_leaf(&left_chunks, 2);
@@ -898,7 +898,7 @@ fn btree_v1_window_pruning_skips_disjoint_leaves_and_payloads_through_portable_r
 
     let pruned = super::collect_btree_v1_chunks(
         &view,
-        StoredAddress::new(root_addr),
+        RelativeAddress::new(root_addr),
         &chunk_dimensions,
         &dataspace,
         OffsetWidth::Eight,

@@ -2,7 +2,7 @@
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::{FileSpacePageSize, FormatError, StoredAddress};
+use hdf5_pure_core::{FileSpacePageSize, FormatError, RelativeAddress};
 
 use crate::admission::TrackedSpace;
 use crate::allocation::AllocationClass;
@@ -70,14 +70,14 @@ impl ReservationRequest {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::{FileSpacePageSize, StoredAddress};
+    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::{FileSpacePageSize, RelativeAddress};
     /// use hdf5_pure_space::__private::{AllocationClass, Extent, ReservationRequest};
     ///
     /// let request = ReservationRequest::new(
     ///     NonZeroByteLength::new(100).unwrap(), AllocationClass::Metadata,
     /// );
-    /// let start = StoredAddress::new(4_000);
+    /// let start = RelativeAddress::new(4_000);
     /// let page_size = Some(FileSpacePageSize::DEFAULT);
     /// let compound = request.place_after(start, page_size)?;
     /// assert_eq!(compound.extent(), Extent::new(start, ByteLength::new(100)).unwrap());
@@ -86,13 +86,13 @@ impl ReservationRequest {
     /// assert_eq!(block.request(), request.for_block());
     /// assert_eq!(
     ///     block.extent(),
-    ///     Extent::new(StoredAddress::new(4_096), ByteLength::new(100)).unwrap(),
+    ///     Extent::new(RelativeAddress::new(4_096), ByteLength::new(100)).unwrap(),
     /// );
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
     pub fn place_after(
         self,
-        start: StoredAddress,
+        start: RelativeAddress,
         page_size: Option<FileSpacePageSize>,
     ) -> Result<ReservationPlacement, FormatError> {
         let start = if let Some(page_size) = page_size.filter(|_| self.is_block()) {
@@ -324,7 +324,7 @@ impl<'a> ReservationBatch<'a> {
     ///
     /// Panics if an admitted extent overlaps an indexed free region. Scalar batches panic in debug
     /// builds for admitted overlaps.
-    pub fn release_aggregate(&mut self, eoa: StoredAddress, extent: Extent) -> bool {
+    pub fn release_aggregate(&mut self, eoa: RelativeAddress, extent: Extent) -> bool {
         match &mut self.state {
             ReservationState::Flat { free, threshold } => {
                 free.release(*threshold, extent, ());

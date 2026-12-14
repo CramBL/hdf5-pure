@@ -409,8 +409,8 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, StoredAddress};
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, RelativeAddress};
     use hdf5_pure_format::__private::{DataLayout, Dataspace};
     use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;
     use rstest::rstest;
@@ -430,7 +430,7 @@ mod tests {
             chunk_size: StoredChunkSize::v4(16),
             filter_mask: 0,
             offsets: offsets.to_vec(),
-            address: StoredAddress::new(address),
+            address: RelativeAddress::new(address),
         }
     }
 

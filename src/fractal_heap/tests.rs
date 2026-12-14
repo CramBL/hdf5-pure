@@ -19,7 +19,7 @@ use super::*;
 use crate::access_mode::AccessMode;
 #[cfg(feature = "std")]
 use crate::address::{AddressMap, BaseAddress, BaseAddressExt};
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 #[cfg(feature = "std")]
 use crate::convert::Narrow;
 #[cfg(feature = "std")]
@@ -151,7 +151,7 @@ fn streaming_managed_object_matches_buffered() {
     let buffered = HeapObjectReader::new(
         HeapSource::resident(source::zero_base_bytes(&file_data)),
         &hdr,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
@@ -162,14 +162,14 @@ fn streaming_managed_object_matches_buffered() {
     let stored_mem = source::zero_base_source(&mem);
     let (hdr_mem, _) = read_header_and_range_from_source(
         &HeapSource::new(&stored_mem),
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         FORMAT_WIDTHS,
     )
     .unwrap();
     let from_mem = HeapObjectReader::new(
         HeapSource::new(&stored_mem),
         &hdr_mem,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
@@ -180,14 +180,14 @@ fn streaming_managed_object_matches_buffered() {
     let stored_seek = source::zero_base_source(&seek);
     let (hdr_seek, _) = read_header_and_range_from_source(
         &HeapSource::new(&stored_seek),
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         FORMAT_WIDTHS,
     )
     .unwrap();
     let from_seek = HeapObjectReader::new(
         HeapSource::new(&stored_seek),
         &hdr_seek,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
@@ -232,7 +232,7 @@ fn a_reader_requests_the_huge_index_once_per_batch() {
     let mut reader = HeapObjectReader::new(
         HeapSource::resident(source::zero_base_bytes(&bytes)),
         &heap,
-        StoredAddress::new(frhp as u64),
+        RelativeAddress::new(frhp as u64),
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     );
@@ -246,7 +246,7 @@ fn a_reader_requests_the_huge_index_once_per_batch() {
         HeapObjectReader::new(
             HeapSource::new(&stored),
             &heap,
-            StoredAddress::new(frhp as u64),
+            RelativeAddress::new(frhp as u64),
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )

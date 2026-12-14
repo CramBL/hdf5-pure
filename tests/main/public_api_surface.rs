@@ -29,7 +29,7 @@ use hdf5_pure::FilterParameters;
 use hdf5_pure::FormatError;
 use hdf5_pure::LengthWidth;
 use hdf5_pure::OffsetWidth;
-use hdf5_pure::StoredAddress;
+use hdf5_pure::RelativeAddress;
 use hdf5_pure::StringPadding;
 use hdf5_pure::SuperblockStatus;
 use hdf5_pure::SuperblockStatusFlag;
@@ -70,12 +70,12 @@ fn format_of(sb: &Superblock) -> LibVer {
 
 /// Checks public field, accessor, and setter types through consumer bindings.
 fn field_types(sb: &Superblock) {
-    let _: fn(StoredAddress) -> u64 = StoredAddress::get;
-    let _: fn(hdf5_pure_core::StoredAddress) -> u64 = StoredAddress::get;
-    let _: fn(OffsetWidth) -> StoredAddress = StoredAddress::undefined;
-    let _: fn(StoredAddress, OffsetWidth) -> bool = StoredAddress::is_undefined;
-    let _: fn(hdf5_pure_core::OffsetWidth) -> StoredAddress = StoredAddress::undefined;
-    let _: fn(StoredAddress, hdf5_pure_core::OffsetWidth) -> bool = StoredAddress::is_undefined;
+    let _: fn(RelativeAddress) -> u64 = RelativeAddress::get;
+    let _: fn(hdf5_pure_core::RelativeAddress) -> u64 = RelativeAddress::get;
+    let _: fn(OffsetWidth) -> RelativeAddress = RelativeAddress::undefined;
+    let _: fn(RelativeAddress, OffsetWidth) -> bool = RelativeAddress::is_undefined;
+    let _: fn(hdf5_pure_core::OffsetWidth) -> RelativeAddress = RelativeAddress::undefined;
+    let _: fn(RelativeAddress, hdf5_pure_core::OffsetWidth) -> bool = RelativeAddress::is_undefined;
     let _: SuperblockStatus = sb.status();
     let _: hdf5_pure_core::SuperblockStatus = sb.status();
     let _: fn(&Superblock) -> SuperblockStatus = Superblock::status;
@@ -89,17 +89,17 @@ fn field_types(sb: &Superblock) {
     let _: LengthWidth = sb.length_size;
     let _: BaseAddress = sb.base_address;
     let _: u64 = sb.eof_address;
-    let _: StoredAddress = sb.root_group_address;
+    let _: RelativeAddress = sb.root_group_address;
     let _: Option<u16> = sb.group_leaf_node_k;
     let _: Option<u16> = sb.group_internal_node_k;
     let _: Option<u16> = sb.indexed_storage_internal_node_k;
-    let _: Option<StoredAddress> = sb.free_space_address;
-    let _: Option<StoredAddress> = sb.driver_info_address;
+    let _: Option<RelativeAddress> = sb.free_space_address;
+    let _: Option<RelativeAddress> = sb.driver_info_address;
     let _: SuperblockStatusFlags = sb.consistency_flags();
     let _: hdf5_pure_core::SuperblockStatusFlags = sb.consistency_flags();
     let _: fn(SuperblockStatusFlags, SuperblockStatusFlag) -> bool =
         SuperblockStatusFlags::contains;
-    let _: Option<StoredAddress> = sb.superblock_extension_address;
+    let _: Option<RelativeAddress> = sb.superblock_extension_address;
     let _: Option<u32> = sb.checksum;
 }
 
@@ -545,35 +545,37 @@ fn free_section_reports_preserve_public_address_types() {
         (section.address(), section.length())
     }
 
-    let _: fn(&File, StoredAddress) -> Result<PhysicalAddress, FormatError> = File::resolve_address;
-    let _: fn(&File, PhysicalAddress) -> Result<StoredAddress, FormatError> =
+    let _: fn(&File, RelativeAddress) -> Result<PhysicalAddress, FormatError> =
+        File::resolve_address;
+    let _: fn(&File, PhysicalAddress) -> Result<RelativeAddress, FormatError> =
         File::relative_address;
     let _ = inspect::<PhysicalAddress>;
-    let _ = inspect::<StoredAddress>;
-    let _: fn(&FreeSection<StoredAddress>) -> AddressRange<StoredAddress> =
-        FreeSection::<StoredAddress>::range;
+    let _ = inspect::<RelativeAddress>;
+    let _: fn(&FreeSection<RelativeAddress>) -> AddressRange<RelativeAddress> =
+        FreeSection::<RelativeAddress>::range;
     let _: fn(&FreeSection<PhysicalAddress>) -> AddressRange<PhysicalAddress> =
         FreeSection::<PhysicalAddress>::range;
     let _: fn(PhysicalAddress) -> u64 = hdf5_pure_core::PhysicalAddress::get;
     let _: fn(u64) -> PhysicalAddress = hdf5_pure_core::PhysicalAddress::new;
     let _: fn(PhysicalAddress, u64) -> Result<PhysicalAddress, FormatError> =
         PhysicalAddress::checked_add;
-    let _: fn(&FreeSection<StoredAddress>) -> StoredAddress = FreeSection::<StoredAddress>::address;
-    let _: fn(&FreeSection<StoredAddress>) -> StoredAddress =
-        FreeSection::<StoredAddress>::end_address;
+    let _: fn(&FreeSection<RelativeAddress>) -> RelativeAddress =
+        FreeSection::<RelativeAddress>::address;
+    let _: fn(&FreeSection<RelativeAddress>) -> RelativeAddress =
+        FreeSection::<RelativeAddress>::end_address;
     let _: fn(&FreeSection<PhysicalAddress>) -> PhysicalAddress =
         FreeSection::<PhysicalAddress>::address;
     let _: fn(&FreeSection<PhysicalAddress>) -> PhysicalAddress =
         FreeSection::<PhysicalAddress>::end_address;
-    let _: fn(&FreeSection<StoredAddress>) -> NonZeroU64 = FreeSection::<StoredAddress>::length;
+    let _: fn(&FreeSection<RelativeAddress>) -> NonZeroU64 = FreeSection::<RelativeAddress>::length;
     let _: fn(&FreeSection<PhysicalAddress>) -> NonZeroU64 = FreeSection::<PhysicalAddress>::length;
-    let _: fn(&FreeSections<StoredAddress>) -> &[FreeSection<StoredAddress>] =
-        FreeSections::<StoredAddress>::sections;
+    let _: fn(&FreeSections<RelativeAddress>) -> &[FreeSection<RelativeAddress>] =
+        FreeSections::<RelativeAddress>::sections;
     let _: fn(&FreeSections<PhysicalAddress>) -> &[FreeSection<PhysicalAddress>] =
         FreeSections::<PhysicalAddress>::sections;
-    let _: fn(&PersistedFreeSections) -> &FreeSections<StoredAddress> =
+    let _: fn(&PersistedFreeSections) -> &FreeSections<RelativeAddress> =
         PersistedFreeSections::free_sections;
-    let _: fn(&FreeSpaceManagerSections) -> &FreeSections<StoredAddress> =
+    let _: fn(&FreeSpaceManagerSections) -> &FreeSections<RelativeAddress> =
         FreeSpaceManagerSections::free_sections;
     let _: fn(&File) -> Result<FreeSections<PhysicalAddress>, Error> = File::reusable_free_sections;
     assert_eq!(

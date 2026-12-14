@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroU64;
 use core::slice;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -168,7 +168,7 @@ impl FreeSpaceManager {
         self.class_id
     }
 
-    pub(super) fn groups(&self) -> impl Iterator<Item = (NonZeroU64, &[StoredAddress])> {
+    pub(super) fn groups(&self) -> impl Iterator<Item = (NonZeroU64, &[RelativeAddress])> {
         self.groups
             .iter()
             .map(|(&size, addresses)| (size, addresses.as_slice()))
@@ -178,19 +178,19 @@ impl FreeSpaceManager {
 /// The addresses of sections of one size, with inline storage for a single address.
 #[derive(Debug)]
 enum SectionAddresses {
-    Multiple(Vec<StoredAddress>),
-    Single(StoredAddress),
+    Multiple(Vec<RelativeAddress>),
+    Single(RelativeAddress),
 }
 
 impl SectionAddresses {
-    fn push(&mut self, address: StoredAddress) {
+    fn push(&mut self, address: RelativeAddress) {
         match self {
             Self::Multiple(addresses) => addresses.push(address),
             Self::Single(first) => *self = Self::Multiple(Vec::from([*first, address])),
         }
     }
 
-    fn as_slice(&self) -> &[StoredAddress] {
+    fn as_slice(&self) -> &[RelativeAddress] {
         match self {
             Self::Multiple(addresses) => addresses,
             Self::Single(address) => slice::from_ref(address),

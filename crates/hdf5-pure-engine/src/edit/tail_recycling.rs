@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_space::__private::ReturnedExtents;
 
 use super::FreeClass;
@@ -121,7 +121,7 @@ impl WriteEngine {
     /// allocation ends there.
     pub(super) fn recycled_tail_layout(
         &self,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         to_free: &ReturnedExtents,
         old_blocks: &[FreeExtent],
         extension_len: u64,

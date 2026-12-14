@@ -2,10 +2,10 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::num::NonZeroU8;
 
-use crate::address::DecodedStoredAddress;
-use crate::address::StoredAddress;
+use crate::address::DecodedRelativeAddress;
+use crate::address::RelativeAddress;
 #[cfg(test)]
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddressExt;
 use crate::bytes;
 use crate::codec;
 use crate::codec::DecodeFrame;
@@ -24,7 +24,7 @@ use crate::width::OffsetWidth;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ChunkRecord {
     /// The address of the chunk in the file.
-    pub address: StoredAddress,
+    pub address: RelativeAddress,
     /// The size of the chunk in the file in bytes, after its filters.
     ///
     /// The element of an unfiltered index omits the size, and a reader of one sets the size of a
@@ -44,15 +44,15 @@ pub struct ChunkRecord {
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::__private::StoredAddressExt;
-/// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+/// use hdf5_pure_core::__private::RelativeAddressExt;
+/// use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 /// use hdf5_pure_format::__private::{
 ///     ChunkElement, ChunkElementEncoding, ChunkRecord, DecodeFrame, Encode, write,
 /// };
 ///
 /// let encoding = ChunkElementEncoding::filtered(OffsetWidth::Four, 2)?;
 /// let record = ChunkRecord {
-///     address: StoredAddress::new(0x1000),
+///     address: RelativeAddress::new(0x1000),
 ///     stored_size: 512,
 ///     filter_mask: 1,
 /// };
@@ -107,7 +107,7 @@ impl DecodePrefix<'_> for ChunkElement {
         let encoding = context.encoding;
         let element = bytes::ByteCursor::new(input).take(encoding.element_size())?;
         let mut cursor = bytes::ByteCursor::new(element);
-        let DecodedStoredAddress::Defined(address) = cursor.decoded_address(encoding.offsets)?
+        let DecodedRelativeAddress::Defined(address) = cursor.decoded_address(encoding.offsets)?
         else {
             return Ok(Parsed::from_prefix(Self::Unallocated, element));
         };
@@ -293,7 +293,7 @@ impl ChunkElementEncoding {
     /// [`FormatError::LengthTooLarge`] if the encoding is filtered and `record.stored_size`
     /// exceeds [`Self::chunk_size_len`].
     pub fn require_record_fits(self, record: &ChunkRecord) -> Result<(), FormatError> {
-        DecodedStoredAddress::Defined(record.address).to_stored(self.offsets)?;
+        DecodedRelativeAddress::Defined(record.address).to_relative(self.offsets)?;
         if let ArrayClient::FilteredChunks { chunk_size_len } = self.client {
             low_bytes(
                 &record.stored_size.to_le_bytes(),
@@ -376,8 +376,10 @@ impl ChunkElementEncoding {
         } = self;
         let record = element.record();
         let (address, fields) = output.split_at_mut(usize::from(offsets.get()));
-        let stored =
-            record.map_or_else(|| StoredAddress::undefined(offsets), |chunk| chunk.address);
+        let stored = record.map_or_else(
+            || RelativeAddress::undefined(offsets),
+            |chunk| chunk.address,
+        );
         address.copy_from_slice(&stored.get().to_le_bytes()[..address.len()]);
         if let ArrayClient::FilteredChunks { chunk_size_len } = client {
             let (size, mask) = fields.split_at_mut(usize::from(chunk_size_len));
@@ -641,7 +643,7 @@ pub(crate) const CHUNK_BYTES: [u64; 4] = [8, 300, 100_000, 1 << 32];
 pub(crate) fn chunks(chunk_bytes: u64, n: u64, has_filters: bool) -> Vec<ChunkRecord> {
     (0..n)
         .map(|i| ChunkRecord {
-            address: StoredAddress::new(0x100 + i * 8),
+            address: RelativeAddress::new(0x100 + i * 8),
             stored_size: if has_filters {
                 chunk_bytes - i % 7
             } else {
@@ -670,7 +672,7 @@ mod tests {
 
     fn record(address: u64) -> ChunkRecord {
         ChunkRecord {
-            address: StoredAddress::new(address),
+            address: RelativeAddress::new(address),
             stored_size: 8,
             filter_mask: 0,
         }

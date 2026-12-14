@@ -1,6 +1,6 @@
 use super::FreeSection;
 use super::section_list::{FSSE_SIGNATURE, FSSE_VERSION};
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::bytes;
 use crate::checksum;
 use crate::width::FormatWidths;
@@ -8,7 +8,7 @@ use crate::width::FormatWidths;
 /// A free section at `addr` spanning `size` bytes.
 pub(super) fn section(addr: u64, size: u64) -> FreeSection {
     FreeSection {
-        addr: StoredAddress::new(addr),
+        addr: RelativeAddress::new(addr),
         size,
     }
 }
