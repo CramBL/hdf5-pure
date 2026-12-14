@@ -13,8 +13,10 @@ MIRI_MEMORY_FEATURES := "std"
 MIRI_MEMORY_FAMILIES := "nosync"
 # Primitive byte-copy, conversion, and dense assembly tests in `hdf5-pure-data`.
 MIRI_DATA_FAMILIES := "primitive_bytes::tests primitive::tests read_execution::tests::dense_assembly"
-# Producer error-slot atomic pointer tests in `hdf5-pure-mat`.
-MIRI_MAT_CRATE_FAMILIES := "producer::tests::error_slot"
+# Features enabled for the `hdf5-pure-mat` Miri batch.
+MIRI_MAT_CRATE_FEATURES := "serde,num-complex"
+# Producer error-slot, complex byte-view, and matrix transpose tests in `hdf5-pure-mat`.
+MIRI_MAT_CRATE_FAMILIES := "producer::tests::error_slot complex:: transpose::"
 
 default: miri-selection miri allocation-coverage heap-baseline
 
@@ -39,7 +41,7 @@ miri-selection CARGO_PROFILE="test":
     done
     for family in {{ MIRI_MAT_CRATE_FAMILIES }}; do
         cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-mat --no-default-features \
-            --lib --no-tests fail --ignore-default-filter \
+            --features {{ MIRI_MAT_CRATE_FEATURES }} --lib --no-tests fail --ignore-default-filter \
             -E "test(/^$family/)"
     done
 
@@ -59,9 +61,9 @@ miri $MIRIFLAGS="-Zmiri-strict-provenance": miri-toolchain
     CARGO_TARGET_DIR="target/{{ NIGHTLY }}" cargo +{{ NIGHTLY }} miri test --locked \
         -p hdf5-pure-data --no-default-features --lib -- \
         {{ MIRI_DATA_FAMILIES }}
-    # Check atomic producer error-slot ownership in `hdf5-pure-mat`.
+    # Check producer error-slot ownership, complex byte views, and matrix transposes in `hdf5-pure-mat`.
     CARGO_TARGET_DIR="target/{{ NIGHTLY }}" cargo +{{ NIGHTLY }} miri test --locked \
-        -p hdf5-pure-mat --no-default-features --lib -- \
+        -p hdf5-pure-mat --no-default-features --features {{ MIRI_MAT_CRATE_FEATURES }} --lib -- \
         {{ MIRI_MAT_CRATE_FAMILIES }}
 
 # Install the pinned nightly with Miri and the standard library sources it builds.

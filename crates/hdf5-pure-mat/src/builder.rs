@@ -647,13 +647,13 @@ impl MatBuilder {
             block_elements,
             Box::new(ProducerChunks { producer, error }),
         )?;
-        if let Some(decode) = T::INT_DECODE {
-            ds.set_attr("MATLAB_int_decode", AttrValue::I32(decode));
-        }
         ds.set_attr(
             "MATLAB_class",
             AttrValue::AsciiString(String::from(T::CLASS.as_str())),
         );
+        if let Some(decode) = T::INT_DECODE {
+            ds.set_attr("MATLAB_int_decode", AttrValue::I32(decode));
+        }
         Ok(self)
     }
 
@@ -1103,11 +1103,11 @@ impl MatBuilder {
         let compression = self.options.compression();
         let target = self.resolve_target(name)?;
         let ds = self.dataset_at_target(&target);
-        with_storage_dims(matlab_dims, |storage| configure(ds, storage));
         ds.set_attr(
             "MATLAB_class",
             AttrValue::AsciiString(String::from(class.as_str())),
         );
+        with_storage_dims(matlab_dims, |storage| configure(ds, storage));
         configure_deflate(ds, compression);
         Ok(self)
     }
@@ -2332,12 +2332,12 @@ enum TargetForName {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum RefsH5Path {
+pub(crate) enum RefsH5Path {
     Omit,
     Own,
 }
 
-fn refs_h5path(ref_name: &str) -> AttrValue {
+pub(crate) fn refs_h5path(ref_name: &str) -> AttrValue {
     AttrValue::AsciiString(format!("/{REFS_GROUP}/{ref_name}"))
 }
 
@@ -2391,7 +2391,7 @@ fn configure_deflate(ds: &mut DatasetBuilder, compression: Compression) {
     }
 }
 
-fn emit_empty_storage(
+pub(crate) fn emit_empty_storage(
     ds: &mut DatasetBuilder,
     encoding: EmptyMarkerEncoding,
     class: MatClass,

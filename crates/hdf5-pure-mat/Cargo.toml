@@ -17,11 +17,13 @@ fs = ["std", "hdf5-pure-engine/fs"]
 deflate = ["hdf5-pure-engine/deflate"]
 fast-deflate = ["hdf5-pure-engine/fast-deflate"]
 serde = ["dep:serde", "hdf5-pure-engine/serde"]
+num-complex = ["dep:num-complex", "serde"]
 
 [dependencies]
 hdf5-pure-core.workspace = true
 hdf5-pure-engine.workspace = true
-serde = { version = "1", optional = true, default-features = false, features = ["derive"] }
+num-complex = { version = "0.4", optional = true, default-features = false }
+serde = { version = "1", optional = true, default-features = false, features = ["derive", "alloc"] }
 
 [dev-dependencies]
 rstest.workspace = true
