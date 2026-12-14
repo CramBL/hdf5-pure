@@ -3,8 +3,8 @@
 use hdf5_pure_core::FillTime;
 
 use super::message::{
-    FILL_VALUE_LENGTH_SIZE, FillValueError, V3_FILL_TIME_MASK, V3_FILL_TIME_SHIFT, V3_FLAG_DEFINED,
-    V3_FLAGS_DEFAULT, V3_HEADER_SIZE, V3_VALUE_OFFSET, VERSION_THREE,
+    self, FILL_VALUE_LENGTH_SIZE, FillValueError, V3_FILL_TIME_MASK, V3_FILL_TIME_SHIFT,
+    V3_FLAG_DEFINED, V3_FLAGS_DEFAULT, V3_HEADER_SIZE, V3_VALUE_OFFSET, VERSION_THREE,
 };
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
@@ -55,7 +55,7 @@ impl<'a> FillValue<'a> {
     /// Returns [`FillValueError::TooLarge`] if `value` is longer than [`u32::MAX`] bytes.
     pub fn new(fill_time: FillTime, value: Option<&'a [u8]>) -> Result<Self, FillValueError> {
         let base_flags = (V3_FLAGS_DEFAULT & !(V3_FILL_TIME_MASK << V3_FILL_TIME_SHIFT))
-            | (fill_time.to_u8() << V3_FILL_TIME_SHIFT);
+            | (message::fill_time_to_u8(fill_time) << V3_FILL_TIME_SHIFT);
         let (flags, value, encoded_len) = match value {
             None => (base_flags, None, V3_HEADER_SIZE),
             Some(bytes) => {

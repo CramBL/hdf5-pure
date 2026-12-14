@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Dataspace` and its kind enum are exported as public types for validated scalar, simple, and
+  null shapes.
+- `FillTime` implements `Hash`.
 - `EofAddress` is exported as a public address type for a superblock's encoded end-of-file
   address ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - `Address` is exported as a public sealed trait for generic checked byte arithmetic across
@@ -66,6 +69,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `MaxExtent` replaces its enum variants with a validated struct whose finite
+  constructor rejects `u64::MAX` with `FormatError::InvalidMaxExtent`.
 - **Breaking:** `Superblock` replaces its public fields with `const` accessors and types its
   end-of-file address as `EofAddress` ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - **Breaking:** The `mat` module is gated behind the opt-in `mat` Cargo feature, and `serde`
@@ -134,6 +139,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- **Breaking:** `FillTime` removes its `#[repr(u8)]` representation, raw-byte conversions, and
+  variant predicate methods.
 - **Breaking:** `SuperblockStatus` is removed from the public API, along with the internal
   superblock status accessor, setters, and write-mark flag constructors
   ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).

@@ -139,14 +139,17 @@ fn core_types_keep_their_original_paths() {
 
 #[test]
 fn fill_time_api_is_public() {
+    use core::hash::{Hash, Hasher};
+    use std::hash::DefaultHasher;
+
     assert_eq!(FillTime::default(), FillTime::IfSet);
-    assert_eq!(FillTime::Alloc.to_u8(), 0);
-    assert_eq!(FillTime::Never.to_u8(), 1);
-    assert_eq!(FillTime::IfSet.to_u8(), 2);
-    assert!(FillTime::Alloc.is_alloc());
-    assert!(FillTime::Never.is_never());
-    assert!(FillTime::IfSet.is_if_set());
-    assert_eq!(FillTime::try_from(0), Ok(FillTime::Alloc));
+    for policy in [FillTime::Alloc, FillTime::Never, FillTime::IfSet] {
+        let mut left = DefaultHasher::new();
+        policy.hash(&mut left);
+        let mut right = DefaultHasher::new();
+        policy.hash(&mut right);
+        assert_eq!(left.finish(), right.finish());
+    }
 }
 
 #[test]
