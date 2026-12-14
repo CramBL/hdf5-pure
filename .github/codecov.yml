@@ -15,6 +15,7 @@ coverage:
 
 ignore:
   - "benches/**"
+  - "crates/*/examples/**"
   - "crates/benchmark-util/**"
   - "crates/crosscheck/**"
   - "crates/test-util/**"
