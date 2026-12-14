@@ -3,7 +3,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use super::shape;
+use super::shape::{self, DataspaceTypeExt};
 use super::stored::{MAX_DIMENSIONS_FLAG, V2_HEADER_SIZE, VERSION_TWO};
 use crate::bytes;
 use crate::codec::{Encode, Sealed};
@@ -26,7 +26,7 @@ impl<'a> Dataspace<'a> {
     /// Checks the fields without allocating or writing bytes.
     ///
     /// An unlimited maximum requires eight-byte lengths. At two- and four-byte lengths,
-    /// [`shape::stored_max_extent`] converts an unlimited maximum to the largest fixed maximum.
+    /// [`super::stored_max_extent`] converts an unlimited maximum to the largest fixed maximum.
     ///
     /// # Errors
     ///
@@ -36,7 +36,7 @@ impl<'a> Dataspace<'a> {
         dataspace: &'a shape::Dataspace,
         length_width: LengthWidth,
     ) -> Result<Self, FormatError> {
-        for length in dataspace.lengths() {
+        for length in Self::dataspace_lengths(dataspace) {
             bytes::require_length(length, length_width)?;
         }
         Ok(Self {
@@ -103,9 +103,23 @@ impl<'a> Dataspace<'a> {
     fn write_lengths<const N: usize>(&self, fields: &mut [u8]) {
         const { assert!(N > 0 && N <= size_of::<u64>()) };
         let (fields, _) = fields.as_chunks_mut::<N>();
-        for (field, length) in fields.iter_mut().zip(self.dataspace.lengths()) {
+        for (field, length) in fields
+            .iter_mut()
+            .zip(Self::dataspace_lengths(self.dataspace))
+        {
             field.copy_from_slice(&length.to_le_bytes()[..N]);
         }
+    }
+
+    fn dataspace_lengths(dataspace: &shape::Dataspace) -> impl Iterator<Item = u64> + '_ {
+        dataspace.dimensions().iter().copied().chain(
+            dataspace
+                .max_dimensions()
+                .unwrap_or_default()
+                .iter()
+                .copied()
+                .map(|max| max.size().unwrap_or(UNLIMITED_LENGTH)),
+        )
     }
 }
 
@@ -147,3 +161,6 @@ impl Encode for Dataspace<'_> {
 }
 
 impl Sealed for Dataspace<'_> {}
+
+// `H5S_UNLIMITED` is `HSIZE_UNDEF` (`UINT64_MAX`) in `H5Spublic.h` and `H5public.h`, HDF5 2.2.0.
+const UNLIMITED_LENGTH: u64 = u64::MAX;

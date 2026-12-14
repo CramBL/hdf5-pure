@@ -1,6 +1,6 @@
 use hdf5_pure_format::__private::{
-    BodyOrigin, BorrowedBody, Dataspace, DataspaceRecord, DataspaceType, ObjectHeaderRootChunk,
-    ObjectHeaderVersion, OwnedBody,
+    BodyOrigin, BorrowedBody, Dataspace, DataspaceFormatExt, DataspaceRecord, DataspaceType,
+    ObjectHeaderRootChunk, ObjectHeaderVersion, OwnedBody,
 };
 use hdf5_pure_format::{FormatError, LengthWidth, MaxExtent, MessageType};
 use rstest::rstest;

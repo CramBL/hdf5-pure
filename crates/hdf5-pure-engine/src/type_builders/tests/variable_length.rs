@@ -9,7 +9,8 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_data::__private::{self as data, FillPattern, RawReadSpec, WholeReadPlan};
 use hdf5_pure_format::__private::{
-    AccessMode, DataLayout, Dataspace, DecodeFrame, FormatWidths, VariableLengthDescriptor, read,
+    AccessMode, DataLayout, Dataspace, DataspaceFormatExt, DecodeFrame, FormatWidths,
+    VariableLengthDescriptor, read,
 };
 use hdf5_pure_metadata::__private::{
     AddressMap, ImageFormat, PhysicalBytes, global_heap, group, object_header, superblock,

@@ -1,17 +1,11 @@
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{ByteLength, ElementCount, ElementSize};
-
-use crate::bytes;
-use crate::codec::{DecodeFrame, DecodePrefix};
-use crate::error::FormatError;
-use crate::width;
-use crate::width::LengthWidth;
-
-use super::stored::{StoredDataspace, TYPE_NULL, TYPE_SCALAR, TYPE_SIMPLE};
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::MaxExtent;
 
 /// Type of dataspace.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum DataspaceType {
     /// Scalar (single element).
     Scalar,
@@ -19,16 +13,6 @@ pub enum DataspaceType {
     Simple,
     /// Null (no data).
     Null,
-}
-
-impl DataspaceType {
-    pub(super) fn type_byte(self) -> u8 {
-        match self {
-            DataspaceType::Scalar => TYPE_SCALAR,
-            DataspaceType::Simple => TYPE_SIMPLE,
-            DataspaceType::Null => TYPE_NULL,
-        }
-    }
 }
 
 /// The shape of a dataset or attribute.
@@ -47,6 +31,7 @@ pub struct Dataspace {
 
 impl Dataspace {
     /// Creates a rank-zero dataspace containing one element.
+    #[must_use]
     pub const fn scalar() -> Self {
         Self {
             space_type: DataspaceType::Scalar,
@@ -56,6 +41,7 @@ impl Dataspace {
     }
 
     /// Creates a rank-zero dataspace containing no elements.
+    #[must_use]
     pub const fn null() -> Self {
         Self {
             space_type: DataspaceType::Null,
@@ -73,20 +59,23 @@ impl Dataspace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_format::{__private::Dataspace, FormatError, MaxExtent};
+    /// use hdf5_pure_format::{
+    ///     __private::{Dataspace, DataspaceExt},
+    ///     FormatError, MaxExtent,
+    /// };
     ///
     /// let maxima = vec![MaxExtent::unlimited(), MaxExtent::fixed(3)?];
     /// let mut space = Dataspace::simple(vec![0, 3], Some(maxima))?;
     /// assert!(space.is_empty());
     /// space.set_first_dimension(2)?;
-    /// assert_eq!(space.num_elements()?.get(), 6);
+    /// assert_eq!(space.num_elements()?, 6);
     /// # Ok::<(), FormatError>(())
     /// ```
     pub fn simple(
         dimensions: Vec<u64>,
-        maxima: Option<Vec<MaxExtent>>,
+        max_dimensions: Option<Vec<MaxExtent>>,
     ) -> Result<Self, FormatError> {
-        Self::new(DataspaceType::Simple, dimensions, maxima)
+        Self::new(DataspaceType::Simple, dimensions, max_dimensions)
     }
 
     /// Creates a dataspace of `space_type` from its current dimensions and optional maxima.
@@ -144,47 +133,35 @@ impl Dataspace {
         })
     }
 
-    /// Sets the current size of the first dimension, preserving any explicit maximum.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::DataspaceHasNoDimensions`] for a scalar or null dataspace,
-    /// [`FormatError::DatasetDimensionUnlimited`] if `current` is [`u64::MAX`], or
-    /// [`FormatError::DataspaceMaximumTooSmall`] if `current` exceeds the explicit maximum.
-    /// Leaves the shape unchanged on error.
-    pub fn set_first_dimension(&mut self, current: u64) -> Result<(), FormatError> {
-        let maximum = self
-            .max_dimensions
-            .as_ref()
-            .and_then(|maxima| maxima.first())
-            .copied();
-        let first =
-            self.dimensions
-                .first_mut()
-                .ok_or_else(|| FormatError::DataspaceHasNoDimensions {
-                    space_type: self.space_type.type_byte(),
-                })?;
-        Self::require_dimension(0, current, maximum)?;
-        *first = current;
-        Ok(())
-    }
-
     /// Returns the scalar, simple, or null kind of this dataspace.
+    #[must_use]
     pub const fn space_type(&self) -> DataspaceType {
         self.space_type
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "construction bounds the number of dimensions to one byte and resizing preserves it"
+    )]
+    #[must_use]
+    pub fn rank(&self) -> u8 {
+        self.dimensions.len() as u8
+    }
+
     /// Returns the current size of each dimension in storage order.
+    #[must_use]
     pub fn dimensions(&self) -> &[u64] {
         &self.dimensions
     }
 
     /// Returns the explicit maximum sizes, or [`None`] if the shape omits them.
+    #[must_use]
     pub fn max_dimensions(&self) -> Option<&[MaxExtent]> {
         self.max_dimensions.as_deref()
     }
 
     /// Returns the number of dimensions with an unlimited maximum.
+    #[must_use]
     pub fn unlimited_dimensions(&self) -> usize {
         self.max_dimensions()
             .unwrap_or_default()
@@ -193,37 +170,10 @@ impl Dataspace {
             .count()
     }
 
-    /// Parses one complete dataspace using the file's length width.
-    ///
-    /// Reads each declared dimension list, including version 1 permutation indices.
-    /// Use [`DataspaceRecord::decode`](super::record::DataspaceRecord::decode) to read a dataspace
-    /// from an allocated object header record.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidDataspaceVersion`] if the version is unsupported,
-    /// [`FormatError::InvalidDataspaceType`] if a version 2 type byte is invalid, or
-    /// [`FormatError::UnexpectedEof`] if the message ends within a field. Returns
-    /// [`FormatError::TrailingMetadataBytes`] if bytes follow the declared fields, or
-    /// [`FormatError::UnsupportedDataspacePermutation`] if a version 1 permutation index
-    /// differs from its zero-based dimension number. Propagates the shape errors of [`Self::new`].
-    #[inline]
-    pub fn parse(data: &[u8], width: LengthWidth) -> Result<Self, FormatError> {
-        StoredDataspace::decode_frame(data, width)?.into_dataspace()
-    }
-
-    /// Reads the shape from the start of an object header record body.
-    ///
-    /// Use [`DataspaceRecord::decode`](super::record::DataspaceRecord::decode) to retain the
-    /// dimension range and the remaining record bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns the header, dimension list, and shape errors of [`Self::parse`].
-    pub fn from_record(data: &[u8], width: LengthWidth) -> Result<Self, FormatError> {
-        StoredDataspace::decode_prefix(data, width)?
-            .into_value()
-            .into_dataspace()
+    /// Returns `true` for a null dataspace or a simple dataspace with a zero dimension.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.space_type == DataspaceType::Null || self.dimensions.contains(&0)
     }
 
     /// Returns the number of elements in the dataspace.
@@ -235,54 +185,15 @@ impl Dataspace {
     ///
     /// Returns [`FormatError::DataspaceElementCountOverflow`] if the product of the current
     /// dimensions exceeds [`u64::MAX`].
-    pub fn num_elements(&self) -> Result<ElementCount, FormatError> {
+    pub fn num_elements(&self) -> Result<u64, FormatError> {
         if self.is_empty() {
-            return Ok(ElementCount::new(0));
+            return Ok(0);
         }
-        self.dimensions
-            .iter()
-            .try_fold(ElementCount::new(1), |count, &dimension| {
-                count.checked_mul(ElementCount::new(dimension)).ok_or(
-                    FormatError::DataspaceElementCountOverflow {
-                        count: count.get(),
-                        dimension,
-                    },
-                )
-            })
-    }
-
-    /// Returns the size in bytes of all elements stored at `element_size`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`Self::num_elements`], or [`FormatError::OffsetOverflow`] if the
-    /// element count times the element size exceeds [`u64::MAX`].
-    pub fn byte_length(&self, element_size: ElementSize) -> Result<ByteLength, FormatError> {
-        let count = self.num_elements()?;
-        element_size
-            .byte_length(count)
-            .ok_or(FormatError::OffsetOverflow {
-                offset: count.get(),
-                length: element_size.get(),
-            })
-    }
-
-    /// Returns `true` for a null dataspace or a simple dataspace with a zero dimension.
-    pub fn is_empty(&self) -> bool {
-        self.space_type == DataspaceType::Null || self.dimensions.contains(&0)
-    }
-
-    /// Returns the maximum dimensions, when some maximum exceeds its current dimension.
-    ///
-    /// A dataspace with no maximum dimensions describes a dataset of a fixed shape, and so
-    /// does one whose every maximum is fixed at the current dimension: both give `None`.
-    pub fn extensible_max_dimensions(&self) -> Option<&[MaxExtent]> {
-        let max_dims = self.max_dimensions.as_deref()?;
-        let fixed_at_current = max_dims
-            .iter()
-            .zip(&self.dimensions)
-            .all(|(max, &dim)| max.size() == Some(dim));
-        (!fixed_at_current).then_some(max_dims)
+        self.dimensions.iter().try_fold(1u64, |count, &dimension| {
+            count
+                .checked_mul(dimension)
+                .ok_or(FormatError::DataspaceElementCountOverflow { count, dimension })
+        })
     }
 
     fn require_dimension(
@@ -304,441 +215,193 @@ impl Dataspace {
         }
         Ok(())
     }
+}
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "construction bounds the number of dimensions to one byte and resizing preserves it"
-    )]
-    pub(super) fn rank(&self) -> u8 {
-        self.dimensions.len() as u8
+pub trait DataspaceExt {
+    /// # Errors
+    ///
+    /// Returns [`FormatError::DataspaceHasNoDimensions`] for a scalar or null dataspace,
+    /// [`FormatError::DatasetDimensionUnlimited`] if `current` is [`u64::MAX`], or
+    /// [`FormatError::DataspaceMaximumTooSmall`] if `current` exceeds the explicit maximum.
+    fn set_first_dimension(&mut self, current: u64) -> Result<(), FormatError>;
+
+    fn extensible_max_dimensions(&self) -> Option<&[MaxExtent]>;
+
+    /// # Errors
+    ///
+    /// Returns [`FormatError::DataspaceElementCountOverflow`] if the product of the current
+    /// dimensions exceeds [`u64::MAX`].
+    fn element_count(&self) -> Result<ElementCount, FormatError>;
+
+    /// # Errors
+    ///
+    /// Returns [`FormatError::DataspaceElementCountOverflow`] if the element count overflows,
+    /// or [`FormatError::OffsetOverflow`] if the byte length exceeds [`u64::MAX`].
+    fn byte_length(&self, element_size: ElementSize) -> Result<ByteLength, FormatError>;
+}
+
+impl DataspaceExt for Dataspace {
+    fn set_first_dimension(&mut self, current: u64) -> Result<(), FormatError> {
+        let maximum = self
+            .max_dimensions
+            .as_ref()
+            .and_then(|maxima| maxima.first())
+            .copied();
+        let first =
+            self.dimensions
+                .first_mut()
+                .ok_or_else(|| FormatError::DataspaceHasNoDimensions {
+                    space_type: self.space_type.type_byte(),
+                })?;
+        Self::require_dimension(0, current, maximum)?;
+        *first = current;
+        Ok(())
     }
 
-    pub(super) fn lengths(&self) -> impl Iterator<Item = u64> + '_ {
-        self.dimensions.iter().copied().chain(
-            self.max_dimensions
-                .as_deref()
-                .unwrap_or_default()
-                .iter()
-                .copied()
-                .map(max_extent_to_length),
-        )
+    fn extensible_max_dimensions(&self) -> Option<&[MaxExtent]> {
+        let max_dims = self.max_dimensions.as_deref()?;
+        let fixed_at_current = max_dims
+            .iter()
+            .zip(&self.dimensions)
+            .all(|(max, &dim)| max.size() == Some(dim));
+        (!fixed_at_current).then_some(max_dims)
+    }
+
+    fn element_count(&self) -> Result<ElementCount, FormatError> {
+        self.num_elements().map(ElementCount::new)
+    }
+
+    fn byte_length(&self, element_size: ElementSize) -> Result<ByteLength, FormatError> {
+        let count = self.element_count()?;
+        element_size
+            .byte_length(count)
+            .ok_or(FormatError::OffsetOverflow {
+                offset: count.get(),
+                length: element_size.get(),
+            })
     }
 }
 
-pub(crate) use hdf5_pure_core::MaxExtent;
-
-/// Returns the maxima a dataspace message with `length_width`-byte lengths stores for
-/// `max_dims`, each as [`stored_max_extent`] returns it.
-///
-/// # Errors
-///
-/// Returns [`FormatError::LengthTooLarge`] if a dimension in `dims` exceeds `length_width`. The
-/// dimensions are checked first, since a dimension past the width also exceeds the maximum
-/// stored for an unlimited one.
-pub fn stored_max_dimensions(
-    length_width: LengthWidth,
-    dims: &[u64],
-    max_dims: Vec<MaxExtent>,
-) -> Result<Vec<MaxExtent>, FormatError> {
-    dims.iter()
-        .try_for_each(|&dim| bytes::require_length(dim, length_width))?;
-    Ok(max_dims
-        .into_iter()
-        .map(|max| stored_max_extent(length_width, max))
-        .collect())
+pub trait DataspaceTypeExt {
+    fn type_byte(self) -> u8;
 }
 
-/// Returns the maximum a dataspace message with `length_width`-byte lengths stores for `max`.
-///
-/// A fixed maximum, and any maximum at eight-byte lengths, is stored as it is. At 2- and 4-byte
-/// lengths an unlimited maximum is stored as a fixed [`MaxExtent`] at the largest length the
-/// width holds, the value [`Dataspace::parse`] reads from an all-ones field of that width.
-///
-/// # Examples
-///
-/// ```
-/// use hdf5_pure_format::{__private as format, FormatError, LengthWidth, MaxExtent};
-///
-/// assert_eq!(
-///     format::stored_max_extent(LengthWidth::Four, MaxExtent::unlimited()),
-///     MaxExtent::fixed(0xffff_ffff)?,
-/// );
-/// assert_eq!(
-///     format::stored_max_extent(LengthWidth::Eight, MaxExtent::unlimited()),
-///     MaxExtent::unlimited(),
-/// );
-/// # Ok::<(), FormatError>(())
-/// ```
-pub fn stored_max_extent(length_width: LengthWidth, max: MaxExtent) -> MaxExtent {
-    match length_width {
-        // libhdf5 reads the all-ones field back as this finite size and cannot open an extensible
-        // array over it (https://github.com/HDFGroup/hdf5/issues/6864).
-        LengthWidth::Two | LengthWidth::Four if max.is_unlimited() => {
-            hdf5_pure_core::__private::max_extent_from_length(width::length_width_max(length_width))
+impl DataspaceTypeExt for DataspaceType {
+    fn type_byte(self) -> u8 {
+        match self {
+            DataspaceType::Scalar => TYPE_SCALAR,
+            DataspaceType::Simple => TYPE_SIMPLE,
+            DataspaceType::Null => TYPE_NULL,
         }
-        LengthWidth::Two | LengthWidth::Four | LengthWidth::Eight => max,
     }
 }
 
-// The maximum dimension size libhdf5 uses for a dimension that grows without bound:
-// `H5S_UNLIMITED` is `HSIZE_UNDEF`, which is `UINT64_MAX` (`H5Spublic.h` and `H5public.h`, HDF5
-// 2.2.0). `H5O__sdspace_encode` keeps its low "Size of Lengths" bytes and `H5O__sdspace_decode`
-// zero-extends them (`H5Osdspace.c`, and `H5_ENCODE_LENGTH_LEN` and `H5_DECODE_LENGTH_LEN` in
-// `H5encode.h`, HDF5 2.2.0), so only an eight-byte field decodes back to this value
-// (https://github.com/HDFGroup/hdf5/issues/6864).
-const UNLIMITED_LENGTH: u64 = u64::MAX;
+// Section `subsubsec_fmt4_dataobject_hdr_msg_simple`, version 4.0, defines the version 2 dataspace type codes.
+const TYPE_SCALAR: u8 = 0;
+const TYPE_SIMPLE: u8 = 1;
+const TYPE_NULL: u8 = 2;
 
-fn max_extent_to_length(max: MaxExtent) -> u64 {
-    max.size().unwrap_or(UNLIMITED_LENGTH)
-}
+// `H5S_UNLIMITED` is `HSIZE_UNDEF` (`UINT64_MAX`) in `H5Spublic.h` and `H5public.h`, HDF5 2.2.0.
+const UNLIMITED_LENGTH: u64 = u64::MAX;
 
 #[cfg(test)]
 mod tests {
-    use test_util::dataspace;
-    use test_util::object_header::v2::{self, HeaderFlags};
-    use test_util::object_header::{Message, MessageType as RecordType};
+    use core::hash::{Hash, Hasher};
+    use std::hash::DefaultHasher;
 
-    use super::super::write;
     use super::*;
-    use crate::dataspace::DataspaceRecord;
-    use crate::object_header::{BorrowedBody, MessageRecordLayout};
 
-    #[rstest::rstest]
-    #[case::empty(&[])]
-    #[case::zero_dimension(&[0])]
-    #[case::two_dimensions(&[3, 5])]
-    #[case::three_dimensions(&[3, 5, u64::from(u16::MAX)])]
-    fn dimension_arrays_preserve_values_ranges_and_suffixes(
-        #[case] dimensions: &[u64],
-        #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] width: LengthWidth,
-        #[values(Version::One, Version::Two)] version: Version,
-        #[values(false, true)] maxima: bool,
-    ) {
-        let maximum = width::length_width_max(width);
-        let max_dimensions = maxima.then(|| vec![maximum; dimensions.len()]);
-        let mut raw = version.body(dimensions, max_dimensions.as_deref(), width);
-        if matches!(version, Version::One) {
-            raw[3..8].fill(0xa5);
-        }
-        raw[2] |= 0xfc;
-        let expected = Dataspace::new(
-            if dimensions.is_empty() {
-                DataspaceType::Scalar
-            } else {
-                DataspaceType::Simple
-            },
-            dimensions.to_vec(),
-            maxima.then(|| {
-                vec![
-                    if maximum == u64::MAX {
-                        MaxExtent::unlimited()
-                    } else {
-                        MaxExtent::fixed(maximum).unwrap()
-                    };
-                    dimensions.len()
-                ]
-            }),
-        )
-        .unwrap();
-        let range = version.header_size()
-            ..version.header_size() + dimensions.len() * usize::from(width.get());
-        let record = DataspaceRecord::decode(BorrowedBody::exact_object(&raw), width).unwrap();
-        assert_eq!(record.shape(), &expected);
-        assert_eq!(record.dimension_fields(), range);
-        assert!(record.body().tail().is_empty());
-        let end = raw.len();
-        raw.extend_from_slice(&[0xef, 0xbe, 0xad, 0xde]);
-        let bytes = record_bytes(&raw);
-        let record = decode_record(&bytes, width);
-        assert_eq!(record.dimension_fields(), range);
-        assert_eq!(record.body().tail(), &raw[end..]);
-        assert_eq!(record.into_shape(), expected);
+    #[test]
+    fn scalar_and_null_distinguish_cardinality_and_emptiness() {
+        const SCALAR: Dataspace = Dataspace::scalar();
+        const NULL: Dataspace = Dataspace::null();
+
+        assert_eq!(SCALAR.space_type(), DataspaceType::Scalar);
+        assert_eq!(SCALAR.rank(), 0);
+        assert!(SCALAR.dimensions().is_empty());
+        assert_eq!(SCALAR.max_dimensions(), None);
+        assert_eq!(SCALAR.unlimited_dimensions(), 0);
+        assert!(!SCALAR.is_empty());
+        assert_eq!(SCALAR.num_elements(), Ok(1));
+
+        assert_eq!(NULL.space_type(), DataspaceType::Null);
+        assert_eq!(NULL.rank(), 0);
+        assert!(NULL.dimensions().is_empty());
+        assert_eq!(NULL.max_dimensions(), None);
+        assert_eq!(NULL.unlimited_dimensions(), 0);
+        assert!(NULL.is_empty());
+        assert_eq!(NULL.num_elements(), Ok(0));
     }
 
-    #[rstest::rstest]
-    #[case::two(LengthWidth::Two)]
-    #[case::four(LengthWidth::Four)]
-    #[case::eight(LengthWidth::Eight)]
-    fn truncated_dimension_arrays_report_the_first_incomplete_field(
-        #[case] width: LengthWidth,
-        #[values(Version::One, Version::Two)] version: Version,
-    ) {
-        let raw = version.body(&[3, 5, 7], Some(&[11, 13, 17]), width);
-        let size = usize::from(width.get());
-        for available in version.header_size()..raw.len() {
-            let complete = (available - version.header_size()) / size;
-            assert_eq!(
-                Dataspace::parse(&raw[..available], width).unwrap_err(),
-                FormatError::UnexpectedEof {
-                    expected: version.header_size() + (complete + 1) * size,
-                    available,
-                }
-            );
+    #[test]
+    fn dataspace_type_hashes_consistently_with_equality() {
+        for kind in [
+            DataspaceType::Scalar,
+            DataspaceType::Simple,
+            DataspaceType::Null,
+        ] {
+            let mut left = DefaultHasher::new();
+            kind.hash(&mut left);
+            let mut right = DefaultHasher::new();
+            kind.hash(&mut right);
+            assert_eq!(left.finish(), right.finish());
         }
     }
 
     #[rstest::rstest]
-    #[case::empty_header(&[], 2, FormatError::UnexpectedEof { expected: 4, available: 0 })]
-    #[case::one_header_byte(&[1], 4, FormatError::UnexpectedEof { expected: 4, available: 1 })]
-    #[case::two_header_bytes(&[2, 3], 8, FormatError::UnexpectedEof { expected: 4, available: 2 })]
-    #[case::three_header_bytes(&[1, 3, 0xff], 2, FormatError::UnexpectedEof { expected: 4, available: 3 })]
-    #[case::five_version_one_bytes(&[1, 3, 0xff, 9, 0], 4, FormatError::UnexpectedEof { expected: 8, available: 5 })]
-    #[case::six_version_one_bytes(&[1, 3, 0xff, 9, 0, 0], 8, FormatError::UnexpectedEof { expected: 8, available: 6 })]
-    #[case::seven_version_one_bytes(&[1, 3, 0xff, 9, 0, 0, 0], 2, FormatError::UnexpectedEof { expected: 8, available: 7 })]
-    #[case::empty_invalid_width(&[], 0, FormatError::InvalidLengthSize(0))]
-    #[case::version_and_type_with_invalid_width(&[9, 3, 0xff, 9], 3, FormatError::InvalidLengthSize(3))]
-    #[case::short_before_version(&[9, 3, 0xff], 2, FormatError::UnexpectedEof { expected: 4, available: 3 })]
-    #[case::version_before_type(&[9, 3, 0xff, 9], 4, FormatError::InvalidDataspaceVersion(9))]
-    #[case::version_one_reserved_header(&[1, 3, 0xff, 9], 8, FormatError::UnexpectedEof { expected: 8, available: 4 })]
-    #[case::type_before_dimensions(&[2, 3, 0xff, 9], 2, FormatError::InvalidDataspaceType(9))]
-    fn header_errors_precede_dimension_acquisition(
-        #[case] raw: &[u8],
-        #[case] width: u8,
+    #[case::scalar_with_rank(DataspaceType::Scalar, vec![1], FormatError::InvalidDataspaceRank { space_type: TYPE_SCALAR, rank: 1 })]
+    #[case::null_with_rank(DataspaceType::Null, vec![2, 3], FormatError::InvalidDataspaceRank { space_type: TYPE_NULL, rank: 2 })]
+    #[case::simple_rank_zero(DataspaceType::Simple, vec![], FormatError::InvalidDataspaceRank { space_type: TYPE_SIMPLE, rank: 0 })]
+    fn new_rejects_mismatched_space_type_and_rank(
+        #[case] space_type: DataspaceType,
+        #[case] dimensions: Vec<u64>,
         #[case] expected: FormatError,
     ) {
-        assert_eq!(
-            LengthWidth::try_from(width)
-                .and_then(|width| Dataspace::parse(raw, width))
-                .unwrap_err(),
-            expected
-        );
+        assert_eq!(Dataspace::new(space_type, dimensions, None), Err(expected));
     }
 
-    #[rstest::rstest]
-    #[case::scalar(0)]
-    #[case::null(2)]
-    fn version_two_ranked_scalar_and_null_are_rejected(
-        #[case] type_byte: u8,
-        #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] width: LengthWidth,
-    ) {
-        let mut raw = Version::Two.body(&[3, 5], None, width);
-        raw[3] = type_byte;
+    #[test]
+    fn simple_validates_maxima_length_and_bounds() {
         assert_eq!(
-            Dataspace::parse(&raw, width).unwrap_err(),
-            FormatError::InvalidDataspaceRank {
-                space_type: type_byte,
-                rank: 2
-            }
-        );
-    }
-
-    #[rstest::rstest]
-    fn version_one_permutation_completes_the_prefix(
-        #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] width: LengthWidth,
-        #[values(false, true)] maxima: bool,
-    ) {
-        let maxima = maxima.then_some([7, 9, 11]);
-        let mut raw =
-            Version::One.body(&[3, 5, 7], maxima.as_ref().map(<[u64; 3]>::as_slice), width);
-        raw[2] |= dataspace::Flags::PERMUTATION.0;
-        let size = usize::from(width.get());
-        let permutation_at = raw.len();
-        for index in [0u64, 1, 2] {
-            raw.extend_from_slice(&index.to_le_bytes()[..size]);
-        }
-        let end = raw.len();
-        raw.push(0xff);
-        let parsed = StoredDataspace::decode_prefix(&raw, width).unwrap();
-        assert_eq!(parsed.consumed(), end);
-        assert_eq!(parsed.value().dimension_range(), 8..8 + 3 * size);
-        let space = parsed.into_value().into_dataspace().unwrap();
-        assert_eq!(space.dimensions, [3, 5, 7]);
-        assert_eq!(
-            space.max_dimensions,
-            maxima.map(|values| {
-                values
-                    .map(|value| MaxExtent::fixed(value).unwrap())
-                    .to_vec()
+            Dataspace::simple(vec![3, 5], Some(vec![MaxExtent::unlimited()])),
+            Err(FormatError::InvalidDataspaceDimensionCount {
+                rank: 2,
+                dimensions: 2,
+                maximum_dimensions: Some(1),
             })
         );
-        for available in permutation_at..end {
-            let complete = (available - permutation_at) / size;
-            assert_eq!(
-                Dataspace::parse(&raw[..available], width).unwrap_err(),
-                FormatError::UnexpectedEof {
-                    expected: permutation_at + (complete + 1) * size,
-                    available
-                }
-            );
-        }
-    }
-
-    #[derive(Clone, Copy, Debug)]
-    enum Version {
-        One,
-        Two,
-    }
-
-    impl Version {
-        fn body(self, dimensions: &[u64], maxima: Option<&[u64]>, width: LengthWidth) -> Vec<u8> {
-            let rank = u8::try_from(dimensions.len()).unwrap();
-            let widths = test_util::widths::Widths::new(8, usize::from(width.get()));
-            let flags = if maxima.is_some() {
-                dataspace::Flags::MAX_DIMS
-            } else {
-                dataspace::Flags::NONE
-            };
-            match self {
-                Self::One => dataspace::v1_with_widths(rank, flags, dimensions, maxima, widths),
-                Self::Two => dataspace::v2_with_widths(
-                    rank,
-                    flags,
-                    if dimensions.is_empty() {
-                        dataspace::Kind::SCALAR
-                    } else {
-                        dataspace::Kind::SIMPLE
-                    },
-                    dimensions,
-                    maxima,
-                    widths,
-                ),
-            }
-        }
-
-        fn header_size(self) -> usize {
-            match self {
-                Self::One => dataspace::V1_HEADER_LEN,
-                Self::Two => dataspace::V2_HEADER_LEN,
-            }
-        }
-    }
-
-    #[rstest::rstest]
-    #[case::version_one(true, dataspace::V1_HEADER_LEN)]
-    #[case::version_two(false, dataspace::V2_HEADER_LEN)]
-    fn dimension_fields_exclude_maximum_extents(
-        #[case] version_one: bool,
-        #[case] start: usize,
-        #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
-    ) {
-        let widths = test_util::widths::Widths::new(8, usize::from(lengths.get()));
-        let mut encoded = if version_one {
-            dataspace::v1_with_widths(
-                2,
-                dataspace::Flags::MAX_DIMS,
-                &[3, 5],
-                Some(&[7, 9]),
-                widths,
-            )
-        } else {
-            dataspace::v2_with_widths(
-                2,
-                dataspace::Flags::MAX_DIMS,
-                dataspace::Kind::SIMPLE,
-                &[3, 5],
-                Some(&[7, 9]),
-                widths,
-            )
-        };
-        let record =
-            DataspaceRecord::decode(BorrowedBody::exact_object(&encoded), lengths).unwrap();
-        let fields = record.dimension_fields();
-        let parsed = record.into_shape();
-        assert_eq!(parsed.dimensions, [3, 5]);
         assert_eq!(
-            parsed.max_dimensions,
-            Some(vec![
-                MaxExtent::fixed(7).unwrap(),
-                MaxExtent::fixed(9).unwrap()
-            ])
+            Dataspace::simple(vec![3, u64::MAX], None),
+            Err(FormatError::DatasetDimensionUnlimited { dimension: 1 })
         );
-        assert_eq!(fields, start..start + 2 * usize::from(lengths.get()));
-        bytes::write_length_at(&mut encoded, fields.start, 6, lengths).unwrap();
-        let changed = Dataspace::parse(&encoded, lengths).unwrap();
-        assert_eq!(changed.dimensions, [6, 5]);
-        assert_eq!(changed.max_dimensions, parsed.max_dimensions);
-    }
-
-    fn record_bytes(body: &[u8]) -> Vec<u8> {
-        v2::message_record(
-            &Message::new(RecordType::DATASPACE, body),
-            HeaderFlags::default(),
-        )
-    }
-
-    fn decode_record(record: &[u8], width: LengthWidth) -> DataspaceRecord<'_> {
-        let message = MessageRecordLayout::CREATION_ORDER_UNTRACKED
-            .next_message(record, 0)
-            .unwrap()
-            .unwrap();
-        DataspaceRecord::decode(message.body_with_origin(), width).unwrap()
-    }
-
-    fn build_v1_dataspace(rank: u8, flags: u8, dims: &[u64], max_dims: Option<&[u64]>) -> Vec<u8> {
-        dataspace::v1(rank, dataspace::Flags(flags), dims, max_dims)
-    }
-
-    fn build_v2_dataspace(
-        rank: u8,
-        flags: u8,
-        type_byte: u8,
-        dims: &[u64],
-        max_dims: Option<&[u64]>,
-    ) -> Vec<u8> {
-        dataspace::v2(
-            rank,
-            dataspace::Flags(flags),
-            dataspace::Kind(type_byte),
-            dims,
-            max_dims,
-        )
-    }
-
-    #[test]
-    fn scalar_v1() {
-        let data = build_v1_dataspace(0, 0, &[], None);
-        let ds = Dataspace::parse(&data, LengthWidth::Eight).unwrap();
-        assert_eq!(ds.space_type, DataspaceType::Scalar);
-        assert_eq!(ds.rank(), 0);
-        assert!(ds.dimensions.is_empty());
-        assert!(ds.max_dimensions.is_none());
-        assert_eq!(ds.num_elements().unwrap(), ElementCount::new(1));
-    }
-
-    #[test]
-    fn null_v2() {
-        let data = build_v2_dataspace(0, 0, 2, &[], None);
-        let ds = Dataspace::parse(&data, LengthWidth::Eight).unwrap();
-        assert_eq!(ds.space_type, DataspaceType::Null);
-        assert_eq!(ds.num_elements().unwrap(), ElementCount::new(0));
-    }
-
-    #[test]
-    fn simple_1d() {
-        let data = build_v1_dataspace(1, 0, &[5], None);
-        let ds = Dataspace::parse(&data, LengthWidth::Eight).unwrap();
-        assert_eq!(ds.space_type, DataspaceType::Simple);
-        assert_eq!(ds.rank(), 1);
-        assert_eq!(ds.dimensions, vec![5]);
-        assert!(ds.max_dimensions.is_none());
-        assert_eq!(ds.num_elements().unwrap(), ElementCount::new(5));
-    }
-
-    #[test]
-    fn simple_2d() {
-        let data = build_v1_dataspace(2, 0, &[3, 4], None);
-        let ds = Dataspace::parse(&data, LengthWidth::Eight).unwrap();
-        assert_eq!(ds.rank(), 2);
-        assert_eq!(ds.dimensions, vec![3, 4]);
-        assert_eq!(ds.num_elements().unwrap(), ElementCount::new(12));
-    }
-
-    #[test]
-    fn simple_3d_with_max_dims_unlimited() {
-        let data = build_v1_dataspace(3, 0x01, &[2, 3, 4], Some(&[10, u64::MAX, 100]));
-        let ds = Dataspace::parse(&data, LengthWidth::Eight).unwrap();
-        assert_eq!(ds.rank(), 3);
-        assert_eq!(ds.dimensions, vec![2, 3, 4]);
-        let md = ds.max_dimensions.clone().unwrap();
         assert_eq!(
-            md,
-            vec![
-                MaxExtent::fixed(10).unwrap(),
-                MaxExtent::unlimited(),
-                MaxExtent::fixed(100).unwrap()
-            ]
+            Dataspace::simple(
+                vec![3, 5],
+                Some(vec![
+                    MaxExtent::fixed(4).unwrap(),
+                    MaxExtent::fixed(2).unwrap(),
+                ]),
+            ),
+            Err(FormatError::DataspaceMaximumTooSmall {
+                dimension: 1,
+                current: 5,
+                maximum: 2,
+            })
         );
-        assert_eq!(ds.num_elements().unwrap(), ElementCount::new(24));
+        let space = Dataspace::simple(
+            vec![3, 5],
+            Some(vec![MaxExtent::unlimited(), MaxExtent::fixed(5).unwrap()]),
+        )
+        .unwrap();
+        assert_eq!(space.rank(), 2);
+        assert_eq!(space.dimensions(), &[3, 5]);
+        assert_eq!(
+            space.max_dimensions(),
+            Some(&[MaxExtent::unlimited(), MaxExtent::fixed(5).unwrap()][..])
+        );
+        assert_eq!(space.unlimited_dimensions(), 1);
+        assert!(!space.is_empty());
+        assert_eq!(space.num_elements(), Ok(15));
     }
 
     #[rstest::rstest]
@@ -747,135 +410,26 @@ mod tests {
     #[case::exact_limit(&[u64::MAX / 3, 3], u64::MAX)]
     #[case::zero_after_overflow(&[u64::MAX - 1, 2, 0], 0)]
     #[case::zero_before_overflow(&[0, u64::MAX - 1, 2], 0)]
-    fn cardinality_preserves_zero_and_exact_products(
+    fn num_elements_preserves_zero_and_exact_products(
         #[case] dimensions: &[u64],
         #[case] expected: u64,
     ) {
-        let data = dataspace::v2(
-            u8::try_from(dimensions.len()).unwrap(),
-            dataspace::Flags::NONE,
-            dataspace::Kind::SIMPLE,
-            dimensions,
-            None,
-        );
-        let dataspace = Dataspace::parse(&data, LengthWidth::Eight).unwrap();
-        assert_eq!(dataspace.space_type, DataspaceType::Simple);
-        assert_eq!(
-            dataspace.num_elements().unwrap(),
-            ElementCount::new(expected)
-        );
+        let space = Dataspace::simple(dimensions.to_vec(), None).unwrap();
+        assert_eq!(space.is_empty(), expected == 0);
+        assert_eq!(space.num_elements(), Ok(expected));
+        assert_eq!(space.element_count(), Ok(ElementCount::new(expected)));
     }
 
     #[test]
-    fn num_elements_reports_the_first_overflow() {
-        let data = build_v1_dataspace(3, 0, &[1 << 40, 1 << 40, 1 << 40], None);
-        let ds = Dataspace::parse(&data, LengthWidth::Eight).unwrap();
+    fn num_elements_reports_first_overflow() {
+        let space = Dataspace::simple(vec![1 << 40, 1 << 40, 1 << 40], None).unwrap();
         assert_eq!(
-            ds.num_elements().unwrap_err(),
-            FormatError::DataspaceElementCountOverflow {
+            space.num_elements(),
+            Err(FormatError::DataspaceElementCountOverflow {
                 count: 1 << 40,
-                dimension: 1 << 40
-            }
+                dimension: 1 << 40,
+            })
         );
-    }
-
-    #[test]
-    fn v2_simple() {
-        let data = build_v2_dataspace(1, 0, 1, &[7], None);
-        let ds = Dataspace::parse(&data, LengthWidth::Eight).unwrap();
-        assert_eq!(ds.space_type, DataspaceType::Simple);
-        assert_eq!(ds.dimensions, vec![7]);
-    }
-
-    #[test]
-    fn v2_scalar() {
-        let data = build_v2_dataspace(0, 0, 0, &[], None);
-        let ds = Dataspace::parse(&data, LengthWidth::Eight).unwrap();
-        assert_eq!(ds.space_type, DataspaceType::Scalar);
-        assert_eq!(ds.num_elements().unwrap(), ElementCount::new(1));
-    }
-
-    #[test]
-    fn v1_with_4byte_length() {
-        let mut buf = Vec::new();
-        buf.push(1); // version
-        buf.push(1); // rank
-        buf.push(0); // flags
-        buf.push(0); // reserved
-        buf.extend_from_slice(&[0u8; 4]); // reserved(4)
-        buf.extend_from_slice(&10u32.to_le_bytes()); // dim with length_size=4
-        let ds = Dataspace::parse(&buf, LengthWidth::Four).unwrap();
-        assert_eq!(ds.dimensions, vec![10]);
-    }
-
-    #[test]
-    fn truncated_data_error() {
-        let data = [1u8, 2]; // too short
-        let err = Dataspace::parse(&data, LengthWidth::Eight).unwrap_err();
-        assert_eq!(
-            err,
-            FormatError::UnexpectedEof {
-                expected: 4,
-                available: 2
-            }
-        );
-    }
-
-    #[test]
-    fn invalid_version_error() {
-        let data = [5u8, 0, 0, 0, 0, 0, 0, 0];
-        let err = Dataspace::parse(&data, LengthWidth::Eight).unwrap_err();
-        assert_eq!(err, FormatError::InvalidDataspaceVersion(5));
-    }
-
-    #[test]
-    fn invalid_v2_type_error() {
-        let data = build_v2_dataspace(0, 0, 5, &[], None);
-        let err = Dataspace::parse(&data, LengthWidth::Eight).unwrap_err();
-        assert_eq!(err, FormatError::InvalidDataspaceType(5));
-    }
-
-    #[test]
-    fn v1_with_max_dims() {
-        let data = build_v1_dataspace(1, 0x01, &[5], Some(&[10]));
-        let ds = Dataspace::parse(&data, LengthWidth::Eight).unwrap();
-        assert_eq!(ds.max_dimensions, Some(vec![MaxExtent::fixed(10).unwrap()]));
-    }
-
-    #[test]
-    fn all_ones_max_dimension_is_unlimited_only_at_eight_bytes() {
-        let eight = build_v1_dataspace(1, 0x01, &[5], Some(&[u64::MAX]));
-        let ds = Dataspace::parse(&eight, LengthWidth::Eight).unwrap();
-        assert_eq!(ds.max_dimensions, Some(vec![MaxExtent::unlimited()]));
-
-        // Four bytes cannot hold `H5S_UNLIMITED`: the C library zero-extends
-        // the field, so all ones in four bytes is the finite maximum 2^32 - 1.
-        let mut four = Vec::new();
-        four.extend_from_slice(&[1, 1, 0x01, 0]);
-        four.extend_from_slice(&[0u8; 4]);
-        four.extend_from_slice(&5u32.to_le_bytes());
-        four.extend_from_slice(&u32::MAX.to_le_bytes());
-        let ds = Dataspace::parse(&four, LengthWidth::Four).unwrap();
-        assert_eq!(
-            ds.max_dimensions,
-            Some(vec![MaxExtent::fixed(u64::from(u32::MAX)).unwrap()])
-        );
-    }
-
-    #[test]
-    fn serialize_writes_all_ones_for_an_unlimited_maximum() {
-        let ds = Dataspace::simple(
-            vec![4, 6],
-            Some(vec![MaxExtent::unlimited(), MaxExtent::fixed(6).unwrap()]),
-        )
-        .unwrap();
-        let bytes = write::Dataspace::new(&ds, LengthWidth::Eight)
-            .unwrap()
-            .to_bytes();
-        assert_eq!(bytes[..4], [2, 2, 0x01, 1]);
-        assert_eq!(bytes[20..28], u64::MAX.to_le_bytes());
-        assert_eq!(bytes[28..36], 6u64.to_le_bytes());
-        assert_eq!(Dataspace::parse(&bytes, LengthWidth::Eight).unwrap(), ds);
     }
 
     #[test]
@@ -902,32 +456,6 @@ mod tests {
             grown.extensible_max_dimensions(),
             Some(&[MaxExtent::fixed(4).unwrap(), MaxExtent::unlimited()][..])
         );
-    }
-
-    #[rstest::rstest]
-    #[case::empty_simple(&[], None, FormatError::InvalidDataspaceRank { space_type: TYPE_SIMPLE, rank: 0 })]
-    #[case::unlimited_current(&[3, u64::MAX], None, FormatError::DatasetDimensionUnlimited { dimension: 1 })]
-    #[case::small_maximum(&[3, 5], Some([4, 2].as_slice()), FormatError::DataspaceMaximumTooSmall { dimension: 1, current: 5, maximum: 2 })]
-    fn semantic_conversion_rejects_invalid_simple_extents(
-        #[case] dimensions: &[u64],
-        #[case] maxima: Option<&[u64]>,
-        #[case] expected: FormatError,
-    ) {
-        let flags = if maxima.is_some() {
-            dataspace::Flags::MAX_DIMS
-        } else {
-            dataspace::Flags::NONE
-        };
-        let bytes = dataspace::v2(
-            u8::try_from(dimensions.len()).unwrap(),
-            flags,
-            dataspace::Kind::SIMPLE,
-            dimensions,
-            maxima,
-        );
-        let stored = StoredDataspace::decode_prefix(&bytes, LengthWidth::Eight).unwrap();
-        assert_eq!(stored.consumed(), bytes.len());
-        assert_eq!(stored.into_value().into_dataspace().unwrap_err(), expected);
     }
 
     #[test]
@@ -973,13 +501,5 @@ mod tests {
         assert_eq!(shape.dimensions(), [3, 4]);
         shape.set_first_dimension(5).unwrap();
         assert_eq!(shape.dimensions(), [5, 4]);
-    }
-
-    #[test]
-    fn max_extent_reports_its_size_and_bounds_a_dimension() {
-        assert_eq!(MaxExtent::fixed(7).unwrap().size(), Some(7));
-        assert_eq!(MaxExtent::unlimited().size(), None);
-        assert!(!MaxExtent::fixed(7).unwrap().is_unlimited());
-        assert!(MaxExtent::unlimited().is_unlimited());
     }
 }

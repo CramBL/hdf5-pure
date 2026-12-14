@@ -19,6 +19,7 @@ use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::ExtensibleArrayHeader;
 use hdf5_pure_metadata::__private::AddressMap;

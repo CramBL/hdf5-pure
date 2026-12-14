@@ -24,6 +24,8 @@ use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_format::__private::DataspaceExt;
+use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::FillValueView;
 use hdf5_pure_format::__private::HeaderMessage;
 use hdf5_pure_format::__private::Narrow;
@@ -203,7 +205,7 @@ impl WriteEngine {
                 HeapReferences::Located(slots) => {
                     self.collect_element_collections(
                         &attribute.raw_data,
-                        attribute.dataspace.num_elements()?,
+                        attribute.dataspace.element_count()?,
                         &slots,
                         referenced,
                     )?;
@@ -320,7 +322,7 @@ impl WriteEngine {
             RawReadStorage::Compact { data } => {
                 self.collect_element_collections(
                     data,
-                    spec.dataspace().num_elements()?,
+                    spec.dataspace().element_count()?,
                     slots,
                     referenced,
                 )?;

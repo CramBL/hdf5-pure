@@ -9,7 +9,7 @@ use core::num::{NonZeroU32, NonZeroUsize};
 
 use crate::convert::Narrow;
 use crate::data_layout::{DataLayout, read};
-use crate::dataspace::{Dataspace, DataspaceType};
+use crate::dataspace::{Dataspace, DataspaceExt, DataspaceType};
 use crate::datatype::{self, read as datatype_read};
 use crate::width::OffsetWidth;
 use crate::{Datatype, FormatError, MaxExtent};

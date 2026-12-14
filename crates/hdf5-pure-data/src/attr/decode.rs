@@ -7,7 +7,9 @@ use hdf5_pure_core::{
     AttrValue, CharacterSet, Datatype, FormatError, OffsetWidth, VariableLengthType,
     VlenStringReadOptions,
 };
-use hdf5_pure_format::__private::{Dataspace, DataspaceType, Narrow, VariableLengthDescriptor};
+use hdf5_pure_format::__private::{
+    Dataspace, DataspaceExt, DataspaceType, Narrow, VariableLengthDescriptor,
+};
 
 use crate::decode;
 use crate::fixed_string;
@@ -97,7 +99,7 @@ pub fn decode_stored_attr_value(
             Datatype::VariableLength(kind) if vl_data::is_vlen_string_datatype(datatype) => {
                 let descriptors = CheckedVlDescriptors::parse(
                     raw_data,
-                    dataspace.num_elements()?,
+                    dataspace.element_count()?,
                     offset_width,
                     VlenStringReadOptions::default(),
                 )?;

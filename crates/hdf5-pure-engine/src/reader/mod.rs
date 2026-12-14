@@ -53,6 +53,7 @@ use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_format::__private::DataspaceExt;
 use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FillValueMessage;
@@ -6676,7 +6677,7 @@ the same commit to replace it",
             return Ok(out);
         }
 
-        let values = ds.num_elements()?.to_usize()?;
+        let values = ds.element_count()?.to_usize()?;
 
         // One pass for the whole sweep, not one per window: the sweep visits each
         // chunk exactly once, so a window that offered its chunks to a cache
@@ -6810,7 +6811,7 @@ the same commit to replace it",
         let raw = self.read_raw()?;
         Ok(data::vlen_string_payload_size(
             &raw,
-            dataspace.num_elements()?,
+            dataspace.element_count()?,
             self.file.widths.offsets,
         )?)
     }
@@ -6899,7 +6900,7 @@ the same commit to replace it",
             }
             .into());
         }
-        let count = self.dataspace()?.num_elements()?;
+        let count = self.dataspace()?.element_count()?;
         data::check_vlen_element_limit(options, count)?;
         let raw = self.read_raw()?;
         Ok(CheckedVlDescriptors::parse(
@@ -6948,7 +6949,7 @@ the same commit to replace it",
                 FormatError::VlDataError("non-string VL base type has zero size".into()).into(),
             );
         }
-        let count = self.dataspace()?.num_elements()?;
+        let count = self.dataspace()?.element_count()?;
         data::check_vlen_element_limit(options, count)?;
         let raw = self.read_raw()?;
         let descriptors =
