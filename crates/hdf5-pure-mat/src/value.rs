@@ -1,7 +1,8 @@
-//! Typed scalar, numeric vector, and complex vector intermediates shared by MAT serialization.
+//! Typed value intermediates shared by MAT v7.3 `serde` serialization and deserialization.
 
 use alloc::boxed::Box;
 use alloc::format;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
@@ -95,6 +96,38 @@ pub(crate) enum NumVec {
 }
 
 impl NumVec {
+    pub(crate) fn empty_with_tag(tag: ScalarTag) -> Self {
+        match tag {
+            ScalarTag::Bool => Self::Bool(Vec::new()),
+            ScalarTag::F32 => Self::F32(Vec::new()),
+            ScalarTag::F64 => Self::F64(Vec::new()),
+            ScalarTag::I8 => Self::I8(Vec::new()),
+            ScalarTag::I16 => Self::I16(Vec::new()),
+            ScalarTag::I32 => Self::I32(Vec::new()),
+            ScalarTag::I64 => Self::I64(Vec::new()),
+            ScalarTag::U8 => Self::U8(Vec::new()),
+            ScalarTag::U16 => Self::U16(Vec::new()),
+            ScalarTag::U32 => Self::U32(Vec::new()),
+            ScalarTag::U64 => Self::U64(Vec::new()),
+        }
+    }
+
+    pub(crate) fn from_single(value: ScalarNum) -> Self {
+        match value {
+            ScalarNum::Bool(b) => Self::Bool(vec![b]),
+            ScalarNum::F32(x) => Self::F32(vec![x]),
+            ScalarNum::F64(x) => Self::F64(vec![x]),
+            ScalarNum::I8(x) => Self::I8(vec![x]),
+            ScalarNum::I16(x) => Self::I16(vec![x]),
+            ScalarNum::I32(x) => Self::I32(vec![x]),
+            ScalarNum::I64(x) => Self::I64(vec![x]),
+            ScalarNum::U8(x) => Self::U8(vec![x]),
+            ScalarNum::U16(x) => Self::U16(vec![x]),
+            ScalarNum::U32(x) => Self::U32(vec![x]),
+            ScalarNum::U64(x) => Self::U64(vec![x]),
+        }
+    }
+
     pub(crate) fn with_capacity_for_tag(tag: ScalarTag, capacity: usize) -> Self {
         match tag {
             ScalarTag::Bool => Self::Bool(Vec::with_capacity(capacity)),
@@ -147,6 +180,30 @@ impl NumVec {
         Ok(())
     }
 
+    /// Removes and returns up to `count` leading elements.
+    pub(crate) fn split_off_front(&mut self, count: usize) -> Self {
+        macro_rules! split {
+            ($variant:ident, $vec:expr) => {{
+                let take = count.min($vec.len());
+                let tail = $vec.split_off(take);
+                Self::$variant(mem::replace($vec, tail))
+            }};
+        }
+        match self {
+            Self::Bool(v) => split!(Bool, v),
+            Self::F32(v) => split!(F32, v),
+            Self::F64(v) => split!(F64, v),
+            Self::I8(v) => split!(I8, v),
+            Self::I16(v) => split!(I16, v),
+            Self::I32(v) => split!(I32, v),
+            Self::I64(v) => split!(I64, v),
+            Self::U8(v) => split!(U8, v),
+            Self::U16(v) => split!(U16, v),
+            Self::U32(v) => split!(U32, v),
+            Self::U64(v) => split!(U64, v),
+        }
+    }
+
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Bool(v) => v.len(),
@@ -183,6 +240,38 @@ impl NumVec {
         }
     }
 
+    pub(crate) fn get(&self, index: usize) -> Option<ScalarNum> {
+        match self {
+            Self::Bool(v) => v.get(index).copied().map(ScalarNum::Bool),
+            Self::F32(v) => v.get(index).copied().map(ScalarNum::F32),
+            Self::F64(v) => v.get(index).copied().map(ScalarNum::F64),
+            Self::I8(v) => v.get(index).copied().map(ScalarNum::I8),
+            Self::I16(v) => v.get(index).copied().map(ScalarNum::I16),
+            Self::I32(v) => v.get(index).copied().map(ScalarNum::I32),
+            Self::I64(v) => v.get(index).copied().map(ScalarNum::I64),
+            Self::U8(v) => v.get(index).copied().map(ScalarNum::U8),
+            Self::U16(v) => v.get(index).copied().map(ScalarNum::U16),
+            Self::U32(v) => v.get(index).copied().map(ScalarNum::U32),
+            Self::U64(v) => v.get(index).copied().map(ScalarNum::U64),
+        }
+    }
+
+    pub(crate) fn transposed(self, rows: usize, cols: usize) -> Self {
+        match self {
+            Self::Bool(v) => Self::Bool(transpose::transpose_scalars(rows, cols, &v)),
+            Self::F32(v) => Self::F32(transpose::transpose_scalars(rows, cols, &v)),
+            Self::F64(v) => Self::F64(transpose::transpose_scalars(rows, cols, &v)),
+            Self::I8(v) => Self::I8(transpose::transpose_scalars(rows, cols, &v)),
+            Self::I16(v) => Self::I16(transpose::transpose_scalars(rows, cols, &v)),
+            Self::I32(v) => Self::I32(transpose::transpose_scalars(rows, cols, &v)),
+            Self::I64(v) => Self::I64(transpose::transpose_scalars(rows, cols, &v)),
+            Self::U8(v) => Self::U8(transpose::transpose_scalars(rows, cols, &v)),
+            Self::U16(v) => Self::U16(transpose::transpose_scalars(rows, cols, &v)),
+            Self::U32(v) => Self::U32(transpose::transpose_scalars(rows, cols, &v)),
+            Self::U64(v) => Self::U64(transpose::transpose_scalars(rows, cols, &v)),
+        }
+    }
+
     pub(crate) fn into_scalars(self) -> Box<dyn Iterator<Item = ScalarNum>> {
         macro_rules! stream {
             ($v:expr, $ctor:path) => {
@@ -214,6 +303,13 @@ macro_rules! complex_kinds {
         }
 
         impl ComplexTag {
+            pub(crate) fn from_class(class: MatClass) -> Option<Self> {
+                match class {
+                    $(MatClass::$class => Some(Self::$variant),)*
+                    MatClass::Cell | MatClass::Char | MatClass::Logical | MatClass::Struct => None,
+                }
+            }
+
             pub(crate) fn class(self) -> MatClass {
                 match self {
                     $(Self::$variant => MatClass::$class,)*
@@ -238,6 +334,23 @@ macro_rules! complex_kinds {
                         Some(Self::$variant(re, im))
                     })*
                     _ => None,
+                }
+            }
+
+            pub(crate) fn from_real(tag: ComplexTag, re: ScalarNum) -> Option<Self> {
+                match (tag, re) {
+                    $((ComplexTag::$variant, ScalarNum::$variant(re)) => {
+                        Some(Self::$variant(re, <$ty>::default()))
+                    })*
+                    _ => None,
+                }
+            }
+
+            pub(crate) fn components(self) -> (ScalarNum, ScalarNum) {
+                match self {
+                    $(Self::$variant(re, im) => {
+                        (ScalarNum::$variant(re), ScalarNum::$variant(im))
+                    })*
                 }
             }
 
@@ -311,6 +424,50 @@ macro_rules! complex_kinds {
                 }
             }
 
+            /// Decodes `count` contiguous little-endian `(real, imag)` pairs for `tag` from the
+            /// front of `bytes`.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`MatError::Custom`] if `count` overflows the pair byte length or if
+            /// `bytes` has fewer bytes than `count` pairs require.
+            pub(crate) fn from_le_bytes(
+                tag: ComplexTag,
+                count: usize,
+                bytes: &[u8],
+            ) -> Result<Self, MatError> {
+                match tag {
+                    $(ComplexTag::$variant => {
+                        const WIDTH: usize = mem::size_of::<$ty>();
+                        let needed = count.checked_mul(2 * WIDTH).ok_or_else(|| {
+                            MatError::Custom(format!(
+                                "complex {} element count {count} overflows byte length",
+                                ComplexTag::$variant.class().as_str(),
+                            ))
+                        })?;
+                        let Some(slice) = bytes.get(..needed) else {
+                            return Err(MatError::Custom(format!(
+                                "complex {} raw bytes too short: need {needed}, have {}",
+                                ComplexTag::$variant.class().as_str(),
+                                bytes.len(),
+                            )));
+                        };
+                        let pairs: Vec<($ty, $ty)> = slice
+                            .chunks_exact(2 * WIDTH)
+                            .map(|pair| {
+                                let (re, im) = pair.split_at(WIDTH);
+                                let mut re_bytes = [0u8; WIDTH];
+                                let mut im_bytes = [0u8; WIDTH];
+                                re_bytes.copy_from_slice(re);
+                                im_bytes.copy_from_slice(im);
+                                (<$ty>::from_le_bytes(re_bytes), <$ty>::from_le_bytes(im_bytes))
+                            })
+                            .collect();
+                        Ok(Self::$variant(pairs))
+                    })*
+                }
+            }
+
             pub(crate) fn push(&mut self, value: ComplexNum) -> Result<(), MatError> {
                 match (self, value) {
                     $((Self::$variant(v), ComplexNum::$variant(re, im)) => v.push((re, im)),)*
@@ -327,6 +484,17 @@ macro_rules! complex_kinds {
                 Ok(())
             }
 
+            /// Removes and returns up to `count` leading pairs.
+            pub(crate) fn split_off_front(&mut self, count: usize) -> Self {
+                match self {
+                    $(Self::$variant(v) => {
+                        let take = count.min(v.len());
+                        let tail = v.split_off(take);
+                        Self::$variant(mem::replace(v, tail))
+                    })*
+                }
+            }
+
             pub(crate) fn len(&self) -> usize {
                 match self {
                     $(Self::$variant(v) => v.len(),)*
@@ -336,6 +504,14 @@ macro_rules! complex_kinds {
             pub(crate) fn tag(&self) -> ComplexTag {
                 match self {
                     $(Self::$variant(_) => ComplexTag::$variant,)*
+                }
+            }
+
+            pub(crate) fn get(&self, index: usize) -> Option<ComplexNum> {
+                match self {
+                    $(Self::$variant(v) => {
+                        v.get(index).map(|&(re, im)| ComplexNum::$variant(re, im))
+                    })*
                 }
             }
 
@@ -371,6 +547,61 @@ complex_kinds! {
     U64 => u64, UInt64,
 }
 
+/// Decoded MAT v7.3 value tree produced by the reader before `serde` deserialization.
+///
+/// Matrices and struct arrays store their elements in row-major order after transposing from
+/// MATLAB's column-major on-disk layout.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum MatValue {
+    Cell(Vec<MatValue>),
+    ComplexMatrix {
+        rows: usize,
+        cols: usize,
+        pairs: ComplexVec,
+    },
+    ComplexScalar(ComplexNum),
+    ComplexVec1D(ComplexVec),
+    EmptyStructArray,
+    Matrix {
+        rows: usize,
+        cols: usize,
+        vec: NumVec,
+    },
+    Opaque {
+        class_name: String,
+        fields: Vec<(String, MatValue)>,
+    },
+    Scalar(ScalarNum),
+    String(String),
+    Struct(Vec<(String, MatValue)>),
+    StructArray {
+        rows: usize,
+        cols: usize,
+        elements: Vec<Vec<(String, MatValue)>>,
+    },
+    Vec1D(NumVec),
+}
+
+impl MatValue {
+    /// Returns a description of this value's MATLAB kind for error messages.
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::Cell(_) => "cell array",
+            Self::ComplexMatrix { .. } => "complex matrix",
+            Self::ComplexScalar(_) => "complex scalar",
+            Self::ComplexVec1D(_) => "complex vector",
+            Self::EmptyStructArray => "empty struct array",
+            Self::Matrix { .. } => "2-D matrix",
+            Self::Opaque { .. } => "opaque object",
+            Self::Scalar(_) => "scalar",
+            Self::String(_) => "string",
+            Self::Struct(_) => "struct",
+            Self::StructArray { .. } => "struct array",
+            Self::Vec1D(_) => "1-D vector",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use alloc::vec;
@@ -404,6 +635,39 @@ mod tests {
         assert_eq!(
             ComplexVec::from_native_bytes(ComplexTag::U8, &[]).unwrap(),
             ComplexVec::U8(Vec::new()),
+        );
+    }
+
+    #[test]
+    fn from_le_bytes_decodes_little_endian_pairs() {
+        let pair = [1i16.to_le_bytes(), (-2i16).to_le_bytes()].concat();
+        assert_eq!(
+            ComplexVec::from_le_bytes(ComplexTag::I16, 1, &pair).unwrap(),
+            ComplexVec::I16(vec![(1, -2)]),
+        );
+    }
+
+    #[test]
+    fn from_le_bytes_rejects_short_payload() {
+        let err = ComplexVec::from_le_bytes(ComplexTag::I16, 2, &[0u8; 6]).unwrap_err();
+        let MatError::Custom(message) = err else {
+            panic!("expected Custom, got {err:?}");
+        };
+        assert_eq!(message, "complex int16 raw bytes too short: need 8, have 6");
+    }
+
+    #[test]
+    fn from_le_bytes_rejects_overflowing_element_count() {
+        let err = ComplexVec::from_le_bytes(ComplexTag::F64, usize::MAX, &[]).unwrap_err();
+        let MatError::Custom(message) = err else {
+            panic!("expected Custom, got {err:?}");
+        };
+        assert_eq!(
+            message,
+            format!(
+                "complex double element count {} overflows byte length",
+                usize::MAX
+            )
         );
     }
 }
