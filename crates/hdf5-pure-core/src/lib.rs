@@ -78,6 +78,7 @@ mod zfp_rate;
 #[doc(hidden)]
 pub mod __private;
 
+pub use address::Address;
 pub use address::BaseAddress;
 pub use address::DecodedRelativeAddress;
 #[expect(

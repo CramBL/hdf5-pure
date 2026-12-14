@@ -348,6 +348,35 @@ fn width_and_undefined_address_apis_are_public() {
     );
 }
 
+#[test]
+fn sealed_address_trait_supports_generic_physical_and_relative_operations() {
+    fn require_core_address<A: hdf5_pure_core::Address>() {}
+    fn span_end_and_distance<A: hdf5_pure::Address>(start: A, length: u64) -> (A, u64) {
+        require_core_address::<A>();
+        let range = hdf5_pure::AddressRange::new(start, length).unwrap();
+        let end = start.checked_add(length).unwrap();
+        assert!(range.start() == start);
+        assert!(range.end() == end);
+        assert!(end.checked_sub(length) == Some(start));
+        (end, end.distance_from(start).unwrap())
+    }
+
+    let physical_start = hdf5_pure::PhysicalAddress::new(512);
+    let (physical_end, physical_distance) = span_end_and_distance(physical_start, 96);
+    assert_eq!(physical_end, hdf5_pure::PhysicalAddress::new(608));
+    assert_eq!(physical_distance, 96);
+
+    let relative_start = hdf5_pure::RelativeAddress::undefined(hdf5_pure::OffsetWidth::Two)
+        .checked_sub(15)
+        .unwrap();
+    let (relative_end, relative_distance) = span_end_and_distance(relative_start, 15);
+    assert_eq!(
+        relative_end,
+        hdf5_pure::RelativeAddress::undefined(hdf5_pure::OffsetWidth::Two)
+    );
+    assert_eq!(relative_distance, 15);
+}
+
 #[rstest::rstest]
 #[case::logical_data(
     FormatError::LogicalDataSizeMismatch { expected: 4_294_967_312, actual: 4_294_967_328 },

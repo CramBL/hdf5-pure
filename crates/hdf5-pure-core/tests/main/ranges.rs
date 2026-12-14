@@ -1,7 +1,7 @@
 use core::fmt::Debug;
 
-use hdf5_pure_core::__private::{Address, MetadataBytesExt, MetadataFrame, RelativeAddressExt};
-use hdf5_pure_core::{AddressRange, FormatError, PhysicalAddress, RelativeAddress};
+use hdf5_pure_core::__private::{MetadataBytesExt, MetadataFrame, RelativeAddressExt};
+use hdf5_pure_core::{Address, AddressRange, FormatError, PhysicalAddress, RelativeAddress};
 use rstest::rstest;
 
 #[rstest]

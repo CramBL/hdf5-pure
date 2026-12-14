@@ -405,11 +405,28 @@ impl RelativeAddressExt for RelativeAddress {
 
 /// Checked byte arithmetic within one address coordinate system.
 ///
-/// Only [`RelativeAddress`] and [`PhysicalAddress`] implement this trait. Workspace crates import
-/// it from the hidden `__private` module, outside the supported public API.
+/// Callers bound a type parameter on this trait to write functions generic over
+/// [`PhysicalAddress`], [`RelativeAddress`], or [`AddressRange`](crate::AddressRange) without
+/// mixing coordinate systems.
 ///
-/// Arithmetic is provided by a single blanket implementation for the sealed coordinate
-/// representations. Separate implementations for individual coordinate types are prohibited.
+/// This trait is sealed and implemented only for [`PhysicalAddress`] and [`RelativeAddress`].
+/// Downstream crates cannot implement it for other types.
+///
+/// # Examples
+///
+/// ```
+/// use hdf5_pure_core::{Address, AddressRange, FormatError, PhysicalAddress};
+///
+/// fn next_range<A: Address>(start: A, length: u64) -> Result<AddressRange<A>, FormatError> {
+///     let shifted = start.checked_add(length)?;
+///     AddressRange::new(shifted, length)
+/// }
+///
+/// let range = next_range(PhysicalAddress::new(512), 64)?;
+/// assert_eq!(range.start(), PhysicalAddress::new(576));
+/// assert_eq!(range.end().distance_from(range.start()), Some(64));
+/// # Ok::<(), FormatError>(())
+/// ```
 pub trait Address: sealed::AddressRepresentation {
     /// Returns the position `length` bytes after this one.
     ///
@@ -419,10 +436,12 @@ pub trait Address: sealed::AddressRepresentation {
     fn checked_add(self, length: u64) -> Result<Self, FormatError>;
 
     /// Returns the position `length` bytes before this one, or `None` if it would be below zero.
+    #[must_use]
     fn checked_sub(self, length: u64) -> Option<Self>;
 
     /// Returns the byte distance from `earlier` to this position, or `None` if `earlier` is
     /// greater.
+    #[must_use]
     fn distance_from(self, earlier: Self) -> Option<u64>;
 }
 

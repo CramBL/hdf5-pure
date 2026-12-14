@@ -247,3 +247,23 @@ fn sealed_variants_keep_their_attribute() {
         );
     }
 }
+
+#[test]
+fn sealed_address_trait_keeps_private_supertrait() {
+    fn _live<A: hdf5_pure::Address>(address: A) -> Option<u64> {
+        address.distance_from(address)
+    }
+    assert_eq!(_live(hdf5_pure::PhysicalAddress::new(0)), Some(0));
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let src = std::fs::read_to_string(root.join("crates/hdf5-pure-core/src/address.rs"))
+        .expect("cannot read crates/hdf5-pure-core/src/address.rs");
+    assert!(
+        src.contains("pub trait Address: sealed::AddressRepresentation {"),
+        "Address must stay bounded by its private sealed::AddressRepresentation supertrait"
+    );
+    assert!(
+        src.contains("\nmod sealed {"),
+        "Address's sealing module must remain private"
+    );
+}

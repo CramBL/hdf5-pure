@@ -3,7 +3,6 @@
 //! This module serves the workspace crates only. It is outside the crate's compatibility
 //! guarantee and may change in any release.
 
-pub use crate::address::Address;
 pub use crate::address::BaseAddressExt;
 pub use crate::address::DecodedRelativeAddress;
 pub use crate::address::RelativeAddressExt;

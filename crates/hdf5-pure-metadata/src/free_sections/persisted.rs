@@ -2,12 +2,12 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::Address;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::Address;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpaceStrategy;

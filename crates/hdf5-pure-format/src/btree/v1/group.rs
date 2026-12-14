@@ -1,6 +1,7 @@
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::{Address, ReadAt};
+use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::Address;
 
 use super::header::{self, BTreeV1NodeHeader, BTreeV1NodeType};
 use crate::address::RelativeAddress;

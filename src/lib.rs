@@ -570,6 +570,8 @@ pub use hdf5_pure_core::TraversalLimit;
 pub use hdf5_pure_engine::{Error, HeapCompactionState};
 
 #[doc(inline)]
+pub use hdf5_pure_core::Address;
+#[doc(inline)]
 pub use hdf5_pure_core::AddressRange;
 #[doc(inline)]
 pub use hdf5_pure_core::BaseAddress;
