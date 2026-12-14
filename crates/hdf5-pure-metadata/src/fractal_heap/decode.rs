@@ -372,7 +372,7 @@ impl<'h> HeapObjectState<'h> {
                     let region = FileRegion::new(range, &bytes)?;
                     let object = reference.parse_object(region, heap_offset, object_length)?;
                     if require_checksum {
-                        reference.parse_checked(region)?;
+                        reference.parse(region)?;
                         self.validated_direct.insert(direct.address());
                         return Ok(object.parse(region)?.to_vec());
                     }

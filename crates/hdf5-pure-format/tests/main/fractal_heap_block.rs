@@ -112,13 +112,6 @@ fn direct_decode_frame_applies_verification_policy_separately_from_checksum_pres
         FormatError::ChecksumMismatch { expected, computed }
     );
 
-    let feature_context =
-        base_context.with_checksum_policy(FractalHeapChecksumPolicy::FeatureControlled);
-    assert_eq!(
-        FractalHeapDirectBlockView::decode_frame(&frame, feature_context).unwrap_err(),
-        FormatError::ChecksumMismatch { expected, computed }
-    );
-
     let skip_context = base_context.with_checksum_policy(FractalHeapChecksumPolicy::Skip);
     let skipped = FractalHeapDirectBlockView::decode_frame(&frame, skip_context).unwrap();
     assert_eq!(skipped.bytes(), frame.as_slice());
@@ -330,7 +323,7 @@ fn prefix_and_object_parsing_remain_distinct_from_checked_direct_block_decoding(
         &[0x5A; 3]
     );
     assert_eq!(
-        reference.parse_checked(region).unwrap_err(),
+        reference.parse(region).unwrap_err(),
         FormatError::ChecksumMismatch {
             expected: stored,
             computed,

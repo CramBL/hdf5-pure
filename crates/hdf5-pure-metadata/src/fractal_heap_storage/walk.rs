@@ -116,12 +116,11 @@ pub enum FractalHeapAllocation {
 /// The walker resolves stored addresses against [`ReadAt::metadata_origin`] for parsing.
 /// It preserves metadata borrowing, shared ownership, and physical ranges. Owned extents use
 /// stored coordinates. The walker bounds every allocation and parses managed blocks through
-/// [`FractalHeapBlockLayout`]. Checksummed direct blocks are read and validated in full,
-/// regardless of the `checksum` feature. Direct blocks without checksums require only their prefix.
-/// A filtered direct block is read at its filtered size and decoded, and its decoded bytes are
-/// validated in full.
-/// Managed-space manager headers and section lists also require checksum validation, regardless
-/// of the `checksum` feature. The walker reads only the used section-list bytes and accounts for
+/// [`FractalHeapBlockLayout`]. Checksummed direct blocks are read and verified in full. Direct
+/// blocks without checksums require only their prefix. A filtered direct block is read at its
+/// filtered size and decoded, and its decoded bytes are verified in full.
+/// The walker also verifies checksums on managed-space manager headers and section lists, reads
+/// only the used section-list bytes, and accounts for
 /// the complete allocation. Huge-object payload contents are omitted from the reads.
 /// The walker decodes huge-object tracker types 1 through 4 and records payload extents at their
 /// encoded lengths. It checks the header's huge-object size total against the sum of decoded
@@ -292,7 +291,7 @@ impl<'a, 'e> ManagedStorageWalk<'a, 'e> {
         let bytes = heap_source.read_range(range)?;
         let region = bytes.region();
         if checksummed {
-            reference.parse_checked(region)?;
+            reference.parse(region)?;
         } else {
             reference.parse_prefix(region)?;
         }
@@ -359,7 +358,7 @@ fn collect_managed_fsm_storage(
     let extent = extent_in_source(source, address, reference.range().length())?;
     let range = reference.parse_range();
     let bytes = heap_source.read_range(range)?;
-    let frame = reference.parse_checked(bytes.region())?;
+    let frame = reference.parse(bytes.region())?;
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, heap)?;
     let frame = manager.header();
     allocations.push((extent, FractalHeapAllocation::ManagedFsmHeader));
@@ -376,7 +375,7 @@ fn collect_managed_fsm_storage(
     let extent = extent_in_source(source, list_address, reference.range().length())?;
     let range = reference.parse_range();
     let bytes = heap_source.read_range(range)?;
-    reference.parse_checked(bytes.region())?;
+    reference.parse(bytes.region())?;
     allocations.push((extent, FractalHeapAllocation::ManagedFsmSectionList));
     Ok(())
 }

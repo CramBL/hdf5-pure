@@ -102,7 +102,7 @@ fn independently_placed_blocks_preserve_objects_and_checksums(
         match block {
             FractalHeapBlock::Direct(block) => {
                 let reference = block.at(PhysicalAddress::new(address.get())).unwrap();
-                reference.parse_checked(image).unwrap();
+                reference.parse(image).unwrap();
                 for (index, object) in objects.iter().enumerate() {
                     let offset = plan.heap_offset(index);
                     if offset < block.heap_offset()

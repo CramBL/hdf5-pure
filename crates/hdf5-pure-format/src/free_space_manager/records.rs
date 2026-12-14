@@ -12,7 +12,6 @@ use crate::width::FormatWidths;
 use super::file_header::FreeSpaceManagerHeader;
 use super::file_section::{FILE_FSM_NUM_CLASSES, FreeSection};
 use super::geometry::SectionFields;
-use super::header::FreeSpaceManagerChecksumPolicy;
 use super::section_list::{FreeSpaceManagerSectionListContext, FreeSpaceManagerSectionListView};
 
 /// Parses the section list of the manager `header` describes, at the start of `data`, into its free
@@ -22,9 +21,9 @@ use super::section_list::{FreeSpaceManagerSectionListContext, FreeSpaceManagerSe
 /// start of `data` and ends in its checksum. The file stores `header_addr` relative to the base
 /// address. Reads the [declared number](FreeSpaceManagerHeader::total_sections) of sections and
 /// ignores unused bytes between the last section and the checksum. Reads each group's count and
-/// size together, then acquires all its records before decoding any of them. With the `checksum`
-/// feature, verifies the checksum over the used list up to its final four bytes, including
-/// unused bytes. libhdf5 skips the unused bytes when reading (`H5FS__cache_sinfo_deserialize` in
+/// size together, then acquires all its records before decoding any of them. Verifies the
+/// checksum over the used list up to its final four bytes, including unused bytes. libhdf5 skips
+/// the unused bytes when reading (`H5FS__cache_sinfo_deserialize` in
 /// `H5FScache.c`, HDF5 1.12.3) and registers 3 section classes for the file client (`H5MF.c`,
 /// HDF5 2.2.0).
 ///
@@ -35,8 +34,8 @@ use super::section_list::{FreeSpaceManagerSectionListContext, FreeSpaceManagerSe
 /// the available length excludes the checksum.
 ///
 /// Returns [`FormatError::AddressTooLarge`] if `header_addr` exceeds `widths.offsets`. Returns
-/// [`FormatError::ChecksumMismatch`] if the checksum does not match and the `checksum` feature is
-/// enabled, [`FormatError::UnsupportedVersion`] if the version is not 0, or
+/// [`FormatError::ChecksumMismatch`] if checksum verification fails,
+/// [`FormatError::UnsupportedVersion`] if the version is not 0, or
 /// [`FormatError::InvalidFreeSpaceManager`] if `header_addr` is undefined at `widths.offsets`,
 /// the used length is shorter than the prefix and checksum, the signature is not `FSSE`, or the
 /// stored header address differs from `header_addr`.
@@ -115,7 +114,6 @@ impl<'a> SectionInfo<'a> {
             widths,
             header_addr,
             header.section_list_used(),
-            FreeSpaceManagerChecksumPolicy::FeatureControlled,
         )?;
         let view = FreeSpaceManagerSectionListView::decode_frame(list, context)?;
         let start = context.prefix_len();

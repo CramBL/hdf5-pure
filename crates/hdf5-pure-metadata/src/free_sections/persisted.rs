@@ -231,7 +231,7 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
         let header_ref = FreeSpaceManagerHeaderRef::new(widths, addresses.to_physical(address)?)?;
         PersistedManagers::<(), T>::admit_allocation(header_ref.range(), logical_eof, allocations)?;
         let bytes = source.read(header_ref.parse_range())?;
-        let frame = header_ref.parse_checked(FileRegion::new(header_ref.parse_range(), &bytes)?)?;
+        let frame = header_ref.parse(FileRegion::new(header_ref.parse_range(), &bytes)?)?;
         context.section_list_address = match frame.section_list_addr() {
             DecodedStoredAddress::Defined(address) => Some(address),
             DecodedStoredAddress::Undefined => None,
@@ -253,7 +253,7 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
                 .into());
             }
             let bytes = source.read(list_ref.parse_range())?;
-            list_ref.parse_checked(FileRegion::new(list_ref.parse_range(), &bytes)?)?;
+            list_ref.parse(FileRegion::new(list_ref.parse_range(), &bytes)?)?;
             metadata_bytes = metadata_bytes
                 .checked_add(list_ref.range().length())
                 .ok_or(FormatError::OffsetOverflow {

@@ -29,8 +29,7 @@ pub use geometry::{
     SectionInfoCounts, free_space_manager_len, section_info_capacity, section_info_len,
 };
 pub use header::{
-    FreeSpaceManagerChecksumPolicy, FreeSpaceManagerHeaderContext, FreeSpaceManagerHeaderFrame,
-    FreeSpaceManagerHeaderRef, free_space_manager_header_len,
+    FreeSpaceManagerHeaderFrame, FreeSpaceManagerHeaderRef, free_space_manager_header_len,
 };
 pub use records::{parse_section_info, visit_section_info};
 pub use section_list::{

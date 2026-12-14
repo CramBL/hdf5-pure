@@ -14,21 +14,21 @@ use crate::free_space_manager::{self, FreeSpaceManagerHeader, SECTION_CLASS_SIMP
 #[rstest]
 #[case::header(true)]
 #[case::section_list(false)]
-fn checked_regions_require_checksums(#[case] header_corrupt: bool) {
+fn region_parsing_verifies_header_and_section_list_checksums(#[case] header_corrupt: bool) {
     let widths = test_support::widths(8, 8);
     let header_address = StoredAddress::new(619);
     let header_ref = FreeSpaceManagerHeaderRef::new(widths, PhysicalAddress::new(619)).unwrap();
     let mut header_bytes = free_space::single_section_header();
     let mut list_bytes = free_space::single_section_info();
     let frame = header_ref
-        .parse_checked(FileRegion::new(header_ref.parse_range(), &header_bytes).unwrap())
+        .parse(FileRegion::new(header_ref.parse_range(), &header_bytes).unwrap())
         .unwrap();
     let list_ref = frame
         .section_list_ref(header_address, PhysicalAddress::new(701))
         .unwrap();
     assert_eq!(
         list_ref
-            .parse_checked(FileRegion::new(list_ref.parse_range(), &list_bytes).unwrap())
+            .parse(FileRegion::new(list_ref.parse_range(), &list_bytes).unwrap())
             .unwrap()
             .records(),
         &list_bytes[13..list_bytes.len() - 4]
@@ -43,11 +43,11 @@ fn checked_regions_require_checksums(#[case] header_corrupt: bool) {
     bytes[last] ^= 1;
     let error = if header_corrupt {
         header_ref
-            .parse_checked(FileRegion::new(header_ref.parse_range(), &header_bytes).unwrap())
+            .parse(FileRegion::new(header_ref.parse_range(), &header_bytes).unwrap())
             .unwrap_err()
     } else {
         list_ref
-            .parse_checked(FileRegion::new(list_ref.parse_range(), &list_bytes).unwrap())
+            .parse(FileRegion::new(list_ref.parse_range(), &list_bytes).unwrap())
             .unwrap_err()
     };
     assert_eq!(
@@ -415,7 +415,7 @@ fn unsupported_manager_versions_report_the_version(#[case] header: bool) {
             FreeSpaceManagerHeaderRef::new(test_support::widths(8, 8), PhysicalAddress::new(619))
                 .unwrap();
         assert_eq!(
-            reference.parse_checked(region(619, &bytes)).unwrap_err(),
+            reference.parse(region(619, &bytes)).unwrap_err(),
             FormatError::UnsupportedVersion(1)
         );
         assert_eq!(
@@ -428,7 +428,7 @@ fn unsupported_manager_versions_report_the_version(#[case] header: bool) {
             .section_list_ref(StoredAddress::new(619), PhysicalAddress::new(701))
             .unwrap();
         assert_eq!(
-            reference.parse_checked(region(701, &bytes)).unwrap_err(),
+            reference.parse(region(701, &bytes)).unwrap_err(),
             FormatError::UnsupportedVersion(1)
         );
         assert_eq!(

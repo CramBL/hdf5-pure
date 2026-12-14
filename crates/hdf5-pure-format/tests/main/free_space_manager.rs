@@ -4,8 +4,7 @@ use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
     DecodeFrame, DecodePrefix, Encode, FormatWidths, FractalHeapFreeSection,
     FractalHeapFreeSpaceManager, FractalHeapHeader, FractalHeapSectionClass, FreeSection,
-    FreeSpaceManagerChecksumPolicy, FreeSpaceManagerHeader, FreeSpaceManagerHeaderContext,
-    FreeSpaceManagerHeaderFrame, FreeSpaceManagerSectionListContext,
+    FreeSpaceManagerHeader, FreeSpaceManagerHeaderFrame, FreeSpaceManagerSectionListContext,
     FreeSpaceManagerSectionListView, UnexpectedEof,
 };
 use hdf5_pure_format::FormatError;
@@ -332,19 +331,15 @@ fn header_decode_prefix_consumes_header_and_checksum_and_ignores_trailing_bytes(
     #[case] widths: FormatWidths,
     #[case] header_bytes: Vec<u8>,
 ) {
-    let context = FreeSpaceManagerHeaderContext::new(
-        widths,
-        FreeSpaceManagerChecksumPolicy::FeatureControlled,
-    );
-    let exact = FreeSpaceManagerHeaderFrame::decode_frame(&header_bytes, context).unwrap();
+    let exact = FreeSpaceManagerHeaderFrame::decode_frame(&header_bytes, widths).unwrap();
 
     let mut extended = header_bytes.clone();
     extended.extend_from_slice(&[0xDE, 0xAD, 0xBE]);
-    let parsed = FreeSpaceManagerHeaderFrame::decode_prefix(&extended, context).unwrap();
+    let parsed = FreeSpaceManagerHeaderFrame::decode_prefix(&extended, widths).unwrap();
     assert_eq!(parsed.consumed(), header_bytes.len());
     assert_eq!(parsed.into_value(), exact);
     assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_frame(&extended, context).unwrap_err(),
+        FreeSpaceManagerHeaderFrame::decode_frame(&extended, widths).unwrap_err(),
         FormatError::TrailingMetadataBytes {
             consumed: header_bytes.len(),
             frame_len: extended.len(),
@@ -355,8 +350,6 @@ fn header_decode_prefix_consumes_header_and_checksum_and_ignores_trailing_bytes(
 #[test]
 fn header_decode_rejects_short_input_bad_signature_and_unsupported_version() {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let context =
-        FreeSpaceManagerHeaderContext::new(widths, FreeSpaceManagerChecksumPolicy::Required);
     let header_bytes = free_space::single_section_header();
 
     let short = &header_bytes[..header_bytes.len() - 1];
@@ -365,11 +358,11 @@ fn header_decode_rejects_short_input_bad_signature_and_unsupported_version() {
         available: short.len(),
     };
     assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_prefix(short, context).unwrap_err(),
+        FreeSpaceManagerHeaderFrame::decode_prefix(short, widths).unwrap_err(),
         short_error
     );
     assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_frame(short, context).unwrap_err(),
+        FreeSpaceManagerHeaderFrame::decode_frame(short, widths).unwrap_err(),
         short_error
     );
 
@@ -379,11 +372,11 @@ fn header_decode_rejects_short_input_bad_signature_and_unsupported_version() {
         r#"the header signature is b"XSHD", not b"FSHD""#.into(),
     );
     assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_prefix(&bad_sig, context).unwrap_err(),
+        FreeSpaceManagerHeaderFrame::decode_prefix(&bad_sig, widths).unwrap_err(),
         sig_error
     );
     assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_frame(&bad_sig, context).unwrap_err(),
+        FreeSpaceManagerHeaderFrame::decode_frame(&bad_sig, widths).unwrap_err(),
         sig_error
     );
 
@@ -392,17 +385,17 @@ fn header_decode_rejects_short_input_bad_signature_and_unsupported_version() {
     let len = bad_ver.len();
     test_util::checksum::restamp(&mut bad_ver, 0, len);
     assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_prefix(&bad_ver, context).unwrap_err(),
+        FreeSpaceManagerHeaderFrame::decode_prefix(&bad_ver, widths).unwrap_err(),
         FormatError::UnsupportedVersion(1)
     );
     assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_frame(&bad_ver, context).unwrap_err(),
+        FreeSpaceManagerHeaderFrame::decode_frame(&bad_ver, widths).unwrap_err(),
         FormatError::UnsupportedVersion(1)
     );
 }
 
 #[test]
-fn header_decode_enforces_checksum_policy() {
+fn header_decode_rejects_checksum_mismatch() {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let mut bytes = free_space::single_section_header();
     let checksum_at = bytes.len() - 4;
@@ -413,25 +406,12 @@ fn header_decode_enforces_checksum_policy() {
         computed,
     };
 
-    let required =
-        FreeSpaceManagerHeaderContext::new(widths, FreeSpaceManagerChecksumPolicy::Required);
     assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_prefix(&bytes, required).unwrap_err(),
+        FreeSpaceManagerHeaderFrame::decode_prefix(&bytes, widths).unwrap_err(),
         mismatch
     );
     assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_frame(&bytes, required).unwrap_err(),
-        mismatch
-    );
-
-    let feature_controlled =
-        required.with_checksum_policy(FreeSpaceManagerChecksumPolicy::FeatureControlled);
-    assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_prefix(&bytes, feature_controlled).unwrap_err(),
-        mismatch
-    );
-    assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_frame(&bytes, feature_controlled).unwrap_err(),
+        FreeSpaceManagerHeaderFrame::decode_frame(&bytes, widths).unwrap_err(),
         mismatch
     );
 }
@@ -464,13 +444,7 @@ fn section_list_context_rejects_invalid_owner_or_short_used_length(
     #[case] expected: FormatError,
 ) {
     assert_eq!(
-        FreeSpaceManagerSectionListContext::new(
-            widths,
-            owner,
-            used_len,
-            FreeSpaceManagerChecksumPolicy::FeatureControlled,
-        )
-        .unwrap_err(),
+        FreeSpaceManagerSectionListContext::new(widths, owner, used_len).unwrap_err(),
         expected
     );
 }
@@ -501,13 +475,8 @@ fn section_list_decode_frame_enforces_exact_used_span_and_returns_record_slice(
     #[case] owner: StoredAddress,
     #[case] list_bytes: Vec<u8>,
 ) {
-    let context = FreeSpaceManagerSectionListContext::new(
-        widths,
-        owner,
-        list_bytes.len() as u64,
-        FreeSpaceManagerChecksumPolicy::Required,
-    )
-    .unwrap();
+    let context =
+        FreeSpaceManagerSectionListContext::new(widths, owner, list_bytes.len() as u64).unwrap();
     let view = FreeSpaceManagerSectionListView::decode_frame(&list_bytes, context).unwrap();
     let prefix_len = context.prefix_len();
     assert_eq!(
@@ -544,7 +513,6 @@ fn section_list_decode_frame_rejects_bad_signature_version_and_owner() {
         widths,
         StoredAddress::new(619),
         list_bytes.len() as u64,
-        FreeSpaceManagerChecksumPolicy::Required,
     )
     .unwrap();
 
@@ -579,7 +547,7 @@ fn section_list_decode_frame_rejects_bad_signature_version_and_owner() {
 }
 
 #[test]
-fn section_list_decode_frame_enforces_checksum_policy() {
+fn section_list_decode_frame_rejects_checksum_mismatch() {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let mut bytes = free_space::single_section_info();
     let checksum_at = bytes.len() - 4;
@@ -590,22 +558,14 @@ fn section_list_decode_frame_enforces_checksum_policy() {
         computed,
     };
 
-    let required = FreeSpaceManagerSectionListContext::new(
+    let context = FreeSpaceManagerSectionListContext::new(
         widths,
         StoredAddress::new(619),
         bytes.len() as u64,
-        FreeSpaceManagerChecksumPolicy::Required,
     )
     .unwrap();
     assert_eq!(
-        FreeSpaceManagerSectionListView::decode_frame(&bytes, required).unwrap_err(),
-        mismatch
-    );
-
-    let feature_controlled =
-        required.with_checksum_policy(FreeSpaceManagerChecksumPolicy::FeatureControlled);
-    assert_eq!(
-        FreeSpaceManagerSectionListView::decode_frame(&bytes, feature_controlled).unwrap_err(),
+        FreeSpaceManagerSectionListView::decode_frame(&bytes, context).unwrap_err(),
         mismatch
     );
 }
@@ -616,7 +576,7 @@ fn typed_file_and_heap_interpreters_consume_decoded_frames() {
 
     let file_frame = FreeSpaceManagerHeaderFrame::decode_frame(
         &free_space::oversized_section_list_header(),
-        FreeSpaceManagerHeaderContext::new(widths, FreeSpaceManagerChecksumPolicy::Required),
+        widths,
     )
     .unwrap();
     let file_header = FreeSpaceManagerHeader::from_frame(&file_frame).unwrap();
@@ -638,7 +598,7 @@ fn typed_file_and_heap_interpreters_consume_decoded_frames() {
             .unwrap();
     let heap_frame = FreeSpaceManagerHeaderFrame::decode_frame(
         &fractal_heap::dense_link_free_space_manager(),
-        FreeSpaceManagerHeaderContext::new(widths, FreeSpaceManagerChecksumPolicy::Required),
+        widths,
     )
     .unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(heap_frame, &heap).unwrap();
@@ -647,7 +607,6 @@ fn typed_file_and_heap_interpreters_consume_decoded_frames() {
         widths,
         StoredAddress::new(1403),
         manager.header().section_list_used(),
-        FreeSpaceManagerChecksumPolicy::Required,
     )
     .unwrap();
     let list_view =

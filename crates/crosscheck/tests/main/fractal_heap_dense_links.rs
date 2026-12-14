@@ -919,7 +919,7 @@ fn edits_reject_corrupt_checksummed_direct_blocks() {
     let reference = block
         .at(PhysicalAddress::new(block.address().get()))
         .unwrap();
-    let view = reference.parse_checked(image).unwrap();
+    let view = reference.parse(image).unwrap();
     let block_at = reference.range().start().get() as usize;
     let block_end = reference.range().end().get() as usize;
     let checksum_at = view.bytes().len() - view.data().len() - DIRECT_BLOCK_CHECKSUM_LEN;

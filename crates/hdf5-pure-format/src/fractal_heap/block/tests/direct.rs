@@ -99,7 +99,7 @@ fn bounded_object_refs_reject_invalid_object_bounds(#[case] offset: u64, #[case]
 }
 
 #[test]
-fn required_checksum_validation_rejects_corruption_with_every_feature_set() {
+fn parse_rejects_corrupted_checksum_while_parse_object_retains_it() {
     let heap = support::heap(OffsetWidth::Eight, 0, true, false);
     let mut bytes = support::direct_bytes(&heap);
     let checksum_at = heap.prefix_len();
@@ -119,9 +119,7 @@ fn required_checksum_validation_rejects_corruption_with_every_feature_set() {
     let mut zeroed = bytes.clone();
     zeroed[checksum_at..checksum_at + CHECKSUM_LEN].fill(0);
     assert_eq!(
-        reference
-            .parse_checked(support::region(256, &bytes))
-            .unwrap_err(),
+        reference.parse(support::region(256, &bytes)).unwrap_err(),
         FormatError::ChecksumMismatch {
             expected: stored,
             computed: checksum::jenkins_lookup3(&zeroed)

@@ -6,12 +6,13 @@ use hdf5_pure_core::PhysicalAddress;
 
 use crate::address::StoredAddress;
 use crate::bytes;
+use crate::checksum;
 use crate::codec::{DecodeFrame, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::{FormatWidths, OffsetWidth};
 
-use super::header::{CHECKSUM_LEN, FreeSpaceManagerChecksumPolicy, FreeSpaceManagerHeaderFrame};
+use super::header::{CHECKSUM_LEN, FreeSpaceManagerHeaderFrame};
 
 /// A physical reference to a version 0 free-space section list.
 ///
@@ -41,7 +42,6 @@ impl FreeSpaceManagerSectionListRef {
             frame.widths(),
             header_addr,
             frame.section_list_used(),
-            FreeSpaceManagerChecksumPolicy::FeatureControlled,
         )?;
         Ok(Self {
             range: FileRange::new(address, frame.section_list_allocated())?,
@@ -53,15 +53,15 @@ impl FreeSpaceManagerSectionListRef {
 
     /// Borrows the record bytes after validating common section-list framing.
     ///
-    /// Checks the signature, version, and stored header address. With the `checksum` feature,
-    /// verifies the checksum at the end of [`parse_range`](Self::parse_range). Bytes in the
+    /// Checks the signature, version, and stored header address, and verifies the checksum at the
+    /// end of [`parse_range`](Self::parse_range). Bytes in the
     /// allocation after that range are ignored. Client-specific records are not decoded.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::InsufficientRegion`] if `region` does not contain
-    /// [`parse_range`](Self::parse_range), [`FormatError::ChecksumMismatch`] if the checksum
-    /// differs with the `checksum` feature enabled, [`FormatError::UnsupportedVersion`] if
+    /// [`parse_range`](Self::parse_range), [`FormatError::ChecksumMismatch`] if checksum
+    /// verification fails, [`FormatError::UnsupportedVersion`] if
     /// the version is not 0, or [`FormatError::InvalidFreeSpaceManager`] if the signature or
     /// header address is invalid.
     pub fn parse<'a>(
@@ -70,42 +70,19 @@ impl FreeSpaceManagerSectionListRef {
     ) -> Result<FreeSpaceManagerSectionListView<'a>, FormatError> {
         FreeSpaceManagerSectionListView::decode_frame(
             region.subregion(self.parse_range)?.bytes(),
-            self.context(FreeSpaceManagerChecksumPolicy::FeatureControlled),
+            self.context(),
         )
     }
 
-    /// Borrows the record bytes after validating framing and the trailing checksum.
-    ///
-    /// Checksum verification is required regardless of the `checksum` feature. Bytes after
-    /// [`parse_range`](Self::parse_range) are excluded from the checksum.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ChecksumMismatch`] if the stored checksum differs from the
-    /// computed one. Other failures are the errors of [`parse`](Self::parse).
-    pub fn parse_checked<'a>(
-        &self,
-        region: FileRegion<'a>,
-    ) -> Result<FreeSpaceManagerSectionListView<'a>, FormatError> {
-        FreeSpaceManagerSectionListView::decode_frame(
-            region.subregion(self.parse_range)?.bytes(),
-            self.context(FreeSpaceManagerChecksumPolicy::Required),
-        )
-    }
-
-    /// Builds the decoding context for this section list with `checksum_policy`.
+    /// Builds the decoding context for this section list.
     ///
     /// Pass the returned context to [`FreeSpaceManagerSectionListView::decode_frame`] to decode
     /// the used section-list bytes.
-    pub const fn context(
-        &self,
-        checksum_policy: FreeSpaceManagerChecksumPolicy,
-    ) -> FreeSpaceManagerSectionListContext {
+    pub const fn context(&self) -> FreeSpaceManagerSectionListContext {
         FreeSpaceManagerSectionListContext {
             widths: self.widths,
             owner: self.owner,
             used_len: self.parse_range.length(),
-            checksum_policy,
         }
     }
 
@@ -144,10 +121,9 @@ impl<'a> DecodeFrame<'a> for FreeSpaceManagerSectionListView<'a> {
     ///
     /// `frame` holds the used section-list bytes, including the prefix and trailing four-byte
     /// checksum, and must be [`FreeSpaceManagerSectionListContext::used_len`] bytes long. Checks
-    /// the `FSSE` signature, version 0, trailing checksum according to
-    /// `context.checksum_policy()`, and owning header address. Borrows the record bytes between
-    /// the prefix and checksum without decoding client-specific section records or trailing
-    /// padding.
+    /// the `FSSE` signature, version 0, trailing checksum, and owning header address. Borrows the
+    /// record bytes between the prefix and checksum without decoding client-specific section
+    /// records or trailing padding.
     ///
     /// # Errors
     ///
@@ -155,9 +131,9 @@ impl<'a> DecodeFrame<'a> for FreeSpaceManagerSectionListView<'a> {
     /// [`usize::MAX`], [`FormatError::UnexpectedEof`] if `frame` is shorter than
     /// `context.used_len()`, or [`FormatError::TrailingMetadataBytes`] if bytes follow the used
     /// section list in `frame`. Returns [`FormatError::ChecksumMismatch`] if checksum
-    /// verification fails under `context.checksum_policy()`, [`FormatError::UnsupportedVersion`]
-    /// if the version is not 0, or [`FormatError::InvalidFreeSpaceManager`] if the signature is
-    /// not `FSSE` or the stored header address differs from `context.owner()`.
+    /// verification fails, [`FormatError::UnsupportedVersion`] if the version is not 0, or
+    /// [`FormatError::InvalidFreeSpaceManager`] if the signature is not `FSSE` or the stored
+    /// header address differs from `context.owner()`.
     fn decode_frame(
         frame: &'a [u8],
         context: FreeSpaceManagerSectionListContext,
@@ -166,7 +142,6 @@ impl<'a> DecodeFrame<'a> for FreeSpaceManagerSectionListView<'a> {
             widths,
             owner,
             used_len,
-            checksum_policy,
         } = context;
         let used = used_len.to_usize()?;
         match frame.len().cmp(&used) {
@@ -195,7 +170,7 @@ impl<'a> DecodeFrame<'a> for FreeSpaceManagerSectionListView<'a> {
                 FSSE_SIGNATURE.escape_ascii()
             )));
         }
-        checksum_policy.verify_trailing(frame)?;
+        checksum::verify_trailing(frame)?;
         let version = cursor.u8()?;
         if version != FSSE_VERSION {
             return Err(FormatError::UnsupportedVersion(version));
@@ -237,7 +212,6 @@ pub struct FreeSpaceManagerSectionListContext {
     widths: FormatWidths,
     owner: StoredAddress,
     used_len: u64,
-    checksum_policy: FreeSpaceManagerChecksumPolicy,
 }
 
 impl FreeSpaceManagerSectionListContext {
@@ -255,7 +229,6 @@ impl FreeSpaceManagerSectionListContext {
         widths: FormatWidths,
         owner: StoredAddress,
         used_len: u64,
-        checksum_policy: FreeSpaceManagerChecksumPolicy,
     ) -> Result<Self, FormatError> {
         if owner.get() > StoredAddress::undefined(widths.offsets).get() {
             return Err(FormatError::AddressTooLarge {
@@ -278,17 +251,7 @@ impl FreeSpaceManagerSectionListContext {
             widths,
             owner,
             used_len,
-            checksum_policy,
         })
-    }
-
-    /// Returns a copy of this context with `checksum_policy`.
-    pub const fn with_checksum_policy(
-        mut self,
-        checksum_policy: FreeSpaceManagerChecksumPolicy,
-    ) -> Self {
-        self.checksum_policy = checksum_policy;
-        self
     }
 
     /// Returns the file's offset and length widths.
@@ -304,11 +267,6 @@ impl FreeSpaceManagerSectionListContext {
     /// Returns the expected used section-list length in bytes, including the prefix and checksum.
     pub const fn used_len(&self) -> u64 {
         self.used_len
-    }
-
-    /// Returns the checksum verification policy applied to the trailing checksum.
-    pub const fn checksum_policy(&self) -> FreeSpaceManagerChecksumPolicy {
-        self.checksum_policy
     }
 
     /// Returns the length in bytes of the section-list prefix before the record bytes.
