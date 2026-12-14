@@ -287,6 +287,9 @@ use core::ops::Index;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_core::__private::SuperblockExt;
+#[cfg(any(feature = "fs", test))]
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::PhysicalAddress;
@@ -962,13 +965,6 @@ const WRITE_GATHER_BYTES: usize = 1 << 20;
 /// HDF5 defaults `H5Pset_file_space_page_size` to, so the merge quantum matches
 /// what the file *would* have used had it been paged.
 const DEFAULT_GATHER_PAGE: u64 = FileSpacePageSize::DEFAULT.get();
-
-/// Superblock consistency-flag bits raised while a SWMR writer is active: bit 0
-/// (write access) | bit 2 (SWMR write access). Cleared on a clean close. Matches
-/// libhdf5, h5py, and [`crate::File::open_swmr_writer`]. These
-/// are the bits every open path checks — see [`file_lock::check_status_flags`].
-#[cfg(feature = "fs")]
-const SWMR_WRITE_FLAGS: SuperblockStatusFlags = SuperblockStatusFlags::swmr_write_marked();
 
 /// State for a file that persists its free space on disk. Carries the file's
 /// fixed file-space parameters and the extents of the free-space-manager blocks

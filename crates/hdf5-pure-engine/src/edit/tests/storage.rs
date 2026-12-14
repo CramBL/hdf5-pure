@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DecodedRelativeAddress;

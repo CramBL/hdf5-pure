@@ -607,8 +607,6 @@ pub use hdf5_pure_core::MessageType;
 #[doc(inline)]
 pub use hdf5_pure_core::Superblock;
 #[doc(inline)]
-pub use hdf5_pure_core::SuperblockStatus;
-#[doc(inline)]
 pub use hdf5_pure_core::SuperblockStatusFlag;
 #[doc(inline)]
 pub use hdf5_pure_core::SuperblockStatusFlags;

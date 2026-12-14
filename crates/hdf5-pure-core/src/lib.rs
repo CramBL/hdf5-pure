@@ -140,7 +140,6 @@ pub use source::MetadataCacheConfig;
 pub use source::MetadataCacheStats;
 pub use source::Source;
 pub use superblock::Superblock;
-pub use superblock::SuperblockStatus;
 pub use superblock::SuperblockStatusFlag;
 pub use superblock::SuperblockStatusFlags;
 pub use superblock::SuperblockVersion;

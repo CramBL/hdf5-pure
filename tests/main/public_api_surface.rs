@@ -31,7 +31,6 @@ use hdf5_pure::LengthWidth;
 use hdf5_pure::OffsetWidth;
 use hdf5_pure::RelativeAddress;
 use hdf5_pure::StringPadding;
-use hdf5_pure::SuperblockStatus;
 use hdf5_pure::SuperblockStatusFlag;
 use hdf5_pure::SuperblockStatusFlags;
 use hdf5_pure::SuperblockVersion;
@@ -76,13 +75,6 @@ fn field_types(sb: &Superblock) {
     let _: fn(RelativeAddress, OffsetWidth) -> bool = RelativeAddress::is_undefined;
     let _: fn(hdf5_pure_core::OffsetWidth) -> RelativeAddress = RelativeAddress::undefined;
     let _: fn(RelativeAddress, hdf5_pure_core::OffsetWidth) -> bool = RelativeAddress::is_undefined;
-    let _: SuperblockStatus = sb.status();
-    let _: hdf5_pure_core::SuperblockStatus = sb.status();
-    let _: fn(&Superblock) -> SuperblockStatus = Superblock::status;
-    let _: fn(&mut Superblock, SuperblockVersion) -> Result<(), FormatError> =
-        Superblock::set_version;
-    let _: fn(&mut Superblock, SuperblockStatusFlags) -> Result<(), FormatError> =
-        Superblock::set_consistency_flags;
     let _: SuperblockVersion = sb.version();
     let _: hdf5_pure_core::SuperblockVersion = sb.version();
     let _: OffsetWidth = sb.offset_size;
@@ -255,22 +247,26 @@ fn public_superblock_versions_reject_unsupported_bytes(#[case] byte: u8) {
     );
 }
 
-#[rstest::rstest]
-#[case::empty(SuperblockStatusFlags::new(), 0x00, false, false)]
-#[case::write_marked(SuperblockStatusFlags::write_marked(), 0x01, true, false)]
-#[case::swmr_write_marked(SuperblockStatusFlags::swmr_write_marked(), 0x05, true, true)]
-fn status_flags_have_named_constructors_and_typed_queries(
-    #[case] flags: SuperblockStatusFlags,
-    #[case] bits: u8,
-    #[case] write: bool,
-    #[case] swmr: bool,
-) {
-    assert_eq!(flags.bits(), u32::from(bits));
-    assert_eq!(u8::try_from(flags).unwrap(), bits);
-    assert_eq!(flags.contains(SuperblockStatusFlag::WriteAccess), write);
-    assert_eq!(flags.contains(SuperblockStatusFlag::SwmrWriteAccess), swmr);
-    assert!(!flags.is_inconsistent());
-    assert_eq!(flags.unknown_bits(), 0);
+#[test]
+fn empty_status_flags_support_public_const_queries() {
+    const EMPTY: SuperblockStatusFlags = SuperblockStatusFlags::new();
+    const IS_EMPTY: bool = EMPTY.is_empty();
+    const HAS_WRITE: bool = EMPTY.contains(SuperblockStatusFlag::WriteAccess);
+    const HAS_SWMR: bool = EMPTY.contains(SuperblockStatusFlag::SwmrWriteAccess);
+    const IS_INCONSISTENT: bool = EMPTY.is_inconsistent();
+    const BITS: u32 = EMPTY.bits();
+    const UNKNOWN_BITS: u32 = EMPTY.unknown_bits();
+
+    const {
+        assert!(IS_EMPTY);
+        assert!(!HAS_WRITE);
+        assert!(!HAS_SWMR);
+        assert!(!IS_INCONSISTENT);
+        assert!(BITS == 0);
+        assert!(UNKNOWN_BITS == 0);
+    }
+    assert_eq!(u8::try_from(EMPTY).unwrap(), 0);
+    assert_eq!(EMPTY, SuperblockStatusFlags::default());
 }
 
 #[test]
@@ -464,79 +460,6 @@ fn variable_length_kinds_and_string_metadata_are_public() {
     assert_eq!(string.padding(), &StringPadding::SpacePad);
     assert_eq!(string.charset(), &CharacterSet::Utf8);
     assert_eq!(string.base_type(), &hdf5_pure::make_u8_type());
-}
-
-#[rstest]
-#[case::v0_all_flags(SuperblockStatus::Zero(u32::MAX), SuperblockVersion::Zero, u32::MAX)]
-#[case::version_one_high_flags(
-    SuperblockStatus::One(0x8000_0004),
-    SuperblockVersion::One,
-    0x8000_0004
-)]
-#[case::version_two_unknown_flags(SuperblockStatus::Two(0x84), SuperblockVersion::Two, 0x84)]
-#[case::version_three_swmr_only(SuperblockStatus::Three(0x04), SuperblockVersion::Three, 0x04)]
-fn superblock_status_preserves_version_and_observed_bits(
-    #[case] status: SuperblockStatus,
-    #[case] version: SuperblockVersion,
-    #[case] bits: u32,
-) {
-    let _: hdf5_pure_core::SuperblockStatus = status;
-    assert_eq!(status.version(), version);
-    assert_eq!(status.flags().bits(), bits);
-    assert_eq!(
-        SuperblockStatus::new(version, status.flags()).unwrap(),
-        status
-    );
-}
-
-#[rstest]
-#[case::first_bit_above_byte(0x100)]
-#[case::high_bit_and_swmr(0x8000_0004)]
-#[case::all_bits(u32::MAX)]
-fn modern_superblock_status_rejects_a_wider_legacy_field(
-    #[case] bits: u32,
-    #[values(SuperblockVersion::Two, SuperblockVersion::Three)] version: SuperblockVersion,
-) {
-    let flags = SuperblockStatus::Zero(bits).flags();
-    assert_eq!(
-        SuperblockStatus::new(version, flags).unwrap_err(),
-        FormatError::SuperblockStatusFlagsTooWide { bits }
-    );
-}
-
-#[rstest]
-#[case::first_bit_above_byte(0x100)]
-#[case::high_bit_and_swmr(0x8000_0004)]
-#[case::all_bits(u32::MAX)]
-fn public_superblock_updates_reject_narrowing_without_changing_state(
-    #[case] bits: u32,
-    #[values(SuperblockVersion::Two, SuperblockVersion::Three)] version: SuperblockVersion,
-) {
-    let file = File::from_bytes(include_bytes!("../data/c/1.8/v1_superblock.h5").to_vec()).unwrap();
-    let mut superblock = file.superblock().clone();
-    superblock
-        .set_consistency_flags(SuperblockStatus::One(bits).flags())
-        .unwrap();
-    let before = superblock.clone();
-    assert_eq!(
-        superblock.set_version(version).unwrap_err(),
-        FormatError::SuperblockStatusFlagsTooWide { bits }
-    );
-    assert_eq!(superblock, before);
-    superblock
-        .set_consistency_flags(SuperblockStatusFlags::new())
-        .unwrap();
-    superblock.set_version(version).unwrap();
-    let before = superblock.clone();
-    assert_eq!(
-        superblock
-            .set_consistency_flags(SuperblockStatus::One(bits).flags())
-            .unwrap_err(),
-        FormatError::SuperblockStatusFlagsTooWide { bits }
-    );
-    assert_eq!(superblock, before);
-    assert_eq!(superblock.version(), version);
-    assert_eq!(superblock.consistency_flags().bits(), 0);
 }
 
 #[test]

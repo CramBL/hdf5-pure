@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::ObjectHeaderAllocation;

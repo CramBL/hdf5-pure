@@ -151,6 +151,9 @@ fn message_type_reexport_and_base_address_get_are_public() {
     let _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_format::BaseAddress>;
     let _: Option<Superblock> = None::<hdf5_pure_core::Superblock>;
     let _: Option<Superblock> = None::<hdf5_pure_format::Superblock>;
+    let _: Option<hdf5_pure::SuperblockVersion> = None::<hdf5_pure_core::SuperblockVersion>;
+    let _: Option<hdf5_pure::SuperblockStatusFlags> = None::<hdf5_pure_core::SuperblockStatusFlags>;
+    let _: Option<hdf5_pure::SuperblockStatusFlag> = None::<hdf5_pure_core::SuperblockStatusFlag>;
     fn get(base: hdf5_pure::BaseAddress) -> u64 {
         base.get()
     }

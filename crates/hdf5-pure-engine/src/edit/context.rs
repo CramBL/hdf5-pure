@@ -266,6 +266,8 @@ impl EncodedSuperblock {
 #[cfg(feature = "std")]
 mod tests {
     use hdf5_pure_core::__private::FileRange;
+    use hdf5_pure_core::__private::SuperblockExt;
+    use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;

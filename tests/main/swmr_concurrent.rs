@@ -3,6 +3,7 @@
 use hdf5_pure::{
     Error, File, FileAccessProperties, MetadataCacheConfig, ReadSeekSource, SuperblockStatusFlags,
 };
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 use rstest::rstest;
 use test_util::superblock;
 use test_util_hdf5::dataset::Unlimited;

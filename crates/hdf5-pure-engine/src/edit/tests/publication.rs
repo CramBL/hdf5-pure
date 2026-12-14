@@ -2,6 +2,8 @@
 
 use std::io::ErrorKind;
 
+use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DeflateLevel;
@@ -27,7 +29,6 @@ use crate::Layout;
 use crate::PersistedFreeSpacePolicy;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendTarget;
-use crate::edit::SWMR_WRITE_FLAGS;
 use crate::edit::SyncPolicy;
 use crate::edit::WRITE_GATHER_BYTES;
 use crate::edit::WriteEngine;
@@ -764,7 +765,7 @@ fn open_rejection_precedes_image_construction() {
     let ancient = dir.path().join("ancient.h5");
     std::fs::copy(&flagged, &ancient).unwrap();
     for (path, version, flags) in [
-        (&flagged, 3, SWMR_WRITE_FLAGS),
+        (&flagged, 3, SuperblockStatusFlags::swmr_write_marked()),
         (&ancient, 9, SuperblockStatusFlags::new()),
     ] {
         let mut data = std::fs::read(path).unwrap();

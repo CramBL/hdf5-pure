@@ -4,9 +4,9 @@
 use std::time::Duration;
 
 use hdf5_pure::File;
-use hdf5_pure::SuperblockStatus;
 use hdf5_pure::SuperblockStatusFlags;
 use hdf5_pure::SuperblockVersion;
+use hdf5_pure_core::__private::{SuperblockExt, SuperblockStatus, SuperblockStatusFlagsExt};
 use libhdf5::file::LibraryVersion;
 use rstest::rstest;
 
