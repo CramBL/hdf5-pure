@@ -3,7 +3,6 @@ use std::io::ErrorKind;
 use std::sync::Mutex;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;

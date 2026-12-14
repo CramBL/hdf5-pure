@@ -1,4 +1,4 @@
-use hdf5_pure_core::__private::{ReadAt, RelativeAddressExt};
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{

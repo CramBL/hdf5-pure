@@ -19,7 +19,6 @@ use hdf5_pure_core::__private::FileRegion;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::bytes;
 use crate::bytes::UnexpectedEof;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
@@ -59,7 +58,6 @@ impl SymbolTableMessage {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::SymbolTableMessage;
     /// use hdf5_pure_format::{FormatError, OffsetWidth};
@@ -261,7 +259,6 @@ impl Sealed for SymbolTableEncoder<'_> {}
 /// # use core::num::NonZeroU16;
 /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 /// # use hdf5_pure_core::PhysicalAddress;
-/// # use hdf5_pure_core::__private::RelativeAddressExt;
 /// # use hdf5_pure_core::{BaseAddress, RelativeAddress};
 /// # use hdf5_pure_format::__private::{FormatWidths, SymbolTableNodeLocator};
 /// # use hdf5_pure_format::FormatError;
@@ -675,7 +672,6 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
-    use crate::address::RelativeAddressExt;
     use crate::fixture;
 
     #[rstest]

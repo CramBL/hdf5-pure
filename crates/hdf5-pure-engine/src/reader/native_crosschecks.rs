@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;

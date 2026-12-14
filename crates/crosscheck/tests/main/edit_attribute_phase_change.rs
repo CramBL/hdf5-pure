@@ -5,7 +5,6 @@ use std::path::Path;
 use std::str::FromStr;
 
 use hdf5_pure::{AttrValue, Error, File, FormatError, MessageType, PhysicalAddress};
-use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::{

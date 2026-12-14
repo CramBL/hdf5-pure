@@ -8,7 +8,6 @@ use hdf5_pure::MessageType;
 use hdf5_pure::Superblock;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;

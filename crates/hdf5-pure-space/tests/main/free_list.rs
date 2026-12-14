@@ -1,5 +1,4 @@
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_space::__private::{Extent, FreeList, FreeListError};
 use rstest::rstest;

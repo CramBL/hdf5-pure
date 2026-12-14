@@ -1,7 +1,6 @@
 use alloc::collections::BTreeSet;
 use std::sync::Arc;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MetadataCacheConfig;

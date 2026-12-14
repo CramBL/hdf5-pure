@@ -150,7 +150,7 @@ impl Superblock {
     /// Writes a version 3 superblock with two-byte addresses and four-byte lengths.
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::BaseAddressExt;
     /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, RelativeAddress, SuperblockStatus};
     /// use hdf5_pure_format::FormatError;
     /// use hdf5_pure_format::__private::write;

@@ -1,6 +1,6 @@
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };

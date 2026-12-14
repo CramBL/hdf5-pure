@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapGeometry;

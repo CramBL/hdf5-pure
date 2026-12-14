@@ -3,7 +3,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use hdf5_pure_core::__private::{BaseAddressExt, MetadataFrame, ReadAt, RelativeAddressExt};
+use hdf5_pure_core::__private::{MetadataFrame, ReadAt};
 use hdf5_pure_core::{AddressRange, BaseAddress, FormatError, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_metadata::__private::AddressMap;

@@ -1,4 +1,4 @@
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
+use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::{BaseAddress, FormatError, RelativeAddress};
 use hdf5_pure_format::__private::{

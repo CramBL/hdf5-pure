@@ -1,6 +1,5 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{
     DatatypeByteOrder, FloatingPointType, FormatError, LengthWidth, MaxExtent, OffsetWidth,
     RelativeAddress,

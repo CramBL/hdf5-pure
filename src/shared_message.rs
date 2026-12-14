@@ -37,10 +37,8 @@ mod tests {
     use crate::access_mode::AccessMode;
     use crate::address::AddressMap;
     use crate::address::BaseAddress;
-    use crate::address::BaseAddressExt;
     use crate::address::ImageFormat;
     use crate::address::RelativeAddress;
-    use crate::address::RelativeAddressExt;
     use crate::attribute::AttributeMessage;
     use crate::error::FormatError;
     use crate::message_flags::MessageFlags;

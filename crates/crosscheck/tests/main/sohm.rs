@@ -27,8 +27,6 @@ use hdf5_pure::FixedPointType;
 use hdf5_pure::FormatError;
 use hdf5_pure::{AttrValue, Datatype, DatatypeByteOrder, File};
 #[cfg(target_endian = "little")]
-use hdf5_pure_core::__private::RelativeAddressExt;
-#[cfg(target_endian = "little")]
 use hdf5_pure_core::RelativeAddress;
 #[cfg(target_endian = "little")]
 use hdf5_pure_format::__private::{

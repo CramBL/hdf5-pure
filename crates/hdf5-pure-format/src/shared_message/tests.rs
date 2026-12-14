@@ -1,6 +1,6 @@
 use super::reference::*;
 use super::write;
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::codec::{DecodePrefix, Encode};
 use crate::error::FormatError;
 use crate::message_type::MessageType;

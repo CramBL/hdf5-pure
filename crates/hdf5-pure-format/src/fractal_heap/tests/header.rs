@@ -5,7 +5,6 @@ use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 use super::*;
-use crate::address::RelativeAddressExt;
 use crate::filter_pipeline::FilterDescription;
 use crate::filter_pipeline::FilterPipeline;
 use crate::fractal_heap::test_support;

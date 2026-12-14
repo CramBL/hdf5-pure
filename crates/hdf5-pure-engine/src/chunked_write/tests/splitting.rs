@@ -2,7 +2,6 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::RelativeAddress;

@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::DecodedRelativeAddress;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use hdf5_pure_format::__private::DecodePrefix;

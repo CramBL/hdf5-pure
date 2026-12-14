@@ -13,7 +13,7 @@ pub(crate) use hdf5_pure_metadata::__private::{CountObservation, HeaderCountAllo
 mod tests {
     use alloc::vec::Vec;
 
-    use hdf5_pure_core::__private::{BaseAddressExt, FileRange, ReadAt};
+    use hdf5_pure_core::__private::{FileRange, ReadAt};
     use hdf5_pure_core::{BaseAddress, FormatError, MessageType, PhysicalAddress};
     #[cfg(feature = "std")]
     use hdf5_pure_format::__private::ObjectHeaderPrefix;

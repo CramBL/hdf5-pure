@@ -1,6 +1,6 @@
 use super::FreeSection;
 use super::section_list::{FSSE_SIGNATURE, FSSE_VERSION};
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::width::FormatWidths;

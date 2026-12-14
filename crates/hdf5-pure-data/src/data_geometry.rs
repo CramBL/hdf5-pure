@@ -594,7 +594,6 @@ pub(crate) fn checked_add_u64(left: u64, right: u64) -> Result<u64, FormatError>
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, RelativeAddress};
     use hdf5_pure_format::__private::DataLayout;
     use rstest::rstest;

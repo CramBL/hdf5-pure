@@ -665,7 +665,6 @@ pub(super) const MAX_DEPTH: usize = 128;
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::UserblockSize;
     use rstest::rstest;
     use test_util::group_info::HeaderVersion;

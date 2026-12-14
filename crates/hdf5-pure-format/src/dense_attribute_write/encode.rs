@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::AttributeMessage;
 use crate::btree::v2::{AttributeCreationOrderRecord, AttributeNameRecord};

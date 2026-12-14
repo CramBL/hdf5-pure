@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::chunk_record::{self, ChunkRecord, IndexSlots};
 use crate::extensible_array::{self, ExtensibleArrayStats, SlotOccupancy};
 use crate::width::{LengthWidth, OffsetWidth};

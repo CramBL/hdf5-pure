@@ -10,7 +10,6 @@ use test_util::shared_message::{COMMITTED, HEAP};
 use super::message::*;
 use super::read;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::codec::{DecodePrefix, Encode};
 use crate::dataspace::Dataspace;
 use crate::datatype::byte_order::DatatypeByteOrder;

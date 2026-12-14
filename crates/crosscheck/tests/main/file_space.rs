@@ -36,7 +36,6 @@ use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::FileSpaceInfoFields;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;

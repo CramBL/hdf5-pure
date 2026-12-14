@@ -3,7 +3,6 @@ use core::num::NonZeroU16;
 
 use super::geometry::{self, BTreeV2CollectionInfo, BTreeV2Geometry};
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2NodeInfo;
 use crate::btree::v2::integer;

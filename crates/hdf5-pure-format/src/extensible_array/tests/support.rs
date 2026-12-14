@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 
-use crate::address::{BaseAddress, BaseAddressExt, RelativeAddress, RelativeAddressExt};
+use crate::address::{BaseAddress, RelativeAddress};
 use crate::chunk_record::{self, ChunkRecord, IndexSlots};
 use crate::error::FormatError;
 use crate::extensible_array::{

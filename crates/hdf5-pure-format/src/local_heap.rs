@@ -31,7 +31,6 @@ use crate::width::FormatWidths;
 /// ```
 /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 /// # use hdf5_pure_core::PhysicalAddress;
-/// # use hdf5_pure_core::__private::RelativeAddressExt;
 /// # use hdf5_pure_core::{BaseAddress, RelativeAddress};
 /// # use hdf5_pure_format::__private::{FormatWidths, LocalHeapLocator};
 /// # use hdf5_pure_format::FormatError;
@@ -303,7 +302,6 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
-    use crate::address::RelativeAddressExt;
     use crate::fixture;
 
     fn header(widths: Widths, data_segment_address: u64, names: &[&str]) -> Vec<u8> {

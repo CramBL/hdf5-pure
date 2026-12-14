@@ -156,7 +156,6 @@ impl<'a> Link<'a> {
     /// Writes a hard link into a buffer with one extra byte.
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::{CharacterSet, OffsetWidth};

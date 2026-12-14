@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use core::iter;
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, ReadAt};
+use hdf5_pure_core::__private::{FileRange, FileRegion, ReadAt};
 use hdf5_pure_core::{AddressRange, BaseAddress, FormatError, MetadataBytes, RelativeAddress};
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::FixedArrayDataBlock;

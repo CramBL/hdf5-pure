@@ -3,7 +3,6 @@ use test_util::link_message;
 use test_util::widths::Widths;
 
 use super::*;
-use crate::address::RelativeAddressExt;
 
 #[rstest]
 #[case::hard(LinkTarget::Hard { object_header_address: RelativeAddress::new(42) })]

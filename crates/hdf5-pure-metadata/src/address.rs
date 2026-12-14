@@ -187,9 +187,7 @@ impl AddressMap {
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::FileRange;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::AddressRange;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::FormatError;

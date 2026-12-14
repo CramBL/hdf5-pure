@@ -35,8 +35,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;

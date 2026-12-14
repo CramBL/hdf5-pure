@@ -398,8 +398,6 @@ mod tests {
     #[cfg(feature = "fs")]
     use std::io;
 
-    use hdf5_pure_core::__private::BaseAddressExt;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::__private::SuperblockFields;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::LengthWidth;

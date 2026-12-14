@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU16;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::MessageType;
@@ -214,7 +213,6 @@ const CACHE_GROUP: u32 = 1;
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::OffsetWidth;
     use hdf5_pure_engine::FileBuilder;
 

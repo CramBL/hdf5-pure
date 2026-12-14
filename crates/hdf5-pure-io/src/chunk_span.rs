@@ -178,7 +178,6 @@ mod tests {
 
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_core::__private::ReadAt;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::AddressRange;
     use hdf5_pure_core::FormatError;
     use hdf5_pure_core::PhysicalAddress;

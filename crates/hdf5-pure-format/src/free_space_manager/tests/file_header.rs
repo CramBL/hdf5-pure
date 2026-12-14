@@ -3,7 +3,6 @@ use rstest::rstest;
 use test_util::free_space;
 
 use super::*;
-use crate::address::RelativeAddressExt;
 use crate::free_space_manager::geometry::FILE_FSM_MAX_SECTION_SIZE;
 use crate::free_space_manager::header::CHECKSUM_LEN;
 use crate::free_space_manager::{

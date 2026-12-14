@@ -301,7 +301,6 @@ mod tests {
     use alloc::boxed::Box;
     use alloc::string::String;
 
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::{MessageType, RelativeAddress};
     use rstest::rstest;
 

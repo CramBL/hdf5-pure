@@ -34,7 +34,6 @@ use crate::width::{FormatWidths, OffsetWidth};
 ///
 /// ```
 /// use hdf5_pure_core::RelativeAddress;
-/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_format::{__private as format, FormatError};
 ///
 /// let widths = format::FormatWidths::from_sizes(4, 2)?;

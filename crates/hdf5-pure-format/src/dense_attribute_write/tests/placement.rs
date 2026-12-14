@@ -2,7 +2,7 @@ use alloc::vec;
 
 use rstest::rstest;
 
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::AttributeMessage;
 use crate::codec::{DecodeFrame, Encode};

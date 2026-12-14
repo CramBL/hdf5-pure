@@ -11,7 +11,6 @@ use test_util_hdf5::heap_allocations::{AllocationKind, Heap};
 
 use crate::access_mode::AccessMode;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::convert::Narrow;
 use crate::fractal_heap;
 use crate::fractal_heap::HeapObjectReader;

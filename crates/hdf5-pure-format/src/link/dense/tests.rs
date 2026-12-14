@@ -9,7 +9,6 @@ use rstest::rstest;
 use super::index::{HEAP_ID_LEN, NAME_RECORD_LEN, PlannedIndex};
 use super::{DenseLinkImage, DenseLinkPlan, DenseLinkPlanError};
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::btree::v2::BTREE_V2_LINK_NAME;
 use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2Layout;

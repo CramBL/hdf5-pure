@@ -1,4 +1,3 @@
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::CompoundMember;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::{

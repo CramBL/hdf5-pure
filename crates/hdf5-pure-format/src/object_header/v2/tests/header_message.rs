@@ -2,7 +2,7 @@ use alloc::vec;
 use core::cell::Cell;
 
 use super::*;
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::codec::DecodeFrame;
 use crate::data_layout::{
     ChunkIndexV4, ChunkedLayoutFlags, FilteredSingleChunk, LayoutVersion, read, write,

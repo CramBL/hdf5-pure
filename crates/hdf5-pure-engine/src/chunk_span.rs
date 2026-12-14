@@ -8,7 +8,7 @@ mod tests {
     #[cfg(feature = "std")]
     use std::io::Cursor;
 
-    use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, RelativeAddressExt};
+    use hdf5_pure_core::__private::ReadAt;
     use hdf5_pure_core::{BaseAddress, RelativeAddress};
     use hdf5_pure_metadata::__private::{AddressMap, ImageBounds};
     use rstest::rstest;

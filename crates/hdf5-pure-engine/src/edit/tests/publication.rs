@@ -2,8 +2,6 @@
 
 use std::io::ErrorKind;
 
-use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DeflateLevel;

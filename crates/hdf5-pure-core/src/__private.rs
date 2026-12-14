@@ -5,7 +5,6 @@
 
 pub use crate::address::BaseAddressExt;
 pub use crate::address::DecodedRelativeAddress;
-pub use crate::address::RelativeAddressExt;
 pub use crate::address_range::AddressRangeExt;
 pub use crate::address_range::NonEmptyRange;
 pub use crate::attr_value::attr_var_len_strings;

@@ -162,7 +162,7 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{AllocationClass, Extent, ManagerKind, SessionSpace};
     ///
@@ -233,7 +233,7 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{FreeClass, PageType, SessionSpace};
     ///
@@ -299,7 +299,7 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength};
     /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{AllocationClass, Extent, ReservationRequest, SessionSpace};
     ///
@@ -352,7 +352,7 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength};
     /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{AllocationClass, Extent, ReservationRequest, SessionSpace};
     ///
@@ -417,7 +417,7 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{
     ///     AllocationClass, Extent, ManagerKind, PageType, SessionSpace,
@@ -536,7 +536,7 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{Extent, RetainedKind, SessionSpace};
     ///
@@ -576,7 +576,7 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{AllocationClass, Extent, FreeClass, SessionSpace};
     ///
@@ -638,7 +638,7 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{
     ///     AllocationClass, Extent, FreeClass, PageType, SessionSpace,
@@ -744,7 +744,7 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::Extent;
     /// use hdf5_pure_space::__private::FreeClass;
@@ -973,7 +973,7 @@ impl SessionSpace {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{
     ///     AllocationClass, Extent, ManagerKind, PageTransition, PageType, SessionSpace,
@@ -1047,7 +1047,6 @@ mod tests {
     use alloc::vec::Vec;
 
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
 

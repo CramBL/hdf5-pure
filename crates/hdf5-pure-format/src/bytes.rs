@@ -8,7 +8,6 @@ use alloc::vec::Vec;
 
 use crate::address::DecodedRelativeAddress;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::convert::{self, Narrow};
 use crate::error::FormatError;
 use crate::width;

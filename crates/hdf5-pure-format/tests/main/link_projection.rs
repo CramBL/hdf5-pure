@@ -1,7 +1,6 @@
 use core::error::Error;
 use core::str::Utf8Error;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{CharacterSet, FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     LinkMessage, LinkMessageV1, LinkProjectionError, LinkStorageError, LinkTarget, OwnedLink,

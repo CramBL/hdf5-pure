@@ -1,7 +1,6 @@
 use super::header::FractalHeapFiltering;
 use super::header::FractalHeapHeader;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::filter_pipeline::FilterDescription;
 use crate::filter_pipeline::FilterPipeline;
 

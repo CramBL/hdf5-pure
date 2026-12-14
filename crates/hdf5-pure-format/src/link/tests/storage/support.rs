@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::datatype::CharacterSet;
 use crate::link::storage::{OwnedLink, OwnedLinkTarget};
 

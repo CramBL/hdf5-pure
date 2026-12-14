@@ -3,7 +3,7 @@ use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 use super::*;
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::codec::DecodeFrame;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};

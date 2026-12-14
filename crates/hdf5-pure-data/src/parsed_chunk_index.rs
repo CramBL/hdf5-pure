@@ -409,7 +409,6 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, RelativeAddress};
     use hdf5_pure_format::__private::{DataLayout, Dataspace};
     use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;

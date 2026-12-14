@@ -1,7 +1,6 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
 use hdf5_pure_core::{BaseAddress, FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{BTreeV1NodeHeader, FormatWidths, Narrow};
 use rstest::rstest;

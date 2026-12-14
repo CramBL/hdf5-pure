@@ -91,9 +91,7 @@ impl FractalHeapHugeObjectLayout {
     ///
     /// ```
     /// # use hdf5_pure_core::BaseAddress;
-    /// # use hdf5_pure_core::__private::{
-    /// #     BaseAddressExt, FileRange, FileRegion, RelativeAddressExt,
-    /// # };
+    /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
     /// # use hdf5_pure_core::PhysicalAddress;
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
@@ -143,7 +141,7 @@ impl FractalHeapHugeObjectLayout {
     ///
     /// ```
     /// # use hdf5_pure_core::BaseAddress;
-    /// # use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
+    /// # use hdf5_pure_core::__private::BaseAddressExt;
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
     /// #     DecodeFrame, FormatWidths, FractalHeapHeader, FractalHeapHugeObjectId,
@@ -284,7 +282,7 @@ impl FractalHeapHugeObjectLayout {
     ///
     /// ```
     /// # use hdf5_pure_core::BaseAddress;
-    /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRegion, RelativeAddressExt};
+    /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRegion};
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
     /// #     BTREE_V2_HUGE_OBJECT, DecodeFrame, FormatWidths, FractalHeapHeader,
@@ -343,7 +341,7 @@ impl FractalHeapHugeObjectLayout {
     ///
     /// ```
     /// # use hdf5_pure_core::BaseAddress;
-    /// # use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
+    /// # use hdf5_pure_core::__private::BaseAddressExt;
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
     /// #     DecodeFrame, FILTER_PIPELINE_VERSION_TWO, FilterPipeline, FormatWidths,

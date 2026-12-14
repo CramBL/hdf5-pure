@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use rstest::rstest;
 
 use super::support;
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::codec::Encode;
 use crate::error::FormatError;
 use crate::link::creation_order::{LinkCreationCounter, LinkCreationPolicy};

@@ -90,7 +90,7 @@ impl<'a> AdmittedFreeSnapshot<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
     /// use hdf5_pure_space::__private::{
     ///     Extent, ManagerKind, PageClassEvidence, PageType, SessionSpace,

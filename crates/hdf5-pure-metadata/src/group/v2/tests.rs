@@ -4,7 +4,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::{BaseAddressExt, NonEmptyRange, RelativeAddressExt};
+use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::{
     BaseAddress, CharacterSet, FormatError, LengthWidth, MessageType, OffsetWidth, PhysicalAddress,
     RelativeAddress, Superblock,

@@ -1093,7 +1093,6 @@ mod tests {
     use alloc::borrow::Cow;
 
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::DecodedRelativeAddress;
     use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private as format;

@@ -133,7 +133,6 @@ impl HugeObjectRecord {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
     /// use hdf5_pure_format::__private::HugeObjectRecord;
     ///
@@ -380,7 +379,6 @@ impl Sealed for HugeObjectTrackerRecord {}
 ///
 /// ```
 /// # use hdf5_pure_core::RelativeAddress;
-/// # use hdf5_pure_core::__private::RelativeAddressExt;
 /// # use hdf5_pure_format::__private::{
 /// #     BTreeV2Header, DecodeFrame, FilterPipeline, FILTER_PIPELINE_VERSION_TWO, FormatWidths,
 /// #     FractalHeapFiltering, FractalHeapHeader, HugeObjectRecordContext,

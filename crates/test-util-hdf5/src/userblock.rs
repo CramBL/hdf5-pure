@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_engine::{File, FileBuilder};

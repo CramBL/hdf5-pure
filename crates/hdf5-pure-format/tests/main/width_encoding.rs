@@ -1,4 +1,3 @@
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{
     CharacterSet, FormatError, LengthWidth, MaxExtent, OffsetWidth, RelativeAddress,
 };

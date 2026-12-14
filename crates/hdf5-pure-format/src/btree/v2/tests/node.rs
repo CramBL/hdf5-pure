@@ -8,7 +8,6 @@ use test_util::widths::Widths;
 
 use super::*;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::btree::v2::BTREE_V2_FILTERED_CHUNK;
 use crate::btree::v2::BTREE_V2_LINK_NAME;
 use crate::btree::v2::BTreeV2Header;

@@ -18,7 +18,6 @@ use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FormatError;
 use hdf5_pure::MessageType as FormatMessageType;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::Encode;

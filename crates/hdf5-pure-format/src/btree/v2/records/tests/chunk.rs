@@ -7,7 +7,6 @@ use test_util::bytes as test_bytes;
 
 use super::*;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::btree::v2::BTREE_V2_ATTRIBUTE_NAME;
 use crate::btree::v2::BTreeV2Record;
 use crate::codec::{DecodeFrame, DecodePrefix};

@@ -2,7 +2,6 @@ use core::num::NonZeroU64;
 use std::fs;
 use std::path::Path;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::FixedArrayDataBlock;

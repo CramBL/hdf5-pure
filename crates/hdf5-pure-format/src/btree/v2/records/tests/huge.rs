@@ -5,7 +5,6 @@ use rstest::rstest;
 
 use super::*;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::btree::v2::BTreeV2Header;
 use crate::bytes;
 use crate::codec::{DecodeFrame, DecodePrefix};

@@ -539,10 +539,7 @@ mod tests {
     use core::fmt::Debug;
 
     #[cfg(feature = "std")]
-    use hdf5_pure_core::__private::BaseAddressExt;
-    #[cfg(feature = "std")]
     use hdf5_pure_core::__private::FileSpaceInfoFields;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     #[cfg(feature = "std")]
     use hdf5_pure_core::BaseAddress;
     #[cfg(feature = "std")]

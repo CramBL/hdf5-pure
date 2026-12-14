@@ -1,6 +1,5 @@
 use std::cell::Cell;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{

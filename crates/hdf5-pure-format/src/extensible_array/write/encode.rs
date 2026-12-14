@@ -46,7 +46,6 @@ impl ExtensibleArrayPlacement<'_> {
 ///
 /// ```
 /// use hdf5_pure_core::RelativeAddress;
-/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 /// use hdf5_pure_format::__private::ExtensibleArrayPlan;
 /// use hdf5_pure_format::__private::FormatWidths;
@@ -290,7 +289,6 @@ mod tests {
     use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::FileRange;
     use hdf5_pure_core::__private::FileRegion;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::PhysicalAddress;
     use rstest::rstest;

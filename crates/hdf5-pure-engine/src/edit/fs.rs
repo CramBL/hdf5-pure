@@ -13,7 +13,6 @@ use std::sync::Arc;
 #[cfg(test)]
 use std::sync::atomic::AtomicU64;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::SuperblockVersion;
 #[cfg(test)]
 use hdf5_pure_metadata::__private::superblock;

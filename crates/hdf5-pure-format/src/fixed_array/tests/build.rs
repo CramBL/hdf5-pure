@@ -4,7 +4,6 @@ use alloc::vec::Vec;
 use rstest::rstest;
 
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::chunk_record;
 use crate::chunk_record::ChunkRecord;
 use crate::chunk_record::IndexSlots;

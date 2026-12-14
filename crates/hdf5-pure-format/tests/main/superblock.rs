@@ -1,6 +1,4 @@
-use hdf5_pure_core::__private::{
-    BaseAddressExt, FileRange, FileRegion, RelativeAddressExt, SuperblockFields,
-};
+use hdf5_pure_core::__private::{FileRange, FileRegion, SuperblockFields};
 use hdf5_pure_core::{
     BaseAddress, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress, Superblock,
     SuperblockStatus, SuperblockVersion,

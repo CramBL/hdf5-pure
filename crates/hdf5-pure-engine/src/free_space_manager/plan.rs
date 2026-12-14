@@ -5,7 +5,6 @@ use alloc::vec::Vec;
 use core::borrow::Borrow;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FormatWidths;
@@ -670,7 +669,6 @@ pub(crate) fn plan_managers(
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::OffsetWidth;
     use hdf5_pure_format::__private::FreeSpaceManagerHeader;
     use hdf5_pure_format::__private::{SECTION_CLASS_LARGE, SECTION_CLASS_SMALL};

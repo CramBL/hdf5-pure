@@ -4,7 +4,6 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MessageType;

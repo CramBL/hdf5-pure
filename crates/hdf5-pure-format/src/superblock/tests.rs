@@ -10,7 +10,7 @@ use test_util::widths::Widths;
 
 use super::parse::{FIRST_CANDIDATE, SECOND_CANDIDATE, V1_FIELDS_LEN};
 use super::*;
-use crate::address::{BaseAddress, BaseAddressExt, RelativeAddress, RelativeAddressExt};
+use crate::address::{BaseAddress, RelativeAddress};
 use crate::bytes;
 use crate::codec::Encode;
 use crate::convert::Narrow;

@@ -17,7 +17,7 @@ use crate::UserblockSize;
 use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
 #[cfg(feature = "std")]
-use crate::address::{BaseAddress, BaseAddressExt, ImageFormat};
+use crate::address::{BaseAddress, ImageFormat};
 #[cfg(feature = "std")]
 use crate::convert::Narrow;
 use crate::data_layout::DataLayout;

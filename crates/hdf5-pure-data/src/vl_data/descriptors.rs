@@ -3,7 +3,6 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::ElementSize;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{Datatype, FormatError, OffsetWidth, RelativeAddress, VlenStringReadOptions};
 pub use hdf5_pure_format::__private::EmbeddedVlenSlots;
 use hdf5_pure_format::__private::{

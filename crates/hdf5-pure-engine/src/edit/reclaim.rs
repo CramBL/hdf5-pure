@@ -12,8 +12,6 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonEmptyRange;
-#[cfg(all(test, feature = "std"))]
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::{AddressRange, PhysicalAddress};

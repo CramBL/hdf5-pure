@@ -6,7 +6,6 @@ use std::fs;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::File;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{

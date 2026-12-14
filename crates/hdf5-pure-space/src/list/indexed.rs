@@ -7,7 +7,6 @@ use core::mem;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{FileSpacePageSize, RelativeAddress};
 
 use super::FreeList;

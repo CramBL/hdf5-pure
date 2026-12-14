@@ -1,4 +1,4 @@
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::bytes::{SliceWriter, UnexpectedEof};
 use crate::checksum;
 use crate::codec::{Encode, Sealed};

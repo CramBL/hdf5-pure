@@ -127,9 +127,7 @@ use alloc::vec::Vec;
 #[cfg(feature = "std")]
 use std::io::Write;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ElementCount;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;

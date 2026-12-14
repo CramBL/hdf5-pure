@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{
-    BaseAddressExt, FileRange, MetadataBytesExt, ReadAt, RelativeAddressExt, ResidentReadAt,
+    BaseAddressExt, FileRange, MetadataBytesExt, ReadAt, ResidentReadAt,
 };
 use hdf5_pure_core::{
     AddressRange, BaseAddress, FormatError, MetadataBytes, MetadataCacheStats, PhysicalAddress,
@@ -241,7 +241,7 @@ mod tests {
     use alloc::format;
     use alloc::vec;
 
-    use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, MetadataFrame, ReadAt};
+    use hdf5_pure_core::__private::{FileRange, FileRegion, MetadataFrame, ReadAt};
     use hdf5_pure_core::{BaseAddress, FormatError, MetadataBytes, PhysicalAddress, Source};
     use rstest::rstest;
 

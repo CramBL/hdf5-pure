@@ -342,7 +342,7 @@ mod tests {
     use rstest::rstest;
 
     use super::{MetadataBytes, MetadataBytesExt, MetadataFrame};
-    use crate::address::{BaseAddress, BaseAddressExt, PhysicalAddress};
+    use crate::address::{BaseAddress, PhysicalAddress};
     use crate::error::FormatError;
     use crate::region::{FileRange, FileRegion};
 

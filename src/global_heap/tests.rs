@@ -7,7 +7,7 @@ use test_util::global_heap;
 use test_util::variable_length_descriptor::Address;
 use test_util::widths::Widths;
 
-use crate::address::{AddressMap, BaseAddress, BaseAddressExt, ImageFormat};
+use crate::address::{AddressMap, BaseAddress, ImageFormat};
 use crate::error::FormatError;
 use crate::global_heap as crate_global_heap;
 use crate::source::{BytesSource, ReadSeekSource, Source, SourceReader, ValidatedSource};

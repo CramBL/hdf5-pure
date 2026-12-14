@@ -7,7 +7,7 @@ use rstest::rstest;
 use test_util::fractal_heap;
 use test_util::widths::Widths;
 
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::codec::DecodeFrame;
 use crate::error::FormatError;
 use crate::fractal_heap::block::{CHECKSUM_LEN, FractalHeapBlock, FractalHeapBlockLayout};

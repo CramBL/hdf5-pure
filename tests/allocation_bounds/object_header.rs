@@ -1,4 +1,3 @@
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_format::__private::{AccessMode, FormatWidths, MessageFlags, ObjectHeaderVersion};
 use hdf5_pure_format::{FormatError, MessageType};

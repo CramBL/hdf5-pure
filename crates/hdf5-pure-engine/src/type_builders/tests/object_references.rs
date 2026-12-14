@@ -1,4 +1,3 @@
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::RelativeAddress;
 use rstest::rstest;

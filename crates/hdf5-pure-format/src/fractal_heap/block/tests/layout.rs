@@ -7,7 +7,6 @@ use test_util::widths::Widths;
 
 use super::support;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::checksum;
 use crate::codec::DecodeFrame;
 use crate::error::FormatError;

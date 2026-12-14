@@ -6,7 +6,7 @@ use test_util::object_header::{Message, MessageType as RecordType};
 
 use super::super::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
 use super::support::{self, EmptyRecords, TRACKED_FLAGS};
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::object_header::MessageRecordLayout;

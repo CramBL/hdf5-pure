@@ -7,7 +7,6 @@ use test_util::btree::v2 as btree_v2;
 use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
 use crate::address::ImageFormat;
 use crate::convert::Narrow;
 use crate::error::FormatError;

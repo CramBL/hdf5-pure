@@ -4,7 +4,6 @@ use alloc::vec::Vec;
 use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
 use crate::address::RelativeAddress;
 use crate::convert::Narrow;
 use crate::fractal_heap::FractalHeapHeader;

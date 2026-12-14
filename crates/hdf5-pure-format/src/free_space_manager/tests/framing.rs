@@ -3,7 +3,6 @@ use rstest::rstest;
 use test_util::free_space;
 
 use super::*;
-use crate::address::RelativeAddressExt;
 use crate::free_space_manager::file_header::{
     FILE_FSM_CLIENT_ID, FILE_FSM_EXPAND_PCT, FILE_FSM_SHRINK_PCT,
 };

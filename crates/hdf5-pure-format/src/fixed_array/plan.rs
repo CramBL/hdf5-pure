@@ -22,7 +22,6 @@ use crate::width::LengthWidth;
 ///
 /// ```
 /// use hdf5_pure_core::RelativeAddress;
-/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_format::__private::ChunkRecord;
 /// use hdf5_pure_format::__private::FixedArrayPlan;
 /// use hdf5_pure_format::__private::FormatWidths;
@@ -134,7 +133,6 @@ impl FixedArrayPlan {
     ///
     /// ```
     /// use hdf5_pure_core::RelativeAddress;
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_format::{__private as format, FormatError};
     ///
     /// let plan = format::FixedArrayPlan::new(

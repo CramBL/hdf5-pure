@@ -26,8 +26,7 @@ use super::section_list::FreeSpaceManagerSectionListRef;
 ///
 /// ```
 /// use hdf5_pure_core::{BaseAddress, RelativeAddress};
-/// use hdf5_pure_core::__private::{BaseAddressExt, DecodedRelativeAddress, FileRegion,
-///     RelativeAddressExt};
+/// use hdf5_pure_core::__private::{BaseAddressExt, DecodedRelativeAddress, FileRegion};
 /// use hdf5_pure_format::__private as format;
 /// use hdf5_pure_format::__private::FormatWidths;
 /// use hdf5_pure_format::__private::FreeSection;

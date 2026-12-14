@@ -131,7 +131,6 @@ fn paged_creation_bounds_metadata_and_reads_each_payload_once(
 
 #[test]
 fn compact_group_header_bounds_allocations_for_many_short_links() {
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_format::__private::{GroupInfo, GroupPhaseChange};
     use test_util::group_info::{GroupInfo as GroupInfoFixture, PhaseChange};
     use test_util::link_info::{Body, CreationIndex, Width};

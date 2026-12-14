@@ -17,9 +17,9 @@ use test_util::widths::Widths;
 use super::test_source::ObservedSource;
 use super::*;
 use crate::access_mode::AccessMode;
+use crate::address::RelativeAddress;
 #[cfg(feature = "std")]
-use crate::address::{AddressMap, BaseAddress, BaseAddressExt};
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::{AddressMap, BaseAddress};
 #[cfg(feature = "std")]
 use crate::convert::Narrow;
 #[cfg(feature = "std")]

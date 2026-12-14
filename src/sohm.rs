@@ -17,9 +17,7 @@ mod tests {
     use super::*;
     use crate::address::AddressMap;
     use crate::address::BaseAddress;
-    use crate::address::BaseAddressExt;
     use crate::address::RelativeAddress;
-    use crate::address::RelativeAddressExt;
     use crate::error::FormatError;
     use crate::message_type::MessageType;
     use crate::source::{self, BytesSource, MetadataCacheConfig, MetadataCachingSource, Source};

@@ -11,7 +11,7 @@ use super::layout::{
     LAYOUT_VERSION_4,
 };
 use super::*;
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::bytes::UnexpectedEof;
 use crate::chunk_record::ChunkRecord;
 use crate::codec::{DecodeFrame, DecodePrefix, Encode};

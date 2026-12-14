@@ -4,7 +4,6 @@ use super::geometry::FractalHeapGeometry;
 use super::geometry::FractalHeapLayoutError;
 use super::header::FractalHeapHeader;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::bytes;
 use crate::error::FormatError;
 use crate::width::LengthWidth;

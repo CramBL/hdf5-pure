@@ -17,7 +17,6 @@ use core::num::NonZeroUsize;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 #[cfg(all(test, feature = "std"))]

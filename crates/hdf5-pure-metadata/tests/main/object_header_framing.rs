@@ -1,6 +1,5 @@
 use std::ops::Range;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::{BaseAddress, PhysicalAddress};
 use hdf5_pure_format::__private::{
     AccessMode, BorrowedBody, FormatWidths, MessageFilter, ObjectHeader,

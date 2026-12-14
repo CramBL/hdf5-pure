@@ -2,9 +2,7 @@ use core::cell::Cell;
 use core::ops::Range;
 use std::path::Path;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;

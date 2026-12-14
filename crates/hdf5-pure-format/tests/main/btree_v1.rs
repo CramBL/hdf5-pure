@@ -1,4 +1,3 @@
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     BTreeV1ChunkNode, BTreeV1ChunkNodeContext, BTreeV1Node, BTreeV1NodeHeader, BTreeV1NodeType,

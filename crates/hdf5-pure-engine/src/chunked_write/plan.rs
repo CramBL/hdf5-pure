@@ -6,7 +6,6 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::{NonZeroU32, NonZeroUsize};
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 #[cfg(test)]
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::LengthWidth;

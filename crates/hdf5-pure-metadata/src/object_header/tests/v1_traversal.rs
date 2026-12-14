@@ -1,7 +1,6 @@
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FormatError;

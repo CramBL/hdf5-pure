@@ -8,9 +8,7 @@ use test_util::image::Image;
 use test_util::widths::Widths;
 
 use super::*;
-use crate::address::{
-    AddressMap, BaseAddress, BaseAddressExt, RelativeAddress, RelativeAddressExt,
-};
+use crate::address::{AddressMap, BaseAddress, RelativeAddress};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::source::{

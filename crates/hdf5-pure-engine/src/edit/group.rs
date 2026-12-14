@@ -826,7 +826,6 @@ impl HeaderCountError {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::MessageType;
     #[cfg(test)]
     use hdf5_pure_core::RelativeAddress;

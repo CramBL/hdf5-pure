@@ -1,4 +1,3 @@
-use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
 use hdf5_pure_core::{
     BaseAddress, DecodedRelativeAddress, FileSpaceStrategy, FormatError, LengthWidth, OffsetWidth,
     PhysicalAddress, RelativeAddress,

@@ -5,7 +5,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRegion};
+use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy as PureFileSpaceStrategy;

@@ -1,4 +1,4 @@
-use hdf5_pure_core::__private::{FileRange, FileRegion, RelativeAddressExt};
+use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::{FormatError, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
     DecodeFrame, Encode, FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED, FormatWidths, FractalHeapBlock,
