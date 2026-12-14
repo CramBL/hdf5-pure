@@ -8,6 +8,9 @@ nextest-version = "0.9.152"
 
 [profile.default]
 default-filter = 'not test(/(^|::)extended_/)'
+# Print failed test output immediately and again in the final summary, so a
+# reader sees failure details at the bottom of long local and CI logs.
+failure-output = "immediate-final"
 # A test that takes 30s is reported; one that takes 90s fails the run.
 #
 # This exists because of what #269 found: a single test spent 117s issuing one
