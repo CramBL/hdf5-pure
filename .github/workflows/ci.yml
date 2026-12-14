@@ -107,7 +107,7 @@ jobs:
       # Keep unused Rust versions out of the cache compiler identity.
       RUSTUP_HOME: ${{ github.workspace }}/../rustup
 
-    strategy: &test-matrix
+    strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
 
@@ -143,25 +143,6 @@ jobs:
         with:
           tools: cargo-nextest cargo-hack just
 
-      - name: Build and archive tests
-        env:
-          CONFIG_NAME: ${{ matrix.config }}
-          CARGO_PROFILE: ${{ matrix.cargo-profile }}
-        run: |
-          read -r -a workspace_args <<< "$(just --evaluate WORKSPACE)"
-          full_public_args=()
-          if [[ "$CONFIG_NAME" == "full" ]]; then
-            read -r -a full_public_args <<< "$(just --evaluate FULL_PUBLIC)"
-          fi
-          cargo nextest archive --locked --cargo-profile "$CARGO_PROFILE" "${workspace_args[@]}" "${full_public_args[@]}" --archive-file "${{ runner.temp }}/nextest-archive.tar.zst" --zstd-long
-
-      - name: Upload test archive
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: test-archive-${{ matrix.os }}-${{ matrix.config }}
-          path: ${{ runner.temp }}/nextest-archive.tar.zst
-          retention-days: 1
-
       - name: Tests
         env:
           TEST_RECIPE: ${{ matrix.test-recipe }}
@@ -175,6 +156,20 @@ jobs:
           report-type: test_results
           files: target/nextest/ci/junit.xml
           flags: unit
+
+      - name: Extended tests
+        env:
+          TEST_RECIPE: ${{ matrix.test-recipe }}
+          CARGO_PROFILE: ${{ matrix.cargo-profile }}
+        run: just "$TEST_RECIPE" --cargo-profile "$CARGO_PROFILE" --profile extended
+
+      - name: Upload extended test results to Codecov
+        if: ${{ !cancelled() && matrix.upload-codecov }}
+        uses: $/.github/actions/upload-codecov
+        with:
+          report-type: test_results
+          files: target/nextest/extended/junit.xml
+          flags: extended
 
       # Execute each allocation suite on non-Linux default-feature hosts. Linux runs in `subfeature-checks`.
       - name: Check allocation coverage
@@ -190,42 +185,6 @@ jobs:
           CARGO_PROFILE: ${{ matrix.cargo-profile }}
         run: just "$DOCTEST_RECIPE" --profile "$CARGO_PROFILE"
 
-  extended-tests:
-    name: extended tests / ${{ matrix.os }} / ${{ matrix.config }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    needs: [changes, test]
-    if: needs.changes.outputs.run == 'true'
-    permissions:
-      contents: read
-      id-token: write
-    strategy: *test-matrix
-
-    steps:
-      - *test-checkout
-
-      - name: Install tools
-        uses: $/.github/actions/install-tools
-        with:
-          tools: cargo-nextest
-
-      - name: Download test archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: test-archive-${{ matrix.os }}-${{ matrix.config }}
-          path: ${{ runner.temp }}
-
-      - name: Extended tests
-        run: cargo nextest run --archive-file "${{ runner.temp }}/nextest-archive.tar.zst" --workspace-remap=. --profile extended
-
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() && matrix.upload-codecov }}
-        uses: $/.github/actions/upload-codecov
-        with:
-          report-type: test_results
-          files: target/nextest/extended/junit.xml
-          flags: extended
-
   # Tests each full-public feature beside the defaults.
   feature-tests:
     name: feature tests / ubuntu-latest / ${{ matrix.shard }}
@@ -235,7 +194,7 @@ jobs:
     if: needs.changes.outputs.run == 'true'
     env: *test-env
 
-    strategy: &feature-test-matrix
+    strategy:
       fail-fast: false
       matrix:
         shard: [0, 1, 2]
@@ -265,38 +224,11 @@ jobs:
           read -r -a configurations <<< "$configurations_text"
           for ((index = SHARD_INDEX; index < ${#configurations[@]}; index += SHARD_COUNT)); do
             cargo hack -p hdf5-pure --features "${configurations[index]}" nextest run --locked --no-default-features --cargo-profile ci-test-optimized
+            cargo hack -p hdf5-pure --features "${configurations[index]}" nextest run --locked --no-default-features --cargo-profile ci-test-optimized --profile extended
             cargo hack -p hdf5-pure --features "${configurations[index]}" test --locked --doc --no-default-features --profile ci-test-optimized
           done
 
-  extended-feature-tests:
-    name: extended feature tests / ubuntu-latest / ${{ matrix.shard }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
-    env: *test-env
-    strategy: *feature-test-matrix
-
-    steps:
-      - *test-checkout
-      - *test-rust
-      - *test-mold
-      - *feature-test-cache
-      - *test-tools
-
-      - name: Extended tests by feature
-        env:
-          SHARD_INDEX: ${{ matrix.shard }}
-          SHARD_COUNT: ${{ strategy.job-total }}
-        run: |
-          configurations_text="$(just --evaluate FEATURE_TEST_CONFIGURATIONS)"
-          read -r -a configurations <<< "$configurations_text"
-          for ((index = SHARD_INDEX; index < ${#configurations[@]}; index += SHARD_COUNT)); do
-            cargo hack -p hdf5-pure --features "${configurations[index]}" nextest run --locked --no-default-features --cargo-profile ci-test-optimized --profile extended
-          done
-
-  # Miri-selection and Linux allocation checks separated from
-  # `test / ubuntu-latest / default` so `extended-tests` is not delayed behind them.
+  # Miri-selection and Linux allocation checks, kept out of `test / ubuntu-latest / default`.
   subfeature-checks:
     name: subfeature checks / ubuntu-latest
     runs-on: ubuntu-latest
@@ -456,7 +388,7 @@ jobs:
     name: ci-ci-guard
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [changes, test, extended-tests, feature-tests, extended-feature-tests, subfeature-checks, lint, feature-topology, docs-rs]
+    needs: [changes, test, feature-tests, subfeature-checks, lint, feature-topology, docs-rs]
     permissions:
       contents: none
     if: always()

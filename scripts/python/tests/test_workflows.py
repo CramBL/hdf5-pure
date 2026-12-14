@@ -54,7 +54,7 @@ def test_feature_shards_cover_each_configuration_once(shard_count):
     assignments = []
     for shard in range(shard_count):
         commands = cargo_commands(step["run"], SHARD_INDEX=str(shard), SHARD_COUNT=str(shard_count))
-        features = [command[4] for command in commands[::2]]
+        features = [command[4] for command in commands[::3]]
         expected = []
         for configuration in features:
             prefix = ["hack", "-p", "hdf5-pure", "--features", configuration]
@@ -68,6 +68,17 @@ def test_feature_shards_cover_each_configuration_once(shard_count):
                         "--no-default-features",
                         "--cargo-profile",
                         "ci-test-optimized",
+                    ],
+                    [
+                        *prefix,
+                        "nextest",
+                        "run",
+                        "--locked",
+                        "--no-default-features",
+                        "--cargo-profile",
+                        "ci-test-optimized",
+                        "--profile",
+                        "extended",
                     ],
                     [
                         *prefix,
