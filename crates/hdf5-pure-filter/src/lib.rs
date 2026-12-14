@@ -1,13 +1,14 @@
 //! Encodes and decodes HDF5 chunk filter pipelines.
 //!
-//! Shuffle, Fletcher32, LZF, Scale-Offset, and the optional ZFP codec work with `alloc`.
-//! Deflate requires the `deflate` feature and `std`. The crate exports its filters and its
-//! pipeline to the workspace crates alone, through a hidden module that may change in any release.
+//! Shuffle, Fletcher32, LZF, Scale-Offset, and the optional `deflate` and `zfp` features work
+//! with `no_std` and `alloc`. The optional `fast-deflate` feature enables Deflate through the
+//! native zlib-ng backend and implies `std`. The crate exports its filters and its pipeline to
+//! the workspace crates alone, through a hidden module that may change in any release.
 //!
 //! The project supports `hdf5-pure` as its API entry point.
 
 #![cfg_attr(test, warn(clippy::tests_outside_test_module))]
-#![cfg_attr(not(feature = "std"), no_std)]
+#![cfg_attr(not(any(test, feature = "std")), no_std)]
 #![warn(unreachable_pub)]
 
 extern crate alloc;
@@ -21,7 +22,7 @@ mod pipeline;
 mod scaleoffset;
 #[cfg(all(
     test,
-    feature = "deflate",
+    any(feature = "deflate", feature = "fast-deflate"),
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 mod test_util;

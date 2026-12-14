@@ -7,7 +7,7 @@ use crate::zfp;
 use crate::zfp::ResolvedZfpSettings;
 
 #[rstest::rstest]
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[case::rank1(&[1], 16)]
 #[case::rank2(&[1, 1], 64)]
 #[case::rank3(&[1, 1, 1], 256)]
