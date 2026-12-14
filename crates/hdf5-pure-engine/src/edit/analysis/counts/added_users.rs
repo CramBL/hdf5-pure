@@ -53,7 +53,7 @@ impl<'source> AnalysisPhase<'source> {
             || {
                 ObjectId::resolve(
                     self.engine.address_map(),
-                    self.engine.superblock().root_group_address,
+                    self.engine.superblock().root_group_address(),
                 )
             },
             Ok,

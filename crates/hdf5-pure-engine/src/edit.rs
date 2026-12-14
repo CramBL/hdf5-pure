@@ -1231,8 +1231,9 @@ impl PersistedRecovery {
         Error: From<S::Error>,
     {
         let addresses = context.address_map();
-        let stored_eof =
-            addresses.to_stored(PhysicalAddress::new(context.superblock().eof_address))?;
+        let stored_eof = addresses.to_stored(PhysicalAddress::new(
+            context.superblock().eof_address().get(),
+        ))?;
         let managers = PersistedManagerSet::read(
             &PersistedHandle::from_probing_source(source),
             ImageFormat::new(context.widths(), addresses),
@@ -1240,9 +1241,9 @@ impl PersistedRecovery {
             info,
         )?;
         let extension = source.finish(extension)?;
-        if context.superblock().eof_address > source.len() {
+        if context.superblock().eof_address().get() > source.len() {
             return Err(FormatError::TruncatedFile {
-                expected_eof: context.superblock().eof_address,
+                expected_eof: context.superblock().eof_address().get(),
                 actual_len: source.len(),
             }
             .into());
@@ -1445,7 +1446,8 @@ impl WriteEngine {
             && info.strategy == FileSpaceStrategy::Page
             && !info.persist
         {
-            let stored_eoa = addresses.to_stored(PhysicalAddress::new(superblock.eof_address))?;
+            let stored_eoa =
+                addresses.to_stored(PhysicalAddress::new(superblock.eof_address().get()))?;
             let superblock_len = write::Superblock::new(superblock)?.encoded_size().to_u64();
             let superblock_end =
                 sb_sig_off
@@ -1454,17 +1456,17 @@ impl WriteEngine {
                         offset: sb_sig_off,
                         length: superblock_len,
                     })?;
-            if superblock.eof_address < superblock_end {
+            if superblock.eof_address().get() < superblock_end {
                 return Err(Error::InvalidSpaceOwnershipExtent {
                     address: sb_sig_off,
                     length: superblock_len,
                     previous_end: sb_sig_off,
-                    logical_size: superblock.eof_address,
+                    logical_size: superblock.eof_address().get(),
                 });
             }
-            if superblock.eof_address > len {
+            if superblock.eof_address().get() > len {
                 return Err(FormatError::TruncatedFile {
-                    expected_eof: superblock.eof_address,
+                    expected_eof: superblock.eof_address().get(),
                     actual_len: len,
                 }
                 .into());
@@ -1997,7 +1999,7 @@ impl WriteEngine {
         ) {
             return Ok(None); // no superblock extension exists before v2
         }
-        let Some(ext_rel) = superblock.superblock_extension_address else {
+        let Some(ext_rel) = superblock.superblock_extension_address() else {
             return Ok(None);
         };
         if ext_rel.is_undefined(widths.offsets) {
@@ -2162,7 +2164,7 @@ impl WriteEngine {
         &self,
     ) -> Result<Option<hdf5_pure_format::__private::SohmTable>, Error> {
         let widths = self.context.widths();
-        let rel = match self.context.superblock().superblock_extension_address {
+        let rel = match self.context.superblock().superblock_extension_address() {
             Some(rel) if !rel.is_undefined(widths.offsets) => rel,
             _ => return Ok(None),
         };

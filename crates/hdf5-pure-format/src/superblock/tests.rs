@@ -306,11 +306,11 @@ fn legacy_address_fields_reencode_in_stored_coordinates(
             .copy_from_slice(&128u64.to_le_bytes()[..width_bytes]);
     }
     let parsed = parse(&data);
-    assert_eq!(parsed.base_address.get(), 512);
-    assert_eq!(parsed.eof_address, 2048);
-    assert_eq!(parsed.root_group_address.get(), 96);
+    assert_eq!(parsed.base_address().get(), 512);
+    assert_eq!(parsed.eof_address().get(), 2048);
+    assert_eq!(parsed.root_group_address().get(), 96);
     assert_eq!(
-        parsed.free_space_address,
+        parsed.free_space_address(),
         Some(if defined {
             RelativeAddress::new(64)
         } else {
@@ -318,20 +318,21 @@ fn legacy_address_fields_reencode_in_stored_coordinates(
         })
     );
     assert_eq!(
-        parsed.driver_info_address,
+        parsed.driver_info_address(),
         Some(if defined {
             RelativeAddress::new(128)
         } else {
             RelativeAddress::undefined(width)
         })
     );
-    assert_eq!(parsed.superblock_extension_address, None);
+    assert_eq!(parsed.superblock_extension_address(), None);
     let root_at = fields.eof_address_at + LEGACY_ROOT_FIELDS_AFTER_EOF * width_bytes;
     let mut encoded = Vec::new();
-    bytes::try_write_defined_offset(&mut encoded, parsed.root_group_address.get(), width).unwrap();
+    bytes::try_write_defined_offset(&mut encoded, parsed.root_group_address().get(), width)
+        .unwrap();
     assert_eq!(encoded, data[root_at..root_at + width_bytes]);
     encoded.clear();
-    bytes::try_write_defined_offset(&mut encoded, parsed.eof_address, width).unwrap();
+    bytes::try_write_defined_offset(&mut encoded, parsed.eof_address().get(), width).unwrap();
     assert_eq!(
         encoded,
         data[fields.eof_address_at..fields.eof_address_at + width_bytes]
@@ -367,17 +368,17 @@ fn parse_v1_against_a_c_written_superblock() {
     let sb = parse(data);
 
     assert_eq!(sb.version(), SuperblockVersion::One);
-    assert_eq!(sb.offset_size, OffsetWidth::Eight);
-    assert_eq!(sb.length_size, LengthWidth::Eight);
+    assert_eq!(sb.offset_size(), OffsetWidth::Eight);
+    assert_eq!(sb.length_size(), LengthWidth::Eight);
 
     // `H5Pset_sym_k(fcpl, 8, 16)` is (internal, leaf), the C library's
     // argument order, which is the reverse of the on-disk order. Version 0
     // also defines these two. The chunk B-tree K below is the one field
     // the version 1 layout adds, and the only one whose non-default value
     // makes the C library write a version 1 superblock at all.
-    assert_eq!(sb.group_leaf_node_k, Some(16));
-    assert_eq!(sb.group_internal_node_k, Some(8));
-    assert_eq!(sb.indexed_storage_internal_node_k, Some(64));
+    assert_eq!(sb.group_leaf_node_k(), Some(16));
+    assert_eq!(sb.group_internal_node_k(), Some(8));
+    assert_eq!(sb.indexed_storage_internal_node_k(), Some(64));
 
     // The file was closed cleanly, so no status bit is set. Asserted beside
     // the K values because the chunk B-tree K directly follows this field:
@@ -388,8 +389,8 @@ fn parse_v1_against_a_c_written_superblock() {
     // why this asserts what was parsed, and not that the file opens.
     assert_eq!(sb.consistency_flags().bits(), 0);
 
-    assert_eq!(sb.base_address, BaseAddress::ZERO);
-    assert_eq!(sb.eof_address, data.len() as u64);
+    assert_eq!(sb.base_address(), BaseAddress::ZERO);
+    assert_eq!(sb.eof_address().get(), data.len() as u64);
 }
 
 #[rstest]
@@ -538,27 +539,27 @@ fn assert_parses_at(
 
     assert_eq!(widths, FormatWidths { offsets, lengths });
     assert_eq!(parsed.version(), version);
-    assert_eq!(parsed.offset_size, offsets);
-    assert_eq!(parsed.length_size, lengths);
-    assert_eq!(parsed.base_address, BaseAddress::ZERO);
-    assert_eq!(parsed.eof_address, 4096);
-    assert_eq!(parsed.root_group_address.get(), 96);
+    assert_eq!(parsed.offset_size(), offsets);
+    assert_eq!(parsed.length_size(), lengths);
+    assert_eq!(parsed.base_address(), BaseAddress::ZERO);
+    assert_eq!(parsed.eof_address().get(), 4096);
+    assert_eq!(parsed.root_group_address().get(), 96);
     match version {
         SuperblockVersion::Zero | SuperblockVersion::One => {
-            assert_eq!(parsed.group_leaf_node_k, Some(4));
-            assert_eq!(parsed.group_internal_node_k, Some(16));
+            assert_eq!(parsed.group_leaf_node_k(), Some(4));
+            assert_eq!(parsed.group_internal_node_k(), Some(16));
             assert_eq!(
-                parsed.indexed_storage_internal_node_k,
+                parsed.indexed_storage_internal_node_k(),
                 (version == SuperblockVersion::One).then_some(64)
             );
             assert_eq!(parsed.consistency_flags().bits(), 1);
-            assert_eq!(parsed.checksum, None);
+            assert_eq!(parsed.checksum(), None);
         }
         _ => {
-            assert_eq!(parsed.group_leaf_node_k, None);
+            assert_eq!(parsed.group_leaf_node_k(), None);
             assert_eq!(parsed.consistency_flags().bits(), 1);
             assert_eq!(
-                parsed.checksum,
+                parsed.checksum(),
                 Some(u32::from_le_bytes(*encoded.last_chunk().unwrap()))
             );
             assert_eq!(

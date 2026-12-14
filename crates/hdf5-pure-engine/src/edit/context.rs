@@ -1,6 +1,7 @@
 //! File-format state for an editing session.
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
@@ -38,7 +39,7 @@ impl FileContext {
             superblock,
             widths,
         } = located;
-        if superblock.base_address.get() != address.get() {
+        if superblock.base_address().get() != address.get() {
             return Err(Error::EditUnsupported(
                 "a file whose superblock is not located at its base address is not editable in place",
             ));
@@ -88,8 +89,8 @@ impl FileContext {
     pub(super) fn recover(&self, published: &[u8]) -> Result<ProposedSuperblock, Error> {
         let recovered = superblock::read(published)?.superblock;
         let mut expected = self.superblock.clone();
-        expected.root_group_address = recovered.root_group_address;
-        expected.eof_address = recovered.eof_address;
+        expected.set_root_group_address(recovered.root_group_address());
+        expected.set_eof_address(recovered.eof_address());
         let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
         let len = write::Superblock::new(&expected)?.write_into(&mut bytes)?;
         if bytes[..len] != *published {
@@ -113,12 +114,12 @@ impl FileContext {
 
     /// Returns the mapping between stored addresses and physical file positions.
     pub(super) const fn address_map(&self) -> AddressMap {
-        AddressMap::from_effective_base(self.superblock.base_address)
+        AddressMap::from_effective_base(self.superblock.base_address())
     }
 
     /// Returns the physical position of the superblock signature.
     pub(super) const fn signature(&self) -> PhysicalAddress {
-        PhysicalAddress::new(self.superblock.base_address.get())
+        PhysicalAddress::new(self.superblock.base_address().get())
     }
 
     /// Checks a physical range against the session's address width and base.
@@ -134,9 +135,9 @@ impl FileContext {
     }
 
     fn require_format(&self, superblock: &Superblock) -> Result<(), Error> {
-        if superblock.base_address != self.superblock.base_address
-            || superblock.offset_size != self.superblock.offset_size
-            || superblock.length_size != self.superblock.length_size
+        if superblock.base_address() != self.superblock.base_address()
+            || superblock.offset_size() != self.superblock.offset_size()
+            || superblock.length_size() != self.superblock.length_size()
             || superblock.version() != self.superblock.version()
         {
             return Err(Error::EditUnsupported(
@@ -269,6 +270,7 @@ mod tests {
     use hdf5_pure_core::__private::SuperblockExt;
     use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
     use hdf5_pure_core::BaseAddress;
+    use hdf5_pure_core::EofAddress;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
     use hdf5_pure_core::RelativeAddress;
@@ -332,7 +334,7 @@ mod tests {
         assert_eq!(context.signature().get(), base);
         assert_eq!(usize::from(context.widths().offsets.get()), widths.offset);
         assert_eq!(usize::from(context.widths().lengths.get()), widths.length);
-        assert_eq!(context.superblock().base_address.get(), base);
+        assert_eq!(context.superblock().base_address().get(), base);
         let physical = context
             .address_map()
             .to_physical(RelativeAddress::new(96))
@@ -368,9 +370,9 @@ mod tests {
         let context = FileContext::new(located(512, Widths::new(8, 8))).unwrap();
         let before = context.superblock().clone();
         let mut proposed = before.clone();
-        proposed.base_address = base.unwrap_or(proposed.base_address);
-        proposed.offset_size = offsets.unwrap_or(proposed.offset_size);
-        proposed.length_size = lengths.unwrap_or(proposed.length_size);
+        proposed.set_base_address(base.unwrap_or(proposed.base_address()));
+        proposed.set_offset_size(offsets.unwrap_or(proposed.offset_size()));
+        proposed.set_length_size(lengths.unwrap_or(proposed.length_size()));
         proposed
             .set_version(version.unwrap_or(proposed.version()))
             .unwrap();
@@ -389,19 +391,19 @@ mod tests {
     fn adoption_preserves_address_conversion_errors() {
         let mut context = FileContext::new(located(512, Widths::new(8, 8))).unwrap();
         let mut proposed = context.superblock().clone();
-        proposed.root_group_address = RelativeAddress::new(128);
-        proposed.eof_address = 4096;
+        proposed.set_root_group_address(RelativeAddress::new(128));
+        proposed.set_eof_address(EofAddress::new(4096));
         let proposed = context.propose(proposed).unwrap();
         context.adopt(proposed).unwrap();
         assert_eq!(
             context
                 .address_map()
-                .to_physical(context.superblock().root_group_address)
+                .to_physical(context.superblock().root_group_address())
                 .unwrap()
                 .get(),
             640
         );
-        assert_eq!(context.superblock().eof_address, 4096);
+        assert_eq!(context.superblock().eof_address(), EofAddress::new(4096));
         assert_eq!(
             context
                 .address_map()
@@ -430,8 +432,8 @@ mod tests {
         let mut context = FileContext::new(located(512, Widths::EIGHT)).unwrap();
         let before = context.superblock().clone();
         let mut proposed = before.clone();
-        proposed.root_group_address = RelativeAddress::new(192);
-        proposed.eof_address = 8192;
+        proposed.set_root_group_address(RelativeAddress::new(192));
+        proposed.set_eof_address(EofAddress::new(8192));
         proposed
             .set_consistency_flags(SuperblockStatusFlags::write_marked())
             .unwrap();
@@ -456,7 +458,7 @@ mod tests {
         assert_eq!(
             context
                 .address_map()
-                .to_physical(proposed.root_group_address)
+                .to_physical(proposed.root_group_address())
                 .unwrap()
                 .get(),
             704
@@ -498,11 +500,11 @@ mod tests {
         let mut context = FileContext::new(located(512, Widths::EIGHT)).unwrap();
         let before = context.superblock().clone();
         let mut recovered = before.clone();
-        recovered.root_group_address = RelativeAddress::new(192);
-        recovered.eof_address = 8192;
-        recovered.base_address = base.unwrap_or(recovered.base_address);
-        recovered.offset_size = offsets.unwrap_or(recovered.offset_size);
-        recovered.length_size = lengths.unwrap_or(recovered.length_size);
+        recovered.set_root_group_address(RelativeAddress::new(192));
+        recovered.set_eof_address(EofAddress::new(8192));
+        recovered.set_base_address(base.unwrap_or(recovered.base_address()));
+        recovered.set_offset_size(offsets.unwrap_or(recovered.offset_size()));
+        recovered.set_length_size(lengths.unwrap_or(recovered.length_size()));
         recovered
             .set_version(version.unwrap_or(recovered.version()))
             .unwrap();
@@ -512,7 +514,7 @@ mod tests {
                 .unwrap();
         }
         if extension {
-            recovered.superblock_extension_address = Some(RelativeAddress::new(256));
+            recovered.set_superblock_extension_address(Some(RelativeAddress::new(256)));
         }
         let published = hdf5_pure_format::__private::write::Superblock::new(&recovered)
             .unwrap()
@@ -537,7 +539,7 @@ mod tests {
             assert_eq!(context.superblock(), &before);
         } else {
             context.adopt(result.unwrap()).unwrap();
-            recovered.checksum = Some(u32::from_le_bytes(*published.last_chunk().unwrap()));
+            recovered.set_checksum(Some(u32::from_le_bytes(*published.last_chunk().unwrap())));
             assert_eq!(context.superblock(), &recovered);
             assert_eq!(context.signature().get(), 512);
         }

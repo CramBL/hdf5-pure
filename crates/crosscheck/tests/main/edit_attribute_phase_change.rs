@@ -1738,7 +1738,8 @@ fn read_named_header(
     let file = File::open(path).unwrap();
     let superblock = file.superblock();
     let address = if object_path == "/" {
-        file.resolve_address(superblock.root_group_address).unwrap()
+        file.resolve_address(superblock.root_group_address())
+            .unwrap()
     } else {
         storage::root_object_address(&file, &bytes, object_path)
     };
@@ -1751,8 +1752,8 @@ fn read_named_header(
         AccessMode::ReadOnly,
         offset,
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
         BaseAddress::new(
             file.resolve_address(hdf5_pure::RelativeAddress::ZERO)
@@ -1761,7 +1762,7 @@ fn read_named_header(
         ),
     )
     .unwrap();
-    (prefix, header, superblock.offset_size)
+    (prefix, header, superblock.offset_size())
 }
 
 fn assert_native_values(

@@ -120,7 +120,7 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
     let reader = reader_test_util::open(&relocated_path, backend).unwrap();
     let report = reader.persisted_free_sections().unwrap().unwrap();
     assert_eq!(
-        reader.superblock().base_address.get(),
+        reader.superblock().base_address().get(),
         u64::try_from(encoded_base).unwrap()
     );
     assert_eq!(

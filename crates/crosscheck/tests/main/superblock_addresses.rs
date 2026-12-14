@@ -84,10 +84,10 @@ fn libhdf5_superblock_retains_stored_addresses_across_open_and_edit(
 }
 
 fn assert_reader(file: &File, encoded: &[u8]) {
-    assert_eq!(file.superblock().base_address.get(), 512);
-    assert_eq!(file.superblock().eof_address, encoded.len() as u64);
+    assert_eq!(file.superblock().base_address().get(), 512);
+    assert_eq!(file.superblock().eof_address().get(), encoded.len() as u64);
     assert_eq!(
-        file.superblock().root_group_address.get(),
+        file.superblock().root_group_address().get(),
         superblock::root_header_address(encoded, 512)
     );
     assert_eq!(file.root().groups().unwrap(), ["outer"]);

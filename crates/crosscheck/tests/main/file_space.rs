@@ -36,6 +36,8 @@ use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::FileSpaceInfoFields;
+use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
@@ -107,7 +109,7 @@ fn relocated_native_sections_use_file_context_conversions(
     std::fs::write(&path, &bytes).unwrap();
     let file = backend.open(&path).unwrap();
     assert_eq!(
-        file.superblock().base_address.get(),
+        file.superblock().base_address().get(),
         u64::try_from(encoded_base).unwrap()
     );
     let report = file.persisted_free_sections().unwrap().unwrap();
@@ -214,7 +216,7 @@ fn c_written_fixed_width_root_updates_reach_stable_physical_length(
             .set_attr("generation", AttrValue::I64(generation))
             .unwrap();
         file.commit().unwrap();
-        roots.push(file.superblock().root_group_address);
+        roots.push(file.superblock().root_group_address());
         lengths.push(std::fs::metadata(&path).unwrap().len());
         let sections = file.reusable_free_sections().unwrap();
         file.close().unwrap();
@@ -240,13 +242,13 @@ fn c_written_fixed_width_root_updates_reach_stable_physical_length(
             let _: PhysicalAddress = physical.address();
             assert_eq!(
                 physical.address().get(),
-                stored.address().get() + reopened.superblock().base_address.get()
+                stored.address().get() + reopened.superblock().base_address().get()
             );
             assert_eq!(physical.length(), stored.length());
             assert!(stored.address().get() >= previous_end);
             previous_end = stored.end_address().get();
             assert!(
-                previous_end <= reopened.file_size() - reopened.superblock().base_address.get()
+                previous_end <= reopened.file_size() - reopened.superblock().base_address().get()
             );
         }
         managers.push(
@@ -342,22 +344,24 @@ fn replacing_a_native_root_attribute_preserves_the_aliased_root_and_its_heap() {
     );
     assert_eq!(file.reusable_free_sections().unwrap().section_count(), 0);
     let superblock = file.superblock();
-    let old_root = file.resolve_address(superblock.root_group_address).unwrap();
+    let old_root = file
+        .resolve_address(superblock.root_group_address())
+        .unwrap();
     let mut retained = storage::header_extents(&file, &before, old_root);
     assert!(
         retained
             .iter()
-            .all(|extent| extent.end().get() < superblock.eof_address)
+            .all(|extent| extent.end().get() < superblock.eof_address().get())
     );
     let header = hdf5_pure_metadata::__private::object_header::parse_with_base(
         &before,
         AccessMode::ReadOnly,
         usize::try_from(old_root.get()).unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
-        superblock.base_address,
+        superblock.base_address(),
     )
     .unwrap();
     assert!(
@@ -374,7 +378,7 @@ fn replacing_a_native_root_attribute_preserves_the_aliased_root_and_its_heap() {
     let heap_len = test_util::bytes::uint_at(
         &before,
         heap_at + 8,
-        usize::from(superblock.length_size.get()),
+        usize::from(superblock.length_size().get()),
     );
     retained.push(AddressRange::new(PhysicalAddress::new(*heap), heap_len).unwrap());
     assert_eq!(
@@ -393,7 +397,7 @@ fn replacing_a_native_root_attribute_preserves_the_aliased_root_and_its_heap() {
     assert_eq!(after[heap_at..heap_end], before[heap_at..heap_end]);
     let file = File::open(&path).unwrap();
     assert_ne!(
-        file.resolve_address(file.superblock().root_group_address)
+        file.resolve_address(file.superblock().root_group_address())
             .unwrap(),
         old_root
     );
@@ -638,7 +642,7 @@ fn created_page_tail_survives_reference_library_mutation(
         for extent in storage::manager_and_extension_extents(&file, &bytes) {
             let start = file
                 .superblock()
-                .base_address
+                .base_address()
                 .relative(extent.start())
                 .unwrap()
                 .get();
@@ -991,7 +995,7 @@ fn extension_padding_bytes(path: &Path) -> u64 {
     let bytes = std::fs::read(path).unwrap();
     let file = File::open(path).unwrap();
     let address = file
-        .resolve_address(file.superblock().superblock_extension_address.unwrap())
+        .resolve_address(file.superblock().superblock_extension_address().unwrap())
         .unwrap();
     let at = usize::try_from(address.get()).unwrap();
     let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[at..]).unwrap();
@@ -1492,7 +1496,7 @@ fn nonpersistent_page_staged_edits_alternate_with_c_edits(
 
     let before = std::fs::read(&path).unwrap();
     let file = File::open(&path).unwrap();
-    let old_eoa = file.superblock().eof_address;
+    let old_eoa = file.superblock().eof_address().get();
     let old_raw = file_space::raw_extents(&file, "keep");
     assert_eq!(file.dataset("from_c").unwrap().read_u8().unwrap(), [13; 64]);
     assert_eq!(file.dataset("alias").unwrap().read_u8().unwrap(), [7; 64]);
@@ -1598,8 +1602,11 @@ fn assert_pure_page_edit(
 ) {
     let after = std::fs::read(path).unwrap();
     let file = File::open(path).unwrap();
-    assert_eq!(file.superblock().base_address.get(), userblock);
-    assert_eq!((file.superblock().eof_address - userblock) % page_size, 0);
+    assert_eq!(file.superblock().base_address().get(), userblock);
+    assert_eq!(
+        (file.superblock().eof_address().get() - userblock) % page_size,
+        0
+    );
     let info = file.file_space_info().unwrap().unwrap();
     assert_eq!(info.strategy, FileSpaceStrategy::Page);
     assert_eq!(info.page_size.get(), page_size);
@@ -2496,16 +2503,16 @@ fn the_serializer_writes_the_message_libhdf5_writes_at_the_widths_of_its_file(
     let file = File::open(&path).unwrap();
     let superblock = file.superblock();
     assert_eq!(
-        usize::from(superblock.offset_size.get()),
+        usize::from(superblock.offset_size().get()),
         usize::from(sizeof_addr)
     );
     assert_eq!(
-        usize::from(superblock.length_size.get()),
+        usize::from(superblock.length_size().get()),
         usize::from(sizeof_size)
     );
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     let info = file.file_space_info().unwrap().unwrap();
     assert_eq!(
@@ -2540,8 +2547,8 @@ fn the_serializer_writes_the_message_libhdf5_writes_at_the_widths_of_its_file(
     // of allocation, and twelve manager addresses.
     assert_eq!(
         encoded.len(),
-        5 + 2 * usize::from(superblock.length_size.get())
-            + 13 * usize::from(superblock.offset_size.get())
+        5 + 2 * usize::from(superblock.length_size().get())
+            + 13 * usize::from(superblock.offset_size().get())
     );
 
     let written = std::fs::read(&path).unwrap();
@@ -2582,7 +2589,10 @@ fn libhdf5_truncates_the_maximum_section_size_and_writes_section_sizes_as_wide_a
     let path = dir.path().join("c_truncated_maximum.h5");
     let freed = write_c_persisted_with_a_hole(&path, driver, sizeof_addr, sizeof_size, 0);
     let file = File::open(&path).unwrap();
-    let (offset_size, length_size) = (file.superblock().offset_size, file.superblock().length_size);
+    let (offset_size, length_size) = (
+        file.superblock().offset_size(),
+        file.superblock().length_size(),
+    );
     let manager_addrs = file
         .file_space_info()
         .unwrap()
@@ -2791,7 +2801,7 @@ fn the_free_sections_libhdf5_persists_are_read_at_the_widths_of_its_file(
 
     let free = assert_supported_free_sections(&path);
     let reader = File::open(&path).unwrap();
-    let width = reader.superblock().offset_size;
+    let width = reader.superblock().offset_size();
     let undefined = RelativeAddress::undefined(width);
     let expected = FormatError::DefinedAddressIsUndefined {
         address: undefined.get(),
@@ -2804,7 +2814,7 @@ fn the_free_sections_libhdf5_persists_are_read_at_the_widths_of_its_file(
             .unwrap_err(),
         expected
     );
-    let stored = reader.superblock().root_group_address;
+    let stored = reader.superblock().root_group_address();
     assert_eq!(
         reader.resolve_address(stored).unwrap(),
         PhysicalAddress::new(stored.get())
@@ -2884,8 +2894,8 @@ fn the_sections_libhdf5_persists_in_an_oversized_section_list_are_read() {
     let file = File::open(&path).unwrap();
     let superblock = file.superblock();
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     let bytes = std::fs::read(&path).unwrap();
     let padded: Vec<(u64, u64)> = file
@@ -2946,8 +2956,8 @@ fn libhdf5_loads_the_managers_the_serializer_writes_at_the_widths_of_its_file(
     let file = File::open(&path).unwrap();
     let superblock = file.superblock();
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     let managers: Vec<u64> = file
         .file_space_info()
@@ -3117,7 +3127,7 @@ fn enlarged_section_list_file(path: &Path, userblock: u64) -> (PersistedFreeSect
     let mut superblock = file.superblock().clone();
     let free = file.persisted_free_sections().unwrap().unwrap();
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let base = superblock.base_address;
+    let base = superblock.base_address();
     let mut bytes = std::fs::read(path).unwrap();
     let (header_at, header) = file
         .file_space_info()
@@ -3163,7 +3173,7 @@ fn enlarged_section_list_file(path: &Path, userblock: u64) -> (PersistedFreeSect
     ))
     .unwrap();
     test_util::checksum::restamp(&mut bytes, header_at, header_len);
-    superblock.eof_address = u64::try_from(bytes.len()).unwrap();
+    superblock.set_eof_address(EofAddress::new(u64::try_from(bytes.len()).unwrap()));
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()
@@ -4272,8 +4282,8 @@ fn extension_addr(path: &Path) -> u64 {
     let file = File::open(path).unwrap();
     let superblock = file.superblock();
     superblock
-        .base_address
-        .resolve(superblock.superblock_extension_address.unwrap())
+        .base_address()
+        .resolve(superblock.superblock_extension_address().unwrap())
         .unwrap()
         .get()
 }
@@ -5380,15 +5390,15 @@ fn append_reuse_live_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<Phys
         );
     }
     let widths = FormatWidths {
-        offsets: file.superblock().offset_size,
-        lengths: file.superblock().length_size,
+        offsets: file.superblock().offset_size(),
+        lengths: file.superblock().length_size(),
     };
     let header = hdf5_pure_metadata::__private::object_header::parse_with_base(
         bytes,
         AccessMode::ReadOnly,
         usize::try_from(storage::root_object_address(file, bytes, "log2").get()).unwrap(),
         widths,
-        file.superblock().base_address,
+        file.superblock().base_address(),
     )
     .unwrap();
     let layout = header
@@ -5419,7 +5429,7 @@ fn append_reuse_live_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<Phys
         .unwrap()
     };
     let locator =
-        ExtensibleArrayHeaderLocator::new(widths, file.superblock().base_address, address);
+        ExtensibleArrayHeaderLocator::new(widths, file.superblock().base_address(), address);
     let array = locator
         .parse(region(locator.parse_range().unwrap()))
         .unwrap();
@@ -5627,7 +5637,7 @@ fn a_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocation_for
             info.eoa_pre_fsm,
             info.manager_addrs.clone(),
             file.persisted_free_sections().unwrap().unwrap(),
-            file.superblock().eof_address,
+            file.superblock().eof_address().get(),
         )
     };
     let len = std::fs::metadata(&path).unwrap().len();
@@ -5759,7 +5769,7 @@ fn a_dropped_extent_of_whole_pages_that_ends_the_file_is_given_back_for_libhdf5(
     let c_file = libhdf5::File::open(&path).unwrap();
     assert_eq!(
         (
-            File::open(&path).unwrap().superblock().eof_address,
+            File::open(&path).unwrap().superblock().eof_address().get(),
             std::fs::metadata(&path).unwrap().len(),
             c_file.dataset("a").unwrap().read_raw::<i32>().unwrap(),
         ),
@@ -5952,7 +5962,7 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
         let file = File::open(&base).unwrap();
         let ext_addr = file
             .superblock()
-            .superblock_extension_address
+            .superblock_extension_address()
             .unwrap()
             .get();
         file.close().unwrap();
@@ -5964,7 +5974,7 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     let fill_len = {
         let probe_bytes = std::fs::read(&path).unwrap();
         let file = File::open(&path).unwrap();
-        let root_addr = file.superblock().root_group_address.get();
+        let root_addr = file.superblock().root_group_address().get();
         file.close().unwrap();
         let root_end = root_addr + parse_v2_object_header_len(&probe_bytes, root_addr);
         let remaining = PAGE_SIZE
@@ -5981,7 +5991,7 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
             info.eoa_pre_fsm,
             info.manager_addrs.clone(),
             file.persisted_free_sections().unwrap().unwrap(),
-            file.superblock().eof_address,
+            file.superblock().eof_address().get(),
         );
         file.close().unwrap();
         result
@@ -6094,15 +6104,15 @@ fn header_extent(path: &Path, file: &File, link_name: &str) -> Range<u64> {
         AccessMode::ReadOnly,
         usize::try_from(
             superblock
-                .base_address
-                .resolve(superblock.root_group_address)
+                .base_address()
+                .resolve(superblock.root_group_address())
                 .unwrap()
                 .get(),
         )
         .unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
     )
     .unwrap();
@@ -6110,7 +6120,7 @@ fn header_extent(path: &Path, file: &File, link_name: &str) -> Range<u64> {
         .messages
         .iter()
         .filter(|message| message.msg_type == MessageType::LINK)
-        .map(|message| LinkMessage::parse(&message.data, superblock.offset_size).unwrap())
+        .map(|message| LinkMessage::parse(&message.data, superblock.offset_size()).unwrap())
         .find(|link| link.name == link_name)
         .map(|link| match link.link_target {
             LinkTarget::Hard {

@@ -64,7 +64,7 @@ impl Base {
 
     pub(super) fn open(self, path: &Path) -> File {
         let file = session::open_rw(path).unwrap();
-        assert_eq!(file.superblock().base_address.get(), self.userblock());
+        assert_eq!(file.superblock().base_address().get(), self.userblock());
         file
     }
 

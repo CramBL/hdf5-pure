@@ -189,7 +189,7 @@ struct Observation<'a> {
 impl<'a> Observation<'a> {
     fn new(file: &'a File, bytes: &'a [u8]) -> Self {
         assert_eq!(file.superblock().version(), SuperblockVersion::Zero);
-        assert_eq!(file.superblock().base_address.get(), 512);
+        assert_eq!(file.superblock().base_address().get(), 512);
         assert_eq!(&bytes[..512], &[0; 512]);
         Self {
             file,
@@ -327,8 +327,8 @@ impl<'a> Observation<'a> {
         let header = self.header(path);
         let superblock = self.file.superblock();
         let widths = FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         };
         let attrs = header
             .message_bodies()
@@ -375,7 +375,7 @@ impl<'a> Observation<'a> {
 
     fn address(&self, path: &str) -> RelativeAddress {
         path.split('/').filter(|part| !part.is_empty()).fold(
-            self.file.superblock().root_group_address,
+            self.file.superblock().root_group_address(),
             |group, part| {
                 self.symbols
                     .links(group)
@@ -394,8 +394,8 @@ impl<'a> Observation<'a> {
             AccessMode::ReadOnly,
             usize::try_from(self.file.resolve_address(self.address(path)).unwrap().get()).unwrap(),
             FormatWidths {
-                offsets: superblock.offset_size,
-                lengths: superblock.length_size,
+                offsets: superblock.offset_size(),
+                lengths: superblock.length_size(),
             },
             BaseAddress::new(
                 self.file

@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{Encode, write};
@@ -105,8 +106,9 @@ fn legacy_extension_allocation_errors_preserve_recovery_policy(
         .build();
     let address = 4_096;
     bytes[address..address + header.len()].copy_from_slice(&header);
-    superblock.superblock_extension_address =
-        Some(RelativeAddress::new(u64::try_from(address).unwrap()));
+    superblock.set_superblock_extension_address(Some(RelativeAddress::new(
+        u64::try_from(address).unwrap(),
+    )));
     let block = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()

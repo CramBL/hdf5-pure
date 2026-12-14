@@ -8,8 +8,10 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::PhysicalAddress;
@@ -81,7 +83,8 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
     let stored = superblock::read(original.as_slice()).unwrap();
     let old_stored_eoa = stored
         .superblock
-        .eof_address
+        .eof_address()
+        .get()
         .checked_sub(userblock)
         .unwrap();
     assert_eq!(old_stored_eoa % page_size, 0);
@@ -105,7 +108,7 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
         userblock
     );
     assert_eq!(
-        engine.context.superblock().eof_address,
+        engine.context.superblock().eof_address().get(),
         userblock + old_stored_eoa
     );
     assert_eq!(engine.image.len(), original.len() as u64);
@@ -130,7 +133,7 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
     let old_root = engine
         .context
         .address_map()
-        .to_physical(engine.context.superblock().root_group_address)
+        .to_physical(engine.context.superblock().root_group_address())
         .unwrap()
         .get();
     let root_spans = engine
@@ -238,7 +241,7 @@ impl WriteEngine {
         let old_root = self
             .context
             .address_map()
-            .to_physical(self.context.superblock().root_group_address)
+            .to_physical(self.context.superblock().root_group_address())
             .unwrap()
             .get();
         let mut region = WriteEngine::gather_oh_messages(
@@ -491,7 +494,10 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
     assert_eq!(file.dataset("second").unwrap().read_u8().unwrap(), [11; 64]);
     assert!(!file.file_space_info().unwrap().unwrap().persist);
     assert_eq!(file.persisted_free_sections().unwrap(), None);
-    assert_eq!((file.superblock().eof_address - userblock) % page_size, 0);
+    assert_eq!(
+        (file.superblock().eof_address().get() - userblock) % page_size,
+        0
+    );
     assert_eq!(
         file.root().datasets().unwrap(),
         ["keep", "replace", "chunks", "copied", "added", "second"]
@@ -852,11 +858,11 @@ fn failed_publication_recovery_preserves_staged_edits(
     let published = engine.assert_page_commit_failure(&original, failure);
     if matches!(failure, Failure::RepeatedPublishedSync) {
         assert_eq!(
-            engine.context.superblock().root_group_address,
+            engine.context.superblock().root_group_address(),
             superblock::read(published.as_slice())
                 .unwrap()
                 .superblock
-                .root_group_address
+                .root_group_address()
         );
     }
     stage_byte_dataset(&mut engine, "second", 11);
@@ -1277,7 +1283,7 @@ fn invalid_page_eoa_is_rejected_before_mutation(#[case] eoa: u64) {
     let metadata_end =
         u64::try_from(header_at + size_at + width + message_size + CHECKSUM).unwrap();
     let mut sb = superblock::read(bytes.as_slice()).unwrap().superblock;
-    sb.eof_address = eoa;
+    sb.set_eof_address(EofAddress::new(eoa));
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&sb)
         .unwrap()
         .to_bytes()

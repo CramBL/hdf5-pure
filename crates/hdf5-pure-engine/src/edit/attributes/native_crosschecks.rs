@@ -1,7 +1,9 @@
 #![cfg(test)]
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
@@ -54,9 +56,9 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
     let mut bytes = std::fs::read(&path).unwrap();
     let located = superblock::read(bytes.as_slice()).unwrap();
     let widths = located.widths;
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
     let root = addresses
-        .to_physical(located.superblock.root_group_address)
+        .to_physical(located.superblock.root_group_address())
         .unwrap()
         .get();
     let mut edited = {
@@ -134,8 +136,8 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
     let start = u64::try_from(bytes.len()).unwrap();
     append_checked(&mut bytes, widths, addresses, &header);
     let mut block = located.superblock;
-    block.root_group_address = addresses.to_stored(PhysicalAddress::new(start)).unwrap();
-    block.eof_address = u64::try_from(bytes.len()).unwrap();
+    block.set_root_group_address(addresses.to_stored(PhysicalAddress::new(start)).unwrap());
+    block.set_eof_address(EofAddress::new(u64::try_from(bytes.len()).unwrap()));
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&block)
         .unwrap()
         .to_bytes()

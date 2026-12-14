@@ -84,8 +84,8 @@ fn finite_chunk_appends_preserve_extents_after_reopening(
     file.close().unwrap();
     let file = File::open_rw_with_options(&path, access).unwrap();
     assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), expected);
-    assert_eq!(file.superblock().offset_size.get(), 8);
-    assert_eq!(file.superblock().length_size.get(), 8);
+    assert_eq!(file.superblock().offset_size().get(), 8);
+    assert_eq!(file.superblock().length_size().get(), 8);
     file.close().unwrap();
     directory.close().unwrap();
 }

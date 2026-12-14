@@ -102,7 +102,7 @@ pub fn inspect_initialized_index(path: &Path, header: usize, parameters: [u8; 5]
     }
     let free = pure.persisted_free_sections().unwrap().unwrap();
     for allocation in [array.range(), range] {
-        assert!(allocation.end().get() <= pure.superblock().eof_address);
+        assert!(allocation.end().get() <= pure.superblock().eof_address().get());
         for section in free.free_sections().sections() {
             assert!(
                 section.end_address().get() <= allocation.start().get()
@@ -422,8 +422,8 @@ fn fixture_with_settings(
 /// `header` has no Extensible Array layout, or the index is allocated or has different parameters.
 pub fn assert_unallocated_layout(image: &[u8], header: usize, parameters: [u8; 5]) {
     let file = File::from_bytes(image.to_vec()).unwrap();
-    assert_eq!(file.superblock().offset_size.get(), 8);
-    assert_eq!(file.superblock().length_size.get(), 8);
+    assert_eq!(file.superblock().offset_size().get(), 8);
+    assert_eq!(file.superblock().length_size().get(), 8);
     drop(file);
     let header = hdf5_pure_metadata::__private::object_header::parse(
         image,

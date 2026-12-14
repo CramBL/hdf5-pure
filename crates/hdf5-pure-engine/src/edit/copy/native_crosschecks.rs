@@ -190,8 +190,8 @@ fn assert_copy_destination(path: &Path, expected_names: &[&str]) {
 
 fn assert_copy_geometry(path: &Path, group: &str, widths: FormatWidths, fixture: Fixture) {
     let file = File::open(path).unwrap();
-    assert_eq!(file.superblock().offset_size, widths.offsets);
-    assert_eq!(file.superblock().length_size, widths.lengths);
+    assert_eq!(file.superblock().offset_size(), widths.offsets);
+    assert_eq!(file.superblock().length_size(), widths.lengths);
     for (name, index, chunk) in [
         ("single", ChunkIndex::SingleChunk, 3),
         ("chunked", ChunkIndex::FixedArray, 2),
@@ -224,7 +224,7 @@ fn assert_copy_geometry(path: &Path, group: &str, widths: FormatWidths, fixture:
     let bytes = fs::read(path).unwrap();
     let source = BytesSource::new(&bytes);
     let located = superblock::read(bytes.as_slice()).unwrap();
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
     let address = group_v2::resolve_path_any(
         PhysicalView::with_format(bytes.as_slice(), ImageFormat::new(widths, addresses)),
         AccessMode::ReadOnly,
@@ -498,14 +498,14 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
     let bytes = std::fs::read(&path).unwrap();
     let source = BytesSource::new(bytes.as_slice());
     let located = superblock::read(bytes.as_slice()).unwrap();
-    assert_eq!(located.superblock.offset_size.get(), widths.offsets.get());
-    assert_eq!(located.superblock.length_size.get(), widths.lengths.get());
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    assert_eq!(located.superblock.offset_size().get(), widths.offsets.get());
+    assert_eq!(located.superblock.length_size().get(), widths.lengths.get());
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
     let opened = OpenedSource::from_source(&source, ImageFormat::new(widths, addresses));
     let root = WriteEngine::gather_oh_messages(
         &source,
         addresses
-            .to_physical(located.superblock.root_group_address)
+            .to_physical(located.superblock.root_group_address())
             .unwrap(),
         addresses,
         widths,
@@ -533,7 +533,7 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
             AccessMode::ReadOnly,
             ObjectId::new(
                 addresses
-                    .to_physical(located.superblock.root_group_address)
+                    .to_physical(located.superblock.root_group_address())
                     .unwrap(),
             ),
             false,
@@ -555,7 +555,7 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
             AccessMode::ReadOnly,
             ObjectId::new(
                 addresses
-                    .to_physical(located.superblock.root_group_address)
+                    .to_physical(located.superblock.root_group_address())
                     .unwrap(),
             ),
             false,
@@ -713,7 +713,7 @@ fn reference_inspection_skips_dataset_values(
     let bytes = std::fs::read(&path).unwrap();
     let source = BytesSource::new(bytes.as_slice());
     let located = superblock::read(&SourceReader::new(&source)).unwrap();
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
     let opened = OpenedSource::from_source(&source, ImageFormat::new(widths, addresses));
     let dataset = group_v2::resolve_path_any(
         opened.physical_view(),
@@ -831,13 +831,13 @@ fn narrow_reference_inspection_preserves_source_failures(
     let bytes = std::fs::read(&path).unwrap();
     let source = BytesSource::new(bytes.as_slice());
     let located = superblock::read(bytes.as_slice()).unwrap();
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
     let audit = ReadAudit {
         source,
         reads: RefCell::new(Vec::new()),
         failure: matches!(failure, InspectionFailure::Source).then(|| {
             addresses
-                .to_physical(located.superblock.root_group_address)
+                .to_physical(located.superblock.root_group_address())
                 .unwrap()
                 .get()
         }),

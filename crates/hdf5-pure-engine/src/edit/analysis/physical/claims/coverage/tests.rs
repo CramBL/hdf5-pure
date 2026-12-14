@@ -86,8 +86,11 @@ fn cold_open_coverage_retains_unexplained_metadata_spare(#[case] base: u64) {
     builder.write(&path).unwrap();
     let (engine, calls) = edit_test_util::open_counted_engine(&path);
     let mut phase = AnalysisPhase::new(&engine);
-    let root =
-        ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address).unwrap();
+    let root = ObjectId::resolve(
+        engine.address_map(),
+        engine.superblock().root_group_address(),
+    )
+    .unwrap();
     let source = phase.reconstruction_source(&engine, root).unwrap();
     let claims = phase.physical_claims(&source).unwrap();
     assert!(claims.problems().is_empty(), "{:?}", claims.problems());

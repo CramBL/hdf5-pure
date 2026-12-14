@@ -257,7 +257,7 @@ fn authoritative_manager_reads_preserve_resource_and_source_failures(
     let error = PersistedManagerSet::read(
         &source,
         ImageFormat::new(context.widths(), context.address_map()),
-        context.superblock().eof_address,
+        context.superblock().eof_address().get(),
         &info,
     )
     .unwrap_err();

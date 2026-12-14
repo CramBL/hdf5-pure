@@ -138,8 +138,11 @@ fn phase_content_queries_skip_numeric_payloads_and_reexamine_changed_bytes(#[cas
     let (mut engine, calls) =
         edit_test_util::open_counted_engine_with_bytes(&path, Arc::clone(&requested_bytes));
     let mut phase = AnalysisPhase::new(&engine);
-    let root =
-        ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address).unwrap();
+    let root = ObjectId::resolve(
+        engine.address_map(),
+        engine.superblock().root_group_address(),
+    )
+    .unwrap();
     let source = phase.reconstruction_source(&engine, root).unwrap();
     let coverage = phase.physical_coverage(&source).unwrap();
     let ranges = coverage.residuals().to_vec();

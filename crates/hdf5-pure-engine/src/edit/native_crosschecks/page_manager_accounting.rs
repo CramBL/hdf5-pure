@@ -79,7 +79,7 @@ fn persisted_page_workloads_keep_live_free_and_padding_accounting_disjoint(
         let extension = engine
             .context
             .superblock()
-            .superblock_extension_address
+            .superblock_extension_address()
             .unwrap();
         let extension = engine.context.address_map().to_physical(extension).unwrap();
         let extension_bytes: u64 = engine

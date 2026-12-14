@@ -57,14 +57,14 @@ fn libhdf5_link_messages_preserve_targets_encodings_and_creation_policy(
     let bytes = std::fs::read(&path).unwrap();
     let file = File::open(&path).unwrap();
     let superblock = file.superblock();
-    let width = superblock.offset_size;
+    let width = superblock.offset_size();
     let header = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
-        usize::try_from(superblock.root_group_address.get()).unwrap(),
+        usize::try_from(superblock.root_group_address().get()).unwrap(),
         FormatWidths {
             offsets: width,
-            lengths: superblock.length_size,
+            lengths: superblock.length_size(),
         },
     )
     .unwrap();
@@ -291,7 +291,7 @@ fn write_counter_fixture(path: &Path, order: LinkCreationOrder, counter: u64) {
     reference.close().unwrap();
     let mut bytes = std::fs::read(path).unwrap();
     let file = File::open(path).unwrap();
-    let root_at = usize::try_from(file.superblock().root_group_address.get()).unwrap();
+    let root_at = usize::try_from(file.superblock().root_group_address().get()).unwrap();
     drop(file);
     let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[root_at..]).unwrap();
     let end = root_at + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();

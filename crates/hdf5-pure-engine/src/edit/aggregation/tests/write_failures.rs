@@ -46,7 +46,7 @@ fn failed_staged_write_restores_aggregate_state(
     };
     assert_eq!(error.kind(), ErrorKind::Other);
     assert_eq!(engine.aggregation, original);
-    assert_eq!(engine.context.superblock().eof_address, end);
+    assert_eq!(engine.context.superblock().eof_address().get(), end);
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), ["keep"]);

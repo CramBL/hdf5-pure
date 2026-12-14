@@ -41,7 +41,7 @@ fn file_with_dataset_attrs() {
     assert_eq!(support::read_dataset_f64(&bytes, "data"), vec![1.0, 2.0]);
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
     let addr = group_v2::resolve_path_any_from_bytes(
-        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address())),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -53,8 +53,8 @@ fn file_with_dataset_attrs() {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -97,7 +97,7 @@ fn sub_group_carries_no_timestamps() {
     let bytes = fw.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
     let addr = group_v2::resolve_path_any_from_bytes(
-        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address())),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -109,8 +109,8 @@ fn sub_group_carries_no_timestamps() {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();

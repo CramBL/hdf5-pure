@@ -39,7 +39,7 @@ fn file_builder_writes_committed_compounds_at_the_file_offset_width(
     let bytes = builder.finish().unwrap();
     let file = File::from_bytes(bytes.clone()).unwrap();
     let superblock = file.superblock();
-    assert_eq!(superblock.offset_size, width);
+    assert_eq!(superblock.offset_size(), width);
     let root = file.root();
     assert_eq!(root.named_datatype("record").unwrap(), datatype);
     assert_eq!(root.named_datatype_references("record").unwrap(), 2);
@@ -78,7 +78,7 @@ fn file_builder_writes_committed_compounds_at_the_file_offset_width(
             usize::try_from(address.get()).unwrap(),
             FormatWidths {
                 offsets: width,
-                lengths: superblock.length_size,
+                lengths: superblock.length_size(),
             },
         )
         .unwrap();

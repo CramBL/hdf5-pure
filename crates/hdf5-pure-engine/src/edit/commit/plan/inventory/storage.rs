@@ -454,7 +454,11 @@ impl PreparedEditInventory {
             .source
             .as_ref()
             .map(ReconstructionSource::object)
-            != ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address).ok()
+            != ObjectId::resolve(
+                engine.address_map(),
+                engine.superblock().root_group_address(),
+            )
+            .ok()
         {
             return Err(FormatError::Internal(
                 "incompatible prepared storage association: Root".into(),

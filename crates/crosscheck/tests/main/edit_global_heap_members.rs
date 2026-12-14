@@ -211,8 +211,8 @@ fn assert_native_sparse(path: &Path, attrs: &[(&str, &str)]) {
 
 fn open_editor(path: &Path) -> File {
     let pure = File::open_rw(path).unwrap();
-    assert_eq!(pure.superblock().offset_size.get(), 8);
-    assert_eq!(pure.superblock().length_size.get(), 8);
+    assert_eq!(pure.superblock().offset_size().get(), 8);
+    assert_eq!(pure.superblock().length_size().get(), 8);
     pure
 }
 
@@ -367,7 +367,7 @@ fn distinct_heap_members_remain_reclaimable_after_partial_edit_and_reopen(
     assert_lifecycle_values(&path, &expected, None);
     let reopened = open();
     let free = reopened.reusable_free_sections().unwrap();
-    let end = PhysicalAddress::new(reopened.superblock().eof_address);
+    let end = PhysicalAddress::new(reopened.superblock().eof_address().get());
     reopened.close().unwrap();
     let capacity = assert_retired_parent(&path, parent, &free, end);
     let payload = vec![0xa5; usize::try_from(capacity).unwrap()];
@@ -417,7 +417,7 @@ fn assert_retired_parent(
     let bytes = std::fs::read(path).unwrap();
     assert_eq!(u64::try_from(bytes.len()).unwrap(), end.get());
     let file = File::open(path).unwrap();
-    assert_eq!(file.superblock().eof_address, end.get());
+    assert_eq!(file.superblock().eof_address().get(), end.get());
     drop(file);
     let metadata = heap_members::persistence_allocations(path);
     let mut pieces = free

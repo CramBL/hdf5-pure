@@ -33,7 +33,7 @@ fn refresh_follows_external_appends() {
     let mut file = File::open_swmr(&path).unwrap();
     assert_eq!(file.metadata_cache_stats(), None);
     let initial_size = file.file_size();
-    let initial_eof = file.superblock().eof_address;
+    let initial_eof = file.superblock().eof_address();
     let ds = file.dataset("d").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![100]);
     assert_eq!(ds.read_i32().unwrap(), (0..100).collect::<Vec<_>>());
@@ -41,7 +41,7 @@ fn refresh_follows_external_appends() {
     c_extend(&path, 300);
 
     assert_eq!(file.file_size(), initial_size);
-    assert_eq!(file.superblock().eof_address, initial_eof);
+    assert_eq!(file.superblock().eof_address(), initial_eof);
     assert_eq!(
         ds.shape().unwrap(),
         vec![100],
@@ -51,7 +51,7 @@ fn refresh_follows_external_appends() {
 
     file.refresh().unwrap();
     assert!(file.file_size() > initial_size);
-    assert!(file.superblock().eof_address > initial_eof);
+    assert!(file.superblock().eof_address() > initial_eof);
     {
         let ds = file.dataset("d").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![300]);
@@ -80,7 +80,7 @@ fn refresh_invalidates_cached_metadata_after_external_appends() {
     let mut file = File::open_swmr_with_options(&path, properties).unwrap();
     assert!(file.metadata_cache_stats().is_some());
     let initial_size = file.file_size();
-    let initial_eof = file.superblock().eof_address;
+    let initial_eof = file.superblock().eof_address();
     {
         let ds = file.dataset("d").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![100]);
@@ -92,7 +92,7 @@ fn refresh_invalidates_cached_metadata_after_external_appends() {
     c_extend(&path, 300);
 
     assert_eq!(file.file_size(), initial_size);
-    assert_eq!(file.superblock().eof_address, initial_eof);
+    assert_eq!(file.superblock().eof_address(), initial_eof);
     assert_eq!(
         file.dataset("d").unwrap().shape().unwrap(),
         vec![100],
@@ -102,7 +102,7 @@ fn refresh_invalidates_cached_metadata_after_external_appends() {
 
     file.refresh().unwrap();
     assert!(file.file_size() > initial_size);
-    assert!(file.superblock().eof_address > initial_eof);
+    assert!(file.superblock().eof_address() > initial_eof);
     let post_refresh = file.metadata_cache_stats().unwrap();
     assert_eq!(post_refresh.entries(), 0);
     assert_eq!(post_refresh.invalidations(), pre_refresh.entries() as u64);

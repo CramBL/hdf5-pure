@@ -98,7 +98,7 @@ fn dense_link_info(bytes: &[u8]) -> (ObjectHeader, LinkInfoMessage, RelativeAddr
     let group_addr = group_v2::resolve_path_any_from_bytes(
         PhysicalBytes::new(
             bytes,
-            AddressMap::from_effective_base(superblock.base_address),
+            AddressMap::from_effective_base(superblock.base_address()),
         ),
         AccessMode::ReadOnly,
         &superblock,
@@ -129,7 +129,7 @@ fn dense_link_info(bytes: &[u8]) -> (ObjectHeader, LinkInfoMessage, RelativeAddr
 
 fn test_widths(superblock: &Superblock) -> FormatWidths {
     FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     }
 }

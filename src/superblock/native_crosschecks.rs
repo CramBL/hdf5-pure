@@ -41,9 +41,9 @@ fn native_legacy_superblock_framing_preserves_independent_widths(
     let (located, range) = superblock::read_with_range(&SourceReader::new(&source)).unwrap();
     assert_eq!(located.address, PhysicalAddress::new(base));
     assert_eq!(located.superblock.version(), SuperblockVersion::Zero);
-    assert_eq!(located.superblock.base_address, BaseAddress::new(base));
+    assert_eq!(located.superblock.base_address(), BaseAddress::new(base));
     assert_eq!(located.widths, FormatWidths { offsets, lengths });
-    assert_eq!(located.superblock.root_group_address.get(), root);
+    assert_eq!(located.superblock.root_group_address().get(), root);
     assert_eq!(range.start(), PhysicalAddress::new(base));
     assert_eq!(range.length(), framing_length);
     assert_eq!(

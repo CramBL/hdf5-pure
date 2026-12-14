@@ -42,14 +42,16 @@ impl ReconstructionDispositions {
         tree: &PreparedTree,
         facts: Option<&OriginalOwnerFacts>,
     ) -> Self {
-        let source =
-            ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address)
+        let source = ObjectId::resolve(
+            engine.address_map(),
+            engine.superblock().root_group_address(),
+        )
+        .map_err(Error::from)
+        .and_then(|root| {
+            phase
+                .reconstruction_source(engine, root)
                 .map_err(Error::from)
-                .and_then(|root| {
-                    phase
-                        .reconstruction_source(engine, root)
-                        .map_err(Error::from)
-                });
+        });
         let mut result = Self {
             source,
             session_parents: BTreeMap::new(),

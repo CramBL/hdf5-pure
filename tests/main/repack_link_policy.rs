@@ -186,10 +186,10 @@ fn repack_preserves_raw_link_bytes_and_creation_metadata(
     let header = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
-        usize::try_from(superblock.root_group_address.get()).unwrap(),
+        usize::try_from(superblock.root_group_address().get()).unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
     )
     .unwrap();
@@ -204,7 +204,7 @@ fn repack_preserves_raw_link_bytes_and_creation_metadata(
         .iter()
         .filter(|message| message.msg_type == hdf5_pure::MessageType::LINK)
         .map(|message| {
-            let link = OwnedLink::parse(&message.data, superblock.offset_size).unwrap();
+            let link = OwnedLink::parse(&message.data, superblock.offset_size()).unwrap();
             let mut body = message.data.clone();
             if matches!(link.target(), OwnedLinkTarget::Hard { .. }) {
                 let end = body.len();
@@ -276,14 +276,14 @@ fn assert_group_info(file: &File, bytes: &[u8], path: &str, expected: &[u8]) {
         bytes,
         AccessMode::ReadOnly,
         usize::try_from(if path == "/" {
-            superblock.root_group_address.get()
+            superblock.root_group_address().get()
         } else {
             test_util_hdf5::storage::root_object_address(file, bytes, path).get()
         })
         .unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
     )
     .unwrap();

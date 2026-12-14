@@ -1,4 +1,5 @@
 use crate::address::BaseAddress;
+use crate::address::EofAddress;
 use crate::address::RelativeAddress;
 use crate::error::FormatError;
 use crate::width::LengthWidth;
@@ -6,15 +7,16 @@ use crate::width::OffsetWidth;
 
 /// The values encoded in a file's superblock.
 ///
-/// The [base address](Self::base_address) and [end-of-file address](Self::eof_address) are
-/// absolute file addresses. The other address fields hold base-relative [`RelativeAddress`]
-/// values. The reader interprets those values in the opened image's address context when
-/// locating metadata in the physical source.
-/// For a relocated image, the reader derives the effective base and end-of-file position by
-/// applying the displacement from the encoded base to the physical signature position.
+/// [`base_address`](Self::base_address) and [`eof_address`](Self::eof_address) return absolute
+/// file addresses. The other address accessors return base-relative [`RelativeAddress`] values,
+/// which the reader interprets in the opened image's address context when locating metadata in
+/// the physical source. For a relocated image, the reader derives the effective base and
+/// end-of-file position by applying the displacement from the encoded base to the physical
+/// signature position.
 ///
-/// A field absent from this superblock version is `None`. An optional address field present
-/// in the layout is `Some`, including when it contains the undefined address.
+/// An accessor for a field absent from this superblock version returns `None`. When an optional
+/// address field is present in the layout, its accessor returns `Some`, including when the
+/// encoded address is undefined.
 ///
 /// The superblock is defined in "Format Signature and Superblock" of the [format specification,
 /// version 4.0][spec].
@@ -22,40 +24,19 @@ use crate::width::OffsetWidth;
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Superblock {
-    /// The encoding version and file consistency flags.
     status: SuperblockStatus,
-    /// The width of file addresses.
-    pub offset_size: OffsetWidth,
-    /// The width of object sizes and other lengths.
-    pub length_size: LengthWidth,
-    /// Absolute file address of the first byte of HDF5 data, as encoded in the superblock.
-    ///
-    /// The reader uses the physical signature position as the effective base when opening a
-    /// relocated image. This field retains the encoded value.
-    pub base_address: BaseAddress,
-    /// Absolute file address of the first byte past the HDF5 data, as encoded in the superblock.
-    ///
-    /// The reader applies the base relocation to derive its effective physical position.
-    pub eof_address: u64,
-    /// Root group object-header address relative to the HDF5 base address.
-    ///
-    /// Versions 0 and 1 store this address in the root symbol-table entry. Versions 2 and 3
-    /// store it directly in the superblock. [`RelativeAddress::get`] returns the encoded value.
-    pub root_group_address: RelativeAddress,
-    /// Group leaf node K (v0/v1 only).
-    pub group_leaf_node_k: Option<u16>,
-    /// Group internal node K (v0/v1 only).
-    pub group_internal_node_k: Option<u16>,
-    /// Indexed storage internal node K (v1 only).
-    pub indexed_storage_internal_node_k: Option<u16>,
-    /// Free-space address relative to the HDF5 base address, in versions 0 and 1.
-    pub free_space_address: Option<RelativeAddress>,
-    /// Driver information block address relative to the HDF5 base address, in versions 0 and 1.
-    pub driver_info_address: Option<RelativeAddress>,
-    /// Superblock extension address relative to the HDF5 base address, in versions 2 and 3.
-    pub superblock_extension_address: Option<RelativeAddress>,
-    /// Jenkins lookup3 checksum (v2/v3 only).
-    pub checksum: Option<u32>,
+    offset_size: OffsetWidth,
+    length_size: LengthWidth,
+    base_address: BaseAddress,
+    eof_address: EofAddress,
+    root_group_address: RelativeAddress,
+    group_leaf_node_k: Option<u16>,
+    group_internal_node_k: Option<u16>,
+    indexed_storage_internal_node_k: Option<u16>,
+    free_space_address: Option<RelativeAddress>,
+    driver_info_address: Option<RelativeAddress>,
+    superblock_extension_address: Option<RelativeAddress>,
+    checksum: Option<u32>,
 }
 
 impl Superblock {
@@ -69,6 +50,94 @@ impl Superblock {
     #[must_use]
     pub const fn consistency_flags(&self) -> SuperblockStatusFlags {
         self.status.flags()
+    }
+
+    /// Returns the width of file addresses, the "Size of Offsets" field.
+    #[must_use]
+    pub const fn offset_size(&self) -> OffsetWidth {
+        self.offset_size
+    }
+
+    /// Returns the width of object sizes and other lengths, the "Size of Lengths" field.
+    #[must_use]
+    pub const fn length_size(&self) -> LengthWidth {
+        self.length_size
+    }
+
+    /// Returns the absolute file address of the first byte of HDF5 data, as encoded in the
+    /// superblock.
+    ///
+    /// When opening a relocated image, the reader uses the physical signature position as the
+    /// effective base while preserving the encoded value returned here.
+    #[must_use]
+    pub const fn base_address(&self) -> BaseAddress {
+        self.base_address
+    }
+
+    /// Returns the absolute file address of the first byte past the HDF5 data, as encoded in the
+    /// superblock.
+    ///
+    /// For a relocated image, the reader shifts this encoded address by the base displacement to
+    /// derive the effective physical position.
+    #[must_use]
+    pub const fn eof_address(&self) -> EofAddress {
+        self.eof_address
+    }
+
+    /// Returns the root group object-header address relative to the HDF5 base address.
+    ///
+    /// Versions 0 and 1 store this address in the root group symbol-table entry. Versions 2 and 3
+    /// store it directly in the superblock. [`RelativeAddress::get`] returns the encoded value.
+    #[must_use]
+    pub const fn root_group_address(&self) -> RelativeAddress {
+        self.root_group_address
+    }
+
+    /// Returns the "Group Leaf Node K" value in versions 0 and 1, or `None` in versions 2 and 3.
+    #[must_use]
+    pub const fn group_leaf_node_k(&self) -> Option<u16> {
+        self.group_leaf_node_k
+    }
+
+    /// Returns the "Group Internal Node K" value in versions 0 and 1, or `None` in versions 2 and
+    /// 3.
+    #[must_use]
+    pub const fn group_internal_node_k(&self) -> Option<u16> {
+        self.group_internal_node_k
+    }
+
+    /// Returns the "Indexed Storage Internal Node K" value in version 1, or `None` in other
+    /// versions.
+    #[must_use]
+    pub const fn indexed_storage_internal_node_k(&self) -> Option<u16> {
+        self.indexed_storage_internal_node_k
+    }
+
+    /// Returns the base-relative file free-space address in versions 0 and 1, or `None` in
+    /// versions 2 and 3.
+    #[must_use]
+    pub const fn free_space_address(&self) -> Option<RelativeAddress> {
+        self.free_space_address
+    }
+
+    /// Returns the base-relative driver information block address in versions 0 and 1, or `None`
+    /// in versions 2 and 3.
+    #[must_use]
+    pub const fn driver_info_address(&self) -> Option<RelativeAddress> {
+        self.driver_info_address
+    }
+
+    /// Returns the base-relative superblock extension address in versions 2 and 3, or `None` in
+    /// versions 0 and 1.
+    #[must_use]
+    pub const fn superblock_extension_address(&self) -> Option<RelativeAddress> {
+        self.superblock_extension_address
+    }
+
+    /// Returns the Jenkins lookup3 checksum in versions 2 and 3, or `None` in versions 0 and 1.
+    #[must_use]
+    pub const fn checksum(&self) -> Option<u32> {
+        self.checksum
     }
 }
 
@@ -95,6 +164,30 @@ pub trait SuperblockExt {
     /// contains any bit above bit 7. The superblock is unchanged on error.
     fn set_consistency_flags(&mut self, flags: SuperblockStatusFlags) -> Result<(), FormatError>;
 
+    /// Replaces the stored address width.
+    fn set_offset_size(&mut self, offset_size: OffsetWidth);
+
+    /// Replaces the stored length width.
+    fn set_length_size(&mut self, length_size: LengthWidth);
+
+    /// Replaces the encoded base address.
+    fn set_base_address(&mut self, base_address: BaseAddress);
+
+    /// Replaces the encoded end-of-file address.
+    fn set_eof_address(&mut self, eof_address: EofAddress);
+
+    /// Replaces the encoded base-relative root group address.
+    fn set_root_group_address(&mut self, root_group_address: RelativeAddress);
+
+    /// Replaces the encoded base-relative superblock extension address.
+    fn set_superblock_extension_address(
+        &mut self,
+        superblock_extension_address: Option<RelativeAddress>,
+    );
+
+    /// Replaces the stored superblock checksum.
+    fn set_checksum(&mut self, checksum: Option<u32>);
+
     /// Returns the version and its consistency flags at their encoded width.
     #[must_use]
     fn status(&self) -> SuperblockStatus;
@@ -110,6 +203,37 @@ impl SuperblockExt for Superblock {
     fn set_consistency_flags(&mut self, flags: SuperblockStatusFlags) -> Result<(), FormatError> {
         self.status = SuperblockStatus::new(self.version(), flags)?;
         Ok(())
+    }
+
+    fn set_offset_size(&mut self, offset_size: OffsetWidth) {
+        self.offset_size = offset_size;
+    }
+
+    fn set_length_size(&mut self, length_size: LengthWidth) {
+        self.length_size = length_size;
+    }
+
+    fn set_base_address(&mut self, base_address: BaseAddress) {
+        self.base_address = base_address;
+    }
+
+    fn set_eof_address(&mut self, eof_address: EofAddress) {
+        self.eof_address = eof_address;
+    }
+
+    fn set_root_group_address(&mut self, root_group_address: RelativeAddress) {
+        self.root_group_address = root_group_address;
+    }
+
+    fn set_superblock_extension_address(
+        &mut self,
+        superblock_extension_address: Option<RelativeAddress>,
+    ) {
+        self.superblock_extension_address = superblock_extension_address;
+    }
+
+    fn set_checksum(&mut self, checksum: Option<u32>) {
+        self.checksum = checksum;
     }
 
     fn status(&self) -> SuperblockStatus {
@@ -130,7 +254,7 @@ pub struct SuperblockFields {
     pub length_size: LengthWidth,
     pub base_address: BaseAddress,
     /// The address of the first byte past the HDF5 data.
-    pub eof_address: u64,
+    pub eof_address: EofAddress,
     /// The address of the root group's object header.
     pub root_group_address: RelativeAddress,
     /// The group leaf node K for versions 0 and 1.
@@ -151,7 +275,8 @@ pub struct SuperblockFields {
 
 impl SuperblockFields {
     /// Constructs a [`Superblock`], preserving the supplied version, flag bits, and addresses.
-    pub fn build(self) -> Superblock {
+    #[must_use]
+    pub const fn build(self) -> Superblock {
         let Self {
             status,
             offset_size,
@@ -615,7 +740,7 @@ mod tests {
             offset_size: OffsetWidth::Eight,
             length_size: LengthWidth::Eight,
             base_address: BaseAddress::ZERO,
-            eof_address: 4096,
+            eof_address: EofAddress::new(4096),
             root_group_address: RelativeAddress::ZERO,
             group_leaf_node_k: None,
             group_internal_node_k: None,

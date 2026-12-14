@@ -140,13 +140,13 @@ fn dense_copy_inspects_datatypes_before_short_values(
     std::fs::write(&path, &bytes).unwrap();
     let source = BytesSource::new(bytes.as_slice());
     let located = superblock::read(bytes.as_slice()).unwrap();
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
     let object = WriteEngine::read_object(
         &OpenedSource::from_source(&source, ImageFormat::new(located.widths, addresses)),
         AccessMode::ReadOnly,
         ObjectId::new(
             addresses
-                .to_physical(located.superblock.root_group_address)
+                .to_physical(located.superblock.root_group_address())
                 .unwrap(),
         ),
         located.widths,
@@ -179,7 +179,7 @@ fn prepare_copy_from_reads_subtree_from_opened_source(#[case] resident: bool) {
     let located = superblock::read(bytes.as_slice()).unwrap();
     let format = ImageFormat::new(
         located.widths,
-        AddressMap::from_effective_base(located.superblock.base_address),
+        AddressMap::from_effective_base(located.superblock.base_address()),
     );
     let source = BytesSource::new(bytes.as_slice());
     let opened = if resident {
@@ -246,7 +246,7 @@ fn prepare_copy_from_rejects_invalid_source_or_paths(
         &bytes,
         ImageFormat::new(
             located.widths,
-            AddressMap::from_effective_base(located.superblock.base_address),
+            AddressMap::from_effective_base(located.superblock.base_address()),
         ),
     );
 

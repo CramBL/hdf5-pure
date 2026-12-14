@@ -735,7 +735,12 @@ fn version_zero_file_space_eoa_is_invariant_under_relocation(
     let canonical = File::from_bytes(original.clone()).unwrap();
     let extension_at = canonical
         .address_map()
-        .to_physical(canonical.superblock().superblock_extension_address.unwrap())
+        .to_physical(
+            canonical
+                .superblock()
+                .superblock_extension_address()
+                .unwrap(),
+        )
         .unwrap()
         .get();
     let body = file_space_info::version_0(
@@ -1650,23 +1655,24 @@ fn a_root_that_is_not_a_group_reports_an_empty_path() {
         ..
     } = hdf5_pure_metadata::__private::superblock::read(bytes.as_slice()).unwrap();
     let sig = usize::try_from(address.get()).unwrap();
-    assert_eq!(sb.base_address, BaseAddress::ZERO);
-    let addresses = AddressMap::from_effective_base(sb.base_address);
-    sb.root_group_address = addresses
+    assert_eq!(sb.base_address(), BaseAddress::ZERO);
+    let addresses = AddressMap::from_effective_base(sb.base_address());
+    let root = addresses
         .to_stored(PhysicalAddress::new(
             group_v2::resolve_read_path_any_from_bytes(
-                PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address)),
+                PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address())),
                 AccessMode::ReadOnly,
                 &sb,
                 FormatWidths {
-                    offsets: sb.offset_size,
-                    lengths: sb.length_size,
+                    offsets: sb.offset_size(),
+                    lengths: sb.length_size(),
                 },
                 &ObjectPath::parse("plain"),
             )
             .unwrap(),
         ))
         .unwrap();
+    sb.set_root_group_address(root);
     let rewritten = hdf5_pure_format::__private::write::Superblock::new(&sb)
         .unwrap()
         .to_bytes()

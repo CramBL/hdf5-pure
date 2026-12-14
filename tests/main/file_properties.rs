@@ -494,7 +494,7 @@ fn userblock_size_sets_signature_offset_in_buffered_streamed_and_owned_output(
         assert!(buffered[7..offset].iter().all(|&byte| byte == 0));
     }
     let file = File::from_bytes(buffered).unwrap();
-    assert_eq!(file.superblock().base_address.get(), size.get());
+    assert_eq!(file.superblock().base_address().get(), size.get());
     assert_eq!(
         file.dataset("data").unwrap().read_i32().unwrap(),
         vec![1, 2, 3]
@@ -511,7 +511,7 @@ fn userblock_size_sets_signature_offset_in_buffered_streamed_and_owned_output(
     file.commit().unwrap();
     file.close().unwrap();
     let file = File::open(&path).unwrap();
-    assert_eq!(file.superblock().base_address.get(), size.get());
+    assert_eq!(file.superblock().base_address().get(), size.get());
     assert_eq!(
         file.dataset("data").unwrap().read_i32().unwrap(),
         vec![1, 2, 3]

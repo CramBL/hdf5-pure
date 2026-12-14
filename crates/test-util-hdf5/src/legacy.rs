@@ -107,7 +107,7 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
 pub fn assert_symbol_tables(file: &File, bytes: &[u8], fixture: Fixture) {
     assert_eq!(file.superblock().version(), SuperblockVersion::Zero);
     let tables = symbol_table::Fixture::new(file, bytes);
-    let mut pending = vec![(String::new(), file.superblock().root_group_address)];
+    let mut pending = vec![(String::new(), file.superblock().root_group_address())];
     let mut observed = Vec::new();
     while let Some((path, address)) = pending.pop() {
         let chunks = v1::chunks(

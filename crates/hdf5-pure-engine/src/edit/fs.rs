@@ -301,7 +301,7 @@ impl WriteEngine {
             ));
         }
         if session.context.superblock().version() != SuperblockVersion::Three
-            || !session.context.superblock().base_address.is_zero()
+            || !session.context.superblock().base_address().is_zero()
             || session.persist.is_some()
         {
             return Err(Error::SwmrAppendUnsupported(

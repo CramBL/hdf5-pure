@@ -67,10 +67,10 @@ fn root_dataset_creation_rejects_native_user_links_as_unsupported(
     let header = hdf5_pure_metadata::__private::object_header::parse(
         &original,
         AccessMode::ReadOnly,
-        usize::try_from(superblock.root_group_address.get()).unwrap(),
+        usize::try_from(superblock.root_group_address().get()).unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
     )
     .unwrap();
@@ -80,7 +80,7 @@ fn root_dataset_creation_rejects_native_user_links_as_unsupported(
         .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
     let info = info_body
-        .decode::<LinkInfoMessage>(superblock.offset_size)
+        .decode::<LinkInfoMessage>(superblock.offset_size())
         .unwrap()
         .into_value();
     assert_eq!(info.fractal_heap_address().is_some(), dense);

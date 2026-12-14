@@ -21,12 +21,12 @@ fn file_address_conversions_use_the_opened_signature(
     relocated.extend_from_slice(&bytes[encoded_base..]);
     let file = File::from_bytes(relocated.clone()).unwrap();
     assert_eq!(
-        file.superblock().base_address.get(),
+        file.superblock().base_address().get(),
         u64::try_from(encoded_base).unwrap()
     );
     let metadata = test_util_hdf5::storage::file_metadata_extents(&file, &relocated);
     test_util_hdf5::storage::assert_unavailable(&file, &metadata);
-    let stored = file.superblock().root_group_address;
+    let stored = file.superblock().root_group_address();
     let expected = PhysicalAddress::new(u64::try_from(signature).unwrap() + stored.get());
     assert_eq!(file.resolve_address(stored).unwrap(), expected);
     assert_eq!(file.relative_address(expected).unwrap(), stored);
@@ -60,12 +60,12 @@ fn file_address_conversions_use_the_opened_signature(
     let last = PhysicalAddress::new(u64::MAX - 1);
     let stored_last = file.relative_address(last).unwrap();
     assert_eq!(file.resolve_address(stored_last).unwrap(), last);
-    let undefined = RelativeAddress::undefined(file.superblock().offset_size);
+    let undefined = RelativeAddress::undefined(file.superblock().offset_size());
     assert_eq!(
         file.resolve_address(undefined).unwrap_err(),
         FormatError::DefinedAddressIsUndefined {
             address: undefined.get(),
-            offset_size: file.superblock().offset_size.get(),
+            offset_size: file.superblock().offset_size().get(),
         }
     );
     let narrow_marker = RelativeAddress::undefined(OffsetWidth::Two);
@@ -79,7 +79,7 @@ fn file_address_conversions_use_the_opened_signature(
                 .unwrap_err(),
             FormatError::DefinedAddressIsUndefined {
                 address: u64::MAX,
-                offset_size: file.superblock().offset_size.get(),
+                offset_size: file.superblock().offset_size().get(),
             }
         );
     }

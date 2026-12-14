@@ -114,7 +114,7 @@ fn repeated_interrupted_reopens_bound_resources_and_protect_reachable_storage(
 }
 
 fn recover_interrupted_sessions(path: &Path, hole: &Coverage, initial: usize) {
-    let root = File::open(path).unwrap().superblock().root_group_address;
+    let root = File::open(path).unwrap().superblock().root_group_address();
     let expected: Vec<i32> = (0..i32::try_from(initial).unwrap()).collect();
     let mut history = Vec::new();
     for cycle in 0..32 {
@@ -166,7 +166,7 @@ fn recover_interrupted_sessions(path: &Path, hole: &Coverage, initial: usize) {
         history = workload.retained_history(point, &history);
         observation.inspect("interrupted reopen", cycle, hole, &mut history);
         let file = File::open(path).unwrap();
-        assert_eq!(file.superblock().root_group_address, root);
+        assert_eq!(file.superblock().root_group_address(), root);
         assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), expected);
         file.close().unwrap();
         assert_eq!(fs::read(path).unwrap(), image);

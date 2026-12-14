@@ -59,7 +59,7 @@ fn continued_count_decrease_uses_physical_addresses_and_preserves_the_allocation
     fs::write(&path, image.as_bytes()).unwrap();
 
     let file = File::open_rw(&path).unwrap();
-    assert_eq!(file.superblock().base_address.get(), BASE as u64);
+    assert_eq!(file.superblock().base_address().get(), BASE as u64);
     assert_eq!(
         file.dataset("kept").unwrap().header_address().unwrap(),
         target as u64
@@ -109,11 +109,11 @@ fn continued_count_decrease_uses_physical_addresses_and_preserves_the_allocation
     );
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        usize::from(reopened.superblock().offset_size.get()),
+        usize::from(reopened.superblock().offset_size().get()),
         widths.offset
     );
     assert_eq!(
-        usize::from(reopened.superblock().length_size.get()),
+        usize::from(reopened.superblock().length_size().get()),
         widths.length
     );
     assert_eq!(reopened.root().datasets().unwrap(), ["kept"]);

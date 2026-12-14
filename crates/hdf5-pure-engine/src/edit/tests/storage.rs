@@ -351,13 +351,13 @@ fn in_memory_storage_rejects_corrupt_persisted_managers_under_strict_and_ignores
 
     let superblock = superblock::read(bytes.as_slice()).unwrap().superblock;
     let widths = widths_of(&superblock);
-    let ext_addr = superblock.superblock_extension_address.unwrap().get();
+    let ext_addr = superblock.superblock_extension_address().unwrap().get();
     let ext_header = object_header::parse_with_base(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(ext_addr).unwrap(),
         widths,
-        superblock.base_address,
+        superblock.base_address(),
     )
     .unwrap();
     let info_msg = ext_header
@@ -433,7 +433,7 @@ fn close_engine(engine: &mut WriteEngine) -> Vec<u8> {
 fn group_child_names(bytes: &[u8], path: &str) -> Vec<String> {
     let (superblock, header) = parse_object_header(bytes, path);
     let widths = widths_of(&superblock);
-    let addresses = AddressMap::from_effective_base(superblock.base_address);
+    let addresses = AddressMap::from_effective_base(superblock.base_address());
     let mut names: Vec<String> = group_v2::resolve_group_entries_from_bytes(
         PhysicalBytes::new(bytes, addresses),
         AccessMode::ReadOnly,
@@ -519,9 +519,9 @@ fn parse_object_header(bytes: &[u8], path: &str) -> (Superblock, ObjectHeader) {
     let located = superblock::read(bytes).unwrap();
     let superblock = located.superblock;
     let widths = widths_of(&superblock);
-    let addresses = AddressMap::from_effective_base(superblock.base_address);
+    let addresses = AddressMap::from_effective_base(superblock.base_address());
     let address = if path == "/" {
-        superblock.root_group_address.get()
+        superblock.root_group_address().get()
     } else {
         group_v2::resolve_path_any_from_bytes(
             PhysicalBytes::new(bytes, addresses),
@@ -545,7 +545,7 @@ fn parse_object_header(bytes: &[u8], path: &str) -> (Superblock, ObjectHeader) {
 
 fn widths_of(superblock: &Superblock) -> FormatWidths {
     FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     }
 }

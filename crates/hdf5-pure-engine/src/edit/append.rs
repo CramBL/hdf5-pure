@@ -637,7 +637,7 @@ impl WriteEngine {
     /// metadata read and parse errors.
     pub(super) fn append_prepare(&mut self, target: AppendTarget<'_>) -> Result<ObjectId, Error> {
         // Immediate append requires base-zero addresses and a version 2 or 3 superblock.
-        if !self.context.superblock().base_address.is_zero() {
+        if !self.context.superblock().base_address().is_zero() {
             return Err(Error::AppendInPlaceUnsupported(
                 "in-place append does not support a file with a userblock (non-zero base \
                  address); use Dataset::append_staged",
@@ -1180,7 +1180,7 @@ impl Store for EditStore<'_> {
     }
 
     fn logical_end(&self) -> u64 {
-        self.engine.context.superblock().eof_address
+        self.engine.context.superblock().eof_address().get()
     }
 
     fn require_exclusive_chunk_storage(&mut self, header: ObjectId) -> Result<(), Error> {

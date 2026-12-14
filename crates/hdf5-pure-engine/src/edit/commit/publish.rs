@@ -12,6 +12,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::ObjectHeaderAllocation;
@@ -480,16 +481,16 @@ impl WriteEngine {
         ) {
             // Adopt the proposed superblock after the publication write and barrier succeed.
             let mut new_sb = self.context.superblock().clone();
-            new_sb.root_group_address = base.to_stored(new_root)?;
-            new_sb.eof_address = new_eof.get();
+            new_sb.set_root_group_address(base.to_stored(new_root)?);
+            new_sb.set_eof_address(EofAddress::new(new_eof.get()));
             // Preserve this session's status flags, including an active crash mark.
             new_sb.set_consistency_flags(self.held_status_flags)?;
             self.publish_superblock(self.context.propose(new_sb)?.encode()?)?;
         } else {
             let stored_root = base.to_stored(new_root)?;
             let mut superblock = self.context.superblock().clone();
-            superblock.root_group_address = stored_root;
-            superblock.eof_address = new_eof.get();
+            superblock.set_root_group_address(stored_root);
+            superblock.set_eof_address(EofAddress::new(new_eof.get()));
             let proposed = self.context.propose(superblock)?;
             self.publication = PublicationState::Uncertain;
             self.repoint_v0v1_root(stored_root, new_eof)?;
@@ -699,7 +700,7 @@ impl WriteEngine {
             .to_physical(
                 self.context
                     .superblock()
-                    .superblock_extension_address
+                    .superblock_extension_address()
                     .filter(|a| !a.is_undefined(offset_width))
                     .ok_or(Error::EditUnsupported(
                         "a persisting file has no superblock extension to update",
@@ -852,9 +853,9 @@ impl WriteEngine {
         // Complete the content barrier before publishing the root, EOF, and extension.
         self.persistence_barrier(purpose)?;
         let mut new_sb = self.context.superblock().clone();
-        new_sb.root_group_address = self.context.address_map().to_stored(new_root)?;
-        new_sb.eof_address = final_eof.get();
-        new_sb.superblock_extension_address = Some(ext_addr);
+        new_sb.set_root_group_address(self.context.address_map().to_stored(new_root)?);
+        new_sb.set_eof_address(EofAddress::new(final_eof.get()));
+        new_sb.set_superblock_extension_address(Some(ext_addr));
         // Preserve any status flags held by this session.
         new_sb.set_consistency_flags(self.held_status_flags)?;
         let publication = self.context.propose(new_sb)?.encode()?;
@@ -1104,7 +1105,7 @@ impl WriteEngine {
             .to_physical(
                 self.context
                     .superblock()
-                    .superblock_extension_address
+                    .superblock_extension_address()
                     .filter(|a| !a.is_undefined(offset_width))
                     .ok_or(Error::EditUnsupported(
                         "a persisting file has no superblock extension to update",
@@ -1214,9 +1215,9 @@ impl WriteEngine {
         // Complete the content barrier before publishing the root, EOF, and extension.
         self.persistence_barrier(purpose)?;
         let mut new_sb = self.context.superblock().clone();
-        new_sb.root_group_address = self.context.address_map().to_stored(new_root)?;
-        new_sb.eof_address = final_eof.get();
-        new_sb.superblock_extension_address = Some(ext_addr);
+        new_sb.set_root_group_address(self.context.address_map().to_stored(new_root)?);
+        new_sb.set_eof_address(EofAddress::new(final_eof.get()));
+        new_sb.set_superblock_extension_address(Some(ext_addr));
         // Preserve the crash mark throughout a page-buffered session.
         new_sb.set_consistency_flags(self.held_status_flags)?;
         self.publish_persistent_superblock(self.context.propose(new_sb)?.encode()?, purpose)?;
@@ -1333,7 +1334,7 @@ impl WriteEngine {
         new_root: RelativeAddress,
         new_eof: PhysicalAddress,
     ) -> Result<(), Error> {
-        let os = self.context.superblock().offset_size.get();
+        let os = self.context.superblock().offset_size().get();
         let addr_width = u64::from(os);
         // Field layout after the fixed prefix: base / free-space / EOF / driver
         // addresses, then the root symbol-table entry (link-name offset, object

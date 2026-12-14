@@ -5,7 +5,9 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::DecodedRelativeAddress;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
@@ -137,7 +139,8 @@ fn fresh_paged_storage_is_covered_by_eof_before_references(#[case] filtered: boo
     let base_eof = hdf5_pure_metadata::__private::superblock::read(base.as_slice())
         .unwrap()
         .superblock
-        .eof_address;
+        .eof_address()
+        .get();
     disk_log::start();
     WritePath::Immediate.append(
         &path,
@@ -316,7 +319,7 @@ fn complete_page_capacity_requires_both_file_bounds(#[case] boundary: ExtentBoun
                 hdf5_pure_metadata::__private::superblock::read(damaged.as_slice())
                     .unwrap()
                     .superblock;
-            superblock.eof_address = boundary_at;
+            superblock.set_eof_address(EofAddress::new(boundary_at));
             let encoded = format::write::Superblock::new(&superblock)
                 .unwrap()
                 .to_bytes()
@@ -340,7 +343,8 @@ fn complete_page_capacity_requires_both_file_bounds(#[case] boundary: ExtentBoun
             let parsed_eof = hdf5_pure_metadata::__private::superblock::read(damaged.as_slice())
                 .unwrap()
                 .superblock
-                .eof_address;
+                .eof_address()
+                .get();
             assert_eq!(
                 read_extent(&damaged, parsed_eof, complete).unwrap_err(),
                 FormatError::UnexpectedSourceEof {
@@ -440,7 +444,7 @@ fn complete_manager_capacity_requires_both_file_bounds(#[case] boundary: ExtentB
             let mut superblock = hdf5_pure_metadata::__private::superblock::read(bytes.as_slice())
                 .unwrap()
                 .superblock;
-            superblock.eof_address = boundary_at;
+            superblock.set_eof_address(EofAddress::new(boundary_at));
             let encoded = format::write::Superblock::new(&superblock)
                 .unwrap()
                 .to_bytes()
@@ -458,7 +462,7 @@ fn complete_manager_capacity_requires_both_file_bounds(#[case] boundary: ExtentB
         .unwrap();
     read_extent(
         &damaged,
-        context.superblock().eof_address,
+        context.superblock().eof_address().get(),
         FileRange::new(
             PhysicalAddress::new(capacity.parsed.start()),
             capacity.parsed.length(),
@@ -471,7 +475,7 @@ fn complete_manager_capacity_requires_both_file_bounds(#[case] boundary: ExtentB
             damaged.as_slice(),
             ImageFormat::new(context.widths(), context.address_map()),
         ),
-        context.superblock().eof_address,
+        context.superblock().eof_address().get(),
         &info,
     )
     .map_err(Error::from)
@@ -554,30 +558,48 @@ impl IndexStorage {
         .unwrap();
         storage.push(
             bytes,
-            context.superblock().eof_address,
+            context.superblock().eof_address().get(),
             header.range(),
             header.range(),
         );
         let reference = header.index_block().unwrap();
         let range = reference.parse_range();
         let index = reference
-            .parse(read_extent(bytes, context.superblock().eof_address, range).unwrap())
+            .parse(read_extent(bytes, context.superblock().eof_address().get(), range).unwrap())
             .unwrap();
-        storage.push(bytes, context.superblock().eof_address, range, range);
+        storage.push(
+            bytes,
+            context.superblock().eof_address().get(),
+            range,
+            range,
+        );
         for block in index.data_blocks() {
             storage.direct += 1;
-            storage.data(bytes, context.superblock().eof_address, block.unwrap());
+            storage.data(
+                bytes,
+                context.superblock().eof_address().get(),
+                block.unwrap(),
+            );
         }
         for secondary in index.super_blocks() {
             storage.secondary += 1;
             let secondary = secondary.unwrap();
             let range = secondary.parse_range();
             let parsed = secondary
-                .parse(read_extent(bytes, context.superblock().eof_address, range).unwrap())
+                .parse(read_extent(bytes, context.superblock().eof_address().get(), range).unwrap())
                 .unwrap();
-            storage.push(bytes, context.superblock().eof_address, range, range);
+            storage.push(
+                bytes,
+                context.superblock().eof_address().get(),
+                range,
+                range,
+            );
             for block in parsed.data_blocks() {
-                storage.data(bytes, context.superblock().eof_address, block.unwrap());
+                storage.data(
+                    bytes,
+                    context.superblock().eof_address().get(),
+                    block.unwrap(),
+                );
             }
         }
         storage
@@ -746,7 +768,7 @@ pub(super) fn padded_manager(original: &[u8]) -> Vec<u8> {
     checksum::restamp(&mut bytes, at, length);
     bytes.resize(bytes.len() + usize::try_from(MANAGER_SPARE).unwrap(), 0);
     let mut superblock = context.superblock().clone();
-    superblock.eof_address = u64::try_from(bytes.len()).unwrap();
+    superblock.set_eof_address(EofAddress::new(u64::try_from(bytes.len()).unwrap()));
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()

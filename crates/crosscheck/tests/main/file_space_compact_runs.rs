@@ -206,10 +206,10 @@ fn assert_manager_page_growth(
 ) {
     let bytes = fs::read(path).unwrap();
     let file = File::open(path).unwrap();
-    let base = file.superblock().base_address;
+    let base = file.superblock().base_address();
     let widths = FormatWidths {
-        offsets: file.superblock().offset_size,
-        lengths: file.superblock().length_size,
+        offsets: file.superblock().offset_size(),
+        lengths: file.superblock().length_size(),
     };
     let mut pages = Vec::new();
     for manager in report.managers() {

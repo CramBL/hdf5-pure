@@ -463,8 +463,8 @@ impl File {
     ///
     /// let reopened = File::open(&path)?;
     /// assert_eq!(reopened.dataset("samples")?.read_i32()?, [1, 2, 3, 4, 5]);
-    /// assert_eq!(reopened.superblock().offset_size, OffsetWidth::Two);
-    /// assert_eq!(reopened.superblock().length_size, LengthWidth::Eight);
+    /// assert_eq!(reopened.superblock().offset_size(), OffsetWidth::Two);
+    /// assert_eq!(reopened.superblock().length_size(), LengthWidth::Eight);
     /// reopened.close()?;
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
@@ -674,8 +674,8 @@ impl File {
     ///
     /// let reopened = File::open(&path)?;
     /// assert_eq!(reopened.dataset("samples")?.read_i32()?, [1, 2, 3, 4, 5, 6]);
-    /// assert_eq!(reopened.superblock().offset_size, OffsetWidth::Eight);
-    /// assert_eq!(reopened.superblock().length_size, LengthWidth::Two);
+    /// assert_eq!(reopened.superblock().offset_size(), OffsetWidth::Eight);
+    /// assert_eq!(reopened.superblock().length_size(), LengthWidth::Two);
     /// reopened.close()?;
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```

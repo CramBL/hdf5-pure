@@ -4,6 +4,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_format::__private::{Encode, ExtensibleArrayHeader, SohmIndexKind, write};
 use hdf5_pure_format::__private::{SohmIndexHeader, SohmTable};
 use hdf5_pure_fs::__private::FileBackend;
@@ -175,7 +177,7 @@ fn swmr_refresh_preserves_previous_state_after_exhausted_superblock_parse_retrie
     );
 
     let before_size = file.file_size();
-    let before_eof = file.superblock().eof_address;
+    let before_eof = file.superblock().eof_address();
     let before_stats = file.metadata_cache_stats().unwrap();
     assert!(before_stats.entries() > 0);
 
@@ -186,7 +188,7 @@ fn swmr_refresh_preserves_previous_state_after_exhausted_superblock_parse_retrie
     assert_eq!(format_err, expected_error);
     assert_eq!(attempts.load(Ordering::Relaxed), 100);
     assert_eq!(file.file_size(), before_size);
-    assert_eq!(file.superblock().eof_address, before_eof);
+    assert_eq!(file.superblock().eof_address(), before_eof);
     assert_eq!(file.metadata_cache_stats().unwrap(), before_stats);
     assert_eq!(file.inner.content_revision(), 0);
     assert_eq!(file.inner.address_revision(), 0);
@@ -221,7 +223,7 @@ fn swmr_refresh_preserves_previous_state_on_metadata_io_error() {
     );
 
     let before_size = file.file_size();
-    let before_eof = file.superblock().eof_address;
+    let before_eof = file.superblock().eof_address();
     let before_stats = file.metadata_cache_stats().unwrap();
 
     let err = file.refresh().unwrap_err();
@@ -231,7 +233,7 @@ fn swmr_refresh_preserves_previous_state_on_metadata_io_error() {
     assert_eq!(io_err.kind(), ErrorKind::PermissionDenied);
     assert_eq!(attempts.load(Ordering::Relaxed), 1);
     assert_eq!(file.file_size(), before_size);
-    assert_eq!(file.superblock().eof_address, before_eof);
+    assert_eq!(file.superblock().eof_address(), before_eof);
     assert_eq!(file.metadata_cache_stats().unwrap(), before_stats);
     assert_eq!(file.inner.content_revision(), 0);
     assert_eq!(file.inner.address_revision(), 0);
@@ -791,10 +793,10 @@ fn write_v3_file_with_sohm_table(path: &Path) -> u64 {
         .build();
     bytes.extend_from_slice(&extension);
 
-    block.superblock_extension_address = Some(RelativeAddress::new(
+    block.set_superblock_extension_address(Some(RelativeAddress::new(
         u64::try_from(extension_offset).unwrap(),
-    ));
-    block.eof_address = u64::try_from(bytes.len()).unwrap();
+    )));
+    block.set_eof_address(EofAddress::new(u64::try_from(bytes.len()).unwrap()));
     let header = write::Superblock::new(&block).unwrap().to_bytes().unwrap();
     bytes[..header.len()].copy_from_slice(&header);
     fs::write(path, &bytes).unwrap();

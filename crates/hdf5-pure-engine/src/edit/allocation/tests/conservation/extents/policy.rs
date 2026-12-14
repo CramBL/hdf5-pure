@@ -446,7 +446,7 @@ impl Space {
             free: Coverage::new(sections.iter().copied()),
             sections,
             roles,
-            eof: reader.superblock().eof_address,
+            eof: reader.superblock().eof_address().get(),
         }
     }
 }

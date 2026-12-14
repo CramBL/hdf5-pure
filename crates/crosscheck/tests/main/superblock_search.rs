@@ -56,10 +56,10 @@ fn every_reader_finds_the_superblock_after_a_userblock_libhdf5_wrote(
         file.superblock().version(),
         SuperblockVersion::try_from(version).unwrap()
     );
-    assert_eq!(file.superblock().offset_size, OffsetWidth::Eight);
-    assert_eq!(file.superblock().length_size, LengthWidth::Eight);
-    assert_eq!(file.superblock().base_address.get(), userblock);
-    assert_eq!(file.superblock().eof_address, bytes.len() as u64);
+    assert_eq!(file.superblock().offset_size(), OffsetWidth::Eight);
+    assert_eq!(file.superblock().length_size(), LengthWidth::Eight);
+    assert_eq!(file.superblock().base_address().get(), userblock);
+    assert_eq!(file.superblock().eof_address().get(), bytes.len() as u64);
     assert_eq!(
         file.dataset("values").unwrap().read_i32().unwrap(),
         [1, 2, 3]

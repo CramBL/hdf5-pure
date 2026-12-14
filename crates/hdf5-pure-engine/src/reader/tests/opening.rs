@@ -10,7 +10,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::DecodedRelativeAddress;
+use hdf5_pure_core::EofAddress;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::Encode;
@@ -273,8 +275,8 @@ fn a_complete_writable_open_reuses_prepared_extension_facts(#[values(1, 8)] chun
         let superblock = session.superblock().clone();
         let widths = session.widths();
         let opened = ImageBounds::reconcile(
-            superblock.base_address,
-            superblock.eof_address,
+            superblock.base_address(),
+            superblock.eof_address().get(),
             session.address_map().effective_base().get(),
         )
         .unwrap();
@@ -418,7 +420,7 @@ impl PreviousOpening {
     fn new(mut file: FileInner) -> Arc<Self> {
         let cached_info = file.parse_file_space_info().ok().flatten();
         file.sohm_table = (|| {
-            let rel = file.superblock.superblock_extension_address?;
+            let rel = file.superblock.superblock_extension_address()?;
             let address = file.address_map().to_physical(rel).ok()?.get();
             let header = file.parse_header(address).ok()?;
             let body = header
@@ -626,8 +628,8 @@ impl Fixture {
         for (at, piece) in pieces {
             bytes[at..at + piece.len()].copy_from_slice(&piece);
         }
-        block.superblock_extension_address = Some(RelativeAddress::new(8_192));
-        block.eof_address = u64::try_from(end).unwrap();
+        block.set_superblock_extension_address(Some(RelativeAddress::new(8_192)));
+        block.set_eof_address(EofAddress::new(u64::try_from(end).unwrap()));
         let header = hdf5_pure_format::__private::write::Superblock::new(&block)
             .unwrap()
             .to_bytes()

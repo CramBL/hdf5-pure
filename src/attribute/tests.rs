@@ -294,8 +294,8 @@ fn dense_attribute_root(bytes: &[u8]) -> (ObjectHeader, RelativeAddress, FormatW
     let root = crate::object_header::parse(
         bytes,
         AccessMode::ReadOnly,
-        AddressMap::from_effective_base(superblock.base_address)
-            .to_physical(superblock.root_group_address)
+        AddressMap::from_effective_base(superblock.base_address())
+            .to_physical(superblock.root_group_address())
             .unwrap()
             .get()
             .to_usize()

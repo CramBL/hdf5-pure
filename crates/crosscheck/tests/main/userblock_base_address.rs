@@ -104,8 +104,8 @@ fn relocated_c_image_preserves_encoded_superblock_and_reads_data(
         );
     }
     let file = backend.open(&relocated_path).unwrap();
-    assert_eq!(file.superblock().base_address.get(), stored_base as u64);
-    assert_eq!(file.superblock().eof_address, stored_eof);
+    assert_eq!(file.superblock().base_address().get(), stored_base as u64);
+    assert_eq!(file.superblock().eof_address().get(), stored_eof);
     assert_eq!(file.root().groups().unwrap(), ["outer"]);
     assert_eq!(
         file.root().dataset("child").unwrap().read_i32().unwrap(),
@@ -208,7 +208,7 @@ fn group_lookup_and_listing_follow_relocated_native_images(
         backend.open(&relocated_path)
     }
     .unwrap();
-    assert_eq!(file.superblock().base_address.get(), encoded_base as u64);
+    assert_eq!(file.superblock().base_address().get(), encoded_base as u64);
     assert_eq!(file.root().groups().unwrap(), ["dense"]);
     {
         let group = file.group("dense").unwrap();
@@ -305,8 +305,8 @@ fn custom_sources_borrow_native_chunk_indexes_after_relocation(
         File::from_source(source)
     }
     .unwrap();
-    assert_eq!(file.superblock().base_address.get(), encoded_base as u64);
-    let root = file.superblock().root_group_address;
+    assert_eq!(file.superblock().base_address().get(), encoded_base as u64);
+    let root = file.superblock().root_group_address();
     assert_eq!(
         file.resolve_address(root).unwrap().get(),
         effective_base as u64 + root.get()
@@ -431,8 +431,8 @@ fn snapshot_open_requires_effective_eof(
         vec![7; 4096]
     );
     let file = backend.open(&path).unwrap();
-    assert_eq!(file.superblock().base_address.get(), stored_base as u64);
-    assert_eq!(file.superblock().eof_address, original.len() as u64);
+    assert_eq!(file.superblock().base_address().get(), stored_base as u64);
+    assert_eq!(file.superblock().eof_address().get(), original.len() as u64);
     assert_eq!(file.file_size(), actual_len);
     assert_eq!(file.dataset("early").unwrap().read_i32().unwrap(), [42]);
     assert_eq!(
@@ -508,8 +508,8 @@ fn initial_legacy_swmr_open_requires_effective_eof(
     }
     let mut file = ours.unwrap();
     assert_eq!(file.superblock().version(), version);
-    assert_eq!(file.superblock().base_address.get(), stored_base as u64);
-    assert_eq!(file.superblock().eof_address, original.len() as u64);
+    assert_eq!(file.superblock().base_address().get(), stored_base as u64);
+    assert_eq!(file.superblock().eof_address().get(), original.len() as u64);
     assert_eq!(file.dataset("early").unwrap().read_i32().unwrap(), [42]);
     assert_eq!(
         file.dataset("tail").unwrap().read_i32().unwrap(),
@@ -560,8 +560,8 @@ fn swmr_open_and_refresh_accept_partially_extended_image(
     std::fs::write(&path, image).unwrap();
     file.refresh().unwrap();
     assert_eq!(file.dataset("early").unwrap().read_i32().unwrap(), [42]);
-    assert_eq!(file.superblock().base_address.get(), stored_base as u64);
-    assert_eq!(file.superblock().eof_address, original.len() as u64);
+    assert_eq!(file.superblock().base_address().get(), stored_base as u64);
+    assert_eq!(file.superblock().eof_address().get(), original.len() as u64);
 }
 
 fn completeness_fixture(

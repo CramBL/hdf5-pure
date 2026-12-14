@@ -40,8 +40,8 @@ fn public_copy_and_delete_commits_preserve_native_count_owners(#[case] edit: Edi
     let original = std::fs::read(&path).unwrap();
     let reader = File::open(&path).unwrap();
     let widths = FormatWidths {
-        offsets: reader.superblock().offset_size,
-        lengths: reader.superblock().length_size,
+        offsets: reader.superblock().offset_size(),
+        lengths: reader.superblock().length_size(),
     };
     let mut types = reader.root().named_datatypes().unwrap();
     types.sort();

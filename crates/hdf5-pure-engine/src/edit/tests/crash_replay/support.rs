@@ -425,10 +425,10 @@ pub(super) fn inspect_deferred_pair(path: &Path, header: usize) -> Result<bool, 
         .and_then(|dataset| dataset.chunks())
         .map_err(|error| error.to_string())?;
     for allocation in [header_range, range] {
-        if allocation.end().get() > file.superblock().eof_address {
+        if allocation.end().get() > file.superblock().eof_address().get() {
             return Err(format!(
                 "allocation {allocation:?} exceeds EOF {}",
-                file.superblock().eof_address
+                file.superblock().eof_address().get()
             ));
         }
         for section in sections.free_sections().sections() {
@@ -567,12 +567,12 @@ pub(super) fn recorded_eof_covers_the_file(path: &Path) -> Result<(), String> {
     else {
         return Ok(());
     };
-    if sb.eof_address > bytes.len() as u64 {
+    if sb.eof_address().get() > bytes.len() as u64 {
         return Err(std::format!(
             "the superblock records end-of-file at {} but the file is {} bytes: \
              every byte between is one a later session would allocate from and \
              never find",
-            sb.eof_address,
+            sb.eof_address().get(),
             bytes.len()
         ));
     }

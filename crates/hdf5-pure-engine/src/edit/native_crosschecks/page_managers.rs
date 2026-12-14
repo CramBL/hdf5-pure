@@ -77,7 +77,7 @@ pub(super) fn inspect(engine: &WriteEngine, page: u64) -> (u64, Vec<(u64, u64)>)
     let stored = engine
         .context
         .superblock()
-        .superblock_extension_address
+        .superblock_extension_address()
         .unwrap();
     let chunks = object_header::read_oh_chunks(
         engine.image(),

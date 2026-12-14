@@ -118,7 +118,7 @@ fn dense_image() -> (Vec<u8>, ObjectHeader, LinkInfoMessage, FormatWidths) {
     let header = crate::object_header::parse(
         &image,
         AccessMode::ReadOnly,
-        superblock.root_group_address.get().to_usize().unwrap(),
+        superblock.root_group_address().get().to_usize().unwrap(),
         widths,
     )
     .unwrap();

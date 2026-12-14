@@ -195,7 +195,7 @@ impl<'a> AnalysisPhase<'a> {
                         || {
                             ObjectId::resolve(
                                 engine.address_map(),
-                                engine.superblock().root_group_address,
+                                engine.superblock().root_group_address(),
                             )
                         },
                         Ok,
@@ -472,7 +472,7 @@ impl<'a> AnalysisPhase<'a> {
                 || {
                     ObjectId::resolve(
                         self.engine.address_map(),
-                        self.engine.superblock().root_group_address,
+                        self.engine.superblock().root_group_address(),
                     )
                 },
                 Ok,
@@ -702,7 +702,10 @@ impl<'a> CompleteTopology<'a> {
         engine: &'a WriteEngine,
         budget: TraversalBudget,
     ) -> Result<Self, Error> {
-        let root = ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address)?;
+        let root = ObjectId::resolve(
+            engine.address_map(),
+            engine.superblock().root_group_address(),
+        )?;
         Self::discover_cached(
             engine,
             root,

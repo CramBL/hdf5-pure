@@ -3,8 +3,10 @@
 use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::LengthWidth;
@@ -130,11 +132,11 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
     let mut bytes = std::fs::read(&path).unwrap();
     let located = superblock::read(bytes.as_slice()).unwrap();
     assert_eq!(located.widths, widths);
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
     let root = WriteEngine::gather_oh_messages(
         &BytesSource::new(bytes.as_slice()),
         addresses
-            .to_physical(located.superblock.root_group_address)
+            .to_physical(located.superblock.root_group_address())
             .unwrap(),
         addresses,
         widths,
@@ -267,8 +269,8 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
     );
     let header = object_header::build_v2_object_header(&root).unwrap();
     let mut block = located.superblock;
-    block.root_group_address = append_checked(&mut bytes, widths, addresses, &header);
-    block.eof_address = u64::try_from(bytes.len()).unwrap();
+    block.set_root_group_address(append_checked(&mut bytes, widths, addresses, &header));
+    block.set_eof_address(EofAddress::new(u64::try_from(bytes.len()).unwrap()));
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&block)
         .unwrap()
         .to_bytes()
@@ -396,12 +398,12 @@ fn finite_append_rejects_growth_beyond_native_maximum(
     create_native_dataset(&path, widths, 512, IndexCase::Single, false);
     let bytes = std::fs::read(&path).unwrap();
     let located = superblock::read(bytes.as_slice()).unwrap();
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
     let source = BytesSource::new(bytes.as_slice());
     let root = WriteEngine::gather_oh_messages(
         &source,
         addresses
-            .to_physical(located.superblock.root_group_address)
+            .to_physical(located.superblock.root_group_address())
             .unwrap(),
         addresses,
         widths,
@@ -463,11 +465,11 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
     let mut bytes = std::fs::read(&path).unwrap();
     let located = superblock::read(bytes.as_slice()).unwrap();
     let widths = located.widths;
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
     let mut root = WriteEngine::gather_oh_messages(
         &BytesSource::new(bytes.as_slice()),
         addresses
-            .to_physical(located.superblock.root_group_address)
+            .to_physical(located.superblock.root_group_address())
             .unwrap(),
         addresses,
         widths,
@@ -527,8 +529,8 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
     .unwrap();
     let root_header = object_header::build_v2_object_header(&root).unwrap();
     let mut block = located.superblock;
-    block.root_group_address = append_checked(&mut bytes, widths, addresses, &root_header);
-    block.eof_address = u64::try_from(bytes.len()).unwrap();
+    block.set_root_group_address(append_checked(&mut bytes, widths, addresses, &root_header));
+    block.set_eof_address(EofAddress::new(u64::try_from(bytes.len()).unwrap()));
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&block)
         .unwrap()
         .to_bytes()
@@ -632,11 +634,11 @@ fn stored_index(path: &Path) -> ChunkIndexLayout {
     let bytes = std::fs::read(path).unwrap();
     let source = BytesSource::new(bytes.as_slice());
     let located = superblock::read(&SourceReader::new(&source)).unwrap();
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
     let root = WriteEngine::gather_oh_messages(
         &source,
         addresses
-            .to_physical(located.superblock.root_group_address)
+            .to_physical(located.superblock.root_group_address())
             .unwrap(),
         addresses,
         located.widths,

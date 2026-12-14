@@ -147,7 +147,7 @@ fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
     };
     let file = open();
     let base = fs::read(&path).unwrap();
-    let root = file.superblock().root_group_address;
+    let root = file.superblock().root_group_address();
     let tail = file.dataset("values").unwrap().chunks().unwrap()[1].address;
     let appended: Vec<i32> = (6..29).collect();
     disk_log::start();
@@ -169,7 +169,7 @@ fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
         }
         assert_eq!(event.outcome(), IoOutcome::Succeeded);
         let snapshot = File::from_bytes(image.clone()).unwrap();
-        assert_eq!(snapshot.superblock().root_group_address, root);
+        assert_eq!(snapshot.superblock().root_group_address(), root);
         let dataset = snapshot.dataset("values").unwrap();
         let mut expected = dataset.read_i32().unwrap();
         let end = i32::try_from(expected.len()).unwrap();
@@ -220,7 +220,7 @@ fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
         let result = chunk_range(chunks.last().unwrap());
         assert!(live.iter().all(|range| !range.overlaps(result)));
         assert!(
-            result.start().get() >= snapshot.superblock().eof_address
+            result.start().get() >= snapshot.superblock().eof_address().get()
                 || reusable
                     .sections()
                     .iter()

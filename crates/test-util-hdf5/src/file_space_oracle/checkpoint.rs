@@ -72,8 +72,8 @@ impl FreeSpaceOracleCheckpoint {
     pub fn observe(path: &Path, case: &str, step: &str) -> Result<Self, OracleError> {
         let before = fs::read(path).map_err(OracleError::Io)?;
         let reader = File::open(path).map_err(OracleError::Rust)?;
-        let base = reader.superblock().base_address.get();
-        let rust_logical_size = reader.superblock().eof_address;
+        let base = reader.superblock().base_address().get();
+        let rust_logical_size = reader.superblock().eof_address().get();
         let physical_file_size =
             u64::try_from(before.len()).map_err(|_error| OracleError::Size {
                 base,

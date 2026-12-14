@@ -92,7 +92,7 @@ impl ObjectOwnership {
         let outcome = match ObjectAllocation::check_geometry(
             &allocations,
             engine.image().len(),
-            engine.superblock().eof_address,
+            engine.superblock().eof_address().get(),
         ) {
             Err(error) => {
                 allocations.truncate(headers);
@@ -182,7 +182,7 @@ impl ObjectAllocation {
         Self::check_geometry(
             &allocations,
             engine.image().len(),
-            engine.superblock().eof_address,
+            engine.superblock().eof_address().get(),
         )?;
         Ok((header, allocations))
     }

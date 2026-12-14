@@ -262,10 +262,10 @@ fn assert_index(path: &Path, index: FiniteChunkIndex, allocated: bool) {
     let address = dataset.header_address().unwrap();
     let bytes = fs::read(path).unwrap();
     let source = BytesSource::new(&bytes);
-    let addresses = AddressMap::from_effective_base(file.superblock().base_address);
+    let addresses = AddressMap::from_effective_base(file.superblock().base_address());
     let widths = FormatWidths {
-        offsets: file.superblock().offset_size,
-        lengths: file.superblock().length_size,
+        offsets: file.superblock().offset_size(),
+        lengths: file.superblock().length_size(),
     };
     let region =
         WriteEngine::gather_oh_messages(&source, PhysicalAddress::new(address), addresses, widths)

@@ -34,18 +34,15 @@ fn root_edits_preserve_retained_continuations_and_their_heap_values(
     let file = File::open_rw(&path).unwrap();
     if matches!(owner, Owner::AliasedRoot) {
         assert_eq!(
-            file.resolve_address(file.superblock().root_group_address)
+            file.resolve_address(file.superblock().root_group_address())
                 .unwrap()
                 .get(),
             Fixture::ROOT
         );
         assert_eq!(file.reusable_free_sections().unwrap().section_count(), 0);
-        assert!(
-            source
-                .protected
-                .iter()
-                .all(|range| u64::try_from(range.end).unwrap() < file.superblock().eof_address)
-        );
+        assert!(source.protected.iter().all(|range| {
+            u64::try_from(range.end).unwrap() < file.superblock().eof_address().get()
+        }));
     } else {
         file.root()
             .set_attr("a", AttrValue::VarLenAsciiString("temporary".into()))
@@ -79,7 +76,7 @@ fn root_edits_preserve_retained_continuations_and_their_heap_values(
     let file = File::open(&path).unwrap();
     if matches!(owner, Owner::AliasedRoot) {
         assert_ne!(
-            file.resolve_address(file.superblock().root_group_address)
+            file.resolve_address(file.superblock().root_group_address())
                 .unwrap()
                 .get(),
             Fixture::ROOT,

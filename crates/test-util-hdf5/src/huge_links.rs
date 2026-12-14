@@ -99,10 +99,10 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
 /// Panics if metadata cannot be read, or storage differs from the fixture.
 pub fn assert_storage(file: &File, image: &[u8]) {
     let superblock = file.superblock();
-    assert_eq!(superblock.base_address.get(), 0);
+    assert_eq!(superblock.base_address().get(), 0);
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     let address = storage::root_object_address(file, image, "g");
     let header = hdf5_pure_metadata::__private::object_header::parse(

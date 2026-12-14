@@ -120,15 +120,15 @@ pub(super) fn parse_file(bytes: &[u8]) -> (Superblock, ObjectHeader) {
     let oh = object_header::parse(
         bytes,
         AccessMode::ReadOnly,
-        AddressMap::from_effective_base(sb.base_address)
-            .to_physical(sb.root_group_address)
+        AddressMap::from_effective_base(sb.base_address())
+            .to_physical(sb.root_group_address())
             .unwrap()
             .get()
             .to_usize()
             .unwrap(),
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -165,8 +165,8 @@ pub(super) fn root_attribute_body(
     name: &str,
 ) -> Vec<u8> {
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     let info = root
         .messages
@@ -193,7 +193,7 @@ pub(super) fn root_attribute_body(
         AttributeStorage::Dense => {
             let source = PhysicalBytes::new(
                 bytes,
-                AddressMap::from_effective_base(superblock.base_address),
+                AddressMap::from_effective_base(superblock.base_address()),
             )
             .stored()
             .unwrap();
@@ -221,7 +221,7 @@ pub(super) fn root_attribute_body(
 
 pub(super) fn read_dataset_f64(bytes: &[u8], path: &str) -> Vec<f64> {
     let sb = superblock::read(bytes).unwrap().superblock;
-    let physical = PhysicalBytes::new(bytes, AddressMap::from_effective_base(sb.base_address));
+    let physical = PhysicalBytes::new(bytes, AddressMap::from_effective_base(sb.base_address()));
     let addr = group::v2::resolve_path_any_from_bytes(
         physical,
         AccessMode::ReadOnly,
@@ -235,8 +235,8 @@ pub(super) fn read_dataset_f64(bytes: &[u8], path: &str) -> Vec<f64> {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -261,12 +261,12 @@ pub(super) fn read_dataset_f64(bytes: &[u8], path: &str) -> Vec<f64> {
     let dt = read::Datatype::from_record(dt_data)
         .unwrap()
         .into_datatype();
-    let ds = Dataspace::from_record(ds_data, sb.length_size).unwrap();
+    let ds = Dataspace::from_record(ds_data, sb.length_size()).unwrap();
     let dl = DataLayout::decode_prefix(
         dl_data,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap()

@@ -113,10 +113,10 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
 pub fn assert_representation(file: &File, bytes: &[u8], fixture: Fixture) {
     let superblock = file.superblock();
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
-    let mut pending = vec![superblock.root_group_address.get()];
+    let mut pending = vec![superblock.root_group_address().get()];
     let mut observed = 0;
     while let Some(address) = pending.pop() {
         let header = hdf5_pure_metadata::__private::object_header::parse(

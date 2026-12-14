@@ -165,7 +165,7 @@ impl DatasetGeometry {
     /// extensible-array dataset named `d`.
     pub(super) fn parse(bytes: &[u8]) -> Self {
         let located = hdf5_pure_metadata::__private::superblock::read(bytes).unwrap();
-        assert_eq!(located.superblock.base_address.get(), 0);
+        assert_eq!(located.superblock.base_address().get(), 0);
         let widths = located.widths;
         let header =
             test_util::bytes::signature_offsets(bytes, test_util::object_header::v2::SIGNATURE)
@@ -184,7 +184,7 @@ impl DatasetGeometry {
                 })
                 .unwrap();
         let source = BytesSource::new(bytes);
-        let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+        let addresses = AddressMap::from_effective_base(located.superblock.base_address());
         let mut parsed = None;
         for chunk in object_header::read_oh_chunks(
             &source,
@@ -392,17 +392,17 @@ impl Ownership {
         let widths = located.widths;
         let superblock = located.superblock;
         let mut ownership = Self {
-            eof: superblock.eof_address,
+            eof: superblock.eof_address().get(),
             free: Coverage::default(),
             initialized: Vec::new(),
         };
         let Some(extension) = superblock
-            .superblock_extension_address
+            .superblock_extension_address()
             .filter(|address| !address.is_undefined(widths.offsets))
         else {
             return ownership;
         };
-        let addresses = AddressMap::from_effective_base(superblock.base_address);
+        let addresses = AddressMap::from_effective_base(superblock.base_address());
         let source = BytesSource::new(bytes);
         let extension = addresses.to_physical(extension).unwrap().get();
         let object = hdf5_pure_metadata::__private::object_header::parse(
@@ -426,9 +426,9 @@ impl Ownership {
             bytes,
             ImageFormat::new(
                 widths,
-                AddressMap::from_effective_base(superblock.base_address),
+                AddressMap::from_effective_base(superblock.base_address()),
             ),
-            superblock.eof_address,
+            superblock.eof_address().get(),
             &info,
         )
         .unwrap()

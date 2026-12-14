@@ -131,7 +131,7 @@ fn run_endurance_inner(
                         (
                             reader
                                 .superblock()
-                                .base_address
+                                .base_address()
                                 .get()
                                 .checked_add(section.address().get())
                                 .unwrap(),

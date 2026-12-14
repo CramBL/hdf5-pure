@@ -228,7 +228,7 @@ impl ResidualGroups {
             && *physical_size == claims.physical_size()
             && *logical_eoa == claims.logical_eoa()
             && *physical_size == engine.image().len()
-            && *logical_eoa == engine.superblock().eof_address
+            && *logical_eoa == engine.superblock().eof_address().get()
     }
 }
 

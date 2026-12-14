@@ -405,7 +405,7 @@ fn inline_attrs_below_threshold() {
     let bytes = fw.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
     let addr = group_v2::resolve_path_any_from_bytes(
-        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address())),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -417,8 +417,8 @@ fn inline_attrs_below_threshold() {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -427,7 +427,7 @@ fn inline_attrs_below_threshold() {
         .message_bodies()
         .find(|(m, _)| m.msg_type == MessageType::ATTRIBUTE_INFO)
         .map(|(_, body)| {
-            body.decode::<AttributeInfoMessage>(sb.offset_size)
+            body.decode::<AttributeInfoMessage>(sb.offset_size())
                 .unwrap()
                 .into_value()
         })

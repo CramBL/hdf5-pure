@@ -868,7 +868,7 @@ fn emit_dataset(
     // other pointing into the source file — reintroducing the very bug this path
     // exists to fix, and skipping the other kind's refusals with it.
     if !vlen_slots.is_empty() || !reference_slots.is_empty() {
-        if !vlen_slots.is_empty() && file.superblock().offset_size != OffsetWidth::Eight {
+        if !vlen_slots.is_empty() && file.superblock().offset_size() != OffsetWidth::Eight {
             return Err(Error::RepackUnsupported(format!(
                 "dataset {:?}: embedded variable-length references with narrow offsets cannot be restaged into eight-byte offsets",
                 path.to_string()

@@ -81,7 +81,7 @@ impl WriteEngine {
     pub(crate) fn global_heap_liveness(&self) -> Result<GlobalHeapLiveness, Error> {
         self.collections_reachable_from([ObjectId::resolve(
             self.context.address_map(),
-            self.context.superblock().root_group_address,
+            self.context.superblock().root_group_address(),
         )?])
     }
 

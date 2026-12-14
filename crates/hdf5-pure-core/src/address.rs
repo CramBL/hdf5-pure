@@ -161,7 +161,7 @@ pub type DecodedStoredAddress = DecodedRelativeAddress;
 
 /// An absolute address used as the base for relative HDF5 addresses.
 ///
-/// [`Superblock::base_address`](crate::Superblock::base_address) holds the encoded Base Address.
+/// [`Superblock::base_address`](crate::Superblock::base_address) returns the encoded Base Address.
 /// In a newly created file, this is the physical superblock position: zero for a plain file and
 /// the userblock size for a file with a userblock. For a relocated image, the reader uses the
 /// physical signature position as the effective base when interpreting [`RelativeAddress`] values.
@@ -247,9 +247,10 @@ impl BaseAddressExt for BaseAddress {
 
 /// The absolute file address of the first byte past the HDF5 data.
 ///
-/// A superblock stores this value in its End of File Address field. For a relocated image, the
-/// reader shifts the encoded value by the displacement from the encoded base address to the
-/// physical signature position to obtain the effective end-of-file position.
+/// [`Superblock::eof_address`](crate::Superblock::eof_address) returns the encoded End of File
+/// Address. For a relocated image, the reader shifts this value by the displacement from the
+/// encoded base address to the physical signature position to obtain the effective end-of-file
+/// position.
 ///
 /// The End of File Address is defined in "Format Signature and Superblock" of the [format
 /// specification, version 4.0][spec].

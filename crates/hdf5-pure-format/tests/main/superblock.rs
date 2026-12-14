@@ -1,7 +1,9 @@
-use hdf5_pure_core::__private::{FileRange, FileRegion, SuperblockFields, SuperblockStatus};
+use hdf5_pure_core::__private::{
+    FileRange, FileRegion, SuperblockExt, SuperblockFields, SuperblockStatus,
+};
 use hdf5_pure_core::{
-    BaseAddress, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress, Superblock,
-    SuperblockVersion,
+    BaseAddress, EofAddress, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
+    Superblock, SuperblockVersion,
 };
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
@@ -45,7 +47,7 @@ fn writer_encodes_independent_address_and_length_widths(
     assert_eq!(&output[written..], vec![0xa5; output.len() - written]);
 
     let mut decoded = ADDRESSES.superblock(widths, status);
-    decoded.checksum = Some(stored_checksum(&expected));
+    decoded.set_checksum(Some(stored_checksum(&expected)));
     assert_eq!(parse(&output[..written]).unwrap(), decoded);
 }
 
@@ -65,15 +67,15 @@ fn writer_encodes_each_undefined_extension_form(
     let widths = FormatWidths::from_sizes(offsets, 4).unwrap();
     let mut superblock = addresses.superblock(widths, SuperblockStatus::Two(FLAGS));
     let marker = undefined_marker(offsets);
-    superblock.superblock_extension_address = extension(marker).map(RelativeAddress::new);
+    superblock.set_superblock_extension_address(extension(marker).map(RelativeAddress::new));
 
     let mut output = [0; write::Superblock::MAX_ENCODED_SIZE];
     let encoder = write::Superblock::new(&superblock).unwrap();
     let written = encoder.write_into(&mut output).unwrap();
     assert_eq!(written, expected.len());
     assert_eq!(&output[..written], expected);
-    superblock.superblock_extension_address = Some(RelativeAddress::new(marker));
-    superblock.checksum = Some(stored_checksum(&expected));
+    superblock.set_superblock_extension_address(Some(RelativeAddress::new(marker)));
+    superblock.set_checksum(Some(stored_checksum(&expected)));
     assert_eq!(parse(&output[..written]).unwrap(), superblock);
 }
 
@@ -102,7 +104,7 @@ fn writer_encodes_defined_address_boundaries(
         .unwrap();
     assert_eq!(written, expected.len());
     assert_eq!(&output[..written], expected);
-    superblock.checksum = Some(stored_checksum(&expected));
+    superblock.set_checksum(Some(stored_checksum(&expected)));
     assert_eq!(parse(&output[..written]).unwrap(), superblock);
 }
 
@@ -114,7 +116,7 @@ fn superblock_encoder_checks_the_version_before_addresses(
     #[case] version: u8,
 ) {
     let mut superblock = ADDRESSES.superblock(FormatWidths::from_sizes(2, 2).unwrap(), status);
-    superblock.base_address = BaseAddress::new(u64::MAX);
+    superblock.set_base_address(BaseAddress::new(u64::MAX));
     assert_eq!(
         write::Superblock::new(&superblock).unwrap_err(),
         FormatError::UnsupportedVersion(version)
@@ -122,9 +124,9 @@ fn superblock_encoder_checks_the_version_before_addresses(
 }
 
 #[rstest]
-#[case::base(|sb: &mut Superblock, address| sb.base_address = BaseAddress::new(address))]
-#[case::end_of_file(|sb: &mut Superblock, address| sb.eof_address = address)]
-#[case::root(|sb: &mut Superblock, address| sb.root_group_address = RelativeAddress::new(address))]
+#[case::base(|sb: &mut Superblock, address| sb.set_base_address(BaseAddress::new(address)))]
+#[case::end_of_file(|sb: &mut Superblock, address| sb.set_eof_address(EofAddress::new(address)))]
+#[case::root(|sb: &mut Superblock, address| sb.set_root_group_address(RelativeAddress::new(address)))]
 fn superblock_encoder_rejects_undefined_required_addresses(
     #[case] set_address: fn(&mut Superblock, u64),
     #[values(2, 4, 8)] offsets: u8,
@@ -145,10 +147,10 @@ fn superblock_encoder_rejects_undefined_required_addresses(
 }
 
 #[rstest]
-#[case::base(|sb: &mut Superblock, address| sb.base_address = BaseAddress::new(address))]
-#[case::extension(|sb: &mut Superblock, address| sb.superblock_extension_address = Some(RelativeAddress::new(address)))]
-#[case::end_of_file(|sb: &mut Superblock, address| sb.eof_address = address)]
-#[case::root(|sb: &mut Superblock, address| sb.root_group_address = RelativeAddress::new(address))]
+#[case::base(|sb: &mut Superblock, address| sb.set_base_address(BaseAddress::new(address)))]
+#[case::extension(|sb: &mut Superblock, address| sb.set_superblock_extension_address(Some(RelativeAddress::new(address))))]
+#[case::end_of_file(|sb: &mut Superblock, address| sb.set_eof_address(EofAddress::new(address)))]
+#[case::root(|sb: &mut Superblock, address| sb.set_root_group_address(RelativeAddress::new(address)))]
 fn superblock_encoder_rejects_addresses_too_large_for_their_width(
     #[case] set_address: fn(&mut Superblock, u64),
     #[values(2, 4)] offsets: u8,
@@ -586,7 +588,7 @@ fn encoded_superblock(version: SuperblockVersion, widths: FormatWidths) -> (Vec<
                 offset_size: widths.offsets,
                 length_size: widths.lengths,
                 base_address: BaseAddress::new(ADDRESSES.base),
-                eof_address: ADDRESSES.eof,
+                eof_address: EofAddress::new(ADDRESSES.eof),
                 root_group_address: RelativeAddress::new(ADDRESSES.root),
                 group_leaf_node_k: Some(4),
                 group_internal_node_k: Some(16),
@@ -613,7 +615,7 @@ fn encoded_superblock(version: SuperblockVersion, widths: FormatWidths) -> (Vec<
                 _ => SuperblockStatus::Three(FLAGS),
             };
             let mut expected = ADDRESSES.superblock(widths, status);
-            expected.checksum = Some(stored_checksum(&encoded));
+            expected.set_checksum(Some(stored_checksum(&encoded)));
             (encoded, expected)
         }
     }
@@ -669,7 +671,7 @@ impl Addresses {
             length_size: widths.lengths,
             base_address: BaseAddress::new(self.base),
             superblock_extension_address: self.extension.map(RelativeAddress::new),
-            eof_address: self.eof,
+            eof_address: EofAddress::new(self.eof),
             root_group_address: RelativeAddress::new(self.root),
             group_leaf_node_k: None,
             group_internal_node_k: None,

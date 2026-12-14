@@ -293,8 +293,8 @@ fn assert_dense_storage(path: &Path) {
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
         FormatWidths {
-            offsets: file.superblock().offset_size,
-            lengths: file.superblock().length_size,
+            offsets: file.superblock().offset_size(),
+            lengths: file.superblock().length_size(),
         },
     )
     .unwrap();
@@ -303,7 +303,7 @@ fn assert_dense_storage(path: &Path) {
         .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
     let links = links_body
-        .decode::<LinkInfoMessage>(file.superblock().offset_size)
+        .decode::<LinkInfoMessage>(file.superblock().offset_size())
         .unwrap()
         .into_value();
     assert!(links.fractal_heap_address().is_some());
@@ -313,7 +313,7 @@ fn assert_dense_storage(path: &Path) {
         .find(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO)
         .unwrap();
     let attributes = attributes_body
-        .decode::<AttributeInfoMessage>(file.superblock().offset_size)
+        .decode::<AttributeInfoMessage>(file.superblock().offset_size())
         .unwrap()
         .into_value();
     assert!(attributes.fractal_heap_address().is_some());

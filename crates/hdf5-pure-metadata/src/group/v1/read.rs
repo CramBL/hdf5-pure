@@ -185,7 +185,7 @@ pub fn find_link(
 ///
 /// A version 2 or 3 superblock does not have the field.
 pub fn group_leaf_node_k(superblock: &Superblock) -> Option<NonZeroU16> {
-    superblock.group_leaf_node_k.and_then(NonZeroU16::new)
+    superblock.group_leaf_node_k().and_then(NonZeroU16::new)
 }
 
 /// Calls `visit` with each link in a resident version 1 group.

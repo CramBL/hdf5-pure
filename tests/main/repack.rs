@@ -638,8 +638,8 @@ fn repack_reads_source_file_space_settings_only_without_an_override(
         let file = File::open(&src).unwrap();
         let superblock = file.superblock();
         superblock
-            .base_address
-            .resolve(superblock.superblock_extension_address.unwrap())
+            .base_address()
+            .resolve(superblock.superblock_extension_address().unwrap())
             .unwrap()
             .get()
     };

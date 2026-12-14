@@ -299,7 +299,7 @@ fn public_commits_project_root_counts_and_update_retained_type_users_together() 
     file.close().unwrap();
 
     let file = File::open(&path).unwrap();
-    let root = usize::try_from(file.superblock().root_group_address.get()).unwrap();
+    let root = usize::try_from(file.superblock().root_group_address().get()).unwrap();
     let mut expected = bytes.clone();
     v2::replace_message(
         &mut expected,

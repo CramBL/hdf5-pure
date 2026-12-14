@@ -37,8 +37,8 @@ fn assert_root_address_overflow(err: Error) {
 #[case::source(ReadBackend::Source)]
 fn root_address_overflow_is_reported_when_navigation_resolves_it(#[case] backend: ReadBackend) {
     let file = backend.open_image(overflowing_root_address_file()).unwrap();
-    assert_eq!(file.superblock().base_address.get(), 512);
-    assert_eq!(file.superblock().root_group_address.get(), u64::MAX);
+    assert_eq!(file.superblock().base_address().get(), 512);
+    assert_eq!(file.superblock().root_group_address().get(), u64::MAX);
     assert_root_address_overflow(file.group("/").unwrap_err());
     assert_root_address_overflow(file.root().groups().unwrap_err());
     assert_root_address_overflow(file.dataset("child").unwrap_err());
@@ -120,7 +120,7 @@ fn source_completeness_preserves_lengths_above_u32(#[case] actual_len: u64) {
     } else {
         let file = result.unwrap();
         assert_eq!(file.file_size(), actual_len);
-        assert_eq!(file.superblock().eof_address, expected_eof);
+        assert_eq!(file.superblock().eof_address().get(), expected_eof);
     }
 }
 

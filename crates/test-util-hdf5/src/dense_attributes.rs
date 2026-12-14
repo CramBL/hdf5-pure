@@ -134,15 +134,15 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
 /// differs from the fixture.
 pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: DatatypeByteOrder) {
     let superblock = file.superblock();
-    assert_eq!(superblock.base_address.get(), 0);
+    assert_eq!(superblock.base_address().get(), 0);
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     let root = hdf5_pure_metadata::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
-        usize::try_from(superblock.root_group_address.get()).unwrap(),
+        usize::try_from(superblock.root_group_address().get()).unwrap(),
         widths,
     )
     .unwrap();

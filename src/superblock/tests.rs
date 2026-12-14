@@ -39,10 +39,10 @@ fn every_reader_locates_the_superblock_at_its_candidate(
         }
     );
     assert_eq!(
-        superblock.base_address,
+        superblock.base_address(),
         BaseAddress::new(signature_at as u64)
     );
-    assert_eq!(superblock.root_group_address.get(), 48);
+    assert_eq!(superblock.root_group_address().get(), 48);
     assert_eq!(widths, FormatWidths::from_sizes(8, 8).unwrap());
     assert_eq!(
         reader.find_signature(&image).unwrap(),
@@ -65,8 +65,8 @@ fn every_reader_reads_a_userblock_file_libhdf5_wrote(
     } = reader.read(image).unwrap();
     assert_eq!(address.get(), 512);
     assert_eq!(superblock.version(), SuperblockVersion::Zero);
-    assert_eq!(superblock.base_address, BaseAddress::new(512));
-    assert_eq!(superblock.eof_address, image.len() as u64);
+    assert_eq!(superblock.base_address(), BaseAddress::new(512));
+    assert_eq!(superblock.eof_address().get(), image.len() as u64);
 }
 
 #[rstest]

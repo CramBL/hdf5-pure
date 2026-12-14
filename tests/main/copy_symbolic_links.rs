@@ -216,7 +216,7 @@ fn root_address(path: &Path) -> u64 {
     File::open(path)
         .unwrap()
         .superblock()
-        .root_group_address
+        .root_group_address()
         .get()
 }
 

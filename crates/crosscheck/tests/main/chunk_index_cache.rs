@@ -123,7 +123,7 @@ fn shared_metadata_reads_preserve_native_values_and_userblock_coordinates(
         File::open_with_options(&path, properties)
     }
     .unwrap();
-    assert_eq!(file.superblock().base_address.get(), userblock);
+    assert_eq!(file.superblock().base_address().get(), userblock);
     let dataset = file
         .dataset_with_options(
             "measurements/values",

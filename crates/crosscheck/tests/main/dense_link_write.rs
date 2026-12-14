@@ -8,6 +8,8 @@ use hdf5_pure::MessageType;
 use hdf5_pure::Superblock;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
@@ -98,20 +100,20 @@ fn libhdf5_reads_planned_dense_links_and_creation_indexes(
         .iter()
         .find(|message| message.msg_type == MessageType::LINK)
         .unwrap();
-    let target = OwnedLink::parse(&payload.data, superblock.offset_size)
+    let target = OwnedLink::parse(&payload.data, superblock.offset_size())
         .unwrap()
         .target()
         .clone();
     let storage = planned_storage(
         count,
         policy,
-        superblock.offset_size,
+        superblock.offset_size(),
         target,
         maximum_object,
     );
     let expected = storage.links().to_vec();
     let expected_counter = storage.info().max_creation_order();
-    let plan = DenseLinkPlan::new(storage, superblock.length_size).unwrap();
+    let plan = DenseLinkPlan::new(storage, superblock.length_size()).unwrap();
     let stored = RelativeAddress::new(bytes.len() as u64 - userblock);
     let info = if independently_placed {
         let mut cursor = bytes.len() as u64;
@@ -161,8 +163,8 @@ fn libhdf5_reads_planned_dense_links_and_creation_indexes(
     .unwrap();
     let new_root = bytes.len() as u64 - userblock;
     bytes.extend_from_slice(&writer.serialize().unwrap());
-    superblock.root_group_address = RelativeAddress::new(new_root);
-    superblock.eof_address = bytes.len() as u64;
+    superblock.set_root_group_address(RelativeAddress::new(new_root));
+    superblock.set_eof_address(EofAddress::new(bytes.len() as u64));
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()
@@ -280,7 +282,7 @@ fn rebuilt_libhdf5_dense_links_preserve_metadata_and_creation_policy(
     let pure = File::open(&path).unwrap();
     let superblock = pure.superblock().clone();
     drop(pure);
-    let lengths = superblock.length_size;
+    let lengths = superblock.length_size();
     let header = root_header(&bytes, &superblock);
     let (_, info_body) = header
         .message_bodies()
@@ -371,16 +373,16 @@ fn libhdf5_reads_independently_placed_btree_nodes(
         .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
     let info = info_body
-        .decode::<LinkInfoMessage>(superblock.offset_size)
+        .decode::<LinkInfoMessage>(superblock.offset_size())
         .unwrap()
         .into_value();
     let at = usize::try_from(info.btree_name_index_address().unwrap().get() + userblock).unwrap();
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     let header = BTreeV2Header::parse_at(&bytes, at, widths).unwrap();
-    let layout = BTreeV2Layout::new(&header, superblock.offset_size).unwrap();
+    let layout = BTreeV2Layout::new(&header, superblock.offset_size()).unwrap();
     let records = ordered_btree_records(
         &bytes[usize::try_from(userblock).unwrap()..],
         layout.root().unwrap(),
@@ -391,7 +393,7 @@ fn libhdf5_reads_independently_placed_btree_nodes(
         count,
         header.record_size,
         header.node_size,
-        superblock.offset_size,
+        superblock.offset_size(),
     )
     .unwrap();
     let base = bytes.len() as u64 - userblock;
@@ -400,7 +402,9 @@ fn libhdf5_reads_independently_placed_btree_nodes(
         .map(|index| RelativeAddress::new(base + index as u64 * (u64::from(header.node_size) + 37)))
         .collect();
     let placement = plan.place(&addresses).unwrap();
-    let emitted_header = placement.serialize_header(superblock.length_size).unwrap();
+    let emitted_header = placement
+        .serialize_header(superblock.length_size())
+        .unwrap();
     let rebuilt = BTreeV2Header::decode_frame(&emitted_header, widths).unwrap();
     assert_eq!(
         rebuilt.depth,
@@ -418,7 +422,7 @@ fn libhdf5_reads_independently_placed_btree_nodes(
         bytes[start..start + data.len()].copy_from_slice(&data);
     }
     bytes[at..at + emitted_header.len()].copy_from_slice(&emitted_header);
-    superblock.eof_address = bytes.len() as u64;
+    superblock.set_eof_address(EofAddress::new(bytes.len() as u64));
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()
@@ -493,11 +497,11 @@ fn root_header(bytes: &[u8], superblock: &Superblock) -> ObjectHeader {
     hdf5_pure_metadata::__private::object_header::parse(
         bytes,
         AccessMode::ReadOnly,
-        usize::try_from(superblock.root_group_address.get() + superblock.base_address.get())
+        usize::try_from(superblock.root_group_address().get() + superblock.base_address().get())
             .unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
     )
     .unwrap()

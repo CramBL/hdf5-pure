@@ -589,7 +589,7 @@ impl OpeningFixture {
 fn previous_opening_extension(source: &impl Source, context: &FileContext) -> OpeningExtension {
     let address = context
         .address_map()
-        .to_physical(context.superblock().superblock_extension_address.unwrap())
+        .to_physical(context.superblock().superblock_extension_address().unwrap())
         .unwrap()
         .get();
     let header = hdf5_pure_metadata::__private::object_header::parse_from_source(

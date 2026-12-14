@@ -52,8 +52,8 @@ fn each_strategy_roundtrips(#[case] strategy: FileSpaceStrategy, #[case] thresho
     assert_eq!(info.threshold, threshold);
     assert_eq!(info.page_size.get(), 8192);
     assert!(info.manager_addrs.is_empty());
-    let ext = f.superblock().superblock_extension_address;
-    let offset_width = f.superblock().offset_size;
+    let ext = f.superblock().superblock_extension_address();
+    let offset_width = f.superblock().offset_size();
     assert!(matches!(ext, Some(a) if !a.is_undefined(offset_width)));
     assert_eq!(
         f.dataset("d").unwrap().read_i32().unwrap(),
@@ -114,7 +114,7 @@ fn no_config_writes_no_extension() {
     assert!(f.file_space_info().unwrap().is_none());
     assert_eq!(
         f.superblock()
-            .superblock_extension_address
+            .superblock_extension_address()
             .map(RelativeAddress::get),
         Some(u64::MAX),
         "no extension is written when file space is unconfigured"
@@ -240,8 +240,8 @@ fn persist_true_records_reusable_spare_on_a_fresh_file() {
     assert!(report.free_sections().section_count() > 0);
     let bytes = std::fs::read(&path).unwrap();
     let widths = FormatWidths {
-        offsets: f.superblock().offset_size,
-        lengths: f.superblock().length_size,
+        offsets: f.superblock().offset_size(),
+        lengths: f.superblock().length_size(),
     };
     let expected_total = report
         .managers()

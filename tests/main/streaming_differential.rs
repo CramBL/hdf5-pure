@@ -544,7 +544,7 @@ fn legacy_group_btree_header_truncation_precedes_an_invalid_signature() {
     std::fs::write(&path, &image).unwrap();
     let buffered = File::from_bytes(image.clone()).unwrap();
     let streaming = File::open(&path).unwrap();
-    assert_eq!(buffered.superblock().offset_size.get(), 8);
+    assert_eq!(buffered.superblock().offset_size().get(), 8);
     let left = buffered.root().datasets().unwrap_err();
     let right = streaming.root().datasets().unwrap_err();
     let Error::Format(left_error) = &left else {

@@ -70,12 +70,12 @@ pub(crate) fn storage_snapshot(
     let bytes = snapshot.as_slice();
     let sb = file.superblock();
     let widths = FormatWidths {
-        offsets: sb.offset_size,
-        lengths: sb.length_size,
+        offsets: sb.offset_size(),
+        lengths: sb.length_size(),
     };
     let base = file.resolve_address(RelativeAddress::ZERO).unwrap();
     let physical_size = u64::try_from(bytes.len()).unwrap();
-    let logical_size = sb.eof_address;
+    let logical_size = sb.eof_address().get();
     let mut metadata = storage::file_metadata_extents(&image, bytes);
     let managers = storage::manager_extents(&image, bytes);
     metadata.retain(|range| !managers.contains(range));

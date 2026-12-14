@@ -183,7 +183,10 @@ fn large_page_commit_bounds_padding_allocations() {
         reopened.dataset("numbers").unwrap().read_i32().unwrap(),
         expected
     );
-    assert_eq!(reopened.superblock().eof_address, stored.len() as u64);
+    assert_eq!(
+        reopened.superblock().eof_address().get(),
+        stored.len() as u64
+    );
     reopened.close().unwrap();
 }
 

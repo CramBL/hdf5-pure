@@ -67,8 +67,11 @@ impl<'source> AnalysisPhase<'source> {
         {
             return Ok(None);
         }
-        let root = ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address)
-            .map_err(|error| NetCountError::Association(CopyUsersError::Address(error)))?;
+        let root = ObjectId::resolve(
+            engine.address_map(),
+            engine.superblock().root_group_address(),
+        )
+        .map_err(|error| NetCountError::Association(CopyUsersError::Address(error)))?;
         if let Some(actual) = self.root
             && actual != root
         {

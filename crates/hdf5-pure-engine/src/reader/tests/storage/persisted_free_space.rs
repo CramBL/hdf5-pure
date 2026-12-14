@@ -387,7 +387,7 @@ fn assert_owned_pages_homogeneous(file: &File, page_size: u64) {
         free_space_manager_space,
         ..
     } = reader_test_util::ownership(file).unwrap();
-    let base = file.superblock().base_address.get();
+    let base = file.superblock().base_address().get();
     let pages = |extents: &[(u64, u64)]| {
         extents
             .iter()

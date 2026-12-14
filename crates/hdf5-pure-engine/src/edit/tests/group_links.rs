@@ -3,9 +3,11 @@ use core::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
@@ -597,7 +599,7 @@ fn bounded_dense_mutation_preserves_existing_children() {
     let mut engine = super::common::open_bounded_session(&path);
     let address = engine
         .address_map()
-        .to_physical(engine.superblock().root_group_address)
+        .to_physical(engine.superblock().root_group_address())
         .unwrap()
         .get();
     let info = engine
@@ -608,7 +610,7 @@ fn bounded_dense_mutation_preserves_existing_children() {
     engine.commit().unwrap();
     let address = engine
         .address_map()
-        .to_physical(engine.superblock().root_group_address)
+        .to_physical(engine.superblock().root_group_address())
         .unwrap()
         .get();
     let info = engine
@@ -642,7 +644,7 @@ fn deleting_a_replacement_character_name_rejects_invalid_utf8_before_writing() {
     builder.create_dataset("�").with_i32_data(&[2]);
     builder.write(&path).unwrap();
     let file = File::open(&path).unwrap();
-    let root = usize::try_from(file.superblock().root_group_address.get()).unwrap();
+    let root = usize::try_from(file.superblock().root_group_address().get()).unwrap();
     drop(file);
     let mut original = std::fs::read(&path).unwrap();
     let prefix = ParsedObjectHeaderPrefix::parse_prefix(&original[root..]).unwrap();
@@ -873,7 +875,7 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
     };
     let old_root = engine
         .address_map()
-        .to_physical(engine.superblock().root_group_address)
+        .to_physical(engine.superblock().root_group_address())
         .unwrap()
         .get();
     let old = engine
@@ -946,7 +948,7 @@ fn dense_metadata_write_failure_preserves_the_published_tree(
     engine
         .set_write_buffering(crate::image::WriteBuffering::Unbuffered)
         .unwrap();
-    let root = engine.superblock().root_group_address;
+    let root = engine.superblock().root_group_address();
     let free = engine.reusable_free_sections().unwrap();
     engine.create_group(&ObjectPathBuf::parse("added")).unwrap();
     test_util::disk_log::fail_write_after(1, prefix);
@@ -955,7 +957,7 @@ fn dense_metadata_write_failure_preserves_the_published_tree(
         panic!("expected an injected I/O error, got {error:?}")
     };
     assert_eq!(error.to_string(), "injected disk write failure");
-    assert_eq!(engine.superblock().root_group_address, root);
+    assert_eq!(engine.superblock().root_group_address(), root);
     assert_eq!(engine.reusable_free_sections().unwrap(), free);
     drop(engine);
     let bytes = std::fs::read(&path).unwrap();
@@ -978,7 +980,7 @@ fn track_dense_root(path: &Path, indexed: bool) {
     let mut superblock = engine.superblock().clone();
     let root = engine
         .address_map()
-        .to_physical(superblock.root_group_address)
+        .to_physical(superblock.root_group_address())
         .unwrap()
         .get();
     let inspected = engine
@@ -1019,9 +1021,9 @@ fn track_dense_root(path: &Path, indexed: bool) {
         .unwrap();
     let region = region.with_bytes(splice.replace_typed_body(image.info).unwrap());
     let header = crate::edit::object_header::build_v2_object_header(&region).unwrap();
-    superblock.root_group_address = RelativeAddress::new(u64::try_from(bytes.len()).unwrap());
+    superblock.set_root_group_address(RelativeAddress::new(u64::try_from(bytes.len()).unwrap()));
     bytes.extend_from_slice(&header);
-    superblock.eof_address = u64::try_from(bytes.len()).unwrap();
+    superblock.set_eof_address(EofAddress::new(u64::try_from(bytes.len()).unwrap()));
     let header = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()

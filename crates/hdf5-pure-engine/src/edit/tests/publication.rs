@@ -178,7 +178,7 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
     let original_heaps = engine.vl_overwrite_heaps.clone();
     if !published {
         let mut superblock = engine.context.superblock().clone();
-        superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
+        superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
         let proposed = engine.context.propose(superblock).unwrap();
         engine.context.adopt(proposed).unwrap();
     }
@@ -274,7 +274,7 @@ fn failed_flag_publication_preserves_the_confirmed_context(
     assert_eq!(engine.context.superblock(), &before);
     if clearing {
         engine.append_inplace_i32("d", &[5, 6, 7, 8]).unwrap();
-        assert!(engine.context.superblock().eof_address > before.eof_address);
+        assert!(engine.context.superblock().eof_address() > before.eof_address());
         assert_eq!(
             engine.context.superblock().consistency_flags(),
             SuperblockStatusFlags::write_marked()
@@ -332,7 +332,7 @@ fn publication_encodes_the_physical_root_once(
     )
     .unwrap();
     assert_eq!(engine.context.superblock().version(), version);
-    let stored_root = engine.context.superblock().root_group_address;
+    let stored_root = engine.context.superblock().root_group_address();
     let root = engine
         .context
         .address_map()
@@ -341,12 +341,15 @@ fn publication_encodes_the_physical_root_once(
     assert_eq!(root.get(), userblock as u64 + stored_root.get());
     let eof = engine.image.len();
     engine.publish_nonpersisting(root, None).unwrap();
-    assert_eq!(engine.context.superblock().root_group_address, stored_root);
-    assert_eq!(engine.context.superblock().eof_address, eof);
+    assert_eq!(
+        engine.context.superblock().root_group_address(),
+        stored_root
+    );
+    assert_eq!(engine.context.superblock().eof_address().get(), eof);
     drop(engine);
     let file = crate::reader::File::open(&path).unwrap();
-    assert_eq!(file.superblock().root_group_address, stored_root);
-    assert_eq!(file.superblock().eof_address, eof);
+    assert_eq!(file.superblock().root_group_address(), stored_root);
+    assert_eq!(file.superblock().eof_address().get(), eof);
     assert_eq!(
         file.dataset("values").unwrap().read_f64().unwrap(),
         vec![1.5, 2.5, 3.5, 4.5]
@@ -400,41 +403,44 @@ fn context_tracks_root_publication_and_ordered_append(
     )
     .unwrap();
     engine.set_sync_policy(sync);
-    let old_root = engine.context.superblock().root_group_address;
+    let old_root = engine.context.superblock().root_group_address();
     let mut added = DatasetBuilder::new("added");
     added.with_u8_data(&[9]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("added"), added)
         .unwrap();
     engine.commit().unwrap();
-    let root = engine.context.superblock().root_group_address;
+    let root = engine.context.superblock().root_group_address();
     assert_ne!(root, old_root);
     let bytes = engine.page_publication_snapshot().unwrap();
     let published = hdf5_pure_metadata::__private::superblock::read(bytes.as_slice())
         .unwrap()
         .superblock;
     assert_eq!(
-        engine.context.superblock().root_group_address,
-        published.root_group_address
+        engine.context.superblock().root_group_address(),
+        published.root_group_address()
     );
     assert_eq!(
-        engine.context.superblock().eof_address,
-        published.eof_address
+        engine.context.superblock().eof_address(),
+        published.eof_address()
     );
     engine.append_inplace_i32("d", &[5, 6, 7, 8]).unwrap();
-    assert_eq!(engine.context.superblock().root_group_address, root);
-    assert_eq!(engine.context.superblock().eof_address, engine.image.len());
+    assert_eq!(engine.context.superblock().root_group_address(), root);
+    assert_eq!(
+        engine.context.superblock().eof_address().get(),
+        engine.image.len()
+    );
     let bytes = engine.page_publication_snapshot().unwrap();
     let published = hdf5_pure_metadata::__private::superblock::read(bytes.as_slice())
         .unwrap()
         .superblock;
     assert_eq!(
-        engine.context.superblock().root_group_address,
-        published.root_group_address
+        engine.context.superblock().root_group_address(),
+        published.root_group_address()
     );
     assert_eq!(
-        engine.context.superblock().eof_address,
-        published.eof_address
+        engine.context.superblock().eof_address(),
+        published.eof_address()
     );
     drop(engine);
     let file = crate::reader::File::open(&path).unwrap();
@@ -470,9 +476,9 @@ fn failed_commit_restores_heap_collection_ownership_records() {
     s.commit().unwrap();
     let recorded = s.vl_overwrite_heaps.clone();
     assert!(!recorded.is_empty(), "the good round recorded nothing");
-    let good_ext = s.context.superblock().superblock_extension_address;
+    let good_ext = s.context.superblock().superblock_extension_address();
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
+    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
@@ -491,7 +497,7 @@ fn failed_commit_restores_heap_collection_ownership_records() {
         "a failed commit must not leave a record naming space it gave back"
     );
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = good_ext;
+    superblock.set_superblock_extension_address(good_ext);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
@@ -546,7 +552,7 @@ fn a_failed_commit_that_reused_free_space_leaves_the_file_intact() {
         "the deleted chunked dataset left a hole worth reusing: {free_before:?}"
     );
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
+    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     let mut db = crate::type_builders::DatasetBuilder::new("fresh");
@@ -602,9 +608,9 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
 
-    let good_ext = s.context.superblock().superblock_extension_address;
+    let good_ext = s.context.superblock().superblock_extension_address();
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
+    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
@@ -624,7 +630,7 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
         "an object does not use a version 2 object header",
     );
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = good_ext;
+    superblock.set_superblock_extension_address(good_ext);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/later"), {
@@ -1082,7 +1088,7 @@ fn a_status_flag_write_leaves_a_userblock_files_root_alone() {
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     assert_eq!(
-        s.context.superblock().base_address,
+        s.context.superblock().base_address(),
         BaseAddress::new(4096),
         "the fixture must have a userblock, or this test holds for a file \
          whose absolute and relative roots are the same number"
@@ -1264,7 +1270,7 @@ fn a_page_buffer_marks_a_userblock_file_without_repointing_its_root(
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     assert_eq!(
-        s.context.superblock().base_address,
+        s.context.superblock().base_address(),
         BaseAddress::new(4096),
         "the fixture must have a userblock, or this test says nothing about \
          the conversion it exists for"
@@ -1986,7 +1992,7 @@ fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
+    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/grid"), {
@@ -2045,7 +2051,7 @@ fn a_commit_does_not_replay_a_journal_it_did_not_write() {
     s.inplace_undo
         .push((PhysicalAddress::new(nums_block), stale));
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
+    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
@@ -2095,7 +2101,7 @@ fn a_rollback_orders_the_values_it_puts_back(
     let mut s =
         WriteEngine::open_sync_counting(&path, SyncPolicy::Always, Arc::clone(&syncs)).unwrap();
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
+    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     if with_overwrite {

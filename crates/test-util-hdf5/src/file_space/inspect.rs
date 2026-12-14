@@ -32,8 +32,8 @@ pub fn serialized_manager_padding(path: &Path) -> u64 {
     let superblock = file.superblock();
     let info = file.file_space_info().unwrap().unwrap();
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     info.manager_addrs
         .iter()
@@ -82,7 +82,7 @@ pub fn serialized_manager_padding(path: &Path) -> u64 {
 #[track_caller]
 pub fn assert_eof_matches_physical_size(path: &Path) {
     let file = File::open(path).unwrap();
-    let eof = file.superblock().eof_address;
+    let eof = file.superblock().eof_address().get();
     let actual = std::fs::metadata(path).unwrap().len();
     assert_eq!(
         eof, actual,

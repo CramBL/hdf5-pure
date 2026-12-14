@@ -17,7 +17,7 @@ pub(crate) struct BlockAllocations {
 impl BlockAllocations {
     pub(crate) fn read(bytes: &[u8], dataset: &str) -> Self {
         let located = hdf5_pure_metadata::__private::superblock::read(bytes).unwrap();
-        assert_eq!(located.superblock.base_address.get(), 0);
+        assert_eq!(located.superblock.base_address().get(), 0);
         let file = File::from_bytes(bytes.to_vec()).unwrap();
         let DataLayout::Chunked {
             index: ChunkIndexLayout::ExtensibleArray { address, .. },

@@ -229,7 +229,7 @@ impl Fixture {
             Origin::Pure => chain.write_pure(path),
         }
         let file = File::open(path).unwrap();
-        assert_eq!(file.superblock().base_address.get(), 0);
+        assert_eq!(file.superblock().base_address().get(), 0);
         let chunks = file.dataset("chunks").unwrap().chunks().unwrap();
         assert_eq!(chunks.len(), chain.chunks());
         assert!(
@@ -266,10 +266,10 @@ impl Fixture {
                 );
                 let header = FixedArrayHeaderLocator::new(
                     FormatWidths {
-                        offsets: file.superblock().offset_size,
-                        lengths: file.superblock().length_size,
+                        offsets: file.superblock().offset_size(),
+                        lengths: file.superblock().length_size(),
                     },
-                    file.superblock().base_address,
+                    file.superblock().base_address(),
                     file.relative_address(address).unwrap(),
                 )
                 .parse(
@@ -427,7 +427,7 @@ impl Fixture {
         let image = fs::read(path).unwrap();
         let final_bytes = u64::try_from(image.len()).unwrap();
         let reopened = File::open(path).unwrap();
-        assert_eq!(reopened.superblock().eof_address, final_bytes);
+        assert_eq!(reopened.superblock().eof_address().get(), final_bytes);
         let report = reopened.persisted_free_sections().unwrap().unwrap();
         let sections: Vec<_> = report
             .free_sections()

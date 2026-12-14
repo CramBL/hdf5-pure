@@ -470,8 +470,8 @@ fn file_builder_writes_checked_enumeration_bytes(#[case] committed: bool) {
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
     )
     .unwrap();

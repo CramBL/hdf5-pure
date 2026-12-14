@@ -98,8 +98,8 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
 pub fn assert_storage(file: &File, image: &[u8]) {
     let superblock = file.superblock();
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     let address = storage::root_object_address(file, image, "victim");
     let header = hdf5_pure_metadata::__private::object_header::parse_with_base(
