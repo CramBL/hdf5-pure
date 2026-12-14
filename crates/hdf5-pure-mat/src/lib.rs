@@ -1,20 +1,21 @@
-//! MATLAB v7.3 (`.mat`) file conventions, builders, typed views, and `serde` serializer on top of
-//! HDF5.
+//! MATLAB v7.3 (`.mat`) file conventions, builders, typed views, and `serde` serialization and
+//! deserialization on top of HDF5.
 //!
 //! Builds with `no_std` and `alloc` and performs no filesystem I/O under its default features.
 //! Optional features forward to `hdf5-pure-engine` and enable additional APIs:
 //!
 //! - `std` adds `std::io::Error` support to [`MatError`] and enables `MatBuilder::finish_to`
 //!   (and, with `serde`, `to_writer` and `to_writer_with_options`)
-//! - `fs` enables `std` and adds `MatBuilder::write` (and, with `serde`, `to_file` and
-//!   `to_file_with_options`)
+//! - `fs` enables `std` and adds `MatBuilder::write` (and, with `serde`, `to_file`,
+//!   `to_file_with_options`, and `from_file`)
 //! - `serde` adds `serde` implementations for [`Options`] and [`MatError`], the MAT v7.3
-//!   serializer, and typed views for matrices, complex values, MCOS opaque classes, and tables
+//!   serializer and deserializer, and typed views for matrices, complex values, MCOS opaque
+//!   classes, and tables
 //! - `num-complex` enables `serde` and implements `ComplexElement` for `num_complex::Complex`
 //! - `deflate` and `fast-deflate` enable Deflate dataset compression
 //!
 //! The crate exports MAT v7.3 builders, streaming producers, convention types, and `serde`-gated
-//! serialization APIs:
+//! serialization and deserialization APIs:
 //!
 //! - [`MatBuilder`], [`StructWriter`], and [`CellWriter`] for writing MAT v7.3 files, structs, and
 //!   cell arrays
@@ -27,6 +28,8 @@
 //! - `to_bytes`, `to_bytes_with_options`, `to_writer`, `to_writer_with_options`, `to_file`, and
 //!   `to_file_with_options` for serializing Rust structs and string-keyed maps (behind `serde`,
 //!   with `std` and `fs` for writer and file outputs)
+//! - `from_bytes` and `from_file` for deserializing MAT v7.3 files into Rust types (behind
+//!   `serde`, with `fs` for file input)
 //! - `Matrix`, `MatElement`, `ComplexElement`, the `Complex*` scalar types, and `complex` array
 //!   helpers for matrices and complex arrays (behind `serde`)
 //! - `MatDatetime`, `MatDuration`, `MatCategorical`, `MatEnum`, `MatColumn`, `MatTable`, and
@@ -82,6 +85,8 @@ mod builder;
 mod class;
 #[cfg(feature = "serde")]
 pub mod complex;
+#[cfg(feature = "serde")]
+mod de;
 mod dims;
 mod error;
 mod identifier;
@@ -129,6 +134,10 @@ pub use complex::numbers::ComplexU16;
 pub use complex::numbers::ComplexU32;
 #[cfg(feature = "serde")]
 pub use complex::numbers::ComplexU64;
+#[cfg(feature = "serde")]
+pub use de::from_bytes;
+#[cfg(all(feature = "fs", feature = "serde"))]
+pub use de::from_file;
 pub use error::MatError;
 #[cfg(feature = "serde")]
 pub use matrix::MatElement;

@@ -11,14 +11,15 @@ its API may change in any release.
 
 This crate builds with `no_std` and `alloc` and performs no filesystem I/O under its default
 features. Its scope covers MATLAB v7.3 format conventions, builders, typed views, and `serde`
-serialization layered over HDF5: `MatBuilder`, `StructWriter`, `CellWriter`, streaming
-`DataProducer` block writes, `MATLAB_class` values, 512-byte userblock headers, writer options,
-error types, dimension mapping, identifier validation, UTF-16 helpers, MCOS string object layouts,
-explicit 2-D `Matrix` and complex value wrappers, decoded MCOS opaque and table views, and
-`serde`-based MAT v7.3 serialization. Optional `std`, `fs`, `deflate`, `fast-deflate`, `serde`, and
-`num-complex` features enable `std::io::Error` integration, `std::io::Write` and file-path output,
-`serde` serialization and typed views, `num_complex::Complex` bulk array support, and corresponding
-[hdf5-pure-engine][engine] capabilities.
+serialization and deserialization layered over HDF5: `MatBuilder`, `StructWriter`, `CellWriter`,
+streaming `DataProducer` block writes, `MATLAB_class` values, 512-byte userblock headers, writer
+options, error types, dimension mapping, identifier validation, UTF-16 helpers, MCOS string object
+layouts, explicit 2-D `Matrix` and complex value wrappers, decoded MCOS opaque and table views, and
+`serde`-based MAT v7.3 serialization and deserialization. Optional `std`, `fs`, `deflate`,
+`fast-deflate`, `serde`, and `num-complex` features enable `std::io::Error` integration,
+`std::io::Write` and file-path I/O, `serde` serialization, deserialization, and typed views,
+`num_complex::Complex` bulk array support, and corresponding [hdf5-pure-engine][engine]
+capabilities.
 
 ## Shared requirements
 
