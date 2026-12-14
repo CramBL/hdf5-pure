@@ -281,7 +281,7 @@ fn dense_link_tree_anchor_spans(path: &Path) -> Vec<(u8, u64, u64)> {
     let bytes = std::fs::read(path).unwrap();
     let superblock = File::open(path).unwrap().superblock().clone();
     let header_size =
-        22 + u64::from(superblock.offset_size.get()) + u64::from(superblock.length_size.get());
+        22 + u64::from(superblock.offset_size().get()) + u64::from(superblock.length_size().get());
     let mut spans = Vec::new();
     for at in 0..bytes.len().saturating_sub(5) {
         if bytes.get(at..at + 4) != Some(b"BTHD") || !matches!(bytes[at + 5], 5 | 6) {
@@ -291,8 +291,8 @@ fn dense_link_tree_anchor_spans(path: &Path) -> Vec<(u8, u64, u64)> {
             &bytes,
             at,
             FormatWidths {
-                offsets: superblock.offset_size,
-                lengths: superblock.length_size,
+                offsets: superblock.offset_size(),
+                lengths: superblock.length_size(),
             },
         )
         .unwrap();
@@ -679,7 +679,7 @@ fn write_dense_fixture(
 }
 
 fn framed_bytes(path: &Path) -> Vec<u8> {
-    let base = File::open(path).unwrap().superblock().base_address.get();
+    let base = File::open(path).unwrap().superblock().base_address().get();
     let mut bytes = std::fs::read(path).unwrap();
     bytes.drain(..usize::try_from(base).unwrap());
     bytes
@@ -703,7 +703,7 @@ fn dense_heaps(path: &Path) -> Vec<DenseHeap> {
         .unwrap()
     };
     let file = File::open(path).unwrap();
-    let root = object_header(file.superblock().root_group_address.get());
+    let root = object_header(file.superblock().root_group_address().get());
     let mut heaps: Vec<DenseHeap> = root
         .messages
         .iter()
@@ -848,7 +848,7 @@ fn released_regions(path: &Path) -> Vec<(u64, u64)> {
     released.extend(free_space_manager_blocks(path));
     let raw = std::fs::read(path).unwrap();
     let file = File::open(path).unwrap();
-    let extension = file.superblock().superblock_extension_address.unwrap();
+    let extension = file.superblock().superblock_extension_address().unwrap();
     released.extend(
         storage::header_extents(&file, &raw, file.resolve_address(extension).unwrap())
             .into_iter()

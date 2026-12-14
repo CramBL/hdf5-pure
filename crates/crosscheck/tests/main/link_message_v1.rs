@@ -27,14 +27,14 @@ fn wire_codec_preserves_libhdf5_user_defined_link_messages(
     let bytes = std::fs::read(&path).unwrap();
     let pure = File::open(&path).unwrap();
     let superblock = pure.superblock();
-    let width = superblock.offset_size;
+    let width = superblock.offset_size();
     let header = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
-        usize::try_from(superblock.root_group_address.get()).unwrap(),
+        usize::try_from(superblock.root_group_address().get()).unwrap(),
         FormatWidths {
             offsets: width,
-            lengths: superblock.length_size,
+            lengths: superblock.length_size(),
         },
     )
     .unwrap();

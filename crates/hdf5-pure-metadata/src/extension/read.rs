@@ -149,7 +149,7 @@ impl OpeningMetadata {
     ) -> Self {
         let widths = physical.widths();
         let message = superblock
-            .superblock_extension_address
+            .superblock_extension_address()
             .filter(|address| !address.is_undefined(widths.offsets))
             .and_then(|address| physical.address_map().to_physical(address).ok())
             .and_then(|address| SharedTableSummary::read_opened(physical, mode, address).ok())

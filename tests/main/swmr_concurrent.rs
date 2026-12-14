@@ -233,7 +233,7 @@ fn uncached_swmr_reader_reads_appended_chunks_after_external_growth_before_refre
 
     let mut reader = File::open_swmr(&path).unwrap();
     let initial_size = reader.file_size();
-    let initial_eof = reader.superblock().eof_address;
+    let initial_eof = reader.superblock().eof_address();
     assert_eq!(
         reader.dataset("d").unwrap().read_i32().unwrap(),
         (0..16).collect::<Vec<_>>()
@@ -247,7 +247,7 @@ fn uncached_swmr_reader_reads_appended_chunks_after_external_growth_before_refre
         .unwrap();
 
     assert_eq!(reader.file_size(), initial_size);
-    assert_eq!(reader.superblock().eof_address, initial_eof);
+    assert_eq!(reader.superblock().eof_address(), initial_eof);
     assert_eq!(
         reader.dataset("d").unwrap().read_i32().unwrap(),
         (0..256).collect::<Vec<_>>()
@@ -255,7 +255,7 @@ fn uncached_swmr_reader_reads_appended_chunks_after_external_growth_before_refre
 
     reader.refresh().unwrap();
     assert!(reader.file_size() > initial_size);
-    assert!(reader.superblock().eof_address > initial_eof);
+    assert!(reader.superblock().eof_address() > initial_eof);
     assert_eq!(
         reader.dataset("d").unwrap().read_i32().unwrap(),
         (0..256).collect::<Vec<_>>()

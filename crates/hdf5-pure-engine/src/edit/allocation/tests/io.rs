@@ -89,7 +89,7 @@ fn ownership_confirmation_follows_content_and_complete_eof_publication(
     let superblock = hdf5_pure_metadata::__private::superblock::read(bytes.as_slice())
         .unwrap()
         .superblock;
-    assert!(superblock.eof_address >= range.end().get());
+    assert!(superblock.eof_address().get() >= range.end().get());
     assert_eq!(
         &bytes[range.start().get() as usize..range.end().get() as usize],
         &[7; 128]

@@ -291,8 +291,8 @@ impl Case {
             strategy: _,
             filtered,
         } = *self;
-        assert_eq!(file.superblock().offset_size, offsets);
-        assert_eq!(file.superblock().length_size, lengths);
+        assert_eq!(file.superblock().offset_size(), offsets);
+        assert_eq!(file.superblock().length_size(), lengths);
         assert_eq!(file.file_space_settings().unwrap(), Some(self.settings()));
         let mut groups = file.root().groups().unwrap();
         groups.sort();

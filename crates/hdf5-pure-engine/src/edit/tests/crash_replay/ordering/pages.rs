@@ -383,7 +383,8 @@ impl Fixture {
                 <= hdf5_pure_metadata::__private::superblock::read(base.as_slice())
                     .unwrap()
                     .superblock
-                    .eof_address
+                    .eof_address()
+                    .get()
         );
         let file = File::from_bytes(base).unwrap();
         let report = file.persisted_free_sections().unwrap().unwrap();

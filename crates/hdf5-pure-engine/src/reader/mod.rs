@@ -1249,8 +1249,8 @@ impl FileInner {
         let superblock = session.superblock().clone();
         let widths = session.widths();
         let opened = ImageBounds::reconcile(
-            superblock.base_address,
-            superblock.eof_address,
+            superblock.base_address(),
+            superblock.eof_address().get(),
             session.address_map().effective_base().get(),
         )?;
         Ok(Self::from_parts(
@@ -1314,9 +1314,9 @@ impl FileInner {
         };
         self.check_mutable(matches!(change, Change::Relocating))?;
         let (out, change) = m.with_mut(|engine| {
-            let root = engine.superblock().root_group_address;
+            let root = engine.superblock().root_group_address();
             let out = f(engine);
-            let change = if root == engine.superblock().root_group_address {
+            let change = if root == engine.superblock().root_group_address() {
                 change
             } else {
                 Change::Relocating
@@ -1673,8 +1673,8 @@ impl FileInner {
             widths,
         } = superblock::read(file)?;
         let opened = ImageBounds::reconcile(
-            superblock.base_address,
-            superblock.eof_address,
+            superblock.base_address(),
+            superblock.eof_address().get(),
             address.get(),
         )?;
         Ok((superblock, widths, opened))
@@ -1724,7 +1724,7 @@ impl FileInner {
         if let Backend::Edit(engine) = &self.backend {
             return engine.with(WriteEngine::parse_file_space_info);
         }
-        let Some(rel) = self.superblock.superblock_extension_address else {
+        let Some(rel) = self.superblock.superblock_extension_address() else {
             return Ok(None);
         };
         if rel.is_undefined(self.widths.offsets) {
@@ -1756,7 +1756,7 @@ impl FileInner {
                     let widths = physical.widths();
                     let Some(address) = self
                         .superblock
-                        .superblock_extension_address
+                        .superblock_extension_address()
                         .filter(|address| !address.is_undefined(widths.offsets))
                     else {
                         return Ok(None);
@@ -1843,12 +1843,12 @@ impl FileInner {
         if let Backend::Edit(m) = &self.backend {
             return m.with(|core| {
                 core.address_map()
-                    .to_physical(core.superblock().root_group_address)
+                    .to_physical(core.superblock().root_group_address())
                     .map(PhysicalAddress::get)
             });
         }
         self.address_map()
-            .to_physical(self.superblock.root_group_address)
+            .to_physical(self.superblock.root_group_address())
             .map(PhysicalAddress::get)
     }
 
@@ -3096,7 +3096,7 @@ impl File {
 
     /// Returns a reference to the parsed superblock.
     ///
-    /// The address fields hold the encoded values. The base and end-of-file
+    /// The address accessors return the encoded values. The base and end-of-file
     /// addresses are absolute. The other metadata addresses are base-relative [`RelativeAddress`]
     /// values, interpreted through the opened image's address map during navigation.
     /// For a relocated image, the effective base and EOF differ from the encoded values.
@@ -3125,17 +3125,17 @@ impl File {
     /// # let mut builder = FileBuilder::new();
     /// # builder.with_userblock(UserblockSize::try_from(512)?);
     /// # let file = File::from_bytes(builder.finish()?)?;
-    /// let relative = file.superblock().root_group_address;
+    /// let relative = file.superblock().root_group_address();
     /// let physical = file.resolve_address(relative)?;
     /// assert_eq!(physical.get(), 512 + relative.get());
     /// assert_eq!(file.relative_address(physical)?, relative);
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn resolve_address(&self, stored: RelativeAddress) -> Result<PhysicalAddress, FormatError> {
-        if stored.is_undefined(self.superblock().offset_size) {
+        if stored.is_undefined(self.superblock().offset_size()) {
             return Err(FormatError::DefinedAddressIsUndefined {
                 address: stored.get(),
-                offset_size: self.superblock().offset_size.get(),
+                offset_size: self.superblock().offset_size().get(),
             });
         }
         self.address_map().to_physical(stored)
@@ -3183,10 +3183,10 @@ impl File {
         physical: PhysicalAddress,
     ) -> Result<RelativeAddress, FormatError> {
         let stored = self.address_map().to_stored(physical)?;
-        if stored.is_undefined(self.superblock().offset_size) {
+        if stored.is_undefined(self.superblock().offset_size()) {
             return Err(FormatError::DefinedAddressIsUndefined {
                 address: stored.get(),
-                offset_size: self.superblock().offset_size.get(),
+                offset_size: self.superblock().offset_size().get(),
             });
         }
         Ok(stored)
@@ -3416,8 +3416,9 @@ impl File {
         let stored_eof = self
             .inner
             .superblock
-            .eof_address
-            .checked_sub(self.inner.superblock.base_address.get())
+            .eof_address()
+            .get()
+            .checked_sub(self.inner.superblock.base_address().get())
             .ok_or_else(|| {
                 FormatError::InvalidFreeSpaceManager(
                     "the end of file is below the stored base address".into(),

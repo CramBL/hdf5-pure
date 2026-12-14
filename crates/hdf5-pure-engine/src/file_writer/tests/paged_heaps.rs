@@ -25,8 +25,8 @@ fn small_paged_collections_can_place_metadata_above_four_gibibytes() {
     let superblock = superblock::read(output.chunks[0].1.as_slice())
         .unwrap()
         .superblock;
-    assert_eq!(superblock.root_group_address.get(), 1u64 << 32);
-    assert_eq!(superblock.eof_address, output.position);
+    assert_eq!(superblock.root_group_address().get(), 1u64 << 32);
+    assert_eq!(superblock.eof_address().get(), output.position);
     let collections: Vec<u64> = output
         .chunks
         .iter()

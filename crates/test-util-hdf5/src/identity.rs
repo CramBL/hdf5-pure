@@ -101,8 +101,8 @@ pub fn assert_contents(file: &File, fixture: Fixture, order: DatatypeByteOrder) 
 pub fn assert_storage(file: &File, bytes: &[u8], fixture: Fixture) {
     match fixture {
         Fixture::CommittedDatatypeV1 => {
-            let links =
-                symbol_table::Fixture::new(file, bytes).links(file.superblock().root_group_address);
+            let links = symbol_table::Fixture::new(file, bytes)
+                .links(file.superblock().root_group_address());
             assert_eq!(
                 links
                     .iter()
@@ -190,8 +190,8 @@ fn header(file: &File, bytes: &[u8], address: u64) -> ObjectHeader {
 
 fn widths(file: &File) -> FormatWidths {
     FormatWidths {
-        offsets: file.superblock().offset_size,
-        lengths: file.superblock().length_size,
+        offsets: file.superblock().offset_size(),
+        lengths: file.superblock().length_size(),
     }
 }
 

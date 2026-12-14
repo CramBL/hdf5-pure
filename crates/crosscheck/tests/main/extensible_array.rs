@@ -18,6 +18,8 @@ use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FormatError;
 use hdf5_pure::MessageType as FormatMessageType;
+use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::Encode;
@@ -95,7 +97,7 @@ fn pure_initialization_supports_native_first_writes(
         layout[creation_at..address_at].copy_from_slice(&parameters);
         layout[address_at..address_at + 8].copy_from_slice(&address.get().to_le_bytes());
     });
-    superblock.eof_address = u64::try_from(image.len()).unwrap();
+    superblock.set_eof_address(EofAddress::new(u64::try_from(image.len()).unwrap()));
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()

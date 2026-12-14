@@ -1,4 +1,6 @@
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
@@ -66,9 +68,9 @@ fn native_header_reconstruction_preserves_independent_widths(
     let mut bytes = std::fs::read(&path).unwrap();
     let mut block = superblock::read(bytes.as_slice()).unwrap();
     let widths = block.widths;
-    let addresses = AddressMap::from_effective_base(block.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(block.superblock.base_address());
     let root = addresses
-        .to_physical(block.superblock.root_group_address)
+        .to_physical(block.superblock.root_group_address())
         .unwrap()
         .get();
     let encoded = {
@@ -134,8 +136,12 @@ fn native_header_reconstruction_preserves_independent_widths(
     )
     .unwrap();
     context::require_range(offsets, addresses, allocation).unwrap();
-    block.superblock.root_group_address = addresses.to_stored(allocation.start()).unwrap();
-    block.superblock.eof_address = allocation.end().get();
+    block
+        .superblock
+        .set_root_group_address(addresses.to_stored(allocation.start()).unwrap());
+    block
+        .superblock
+        .set_eof_address(EofAddress::new(allocation.end().get()));
     bytes.extend(encoded);
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&block.superblock)
         .unwrap()
@@ -172,9 +178,12 @@ fn native_header_reconstruction_preserves_independent_widths(
     let reopened = superblock::read(reopened_bytes.as_slice()).unwrap();
     assert_eq!(reopened.widths, widths);
     assert_eq!(
-        reopened.superblock.root_group_address,
-        block.superblock.root_group_address
+        reopened.superblock.root_group_address(),
+        block.superblock.root_group_address()
     );
-    assert_eq!(reopened.superblock.eof_address, allocation.end().get());
+    assert_eq!(
+        reopened.superblock.eof_address().get(),
+        allocation.end().get()
+    );
     directory.close().unwrap();
 }

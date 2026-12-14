@@ -162,10 +162,10 @@ fn replacing_element_data_clears_a_staged_count_error(#[case] strings: bool) {
     let bytes = writer.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
     let widths = FormatWidths {
-        offsets: sb.offset_size,
-        lengths: sb.length_size,
+        offsets: sb.offset_size(),
+        lengths: sb.length_size(),
     };
-    let map = AddressMap::from_effective_base(sb.base_address);
+    let map = AddressMap::from_effective_base(sb.base_address());
     let physical = PhysicalBytes::new(&bytes, map);
     let address = group::v2::resolve_path_any_from_bytes(
         physical,
@@ -199,7 +199,7 @@ fn replacing_element_data_clears_a_staged_count_error(#[case] strings: bool) {
             .find(|message| message.msg_type == MessageType::DATASPACE)
             .unwrap()
             .data,
-        sb.length_size,
+        sb.length_size(),
     )
     .unwrap();
     let dl = DataLayout::decode_prefix(
@@ -220,7 +220,7 @@ fn replacing_element_data_clears_a_staged_count_error(#[case] strings: bool) {
     };
     let raw = physical.stored().unwrap().borrow_range(range).unwrap();
     if strings {
-        let descriptor = VariableLengthDescriptor::decode_frame(raw, sb.offset_size).unwrap();
+        let descriptor = VariableLengthDescriptor::decode_frame(raw, sb.offset_size()).unwrap();
         let mut decoded = Vec::new();
         global_heap::visit_descriptor_payloads(
             bytes.as_slice(),

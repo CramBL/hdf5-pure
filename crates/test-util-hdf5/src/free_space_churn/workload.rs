@@ -324,7 +324,8 @@ fn run_churn_inner(
         .expect("the churn strategy configures persistence");
     let after_close_logical_size = reader
         .superblock()
-        .eof_address
+        .eof_address()
+        .get()
         .checked_sub(base.userblock())
         .expect("the logical EOF includes the userblock");
     let after_close_coverage = epoch::validate_all_epochs(&reader, &live, epochs_written);

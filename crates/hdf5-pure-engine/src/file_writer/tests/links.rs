@@ -76,10 +76,10 @@ fn group_link_representation_matches_child_count(
         .finish()
         .unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
-    assert_eq!(sb.eof_address, bytes.len().to_u64());
+    assert_eq!(sb.eof_address().get(), bytes.len().to_u64());
     let path = if nested { "parent/group" } else { "/" };
     let address = group::v2::resolve_path_any_from_bytes(
-        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address())),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -175,8 +175,8 @@ fn dense_link_addresses_exceed_four_gibibytes(#[case] nested: bool) {
     let superblock = superblock::read(output.chunks[0].1.as_slice())
         .unwrap()
         .superblock;
-    assert_eq!(superblock.root_group_address.get(), 1u64 << 32);
-    assert_eq!(superblock.eof_address, output.position);
+    assert_eq!(superblock.root_group_address().get(), 1u64 << 32);
+    assert_eq!(superblock.eof_address().get(), output.position);
     let (_, bytes) = output
         .chunks
         .iter()

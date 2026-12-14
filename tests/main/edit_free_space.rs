@@ -235,7 +235,7 @@ fn trailing_slack_past_recorded_eof_stays_readable() {
 
     let (logical_eof, physical) = {
         let f = File::open(&path).unwrap();
-        (f.superblock().eof_address, f.file_size())
+        (f.superblock().eof_address().get(), f.file_size())
     };
     assert_eq!(
         logical_eof, physical,
@@ -261,7 +261,7 @@ fn trailing_slack_past_recorded_eof_stays_readable() {
     // recorded end-of-file.
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.superblock().eof_address,
+        f.superblock().eof_address().get(),
         logical_eof,
         "the durable end-of-file address is unaffected by trailing slack"
     );
@@ -706,8 +706,8 @@ fn open_rw_rejects_a_paged_file_whose_page_size_is_out_of_range() {
         let file = File::open(&path).unwrap();
         let superblock = file.superblock();
         superblock
-            .base_address
-            .resolve(superblock.superblock_extension_address.unwrap())
+            .base_address()
+            .resolve(superblock.superblock_extension_address().unwrap())
             .unwrap()
             .get()
     };
@@ -737,8 +737,8 @@ fn a_version_0_message_s_persisted_free_space_is_recovered_and_reused() {
         let f = File::open(&path).unwrap();
         (
             f.superblock()
-                .base_address
-                .resolve(f.superblock().superblock_extension_address.unwrap())
+                .base_address()
+                .resolve(f.superblock().superblock_extension_address().unwrap())
                 .unwrap()
                 .get(),
             f.file_space_info().unwrap().unwrap(),

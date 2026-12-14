@@ -97,8 +97,8 @@ fn extend_last_record_past_chunk(path: &Path, image: &mut [u8], continuation: bo
     let file = File::open(path).unwrap();
     let superblock = file.superblock();
     let root = superblock
-        .base_address
-        .resolve(superblock.root_group_address)
+        .base_address()
+        .resolve(superblock.root_group_address())
         .unwrap();
     let root_at = usize::try_from(root.get()).unwrap();
     let prefix = ParsedObjectHeaderPrefix::parse_prefix(&image[root_at..]).unwrap();
@@ -204,12 +204,12 @@ fn chunk_observations_match_native_written_header_storage(#[case] version: Heade
     let pure = File::open(&path).unwrap();
     let superblock = pure.superblock();
     let address = superblock
-        .base_address
-        .resolve(superblock.root_group_address)
+        .base_address()
+        .resolve(superblock.root_group_address())
         .unwrap();
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     let mut expected = if modern {
         storage::header_extents(&pure, &bytes, address)
@@ -245,7 +245,7 @@ fn chunk_observations_match_native_written_header_storage(#[case] version: Heade
             AccessMode::ReadOnly,
             address,
             widths,
-            superblock.base_address,
+            superblock.base_address(),
             MessageFilter::Only(&mut |kind, _| {
                 matches!(kind, MessageType::LINK | MessageType::SYMBOL_TABLE)
             }),
@@ -312,8 +312,8 @@ fn assert_root_refers_to_nested_continuation_blocks(path: &Path, file: &File) {
     let superblock = file.superblock();
     let root_at = usize::try_from(
         superblock
-            .base_address
-            .resolve(superblock.root_group_address)
+            .base_address()
+            .resolve(superblock.root_group_address())
             .unwrap()
             .get(),
     )
@@ -326,8 +326,8 @@ fn assert_root_refers_to_nested_continuation_blocks(path: &Path, file: &File) {
             region,
             layout,
             FormatWidths {
-                offsets: superblock.offset_size,
-                lengths: superblock.length_size,
+                offsets: superblock.offset_size(),
+                lengths: superblock.length_size(),
             },
             records_start,
         )

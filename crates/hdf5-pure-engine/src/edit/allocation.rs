@@ -4,6 +4,8 @@ use alloc::format;
 use alloc::sync::Arc;
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_metadata::__private::ImageFormat;
 use hdf5_pure_space::__private::{FreeClass, ReturnedExtents, SessionAppendSnapshot};
@@ -505,7 +507,7 @@ impl WriteEngine {
             let root = self
                 .context
                 .address_map()
-                .to_physical(self.context.superblock().root_group_address)?;
+                .to_physical(self.context.superblock().root_group_address())?;
             return self.publish_persisting(
                 root,
                 ReturnedExtents::default(),
@@ -517,9 +519,9 @@ impl WriteEngine {
             SyncPolicy::Always => self.image.sync_data()?,
             SyncPolicy::OnClose => self.image.flush()?,
         }
-        if self.image.len() != self.context.superblock().eof_address {
+        if self.image.len() != self.context.superblock().eof_address().get() {
             let mut superblock = self.context.superblock().clone();
-            superblock.eof_address = self.image.len();
+            superblock.set_eof_address(EofAddress::new(self.image.len()));
             let publication = self.context.propose(superblock)?.encode()?;
             self.image
                 .write_at(self.context.signature().get(), publication.bytes())?;
@@ -552,8 +554,9 @@ impl WriteEngine {
             "persistent allocation requires File Space Info",
         ))?;
         let addresses = self.context.address_map();
-        let eof =
-            addresses.to_stored(PhysicalAddress::new(self.context.superblock().eof_address))?;
+        let eof = addresses.to_stored(PhysicalAddress::new(
+            self.context.superblock().eof_address().get(),
+        ))?;
         let (report, mut allocations) = PersistedManagerSet::read(
             &SourceReader::new(self.image()),
             ImageFormat::new(self.context.widths(), addresses),

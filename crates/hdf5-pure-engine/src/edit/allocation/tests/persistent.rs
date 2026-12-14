@@ -39,7 +39,7 @@ fn provisional_ownership_preserves_every_unissued_hole_interval(
     let mut allocations = Vec::new();
     for cycle in 0..3 {
         let mut engine = open(&path, policy);
-        let root = engine.context.superblock().root_group_address;
+        let root = engine.context.superblock().root_group_address();
         let mut store = engine.store();
         let payload = vec![u8::try_from(cycle + 1).unwrap(); 8192];
         let allocation = store.allocate(&payload, AllocationClass::Raw).unwrap();
@@ -99,7 +99,7 @@ fn provisional_ownership_preserves_every_unissued_hole_interval(
             range
         );
         allocations.push(actual);
-        assert_eq!(engine.context.superblock().root_group_address, root);
+        assert_eq!(engine.context.superblock().root_group_address(), root);
         let published = engine.disk_bytes().unwrap();
         let OwnershipObservation { free, metadata } = observe(&published);
         assert_conserved(hole, &allocations, &metadata, &free, cycle, "confirmed");
@@ -194,7 +194,7 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
         hdf5_pure_metadata::__private::superblock::read(engine.disk_bytes().unwrap().as_slice())
             .unwrap()
             .superblock
-            .root_group_address;
+            .root_group_address();
     engine
         .create_group(&ObjectPathBuf::parse("published"))
         .unwrap();
@@ -204,14 +204,14 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
         .stage_created_dataset(&ObjectPathBuf::parse("anchor"), anchor)
         .unwrap();
     engine.commit().unwrap();
-    let current = engine.context.superblock().root_group_address;
+    let current = engine.context.superblock().root_group_address();
     assert_ne!(old, current);
     let before = engine.disk_bytes().unwrap();
     assert_ne!(
         hdf5_pure_metadata::__private::superblock::read(before.as_slice())
             .unwrap()
             .superblock
-            .root_group_address,
+            .root_group_address(),
         current
     );
     let mut store = engine.store();
@@ -221,7 +221,7 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
         hdf5_pure_metadata::__private::superblock::read(issued.as_slice())
             .unwrap()
             .superblock
-            .root_group_address,
+            .root_group_address(),
         current
     );
     let snapshot = File::from_bytes(issued).unwrap();
@@ -241,7 +241,7 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
         .unwrap()
         .confirm(allocation)
         .unwrap();
-    assert_eq!(engine.context.superblock().root_group_address, current);
+    assert_eq!(engine.context.superblock().root_group_address(), current);
 }
 
 #[rstest]
@@ -558,7 +558,9 @@ fn observe(bytes: &[u8]) -> OwnershipObservation {
         .unwrap();
     let eof = context
         .address_map()
-        .to_stored(PhysicalAddress::new(context.superblock().eof_address))
+        .to_stored(PhysicalAddress::new(
+            context.superblock().eof_address().get(),
+        ))
         .unwrap();
     let (report, metadata) = PersistedManagerSet::read(
         bytes,

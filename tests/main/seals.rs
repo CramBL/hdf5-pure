@@ -269,7 +269,7 @@ fn sealed_address_trait_keeps_private_supertrait() {
 }
 
 #[test]
-fn superblock_internal_status_and_mutators_stay_in_private_module() {
+fn superblock_fields_and_internal_status_items_stay_private() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let core_lib = std::fs::read_to_string(root.join("crates/hdf5-pure-core/src/lib.rs"))
         .expect("cannot read crates/hdf5-pure-core/src/lib.rs");
@@ -287,6 +287,15 @@ fn superblock_internal_status_and_mutators_stay_in_private_module() {
     let superblock_src =
         std::fs::read_to_string(root.join("crates/hdf5-pure-core/src/superblock.rs"))
             .expect("cannot read crates/hdf5-pure-core/src/superblock.rs");
+    let struct_superblock = superblock_src
+        .split_once("\npub struct Superblock {")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map(|(body, _)| body)
+        .expect("pub struct Superblock block missing");
+    assert!(
+        !struct_superblock.contains("pub "),
+        "Superblock fields must remain private"
+    );
     let impl_superblock = superblock_src
         .split_once("\nimpl Superblock {")
         .and_then(|(_, rest)| rest.split_once("\n}\n"))

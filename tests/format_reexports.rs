@@ -536,8 +536,8 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
 
     for file in [from_bytes, from_source] {
         let superblock: &Superblock = file.superblock();
-        assert_eq!(superblock.offset_size, OffsetWidth::Eight);
-        assert_eq!(superblock.length_size, LengthWidth::Eight);
+        assert_eq!(superblock.offset_size(), OffsetWidth::Eight);
+        assert_eq!(superblock.length_size(), LengthWidth::Eight);
 
         let root: Group = file.root();
         let root_attrs: BTreeMap<String, AttrValue> = root.attrs().unwrap();

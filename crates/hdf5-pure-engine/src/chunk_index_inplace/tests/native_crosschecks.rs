@@ -115,7 +115,10 @@ fn ea_publication_preserves_native_values_and_recorded_widths(
                 .parse(FileRegion::new(range, &bytes).unwrap())
                 .unwrap();
         }
-        assert_eq!(store.superblock.eof_address, store.data.len().to_u64());
+        assert_eq!(
+            store.superblock.eof_address().get(),
+            store.data.len().to_u64()
+        );
         let issued = directory.path().join("issued.h5");
         fs::write(&issued, &store.data).unwrap();
         let native = file::libhdf5_open(&issued);
@@ -778,7 +781,10 @@ fn single_chunk_appends_preserve_native_values_and_widths(
         index.apply(&mut store, plan).unwrap();
         expected.push(value);
         assert_eq!(state.index.current_dim(), expected.len().to_u64());
-        assert_eq!(store.superblock.eof_address, store.data.len().to_u64());
+        assert_eq!(
+            store.superblock.eof_address().get(),
+            store.data.len().to_u64()
+        );
         let snapshot = directory.path().join("issued-single.h5");
         fs::write(&snapshot, &store.data).unwrap();
         let native = file::libhdf5_open(&snapshot);

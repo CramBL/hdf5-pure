@@ -432,9 +432,11 @@ let in_memory: bool = is_hdf5_bytes(&bytes);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-[`File::superblock`](crate::File::superblock) returns the decoded metadata. Its version has type
-[`SuperblockVersion`](crate::SuperblockVersion), and its address and length widths have types
-[`OffsetWidth`](crate::OffsetWidth) and [`LengthWidth`](crate::LengthWidth).
+[`File::superblock`](crate::File::superblock) returns the decoded [`Superblock`](crate::Superblock).
+Its accessors return the version as [`SuperblockVersion`](crate::SuperblockVersion), the address
+and length widths as [`OffsetWidth`](crate::OffsetWidth) and
+[`LengthWidth`](crate::LengthWidth), and the encoded base and end-of-file addresses as
+[`BaseAddress`](crate::BaseAddress) and [`EofAddress`](crate::EofAddress).
 The reader preserves every consistency flag bit in
 [`SuperblockStatusFlags`](crate::SuperblockStatusFlags), including reserved bits and an SWMR
 write mark without a write mark.

@@ -384,7 +384,7 @@ fn single_chunk_overlapping_live_storage_is_rejected_before_publication(#[case] 
         .with_maxshape(&[MaxExtent::Fixed(4)])
         .with_chunks(&[4]);
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
-    let root = store.superblock.root_group_address.get();
+    let root = store.superblock.root_group_address().get();
     let (target, previous_end) = match overlap {
         Overlap::Root => {
             let root_header =

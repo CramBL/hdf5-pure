@@ -394,8 +394,8 @@ fn records_stored_eof_separately_from_trailing_bytes(
     file.commit().unwrap();
     file.close().unwrap();
     let reader = File::open(&path).unwrap();
-    let logical = reader.superblock().eof_address;
-    assert_eq!(reader.superblock().base_address.get(), base);
+    let logical = reader.superblock().eof_address().get();
+    assert_eq!(reader.superblock().base_address().get(), base);
     reader.close().unwrap();
     assert!(file_space_oracle::assert_manager_metadata_bytes(&path) > 0);
     file_space::assert_eof_matches_physical_size(&path);

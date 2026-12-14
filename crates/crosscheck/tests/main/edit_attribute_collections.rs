@@ -253,7 +253,9 @@ fn assert_storage(path: &Path, owner: Owner, storage: Storage) {
     let file = File::open(path).unwrap();
     let superblock = file.superblock();
     let address = match owner {
-        Owner::Root => file.resolve_address(superblock.root_group_address).unwrap(),
+        Owner::Root => file
+            .resolve_address(superblock.root_group_address())
+            .unwrap(),
         Owner::Dataset | Owner::Group => storage::root_object_address(&file, &bytes, owner.path()),
     };
     let header = hdf5_pure_metadata::__private::object_header::parse_with_base(
@@ -261,17 +263,17 @@ fn assert_storage(path: &Path, owner: Owner, storage: Storage) {
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
-        superblock.base_address,
+        superblock.base_address(),
     )
     .unwrap();
     let info = header
         .message_bodies()
         .find(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO)
         .map(|(_, body)| {
-            body.decode::<AttributeInfoMessage>(superblock.offset_size)
+            body.decode::<AttributeInfoMessage>(superblock.offset_size())
                 .unwrap()
                 .into_value()
         });

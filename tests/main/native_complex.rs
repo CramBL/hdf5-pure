@@ -700,7 +700,8 @@ fn numeric_mismatch(err: Error) {
 fn assert_attribute_bytes(file: &File, image: &[u8], expected: &Datatype, raw: &[u8]) {
     let superblock = file.superblock();
     for address in [
-        file.resolve_address(superblock.root_group_address).unwrap(),
+        file.resolve_address(superblock.root_group_address())
+            .unwrap(),
         storage::root_object_address(file, image, "values"),
     ] {
         let header = hdf5_pure_metadata::__private::object_header::parse(
@@ -708,8 +709,8 @@ fn assert_attribute_bytes(file: &File, image: &[u8], expected: &Datatype, raw: &
             AccessMode::ReadOnly,
             usize::try_from(address.get()).unwrap(),
             FormatWidths {
-                offsets: superblock.offset_size,
-                lengths: superblock.length_size,
+                offsets: superblock.offset_size(),
+                lengths: superblock.length_size(),
             },
         )
         .unwrap();
@@ -718,8 +719,8 @@ fn assert_attribute_bytes(file: &File, image: &[u8], expected: &Datatype, raw: &
             .filter(|(record, _)| record.msg_type == MessageType::ATTRIBUTE)
             .map(|(_, body)| {
                 body.decode::<read::Attribute>(AttributeContext::without_resolver(FormatWidths {
-                    offsets: superblock.offset_size,
-                    lengths: superblock.length_size,
+                    offsets: superblock.offset_size(),
+                    lengths: superblock.length_size(),
                 }))
                 .unwrap()
                 .into_value()

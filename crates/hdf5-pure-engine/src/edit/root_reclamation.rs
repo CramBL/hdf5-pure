@@ -4,6 +4,7 @@ use alloc::string::ToString;
 use alloc::vec;
 
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_space::__private::ReturnedExtents;
@@ -49,7 +50,7 @@ impl WriteEngine {
             return Ok(None);
         }
         if !to_free.entries().iter().any(|&(extent, _)| {
-            extent.start() == self.context.superblock().root_group_address
+            extent.start() == self.context.superblock().root_group_address()
                 && extent.len() < persist.threshold
         }) {
             return Ok(None);
@@ -57,7 +58,7 @@ impl WriteEngine {
         let old_root = self
             .context
             .address_map()
-            .to_physical(self.context.superblock().root_group_address)?;
+            .to_physical(self.context.superblock().root_group_address())?;
         if old_root >= new_root {
             return Ok(None);
         }
@@ -98,7 +99,7 @@ impl WriteEngine {
         };
         if !self.proved_free_of_references {
             let mut prospective = self.context.superblock().clone();
-            prospective.root_group_address = self.context.address_map().to_stored(new_root)?;
+            prospective.set_root_group_address(self.context.address_map().to_stored(new_root)?);
             if !crate::reference_patch::prove_free_of_references(
                 &self.opened_source(),
                 &prospective,

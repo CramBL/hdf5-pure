@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::thread;
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
@@ -1755,11 +1756,11 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
     } = hdf5_pure_metadata::__private::superblock::read(data.as_slice()).unwrap();
     let off = usize::try_from(address.get()).unwrap();
     assert_eq!(
-        sb.base_address,
+        sb.base_address(),
         BaseAddress::new(UB),
         "userblock file must have base == UB"
     );
-    sb.root_group_address = RelativeAddress::new(u64::MAX - 1);
+    sb.set_root_group_address(RelativeAddress::new(u64::MAX - 1));
     let bytes = hdf5_pure_format::__private::write::Superblock::new(&sb)
         .unwrap()
         .to_bytes()
@@ -1769,7 +1770,7 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
 
     let session = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     assert_eq!(
-        session.context.superblock().root_group_address,
+        session.context.superblock().root_group_address(),
         RelativeAddress::new(u64::MAX - 1)
     );
     let err = hdf5_pure_metadata::__private::group::v2::resolve_path_any(
@@ -1932,7 +1933,7 @@ fn copied_subtrees_use_the_opened_signature(#[case] encoded_base: usize, #[case]
     relocated.extend_from_slice(&bytes[encoded_base..]);
     let source = File::from_bytes(relocated).unwrap();
     assert_eq!(
-        source.superblock().base_address.get(),
+        source.superblock().base_address().get(),
         u64::try_from(encoded_base).unwrap()
     );
     assert_eq!(

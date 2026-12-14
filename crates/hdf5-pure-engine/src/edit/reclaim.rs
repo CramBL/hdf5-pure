@@ -145,7 +145,7 @@ impl WriteEngine {
     /// the logical end of file.
     fn checked_ownership(&self, headers: Option<&mut BTreeSet<ObjectId>>) -> Result<bool, Error> {
         let physical_size = self.image.len();
-        let logical_size = self.context.superblock().eof_address;
+        let logical_size = self.context.superblock().eof_address().get();
         if logical_size > physical_size {
             return Err(FormatError::TruncatedFile {
                 expected_eof: logical_size,
@@ -159,7 +159,7 @@ impl WriteEngine {
         let root = self
             .context
             .address_map()
-            .to_physical(self.context.superblock().root_group_address)?;
+            .to_physical(self.context.superblock().root_group_address())?;
         let root = ObjectId::new(root);
         let mut liveness = headers.as_ref().map(|_| GlobalHeapLiveness {
             referenced_collections: BTreeSet::new(),
@@ -191,7 +191,7 @@ impl WriteEngine {
             write::Superblock::new(self.context.superblock())?.encoded_size() as u64;
         live_metadata_space.push(FileRange::new(self.context.signature(), superblock_len)?);
 
-        if let Some(extension) = self.context.superblock().superblock_extension_address
+        if let Some(extension) = self.context.superblock().superblock_extension_address()
             && !extension.is_undefined(self.widths().offsets)
         {
             let extension = self.context.address_map().to_physical(extension)?;

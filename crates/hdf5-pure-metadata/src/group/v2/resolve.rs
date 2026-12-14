@@ -66,7 +66,9 @@ pub fn resolve_read_path_any_from_bytes(
     path: &ObjectPath<'_>,
 ) -> Result<u64, ResolveError> {
     let addresses = physical.address_map();
-    let root = addresses.to_physical(superblock.root_group_address)?.get();
+    let root = addresses
+        .to_physical(superblock.root_group_address())?
+        .get();
     resolve_link_path(root, root, &ObjectPathBuf::root(), path, |address, name| {
         find_child_target_from_bytes(
             physical,
@@ -95,7 +97,9 @@ pub fn resolve_read_path_any(
     path: &ObjectPath<'_>,
 ) -> Result<u64, ResolveError> {
     let addresses = source.address_map();
-    let root = addresses.to_physical(superblock.root_group_address)?.get();
+    let root = addresses
+        .to_physical(superblock.root_group_address())?
+        .get();
     resolve_link_path(root, root, &ObjectPathBuf::root(), path, |address, name| {
         find_child_target(
             source,
@@ -824,7 +828,9 @@ pub fn resolve_path_any_from_bytes(
     path: &ObjectPath<'_>,
 ) -> Result<u64, ResolveError> {
     let addresses = physical.address_map();
-    let mut current_addr = addresses.to_physical(superblock.root_group_address)?.get();
+    let mut current_addr = addresses
+        .to_physical(superblock.root_group_address())?
+        .get();
 
     for (walked, &name) in path.components().iter().enumerate() {
         match find_child_target_from_bytes(
@@ -907,7 +913,9 @@ pub fn resolve_path_any(
     path: &ObjectPath<'_>,
 ) -> Result<u64, ResolveError> {
     let addresses = source.address_map();
-    let mut current_addr = addresses.to_physical(superblock.root_group_address)?.get();
+    let mut current_addr = addresses
+        .to_physical(superblock.root_group_address())?
+        .get();
 
     for (walked, &name) in path.components().iter().enumerate() {
         match find_child_target(

@@ -180,8 +180,8 @@ pub fn assert_storage(file: &File, image: &[u8]) {
     }));
     let superblock = file.superblock();
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     let header = hdf5_pure_metadata::__private::object_header::parse_with_base(
         image,

@@ -114,12 +114,12 @@ pub fn assert_source_storage(file: &File, image: &[u8]) {
         Some(ChunkIndex::BTreeV1)
     );
     let tables = symbol_table::Fixture::new(file, image);
-    let links = tables.links(file.superblock().root_group_address);
+    let links = tables.links(file.superblock().root_group_address());
     assert_eq!(links.len(), 1);
     assert_eq!(links[0].0, "data");
     let widths = FormatWidths {
-        offsets: file.superblock().offset_size,
-        lengths: file.superblock().length_size,
+        offsets: file.superblock().offset_size(),
+        lengths: file.superblock().length_size(),
     };
     let header = hdf5_pure_metadata::__private::object_header::parse(
         image,

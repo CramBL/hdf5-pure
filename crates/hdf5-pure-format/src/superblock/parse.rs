@@ -3,6 +3,7 @@ use alloc::format;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::{self, SuperblockFields, SuperblockStatus};
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_core::SuperblockVersion;
@@ -223,8 +224,8 @@ impl SuperblockRef {
             Err(err) => return Err(err),
         };
         let widths = FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         };
         Ok((superblock, widths))
     }
@@ -244,8 +245,8 @@ impl DecodePrefix<'_> for Superblock {
     /// Reads the signature, version, and offset and length widths to determine the superblock's
     /// encoded length, then parses every field of that version and returns the superblock with
     /// its consumed byte count, ignoring trailing bytes. For versions 2 and 3, the decoder
-    /// includes the trailing four-byte checksum in the consumed length and reads it into
-    /// [`Superblock::checksum`], verifying that checksum against the preceding bytes.
+    /// includes the trailing four-byte checksum in the consumed length and verifies it against the
+    /// preceding bytes, and [`Superblock::checksum`] returns it.
     ///
     /// # Errors
     ///
@@ -292,8 +293,8 @@ impl DecodeFrame<'_> for Superblock {
 
     /// Decodes a version 0, 1, 2, or 3 superblock that occupies all of `frame`.
     ///
-    /// For versions 2 and 3, the decoder includes the trailing four-byte checksum in the frame,
-    /// reads it into [`Superblock::checksum`], and verifies it against the preceding bytes.
+    /// For versions 2 and 3, the decoder includes the trailing four-byte checksum in the frame and
+    /// verifies it against the preceding bytes, and [`Superblock::checksum`] returns it.
     ///
     /// # Errors
     ///
@@ -373,7 +374,7 @@ impl SuperblockCandidateFields {
         };
         let base_address = BaseAddress::new(cursor.offset(offsets)?);
         let free_space_address = cursor.address(offsets)?;
-        let eof_address = cursor.offset(offsets)?;
+        let eof_address = EofAddress::new(cursor.offset(offsets)?);
         let driver_info_address = cursor.address(offsets)?;
         cursor.length(lengths)?;
         let root_group_address = cursor.address(offsets)?;
@@ -405,7 +406,7 @@ impl SuperblockCandidateFields {
         )?;
         let base_address = BaseAddress::new(cursor.offset(offsets)?);
         let superblock_extension_address = cursor.address(offsets)?;
-        let eof_address = cursor.offset(offsets)?;
+        let eof_address = EofAddress::new(cursor.offset(offsets)?);
         let root_group_address = cursor.address(offsets)?;
         let checksum = cursor.u32()?;
         Ok(SuperblockFields {

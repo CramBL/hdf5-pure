@@ -107,8 +107,8 @@ fn encoded_group_info_agrees_with_native_group_messages(
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
     )
     .unwrap();

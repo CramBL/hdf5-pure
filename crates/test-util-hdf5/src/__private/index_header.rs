@@ -50,8 +50,8 @@ use test_util::object_header::v2;
 pub fn clear_index_header(image: &mut [u8]) {
     let file = File::from_bytes(image.to_vec()).unwrap();
     let widths = (
-        file.superblock().offset_size.get(),
-        file.superblock().length_size.get(),
+        file.superblock().offset_size().get(),
+        file.superblock().length_size().get(),
     );
     drop(file);
     let candidates: Vec<_> = test_util::bytes::signature_offsets(image, v2::SIGNATURE)

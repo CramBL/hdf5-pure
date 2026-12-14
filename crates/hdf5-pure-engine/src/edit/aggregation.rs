@@ -336,7 +336,7 @@ impl WriteEngine {
         let root = self
             .context
             .address_map()
-            .to_physical(self.context.superblock().root_group_address)?;
+            .to_physical(self.context.superblock().root_group_address())?;
         let returned = ReturnedExtents::from_sorted(
             spare
                 .into_iter()
@@ -415,7 +415,7 @@ impl WriteEngine {
             let root = self
                 .context
                 .address_map()
-                .to_physical(self.context.superblock().root_group_address)?;
+                .to_physical(self.context.superblock().root_group_address())?;
             self.publication = PublicationState::Ready;
             let result = self.publish_nonpersisting(root, Some(end));
             if result.is_ok() || self.publication.attempted() {

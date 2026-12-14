@@ -206,7 +206,7 @@ fn aggregate_tail_release_preserves_committed_data() {
             .get()
     );
     assert_eq!(
-        engine.context.superblock().eof_address,
+        engine.context.superblock().eof_address().get(),
         engine
             .address_map()
             .to_physical(tail.start())

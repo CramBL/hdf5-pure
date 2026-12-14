@@ -48,7 +48,7 @@ fn attribute_edits_capture_only_original_touched_references(
     let collections = global_heap::collection_starts(&std::fs::read(&path).unwrap());
     assert_eq!(collections.len(), 1);
     let engine = edit_test_util::open_engine(&path);
-    let root = engine.context.superblock().root_group_address.get();
+    let root = engine.context.superblock().root_group_address().get();
     let region = WriteEngine::gather_oh_messages(
         engine.image(),
         PhysicalAddress::new(root),
@@ -114,7 +114,7 @@ fn attribute_predecessors_retain_resolved_committed_datatypes(#[case] initial: I
         &ObjectPath::parse("strings"),
     )
     .unwrap();
-    let root = engine.context.superblock().root_group_address.get();
+    let root = engine.context.superblock().root_group_address().get();
     let region = WriteEngine::gather_oh_messages(
         engine.image(),
         PhysicalAddress::new(root),

@@ -2246,7 +2246,7 @@ fn superblock_eof_matches_file_size_after_edit() {
     let on_disk = std::fs::metadata(&path).unwrap().len();
     // The edit updates the superblock's logical end-of-file to the new size.
     assert_eq!(file.file_size(), on_disk);
-    assert_eq!(file.superblock().eof_address, on_disk);
+    assert_eq!(file.superblock().eof_address().get(), on_disk);
 }
 
 /// A chunked (but unfiltered) dataset can be added in place and read back, and
@@ -5474,7 +5474,7 @@ fn same_size_raw_overwrites_keep_the_root_and_contiguous_storage(#[case] vlen: b
     file.close().unwrap();
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.superblock().root_group_address.get(), Fixture::ROOT);
+    assert_eq!(file.superblock().root_group_address().get(), Fixture::ROOT);
     let dataset = file.dataset("data").unwrap();
     assert_eq!(dataset.layout().unwrap(), layout);
     assert_eq!(dataset.datatype().unwrap(), datatype);

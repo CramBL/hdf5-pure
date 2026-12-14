@@ -223,8 +223,8 @@ fn assert_result(
     operation: CopySource,
     attribute: &str,
 ) {
-    assert_eq!(file.superblock().offset_size, widths.offsets);
-    assert_eq!(file.superblock().length_size, widths.lengths);
+    assert_eq!(file.superblock().offset_size(), widths.offsets);
+    assert_eq!(file.superblock().length_size(), widths.lengths);
     if matches!(operation, CopySource::SameFile) {
         assert_values(&file, "values", attribute);
     }

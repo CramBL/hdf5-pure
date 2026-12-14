@@ -566,7 +566,7 @@ impl Roles {
         .unwrap();
         let ea_index = ea.index_block().unwrap();
         let source = BytesSource::new(&workload.final_bytes);
-        let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+        let addresses = AddressMap::from_effective_base(located.superblock.base_address());
         let dataset = File::from_bytes(workload.final_bytes.clone())
             .unwrap()
             .dataset("d")

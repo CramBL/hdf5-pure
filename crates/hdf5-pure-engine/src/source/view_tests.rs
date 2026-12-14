@@ -375,7 +375,7 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
     assert_eq!((&slice_sb, slice_sb_range), (&custom_sb, custom_sb_range));
     assert_eq!((&slice_sb, slice_sb_range), (&session_sb, session_sb_range));
 
-    let addresses = AddressMap::from_effective_base(slice_sb.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(slice_sb.superblock.base_address());
     let context = ImageFormat::new(slice_sb.widths, addresses);
     let widths = slice_sb.widths;
 
@@ -386,7 +386,7 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
 
     let ext_rel = slice_sb
         .superblock
-        .superblock_extension_address
+        .superblock_extension_address()
         .filter(|addr| !addr.is_undefined(widths.offsets))
         .expect("persistent file-space settings require a superblock extension");
     let ext_phys = context.to_physical(ext_rel).unwrap();
@@ -426,7 +426,7 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
     assert_eq!(slice_chunks, session_chunks);
 
     let (_, info) = slice_ext.expect("persistent file-space settings require File Space Info");
-    let stored_eof = slice_sb.superblock.eof_address - base;
+    let stored_eof = slice_sb.superblock.eof_address().get() - base;
     let slice_free = PersistedFreeSections::read(slice_physical, stored_eof, &info).unwrap();
     let custom_free = PersistedFreeSections::read(custom_physical, stored_eof, &info).unwrap();
     let session_free = PersistedFreeSections::read(session_physical, stored_eof, &info).unwrap();
@@ -480,7 +480,7 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
     assert_eq!(slice_target, session_target);
 
     let root_phys = context
-        .to_physical(slice_sb.superblock.root_group_address)
+        .to_physical(slice_sb.superblock.root_group_address())
         .unwrap();
     let root_header = crate::object_header::parse_from_source(
         &custom,

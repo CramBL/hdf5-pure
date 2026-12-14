@@ -5,8 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::DecodedRelativeAddress;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::FileSpacePageSize;
 #[cfg(test)]
 use hdf5_pure_core::FileSpaceSettings;
@@ -171,7 +173,7 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
     let root = engine
         .context
         .address_map()
-        .to_physical(engine.context.superblock().root_group_address)
+        .to_physical(engine.context.superblock().root_group_address())
         .unwrap();
     let before = issued_bytes(&engine);
     disk_log::start();
@@ -204,7 +206,7 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
         )
         .unwrap();
     engine.commit().unwrap();
-    let root = engine.context.superblock().root_group_address;
+    let root = engine.context.superblock().root_group_address();
     assert!((tail.start()..tail.end()).contains(&root));
     assert_manager_allocations_owned(&engine);
     drop(engine);
@@ -291,7 +293,7 @@ fn manager_metadata_failures_preserve_ownership_and_reopen_the_issued_state(
                 control
                     .context
                     .superblock()
-                    .superblock_extension_address
+                    .superblock_extension_address()
                     .unwrap(),
             )
             .unwrap()
@@ -435,7 +437,7 @@ fn large_measured_manager_lists_do_not_require_page_proportional_header_padding(
     let root = engine
         .context
         .address_map()
-        .to_physical(engine.context.superblock().root_group_address)
+        .to_physical(engine.context.superblock().root_group_address())
         .unwrap();
     engine
         .commit_persisting(root, ReturnedExtents::default(), TailPlacement::Anywhere)
@@ -479,7 +481,7 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits() {
             engine
                 .context
                 .superblock()
-                .superblock_extension_address
+                .superblock_extension_address()
                 .unwrap(),
         )
         .unwrap();
@@ -500,7 +502,7 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits() {
         let root = engine
             .context
             .address_map()
-            .to_physical(engine.context.superblock().root_group_address)
+            .to_physical(engine.context.superblock().root_group_address())
             .unwrap();
         engine
             .commit_persisting(root, ReturnedExtents::default(), TailPlacement::Anywhere)
@@ -514,7 +516,7 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits() {
                 engine
                     .context
                     .superblock()
-                    .superblock_extension_address
+                    .superblock_extension_address()
                     .unwrap(),
             )
             .unwrap();
@@ -655,7 +657,7 @@ fn a_page_publication_reads_each_protected_extension_chunk_once() {
     let root = engine
         .context
         .address_map()
-        .to_physical(engine.context.superblock().root_group_address)
+        .to_physical(engine.context.superblock().root_group_address())
         .unwrap();
     engine
         .commit_persisting_paged(
@@ -672,7 +674,7 @@ fn a_page_publication_reads_each_protected_extension_chunk_once() {
             engine
                 .context
                 .superblock()
-                .superblock_extension_address
+                .superblock_extension_address()
                 .unwrap(),
         )
         .unwrap();
@@ -757,7 +759,7 @@ fn page_manager_emission_orders_large_lists_before_later_continuations(#[case] s
     let root = engine
         .context
         .address_map()
-        .to_physical(engine.context.superblock().root_group_address)
+        .to_physical(engine.context.superblock().root_group_address())
         .unwrap();
     engine
         .commit_persisting(root, ReturnedExtents::default(), TailPlacement::Anywhere)
@@ -951,7 +953,7 @@ fn persistence_allocations(engine: &WriteEngine) -> (Vec<Extent>, Vec<Extent>) {
             engine
                 .context
                 .superblock()
-                .superblock_extension_address
+                .superblock_extension_address()
                 .unwrap(),
         )
         .unwrap();
@@ -1038,7 +1040,7 @@ fn fragmented_page_file_with_page(path: &Path, scale: FragmentedSections, page: 
     fixture.manager(ManagerSlot::Metadata, &sections);
     fixture.info.eoa_pre_fsm = Some(DecodedRelativeAddress::Defined(RelativeAddress::new(eof)));
     let mut image = fixture.write(path);
-    superblock.eof_address = eof;
+    superblock.set_eof_address(EofAddress::new(eof));
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()

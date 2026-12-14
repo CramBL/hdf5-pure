@@ -276,7 +276,10 @@ fn walk(
     let base = addresses;
 
     let mut traversal = ObjectTraversal::new(
-        [ObjectId::resolve(addresses, superblock.root_group_address)?],
+        [ObjectId::resolve(
+            addresses,
+            superblock.root_group_address(),
+        )?],
         TraversalBudget::new(budget as usize, usize::MAX),
         u32::MAX,
     );
@@ -1571,8 +1574,8 @@ mod tests {
 
         let file = crate::File::open(&path).unwrap();
         let superblock = file.superblock().clone();
-        let root = AddressMap::from_effective_base(superblock.base_address)
-            .to_physical(superblock.root_group_address)
+        let root = AddressMap::from_effective_base(superblock.base_address())
+            .to_physical(superblock.root_group_address())
             .unwrap()
             .get();
         // What `refs` stores, which is `d`'s header address. The file has no
@@ -1598,14 +1601,14 @@ mod tests {
             ObjectId::new(PhysicalAddress::new(stored + 4096)),
         )]);
         let widths = FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         };
         let opened = OpenedSource::from_source(
             &source,
             ImageFormat::new(
                 widths,
-                AddressMap::from_effective_base(superblock.base_address),
+                AddressMap::from_effective_base(superblock.base_address()),
             ),
         );
         let reached = super::plan(&opened, &superblock, widths, &moved, 1 << 20).unwrap();
@@ -1630,8 +1633,8 @@ mod tests {
             &opened,
             &superblock,
             FormatWidths {
-                offsets: superblock.offset_size,
-                lengths: superblock.length_size,
+                offsets: superblock.offset_size(),
+                lengths: superblock.length_size(),
             },
             &vacated,
             1 << 20,

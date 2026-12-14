@@ -3,6 +3,7 @@ use std::path::Path;
 
 use hdf5_pure::AddressRange;
 use hdf5_pure::AttrValue;
+use hdf5_pure::EofAddress;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileAccessProperties;
@@ -17,6 +18,7 @@ use hdf5_pure::RelativeAddress;
 use hdf5_pure::SyncPolicy;
 use hdf5_pure::UserblockSize;
 use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_format::__private::{self as format, Encode};
 use rstest::rstest;
 use test_util::free_space;
@@ -373,7 +375,7 @@ fn strict_persisted_open_rejects_invalid_checksums_without_writes(
     let header_at = usize::try_from(
         reader
             .superblock()
-            .base_address
+            .base_address()
             .resolve(header_address)
             .unwrap()
             .get(),
@@ -386,7 +388,7 @@ fn strict_persisted_open_rejects_invalid_checksums_without_writes(
     let list_at = usize::try_from(
         reader
             .superblock()
-            .base_address
+            .base_address()
             .resolve(list_address)
             .unwrap()
             .get(),
@@ -450,7 +452,7 @@ fn strict_persisted_open_rejects_a_truncated_logical_file() {
     drop(reader);
     let mut bytes = std::fs::read(&path).unwrap();
     let actual_len = u64::try_from(bytes.len()).unwrap();
-    superblock.eof_address = actual_len + 64;
+    superblock.set_eof_address(EofAddress::new(actual_len + 64));
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()
@@ -533,19 +535,25 @@ fn persisted_inspection_reports_overlapping_extents(
     let list_address = hole.address();
     let superblock = file.superblock();
     let widths = format::FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     let header_at = usize::try_from(
         superblock
-            .base_address
+            .base_address()
             .resolve(header_address)
             .unwrap()
             .get(),
     )
     .unwrap();
-    let list_at =
-        usize::try_from(superblock.base_address.resolve(list_address).unwrap().get()).unwrap();
+    let list_at = usize::try_from(
+        superblock
+            .base_address()
+            .resolve(list_address)
+            .unwrap()
+            .get(),
+    )
+    .unwrap();
     assert_eq!((widths.offsets.get(), widths.lengths.get()), (8, 8));
     let (header, list) = free_space::raw_manager_eight(
         header_address.get(),

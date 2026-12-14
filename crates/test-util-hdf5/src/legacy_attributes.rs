@@ -155,7 +155,7 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
 pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture) {
     assert_eq!(file.superblock().version(), SuperblockVersion::Zero);
     let tables = symbol_table::Fixture::new(file, image);
-    let root = file.superblock().root_group_address;
+    let root = file.superblock().root_group_address();
     assert_header(image, root.get(), fixture, "");
     let links = tables.links(root);
     assert_eq!(links.len(), 1);

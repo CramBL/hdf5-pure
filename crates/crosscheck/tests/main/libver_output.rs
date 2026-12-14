@@ -317,7 +317,7 @@ fn userblock_sizes_roundtrip_through_both_libraries(#[case] raw_size: u64) {
         .unwrap();
     c_file.close().unwrap();
     let file = File::open(&c_path).unwrap();
-    assert_eq!(file.superblock().base_address.get(), size.get());
+    assert_eq!(file.superblock().base_address().get(), size.get());
     assert_eq!(
         file.dataset("data").unwrap().read_i32().unwrap(),
         vec![1, 2, 3]

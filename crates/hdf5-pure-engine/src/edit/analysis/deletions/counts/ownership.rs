@@ -336,9 +336,11 @@ impl CountSource {
         if !session.same(&engine.context.allocations.session()) {
             return Err(CountProtectionError::Session);
         }
-        let actual =
-            ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address)
-                .map_err(CountProtectionError::Source)?;
+        let actual = ObjectId::resolve(
+            engine.address_map(),
+            engine.superblock().root_group_address(),
+        )
+        .map_err(CountProtectionError::Source)?;
         if actual != *root {
             return Err(CountProtectionError::Root {
                 expected: *root,

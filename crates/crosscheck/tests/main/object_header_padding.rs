@@ -138,10 +138,10 @@ fn a_native_header_preserves_its_records_in_a_bounded_allocation(
         .unwrap();
     native.close().unwrap();
     let pure = File::open(&source).unwrap();
-    let root = usize::try_from(pure.superblock().root_group_address.get()).unwrap();
+    let root = usize::try_from(pure.superblock().root_group_address().get()).unwrap();
     let widths = FormatWidths {
-        offsets: pure.superblock().offset_size,
-        lengths: pure.superblock().length_size,
+        offsets: pure.superblock().offset_size(),
+        lengths: pure.superblock().length_size(),
     };
     pure.close().unwrap();
     let source_bytes = fs::read(&source).unwrap();
@@ -269,12 +269,12 @@ fn empty_extension_chunks_survive_native_read_write_flush(
         .unwrap();
     native.close().unwrap();
     let pure = File::open(&path).unwrap();
-    let root = pure.superblock().root_group_address.get();
+    let root = pure.superblock().root_group_address().get();
     let widths = FormatWidths {
-        offsets: pure.superblock().offset_size,
-        lengths: pure.superblock().length_size,
+        offsets: pure.superblock().offset_size(),
+        lengths: pure.superblock().length_size(),
     };
-    assert_eq!(pure.superblock().base_address.get(), 0);
+    assert_eq!(pure.superblock().base_address().get(), 0);
     pure.close().unwrap();
     let mut bytes = fs::read(&path).unwrap();
     let address = u64::try_from(bytes.len()).unwrap();

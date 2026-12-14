@@ -64,14 +64,14 @@ impl Superblock {
     pub fn new(superblock: &CoreSuperblock) -> Result<Self, FormatError> {
         Self::from_fields(
             ModernSuperblockLayout::new(FormatWidths {
-                offsets: superblock.offset_size,
-                lengths: superblock.length_size,
+                offsets: superblock.offset_size(),
+                lengths: superblock.length_size(),
             }),
             superblock.status(),
-            superblock.base_address,
-            superblock.superblock_extension_address,
-            PhysicalAddress::new(superblock.eof_address),
-            superblock.root_group_address,
+            superblock.base_address(),
+            superblock.superblock_extension_address(),
+            PhysicalAddress::new(superblock.eof_address().get()),
+            superblock.root_group_address(),
         )
     }
 

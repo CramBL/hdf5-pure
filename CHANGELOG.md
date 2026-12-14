@@ -8,12 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `EofAddress` is exported as a public address type for a superblock's encoded end-of-file
+  address ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - `Address` is exported as a public sealed trait for generic checked byte arithmetic across
-  coordinate address types.
+  coordinate address types ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - `BaseAddress::new` and the matching `const` constructor, zero constants, and zero-base query
-  are available on the public address types.
+  are available on the public address types ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - `BaseAddress` implements `Ord`, and the public address, address-range, and superblock-width
-  types implement `Hash`.
+  types and the superblock-version and status-flag enums implement `Hash`
+  ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - `File` and related portable reading, building, streaming-source, data-producer, and dataset-hash
   verification APIs are available in `no_std` builds with `alloc`. Filesystem paths, in-place
   editing, `std::io` adapters, and repacking require the `std` feature
@@ -63,6 +66,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `Superblock` replaces its public fields with `const` accessors and types its
+  end-of-file address as `EofAddress` ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - **Breaking:** The `mat` module is gated behind the opt-in `mat` Cargo feature, and `serde`
   enables MATLAB serialization only when combined with `mat` without implying `std`. In-memory
   `mat` and `num-complex` operations build in `no_std` with `alloc`, while writer and file-path
@@ -104,9 +109,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
 - `MessageType` formats recognized identifiers as `MessageType::CONSTANT` and unrecognized
-  identifiers as `MessageType::from_u16(0x...)` in `Debug` output.
+  identifiers as `MessageType::from_u16(0x...)` in `Debug` output
+  ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - Pure getters and query methods on `PhysicalAddress` and the related address, range, width,
-  message-type, and filter-mask primitives are marked `#[must_use]`.
+  superblock, message-type, and filter-mask primitives are marked `#[must_use]`
+  ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - `DatasetBuilder::with_deflate` and related Deflate reads and writes work in `no_std` builds
   with `alloc` under the `deflate` Cargo feature (`miniz_oxide`). The `fast-deflate` feature
   enables the `flate2` (`zlib-ng`) backend on targets with the Rust standard library without
@@ -127,9 +134,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
-- **Breaking:** `OBJECT_HEADER_MESSAGE_MAX` is removed from the public API.
+- **Breaking:** `SuperblockStatus` is removed from the public API, along with the internal
+  superblock status accessor, setters, and write-mark flag constructors
+  ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
+- **Breaking:** `OBJECT_HEADER_MESSAGE_MAX` is removed from the public API
+  ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - **Breaking:** `MessageType::Unknown` and the deprecated CamelCase constants on `MessageType`
-  are removed.
+  are removed ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - **Breaking:** The `checksum` Cargo feature is removed across the workspace. The library
   verifies metadata checksums in every configuration
   ([#1560](https://github.com/CramBL/hdf5-pure/pull/1560)).

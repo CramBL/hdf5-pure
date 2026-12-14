@@ -1,4 +1,6 @@
 use ::test_util;
+#[cfg(feature = "std")]
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_data::__private as data_read;
 use hdf5_pure_data::__private::{FillPattern, RawReadSpec};
 use hdf5_pure_engine::__private::data_read as engine_data_read;
@@ -36,8 +38,8 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 fn test_widths(superblock: &Superblock) -> FormatWidths {
     FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     }
 }
 
@@ -54,8 +56,8 @@ fn path_navigation_uses_the_opened_image_context(#[case] source_backed: bool) {
     let bytes = builder.finish().unwrap();
     let file = File::from_bytes(bytes.clone()).unwrap();
     let mut superblock = file.superblock().clone();
-    let addresses = AddressMap::from_effective_base(superblock.base_address);
-    superblock.base_address = BaseAddress::new(2048);
+    let addresses = AddressMap::from_effective_base(superblock.base_address());
+    superblock.set_base_address(BaseAddress::new(2048));
     let path = ObjectPath::parse("group/data");
 
     let object_at = if source_backed {
@@ -84,8 +86,8 @@ fn path_navigation_uses_the_opened_image_context(#[case] source_backed: bool) {
         AccessMode::ReadOnly,
         object_at.to_usize().unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
         addresses.effective_base(),
     )
@@ -150,7 +152,10 @@ fn integration_v2_groups_temperature() {
     ));
 
     let addr = resolve_path_any_from_bytes(
-        PhysicalBytes::new(file_data, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(
+            file_data,
+            AddressMap::from_effective_base(sb.base_address()),
+        ),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -162,8 +167,8 @@ fn integration_v2_groups_temperature() {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -171,8 +176,8 @@ fn integration_v2_groups_temperature() {
         file_data,
         &hdr,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     );
     let raw = read_raw_data(file_data, &dl, &ds, &dt).unwrap();
@@ -187,7 +192,10 @@ fn integration_v2_groups_humidity() {
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
     let addr = resolve_path_any_from_bytes(
-        PhysicalBytes::new(file_data, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(
+            file_data,
+            AddressMap::from_effective_base(sb.base_address()),
+        ),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -199,8 +207,8 @@ fn integration_v2_groups_humidity() {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -208,8 +216,8 @@ fn integration_v2_groups_humidity() {
         file_data,
         &hdr,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     );
     let raw = read_raw_data(file_data, &dl, &ds, &dt).unwrap();
@@ -224,7 +232,10 @@ fn integration_v2_many_links() {
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
     let addr = resolve_path_any_from_bytes(
-        PhysicalBytes::new(file_data, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(
+            file_data,
+            AddressMap::from_effective_base(sb.base_address()),
+        ),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -236,8 +247,8 @@ fn integration_v2_many_links() {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -245,8 +256,8 @@ fn integration_v2_many_links() {
         file_data,
         &hdr,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     );
     let raw = read_raw_data(file_data, &dl, &ds, &dt).unwrap();
@@ -261,7 +272,10 @@ fn integration_resolve_path_any_v1() {
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
     let addr = resolve_path_any_from_bytes(
-        PhysicalBytes::new(file_data, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(
+            file_data,
+            AddressMap::from_effective_base(sb.base_address()),
+        ),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -273,8 +287,8 @@ fn integration_resolve_path_any_v1() {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -282,8 +296,8 @@ fn integration_resolve_path_any_v1() {
         file_data,
         &hdr,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     );
     let raw = read_raw_data(file_data, &dl, &ds, &dt).unwrap();
@@ -298,7 +312,10 @@ fn integration_resolve_path_any_v2() {
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
     let addr = resolve_path_any_from_bytes(
-        PhysicalBytes::new(file_data, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(
+            file_data,
+            AddressMap::from_effective_base(sb.base_address()),
+        ),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -310,8 +327,8 @@ fn integration_resolve_path_any_v2() {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -319,8 +336,8 @@ fn integration_resolve_path_any_v2() {
         file_data,
         &hdr,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     );
     let raw = read_raw_data(file_data, &dl, &ds, &dt).unwrap();

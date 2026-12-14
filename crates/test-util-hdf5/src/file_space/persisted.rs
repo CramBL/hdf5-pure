@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::DecodedRelativeAddress;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -107,12 +109,15 @@ impl PersistedImage {
         let mut superblock = file.superblock().clone();
         let mut bytes = std::fs::read(path).unwrap();
         assert_eq!(
-            (superblock.offset_size.get(), superblock.length_size.get()),
+            (
+                superblock.offset_size().get(),
+                superblock.length_size().get()
+            ),
             (8, 8)
         );
         let widths = format::FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         };
         let original_info = format::write::FileSpaceInfo::new(widths, &info)
             .unwrap()
@@ -121,14 +126,14 @@ impl PersistedImage {
         let chunks = storage::header_extents(
             &file,
             &bytes,
-            file.resolve_address(superblock.superblock_extension_address.unwrap())
+            file.resolve_address(superblock.superblock_extension_address().unwrap())
                 .unwrap(),
         );
         assert_eq!(chunks.len(), 1);
         let range = chunks[0];
         drop(file);
         info.manager_addrs.fill(DecodedRelativeAddress::Undefined);
-        superblock.eof_address = EOF;
+        superblock.set_eof_address(EofAddress::new(EOF));
         bytes.resize(usize::try_from(EOF).unwrap(), 0);
         Self {
             bytes,
@@ -179,8 +184,8 @@ impl PersistedImage {
             extension: (at, length),
         } = self;
         let widths = format::FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         };
         let payload = format::write::FileSpaceInfo::new(widths, &info)
             .unwrap()

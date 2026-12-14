@@ -587,7 +587,7 @@ mod tests {
                 .oh_chunk_spans(
                     engine
                         .address_map()
-                        .to_physical(published.superblock.root_group_address)
+                        .to_physical(published.superblock.root_group_address())
                         .unwrap(),
                 )
                 .unwrap(),

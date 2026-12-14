@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_engine::{File, FileBuilder};
 use hdf5_pure_format::__private::{self as format, Encode};
@@ -26,16 +28,16 @@ pub use test_util::userblock::Userblock;
 /// builder.create_dataset("values").with_i32_data(&[1, 2, 3]);
 /// builder.write(&path)?;
 /// let before = File::open(&path)?;
-/// let stored_root = before.superblock().root_group_address;
-/// let old_eof = before.superblock().eof_address;
+/// let stored_root = before.superblock().root_group_address();
+/// let old_eof = before.superblock().eof_address().get();
 /// drop(before);
 ///
 /// userblock::prepend(&path, &[0xA5; 512]);
 ///
 /// let after = File::open(&path)?;
-/// assert_eq!(after.superblock().base_address.get(), 512);
-/// assert_eq!(after.superblock().eof_address, old_eof + 512);
-/// assert_eq!(after.superblock().root_group_address, stored_root);
+/// assert_eq!(after.superblock().base_address().get(), 512);
+/// assert_eq!(after.superblock().eof_address().get(), old_eof + 512);
+/// assert_eq!(after.superblock().root_group_address(), stored_root);
 /// assert_eq!(after.dataset("values")?.read_i32()?, [1, 2, 3]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -50,12 +52,14 @@ pub fn prepend(path: &Path, userblock: &[u8]) {
     assert!(userblock.len() >= MIN_USERBLOCK_LEN && userblock.len().is_power_of_two());
     let original = std::fs::read(path).unwrap();
     let file = File::from_bytes(original.clone()).unwrap();
-    assert!(file.superblock().base_address.is_zero());
+    assert!(file.superblock().base_address().is_zero());
     assert!(original.starts_with(superblock::SIGNATURE));
     let mut superblock = file.superblock().clone();
     let size = u64::try_from(userblock.len()).unwrap();
-    superblock.base_address = BaseAddress::new(size);
-    superblock.eof_address = superblock.eof_address.checked_add(size).unwrap();
+    superblock.set_base_address(BaseAddress::new(size));
+    superblock.set_eof_address(EofAddress::new(
+        superblock.eof_address().get().checked_add(size).unwrap(),
+    ));
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()

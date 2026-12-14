@@ -145,7 +145,7 @@ fn staged_aggr_allocations_reuse_session_windows(
     );
     assert_eq!(file.persisted_free_sections().unwrap(), None);
     assert_eq!(
-        file.superblock().eof_address,
+        file.superblock().eof_address().get(),
         std::fs::metadata(&path).unwrap().len()
     );
 }

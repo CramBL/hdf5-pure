@@ -12,7 +12,9 @@ use hdf5_pure::PhysicalAddress;
 use hdf5_pure::RelativeAddress;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::FixedArrayHeaderLocator;
 use hdf5_pure_format::__private::FixedArrayPlan;
@@ -209,7 +211,7 @@ fn native_reads_independently_placed_complete_fixed_array_blocks(
     assert!(ranges[0].end().get() + 4096 < ranges[1].start().get());
     let blocks = placed.serialize_blocks(&slots).unwrap();
     let end = ranges[1].end().get();
-    superblock.eof_address = end;
+    superblock.set_eof_address(EofAddress::new(end));
     file.close().unwrap();
     image.resize(usize::try_from(end).unwrap(), 0);
     for (range, (_, bytes)) in ranges.iter().zip(blocks) {

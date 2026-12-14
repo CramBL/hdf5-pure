@@ -95,7 +95,10 @@ fn append_preflight_rejects_invalid_target_metadata_before_allocation(
 fn complete_index_allocations_must_fit_the_published_extent(#[case] role: Role) {
     let mut fixture = Fixture::new(role);
     let complete = fixture.complete;
-    fixture.store.superblock.eof_address = complete.end().get() - 1;
+    fixture
+        .store
+        .superblock
+        .set_eof_address(EofAddress::new(complete.end().get() - 1));
     let address = dataset_address(&fixture.store);
     let error = match Located::locate_at(&mut fixture.store, address, Error::AppendUnsupported) {
         Ok(_) => panic!("an allocation beyond EOF was accepted"),
@@ -179,7 +182,9 @@ fn large_secondary_blocks_are_verified_in_fixed_windows() {
     store.data[header + 7] = 64;
     store.data[header + 60..header + 68].copy_from_slice(&index_address.to_le_bytes());
     checksum::restamp(&mut store.data, header, 72);
-    store.superblock.eof_address = store.data.len() as u64;
+    store
+        .superblock
+        .set_eof_address(EofAddress::new(store.data.len() as u64));
     store.reset_counters();
     let (located, _) = locate(&mut store);
     assert_eq!(located.allocation_stats.unwrap().nsuper_blks, 1);

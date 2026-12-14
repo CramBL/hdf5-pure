@@ -67,10 +67,10 @@ fn datatype_enum_codecs_preserve_native_descriptions(
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
-        superblock.base_address,
+        superblock.base_address(),
     )
     .unwrap();
     let bytes = &header
@@ -92,12 +92,12 @@ fn datatype_enum_codecs_preserve_native_descriptions(
         semantic
     );
     assert_eq!(
-        message.serialize(superblock.offset_size).unwrap(),
+        message.serialize(superblock.offset_size()).unwrap(),
         bytes[..consumed]
     );
     assert_eq!(&bytes[consumed..], vec![0; bytes.len() - consumed]);
     let canonical =
-        format::serialize_datatype_with_offset_width(&semantic, superblock.offset_size).unwrap();
+        format::serialize_datatype_with_offset_width(&semantic, superblock.offset_size()).unwrap();
     let (parsed, consumed) = DatatypeMessage::parse_prefix(&canonical).unwrap();
     assert_eq!(consumed, canonical.len());
     assert_eq!(parsed.to_datatype().unwrap(), semantic);

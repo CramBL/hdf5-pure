@@ -128,8 +128,8 @@ fn native_complex_editing_applies_ceilings_to_attribute_metadata(
             AccessMode::ReadOnly,
             file.superblock(),
             FormatWidths {
-                offsets: file.superblock().offset_size,
-                lengths: file.superblock().length_size,
+                offsets: file.superblock().offset_size(),
+                lengths: file.superblock().length_size(),
             },
             &ObjectPathBuf::parse("data").as_path(),
         )
@@ -139,8 +139,8 @@ fn native_complex_editing_applies_ceilings_to_attribute_metadata(
             AccessMode::ReadOnly,
             usize::try_from(address).unwrap(),
             FormatWidths {
-                offsets: file.superblock().offset_size,
-                lengths: file.superblock().length_size,
+                offsets: file.superblock().offset_size(),
+                lengths: file.superblock().length_size(),
             },
         )
         .unwrap();
@@ -149,7 +149,7 @@ fn native_complex_editing_applies_ceilings_to_attribute_metadata(
             .find(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO)
             .unwrap();
         let info = body
-            .decode::<AttributeInfoMessage>(file.superblock().offset_size)
+            .decode::<AttributeInfoMessage>(file.superblock().offset_size())
             .unwrap()
             .into_value();
         assert_eq!(info.fractal_heap_address().is_some(), dense);

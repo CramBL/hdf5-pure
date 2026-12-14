@@ -211,7 +211,7 @@ fn aggregated_creation_streams_final_addresses(
     assert_eq!(sink.bytes, bytes);
     let length = bytes.len() as u64;
     let file = crate::reader::File::from_bytes(bytes).unwrap();
-    assert_eq!(file.superblock().eof_address, length);
+    assert_eq!(file.superblock().eof_address().get(), length);
     assert_eq!(
         file.file_space_settings()
             .unwrap()

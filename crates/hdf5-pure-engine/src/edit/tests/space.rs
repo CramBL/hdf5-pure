@@ -5,10 +5,12 @@ use std::path::Path;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
@@ -100,10 +102,12 @@ fn strict_persisted_recovery_retains_complete_metadata_allocations() {
     let header = FreeSpaceManagerHeader::parse(widths, &bytes[header_at..]).unwrap();
     let list_at = header.section_list_addr().get();
     let capacity = header.section_list_used() + 128;
-    let extension = superblock.superblock_extension_address.unwrap().get();
-    superblock.eof_address = superblock.eof_address.max(list_at + capacity);
+    let extension = superblock.superblock_extension_address().unwrap().get();
+    superblock.set_eof_address(EofAddress::new(
+        superblock.eof_address().get().max(list_at + capacity),
+    ));
     drop(file);
-    bytes.resize(usize::try_from(superblock.eof_address).unwrap(), 0);
+    bytes.resize(usize::try_from(superblock.eof_address().get()).unwrap(), 0);
     bytes[header_at + header_length - 12..header_at + header_length - 4]
         .copy_from_slice(&capacity.to_le_bytes());
     test_util::checksum::restamp(&mut bytes, header_at, header_length);
@@ -1464,10 +1468,10 @@ fn a_reuse_only_tail_rewrite_that_cannot_place_itself_writes_nothing() {
     let root = s
         .context
         .address_map()
-        .to_physical(s.context.superblock().root_group_address)
+        .to_physical(s.context.superblock().root_group_address())
         .unwrap();
     let len_before = s.image.len();
-    let ext_before = s.context.superblock().superblock_extension_address;
+    let ext_before = s.context.superblock().superblock_extension_address();
 
     s.commit_persisting(root, ReturnedExtents::default(), TailPlacement::ReuseOnly)
         .unwrap();
@@ -1477,7 +1481,7 @@ fn a_reuse_only_tail_rewrite_that_cannot_place_itself_writes_nothing() {
         "a reuse-only rewrite with nothing to reuse must leave the file alone"
     );
     assert_eq!(
-        s.context.superblock().superblock_extension_address,
+        s.context.superblock().superblock_extension_address(),
         ext_before,
         "and must not have published a new extension either"
     );
@@ -1578,8 +1582,8 @@ fn a_flat_tail_takes_exactly_the_extent_it_records() {
     b.write(&path).unwrap();
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let widths = FormatWidths {
-        offsets: s.context.superblock().offset_size,
-        lengths: s.context.superblock().length_size,
+        offsets: s.context.superblock().offset_size(),
+        lengths: s.context.superblock().length_size(),
     };
 
     let free_total = |s: &WriteEngine| -> u64 {
@@ -1801,9 +1805,9 @@ fn failed_paged_commit_leaves_the_free_lists_untouched() {
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let before = s.reusable_free_sections().unwrap();
-    let good_ext = s.context.superblock().superblock_extension_address;
+    let good_ext = s.context.superblock().superblock_extension_address();
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
+    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.delete(&ObjectPathBuf::parse("/drop")).unwrap();
@@ -1818,7 +1822,7 @@ fn failed_paged_commit_leaves_the_free_lists_untouched() {
         "a failed commit must not record still-live regions as free"
     );
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = good_ext;
+    superblock.set_superblock_extension_address(good_ext);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.delete(&ObjectPathBuf::parse("/drop")).unwrap();
@@ -1868,12 +1872,12 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     s.delete(&ObjectPathBuf::parse("/b")).unwrap();
     s.commit().unwrap();
-    let eof = s.context.superblock().eof_address;
+    let eof = s.context.superblock().eof_address();
     let free = s.reusable_free_sections().unwrap();
     let live_bytes = |s: &WriteEngine| {
         let mut bytes = s
             .image()
-            .read_exact_at(0, usize::try_from(eof).unwrap())
+            .read_exact_at(0, usize::try_from(eof.get()).unwrap())
             .unwrap();
         for section in free.sections() {
             let _: PhysicalAddress = section.address();
@@ -1885,9 +1889,9 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
     let before = live_bytes(&s);
     let summary_before = s.reusable_space_stats().unwrap();
 
-    let good_ext = s.context.superblock().superblock_extension_address;
+    let good_ext = s.context.superblock().superblock_extension_address();
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
+    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.delete(&ObjectPathBuf::parse("/c")).unwrap();
@@ -1900,7 +1904,7 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
         "{err:?}"
     );
 
-    assert_eq!(s.context.superblock().eof_address, eof);
+    assert_eq!(s.context.superblock().eof_address(), eof);
     assert_eq!(s.reusable_free_sections().unwrap(), free);
     let summary_after = s.reusable_space_stats().unwrap();
     assert_eq!(summary_after.logical_size(), s.image.len());
@@ -1917,7 +1921,7 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
 
     let mut superblock = s.context.superblock().clone();
 
-    superblock.superblock_extension_address = good_ext;
+    superblock.set_superblock_extension_address(good_ext);
 
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
@@ -1958,9 +1962,9 @@ fn a_failed_commit_leaves_no_reusable_span_the_image_names() {
     })
     .unwrap();
     s.commit().unwrap();
-    let good_ext = s.context.superblock().superblock_extension_address;
+    let good_ext = s.context.superblock().superblock_extension_address();
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
+    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
@@ -1974,7 +1978,7 @@ fn a_failed_commit_leaves_no_reusable_span_the_image_names() {
         "an object does not use a version 2 object header",
     );
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = good_ext;
+    superblock.set_superblock_extension_address(good_ext);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     for i in 0..4 {
@@ -2541,8 +2545,8 @@ fn prepend_userblock(path: &Path, len: u64) {
     let mut superblock = hdf5_pure_metadata::__private::superblock::read(original.as_slice())
         .unwrap()
         .superblock;
-    superblock.base_address = BaseAddress::new(len);
-    superblock.eof_address += len;
+    superblock.set_base_address(BaseAddress::new(len));
+    superblock.set_eof_address(EofAddress::new(superblock.eof_address().get() + len));
     let rewritten = format::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()

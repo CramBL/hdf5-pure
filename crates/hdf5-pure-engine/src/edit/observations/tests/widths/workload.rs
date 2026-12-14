@@ -220,8 +220,8 @@ pub(super) fn run(
         );
         let reader = File::open(&path).unwrap();
         assert_eq!(reader.file_size(), eoa);
-        assert_eq!(reader.superblock().offset_size, widths.offsets);
-        assert_eq!(reader.superblock().length_size, widths.lengths);
+        assert_eq!(reader.superblock().offset_size(), widths.offsets);
+        assert_eq!(reader.superblock().length_size(), widths.lengths);
         let replacement = reader.dataset(&format!("batch_{cycle}")).unwrap();
         assert_eq!(
             replacement.layout().unwrap(),

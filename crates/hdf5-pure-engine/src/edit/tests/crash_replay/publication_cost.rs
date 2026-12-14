@@ -56,7 +56,7 @@ impl PublicationCost {
         let mut chunks = object_header::read_oh_chunks(
             &source,
             PhysicalAddress::new(header),
-            AddressMap::from_effective_base(located.superblock.base_address),
+            AddressMap::from_effective_base(located.superblock.base_address()),
             located.widths,
         )
         .unwrap();

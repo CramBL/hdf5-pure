@@ -52,7 +52,7 @@ pub fn file_metadata_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<Phys
     extents.extend(header_extents(
         file,
         bytes,
-        file.resolve_address(sb.root_group_address).unwrap(),
+        file.resolve_address(sb.root_group_address()).unwrap(),
     ));
     extents.extend(extension_extents(file, bytes));
     extents
@@ -85,8 +85,8 @@ pub fn manager_and_extension_extents(
 /// an address or allocation size cannot be represented.
 fn extension_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<PhysicalAddress>> {
     let sb = file.superblock();
-    if let Some(extension) = sb.superblock_extension_address
-        && !extension.is_undefined(sb.offset_size)
+    if let Some(extension) = sb.superblock_extension_address()
+        && !extension.is_undefined(sb.offset_size())
     {
         return header_extents(file, bytes, file.resolve_address(extension).unwrap());
     }
@@ -104,8 +104,8 @@ pub fn manager_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<PhysicalAd
     };
     let superblock = file.superblock();
     let widths = format::FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     info.manager_addrs
         .iter()
@@ -156,8 +156,8 @@ pub fn header_extents(
 ) -> Vec<AddressRange<PhysicalAddress>> {
     let superblock = file.superblock();
     let widths = format::FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     let at = usize::try_from(address.get()).unwrap();
     let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[at..]).unwrap();
@@ -212,10 +212,10 @@ pub fn root_object_address(file: &File, bytes: &[u8], link_name: &str) -> Physic
     let root = hdf5_pure_metadata::__private::object_header::parse_with_base(
         bytes,
         AccessMode::ReadOnly,
-        usize::try_from(file.resolve_address(sb.root_group_address).unwrap().get()).unwrap(),
+        usize::try_from(file.resolve_address(sb.root_group_address()).unwrap().get()).unwrap(),
         format::FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
         BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get()),
     )
@@ -223,7 +223,7 @@ pub fn root_object_address(file: &File, bytes: &[u8], link_name: &str) -> Physic
     root.messages
         .iter()
         .filter(|message| message.msg_type == MessageType::LINK)
-        .map(|message| LinkMessage::parse(&message.data, sb.offset_size).unwrap())
+        .map(|message| LinkMessage::parse(&message.data, sb.offset_size()).unwrap())
         .find_map(|link| match link.link_target {
             LinkTarget::Hard {
                 object_header_address,
@@ -251,8 +251,8 @@ pub fn empty_extensible_array_extents(
 ) -> Vec<AddressRange<PhysicalAddress>> {
     let sb = file.superblock();
     let widths = FormatWidths {
-        offsets: sb.offset_size,
-        lengths: sb.length_size,
+        offsets: sb.offset_size(),
+        lengths: sb.length_size(),
     };
     let base = BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get());
     let addresses: Vec<_> = bytes::signature_offsets(bytes, object_header::v2::SIGNATURE)

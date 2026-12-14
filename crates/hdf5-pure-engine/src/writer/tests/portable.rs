@@ -12,10 +12,13 @@ fn file_builder_finish_and_finish_to_writer_emit_identical_bytes() {
     let buffered = sample_builder().finish().unwrap();
     let located = superblock::read(buffered.as_slice()).unwrap();
     assert_eq!(
-        located.superblock.base_address.get(),
+        located.superblock.base_address().get(),
         UserblockSize::MIN.get()
     );
-    assert_eq!(located.superblock.eof_address, buffered.len() as u64);
+    assert_eq!(
+        located.superblock.eof_address().get(),
+        buffered.len() as u64
+    );
     assert_eq!(&buffered[..6], b"engine");
 
     let mut streamed = LimitedWriter {

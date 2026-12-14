@@ -279,7 +279,7 @@ fn libhdf5_reads_and_edits_an_aggregated_creation(
         assert_eq!(file.persisted_free_sections().unwrap(), None);
     }
     assert_eq!(
-        file.superblock().eof_address,
+        file.superblock().eof_address().get(),
         std::fs::metadata(path).unwrap().len()
     );
 }
@@ -946,7 +946,7 @@ fn assert_classic_fixture_partition(file: &File, bytes: &[u8], datasets: &[&str]
                 section.range()
             }),
     );
-    let userblock = file.superblock().base_address.get();
+    let userblock = file.superblock().base_address().get();
     if userblock > 0 {
         extents.push(AddressRange::new(PhysicalAddress::new(0), userblock).unwrap());
     }

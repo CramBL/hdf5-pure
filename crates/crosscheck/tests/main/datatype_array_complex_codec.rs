@@ -116,16 +116,16 @@ fn assert_native(
     let image = std::fs::read(&path).unwrap();
     let pure = File::from_bytes(image.clone()).unwrap();
     let superblock = pure.superblock();
-    assert_eq!(superblock.offset_size, width);
+    assert_eq!(superblock.offset_size(), width);
     let header = hdf5_pure_metadata::__private::object_header::parse_with_base(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(storage::root_object_address(&pure, &image, "values").get()).unwrap(),
         FormatWidths {
             offsets: width,
-            lengths: superblock.length_size,
+            lengths: superblock.length_size(),
         },
-        superblock.base_address,
+        superblock.base_address(),
     )
     .unwrap();
     let bytes = &header

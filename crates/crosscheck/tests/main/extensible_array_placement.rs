@@ -11,7 +11,9 @@ use hdf5_pure::PhysicalAddress;
 use hdf5_pure::RelativeAddress;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkRecord;
@@ -222,8 +224,8 @@ fn replace_index(
     let file = File::open(path).unwrap();
     assert_eq!(array_index::pure_chunks(&file), original);
     let widths = FormatWidths {
-        offsets: file.superblock().offset_size,
-        lengths: file.superblock().length_size,
+        offsets: file.superblock().offset_size(),
+        lengths: file.superblock().length_size(),
     };
     let base = BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get());
     let mut superblock = file.superblock().clone();
@@ -343,7 +345,7 @@ fn replace_index(
             FileRange::new(file.resolve_address(address).unwrap(), length).unwrap()
         })
         .collect();
-    superblock.eof_address = end;
+    superblock.set_eof_address(EofAddress::new(end));
     file.close().unwrap();
     image.resize(usize::try_from(end).unwrap(), 0);
     for (emission, range) in encoding.blocks().zip(&ranges) {

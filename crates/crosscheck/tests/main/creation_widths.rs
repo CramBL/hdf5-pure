@@ -302,16 +302,16 @@ fn assert_creates_file(
     std::fs::write(&path, &bytes).unwrap();
     assert_eq!(&bytes[9..11], &[offsets.get(), lengths.get()]);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.superblock().offset_size, offsets);
-    assert_eq!(file.superblock().length_size, lengths);
-    assert_eq!(file.superblock().eof_address, bytes.len() as u64);
+    assert_eq!(file.superblock().offset_size(), offsets);
+    assert_eq!(file.superblock().length_size(), lengths);
+    assert_eq!(file.superblock().eof_address().get(), bytes.len() as u64);
     let superblock_size = 16 + 4 * usize::from(offsets.get());
     if matches!(space, Space::Page) {
         assert!(bytes[superblock_size..4096].iter().all(|byte| *byte == 0));
         assert_eq!(&bytes[4096..4100], b"GCOL");
     } else if matches!(layout, Layout::Contiguous) {
         assert_eq!(
-            file.superblock().root_group_address.get(),
+            file.superblock().root_group_address().get(),
             superblock_size as u64
         );
         assert_eq!(&bytes[superblock_size..superblock_size + 4], b"OHDR");
@@ -558,8 +558,8 @@ fn userblocks_unallocated_storage_and_large_attributes_preserve_widths(
         b"\x89HDF\r\n\x1a\n"
     );
     let pure = File::open(&path).unwrap();
-    assert_eq!(pure.superblock().base_address.get(), base);
-    assert_eq!(pure.superblock().eof_address, bytes.len() as u64);
+    assert_eq!(pure.superblock().base_address().get(), base);
+    assert_eq!(pure.superblock().eof_address().get(), bytes.len() as u64);
     assert_eq!(pure.dataset("values").unwrap().read_i32().unwrap(), [7, 11]);
     assert_eq!(
         pure.dataset("unallocated").unwrap().read_i32().unwrap(),
@@ -588,8 +588,8 @@ fn userblocks_unallocated_storage_and_large_attributes_preserve_widths(
     let output = directory.path().join("repacked.h5");
     hdf5_pure::repack(&path, &output, &RepackOptions::new()).unwrap();
     let repacked = File::open(&output).unwrap();
-    assert_eq!(repacked.superblock().offset_size, OffsetWidth::Eight);
-    assert_eq!(repacked.superblock().length_size, LengthWidth::Eight);
+    assert_eq!(repacked.superblock().offset_size(), OffsetWidth::Eight);
+    assert_eq!(repacked.superblock().length_size(), LengthWidth::Eight);
     assert_eq!(
         repacked.dataset("values").unwrap().read_i32().unwrap(),
         [7, 11]

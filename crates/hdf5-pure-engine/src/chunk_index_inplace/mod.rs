@@ -2988,6 +2988,8 @@ mod tests {
 
     use hdf5_pure_core::__private::FileRange;
     use hdf5_pure_core::__private::FileRegion;
+    use hdf5_pure_core::__private::SuperblockExt;
+    use hdf5_pure_core::EofAddress;
     use hdf5_pure_core::PhysicalAddress;
     use hdf5_pure_core::Superblock;
     use hdf5_pure_format::__private::AccessMode;
@@ -3135,7 +3137,9 @@ mod tests {
         let (index, _) = locate(&mut store);
         let range = index.dimension.chunk;
         if recorded {
-            store.superblock.eof_address = range.end().get() - 1;
+            store
+                .superblock
+                .set_eof_address(EofAddress::new(range.end().get() - 1));
         } else {
             store
                 .data
@@ -4042,7 +4046,8 @@ mod tests {
         fn patch_superblock_eof(&mut self) -> Result<(), Error> {
             self.superblock_patches
                 .set(self.superblock_patches.get() + 1);
-            self.superblock.eof_address = self.data.len() as u64;
+            self.superblock
+                .set_eof_address(EofAddress::new(self.data.len() as u64));
             let bytes = hdf5_pure_format::__private::write::Superblock::new(&self.superblock)
                 .unwrap()
                 .to_bytes()
@@ -4081,10 +4086,10 @@ mod tests {
             self.widths
         }
         fn address_map(&self) -> AddressMap {
-            AddressMap::from_effective_base(self.superblock.base_address)
+            AddressMap::from_effective_base(self.superblock.base_address())
         }
         fn logical_end(&self) -> u64 {
-            self.superblock.eof_address
+            self.superblock.eof_address().get()
         }
         fn require_exclusive_chunk_storage(&mut self, _header: ObjectId) -> Result<(), Error> {
             Ok(())
@@ -4190,7 +4195,7 @@ mod tests {
                 PublicationAction::Publish(attempt) => attempt,
             };
             self.sync()?;
-            if self.data.len() as u64 != self.superblock.eof_address {
+            if self.data.len() as u64 != self.superblock.eof_address().get() {
                 self.patch_superblock_eof()?;
                 self.sync()?;
             }
@@ -4240,7 +4245,7 @@ mod tests {
         group_v2::resolve_path_any_from_bytes(
             PhysicalBytes::new(
                 &store.data,
-                AddressMap::from_effective_base(store.superblock.base_address),
+                AddressMap::from_effective_base(store.superblock.base_address()),
             ),
             AccessMode::ReadOnly,
             &store.superblock,
@@ -4324,7 +4329,7 @@ mod tests {
         let oh_addr = group_v2::resolve_path_any_from_bytes(
             PhysicalBytes::new(
                 &store.data,
-                AddressMap::from_effective_base(store.superblock.base_address),
+                AddressMap::from_effective_base(store.superblock.base_address()),
             ),
             AccessMode::ReadOnly,
             &store.superblock,
@@ -4564,7 +4569,7 @@ mod tests {
         let oh_addr = group_v2::resolve_path_any_from_bytes(
             PhysicalBytes::new(
                 &store.data,
-                AddressMap::from_effective_base(store.superblock.base_address),
+                AddressMap::from_effective_base(store.superblock.base_address()),
             ),
             AccessMode::ReadOnly,
             &store.superblock,

@@ -131,8 +131,8 @@ fn creation_width_properties_compose_and_replace_independently(
     let bytes = builder.finish().unwrap();
     assert_eq!(&bytes[9..11], &[expected.0, expected.1]);
     let file = File::from_bytes(bytes).unwrap();
-    assert_eq!(file.superblock().offset_size.get(), expected.0);
-    assert_eq!(file.superblock().length_size.get(), expected.1);
+    assert_eq!(file.superblock().offset_size().get(), expected.0);
+    assert_eq!(file.superblock().length_size().get(), expected.1);
 }
 
 #[test]
@@ -269,8 +269,8 @@ fn creation_supports_nonpersistent_page_and_userblock_widths(
     file.commit().unwrap();
     file.close().unwrap();
     let reopened = File::open(&path).unwrap();
-    assert_eq!(reopened.superblock().offset_size, offsets);
-    assert_eq!(reopened.superblock().length_size, lengths);
+    assert_eq!(reopened.superblock().offset_size(), offsets);
+    assert_eq!(reopened.superblock().length_size(), lengths);
     assert_eq!(reopened.dataset("d").unwrap().read_i32().unwrap(), [11, 13]);
     reopened.close().unwrap();
 }
@@ -672,7 +672,7 @@ fn staged_appends_reject_growth_past_the_four_byte_length_limit() {
     let stored_bytes = std::fs::metadata(&path).unwrap().len();
     assert!(stored_bytes < 1 << 20, "{stored_bytes}");
     let reopened = File::open(&path).unwrap();
-    assert_eq!(reopened.superblock().length_size.get(), 4);
+    assert_eq!(reopened.superblock().length_size().get(), 4);
     let dataset = reopened.dataset("d").unwrap();
     assert_eq!(dataset.shape().unwrap(), [maximum]);
     assert_eq!(dataset.maxshape().unwrap(), None);
@@ -738,7 +738,7 @@ fn oversized_commit_reservations_preserve_the_published_root(#[case] lengths: Le
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
-    let root = file.superblock().root_group_address;
+    let root = file.superblock().root_group_address();
     file.root()
         .create_dataset("oversized", |dataset| {
             dataset.with_u8_data(&vec![17; 65_535]);
@@ -749,7 +749,7 @@ fn oversized_commit_reservations_preserve_the_published_root(#[case] lengths: Le
         matches!(error, Error::Format(FormatError::AddressTooLarge { address, offset_size: 2 }) if address == u64::try_from(before.len()).unwrap() + 65_535),
         "{error:?}"
     );
-    assert_eq!(file.superblock().root_group_address, root);
+    assert_eq!(file.superblock().root_group_address(), root);
     assert_eq!(file.dataset("kept").unwrap().read_u8().unwrap(), [11, 13]);
     drop(file);
     assert_eq!(std::fs::read(&path).unwrap(), before);

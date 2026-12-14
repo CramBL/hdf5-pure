@@ -186,10 +186,10 @@ mod tests {
             }
         );
         assert_eq!(
-            superblock.base_address,
+            superblock.base_address(),
             BaseAddress::new(signature_at as u64)
         );
-        assert_eq!(superblock.root_group_address.get(), 48);
+        assert_eq!(superblock.root_group_address().get(), 48);
         assert_eq!(widths, FormatWidths::from_sizes(8, 8).unwrap());
         assert_eq!(
             find_signature(image.as_slice()).unwrap(),
@@ -232,9 +232,9 @@ mod tests {
         );
         assert_eq!(located.address, range.start());
         assert_eq!(located.superblock.version(), version);
-        assert_eq!(located.superblock.base_address, BaseAddress::new(base));
-        assert_eq!(located.superblock.eof_address, 4_096);
-        assert_eq!(located.superblock.root_group_address.get(), 48);
+        assert_eq!(located.superblock.base_address(), BaseAddress::new(base));
+        assert_eq!(located.superblock.eof_address().get(), 4_096);
+        assert_eq!(located.superblock.root_group_address().get(), 48);
         assert_eq!(
             located.widths,
             FormatWidths::from_sizes(
@@ -440,7 +440,7 @@ mod tests {
             ..
         } = read(&source).unwrap();
         assert_eq!(address.get(), at);
-        assert_eq!(superblock.base_address, BaseAddress::new(at));
+        assert_eq!(superblock.base_address(), BaseAddress::new(at));
 
         let candidates = core::iter::once(0).chain((9..=33).map(|shift| 1u64 << shift));
         let mut expected: Vec<(u64, usize)> = candidates

@@ -485,7 +485,7 @@ fn check_created(
         policy
     );
     assert_eq!(
-        file.superblock().eof_address,
+        file.superblock().eof_address().get(),
         std::fs::metadata(path).unwrap().len()
     );
     file.close().unwrap();
@@ -553,8 +553,8 @@ fn read_group_info(path: &Path, group_path: &str) -> GroupInfo {
         )
         .unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
     )
     .unwrap();

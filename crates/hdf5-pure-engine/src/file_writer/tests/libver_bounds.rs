@@ -171,7 +171,7 @@ fn write_bounded(bounds: Option<(LibVer, LibVer)>) -> Result<Vec<u8>, FormatErro
 fn layout_message_version(bytes: &[u8], path: &str) -> u8 {
     let sb = superblock::read(bytes).unwrap().superblock;
     let addr = group_v2::resolve_path_any_from_bytes(
-        PhysicalBytes::new(bytes, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(bytes, AddressMap::from_effective_base(sb.base_address())),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -183,8 +183,8 @@ fn layout_message_version(bytes: &[u8], path: &str) -> u8 {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();

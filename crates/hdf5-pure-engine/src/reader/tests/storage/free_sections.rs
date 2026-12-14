@@ -338,7 +338,7 @@ fn assert_current_file_space_metadata(file: &File) -> u64 {
     );
     snapshot
         .superblock()
-        .superblock_extension_address
+        .superblock_extension_address()
         .unwrap()
         .get()
 }
@@ -367,7 +367,7 @@ fn malformed_file_space_info_is_reported(
     let file = File::open(&path).unwrap();
     let extension = file
         .superblock()
-        .superblock_extension_address
+        .superblock_extension_address()
         .unwrap()
         .get();
     drop(file);
@@ -412,7 +412,7 @@ fn invalid_file_space_metadata_returns_the_format_error(
         File::from_bytes(bytes.clone())
             .unwrap()
             .superblock()
-            .superblock_extension_address
+            .superblock_extension_address()
             .unwrap()
             .get(),
     )
@@ -460,7 +460,7 @@ fn an_extension_without_file_space_info_has_no_recorded_settings(
         File::from_bytes(bytes.clone())
             .unwrap()
             .superblock()
-            .superblock_extension_address
+            .superblock_extension_address()
             .unwrap()
             .get(),
     )
@@ -489,7 +489,7 @@ fn unreadable_extension_returns_a_source_error_without_preventing_dataset_reads(
     let extension = File::from_bytes(bytes.clone())
         .unwrap()
         .superblock()
-        .superblock_extension_address
+        .superblock_extension_address()
         .unwrap()
         .get();
     let file = File::from_source(UnreadableExtension {
@@ -598,10 +598,10 @@ fn corrupted_manager_checksums_return_the_decode_error(
     }
     let file = File::open(&path).unwrap();
     let report = file.persisted_free_sections().unwrap().unwrap();
-    let base = file.superblock().base_address;
+    let base = file.superblock().base_address();
     let widths = FormatWidths {
-        offsets: file.superblock().offset_size,
-        lengths: file.superblock().length_size,
+        offsets: file.superblock().offset_size(),
+        lengths: file.superblock().length_size(),
     };
     let address =
         usize::try_from(base.resolve(report.managers()[0].address()).unwrap().get()).unwrap();
@@ -687,7 +687,7 @@ fn relocated_sources_preserve_stored_section_coordinates(
     std::fs::write(&relocated_path, &relocated).unwrap();
     let file = reader_test_util::open(&relocated_path, backend).unwrap();
     assert_eq!(
-        file.superblock().base_address.get(),
+        file.superblock().base_address().get(),
         u64::try_from(encoded_base).unwrap()
     );
     assert_eq!(

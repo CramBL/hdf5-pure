@@ -32,14 +32,14 @@ fn buffered_and_streaming_traversals_report_the_header_libhdf5_reports(
     let pure = File::open(&path).unwrap();
     let superblock = pure.superblock();
     let address = superblock
-        .base_address
-        .resolve(superblock.root_group_address)
+        .base_address()
+        .resolve(superblock.root_group_address())
         .unwrap();
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
-    let base = superblock.base_address;
+    let base = superblock.base_address();
     pure.close().unwrap();
 
     let buffered = hdf5_pure_metadata::__private::object_header::parse_with_base(

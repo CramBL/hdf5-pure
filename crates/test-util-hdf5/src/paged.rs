@@ -169,7 +169,7 @@ pub fn write_contiguous_i32(path: &Path, page_size: u64, persist: bool, len: i32
 /// at or before the end-of-allocation.
 pub fn assert_consistent(path: &Path, page_size: u64) {
     let file = File::open(path).unwrap();
-    let eoa = std::fs::metadata(path).unwrap().len() - file.superblock().base_address.get();
+    let eoa = std::fs::metadata(path).unwrap().len() - file.superblock().base_address().get();
     assert_eq!(eoa % page_size, 0, "file is a whole number of pages");
 
     assert_eq!(
@@ -216,7 +216,7 @@ pub fn assert_consistent(path: &Path, page_size: u64) {
 pub fn assert_pages_homogeneous(path: &Path, page: u64, datasets: &[&str]) {
     let bytes = std::fs::read(path).unwrap();
     let f = File::open(path).unwrap();
-    let base = f.superblock().base_address.get();
+    let base = f.superblock().base_address().get();
     let mut raw = Vec::new();
     for name in datasets {
         raw.extend(file_space::raw_extents(&f, name));

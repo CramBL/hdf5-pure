@@ -60,8 +60,8 @@ pub(super) fn check(
     let file = open(&path);
     let base = fs::read(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
-    assert_eq!(file.superblock().offset_size, widths.offsets);
-    assert_eq!(file.superblock().length_size, widths.lengths);
+    assert_eq!(file.superblock().offset_size(), widths.offsets);
+    assert_eq!(file.superblock().length_size(), widths.lengths);
     assert_eq!(dataset.chunk_index().unwrap(), Some(index));
     assert_eq!(dataset.read_i32().unwrap(), initial);
     let original = dataset.chunks().unwrap().into_iter().next();

@@ -70,11 +70,11 @@ fn a_superblock_reports_the_flags_the_c_library_wrote(
     assert_eq!(sb.version(), version);
     if version == SuperblockVersion::One {
         assert_eq!(
-            sb.indexed_storage_internal_node_k,
+            sb.indexed_storage_internal_node_k(),
             Some(u16::try_from(indexed_storage_k).unwrap())
         );
     } else {
-        assert_eq!(sb.indexed_storage_internal_node_k, None);
+        assert_eq!(sb.indexed_storage_internal_node_k(), None);
     }
     assert_eq!(sb.consistency_flags(), SuperblockStatusFlags::new());
     assert_eq!(

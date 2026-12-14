@@ -256,7 +256,7 @@ fn root_attribute_edit_rejects_a_corrupted_header_checksum() {
     writer.write(&path).unwrap();
     let file = File::open(&path).unwrap();
     let root = usize::try_from(
-        file.resolve_address(file.superblock().root_group_address)
+        file.resolve_address(file.superblock().root_group_address())
             .unwrap()
             .get(),
     )

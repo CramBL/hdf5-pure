@@ -47,8 +47,9 @@ use hdf5_pure::{
     ChunkCacheStats, File, FileAccessProperties, FileBuilder, FileSpaceStrategy, MaxExtent,
     SyncPolicy,
 };
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::__private::SuperblockStatus;
-use hdf5_pure_core::{BaseAddress, PhysicalAddress};
+use hdf5_pure_core::{BaseAddress, EofAddress, PhysicalAddress};
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkIndexLayout;
@@ -497,8 +498,8 @@ fn assert_resource_index_unallocated(path: &Path) {
     let dataset = file.dataset("d").unwrap();
     assert_eq!(dataset.shape().unwrap(), [0]);
     let widths = FormatWidths::from_sizes(
-        file.superblock().offset_size.get(),
-        file.superblock().length_size.get(),
+        file.superblock().offset_size().get(),
+        file.superblock().length_size().get(),
     )
     .unwrap();
     drop(dataset);
@@ -2585,8 +2586,8 @@ fn writing_a_large_referenced_datatype_has_bounded_allocations() {
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
     )
     .unwrap();
@@ -2998,8 +2999,8 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
     let mut superblock = file.superblock().clone();
     let mut info = file.file_space_info().unwrap().unwrap();
     let widths = FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     };
     file.close().unwrap();
     let mut bytes = std::fs::read(path).unwrap();
@@ -3027,9 +3028,10 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
     let header_len = header.build().len();
     let capacity = header_len + (chunks - 1) * piece.len();
     let end = (start + capacity).div_ceil(4_096) * 4_096;
-    superblock.eof_address = u64::try_from(end).unwrap();
-    superblock.superblock_extension_address =
-        Some(RelativeAddress::new(u64::try_from(start).unwrap()));
+    superblock.set_eof_address(EofAddress::new(u64::try_from(end).unwrap()));
+    superblock.set_superblock_extension_address(Some(RelativeAddress::new(
+        u64::try_from(start).unwrap(),
+    )));
     info.eoa_pre_fsm = Some(hdf5_pure::DecodedRelativeAddress::Defined(
         RelativeAddress::new(u64::try_from(end).unwrap()),
     ));
@@ -3102,7 +3104,7 @@ fn large_page_small_creation_bounds_padding_allocation(#[case] page: u64) {
         file.dataset("values").unwrap().read_i32().unwrap(),
         [3, 5, 7, 11]
     );
-    assert!(file.superblock().eof_address >= 2 * page);
+    assert!(file.superblock().eof_address().get() >= 2 * page);
     assert!(
         file.persisted_free_sections()
             .unwrap()

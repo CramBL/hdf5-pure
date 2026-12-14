@@ -257,8 +257,8 @@ fn dense_metadata_copies_and_heaps_preserve_native_values_and_widths(
         file.dataset("strings").unwrap().read_string().unwrap(),
         ["delta", "ε", ""]
     );
-    assert_eq!(file.superblock().offset_size, offsets);
-    assert_eq!(file.superblock().length_size, lengths);
+    assert_eq!(file.superblock().offset_size(), offsets);
+    assert_eq!(file.superblock().length_size(), lengths);
     drop(group);
     file.close().unwrap();
     {
@@ -449,9 +449,9 @@ fn nonpersistent_page_and_userblock_preserve_narrow_native_values_and_domains(
             .unwrap();
         file.commit().unwrap();
         assert_eq!(target.read_i32().unwrap(), (0..end).collect::<Vec<_>>());
-        assert_eq!(file.superblock().base_address.get(), base);
-        assert_eq!(file.superblock().offset_size, offsets);
-        assert_eq!(file.superblock().length_size, lengths);
+        assert_eq!(file.superblock().base_address().get(), base);
+        assert_eq!(file.superblock().offset_size(), offsets);
+        assert_eq!(file.superblock().length_size(), lengths);
         drop(target);
         file.close().unwrap();
         let native = file::libhdf5_open(&path);
@@ -530,7 +530,7 @@ fn failed_narrow_commits_keep_the_published_root_and_live_values(
     edited.commit().unwrap();
     edited.close().unwrap();
     let edited = File::open_rw_with_options(&path, access).unwrap();
-    let root = edited.superblock().root_group_address;
+    let root = edited.superblock().root_group_address();
     edited
         .root()
         .create_dataset("pending", |dataset| {
@@ -567,7 +567,7 @@ fn failed_narrow_commits_keep_the_published_root_and_live_values(
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].1, 3);
     assert!(failed[0].0 > 3);
-    assert_eq!(edited.superblock().root_group_address, root);
+    assert_eq!(edited.superblock().root_group_address(), root);
     assert_eq!(edited.dataset("series").unwrap().read_i32().unwrap(), [0]);
     assert_eq!(
         edited.dataset("shared").unwrap().read_i32().unwrap(),
@@ -575,7 +575,7 @@ fn failed_narrow_commits_keep_the_published_root_and_live_values(
     );
     drop(edited);
     let reopened = File::open_rw_with_options(&path, access).unwrap();
-    assert_eq!(reopened.superblock().root_group_address, root);
+    assert_eq!(reopened.superblock().root_group_address(), root);
     let mut datasets = reopened.root().datasets().unwrap();
     datasets.sort();
     assert_eq!(datasets, ["series", "shared", "shared_alias"]);
@@ -679,13 +679,13 @@ fn assert_reference_attribute_storage(file: &File, bytes: &[u8], site: Reference
         return;
     }
     let widths = FormatWidths {
-        offsets: file.superblock().offset_size,
-        lengths: file.superblock().length_size,
+        offsets: file.superblock().offset_size(),
+        lengths: file.superblock().length_size(),
     };
     let region = WriteEngine::gather_oh_messages(
         &BytesSource::new(bytes),
         PhysicalAddress::new(file.root().header_address().unwrap()),
-        AddressMap::from_effective_base(file.superblock().base_address),
+        AddressMap::from_effective_base(file.superblock().base_address()),
         widths,
     )
     .unwrap();
@@ -814,14 +814,14 @@ fn assert_dense(file: &File, dense: bool) {
     let bytes = file.disk_bytes().unwrap();
     let source = BytesSource::new(bytes.as_slice());
     let widths = FormatWidths {
-        offsets: file.superblock().offset_size,
-        lengths: file.superblock().length_size,
+        offsets: file.superblock().offset_size(),
+        lengths: file.superblock().length_size(),
     };
     let address = file.group("g").unwrap().header_address().unwrap();
     let region = WriteEngine::gather_oh_messages(
         &source,
         PhysicalAddress::new(address),
-        AddressMap::from_effective_base(file.superblock().base_address),
+        AddressMap::from_effective_base(file.superblock().base_address()),
         widths,
     )
     .unwrap();
@@ -944,8 +944,8 @@ fn numeric_lifecycle(
         let sections = edited.reusable_free_sections().unwrap();
         assert_eq!(stats.reusable_free_bytes(), sections.free_bytes());
         assert_eq!(stats.logical_size(), edited.file_size());
-        assert_eq!(edited.superblock().offset_size, offsets);
-        assert_eq!(edited.superblock().length_size, lengths);
+        assert_eq!(edited.superblock().offset_size(), offsets);
+        assert_eq!(edited.superblock().length_size(), lengths);
         drop(series);
         drop(group);
         edited.close().unwrap();

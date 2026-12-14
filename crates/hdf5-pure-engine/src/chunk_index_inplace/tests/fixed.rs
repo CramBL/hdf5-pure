@@ -56,8 +56,8 @@ fn fixed_array_appends_preserve_finite_values_and_widths(
         file.dataset("d").unwrap().read_i32().unwrap(),
         (0..9).collect::<Vec<_>>()
     );
-    assert_eq!(file.superblock().offset_size, offsets);
-    assert_eq!(file.superblock().length_size, lengths);
+    assert_eq!(file.superblock().offset_size(), offsets);
+    assert_eq!(file.superblock().length_size(), lengths);
     file.close().unwrap();
 }
 
@@ -373,7 +373,7 @@ fn hidden_fixed_array_records_require_exclusive_ownership(#[case] overlap: Hidde
         .next()
         .unwrap()
         .unwrap();
-    let root = store.superblock.root_group_address.get();
+    let root = store.superblock.root_group_address().get();
     let (address, previous_end) = match overlap {
         HiddenOverlap::Root => {
             let walk =
@@ -904,7 +904,7 @@ fn fixture_with_geometry(
     let dataset = image.append(&v2_bytes::Header::new().messages(messages).build());
     let root_walk = walk_v2_object_header(
         &store,
-        PhysicalAddress::new(store.superblock.root_group_address.get()),
+        PhysicalAddress::new(store.superblock.root_group_address().get()),
         widths,
     )
     .unwrap();

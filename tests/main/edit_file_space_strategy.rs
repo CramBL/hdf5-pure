@@ -130,8 +130,8 @@ fn persisted_free_space_is_not_reused_under_a_strategy_without_a_free_space_mana
         let file = File::open(&path).unwrap();
         (
             file.superblock()
-                .base_address
-                .resolve(file.superblock().superblock_extension_address.unwrap())
+                .base_address()
+                .resolve(file.superblock().superblock_extension_address().unwrap())
                 .unwrap()
                 .get(),
             file.file_space_info().unwrap().unwrap(),
@@ -194,8 +194,8 @@ fn unreadable_file_space_strategy_is_rejected_before_mutation(#[case] strategy: 
         let file = File::open(&path).unwrap();
         let superblock = file.superblock();
         superblock
-            .base_address
-            .resolve(superblock.superblock_extension_address.unwrap())
+            .base_address()
+            .resolve(superblock.superblock_extension_address().unwrap())
             .unwrap()
             .get()
     };
@@ -218,8 +218,8 @@ fn editing_a_non_persisting_version_0_file_reuses_a_deleted_extent() {
         let file = File::open(&path).unwrap();
         let superblock = file.superblock();
         superblock
-            .base_address
-            .resolve(superblock.superblock_extension_address.unwrap())
+            .base_address()
+            .resolve(superblock.superblock_extension_address().unwrap())
             .unwrap()
             .get()
     };

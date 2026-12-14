@@ -143,8 +143,8 @@ fn native_pipeline_body(path: &Path) -> OwnedBody {
         AccessMode::ReadOnly,
         at,
         FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
+            offsets: superblock.offset_size(),
+            lengths: superblock.length_size(),
         },
     )
     .unwrap();

@@ -64,7 +64,7 @@ fn fixed_width_root_updates_reach_stable_physical_length(
         file.close().unwrap();
         file = File::open_rw_with_options(&path, options).unwrap();
     }
-    let root = file.superblock().root_group_address;
+    let root = file.superblock().root_group_address();
     let mut lengths = Vec::new();
     let mut closed_lengths = Vec::new();
     for generation in 0..12 {
@@ -79,7 +79,7 @@ fn fixed_width_root_updates_reach_stable_physical_length(
         lengths.push(fs::metadata(&path).unwrap().len());
         let sections = file.reusable_free_sections().unwrap();
         let root_addr =
-            file.superblock().base_address.get() + file.superblock().root_group_address.get();
+            file.superblock().base_address().get() + file.superblock().root_group_address().get();
         if threshold > 1 && !tracked {
             assert!(
                 sections
@@ -94,7 +94,7 @@ fn fixed_width_root_updates_reach_stable_physical_length(
             closed_lengths.push(fs::metadata(&path).unwrap().len());
             file = File::open_rw_with_options(&path, options).unwrap();
             if threshold > 1 && !tracked {
-                assert_eq!(file.superblock().root_group_address, root);
+                assert_eq!(file.superblock().root_group_address(), root);
             }
         }
     }
@@ -113,7 +113,7 @@ fn fixed_width_root_updates_reach_stable_physical_length(
     file.close().unwrap();
     let file = File::open(&path).unwrap();
     if threshold > 1 && !tracked {
-        assert_eq!(file.superblock().root_group_address, root);
+        assert_eq!(file.superblock().root_group_address(), root);
     }
     assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
     assert_eq!(
@@ -141,13 +141,13 @@ fn ordinary_root_relocation_remains_available(#[case] threshold: u64, #[case] va
     builder.set_attr("generation", AttrValue::I64(-1));
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
-    let old_root = file.superblock().root_group_address;
+    let old_root = file.superblock().root_group_address();
     file.root().set_attr("generation", value.clone()).unwrap();
     file.commit().unwrap();
     assert_eq!(file.root().attrs().unwrap()["generation"], value);
     file.close().unwrap();
     let file = File::open(&path).unwrap();
-    assert_ne!(file.superblock().root_group_address, old_root);
+    assert_ne!(file.superblock().root_group_address(), old_root);
     file.persisted_free_sections().unwrap().unwrap();
 }
 
@@ -165,14 +165,14 @@ fn root_reclamation_skips_reference_bearing_files() {
     builder.create_dataset("refs").with_path_references(&[""]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
-    let old_root = file.superblock().root_group_address;
+    let old_root = file.superblock().root_group_address();
     file.root()
         .set_attr("generation", AttrValue::I64(7))
         .unwrap();
     file.commit().unwrap();
     file.close().unwrap();
     let file = File::open(&path).unwrap();
-    assert_ne!(file.superblock().root_group_address, old_root);
+    assert_ne!(file.superblock().root_group_address(), old_root);
     let refs = file.dataset("refs").unwrap().dereference().unwrap();
     let [Object::Group(root)] = refs.as_slice() else {
         panic!("expected a reference to the root, got {refs:?}");
@@ -214,10 +214,10 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
     }
     builder.write(&path).unwrap();
     let file = File::open(&path).unwrap();
-    let root = file.superblock().root_group_address;
+    let root = file.superblock().root_group_address();
     let tail = file
         .superblock()
-        .superblock_extension_address
+        .superblock_extension_address()
         .unwrap()
         .get();
     drop(file);
@@ -293,7 +293,7 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
         assert_eq!(dataset.attrs().unwrap()["seen"], AttrValue::I64(9));
     } else {
         assert_eq!(
-            file.superblock().root_group_address == root,
+            file.superblock().root_group_address() == root,
             !updated || reclaimed
         );
     }
@@ -328,7 +328,7 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     file.close().unwrap();
     let bytes = fs::read(&path).unwrap();
     let file = File::open(&path).unwrap();
-    let root = file.superblock().root_group_address.get();
+    let root = file.superblock().root_group_address().get();
     let info = file.file_space_info().unwrap().unwrap();
     let manager = info
         .manager_addrs

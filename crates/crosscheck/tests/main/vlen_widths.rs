@@ -190,8 +190,8 @@ fn repack_preserves_eight_byte_output_widths_for_variable_length_sources(
     }
     hdf5_pure::repack(&source, &destination, &RepackOptions::new()).unwrap();
     let pure = hdf5_pure::File::open(&destination).unwrap();
-    assert_eq!(pure.superblock().offset_size, OffsetWidth::Eight);
-    assert_eq!(pure.superblock().length_size, LengthWidth::Eight);
+    assert_eq!(pure.superblock().offset_size(), OffsetWidth::Eight);
+    assert_eq!(pure.superblock().length_size(), LengthWidth::Eight);
     pure.close().unwrap();
     let file = libhdf5::File::open(&destination).unwrap();
     assert_eq!(

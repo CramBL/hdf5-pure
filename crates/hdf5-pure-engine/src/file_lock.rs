@@ -402,6 +402,7 @@ mod tests {
 
     use hdf5_pure_core::__private::{SuperblockFields, SuperblockStatus, SuperblockStatusFlagsExt};
     use hdf5_pure_core::BaseAddress;
+    use hdf5_pure_core::EofAddress;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
     use hdf5_pure_core::RelativeAddress;
@@ -467,7 +468,7 @@ mod tests {
             offset_size: OffsetWidth::Eight,
             length_size: LengthWidth::Eight,
             base_address: BaseAddress::ZERO,
-            eof_address: 0,
+            eof_address: EofAddress::new(0),
             root_group_address: RelativeAddress::ZERO,
             group_leaf_node_k: None,
             group_internal_node_k: None,

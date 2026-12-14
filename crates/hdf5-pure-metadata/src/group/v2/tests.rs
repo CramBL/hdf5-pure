@@ -235,8 +235,8 @@ fn structure_errors_preserve_their_format_variant() {
 
 fn test_widths(superblock: &Superblock) -> FormatWidths {
     FormatWidths {
-        offsets: superblock.offset_size,
-        lengths: superblock.length_size,
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
     }
 }
 
@@ -504,7 +504,10 @@ fn path_not_found_v2() {
     let sb = superblock::read(file_data).unwrap().superblock;
 
     let err = resolve_path_any_from_bytes(
-        PhysicalBytes::new(file_data, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(
+            file_data,
+            AddressMap::from_effective_base(sb.base_address()),
+        ),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -748,7 +751,7 @@ fn dense_image() -> (Vec<u8>, ObjectHeader, LinkInfoMessage, FormatWidths) {
     let header = object_header::parse(
         &image,
         AccessMode::ReadOnly,
-        sb.root_group_address.get().to_usize().unwrap(),
+        sb.root_group_address().get().to_usize().unwrap(),
         widths,
     )
     .unwrap();

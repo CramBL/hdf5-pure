@@ -303,7 +303,7 @@ fn later_parent_failure_preserves_a_published_prefix_and_the_prior_journal() {
     let end = engine.image().len();
     let root = engine
         .address_map()
-        .to_physical(engine.superblock().root_group_address)
+        .to_physical(engine.superblock().root_group_address())
         .unwrap();
     let pending = RootRetirement::new(root, Vec::new()).into_pending_frees(Vec::new(), end);
     let failure = engine

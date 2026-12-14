@@ -53,7 +53,7 @@ fn oom_chunked_string_huge_elem_is_refused() {
     let file = File::from_bytes(bytes).expect("file parses; only the data read is malformed");
 
     // Walking metadata must not allocate or panic.
-    assert_eq!(file.superblock().eof_address, extent);
+    assert_eq!(file.superblock().eof_address().get(), extent);
     let root = file.root();
 
     let dataset = find_first_dataset(&file, &root).expect("fixture has a dataset");
@@ -75,7 +75,7 @@ fn zero_width_fuzz_fixture_reports_invalid_datatype_version() {
 
     let file = File::from_bytes(bytes).expect("file parses; only the datatype is malformed");
 
-    assert_eq!(file.superblock().eof_address, extent);
+    assert_eq!(file.superblock().eof_address().get(), extent);
     let root = file.root();
 
     let dataset = find_first_dataset(&file, &root).expect("fixture has a dataset");

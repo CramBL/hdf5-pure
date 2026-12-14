@@ -173,7 +173,7 @@ fn paged_non_persist_supports_staged_append() {
         file.dataset("d").unwrap().read_i32().unwrap(),
         (0..103).collect::<Vec<i32>>()
     );
-    assert_eq!(file.superblock().eof_address % PAGE, 0);
+    assert_eq!(file.superblock().eof_address().get() % PAGE, 0);
 }
 
 /// A bounded session that appends nothing must not grow or re-page the file.

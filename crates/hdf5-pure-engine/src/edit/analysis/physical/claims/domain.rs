@@ -39,7 +39,7 @@ impl AnalysisPhase<'_> {
         }
         let original = ObjectId::resolve(
             self.engine.address_map(),
-            self.engine.superblock().root_group_address,
+            self.engine.superblock().root_group_address(),
         )?;
         let session = self.engine.context.allocations.session();
         let claims = self.physical_claims(source)?;
@@ -86,7 +86,7 @@ impl AnalysisPhase<'_> {
         }
         let Ok(original) = ObjectId::resolve(
             self.engine.address_map(),
-            self.engine.superblock().root_group_address,
+            self.engine.superblock().root_group_address(),
         ) else {
             return Ok(Some(DomainUnavailable::Root));
         };

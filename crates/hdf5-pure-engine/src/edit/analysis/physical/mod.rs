@@ -78,7 +78,7 @@ impl PhysicalStorage {
     fn read(engine: &WriteEngine) -> Self {
         let mut storage = Self {
             physical_size: engine.image().len(),
-            logical_eoa: engine.superblock().eof_address,
+            logical_eoa: engine.superblock().eof_address().get(),
             file: Vec::new(),
             metadata_capacity: Vec::new(),
             non_live: Vec::new(),
@@ -146,18 +146,18 @@ impl PhysicalStorage {
         if located.address != engine.context.signature()
             || located.widths != engine.widths()
             || located.superblock.version() != current.version()
-            || located.superblock.base_address != current.base_address
-            || located.superblock.eof_address != current.eof_address
-            || located.superblock.root_group_address != current.root_group_address
-            || located.superblock.superblock_extension_address
-                != current.superblock_extension_address
+            || located.superblock.base_address() != current.base_address()
+            || located.superblock.eof_address() != current.eof_address()
+            || located.superblock.root_group_address() != current.root_group_address()
+            || located.superblock.superblock_extension_address()
+                != current.superblock_extension_address()
         {
             self.complete = false;
             return;
         }
         for address in [
-            located.superblock.free_space_address,
-            located.superblock.driver_info_address,
+            located.superblock.free_space_address(),
+            located.superblock.driver_info_address(),
         ]
         .into_iter()
         .flatten()
@@ -167,7 +167,7 @@ impl PhysicalStorage {
             }
         }
         let Some(extension) = current
-            .superblock_extension_address
+            .superblock_extension_address()
             .filter(|address| !address.is_undefined(engine.widths().offsets))
         else {
             return;

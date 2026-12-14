@@ -5,10 +5,104 @@ use hdf5_pure_core::__private::{
     SuperblockExt, SuperblockFields, SuperblockStatus, SuperblockStatusFlagsExt,
 };
 use hdf5_pure_core::{
-    BaseAddress, FormatError, LengthWidth, OffsetWidth, RelativeAddress, Superblock,
+    BaseAddress, EofAddress, FormatError, LengthWidth, OffsetWidth, RelativeAddress, Superblock,
     SuperblockStatusFlag, SuperblockStatusFlags, SuperblockVersion,
 };
 use rstest::rstest;
+
+#[test]
+fn superblock_getters_evaluate_in_const_and_return_encoded_values() {
+    const SUPERBLOCK: Superblock = SuperblockFields {
+        status: SuperblockStatus::Three(0x05),
+        offset_size: OffsetWidth::Four,
+        length_size: LengthWidth::Two,
+        base_address: BaseAddress::new(512),
+        eof_address: EofAddress::new(4096),
+        root_group_address: RelativeAddress::new(96),
+        group_leaf_node_k: Some(4),
+        group_internal_node_k: Some(16),
+        indexed_storage_internal_node_k: Some(32),
+        free_space_address: Some(RelativeAddress::new(128)),
+        driver_info_address: Some(RelativeAddress::new(256)),
+        superblock_extension_address: Some(RelativeAddress::new(384)),
+        checksum: Some(0x1234_5678),
+    }
+    .build();
+
+    const VERSION: SuperblockVersion = SUPERBLOCK.version();
+    const FLAGS: SuperblockStatusFlags = SUPERBLOCK.consistency_flags();
+    const OFFSET_SIZE: OffsetWidth = SUPERBLOCK.offset_size();
+    const LENGTH_SIZE: LengthWidth = SUPERBLOCK.length_size();
+    const BASE_ADDRESS: BaseAddress = SUPERBLOCK.base_address();
+    const EOF_ADDRESS: EofAddress = SUPERBLOCK.eof_address();
+    const ROOT_GROUP_ADDRESS: RelativeAddress = SUPERBLOCK.root_group_address();
+    const GROUP_LEAF_NODE_K: Option<u16> = SUPERBLOCK.group_leaf_node_k();
+    const GROUP_INTERNAL_NODE_K: Option<u16> = SUPERBLOCK.group_internal_node_k();
+    const INDEXED_STORAGE_INTERNAL_NODE_K: Option<u16> =
+        SUPERBLOCK.indexed_storage_internal_node_k();
+    const FREE_SPACE_ADDRESS: Option<RelativeAddress> = SUPERBLOCK.free_space_address();
+    const DRIVER_INFO_ADDRESS: Option<RelativeAddress> = SUPERBLOCK.driver_info_address();
+    const SUPERBLOCK_EXTENSION_ADDRESS: Option<RelativeAddress> =
+        SUPERBLOCK.superblock_extension_address();
+    const CHECKSUM: Option<u32> = SUPERBLOCK.checksum();
+
+    const {
+        assert!(VERSION.get() == 3);
+        assert!(FLAGS.bits() == 0x05);
+        assert!(OFFSET_SIZE.get() == 4);
+        assert!(LENGTH_SIZE.get() == 2);
+        assert!(BASE_ADDRESS.get() == 512);
+        assert!(EOF_ADDRESS.get() == 4096);
+        assert!(ROOT_GROUP_ADDRESS.get() == 96);
+        assert!(matches!(GROUP_LEAF_NODE_K, Some(4)));
+        assert!(matches!(GROUP_INTERNAL_NODE_K, Some(16)));
+        assert!(matches!(INDEXED_STORAGE_INTERNAL_NODE_K, Some(32)));
+        assert!(matches!(FREE_SPACE_ADDRESS, Some(addr) if addr.get() == 128));
+        assert!(matches!(DRIVER_INFO_ADDRESS, Some(addr) if addr.get() == 256));
+        assert!(matches!(SUPERBLOCK_EXTENSION_ADDRESS, Some(addr) if addr.get() == 384));
+        assert!(matches!(CHECKSUM, Some(0x1234_5678)));
+    }
+    assert_eq!(VERSION, SuperblockVersion::Three);
+    assert_eq!(FLAGS, SuperblockStatusFlags::swmr_write_marked());
+    assert_eq!(OFFSET_SIZE, OffsetWidth::Four);
+    assert_eq!(LENGTH_SIZE, LengthWidth::Two);
+    assert_eq!(BASE_ADDRESS, BaseAddress::new(512));
+    assert_eq!(EOF_ADDRESS, EofAddress::new(4096));
+    assert_eq!(ROOT_GROUP_ADDRESS, RelativeAddress::new(96));
+    assert_eq!(GROUP_LEAF_NODE_K, Some(4));
+    assert_eq!(GROUP_INTERNAL_NODE_K, Some(16));
+    assert_eq!(INDEXED_STORAGE_INTERNAL_NODE_K, Some(32));
+    assert_eq!(FREE_SPACE_ADDRESS, Some(RelativeAddress::new(128)));
+    assert_eq!(DRIVER_INFO_ADDRESS, Some(RelativeAddress::new(256)));
+    assert_eq!(
+        SUPERBLOCK_EXTENSION_ADDRESS,
+        Some(RelativeAddress::new(384))
+    );
+    assert_eq!(CHECKSUM, Some(0x1234_5678));
+}
+
+#[test]
+fn superblock_ext_field_setters_update_targeted_fields() {
+    let mut superblock = sample_superblock(SuperblockStatus::Three(0));
+    superblock.set_offset_size(OffsetWidth::Four);
+    superblock.set_length_size(LengthWidth::Two);
+    superblock.set_base_address(BaseAddress::new(1024));
+    superblock.set_eof_address(EofAddress::new(8192));
+    superblock.set_root_group_address(RelativeAddress::new(200));
+    superblock.set_superblock_extension_address(Some(RelativeAddress::new(600)));
+    superblock.set_checksum(Some(0xDEAD_BEEF));
+
+    assert_eq!(superblock.offset_size(), OffsetWidth::Four);
+    assert_eq!(superblock.length_size(), LengthWidth::Two);
+    assert_eq!(superblock.base_address(), BaseAddress::new(1024));
+    assert_eq!(superblock.eof_address(), EofAddress::new(8192));
+    assert_eq!(superblock.root_group_address(), RelativeAddress::new(200));
+    assert_eq!(
+        superblock.superblock_extension_address(),
+        Some(RelativeAddress::new(600))
+    );
+    assert_eq!(superblock.checksum(), Some(0xDEAD_BEEF));
+}
 
 #[test]
 fn superblock_version_and_status_flag_hash_consistently_with_equality() {
@@ -105,7 +199,7 @@ fn sample_superblock(status: SuperblockStatus) -> Superblock {
         offset_size: OffsetWidth::Eight,
         length_size: LengthWidth::Eight,
         base_address: BaseAddress::new(512),
-        eof_address: 4096,
+        eof_address: EofAddress::new(4096),
         root_group_address: RelativeAddress::new(96),
         group_leaf_node_k: Some(4),
         group_internal_node_k: Some(16),

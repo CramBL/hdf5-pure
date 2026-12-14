@@ -37,8 +37,8 @@ pub fn assert_manager_metadata_bytes(path: &Path) -> u64 {
     let reader = File::open(path).unwrap();
     let report = reader.persisted_free_sections().unwrap();
     let widths = FormatWidths {
-        offsets: reader.superblock().offset_size,
-        lengths: reader.superblock().length_size,
+        offsets: reader.superblock().offset_size(),
+        lengths: reader.superblock().length_size(),
     };
     let header_bytes = 18 + u64::from(widths.offsets.get()) + 7 * u64::from(widths.lengths.get());
     let expected = report.as_ref().map_or(0, |report| {
@@ -108,7 +108,8 @@ pub fn assert_persisted_sections(path: &Path) {
         .unwrap()
         .is_some_and(|info| info.persist);
     assert_eq!(report.is_some(), configured, "persistence; {path:?}");
-    let boundary = reader.superblock().eof_address - reader.superblock().base_address.get();
+    let boundary =
+        reader.superblock().eof_address().get() - reader.superblock().base_address().get();
     let rust = report
         .as_ref()
         .map(|report| section_pairs(report.free_sections()))
@@ -224,8 +225,8 @@ fn assert_manager_sections(file: &File, report: &PersistedFreeSections, bytes: &
         defined
     );
     let widths = FormatWidths {
-        offsets: file.superblock().offset_size,
-        lengths: file.superblock().length_size,
+        offsets: file.superblock().offset_size(),
+        lengths: file.superblock().length_size(),
     };
     for manager in report.managers() {
         let expected_role = match info.strategy {

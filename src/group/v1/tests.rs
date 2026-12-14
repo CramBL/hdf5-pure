@@ -214,15 +214,15 @@ fn get_root_sym_table(file_data: &[u8], sb: &crate::superblock::Superblock) -> S
     let root_header = crate::object_header::parse(
         file_data,
         AccessMode::ReadOnly,
-        AddressMap::from_effective_base(sb.base_address)
-            .to_physical(sb.root_group_address)
+        AddressMap::from_effective_base(sb.base_address())
+            .to_physical(sb.root_group_address())
             .unwrap()
             .get()
             .to_usize()
             .unwrap(),
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -230,7 +230,7 @@ fn get_root_sym_table(file_data: &[u8], sb: &crate::superblock::Superblock) -> S
         .message_bodies()
         .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
         .unwrap();
-    body.decode::<SymbolTableMessage>(sb.offset_size)
+    body.decode::<SymbolTableMessage>(sb.offset_size())
         .unwrap()
         .into_value()
 }
@@ -248,8 +248,8 @@ fn integration_simple_dataset_full_traversal() {
         PhysicalBytes::new(file_data, addresses(0)),
         &root_sym,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
         group_leaf_node_k(&sb),
     )
@@ -264,8 +264,8 @@ fn integration_simple_dataset_full_traversal() {
         AccessMode::ReadOnly,
         data_entry.object_header_address.get() as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -273,8 +273,8 @@ fn integration_simple_dataset_full_traversal() {
         file_data,
         &hdr,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     );
     let raw = read_raw_data(file_data, &dl, &ds, &dt).unwrap();

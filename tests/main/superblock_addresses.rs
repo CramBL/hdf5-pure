@@ -23,10 +23,10 @@ fn opened_superblock_retains_encoded_addresses(
     let encoded = std::fs::read(&path).unwrap();
     let file = backend.open(&path).unwrap();
     let metadata = file.superblock();
-    assert_eq!(metadata.base_address.get(), 512);
-    assert_eq!(metadata.eof_address, encoded.len() as u64);
+    assert_eq!(metadata.base_address().get(), 512);
+    assert_eq!(metadata.eof_address().get(), encoded.len() as u64);
     assert_eq!(
-        metadata.root_group_address.get(),
+        metadata.root_group_address().get(),
         superblock::root_header_address(&encoded, 512)
     );
 }
@@ -95,7 +95,7 @@ fn root_relocation_stores_relative_address_in_userblock_image(#[case] libver: Li
     assert_eq!(&encoded[..512], vec![0; 512]);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.superblock().root_group_address.get(),
+        file.superblock().root_group_address().get(),
         superblock::root_header_address(&encoded, 512)
     );
     assert_eq!(

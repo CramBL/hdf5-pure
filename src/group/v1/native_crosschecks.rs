@@ -76,8 +76,8 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
         widths,
     } = superblock::read(bytes.as_slice()).unwrap();
     let addresses = ImageBounds::reconcile(
-        superblock.base_address,
-        superblock.eof_address,
+        superblock.base_address(),
+        superblock.eof_address().get(),
         address.get(),
     )
     .unwrap()
@@ -191,8 +191,8 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
         widths,
     } = superblock::read(bytes.as_slice()).unwrap();
     let addresses = ImageBounds::reconcile(
-        superblock.base_address,
-        superblock.eof_address,
+        superblock.base_address(),
+        superblock.eof_address().get(),
         address.get(),
     )
     .unwrap()

@@ -27,7 +27,7 @@ fn dense_attrs_self_roundtrip() {
     let bytes = fw.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
     let addr = group_v2::resolve_path_any_from_bytes(
-        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address())),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -39,8 +39,8 @@ fn dense_attrs_self_roundtrip() {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -79,15 +79,15 @@ fn dense_attrs_root_group_self_roundtrip() {
     let oh = object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
-        AddressMap::from_effective_base(sb.base_address)
-            .to_physical(sb.root_group_address)
+        AddressMap::from_effective_base(sb.base_address())
+            .to_physical(sb.root_group_address())
             .unwrap()
             .get()
             .to_usize()
             .unwrap(),
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -428,7 +428,7 @@ fn attributes_survive_a_heap_with_nested_indirect_blocks() {
 
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
     let addr = group_v2::resolve_path_any_from_bytes(
-        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address())),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -440,8 +440,8 @@ fn attributes_survive_a_heap_with_nested_indirect_blocks() {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();

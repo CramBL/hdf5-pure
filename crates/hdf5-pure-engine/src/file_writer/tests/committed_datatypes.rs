@@ -76,7 +76,7 @@ fn writer_places_committed_attribute_bodies_with_resolved_addresses(
     let address = group_v2::resolve_path_any_from_bytes(
         PhysicalBytes::new(
             &image,
-            AddressMap::from_effective_base(superblock.base_address),
+            AddressMap::from_effective_base(superblock.base_address()),
         ),
         AccessMode::ReadOnly,
         &superblock,
@@ -123,7 +123,7 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
 
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
     let type_addr = group_v2::resolve_path_any_from_bytes(
-        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address())),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -131,7 +131,7 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
     )
     .unwrap();
     let ds_addr = group_v2::resolve_path_any_from_bytes(
-        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address())),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -143,8 +143,8 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
         AccessMode::ReadOnly,
         ds_addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();
@@ -172,7 +172,7 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
 fn committed_reference_count(bytes: &[u8], path: &str) -> Option<u32> {
     let sb = superblock::read(bytes).unwrap().superblock;
     let addr = group_v2::resolve_path_any_from_bytes(
-        PhysicalBytes::new(bytes, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(bytes, AddressMap::from_effective_base(sb.base_address())),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -184,8 +184,8 @@ fn committed_reference_count(bytes: &[u8], path: &str) -> Option<u32> {
         AccessMode::ReadOnly,
         addr as usize,
         FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
+            offsets: sb.offset_size(),
+            lengths: sb.length_size(),
         },
     )
     .unwrap();

@@ -1,5 +1,6 @@
 use std::io::ErrorKind;
 
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::FileSpaceSettings;
@@ -134,10 +135,10 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
             usize::try_from(collection.end - collection.start).unwrap(),
         )
         .unwrap();
-    let extension = engine.context.superblock().superblock_extension_address;
-    let root = engine.context.superblock().root_group_address;
+    let extension = engine.context.superblock().superblock_extension_address();
+    let root = engine.context.superblock().root_group_address();
     let mut invalid = engine.context.superblock().clone();
-    invalid.superblock_extension_address = Some(RelativeAddress::ZERO);
+    invalid.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = engine.context.propose(invalid).unwrap();
     engine.context.adopt(proposed).unwrap();
     engine
@@ -147,7 +148,7 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
         engine.commit().unwrap_err(),
         "an object does not use a version 2 object header",
     );
-    assert_eq!(engine.context.superblock().root_group_address, root);
+    assert_eq!(engine.context.superblock().root_group_address(), root);
     assert!(
         engine
             .reusable_free_sections()
@@ -167,7 +168,7 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
         bytes
     );
     let mut restored = engine.context.superblock().clone();
-    restored.superblock_extension_address = extension;
+    restored.set_superblock_extension_address(extension);
     let proposed = engine.context.propose(restored).unwrap();
     engine.context.adopt(proposed).unwrap();
     engine

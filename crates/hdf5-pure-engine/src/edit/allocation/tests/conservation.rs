@@ -12,7 +12,9 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::DecodedRelativeAddress;
+use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
@@ -729,8 +731,8 @@ impl Observation {
         let file = File::from_bytes(bytes.to_vec()).unwrap();
         let located = hdf5_pure_metadata::__private::superblock::read(bytes).unwrap();
         let context = FileContext::new(located).unwrap();
-        assert!(context.superblock().eof_address <= u64::try_from(bytes.len()).unwrap());
-        assert_eq!(context.superblock().base_address.get(), 0);
+        assert!(context.superblock().eof_address().get() <= u64::try_from(bytes.len()).unwrap());
+        assert_eq!(context.superblock().base_address().get(), 0);
         let source = BytesSource::new(bytes);
         let addresses = context.address_map();
         let widths = context.widths();
@@ -743,7 +745,7 @@ impl Observation {
         let (report, metadata) = PersistedManagerSet::read(
             bytes,
             ImageFormat::new(widths, addresses),
-            context.superblock().eof_address,
+            context.superblock().eof_address().get(),
             &info,
         )
         .unwrap()
@@ -831,7 +833,7 @@ impl Observation {
             }),
         );
         let root = addresses
-            .to_physical(context.superblock().root_group_address)
+            .to_physical(context.superblock().root_group_address())
             .unwrap()
             .get();
         let root_header = hdf5_pure_metadata::__private::object_header::parse(
@@ -991,9 +993,9 @@ impl Observation {
         assert_disjoint(&mut raw_live, "complete live allocations");
         for range in raw_live {
             assert!(
-                range.end() <= context.superblock().eof_address,
+                range.end() <= context.superblock().eof_address().get(),
                 "complete allocation {range:?} exceeds published EOF {}",
-                context.superblock().eof_address
+                context.superblock().eof_address().get()
             );
             assert!(
                 range.end() <= u64::try_from(bytes.len()).unwrap(),
@@ -1008,7 +1010,7 @@ impl Observation {
             page_size,
             live,
             values,
-            eof: context.superblock().eof_address,
+            eof: context.superblock().eof_address().get(),
             index_defined,
             element_blocks,
             element_size,
@@ -1291,7 +1293,7 @@ fn replace_free_sections(original: &[u8], coverage: &Coverage) -> Vec<u8> {
         .to_bytes()
         .unwrap();
     extents::replace_space_info(&mut bytes, &context, extension, &encoded);
-    superblock.eof_address = u64::try_from(bytes.len()).unwrap();
+    superblock.set_eof_address(EofAddress::new(u64::try_from(bytes.len()).unwrap()));
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()

@@ -77,7 +77,8 @@ fn retry_records_all_referenced_ea_blocks(
         hdf5_pure_metadata::__private::superblock::read(image)
             .unwrap()
             .superblock
-            .eof_address
+            .eof_address()
+            .get()
     };
     assert!(recorded_eof(&base) < recorded_eof(&payloads));
     assert!(recorded_eof(&payloads) <= payloads.len() as u64);

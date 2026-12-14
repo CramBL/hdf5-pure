@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicU64;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
@@ -643,7 +644,7 @@ pub(in crate::edit) fn assert_hard_link_undo(path: &Path, buffering: WriteBuffer
     let mut s = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     s.set_write_buffering(buffering).unwrap();
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
+    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     for (name, data) in [("/aa", [9, 9, 9]), ("/bb", [8, 8, 8])] {
@@ -840,7 +841,7 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
                 })
         );
     }
-    let mut meta_pages: Vec<u64> = vec![s.context.superblock().base_address.get() / PAGE];
+    let mut meta_pages: Vec<u64> = vec![s.context.superblock().base_address().get() / PAGE];
     for range in &index_spans {
         for p in (range.start().get() / PAGE)..=((range.end().get() - 1) / PAGE) {
             meta_pages.push(p);
@@ -884,9 +885,9 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
 /// bytes or header properties differ.
 pub(in crate::edit) fn assert_extension_records(source: &impl Source) {
     let located = superblock::read(&SourceReader::new(source)).unwrap();
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
     let extension = addresses
-        .to_physical(located.superblock.superblock_extension_address.unwrap())
+        .to_physical(located.superblock.superblock_extension_address().unwrap())
         .unwrap()
         .get();
     let region = WriteEngine::gather_oh_messages(

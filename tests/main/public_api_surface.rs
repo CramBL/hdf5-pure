@@ -22,6 +22,7 @@ use core::num::NonZeroU64;
 use hdf5_pure::AddressRange;
 use hdf5_pure::CharacterSet;
 use hdf5_pure::Datatype;
+use hdf5_pure::EofAddress;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FilterDisposition;
 use hdf5_pure::FilterId;
@@ -57,7 +58,7 @@ fn file_space_settings_have_one_type_across_facade_and_core() {
 /// A consumer's own helper over the superblock: both types in one signature,
 /// which is the thing that could not be written before.
 fn image_start(sb: &Superblock) -> BaseAddress {
-    sb.base_address
+    sb.base_address()
 }
 
 /// What a consumer would use the superblock for — deciding which format a file
@@ -67,32 +68,35 @@ fn format_of(sb: &Superblock) -> LibVer {
     LibVer::from_superblock_version(sb.version())
 }
 
-/// Checks public field, accessor, and setter types through consumer bindings.
-fn field_types(sb: &Superblock) {
+/// Checks public superblock accessor and address-helper signatures through consumer bindings.
+const fn superblock_accessor_types(sb: &Superblock) {
     let _: fn(RelativeAddress) -> u64 = RelativeAddress::get;
     let _: fn(hdf5_pure_core::RelativeAddress) -> u64 = RelativeAddress::get;
     let _: fn(OffsetWidth) -> RelativeAddress = RelativeAddress::undefined;
     let _: fn(RelativeAddress, OffsetWidth) -> bool = RelativeAddress::is_undefined;
     let _: fn(hdf5_pure_core::OffsetWidth) -> RelativeAddress = RelativeAddress::undefined;
     let _: fn(RelativeAddress, hdf5_pure_core::OffsetWidth) -> bool = RelativeAddress::is_undefined;
+    let _: fn(u64) -> EofAddress = EofAddress::new;
+    let _: fn(EofAddress) -> u64 = EofAddress::get;
     let _: SuperblockVersion = sb.version();
     let _: hdf5_pure_core::SuperblockVersion = sb.version();
-    let _: OffsetWidth = sb.offset_size;
-    let _: LengthWidth = sb.length_size;
-    let _: BaseAddress = sb.base_address;
-    let _: u64 = sb.eof_address;
-    let _: RelativeAddress = sb.root_group_address;
-    let _: Option<u16> = sb.group_leaf_node_k;
-    let _: Option<u16> = sb.group_internal_node_k;
-    let _: Option<u16> = sb.indexed_storage_internal_node_k;
-    let _: Option<RelativeAddress> = sb.free_space_address;
-    let _: Option<RelativeAddress> = sb.driver_info_address;
+    let _: OffsetWidth = sb.offset_size();
+    let _: LengthWidth = sb.length_size();
+    let _: BaseAddress = sb.base_address();
+    let _: EofAddress = sb.eof_address();
+    let _: hdf5_pure_core::EofAddress = sb.eof_address();
+    let _: RelativeAddress = sb.root_group_address();
+    let _: Option<u16> = sb.group_leaf_node_k();
+    let _: Option<u16> = sb.group_internal_node_k();
+    let _: Option<u16> = sb.indexed_storage_internal_node_k();
+    let _: Option<RelativeAddress> = sb.free_space_address();
+    let _: Option<RelativeAddress> = sb.driver_info_address();
     let _: SuperblockStatusFlags = sb.consistency_flags();
     let _: hdf5_pure_core::SuperblockStatusFlags = sb.consistency_flags();
     let _: fn(SuperblockStatusFlags, SuperblockStatusFlag) -> bool =
         SuperblockStatusFlags::contains;
-    let _: Option<RelativeAddress> = sb.superblock_extension_address;
-    let _: Option<u32> = sb.checksum;
+    let _: Option<RelativeAddress> = sb.superblock_extension_address();
+    let _: Option<u32> = sb.checksum();
 }
 
 #[test]
@@ -105,7 +109,7 @@ fn the_superblock_and_its_base_address_can_both_be_named() {
 
     let file = File::open(&path).unwrap();
     let sb: &Superblock = file.superblock();
-    field_types(sb);
+    superblock_accessor_types(sb);
     let base: BaseAddress = image_start(sb);
     assert_eq!(base.get(), 512, "the base is the userblock size");
     assert_eq!(
@@ -120,7 +124,7 @@ fn the_superblock_and_its_base_address_can_both_be_named() {
     // and the read happens after the borrow it came from is gone.
     let kept: Superblock = sb.clone();
     drop(file);
-    field_types(&kept);
+    superblock_accessor_types(&kept);
 
     // The other half of the same question: bounds that select the 1.8 format
     // are visible through the same accessor.

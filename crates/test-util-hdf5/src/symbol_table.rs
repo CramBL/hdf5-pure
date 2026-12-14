@@ -42,11 +42,11 @@ impl<'a> Fixture<'a> {
             .unwrap(),
             base: BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get()),
             widths: FormatWidths {
-                offsets: superblock.offset_size,
-                lengths: superblock.length_size,
+                offsets: superblock.offset_size(),
+                lengths: superblock.length_size(),
             },
             leaf_node_k: superblock
-                .group_leaf_node_k
+                .group_leaf_node_k()
                 .map(|k| NonZeroU16::new(k).unwrap()),
         }
     }

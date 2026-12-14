@@ -86,7 +86,7 @@ fn relocating_append_updates_only_the_first_dataspace_dimension() {
     let mut image = builder.finish().unwrap();
     let file = File::from_bytes(image.clone()).unwrap();
     let address = file.dataset("d").unwrap().header_address().unwrap();
-    let addresses = AddressMap::from_effective_base(file.superblock().base_address);
+    let addresses = AddressMap::from_effective_base(file.superblock().base_address());
     let widths = file.widths();
     let region = WriteEngine::gather_oh_messages(
         &BytesSource::new(image.as_slice()),
