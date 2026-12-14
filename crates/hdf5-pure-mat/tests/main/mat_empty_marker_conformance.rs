@@ -1,4 +1,3 @@
-#![cfg(feature = "serde")]
 //! What an empty MATLAB value looks like on disk, measured against MATLAB.
 //!
 //! The `.mat` files under `tests/data/matlab` are genuine real-MATLAB v7.3
@@ -22,9 +21,14 @@
 //! the measurement fails rather than silently disagreeing with the rule the
 //! writer follows.
 
-use hdf5_pure::File;
-use hdf5_pure::mat::{self, EmptySequencePolicy, MatBuilder, MatClass, Options};
-use serde::{Deserialize, Serialize};
+use hdf5_pure_engine::File;
+#[cfg(feature = "serde")]
+use hdf5_pure_mat::EmptySequencePolicy;
+use hdf5_pure_mat::{MatBuilder, MatClass, Options};
+#[cfg(all(feature = "fs", feature = "serde"))]
+use serde::Deserialize;
+#[cfg(feature = "serde")]
+use serde::Serialize;
 use test_util_hdf5::mat_file::{self, ObjectKind};
 
 /// Every dataset in `file` that carries a `MATLAB_empty` attribute, as
@@ -143,6 +147,7 @@ fn our_empty_markers_carry_the_same_attributes_matlab_writes() {
 /// of its own rather than from `dims`. That is how it kept writing `0x1` after
 /// every other empty moved to `0x0`, leaving the serde writer disagreeing with
 /// the BEVE walker for the same value.
+#[cfg(feature = "serde")]
 #[test]
 fn the_serde_emitters_write_matlab_conformant_empties() {
     #[derive(Serialize)]
@@ -161,18 +166,17 @@ fn the_serde_emitters_write_matlab_conformant_empties() {
         absent: None,
     };
 
-    let mut as_cells = Options::default();
-    as_cells.empty_sequence_policy = EmptySequencePolicy::Cell;
+    let as_cells = Options::new().with_empty_sequence_policy(EmptySequencePolicy::Cell);
 
     for (label, bytes) in [
-        ("to_bytes", mat::to_bytes(&doc).unwrap()),
+        ("to_bytes", hdf5_pure_mat::to_bytes(&doc).unwrap()),
         (
             "to_bytes_with_options",
-            mat::to_bytes_with_options(&doc, &Options::default()).unwrap(),
+            hdf5_pure_mat::to_bytes_with_options(&doc, &Options::default()).unwrap(),
         ),
         (
             "to_bytes_with_options(Cell)",
-            mat::to_bytes_with_options(&doc, &as_cells).unwrap(),
+            hdf5_pure_mat::to_bytes_with_options(&doc, &as_cells).unwrap(),
         ),
     ] {
         let f = File::from_bytes(bytes).unwrap();
@@ -194,6 +198,7 @@ fn the_serde_emitters_write_matlab_conformant_empties() {
 /// MATLAB points such fields at a shared placeholder whose `MATLAB_class` is
 /// `canonical empty`, which is not a storage class. The test file was written with
 /// `s(2).x = 1`, which leaves `s(1).x` unset (`[]`).
+#[cfg(all(feature = "fs", feature = "serde"))]
 #[test]
 fn an_unset_struct_array_field_reads_as_empty() {
     #[derive(Deserialize)]
@@ -206,7 +211,8 @@ fn an_unset_struct_array_field_reads_as_empty() {
     }
 
     let doc: Doc =
-        mat::from_file(test_util::data("matlab/test_struct_unset_field_v73.mat")).unwrap();
+        hdf5_pure_mat::from_file(test_util::data("matlab/test_struct_unset_field_v73.mat"))
+            .unwrap();
 
     let x: Vec<Vec<f64>> = doc.s.into_iter().map(|element| element.x).collect();
     assert_eq!(x, [vec![], vec![1.0]]);

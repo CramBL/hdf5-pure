@@ -1,4 +1,3 @@
-#![cfg(feature = "serde")]
 //! Read-back tests for MATLAB's modern `string` class (MCOS opaque objects).
 //!
 //! With `Options::with_modern_strings()` the serializer writes `String` values
@@ -6,22 +5,23 @@
 //! variable, a `uint64` saveobj payload under `#refs#`, and a `#subsystem#/MCOS`
 //! `FileWrapper__` store. These tests round-trip such values through the
 //! pure-Rust reader, which resolves the object id against the MCOS store and
-//! decodes the UTF-16 saveobj payload. They use only `hdf5_pure` (no reference C
+//! decodes the UTF-16 saveobj payload. They use only pure-Rust workspace crates (no reference C
 //! library), so they run without cmake.
 //!
 //! Validation note: this proves the reader inverts *our own writer's* `string`
 //! layout (which mirrors MATLAB's). Confirming reads of `string` arrays written
 //! by real MATLAB still wants a checked-in MATLAB-produced fixture.
 
-use hdf5_pure::mat::{self, Options};
+use hdf5_pure_mat::Options;
 use serde::{Deserialize, Serialize};
 
 fn modern_string_roundtrip<T>(value: &T) -> T
 where
     T: Serialize + serde::de::DeserializeOwned,
 {
-    let bytes = mat::to_bytes_with_options(value, &Options::with_modern_strings()).expect("ser");
-    mat::from_bytes(&bytes).expect("de")
+    let bytes =
+        hdf5_pure_mat::to_bytes_with_options(value, &Options::with_modern_strings()).expect("ser");
+    hdf5_pure_mat::from_bytes(&bytes).expect("de")
 }
 
 #[test]
@@ -125,8 +125,9 @@ fn vec_of_strings_roundtrips_as_cell_of_string_objects() {
 
 #[test]
 fn unsupported_object_decode_is_refused_by_name() {
-    use hdf5_pure::mat::MatError;
-    use hdf5_pure::{AttrValue, FileBuilder};
+    use hdf5_pure_core::AttrValue;
+    use hdf5_pure_engine::FileBuilder;
+    use hdf5_pure_mat::MatError;
 
     // `MATLAB_object_decode == 1` marks a function handle, whose on-disk layout
     // differs from MCOS opaque objects and is not yet decoded. It must refuse by
@@ -147,7 +148,8 @@ fn unsupported_object_decode_is_refused_by_name() {
         #[allow(dead_code)]
         f: f64,
     }
-    let err = mat::from_bytes::<Root>(&bytes).expect_err("function_handle is not yet supported");
+    let err = hdf5_pure_mat::from_bytes::<Root>(&bytes)
+        .expect_err("function_handle is not yet supported");
     assert!(
         matches!(err, MatError::UnsupportedMatlabClass(ref c) if c == "function_handle"),
         "expected UnsupportedMatlabClass(\"function_handle\"), got: {err}"

@@ -11,12 +11,13 @@
 //!   per block, into a buffer it shares with every other call. A refactor that
 //!   reintroduced buffering would leave every correctness test green.
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::File;
-use hdf5_pure::FormatError;
-use hdf5_pure::mat::{Block, Blocking, Compression, DataProducer, MatBuilder, MatError, Options};
 use std::sync::{Arc, Mutex};
 
+use hdf5_pure_core::{DeflateLevel, FormatError};
+use hdf5_pure_engine::File;
+use hdf5_pure_mat::{
+    Block, Blocking, Compression, DataProducer, MatBuilder, MatError, Options, userblock,
+};
 use test_util_hdf5::mat_file;
 
 /// What a [`DataProducer`] did, observed from the outside.
@@ -98,11 +99,13 @@ fn ramp_elements(n: u64) -> Vec<f64> {
 
 /// A `Write` that keeps the bytes' length but not the bytes, so a test can write
 /// a dataset far larger than it would want resident.
+#[cfg(feature = "std")]
 #[derive(Default)]
 struct Discard {
     written: u64,
 }
 
+#[cfg(feature = "std")]
 impl std::io::Write for Discard {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         self.written += buf.len() as u64;
@@ -113,6 +116,7 @@ impl std::io::Write for Discard {
     }
 }
 
+#[cfg(feature = "fs")]
 fn read_f64(path: &std::path::Path, name: &str) -> Vec<f64> {
     mat_file::open(path)
         .dataset(name)
@@ -129,6 +133,7 @@ fn read_f64(path: &std::path::Path, name: &str) -> Vec<f64> {
 /// build a file, only a second way to deliver the same one. Content here covers
 /// every part of the builder that used to run after `FileBuilder::finish` —
 /// the MCOS subsystem, the `#refs#` group, and the userblock.
+#[cfg(feature = "std")]
 #[test]
 fn a_streamed_file_is_byte_identical_to_a_buffered_one() {
     let build = || {
@@ -164,13 +169,9 @@ fn a_streamed_file_is_byte_identical_to_a_buffered_one() {
     assert_eq!(&buffered[512..516], b"\x89HDF", "superblock follows it");
 }
 
-/// The serde entry points are a second assembly path — `to_bytes` builds a
-/// `FileBuilder` directly while `to_bytes_with_options` goes through
-/// `MatBuilder` — so each needs its own streaming check.
-///
-/// Gated because those four functions are: `MatBuilder` itself needs only
-/// `std`, so every other test in this file runs on the default feature set.
-#[cfg(feature = "serde")]
+// `to_writer` builds a `FileBuilder` directly and `to_writer_with_options` builds through
+// `MatBuilder`, so both streaming paths are checked against their buffered counterparts.
+#[cfg(all(feature = "std", feature = "serde"))]
 #[test]
 fn both_serde_paths_stream_the_bytes_they_return() {
     #[derive(serde::Serialize)]
@@ -183,15 +184,15 @@ fn both_serde_paths_stream_the_bytes_they_return() {
         label: "measurement".into(),
     };
 
-    let buffered = hdf5_pure::mat::to_bytes(&value).unwrap();
+    let buffered = hdf5_pure_mat::to_bytes(&value).unwrap();
     let mut streamed = Vec::new();
-    hdf5_pure::mat::to_writer(&value, &mut streamed).unwrap();
+    hdf5_pure_mat::to_writer(&value, &mut streamed).unwrap();
     assert_eq!(buffered, streamed, "to_bytes / to_writer must agree");
 
     let options = Options::default();
-    let buffered = hdf5_pure::mat::to_bytes_with_options(&value, &options).unwrap();
+    let buffered = hdf5_pure_mat::to_bytes_with_options(&value, &options).unwrap();
     let mut streamed = Vec::new();
-    hdf5_pure::mat::to_writer_with_options(&value, &options, &mut streamed).unwrap();
+    hdf5_pure_mat::to_writer_with_options(&value, &options, &mut streamed).unwrap();
     assert_eq!(
         buffered, streamed,
         "to_bytes_with_options / to_writer_with_options must agree"
@@ -205,7 +206,7 @@ fn both_serde_paths_stream_the_bytes_they_return() {
 /// refused value returned before touching the filesystem. Creating the file first
 /// and streaming into it would silently destroy whatever was already at that
 /// path, for an input the crate never even attempted to write.
-#[cfg(feature = "serde")]
+#[cfg(all(feature = "fs", feature = "serde"))]
 #[test]
 fn a_refused_value_leaves_the_destination_alone() {
     use std::collections::HashMap;
@@ -219,7 +220,7 @@ fn a_refused_value_leaves_the_destination_alone() {
     let mut refused: HashMap<i32, f64> = HashMap::new();
     refused.insert(1, 2.0);
 
-    let error = hdf5_pure::mat::to_file(&refused, &path).unwrap_err();
+    let error = hdf5_pure_mat::to_file(&refused, &path).unwrap_err();
     assert!(
         matches!(&error, MatError::Custom(reason) if reason == "root map keys must be strings, got scalar"),
         "{error:?}"
@@ -231,7 +232,7 @@ fn a_refused_value_leaves_the_destination_alone() {
     );
 
     let options = Options::default();
-    let error = hdf5_pure::mat::to_file_with_options(&refused, &path, &options).unwrap_err();
+    let error = hdf5_pure_mat::to_file_with_options(&refused, &path, &options).unwrap_err();
     assert!(
         matches!(&error, MatError::Custom(reason) if reason == "root map keys must be strings, got scalar"),
         "{error:?}"
@@ -245,6 +246,7 @@ fn a_refused_value_leaves_the_destination_alone() {
 /// covers `finish` against `finish_to`; the read-back tests use `write` but only
 /// read values.) `write` is the one that hits the filesystem, which is where a
 /// stray difference shows up first.
+#[cfg(feature = "fs")]
 #[test]
 fn every_finalizer_delivers_the_same_file() {
     const DIMS: [usize; 2] = [4, 100_001];
@@ -279,6 +281,7 @@ fn every_finalizer_delivers_the_same_file() {
     assert_eq!(read_f64(&path, "produced").len(), CHANNELS_TIMES_SAMPLES);
 }
 
+#[cfg(feature = "fs")]
 const CHANNELS_TIMES_SAMPLES: usize = 4 * 100_001;
 
 // ---------------------------------------------------------------------------
@@ -319,6 +322,7 @@ fn a_produced_dataset_is_byte_identical_to_a_materialized_one() {
 /// The memory property, asserted rather than inspected: the producer is called
 /// only during emission, once per block in order, and always into the same
 /// buffer — so at no point is more than one block resident.
+#[cfg(feature = "std")]
 #[test]
 fn blocks_are_pulled_once_each_in_order_during_the_write() {
     const DIMS: [usize; 2] = [8, 500_000]; // 32 MB of f64
@@ -365,6 +369,7 @@ fn blocks_are_pulled_once_each_in_order_during_the_write() {
 /// The blocking is chosen so that a block is a contiguous run of MATLAB's linear
 /// element order. Reading back proves it: the elements must come out in the same
 /// order a materialized write would put them.
+#[cfg(feature = "fs")]
 #[test]
 fn produced_elements_read_back_in_order() {
     const DIMS: [usize; 2] = [3, 7];
@@ -388,6 +393,7 @@ fn produced_elements_read_back_in_order() {
 /// block. It is written short, not padded — the data region is exactly the
 /// dataset — so the dataset must read back at its declared length with nothing
 /// appended.
+#[cfg(feature = "fs")]
 #[test]
 fn a_short_last_block_is_written_short() {
     // 3 x 100_001 = 300_003 f64 against a 131_072-element block: three blocks,
@@ -419,6 +425,7 @@ fn a_short_last_block_is_written_short() {
 
 /// A produced dataset is the same in a struct as at the root: `write_blocks`
 /// resolves its target the way every other writer does.
+#[cfg(feature = "fs")]
 #[test]
 fn a_produced_dataset_can_live_inside_a_struct() {
     const DIMS: [usize; 2] = [2, 3];
@@ -447,6 +454,7 @@ fn a_produced_dataset_can_live_inside_a_struct() {
 /// A block of the wrong size shifts every address after it, so it is refused
 /// instead of written. Both directions, because a long block and a short one
 /// fail differently inside the emitter.
+#[cfg(feature = "std")]
 #[test]
 fn a_block_of_the_wrong_size_is_refused() {
     const DIMS: [usize; 2] = [4, 100_000];
@@ -473,6 +481,7 @@ fn a_block_of_the_wrong_size_is_refused() {
     }
 }
 
+#[cfg(feature = "std")]
 #[test]
 fn a_producers_own_error_is_surfaced_verbatim() {
     const DIMS: [usize; 2] = [4, 100_000];
@@ -489,6 +498,7 @@ fn a_producers_own_error_is_surfaced_verbatim() {
     }
 }
 
+#[cfg(feature = "std")]
 #[test]
 fn a_producers_error_keeps_its_own_type() {
     use std::error::Error;
@@ -536,11 +546,10 @@ fn a_producers_error_keeps_its_own_type() {
 /// asked for deflate and got an unfiltered dataset would have no way to notice.
 #[test]
 fn compression_is_refused_rather_than_ignored() {
-    let mut options = Options::default();
-    options.compression = Compression::Deflate {
+    let options = Options::new().with_compression(Compression::Deflate {
         level: DeflateLevel::Six,
         shuffle: false,
-    };
+    });
     let (producer, _) = Ramp::new();
     let mut mb = MatBuilder::new(options);
     match mb
@@ -554,6 +563,7 @@ fn compression_is_refused_rather_than_ignored() {
 
 /// An empty shape writes the same marker every other writer does, and never
 /// asks the producer for anything.
+#[cfg(feature = "fs")]
 #[test]
 fn an_empty_shape_writes_a_marker_and_asks_for_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -640,25 +650,16 @@ fn every_element_type_matches_its_materialized_sibling() {
 
     // And the classes are what MATLAB reads them as, which the byte comparison
     // would also catch but says nothing about on its own.
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("classes.mat");
-    std::fs::write(&path, &produced).unwrap();
-    assert_eq!(
-        mat_file::class(&mat_file::open(&path), "iq").as_deref(),
-        Some("int16")
-    );
-    assert_eq!(
-        mat_file::class(&mat_file::open(&path), "flags").as_deref(),
-        Some("logical")
-    );
-    assert_eq!(
-        mat_file::class(&mat_file::open(&path), "counts").as_deref(),
-        Some("uint32")
-    );
+    userblock::verify_header(&produced).unwrap();
+    let file = File::from_bytes(produced).unwrap();
+    assert_eq!(mat_file::class(&file, "iq").as_deref(), Some("int16"));
+    assert_eq!(mat_file::class(&file, "flags").as_deref(), Some("logical"));
+    assert_eq!(mat_file::class(&file, "counts").as_deref(), Some("uint32"));
 }
 
 /// A produced dataset must be the same file whichever way it is delivered, so
 /// the two features compose rather than interacting.
+#[cfg(feature = "std")]
 #[test]
 fn producing_and_streaming_compose() {
     const DIMS: [usize; 2] = [4, 50_000];

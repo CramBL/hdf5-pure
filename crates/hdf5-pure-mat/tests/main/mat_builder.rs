@@ -1,12 +1,12 @@
-//! Direct tests for the public `mat::MatBuilder` API.
+//! Tests for `hdf5_pure_mat::MatBuilder`.
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::mat::{Compression, MatBuilder, MatClass, MatError, Options, StringClass};
-use hdf5_pure::{AttrValue, File, LibVer};
-
+use hdf5_pure_core::{AttrValue, DeflateLevel};
+use hdf5_pure_engine::{File, LibVer};
+use hdf5_pure_mat::{
+    Compression, InvalidNamePolicy, MatBuilder, MatClass, MatError, Options, StringClass,
+};
 use test_util::bytes;
 use test_util::superblock;
-use test_util::temp;
 use test_util_hdf5::mat_file;
 
 #[test]
@@ -19,15 +19,12 @@ fn scalar_numeric_classes() {
     mb.write_scalar_logical("flag", true).unwrap();
     let bytes = mb.finish().unwrap();
 
-    let path = temp::temp_path_with_extension("scalars", "mat");
-    std::fs::write(&path, &bytes).unwrap();
-    let f = File::open(&path).unwrap();
+    let f = File::from_bytes(bytes).unwrap();
     assert_eq!(mat_file::class(&f, "d").as_deref(), Some("double"));
     assert_eq!(mat_file::class(&f, "s").as_deref(), Some("single"));
     assert_eq!(mat_file::class(&f, "i").as_deref(), Some("int32"));
     assert_eq!(mat_file::class(&f, "b").as_deref(), Some("uint8"));
     assert_eq!(mat_file::class(&f, "flag").as_deref(), Some("logical"));
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -37,13 +34,10 @@ fn vector_round_trips_with_class() {
     mb.write_f64("v", &dims, &[1.0, 2.0, 3.0, 4.0]).unwrap();
     let bytes = mb.finish().unwrap();
 
-    let path = temp::temp_path_with_extension("vec", "mat");
-    std::fs::write(&path, &bytes).unwrap();
-    let f = File::open(&path).unwrap();
+    let f = File::from_bytes(bytes).unwrap();
     let ds = f.dataset("v").unwrap();
     assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
     assert_eq!(mat_file::class(&f, "v").as_deref(), Some("double"));
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -57,9 +51,7 @@ fn struct_with_fields() {
     .unwrap();
     let bytes = mb.finish().unwrap();
 
-    let path = temp::temp_path_with_extension("struct", "mat");
-    std::fs::write(&path, &bytes).unwrap();
-    let f = File::open(&path).unwrap();
+    let f = File::from_bytes(bytes).unwrap();
     assert_eq!(
         mat_file::group_class(&f, "payload").as_deref(),
         Some("struct")
@@ -77,7 +69,6 @@ fn struct_with_fields() {
         mat_file::class(&f, "payload/label").as_deref(),
         Some("char")
     );
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -92,9 +83,7 @@ fn cell_with_mixed_elements() {
     .unwrap();
     let bytes = mb.finish().unwrap();
 
-    let path = temp::temp_path_with_extension("cell", "mat");
-    std::fs::write(&path, &bytes).unwrap();
-    let f = File::open(&path).unwrap();
+    let f = File::from_bytes(bytes).unwrap();
     assert_eq!(mat_file::class(&f, "c").as_deref(), Some("cell"));
     assert_eq!(
         mat_file::class(&f, "#refs#/ref_0000000000000000").as_deref(),
@@ -108,7 +97,6 @@ fn cell_with_mixed_elements() {
         mat_file::class(&f, "#refs#/ref_0000000000000002").as_deref(),
         Some("char")
     );
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -128,9 +116,7 @@ fn nested_struct_and_cell() {
     .unwrap();
     let bytes = mb.finish().unwrap();
 
-    let path = temp::temp_path_with_extension("nested", "mat");
-    std::fs::write(&path, &bytes).unwrap();
-    let f = File::open(&path).unwrap();
+    let f = File::from_bytes(bytes).unwrap();
     assert_eq!(mat_file::class(&f, "root/entries").as_deref(), Some("cell"));
     // First ref is the inner struct (ref_0).
     assert_eq!(
@@ -146,21 +132,17 @@ fn nested_struct_and_cell() {
         mat_file::class(&f, "#refs#/ref_0000000000000001").as_deref(),
         Some("uint32")
     );
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
 fn string_object_emits_subsystem() {
-    let mut options = Options::default();
-    options.string_class = StringClass::String;
+    let options = Options::new().with_string_class(StringClass::String);
     let mut mb = MatBuilder::new(options);
     mb.write_string_object("greeting", &["hello".to_owned()], &[1, 1])
         .unwrap();
     let bytes = mb.finish().unwrap();
 
-    let path = temp::temp_path_with_extension("string-obj", "mat");
-    std::fs::write(&path, &bytes).unwrap();
-    let f = File::open(&path).unwrap();
+    let f = File::from_bytes(bytes).unwrap();
     assert_eq!(mat_file::class(&f, "greeting").as_deref(), Some("string"));
     let ds = f.dataset("greeting").unwrap();
     let attrs = ds.attrs().unwrap();
@@ -178,13 +160,11 @@ fn string_object_emits_subsystem() {
     );
     // 5 helpers + 1 string payload = 6 entries total.
     assert_eq!(sub.shape().unwrap(), vec![1, 6]);
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
 fn name_sanitization_handles_keyword() {
-    let mut options = Options::default();
-    options.invalid_name_policy = hdf5_pure::mat::InvalidNamePolicy::Sanitize;
+    let options = Options::new().with_invalid_name_policy(InvalidNamePolicy::Sanitize);
     let mut mb = MatBuilder::new(options);
     mb.struct_("payload", |s| {
         // `end` is a MATLAB keyword and must be sanitized.
@@ -194,15 +174,12 @@ fn name_sanitization_handles_keyword() {
     .unwrap();
     let bytes = mb.finish().unwrap();
 
-    let path = temp::temp_path_with_extension("sanitize", "mat");
-    std::fs::write(&path, &bytes).unwrap();
-    let f = File::open(&path).unwrap();
+    let f = File::from_bytes(bytes).unwrap();
     // Sanitize appends `_` to keyword.
     assert_eq!(
         mat_file::class(&f, "payload/end_").as_deref(),
         Some("uint32")
     );
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -214,7 +191,7 @@ fn invalid_name_errors_by_default() {
     });
     let error = err.err().unwrap();
     assert!(
-        matches!(&error, MatError::Custom(reason) if reason == "invalid MATLAB name: end"),
+        matches!(&error, MatError::Custom(reason) if reason == "invalid MATLAB name: \"end\""),
         "{error:?}"
     );
 }
@@ -230,9 +207,7 @@ fn empty_marker_data_as_dims_default() {
     mb.write_empty("empty", MatClass::Double, &[0, 0]).unwrap();
     let bytes = mb.finish().unwrap();
 
-    let path = temp::temp_path_with_extension("empty", "mat");
-    std::fs::write(&path, &bytes).unwrap();
-    let f = File::open(&path).unwrap();
+    let f = File::from_bytes(bytes).unwrap();
     let ds = f.dataset("empty").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![2]);
     assert_eq!(ds.read_u64().unwrap(), vec![0, 0]);
@@ -244,7 +219,6 @@ fn empty_marker_data_as_dims_default() {
         other => panic!("unexpected: {other:?}"),
     };
     assert_eq!(empty, 1);
-    std::fs::remove_file(path).unwrap();
 }
 
 /// A `.mat` file's whole purpose is to be read by MATLAB, and MATLAB reads MAT
@@ -268,8 +242,7 @@ fn the_default_mat_file_is_in_the_1_8_format() {
 
     // Opting into 1.10 is what a caller does to get compression, and it must
     // actually change the file.
-    let mut options = Options::default();
-    options.libver = LibVer::V110;
+    let options = Options::new().with_libver(LibVer::V110);
     let mut mb = MatBuilder::new(options);
     mb.write_f64("values", &[3, 1], &[1.0, 2.0, 3.0]).unwrap();
     let bytes = mb.finish().unwrap();
@@ -286,11 +259,10 @@ fn the_default_mat_file_is_in_the_1_8_format() {
 /// raising the format produces a file MATLAB cannot load.
 #[test]
 fn compression_under_the_1_8_default_is_refused_by_name() {
-    let mut options = Options::default();
-    options.compression = Compression::Deflate {
+    let options = Options::new().with_compression(Compression::Deflate {
         level: DeflateLevel::Four,
         shuffle: false,
-    };
+    });
     let mut mb = MatBuilder::new(options);
     mb.write_f64("values", &[3, 1], &[1.0, 2.0, 3.0]).unwrap();
     assert!(matches!(
@@ -299,17 +271,20 @@ fn compression_under_the_1_8_default_is_refused_by_name() {
     ));
 
     // Raising the format is the documented way through, and it works.
-    let mut options = Options::default();
-    options.compression = Compression::Deflate {
-        level: DeflateLevel::Four,
-        shuffle: false,
-    };
-    options.libver = LibVer::V110;
-    let mut mb = MatBuilder::new(options);
-    mb.write_f64("values", &[3, 1], &[1.0, 2.0, 3.0]).unwrap();
-    let file = File::from_bytes(mb.finish().unwrap()).unwrap();
-    assert_eq!(
-        file.dataset("values").unwrap().read_f64().unwrap(),
-        vec![1.0, 2.0, 3.0]
-    );
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+    {
+        let options = Options::new()
+            .with_compression(Compression::Deflate {
+                level: DeflateLevel::Four,
+                shuffle: false,
+            })
+            .with_libver(LibVer::V110);
+        let mut mb = MatBuilder::new(options);
+        mb.write_f64("values", &[3, 1], &[1.0, 2.0, 3.0]).unwrap();
+        let file = File::from_bytes(mb.finish().unwrap()).unwrap();
+        assert_eq!(
+            file.dataset("values").unwrap().read_f64().unwrap(),
+            vec![1.0, 2.0, 3.0]
+        );
+    }
 }

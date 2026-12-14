@@ -1,4 +1,3 @@
-#![cfg(feature = "serde")]
 //! Complex arrays with integer components.
 //!
 //! Hardware that samples in the complex plane — ADCs, digitizer front ends —
@@ -10,14 +9,17 @@
 //! the file self-describing, and the shapes and edge values the float complex
 //! path already handles.
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::mat::options::{Compression, OneDimensionalMode};
-use hdf5_pure::mat::{
-    self, Complex32, Complex64, ComplexI8, ComplexI16, ComplexI32, ComplexI64, ComplexU8,
-    ComplexU16, ComplexU32, ComplexU64, MatError, Matrix, Options,
-};
-use hdf5_pure::{
-    AttrValue, CompoundTypeBuilder, Datatype, DatatypeByteOrder, File, FileBuilder, LibVer,
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::{AttrValue, Datatype, DatatypeByteOrder};
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_engine::LibVer;
+use hdf5_pure_engine::{CompoundTypeBuilder, File, FileBuilder};
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_mat::Compression;
+use hdf5_pure_mat::{
+    Complex32, Complex64, ComplexI8, ComplexI16, ComplexI32, ComplexI64, ComplexU8, ComplexU16,
+    ComplexU32, ComplexU64, MatBuilder, MatError, Matrix, OneDimensionalMode, Options,
 };
 use serde::{Deserialize, Serialize};
 
@@ -70,8 +72,8 @@ fn shapes() -> Shapes {
 #[test]
 fn every_shape_round_trips() {
     let v = shapes();
-    let bytes = mat::to_bytes(&v).unwrap();
-    let back: Shapes = mat::from_bytes(&bytes).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&v).unwrap();
+    let back: Shapes = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     assert_eq!(back, v);
 }
 
@@ -98,7 +100,7 @@ fn row_and_column_orientation_survive() {
         column: Matrix::from_row_major(3, 1, pairs()),
     };
 
-    let back: Oriented = mat::from_bytes(&mat::to_bytes(&v).unwrap()).unwrap();
+    let back: Oriented = hdf5_pure_mat::from_bytes(&hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
     assert_eq!((back.row.rows(), back.row.cols()), (1, 3));
     assert_eq!((back.column.rows(), back.column.cols()), (3, 1));
     assert_eq!(back, v);
@@ -112,7 +114,7 @@ fn a_one_element_array_still_deserializes_as_a_vec() {
     let one = Capture {
         samples: vec![ComplexI16::new(5, -5)],
     };
-    let back: Capture = mat::from_bytes(&mat::to_bytes(&one).unwrap()).unwrap();
+    let back: Capture = hdf5_pure_mat::from_bytes(&hdf5_pure_mat::to_bytes(&one).unwrap()).unwrap();
     assert_eq!(back, one);
 }
 
@@ -123,7 +125,7 @@ fn a_one_element_array_still_deserializes_as_a_vec() {
 #[test]
 fn an_empty_array_keeps_its_component_class() {
     let v = shapes();
-    let bytes = mat::to_bytes(&v).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&v).unwrap();
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("empty").unwrap();
 
@@ -136,13 +138,9 @@ fn an_empty_array_keeps_its_component_class() {
     );
     assert_compound_of(&ds.datatype().unwrap(), 2, true);
     assert!(ds.read_raw().unwrap().is_empty());
-    // A zero-element compound of the component class is what this writer emits
-    // for an empty complex array, and it round-trips. It is *not* what MATLAB
-    // itself emits: `Mat_VarWriteEmpty` writes the dims as data under
-    // `MATLAB_empty=1`, keeping the plain class name, and libmatio reads that
-    // form back as complex `int16` too. Pinning the shape we write here so the
-    // divergence is visible rather than assumed — see the empty-array note in
-    // the `mat` module documentation, under "How an empty value is stored".
+    // The writer writes an empty complex array as a zero-element compound dataset without
+    // `MATLAB_empty`, unlike the `EmptyMarkerEncoding::DataAsDims` marker it writes for other
+    // empty arrays.
     assert!(!ds.attrs().unwrap().contains_key("MATLAB_empty"));
 }
 
@@ -193,7 +191,7 @@ fn the_datatype_is_a_four_byte_int16_compound() {
     let c = Capture {
         samples: vec![ComplexI16::new(1, -1), ComplexI16::new(2, -2)],
     };
-    let bytes = mat::to_bytes(&c).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&c).unwrap();
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("samples").unwrap();
 
@@ -228,8 +226,8 @@ fn the_payload_is_four_bytes_per_element_half_of_the_single_equivalent() {
             .collect(),
     };
 
-    let int_payload = payload_len(mat::to_bytes(&ints).unwrap(), "samples");
-    let float_payload = payload_len(mat::to_bytes(&floats).unwrap(), "samples");
+    let int_payload = payload_len(hdf5_pure_mat::to_bytes(&ints).unwrap(), "samples");
+    let float_payload = payload_len(hdf5_pure_mat::to_bytes(&floats).unwrap(), "samples");
 
     assert_eq!(int_payload, 4 * n as usize);
     assert_eq!(float_payload, 8 * n as usize);
@@ -284,8 +282,8 @@ fn extreme_component_values_survive() {
         u32s: vec![ComplexU32::new(u32::MAX, 1)],
         u64s: vec![ComplexU64::new(u64::MAX, 0)],
     };
-    let bytes = mat::to_bytes(&v).unwrap();
-    let back: Edges = mat::from_bytes(&bytes).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&v).unwrap();
+    let back: Edges = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     assert_eq!(back, v);
 }
 
@@ -304,7 +302,7 @@ fn each_width_reports_its_own_class_and_size() {
         u32s: vec![ComplexU32::new(1, 2)],
         u64s: vec![ComplexU64::new(1, 2)],
     };
-    let file = File::from_bytes(mat::to_bytes(&v).unwrap()).unwrap();
+    let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
 
     for (name, class, size, signed) in [
         ("i8s", "int8", 1u32, true),
@@ -354,11 +352,11 @@ struct AsF64 {
 /// error.
 #[test]
 fn an_integer_capture_does_not_deserialize_as_float_complex() {
-    let bytes = mat::to_bytes(&AsI16 {
+    let bytes = hdf5_pure_mat::to_bytes(&AsI16 {
         samples: vec![ComplexI16::new(3, -4)],
     })
     .unwrap();
-    let err = mat::from_bytes::<AsF64>(&bytes).unwrap_err();
+    let err = hdf5_pure_mat::from_bytes::<AsF64>(&bytes).unwrap_err();
     let MatError::Custom(actual) = err else {
         panic!("unexpected error: {err:?}");
     };
@@ -371,11 +369,11 @@ fn an_integer_capture_does_not_deserialize_as_float_complex() {
 /// The lossy direction is refused for the same reason, and would truncate.
 #[test]
 fn a_float_capture_does_not_deserialize_as_integer_complex() {
-    let bytes = mat::to_bytes(&AsF64 {
+    let bytes = hdf5_pure_mat::to_bytes(&AsF64 {
         samples: vec![Complex64::new(3.5, -4.5)],
     })
     .unwrap();
-    let err = mat::from_bytes::<AsI16>(&bytes).unwrap_err();
+    let err = hdf5_pure_mat::from_bytes::<AsI16>(&bytes).unwrap_err();
     let MatError::Custom(actual) = err else {
         panic!("unexpected error: {err:?}");
     };
@@ -408,7 +406,7 @@ fn complex_f64_labelled(class: Option<&str>) -> Vec<u8> {
 #[test]
 fn a_class_attribute_that_contradicts_the_compound_is_refused() {
     let bytes = complex_f64_labelled(Some("int16"));
-    let err = mat::from_bytes::<AsI16>(&bytes).unwrap_err();
+    let err = hdf5_pure_mat::from_bytes::<AsI16>(&bytes).unwrap_err();
     let MatError::Custom(actual) = err else {
         panic!("unexpected error: {err:?}");
     };
@@ -425,8 +423,8 @@ fn a_class_attribute_that_contradicts_the_compound_is_refused() {
 #[test]
 fn an_unlabelled_complex_integer_array_is_not_decoded_as_double() {
     let ct = CompoundTypeBuilder::new()
-        .field("real", hdf5_pure::make_i64_type())
-        .field("imag", hdf5_pure::make_i64_type())
+        .field("real", hdf5_pure_engine::make_i64_type())
+        .field("imag", hdf5_pure_engine::make_i64_type())
         .build()
         .unwrap();
     let mut raw = Vec::new();
@@ -444,7 +442,7 @@ fn an_unlabelled_complex_integer_array_is_not_decoded_as_double() {
 
     // The bytes are i64 pairs; the absent attribute makes the reader guess
     // `double`, which is the same element size and would decode as garbage.
-    let err = mat::from_bytes::<AsF64>(&bytes).unwrap_err();
+    let err = hdf5_pure_mat::from_bytes::<AsF64>(&bytes).unwrap_err();
     let MatError::Custom(actual) = err else {
         panic!("unexpected error: {err:?}");
     };
@@ -460,6 +458,7 @@ fn an_unlabelled_complex_integer_array_is_not_decoded_as_double() {
 
 /// The deflate path is shape-sensitive, and an empty array must stay
 /// unfiltered (a filtered zero-element dataset is what MATLAB chokes on).
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn compression_round_trips_and_leaves_the_empty_array_alone() {
     #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -481,15 +480,13 @@ fn compression_round_trips_and_leaves_the_empty_array_alone() {
     // 1.8 format (MATLAB linked HDF5 1.8.12 before R2021b), which refuses compression by
     // name — comparing a 1.10 file against a 1.8 one would also be measuring the
     // superblock.
-    let mut plain_opts = Options::default();
-    plain_opts.libver = LibVer::V110;
-    let plain = mat::to_bytes_with_options(&v, &plain_opts).unwrap();
-    let mut opts = plain_opts.clone();
-    opts.compression = Compression::Deflate {
+    let plain_opts = Options::new().with_libver(LibVer::V110);
+    let plain = hdf5_pure_mat::to_bytes_with_options(&v, &plain_opts).unwrap();
+    let opts = plain_opts.with_compression(Compression::Deflate {
         level: DeflateLevel::Six,
         shuffle: false,
-    };
-    let deflated = mat::to_bytes_with_options(&v, &opts).unwrap();
+    });
+    let deflated = hdf5_pure_mat::to_bytes_with_options(&v, &opts).unwrap();
 
     assert!(
         deflated.len() < plain.len(),
@@ -497,7 +494,7 @@ fn compression_round_trips_and_leaves_the_empty_array_alone() {
         deflated.len(),
         plain.len()
     );
-    let back: Both = mat::from_bytes(&deflated).unwrap();
+    let back: Both = hdf5_pure_mat::from_bytes(&deflated).unwrap();
     assert_eq!(back, v);
 }
 
@@ -522,7 +519,8 @@ fn a_complex_vector_takes_the_configured_orientation_like_a_real_one() {
         ],
     };
     let shapes = |opts: &Options| {
-        let file = File::from_bytes(mat::to_bytes_with_options(&v, opts).unwrap()).unwrap();
+        let file =
+            File::from_bytes(hdf5_pure_mat::to_bytes_with_options(&v, opts).unwrap()).unwrap();
         (
             file.dataset("reals").unwrap().shape().unwrap(),
             file.dataset("cplx").unwrap().shape().unwrap(),
@@ -532,15 +530,14 @@ fn a_complex_vector_takes_the_configured_orientation_like_a_real_one() {
     let (reals, cplx) = shapes(&Options::default());
     assert_eq!(reals, cplx, "column-vector default");
 
-    let mut row = Options::default();
-    row.one_dimensional_mode = OneDimensionalMode::RowVector;
+    let row = Options::new().with_one_dimensional_mode(OneDimensionalMode::RowVector);
     let (reals_row, cplx_row) = shapes(&row);
     assert_eq!(reals_row, cplx_row, "row-vector mode");
     assert_ne!(reals, reals_row, "the option has to move the shape at all");
 
     // And the default options path agrees with `to_bytes`, which has no
     // options to consult.
-    let plain = File::from_bytes(mat::to_bytes(&v).unwrap()).unwrap();
+    let plain = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
     assert_eq!(plain.dataset("cplx").unwrap().shape().unwrap(), cplx);
 }
 
@@ -550,8 +547,6 @@ fn a_complex_vector_takes_the_configured_orientation_like_a_real_one() {
 
 #[test]
 fn the_builder_writes_complex_integers_in_every_scope() {
-    use hdf5_pure::mat::MatBuilder;
-
     let mut mb = MatBuilder::new(Options::default());
     mb.write_complex_i16("top", &[1, 2], &[(1, -1), (2, -2)])
         .unwrap();
@@ -648,15 +643,15 @@ macro_rules! arm_shapes_for {
                 // defect this PR fixes lived in one and not the other — so
                 // each arm is exercised through both.
                 let written = [
-                    ("to_bytes", mat::to_bytes(&v).unwrap()),
+                    ("to_bytes", hdf5_pure_mat::to_bytes(&v).unwrap()),
                     (
                         "to_bytes_with_options",
-                        mat::to_bytes_with_options(&v, &Options::default()).unwrap(),
+                        hdf5_pure_mat::to_bytes_with_options(&v, &Options::default()).unwrap(),
                     ),
                 ];
 
                 for (path, bytes) in written {
-                    let back: Arms = mat::from_bytes(&bytes).unwrap();
+                    let back: Arms = hdf5_pure_mat::from_bytes(&bytes).unwrap();
                     assert_eq!(back, v, "{path}");
 
                     // The round trip alone would accept a compound this crate
@@ -733,8 +728,8 @@ fn a_real_scalar_of_the_same_class_reads_as_complex_with_zero_imag() {
         b: ComplexU64,
     }
 
-    let bytes = mat::to_bytes(&Real { a: -42, b: 42 }).unwrap();
-    let back: Cplx = mat::from_bytes(&bytes).unwrap();
+    let bytes = hdf5_pure_mat::to_bytes(&Real { a: -42, b: 42 }).unwrap();
+    let back: Cplx = hdf5_pure_mat::from_bytes(&bytes).unwrap();
     assert_eq!(back.a, ComplexI16::new(-42, 0));
     assert_eq!(back.b, ComplexU64::new(42, 0));
 }
@@ -755,8 +750,8 @@ fn a_real_scalar_of_another_class_is_not_promoted() {
         x: ComplexI16,
     }
 
-    let bytes = mat::to_bytes(&Real { x: 42.0 }).unwrap();
-    let err = mat::from_bytes::<Cplx>(&bytes).unwrap_err();
+    let bytes = hdf5_pure_mat::to_bytes(&Real { x: 42.0 }).unwrap();
+    let err = hdf5_pure_mat::from_bytes::<Cplx>(&bytes).unwrap_err();
     let MatError::Custom(actual) = err else {
         panic!("unexpected error: {err:?}");
     };

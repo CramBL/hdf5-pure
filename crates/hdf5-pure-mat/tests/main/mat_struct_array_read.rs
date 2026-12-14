@@ -3,9 +3,8 @@
 //! Array fields contain object references, and scalar fields contain direct
 //! values. The byte builders and complete graph assertions also cover
 //! column-major dimensions, nested aliases, and MATLAB attributes.
-#![cfg(feature = "serde")]
 
-use hdf5_pure::mat;
+use hdf5_pure_mat::MatError;
 use rstest::rstest;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -53,7 +52,7 @@ fn row_struct_array_reads_as_vec() {
     struct File {
         row: Vec<Data>,
     }
-    let row = mat::from_bytes::<File>(&mat_struct_array::struct_array())
+    let row = hdf5_pure_mat::from_bytes::<File>(&mat_struct_array::struct_array())
         .unwrap()
         .row;
     let expected: Vec<Data> = (1..=6).map(expected_data).collect();
@@ -67,7 +66,7 @@ fn col_struct_array_reads_as_vec() {
     struct File {
         col: Vec<Data>,
     }
-    let col = mat::from_bytes::<File>(&mat_struct_array::struct_array())
+    let col = hdf5_pure_mat::from_bytes::<File>(&mat_struct_array::struct_array())
         .unwrap()
         .col;
     let expected: Vec<Data> = (1..=6).map(expected_data).collect();
@@ -81,7 +80,7 @@ fn grid_struct_array_reads_as_rows() {
     struct File {
         grid: Vec<Vec<GridElem>>,
     }
-    let grid = mat::from_bytes::<File>(&mat_struct_array::struct_array())
+    let grid = hdf5_pure_mat::from_bytes::<File>(&mat_struct_array::struct_array())
         .unwrap()
         .grid;
     assert_eq!(grid.len(), 2);
@@ -127,7 +126,7 @@ fn nested_scalar_struct_in_array_decodes() {
     struct File {
         nested: Vec<Nested>,
     }
-    let nested = mat::from_bytes::<File>(&mat_struct_array::struct_array())
+    let nested = hdf5_pure_mat::from_bytes::<File>(&mat_struct_array::struct_array())
         .unwrap()
         .nested;
     assert_eq!(
@@ -149,8 +148,8 @@ fn nested_scalar_struct_in_array_decodes() {
 #[test]
 fn a_struct_array_field_of_other_dimensions_is_rejected() {
     let bytes = mat_struct_array::mismatched_struct_array();
-    let err = mat::from_bytes::<IgnoredAny>(&bytes).unwrap_err();
-    let mat::MatError::StructArrayFieldShape {
+    let err = hdf5_pure_mat::from_bytes::<IgnoredAny>(&bytes).unwrap_err();
+    let MatError::StructArrayFieldShape {
         field,
         expected,
         actual,
@@ -170,7 +169,7 @@ fn scalar_struct_is_not_treated_as_array() {
         scalar: Data,
     }
     assert_eq!(
-        mat::from_bytes::<File>(&mat_struct_array::struct_array())
+        hdf5_pure_mat::from_bytes::<File>(&mat_struct_array::struct_array())
             .unwrap()
             .scalar,
         expected_data(1)
@@ -185,8 +184,8 @@ fn struct_array_into_single_struct_errors() {
         row: Data,
     }
     let bytes = mat_struct_array::struct_array();
-    let err = mat::from_bytes::<File>(&bytes).unwrap_err();
-    let mat::MatError::Custom(message) = &err else {
+    let err = hdf5_pure_mat::from_bytes::<File>(&bytes).unwrap_err();
+    let MatError::Custom(message) = &err else {
         panic!("expected Custom, got {err:?}");
     };
     assert_eq!(message, "expected map/struct, got struct array");

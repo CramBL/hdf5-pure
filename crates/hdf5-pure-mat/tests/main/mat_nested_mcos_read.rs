@@ -9,9 +9,8 @@
 //! reference rather than surfacing as raw `uint32` metadata. Expected values are
 //! transcribed from the generator script `tests/data/generators/test_tables_gen.m`
 //! in that upstream project, so the oracle is independent of this crate's reader.
-#![cfg(feature = "serde")]
 
-use hdf5_pure::mat::{self, MatDatetime, MatDuration};
+use hdf5_pure_mat::{MatDatetime, MatDuration};
 use serde::Deserialize;
 use test_util_hdf5::mat_file;
 
@@ -31,7 +30,7 @@ fn table_numeric_columns_decode() {
         #[serde(rename = "Var2")]
         var2: Vec<f64>,
     }
-    let f = mat_file::decode_fixture(test_util::data(FIXTURE), mat::from_bytes::<File>);
+    let f = mat_file::decode_fixture(test_util::data(FIXTURE), hdf5_pure_mat::from_bytes::<File>);
     assert_eq!(f.table_numeric.var1, vec![1.1, 2.2, 3.3]);
     assert_eq!(f.table_numeric.var2, vec![4.4, 5.5, 6.6]);
 }
@@ -48,7 +47,7 @@ fn table_string_column_decodes() {
         #[serde(rename = "Var1")]
         var1: Vec<String>,
     }
-    let f = mat_file::decode_fixture(test_util::data(FIXTURE), mat::from_bytes::<File>);
+    let f = mat_file::decode_fixture(test_util::data(FIXTURE), hdf5_pure_mat::from_bytes::<File>);
     assert_eq!(f.table_strings.var1, vec!["apple", "banana", "cherry"]);
 }
 
@@ -66,7 +65,7 @@ fn table_datetime_and_duration_columns_decode() {
         #[serde(rename = "Duration")]
         duration: MatDuration,
     }
-    let f = mat_file::decode_fixture(test_util::data(FIXTURE), mat::from_bytes::<File>);
+    let f = mat_file::decode_fixture(test_util::data(FIXTURE), hdf5_pure_mat::from_bytes::<File>);
     assert_eq!(
         f.table_time.time.millis_utc,
         vec![
@@ -96,7 +95,7 @@ fn table_nan_and_missing_string_columns_decode() {
         #[serde(rename = "Var2")]
         var2: Vec<String>,
     }
-    let f = mat_file::decode_fixture(test_util::data(FIXTURE), mat::from_bytes::<File>);
+    let f = mat_file::decode_fixture(test_util::data(FIXTURE), hdf5_pure_mat::from_bytes::<File>);
     assert_eq!(f.table_nan.var1[0], 1.1);
     assert!(f.table_nan.var1[1].is_nan());
     assert_eq!(f.table_nan.var1[2], 3.3);
@@ -116,7 +115,7 @@ fn table_heterogeneous_cell_column_decodes() {
         #[serde(rename = "Var1")]
         var1: (f64, String, MatDatetime),
     }
-    let f = mat_file::decode_fixture(test_util::data(FIXTURE), mat::from_bytes::<File>);
+    let f = mat_file::decode_fixture(test_util::data(FIXTURE), hdf5_pure_mat::from_bytes::<File>);
     let (num, text, dt) = f.table_from_cell.var1;
     assert_eq!(num, 1.0);
     assert_eq!(text, "text");
@@ -147,7 +146,7 @@ fn table_struct_and_user_object_columns_decode() {
     struct BasicClass {
         a: f64,
     }
-    let f = mat_file::decode_fixture(test_util::data(FIXTURE), mat::from_bytes::<File>);
+    let f = mat_file::decode_fixture(test_util::data(FIXTURE), hdf5_pure_mat::from_bytes::<File>);
     assert_eq!(f.table_with_objects.c.len(), 3);
     assert_eq!(f.table_with_objects.c[0].field1, 123.0);
     assert_eq!(f.table_with_objects.c[0].field2, "abc");

@@ -637,6 +637,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "test-util",
+ "test-util-hdf5",
 ]
 
 [[package]]

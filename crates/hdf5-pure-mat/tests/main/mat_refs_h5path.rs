@@ -1,4 +1,3 @@
-#![cfg(feature = "serde")]
 //! `H5PATH` on the objects interned under `#refs#`, measured against MATLAB.
 //!
 //! MATLAB stamps every object it interns under `#refs#` with its own absolute
@@ -11,10 +10,14 @@
 //! from MATLAB's own files on every run rather than asserting it as a constant,
 //! including both of its exceptions.
 
-use hdf5_pure::File;
-use hdf5_pure::mat::{self, EmptySequencePolicy, Options, StringClass};
+use hdf5_pure_engine::File;
+#[cfg(feature = "serde")]
+use hdf5_pure_mat::{EmptySequencePolicy, Options, StringClass};
+#[cfg(feature = "serde")]
 use serde::Serialize;
-use test_util_hdf5::mat_file::{self, ObjectKind};
+use test_util_hdf5::mat_file;
+#[cfg(feature = "serde")]
+use test_util_hdf5::mat_file::ObjectKind;
 
 /// True for `#refs#/<name>` and nothing deeper.
 fn is_refs_member(path: &str) -> bool {
@@ -89,6 +92,7 @@ fn matlab_stamps_every_refs_object_with_its_own_path() {
 /// other is the exact drift this crate keeps finding, and a check through only
 /// `to_bytes_with_options` is blind to the default path every caller of
 /// `to_bytes` gets.
+#[cfg(feature = "serde")]
 #[test]
 fn our_refs_objects_carry_their_own_path() {
     #[derive(Serialize)]
@@ -125,11 +129,11 @@ fn our_refs_objects_carry_their_own_path() {
         empty: Vec::new(),
         text: "hello".into(),
     };
-    let mut opts = Options::default();
-    opts.empty_sequence_policy = EmptySequencePolicy::Cell;
     // The `string` class is what builds the MCOS subsystem, so this covers the
     // helper refs (payload, FileWrapper metadata, templates, alias) too.
-    opts.string_class = StringClass::String;
+    let opts = Options::new()
+        .with_empty_sequence_policy(EmptySequencePolicy::Cell)
+        .with_string_class(StringClass::String);
 
     // The default-options document drops the two fields that need a non-default
     // option, so `to_bytes` still exercises interned structs and cells.
@@ -155,10 +159,15 @@ fn our_refs_objects_carry_their_own_path() {
     };
 
     for (label, bytes, min_members, expect_canonical) in [
-        ("to_bytes", mat::to_bytes(&plain).unwrap(), 6, false),
+        (
+            "to_bytes",
+            hdf5_pure_mat::to_bytes(&plain).unwrap(),
+            6,
+            false,
+        ),
         (
             "to_bytes_with_options",
-            mat::to_bytes_with_options(&doc, &opts).unwrap(),
+            hdf5_pure_mat::to_bytes_with_options(&doc, &opts).unwrap(),
             12,
             true,
         ),
@@ -205,10 +214,8 @@ fn our_refs_objects_carry_their_own_path() {
             );
         }
 
-        // Everything else — root variables, struct fields, `#subsystem#/MCOS`,
-        // and the fields inside an interned struct — carries no H5PATH. MATLAB
-        // stamps some of those, but with a value that is not their path (see
-        // `mat::builder::refs_h5path`), and a wrong path is worse than none.
+        // The writer does not set `H5PATH` on objects outside `#refs#`'s immediate children (root
+        // variables, struct fields, `#subsystem#/MCOS`, and fields inside an interned struct).
         let stray: Vec<_> = objects
             .iter()
             .filter(|object| object.attrs.contains_key(H5PATH) && !is_refs_member(&object.path))
