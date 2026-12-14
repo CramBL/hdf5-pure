@@ -98,16 +98,15 @@ jobs:
           read -r -a full_public_args <<< "$(just --evaluate FULL_PUBLIC)"
           cargo llvm-cov nextest-archive --locked --cargo-profile ci-test-optimized "${workspace_args[@]}" "${full_public_args[@]}" --archive-file "${{ runner.temp }}/coverage-archive.tar.zst" --zstd-long
 
-      - name: Upload coverage archive
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: coverage-archive
-          path: ${{ runner.temp }}/coverage-archive.tar.zst
-          retention-days: 1
-
       - name: Run unit and integration tests with coverage
         run: cargo llvm-cov nextest --archive-file "${{ runner.temp }}/coverage-archive.tar.zst" --workspace-remap=. --profile ci --lcov --output-path lcov-unit.info
+
+      # Too slow for pull requests, so extended tests run on main, schedule, and dispatch.
+      - name: Run extended tests with coverage
+        if: github.event_name != 'pull_request'
+        run: |
+          rm -rf target/llvm-cov-target/target target/llvm-cov-target/*.profraw
+          cargo llvm-cov nextest --archive-file "${{ runner.temp }}/coverage-archive.tar.zst" --workspace-remap=. --profile extended --lcov --output-path lcov-extended.info
 
       - name: Prune extracted coverage binaries before cache save
         if: always() && github.ref == 'refs/heads/main'
@@ -120,43 +119,8 @@ jobs:
           flags: unit
           plugins: noop
 
-  # Too slow for pull requests, so extended tests run on main, schedule, and dispatch.
-  extended:
-    name: coverage / extended
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    needs: [changes, unit]
-    if: github.event_name != 'pull_request' && needs.changes.outputs.run == 'true'
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      RUSTUP_HOME: ${{ github.workspace }}/../rustup
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Rust and llvm-tools
-        run: rustup toolchain install --profile minimal --component llvm-tools-preview
-
-      - name: Install tools
-        uses: $/.github/actions/install-tools
-        with:
-          tools: cargo-llvm-cov cargo-nextest
-
-      - name: Download coverage archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: coverage-archive
-          path: ${{ runner.temp }}
-
-      - name: Run extended tests with coverage
-        run: cargo llvm-cov nextest --archive-file "${{ runner.temp }}/coverage-archive.tar.zst" --workspace-remap=. --profile extended --lcov --output-path lcov-extended.info
-
-      - name: Upload coverage to Codecov
+      - name: Upload extended coverage to Codecov
+        if: github.event_name != 'pull_request'
         uses: $/.github/actions/upload-codecov
         with:
           files: lcov-extended.info
