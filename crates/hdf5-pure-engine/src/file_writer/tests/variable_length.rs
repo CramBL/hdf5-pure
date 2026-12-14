@@ -1,4 +1,4 @@
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::{CharacterSet, Datatype, FormatError, MaxExtent, VariableLengthType};
 use hdf5_pure_format::__private::ModernSuperblockLayout;
@@ -177,7 +177,7 @@ fn chunked_vlen_string_dataset_roundtrips() {
 
 // Decode filtered chunks to check that their heap references resolve to the expected strings.
 #[test]
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 fn filtered_chunked_vlen_string_dataset_roundtrips() {
     let mut fw = FileWriter::new();
     fw.create_dataset("filtered")

@@ -1,4 +1,4 @@
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_metadata::__private::superblock;
 use rstest::rstest;
@@ -79,7 +79,7 @@ fn paged_global_heaps_use_pages_disjoint_from_object_headers(
         .create_dataset("chunked")
         .with_vlen_strings(&["third", "fourth"]);
     chunked.with_chunks(&[1]);
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     chunked.with_deflate(DeflateLevel::Six);
     let bytes = writer.finish().unwrap();
     let heap_addresses: Vec<u64> = bytes

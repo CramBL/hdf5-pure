@@ -20,7 +20,7 @@ use crate::fractal_heap_storage::{self, FractalHeapAllocation};
 use crate::source::OriginalSource;
 use crate::width::{LengthWidth, OffsetWidth};
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest::rstest]
 #[case::indirect_zero(false, 0)]
 #[case::indirect_relocated(false, 512)]

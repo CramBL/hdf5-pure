@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering;
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -57,7 +57,7 @@ fn empty_index_source_output_reads_back_datasets_and_extensible_arrays(
 ) {
     const FILTERED_MODES: &[bool] = &[
         false,
-        #[cfg(feature = "deflate")]
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         true,
     ];
     for &filtered in FILTERED_MODES {
@@ -286,11 +286,11 @@ impl ObjectSource for EmptyTree {
             .with_chunks(&[2])
             .with_maxshape(&[MaxExtent::Unlimited])
             .set_attr("index", AttrValue::I32(i32::try_from(index).unwrap()));
-        #[cfg(feature = "deflate")]
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         if *filtered {
             builder.with_deflate(DeflateLevel::Six);
         }
-        #[cfg(not(feature = "deflate"))]
+        #[cfg(not(any(feature = "deflate", feature = "fast-deflate")))]
         let _ = filtered;
         Ok(Object::dataset(builder)?)
     }

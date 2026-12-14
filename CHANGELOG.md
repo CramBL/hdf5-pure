@@ -85,6 +85,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+- `DatasetBuilder::with_deflate` and related Deflate reads and writes work in `no_std` builds
+  with `alloc` under the `deflate` Cargo feature (`miniz_oxide`). The `fast-deflate` feature
+  enables the `flate2` (`zlib-ng`) backend on targets with the Rust standard library without
+  implying `deflate`, taking precedence when both features are enabled
+  ([#1561](https://github.com/CramBL/hdf5-pure/pull/1561)).
 - `Dataset::read_raw_region` and related region reads prune version 1 chunk B-tree traversal to
   intersecting subtrees when chunk index caching is disabled. Version 1 chunk B-tree reads also
   validate internal key order, chunk offset alignment, and zero trailing offsets across full and

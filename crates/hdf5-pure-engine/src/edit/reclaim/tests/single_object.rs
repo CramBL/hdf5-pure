@@ -1,11 +1,11 @@
 use std::fs;
 
 use hdf5_pure_core::__private::FileRange;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::FileSpaceSettings;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::Encode;
@@ -21,9 +21,9 @@ use test_util_hdf5::global_heap_fixture::Form;
 use test_util_hdf5::userblock;
 
 use super::ObjectStorageKind;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::File;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::FileBuilder;
 use crate::edit::group;
 use crate::edit::test_util as edit_test_util;
@@ -155,7 +155,7 @@ fn unaccounted_objects_append_no_owned_allocations(#[case] failure: ObjectFailur
     assert_eq!(storage, [sentinel]);
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest]
 #[case::plain(false)]
 #[case::filtered(true)]

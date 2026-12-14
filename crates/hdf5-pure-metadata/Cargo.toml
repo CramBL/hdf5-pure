@@ -13,7 +13,7 @@ include = ["/src/**", "/LICENSE-*", "/README.md"]
 [features]
 default = []
 deflate = ["hdf5-pure-filter/deflate"]
-fast-deflate = ["deflate", "hdf5-pure-filter/fast-deflate"]
+fast-deflate = ["hdf5-pure-filter/fast-deflate"]
 
 [dependencies]
 hdf5-pure-core.workspace = true

@@ -1,4 +1,4 @@
-#![cfg(feature = "deflate")]
+#![cfg(any(feature = "deflate", feature = "fast-deflate"))]
 
 use alloc::vec;
 use alloc::vec::Vec;

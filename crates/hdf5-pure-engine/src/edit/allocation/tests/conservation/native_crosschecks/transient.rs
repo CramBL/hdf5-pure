@@ -33,7 +33,7 @@ fn native_transient_tail_prefixes_conserve_complete_allocations(
     run(writer, paged, deferred, encoding);
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest]
 #[case::compressed(Encoding::Deflate)]
 #[case::unfiltered_partial_edges(Encoding::UnfilteredPartialEdgeChunks)]
@@ -55,11 +55,11 @@ fn run(writer: WritePath, paged: bool, deferred: bool, encoding: Encoding) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("native-tails.h5");
     let native_encoding = match encoding {
-        #[cfg(feature = "deflate")]
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         Encoding::Deflate => TailEncoding::Deflate,
         Encoding::Fletcher32 => TailEncoding::Fletcher32,
         Encoding::Unfiltered => TailEncoding::Unfiltered,
-        #[cfg(feature = "deflate")]
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         Encoding::UnfilteredPartialEdgeChunks => TailEncoding::UnfilteredPartialEdgeChunks,
     };
     let (address, length) =

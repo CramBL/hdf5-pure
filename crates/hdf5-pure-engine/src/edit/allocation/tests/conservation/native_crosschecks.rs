@@ -21,7 +21,7 @@ mod lifecycle;
 mod managers;
 mod metadata;
 mod resources;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 mod rollback;
 mod transient;
 

@@ -375,7 +375,6 @@ deflate = [
     "hdf5-pure-metadata/deflate",
 ]
 fast-deflate = [
-    "deflate",
     "hdf5-pure-data/fast-deflate",
     "hdf5-pure-engine/fast-deflate",
     "hdf5-pure-filter/fast-deflate",

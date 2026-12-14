@@ -3402,7 +3402,10 @@ fn appending_to_a_staged_provenance_dataset_keeps_its_hash_true() {
 /// commit: provenance attributes and chunked storage flow through the same
 /// `attrs` vec and apply-loop path independently, so this combination should
 /// just work — this test is the regression guard for that claim.
-#[cfg(all(feature = "provenance", feature = "deflate"))]
+#[cfg(all(
+    feature = "provenance",
+    any(feature = "deflate", feature = "fast-deflate")
+))]
 #[test]
 fn add_provenance_chunked_dataset_via_edit_session() {
     use hdf5_pure::VerifyResult;

@@ -54,7 +54,7 @@ const PIPELINE_VERSION_TWO: u8 = 2;
 pub(crate) const FILTER_BZIP2: u16 = 307;
 // The messages the deflate decoders of the `deflate` and `fast-deflate` features report for a
 // stream without a zlib header.
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 pub(crate) const DEFLATE_HEADER_ERRORS: [&str; 2] = [
     "deflate: deflate decompression error",
     "deflate: deflate decompression error: incorrect header check",

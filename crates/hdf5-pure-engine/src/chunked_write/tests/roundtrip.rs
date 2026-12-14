@@ -2,7 +2,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::StoredAddressExt;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::StoredAddress;
@@ -15,7 +15,7 @@ use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::FilterPipeline;
 
 use super::super::ChunkOptions;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use super::super::FilterKind;
 use super::support;
 use crate::chunk_cache::ChunkCache;
@@ -35,7 +35,7 @@ fn roundtrip_1d_single_chunk_no_compression() {
     assert_eq!(result, values);
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn roundtrip_1d_single_chunk_deflate() {
     let values: Vec<f64> = (0..100).map(|i| i as f64).collect();
@@ -55,7 +55,7 @@ fn roundtrip_1d_multi_chunk_no_compression() {
     assert_eq!(result, values);
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn roundtrip_1d_multi_chunk_deflate() {
     let values: Vec<f64> = (0..100).map(|i| i as f64).collect();
@@ -64,7 +64,7 @@ fn roundtrip_1d_multi_chunk_deflate() {
     assert_eq!(result, values);
 }
 
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn roundtrip_1d_shuffle_deflate() {
     let values: Vec<f64> = (0..100).map(|i| i as f64).collect();
