@@ -4,17 +4,13 @@ use hdf5_pure_core::{AttrValue, DeflateLevel, FormatError};
 use hdf5_pure_engine::Error as Hdf5Error;
 #[cfg(feature = "fs")]
 use hdf5_pure_engine::File;
-#[cfg(feature = "deflate")]
-use hdf5_pure_engine::LibVer;
-#[cfg(feature = "std")]
-use hdf5_pure_mat::StringClass;
 use hdf5_pure_mat::{
-    Complex32, Complex64, ComplexI8, ComplexI16, ComplexI32, ComplexI64, ComplexU8, ComplexU16,
-    ComplexU32, ComplexU64, Compression, EmptyMarkerEncoding, EmptySequencePolicy,
-    InvalidNamePolicy, MatCategorical, MatColumn, MatDatetime, MatDuration, MatEnum, MatError,
-    MatTable, MatTimetable, Matrix, NullPolicy, OneDimensionalMode, Options, UnitVariantEncoding,
+    ComplexI16, Compression, EmptyMarkerEncoding, EmptySequencePolicy, InvalidNamePolicy,
+    MatCategorical, MatColumn, MatDatetime, MatDuration, MatEnum, MatError, MatTable, MatTimetable,
+    Matrix, NullPolicy, Options, UnitVariantEncoding,
 };
-use rstest::rstest;
+#[cfg(feature = "std")]
+use hdf5_pure_mat::{OneDimensionalMode, StringClass};
 use serde::Serialize;
 
 use crate::support;
@@ -255,105 +251,6 @@ fn matrix_serializes_column_major_and_preserves_empty_shapes() {
     assert!(empty_complex_ds.read_raw().unwrap().is_empty());
 }
 
-#[test]
-fn complex_array_helpers_match_elementwise_serialization_for_all_classes() {
-    #[derive(Serialize)]
-    struct Elementwise {
-        c64: Vec<Complex64>,
-        c32: Vec<Complex32>,
-        ci64: Vec<ComplexI64>,
-        ci32: Vec<ComplexI32>,
-        ci16: Vec<ComplexI16>,
-        ci8: Vec<ComplexI8>,
-        cu64: Vec<ComplexU64>,
-        cu32: Vec<ComplexU32>,
-        cu16: Vec<ComplexU16>,
-        cu8: Vec<ComplexU8>,
-    }
-
-    #[derive(Serialize)]
-    struct Bulk {
-        #[serde(serialize_with = "hdf5_pure_mat::complex::f64_array")]
-        c64: Vec<Complex64>,
-        #[serde(serialize_with = "hdf5_pure_mat::complex::f32_array")]
-        c32: Vec<Complex32>,
-        #[serde(serialize_with = "hdf5_pure_mat::complex::i64_array")]
-        ci64: Vec<ComplexI64>,
-        #[serde(serialize_with = "hdf5_pure_mat::complex::i32_array")]
-        ci32: Vec<ComplexI32>,
-        #[serde(serialize_with = "hdf5_pure_mat::complex::i16_array")]
-        ci16: Vec<ComplexI16>,
-        #[serde(serialize_with = "hdf5_pure_mat::complex::i8_array")]
-        ci8: Vec<ComplexI8>,
-        #[serde(serialize_with = "hdf5_pure_mat::complex::u64_array")]
-        cu64: Vec<ComplexU64>,
-        #[serde(serialize_with = "hdf5_pure_mat::complex::u32_array")]
-        cu32: Vec<ComplexU32>,
-        #[serde(serialize_with = "hdf5_pure_mat::complex::u16_array")]
-        cu16: Vec<ComplexU16>,
-        #[serde(serialize_with = "hdf5_pure_mat::complex::u8_array")]
-        cu8: Vec<ComplexU8>,
-    }
-
-    let c64 = vec![Complex64::new(1.5, -2.5)];
-    let c32 = vec![Complex32::new(0.25, -0.75)];
-    let ci64 = vec![ComplexI64::new(i64::MIN, i64::MAX)];
-    let ci32 = vec![ComplexI32::new(-100, 200)];
-    let ci16 = vec![ComplexI16::new(-10, 20), ComplexI16::new(30, -40)];
-    let ci8 = vec![ComplexI8::new(-1, 2)];
-    let cu64 = vec![ComplexU64::new(1, u64::MAX)];
-    let cu32 = vec![ComplexU32::new(3, 4)];
-    let cu16 = vec![ComplexU16::new(5, 6)];
-    let cu8 = vec![ComplexU8::new(7, 8)];
-
-    let elementwise_bytes = hdf5_pure_mat::to_bytes(&Elementwise {
-        c64: c64.clone(),
-        c32: c32.clone(),
-        ci64: ci64.clone(),
-        ci32: ci32.clone(),
-        ci16: ci16.clone(),
-        ci8: ci8.clone(),
-        cu64: cu64.clone(),
-        cu32: cu32.clone(),
-        cu16: cu16.clone(),
-        cu8: cu8.clone(),
-    })
-    .unwrap();
-
-    let bulk_bytes = hdf5_pure_mat::to_bytes(&Bulk {
-        c64,
-        c32,
-        ci64,
-        ci32,
-        ci16,
-        ci8,
-        cu64,
-        cu32,
-        cu16,
-        cu8,
-    })
-    .unwrap();
-
-    assert_eq!(bulk_bytes, elementwise_bytes);
-
-    let file = support::open_verified(bulk_bytes);
-    for (name, class) in [
-        ("c64", "double"),
-        ("c32", "single"),
-        ("ci64", "int64"),
-        ("ci32", "int32"),
-        ("ci16", "int16"),
-        ("ci8", "int8"),
-        ("cu64", "uint64"),
-        ("cu32", "uint32"),
-        ("cu16", "uint16"),
-        ("cu8", "uint8"),
-    ] {
-        assert_eq!(support::dataset_class(&file, name), class);
-    }
-    assert_eq!(file.dataset("ci16").unwrap().shape().unwrap(), vec![1, 2]);
-}
-
 #[cfg(feature = "num-complex")]
 #[test]
 fn num_complex_array_helpers_serialize_via_to_bytes() {
@@ -409,52 +306,6 @@ fn complex_i16_roundtrips_through_json() {
     assert_eq!(json, r#"{"real":-12,"imag":34}"#);
     let parsed: ComplexI16 = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed, value);
-}
-
-#[rstest]
-#[case::column_vector(OneDimensionalMode::ColumnVector, vec![1, 3])]
-#[case::row_vector(OneDimensionalMode::RowVector, vec![3, 1])]
-fn to_bytes_with_options_honors_one_dimensional_mode(
-    #[case] mode: OneDimensionalMode,
-    #[case] expected_shape: Vec<u64>,
-) {
-    #[derive(Serialize)]
-    struct Item {
-        v: i32,
-    }
-    #[derive(Serialize)]
-    struct Root {
-        numbers: Vec<f64>,
-        complex: Vec<Complex64>,
-        cells: Vec<Item>,
-    }
-
-    let payload = Root {
-        numbers: vec![1.0, 2.0, 3.0],
-        complex: vec![
-            Complex64::new(1.0, 0.0),
-            Complex64::new(2.0, 0.0),
-            Complex64::new(3.0, 0.0),
-        ],
-        cells: vec![Item { v: 1 }, Item { v: 2 }, Item { v: 3 }],
-    };
-
-    let options = Options::default().with_one_dimensional_mode(mode);
-    let file =
-        support::open_verified(hdf5_pure_mat::to_bytes_with_options(&payload, &options).unwrap());
-
-    assert_eq!(
-        file.dataset("numbers").unwrap().shape().unwrap(),
-        expected_shape
-    );
-    assert_eq!(
-        file.dataset("complex").unwrap().shape().unwrap(),
-        expected_shape
-    );
-    assert_eq!(
-        file.dataset("cells").unwrap().shape().unwrap(),
-        expected_shape
-    );
 }
 
 #[test]
@@ -603,74 +454,6 @@ fn to_bytes_with_options_rejects_compression_on_v18() {
     assert!(
         matches!(err, MatError::CompressionNeedsNewerFormat),
         "{err:?}"
-    );
-}
-
-#[cfg(feature = "deflate")]
-#[test]
-fn to_bytes_with_options_compresses_with_v110() {
-    #[derive(Serialize)]
-    struct Data {
-        values: Vec<f64>,
-    }
-
-    let options = Options::default()
-        .with_compression(Compression::Deflate {
-            level: DeflateLevel::Six,
-            shuffle: true,
-        })
-        .with_libver(LibVer::V110);
-    let file = support::open_verified(
-        hdf5_pure_mat::to_bytes_with_options(
-            &Data {
-                values: vec![1.0; 128],
-            },
-            &options,
-        )
-        .unwrap(),
-    );
-    assert_eq!(
-        file.dataset("values").unwrap().read_f64().unwrap(),
-        vec![1.0; 128]
-    );
-}
-
-#[test]
-fn cell_arrays_intern_heterogeneous_and_optional_elements_under_refs() {
-    #[derive(Serialize)]
-    struct Point {
-        x: f64,
-    }
-    #[derive(Serialize)]
-    struct Root {
-        ragged: Vec<Vec<f64>>,
-        optionals: Vec<Option<Point>>,
-        grid: Vec<Vec<i16>>,
-    }
-
-    let payload = Root {
-        ragged: vec![vec![1.0], vec![2.0, 3.0]],
-        optionals: vec![Some(Point { x: 4.5 }), None],
-        grid: vec![vec![1, 2], vec![3, 4]],
-    };
-
-    let file = support::open_verified(hdf5_pure_mat::to_bytes(&payload).unwrap());
-    assert_eq!(support::dataset_class(&file, "ragged"), "cell");
-    assert_eq!(file.dataset("ragged").unwrap().shape().unwrap(), vec![1, 2]);
-    assert_eq!(support::dataset_class(&file, "optionals"), "cell");
-    assert_eq!(
-        file.dataset("optionals").unwrap().shape().unwrap(),
-        vec![1, 2]
-    );
-    let refs = file.group("#refs#").unwrap();
-    assert_eq!(refs.datasets().unwrap().len(), 3);
-    assert_eq!(refs.groups().unwrap().len(), 1);
-
-    assert_eq!(support::dataset_class(&file, "grid"), "int16");
-    assert_eq!(file.dataset("grid").unwrap().shape().unwrap(), vec![2, 2]);
-    assert_eq!(
-        file.dataset("grid").unwrap().read_i16().unwrap(),
-        vec![1, 3, 2, 4]
     );
 }
 

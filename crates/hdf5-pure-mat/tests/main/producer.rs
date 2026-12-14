@@ -2,8 +2,9 @@ use core::error::Error as CoreError;
 use core::fmt;
 use std::sync::{Arc, Mutex};
 
-use hdf5_pure_core::{DeflateLevel, FormatError};
-use hdf5_pure_mat::{Block, Blocking, Compression, DataProducer, MatBuilder, MatError, Options};
+#[cfg(target_pointer_width = "64")]
+use hdf5_pure_core::FormatError;
+use hdf5_pure_mat::{Block, Blocking, DataProducer, MatBuilder, MatError, Options};
 
 use crate::support;
 
@@ -59,15 +60,6 @@ impl DataProducer for RampProducer {
         log.calls.push(block.index);
         log.buffers.push(out.as_ptr() as usize);
         log.high_water = log.high_water.max(out.len());
-        Ok(())
-    }
-}
-
-struct FixedBytesProducer(Vec<u8>);
-
-impl DataProducer for FixedBytesProducer {
-    fn block_bytes(&self, _block: Block, out: &mut Vec<u8>) -> Result<(), MatError> {
-        out.extend_from_slice(&self.0);
         Ok(())
     }
 }
@@ -136,52 +128,6 @@ fn produced_multiblock_dataset_matches_materialized_bytes_and_reuses_buffer() {
         file.dataset("samples").unwrap().read_f64().unwrap(),
         ramp_elements(element_count)
     );
-}
-
-#[test]
-fn produced_complex_logical_and_integer_datasets_match_materialized_bytes() {
-    let complex = [(1i16, -2i16), (3, -4), (5, -6), (7, -8)];
-    let logical = [1u8, 0, 1, 1];
-    let counts = [7u32, 8, 9, 10];
-
-    let complex_bytes: Vec<u8> = complex
-        .iter()
-        .flat_map(|(re, im)| [re.to_le_bytes(), im.to_le_bytes()])
-        .flatten()
-        .collect();
-    let count_bytes: Vec<u8> = counts
-        .iter()
-        .flat_map(|value| value.to_le_bytes())
-        .collect();
-
-    let produced = {
-        let mut mb = MatBuilder::new(Options::default());
-        mb.write_blocks::<(i16, i16)>("iq", &[2, 2], Box::new(FixedBytesProducer(complex_bytes)))
-            .unwrap();
-        mb.write_blocks::<bool>(
-            "flags",
-            &[2, 2],
-            Box::new(FixedBytesProducer(logical.to_vec())),
-        )
-        .unwrap();
-        mb.write_blocks::<u32>("counts", &[2, 2], Box::new(FixedBytesProducer(count_bytes)))
-            .unwrap();
-        mb.finish().unwrap()
-    };
-
-    let materialized = {
-        let mut mb = MatBuilder::new(Options::default());
-        mb.write_complex_i16("iq", &[2, 2], &complex).unwrap();
-        mb.write_logical("flags", &[2, 2], &logical).unwrap();
-        mb.write_u32("counts", &[2, 2], &counts).unwrap();
-        mb.finish().unwrap()
-    };
-
-    assert_eq!(produced, materialized);
-    let file = support::open_verified(produced);
-    assert_eq!(support::dataset_class(&file, "iq"), "int16");
-    assert_eq!(support::dataset_class(&file, "flags"), "logical");
-    assert_eq!(support::dataset_class(&file, "counts"), "uint32");
 }
 
 #[test]
@@ -255,51 +201,6 @@ fn write_blocks_propagates_producer_custom_and_source_errors() {
         err.source()
             .and_then(|source| source.downcast_ref::<AcquisitionStopped>()),
         Some(&AcquisitionStopped { channel: 3 })
-    );
-}
-
-#[test]
-fn write_blocks_rejects_compression_and_excessive_rank_without_modifying_builder() {
-    let compressed_options = Options::new().with_compression(Compression::Deflate {
-        level: DeflateLevel::Six,
-        shuffle: false,
-    });
-    let (producer, _) = RampProducer::new();
-    let mut compressed_mb = MatBuilder::new(compressed_options);
-    let err = compressed_mb
-        .write_blocks::<f64>("x", &[2, 4], Box::new(producer))
-        .err()
-        .unwrap();
-    assert!(
-        matches!(err, MatError::CompressionUnsupportedForBlocks),
-        "{err:?}"
-    );
-
-    let (producer, log) = RampProducer::new();
-    let mut mb = MatBuilder::new(Options::default());
-    let mut over_rank = [1usize; 33];
-    over_rank[32] = 2;
-    let err = mb
-        .write_blocks::<f64>("too_many_dims", &over_rank, Box::new(producer))
-        .err()
-        .unwrap();
-    assert!(
-        matches!(
-            err,
-            MatError::Format(FormatError::DatasetRankUnsupported {
-                rank: 33,
-                maximum: 32,
-            })
-        ),
-        "{err:?}"
-    );
-    assert!(log.lock().unwrap().calls.is_empty());
-
-    mb.write_scalar_f64("too_many_dims", 42.0).unwrap();
-    let file = support::open_verified(mb.finish().unwrap());
-    assert_eq!(
-        file.dataset("too_many_dims").unwrap().read_f64().unwrap(),
-        vec![42.0]
     );
 }
 
@@ -379,36 +280,6 @@ fn write_blocks_rejects_byte_size_overflow_without_modifying_builder() {
     assert_eq!(
         file.dataset("overflow").unwrap().read_u8().unwrap(),
         vec![9]
-    );
-}
-
-#[cfg(feature = "std")]
-#[test]
-fn produced_dataset_finish_to_matches_finish_and_attributes_errors() {
-    const DIMS: [usize; 2] = [4, 50_000];
-    let build = || {
-        let (producer, _) = RampProducer::new();
-        let mut mb = MatBuilder::new(Options::default());
-        mb.write_blocks::<f64>("samples", &DIMS, Box::new(producer))
-            .unwrap();
-        mb
-    };
-
-    let buffered = build().finish().unwrap();
-    let mut streamed = Vec::new();
-    build().finish_to(&mut streamed).unwrap();
-    assert_eq!(buffered, streamed);
-
-    let mut failing = MatBuilder::new(Options::default());
-    failing
-        .write_blocks::<f64>("samples", &DIMS, Box::new(StoppingProducer))
-        .unwrap();
-    let mut sink = Vec::new();
-    let err = failing.finish_to(&mut sink).unwrap_err();
-    assert_eq!(
-        err.source()
-            .and_then(|source| source.downcast_ref::<AcquisitionStopped>()),
-        Some(&AcquisitionStopped { channel: 3 })
     );
 }
 

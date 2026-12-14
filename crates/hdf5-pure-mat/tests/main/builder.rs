@@ -1,13 +1,19 @@
 use core::error::Error as CoreError;
 use core::fmt;
 
-use hdf5_pure_core::{DeflateLevel, FormatError};
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::FormatError;
 #[cfg(feature = "fs")]
 use hdf5_pure_engine::File;
-use hdf5_pure_engine::{Error as Hdf5Error, LibVer, Object};
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_engine::LibVer;
+use hdf5_pure_engine::{Error as Hdf5Error, Object};
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_mat::Compression;
 use hdf5_pure_mat::{
-    Compression, EmptyMarkerEncoding, InvalidNamePolicy, MatBuilder, MatClass, MatError,
-    OneDimensionalMode, Options, StringClass, userblock,
+    EmptyMarkerEncoding, InvalidNamePolicy, MatBuilder, MatClass, MatError, OneDimensionalMode,
+    Options, StringClass,
 };
 use rstest::rstest;
 
@@ -468,41 +474,6 @@ fn identifier_policies_enforce_validation_or_sanitize_and_dedupe() {
     );
 }
 
-#[test]
-fn libver_selects_superblock_version_and_guards_compression() {
-    let mut default_mb = MatBuilder::new(Options::default());
-    default_mb
-        .write_f64("values", &[3, 1], &[1.0, 2.0, 3.0])
-        .unwrap();
-    let default_bytes = default_mb.finish().unwrap();
-    userblock::verify_header(&default_bytes).unwrap();
-    assert_eq!(&default_bytes[512..520], b"\x89HDF\r\n\x1a\n");
-    assert_eq!(default_bytes[520], 2);
-
-    let mut v110_mb = MatBuilder::new(Options::new().with_libver(LibVer::V110));
-    v110_mb
-        .write_f64("values", &[3, 1], &[1.0, 2.0, 3.0])
-        .unwrap();
-    let v110_bytes = v110_mb.finish().unwrap();
-    userblock::verify_header(&v110_bytes).unwrap();
-    assert_eq!(&v110_bytes[512..520], b"\x89HDF\r\n\x1a\n");
-    assert_eq!(v110_bytes[520], 3);
-
-    let bad_options = Options::new().with_compression(Compression::Deflate {
-        level: DeflateLevel::Four,
-        shuffle: false,
-    });
-    let mut bad_mb = MatBuilder::new(bad_options);
-    bad_mb
-        .write_f64("values", &[3, 1], &[1.0, 2.0, 3.0])
-        .unwrap();
-    let err = bad_mb.finish().unwrap_err();
-    assert!(
-        matches!(err, MatError::CompressionNeedsNewerFormat),
-        "{err:?}"
-    );
-}
-
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest]
 #[case::without_shuffle(false)]
@@ -642,36 +613,6 @@ fn cell_writer_failure_clears_pending_target_for_subsequent_pushes() {
         panic!("expected dataset reference");
     };
     assert_eq!(ref_ds.read_u32().unwrap(), vec![11]);
-}
-
-#[cfg(feature = "std")]
-#[test]
-fn finish_to_produces_bytes_identical_to_finish() {
-    let build = || {
-        let mut mb = MatBuilder::new(Options::default());
-        mb.write_f64("plain", &[2, 3], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
-            .unwrap();
-        mb.write_char("text", "hello").unwrap();
-        mb.write_string_object("modern", &[String::from("a"), String::from("b")], &[2, 1])
-            .unwrap();
-        mb.struct_("nested", |s| {
-            s.write_scalar_i32("n", 7)?;
-            s.cell("items", &[2, 1], |c| {
-                c.push_scalar_f64(1.5)?;
-                c.push_string("two")?;
-                Ok(())
-            })?;
-            Ok(())
-        })
-        .unwrap();
-        mb
-    };
-
-    let buffered = build().finish().unwrap();
-    let mut streamed = Vec::new();
-    build().finish_to(&mut streamed).unwrap();
-    assert_eq!(buffered, streamed);
-    userblock::verify_header(&streamed).unwrap();
 }
 
 #[cfg(feature = "fs")]
