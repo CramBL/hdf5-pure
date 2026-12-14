@@ -119,7 +119,7 @@ impl<'a> FillValueView<'a> {
         if space_alloc_time > SPACE_ALLOC_TIME_MAX {
             return Err(FormatError::InvalidSpaceAllocationTime(space_alloc_time));
         }
-        let fill_time = FillTime::try_from(fill_time)?;
+        let fill_time = fill_time_from_u8(fill_time)?;
         if defined > FILL_DEFINED_MAX {
             return Err(FormatError::InvalidFillValueDefined(defined));
         }
@@ -133,7 +133,7 @@ impl<'a> FillValueView<'a> {
         if space_alloc_time > SPACE_ALLOC_TIME_MAX {
             return Err(FormatError::InvalidSpaceAllocationTime(space_alloc_time));
         }
-        let fill_time = FillTime::try_from(fill_time)?;
+        let fill_time = fill_time_from_u8(fill_time)?;
         if defined > FILL_DEFINED_MAX {
             return Err(FormatError::InvalidFillValueDefined(defined));
         }
@@ -158,7 +158,7 @@ impl<'a> FillValueView<'a> {
             return Err(FormatError::InvalidFillValueFlags(flags));
         }
         let fill_time_code = (flags >> V3_FILL_TIME_SHIFT) & V3_FILL_TIME_MASK;
-        let fill_time = FillTime::try_from(fill_time_code)?;
+        let fill_time = fill_time_from_u8(fill_time_code)?;
 
         if flags & V3_FLAG_DEFINED == 0 {
             return Ok(Self {
@@ -277,11 +277,33 @@ impl FillValueMessage {
 /// [`FormatError`] if the message contents are malformed.
 pub fn fill_value_is_written(msg_type: MessageType, data: &[u8]) -> Result<bool, FormatError> {
     let view = FillValueView::decode_prefix(data, msg_type)?.into_value();
-    Ok(!view.fill_time().is_never())
+    Ok(view.fill_time() != FillTime::Never)
+}
+
+pub(super) const fn fill_time_to_u8(fill_time: FillTime) -> u8 {
+    match fill_time {
+        FillTime::Alloc => FILL_TIME_ALLOC,
+        FillTime::Never => FILL_TIME_NEVER,
+        FillTime::IfSet => FILL_TIME_IF_SET,
+    }
+}
+
+fn fill_time_from_u8(value: u8) -> Result<FillTime, FormatError> {
+    match value {
+        FILL_TIME_ALLOC => Ok(FillTime::Alloc),
+        FILL_TIME_NEVER => Ok(FillTime::Never),
+        FILL_TIME_IF_SET => Ok(FillTime::IfSet),
+        other => Err(FormatError::InvalidFillTime(other)),
+    }
 }
 
 /// The default flags byte for a version 3 fill value message with late allocation and write time if set.
 pub const V3_FLAGS_DEFAULT: u8 = 0x0a;
+
+// "The Data Storage - Fill Value Message" of the format specification, version 4.0, defines the fill value write time codes.
+const FILL_TIME_ALLOC: u8 = 0;
+const FILL_TIME_NEVER: u8 = 1;
+const FILL_TIME_IF_SET: u8 = 2;
 
 // "The Data Storage - Fill Value Message" of the format specification, version 4.0, defines the fill-value versions and value offsets.
 const VERSION_ONE: u8 = 1;
@@ -312,6 +334,26 @@ mod tests {
 
     use super::*;
     use rstest::rstest;
+
+    #[rstest]
+    #[case::on_allocation(0, FillTime::Alloc)]
+    #[case::never(1, FillTime::Never)]
+    #[case::if_set(2, FillTime::IfSet)]
+    fn wire_fill_time_roundtrips_defined_codes(#[case] raw: u8, #[case] expected: FillTime) {
+        assert_eq!(fill_time_from_u8(raw), Ok(expected));
+        assert_eq!(fill_time_to_u8(expected), raw);
+    }
+
+    #[rstest]
+    #[case::first_unsupported_value(3)]
+    #[case::value_four(4)]
+    #[case::maximum_byte(255)]
+    fn wire_fill_time_rejects_undefined_codes(#[case] raw: u8) {
+        assert_eq!(
+            fill_time_from_u8(raw),
+            Err(FormatError::InvalidFillTime(raw))
+        );
+    }
 
     #[test]
     fn default_message_is_unchanged() {

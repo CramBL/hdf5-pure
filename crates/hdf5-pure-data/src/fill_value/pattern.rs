@@ -75,7 +75,7 @@ impl<'a> FillPattern<'a> {
     ///
     /// Returns [`Self::ZERO`] for [`FillTime::Never`], and `self` otherwise.
     pub fn for_fill_time(self, fill_time: FillTime) -> Self {
-        if fill_time.is_never() {
+        if fill_time == FillTime::Never {
             Self::ZERO
         } else {
             self
@@ -221,7 +221,7 @@ impl PaddingFill {
 }
 
 fn effective_fill_bytes(fill_time: FillTime, bytes: Option<&[u8]>) -> Option<&[u8]> {
-    if fill_time.is_never() {
+    if fill_time == FillTime::Never {
         return None;
     }
     bytes.filter(|bytes| bytes.iter().any(|&byte| byte != 0))
