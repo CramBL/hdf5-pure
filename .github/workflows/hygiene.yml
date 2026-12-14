@@ -55,6 +55,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: scripts/python/uv.lock
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Unused dependencies
         run: just hygiene::shear
@@ -111,6 +112,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: scripts/python/uv.lock
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Sync Vale packages
         run: just prose::sync

@@ -107,6 +107,8 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
 
       - name: List the releases
         id: list
@@ -161,6 +163,8 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Setup Windows zlib
         id: zlib
@@ -169,8 +173,9 @@ jobs:
         with:
           save-cache: ${{ github.repository == 'CramBL/hdf5-pure' && github.ref == 'refs/heads/main' && matrix.version == needs.releases.outputs.latest }}
 
-      - name: Cache the HDF5 build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore the HDF5 build
+        id: hdf5-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tmp/hdf5/${{ matrix.version }}
           # On Windows the HDF5 DLL imports the zlib DLL from the installed package.
@@ -178,6 +183,13 @@ jobs:
 
       - name: Build HDF5 ${{ matrix.version }}
         run: just interop::hdf5-build "$HDF5_VERSION"
+
+      - name: Save the HDF5 build
+        if: github.ref == 'refs/heads/main' && steps.hdf5-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tmp/hdf5/${{ matrix.version }}
+          key: ${{ steps.hdf5-cache.outputs.cache-primary-key }}
 
       - name: Crosscheck — file space
         if: ${{ !cancelled() }}
