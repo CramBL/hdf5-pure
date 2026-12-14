@@ -253,9 +253,10 @@
 //! needs `std` and not `serde`, so a writer that builds its `.mat` explicitly does not pay for the
 //! dependency.
 //!
-//! The `matlab_fixtures` example requires this feature and runs with `cargo run --example
-//! matlab_fixtures --features serde`. The `mat_streaming` example needs only the defaults: `cargo
-//! run --example mat_streaming`.
+//! In the workspace `hdf5-pure-mat` crate, the `matlab_fixtures` example requires `fs` and `serde`
+//! (`cargo run -p hdf5-pure-mat --example matlab_fixtures --features fs,serde`), and the
+//! `mat_streaming` example requires `fs` (`cargo run -p hdf5-pure-mat --example mat_streaming
+//! --features fs`).
 //!
 //! ## `fast-deflate`
 //!

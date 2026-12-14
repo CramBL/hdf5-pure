@@ -15,13 +15,14 @@
 //! Run with:
 //!
 //! ```bash
-//! cargo run --example mat_streaming
+//! cargo run -p hdf5-pure-mat --example mat_streaming --features fs
 //! ```
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::File;
-use hdf5_pure::mat::{Block, Blocking, DataProducer, MatBuilder, MatError, Options};
 use std::sync::{Arc, Mutex};
+
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_engine::File;
+use hdf5_pure_mat::{Block, Blocking, Compression, DataProducer, MatBuilder, MatError, Options};
 
 /// Generates simulated acquisition data: yields interleaved channel samples,
 /// generating each value from its index without retaining the complete dataset.
@@ -168,11 +169,10 @@ fn main() {
     // ---- Compression is refused, not silently dropped -------------------
     // A block's on-disk size has to be known before any byte is written, and a
     // compressed one is not knowable without compressing it.
-    let mut options = Options::default();
-    options.compression = hdf5_pure::mat::Compression::Deflate {
+    let options = Options::new().with_compression(Compression::Deflate {
         level: DeflateLevel::Six,
         shuffle: false,
-    };
+    });
     let mut mb = MatBuilder::new(options);
     let refused = mb
         .write_blocks::<f64>(

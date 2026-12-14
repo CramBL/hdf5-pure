@@ -46,14 +46,13 @@
 //! # }
 //! ```
 //!
-//! The
-//! [`matlab_fixtures`](https://github.com/CramBL/hdf5-pure/blob/main/examples/matlab_fixtures.rs)
-//! example writes a directory of `.mat` v7.3 fixtures (scalars, vectors, matrices, strings, nested
-//! structs, complex data, cell arrays, and edge shapes) for verification in MATLAB and Octave. Run
-//! it with:
+//! The `matlab_fixtures` example (`crates/hdf5-pure-mat/examples/matlab_fixtures.rs`) writes a
+//! directory of `.mat` v7.3 fixtures (scalars, vectors, matrices, strings, nested structs, complex
+//! data, cell arrays, and edge shapes) for verification in MATLAB and Octave. Run it from the
+//! workspace with:
 //!
 //! ```console
-//! $ cargo run --example matlab_fixtures --features serde
+//! $ cargo run -p hdf5-pure-mat --example matlab_fixtures --features fs,serde
 //! ```
 //!
 //! # Requires the `serde` feature
@@ -465,10 +464,10 @@
 //! than a `load`. The operational conclusion is the same either way: write the 1.8 format, and take
 //! the reported library version as no evidence that a 1.10 file is safe.
 //!
-//! `examples/octave/check_format.m` is what produced that row, and it runs the same check under
-//! whichever MATLAB is at hand. It prints its own inputs, the release and the library version,
-//! beside the outcome, so a run on another release extends the table above. Run it in MATLAB and
-//! not in Octave, whose HDF5 is modern and reads both formats, which leaves it unable to separate
+//! `crates/hdf5-pure-mat/examples/octave/check_format.m` produced that row and runs the same check
+//! under whichever MATLAB is at hand. It prints its own inputs, the release, and the library
+//! version, beside the outcome, so a run on another release extends the table above. Run it in
+//! MATLAB, since Octave links a modern HDF5 library that reads both formats and cannot separate
 //! them.
 //!
 //! The one thing that cannot be written that way is compression, which needs chunked storage, whose
@@ -599,10 +598,11 @@
 //! is nothing to roll back, so write to a temporary path and rename on success where the result has
 //! to be all-or-nothing.
 //!
-//! The `mat_streaming` example is a complete working version of the above: an acquisition producer,
-//! a streamed write, a read-back, and a check that the bytes match the same content written the
-//! ordinary way. Run it with `cargo run --example mat_streaming`, which needs no feature, since
-//! [`MatBuilder`] is not behind `serde`.
+//! The `mat_streaming` example (`crates/hdf5-pure-mat/examples/mat_streaming.rs`) demonstrates an
+//! acquisition producer, a streamed write, a read-back, and a byte-for-byte comparison with the
+//! buffered path. Run it from the workspace with `cargo run -p hdf5-pure-mat --example
+//! mat_streaming --features fs`, since the example uses `hdf5-pure-mat`'s `fs` feature without
+//! needing `serde`.
 //!
 //! ## Errors
 //!
