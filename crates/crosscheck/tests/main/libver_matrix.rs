@@ -14,8 +14,8 @@
 
 use std::path::Path;
 
-use hdf5_pure::mat::{self, Options};
 use hdf5_pure::{AttrValue, FileBuilder, LibVer};
+use hdf5_pure_mat::{Complex64, Options};
 use libhdf5::file::LibraryVersion;
 use libhdf5::types::{FixedAscii, VarLenArray};
 use libhdf5::{H5Type, ObjectReference, ObjectReference1, ReferencedObject};
@@ -52,8 +52,8 @@ struct Demo {
     ragged: Vec<Vec<i32>>,
     records: Vec<Inner>,
     optional: Vec<Option<f64>>,
-    #[serde(serialize_with = "mat::complex::f64_array")]
-    signal: Vec<mat::Complex64>,
+    #[serde(serialize_with = "hdf5_pure_mat::complex::f64_array")]
+    signal: Vec<Complex64>,
 }
 
 fn demo() -> Demo {
@@ -77,10 +77,7 @@ fn demo() -> Demo {
             },
         ],
         optional: vec![Some(1.5), None],
-        signal: vec![
-            mat::Complex64::new(1.0, -2.0),
-            mat::Complex64::new(0.5, 0.25),
-        ],
+        signal: vec![Complex64::new(1.0, -2.0), Complex64::new(0.5, 0.25)],
     }
 }
 
@@ -324,11 +321,10 @@ fn the_1_8_format_this_crate_writes_opens_in_every_release() {
     let plain = dir.path().join("plain_v18.h5");
     write_plain(&plain, LibVer::V18);
     let mat = dir.path().join("mat_v18.mat");
-    mat::to_file(&demo(), &mat).unwrap();
+    hdf5_pure_mat::to_file(&demo(), &mat).unwrap();
     let string = dir.path().join("mat_string_v18.mat");
-    let mut options = Options::default();
-    options.string_class = mat::StringClass::String;
-    mat::to_file_with_options(&demo(), &string, &options).unwrap();
+    let options = Options::with_modern_strings();
+    hdf5_pure_mat::to_file_with_options(&demo(), &string, &options).unwrap();
 
     for path in [&plain, &mat, &string] {
         assert_eq!(superblock::version(path), 2, "{}", path.display());
@@ -346,9 +342,8 @@ fn write_v110(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
     let plain = dir.join("plain_v110.h5");
     write_plain(&plain, LibVer::V110);
     let mat = dir.join("mat_v110.mat");
-    let mut options = Options::default();
-    options.libver = LibVer::V110;
-    mat::to_file_with_options(&demo(), &mat, &options).unwrap();
+    let options = Options::new().with_libver(LibVer::V110);
+    hdf5_pure_mat::to_file_with_options(&demo(), &mat, &options).unwrap();
     for path in [&plain, &mat] {
         assert_eq!(superblock::version(path), 3, "{}", path.display());
     }

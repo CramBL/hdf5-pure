@@ -839,7 +839,6 @@ fn c_written_nested_dense_group_in_a_userblock_file() {
 #[cfg(feature = "serde")]
 #[test]
 fn a_mat_file_repacked_by_the_c_library_still_reads() {
-    use hdf5_pure::mat;
     use std::collections::BTreeMap;
 
     const VARS: usize = 12;
@@ -850,7 +849,7 @@ fn a_mat_file_repacked_by_the_c_library_still_reads() {
 
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("in.mat");
-    mat::to_file(&doc, &src).unwrap();
+    hdf5_pure_mat::to_file(&doc, &src).unwrap();
     assert_eq!(
         libhdf5::File::open(&src).unwrap().userblock(),
         UB,
