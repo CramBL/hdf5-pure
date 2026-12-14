@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::BaseAddress;

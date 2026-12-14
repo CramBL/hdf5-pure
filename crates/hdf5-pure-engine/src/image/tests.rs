@@ -3,8 +3,6 @@ use std::fs;
 use std::io::Error as IoError;
 use std::io::ErrorKind;
 
-use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::__private::{FileRange, FileSpaceInfoFields};
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::DecodedRelativeAddress;

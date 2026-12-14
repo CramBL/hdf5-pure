@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpacePageSize;

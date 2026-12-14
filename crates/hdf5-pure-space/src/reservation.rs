@@ -70,7 +70,7 @@ impl ReservationRequest {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength};
     /// use hdf5_pure_core::{FileSpacePageSize, RelativeAddress};
     /// use hdf5_pure_space::__private::{AllocationClass, Extent, ReservationRequest};
     ///

@@ -2,7 +2,6 @@
 
 use core::mem;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::BaseAddress;

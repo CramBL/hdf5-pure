@@ -3,7 +3,6 @@
 use std::ops::Range;
 
 use hdf5_pure_core::__private::DecodedRelativeAddress;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;

@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpaceSettings;

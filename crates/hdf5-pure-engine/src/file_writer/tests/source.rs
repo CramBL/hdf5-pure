@@ -9,7 +9,6 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]

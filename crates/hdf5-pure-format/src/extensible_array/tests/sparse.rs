@@ -6,7 +6,7 @@ use hdf5_pure_core::PhysicalAddress;
 use rstest::rstest;
 
 use super::support::WIDTHS;
-use crate::address::{BaseAddress, BaseAddressExt, RelativeAddress, RelativeAddressExt};
+use crate::address::{BaseAddress, RelativeAddress};
 use crate::chunk_record::{ChunkRecord, IndexSlots};
 use crate::error::FormatError;
 use crate::extensible_array::header::HEADER_SIGNATURE;

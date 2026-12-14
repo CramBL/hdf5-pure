@@ -2,7 +2,6 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;

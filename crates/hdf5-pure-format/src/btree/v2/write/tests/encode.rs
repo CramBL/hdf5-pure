@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use rstest::rstest;
 
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::btree::v2::write::{BTREE_V2_NODE_SIZE, BTreeV2Plan, BTreeV2WriteDialect};
 use crate::btree::v2::{self as btree_v2, BTreeV2Header};
 use crate::codec::DecodeFrame;

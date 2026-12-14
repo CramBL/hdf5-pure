@@ -3,9 +3,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use hdf5_pure_core::__private::{
-    BaseAddressExt, FileRange, FileRegion, PipelineFilterMask, ReadAt, RelativeAddressExt,
-};
+use hdf5_pure_core::__private::{FileRange, FileRegion, PipelineFilterMask, ReadAt};
 use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
     RelativeAddress,

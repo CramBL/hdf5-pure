@@ -1,6 +1,5 @@
 use core::error::Error;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{CharacterSet, FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{

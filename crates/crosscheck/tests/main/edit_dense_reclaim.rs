@@ -15,7 +15,6 @@ use hdf5_pure::File;
 use hdf5_pure::FormatError;
 use hdf5_pure::MessageType;
 use hdf5_pure::RelativeAddress;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::AccessMode;

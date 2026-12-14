@@ -6,7 +6,6 @@
 
 use std::collections::BTreeSet;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MessageType;

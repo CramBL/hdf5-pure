@@ -392,7 +392,6 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::address::{BaseAddressExt, RelativeAddressExt};
 
     #[rstest]
     #[case::version_zero_high_flags(

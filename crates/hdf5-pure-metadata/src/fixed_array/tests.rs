@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRegion, RelativeAddressExt};
+use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::{
     AddressRange, BaseAddress, FormatError, LengthWidth, OffsetWidth, RelativeAddress,
 };

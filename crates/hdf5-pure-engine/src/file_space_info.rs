@@ -169,7 +169,6 @@ const DRAW_MANAGER_SLOT: usize = 2;
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_format::__private::{DecodeFrame, Encode, write};

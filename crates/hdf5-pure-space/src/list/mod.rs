@@ -53,7 +53,7 @@ impl FreeList {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{Extent, FreeList};
     ///
@@ -439,7 +439,7 @@ impl FreeList {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{Extent, FreeList};
     ///
@@ -501,7 +501,7 @@ impl FreeList {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{Extent, FreeList};
     ///
@@ -781,7 +781,6 @@ mod tests {
     use std::panic::{self, AssertUnwindSafe};
 
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
 

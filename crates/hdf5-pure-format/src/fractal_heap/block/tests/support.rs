@@ -8,7 +8,6 @@ use test_util::widths::Widths;
 
 use super::super::SIGNATURE_LEN;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::checksum;
 use crate::codec::DecodeFrame;
 use crate::filter_pipeline::{FilterDescription, FilterPipeline, VERSION_TWO};

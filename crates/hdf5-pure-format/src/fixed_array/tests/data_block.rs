@@ -6,7 +6,6 @@ use super::support::ARRAY_AT;
 use super::support::Fixture;
 use super::support::WIDTHS;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::chunk_record;
 use crate::chunk_record::IndexSlots;
 use crate::error::FormatError;

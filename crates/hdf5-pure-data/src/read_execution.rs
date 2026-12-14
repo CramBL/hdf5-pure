@@ -13,7 +13,6 @@ use alloc::vec::Vec;
 use core::mem::MaybeUninit;
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{AddressRange, FormatError, RelativeAddress};
 use hdf5_pure_filter::__private::{ChunkContext, FilterScratch};
 use hdf5_pure_format::__private::{ChunkedLayoutFlags, FilterPipeline, Narrow};

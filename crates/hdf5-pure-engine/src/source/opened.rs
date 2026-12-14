@@ -97,7 +97,7 @@ mod tests {
     use alloc::vec;
     use core::cell::Cell;
 
-    use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, RelativeAddressExt};
+    use hdf5_pure_core::__private::ReadAt;
     use hdf5_pure_core::{AddressRange, BaseAddress, MetadataCacheStats, RelativeAddress};
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_metadata::__private::ImageBounds;

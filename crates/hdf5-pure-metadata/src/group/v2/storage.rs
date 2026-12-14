@@ -493,7 +493,6 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::{CharacterSet, OffsetWidth};
     use hdf5_pure_format::__private::DenseLinkPlan;
     use hdf5_pure_format::__private::Encode;

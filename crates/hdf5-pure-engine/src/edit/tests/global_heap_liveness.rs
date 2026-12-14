@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;

@@ -4,7 +4,6 @@ use core::fmt;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::RelativeAddress;
 
 use super::allocation::AllocationClass;
@@ -46,7 +45,7 @@ impl ClassicAggregators {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength};
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{AllocationClass, ClassicAggregators, Extent};
     ///
@@ -93,7 +92,7 @@ impl ClassicAggregators {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::NonZeroByteLength;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{AllocationClass, ClassicAggregators};
     ///
@@ -141,7 +140,7 @@ impl ClassicAggregators {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength};
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{AllocationClass, ClassicAggregators, Extent};
     ///
@@ -189,7 +188,7 @@ impl ClassicAggregators {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength};
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{
     ///     AggregationError, AllocationClass, ClassicAggregators, Extent,
@@ -480,7 +479,6 @@ mod tests {
 
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_core::__private::NonZeroByteLength;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
 

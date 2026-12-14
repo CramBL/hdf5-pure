@@ -3,7 +3,6 @@ use test_util::widths::Widths;
 
 use super::*;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::error::FormatError;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 

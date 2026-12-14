@@ -1,6 +1,5 @@
 use std::io::ErrorKind;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::FileSpaceSettings;

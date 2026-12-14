@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use rstest::rstest;
 
 use super::support;
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::bytes::ByteCursor;
 use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::datatype::CharacterSet;

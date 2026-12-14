@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, ReadAt, RelativeAddressExt};
+use hdf5_pure_core::__private::{FileRange, ReadAt};
 use hdf5_pure_core::{
     AddressRange, BaseAddress, FormatError, LengthWidth, MaxExtent, OffsetWidth, PhysicalAddress,
     RelativeAddress,

@@ -1,4 +1,4 @@
-use hdf5_pure_core::__private::{FileRange, FileRegion, RelativeAddressExt};
+use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
     DecodeFrame, DecodePrefix, Encode, FilterDescription, FilterPipeline, FormatWidths,

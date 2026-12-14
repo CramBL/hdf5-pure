@@ -8,7 +8,6 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataFrame;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MetadataBytes;

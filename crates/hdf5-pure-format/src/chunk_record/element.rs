@@ -4,8 +4,6 @@ use core::num::NonZeroU8;
 
 use crate::address::DecodedRelativeAddress;
 use crate::address::RelativeAddress;
-#[cfg(test)]
-use crate::address::RelativeAddressExt;
 use crate::bytes;
 use crate::codec;
 use crate::codec::DecodeFrame;
@@ -44,7 +42,6 @@ pub struct ChunkRecord {
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 /// use hdf5_pure_format::__private::{
 ///     ChunkElement, ChunkElementEncoding, ChunkRecord, DecodeFrame, Encode, write,

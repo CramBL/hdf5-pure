@@ -28,7 +28,6 @@ impl ManagedHeapPlan {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::{ManagedHeapPlan, OffsetWidth};
     ///
@@ -212,7 +211,6 @@ impl ManagedHeapPlacement<'_> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::{Encode, ManagedHeapPlan, OffsetWidth};
     ///
@@ -282,7 +280,6 @@ impl ManagedHeapPlacement<'_> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::{ManagedHeapPlan, OffsetWidth};
     ///

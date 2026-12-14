@@ -1072,9 +1072,7 @@ pub(crate) const VERSION_TWO_REQUIRED: &str = "an object does not use a version 
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
-    use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::AttrValue;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::RelativeAddress;

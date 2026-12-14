@@ -99,7 +99,6 @@ impl ExtensibleArrayBlockWriter {
     ///
     /// ```
     /// use hdf5_pure_core::{OffsetWidth, RelativeAddress};
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_format::__private::{
     ///     EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter, ExtensibleArrayCreationParameters,
     /// };
@@ -179,7 +178,6 @@ impl ExtensibleArrayBlockWriter {
     ///
     /// ```
     /// use hdf5_pure_core::{OffsetWidth, RelativeAddress};
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_format::__private::{
     ///     EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter, ExtensibleArrayCreationParameters,
     ///     IndexSlots,
@@ -799,7 +797,6 @@ mod tests {
     use test_util::extensible_array as fixture;
 
     use super::*;
-    use crate::address::RelativeAddressExt;
     use crate::chunk_record::ChunkRecord;
     use crate::extensible_array::SlotOccupancy;
     use crate::extensible_array::write::ExtensibleArrayPlan;

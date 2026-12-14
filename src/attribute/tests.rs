@@ -31,12 +31,10 @@ use super::*;
 use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
 #[cfg(feature = "std")]
 use crate::address::DecodedRelativeAddress;
 use crate::address::ImageFormat;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 #[cfg(feature = "std")]
 use crate::attribute_info::AttributeCreationOrderIndex;
 use crate::attribute_info::AttributeInfoMessage;

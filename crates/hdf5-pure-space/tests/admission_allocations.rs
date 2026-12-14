@@ -5,7 +5,7 @@
 use std::hint::black_box;
 use std::mem::size_of;
 
-use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
 use hdf5_pure_space::__private::{
     Extent, FreeClass, FreeList, ManagerKind, PageType, PagedPostFree, SessionSpace, TrackedSpace,

@@ -206,7 +206,6 @@ impl<'a> DenseAttrPlacement<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::FormatError;
     /// use hdf5_pure_format::__private::{dense_attrs_plan, DenseAttrCreationOrder, Encode};

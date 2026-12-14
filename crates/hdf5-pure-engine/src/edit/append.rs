@@ -9,7 +9,6 @@ use alloc::vec::Vec;
 use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;

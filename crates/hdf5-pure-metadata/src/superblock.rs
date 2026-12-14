@@ -154,7 +154,6 @@ mod tests {
     use alloc::vec::Vec;
     use core::cell::RefCell;
 
-    use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::{BaseAddress, SuperblockVersion};
     use rstest::rstest;
     use test_util::superblock::v0;

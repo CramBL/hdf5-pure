@@ -25,7 +25,6 @@ use hdf5_pure_space::__private::{
 
 pub(in crate::edit) use self::completion::PublishedTree;
 pub(in crate::edit) use self::storage::PublicationError;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
@@ -1493,7 +1492,6 @@ fn flat_tail_capacity(
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_space::__private::Extent;

@@ -1,5 +1,4 @@
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::bytes;
 use crate::bytes::ByteCursor;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};

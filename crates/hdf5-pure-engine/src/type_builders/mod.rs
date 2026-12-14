@@ -13,7 +13,6 @@ use core::slice;
 use core::num::{NonZeroU16, NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::__private as core_private;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::CompoundMember;

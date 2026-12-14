@@ -3,7 +3,6 @@ use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonEmptyRange;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{AddressRange, FileSpacePageSize, RelativeAddress};
 
 /// A nonempty interval of relative HDF5 addresses.
@@ -22,7 +21,7 @@ impl Extent {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::Extent;
     ///
@@ -154,7 +153,6 @@ const _: () = {
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::{AddressRange, RelativeAddress};
     use rstest::rstest;
 

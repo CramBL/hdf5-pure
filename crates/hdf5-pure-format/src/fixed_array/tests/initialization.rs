@@ -11,7 +11,6 @@ use super::support::DATA_AT;
 use super::support::HEADER_AT;
 use super::support::PAGE_BITS;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::chunk_record::ChunkRecord;
 use crate::error::FormatError;
 use crate::fixed_array::FixedArrayDataBlock;

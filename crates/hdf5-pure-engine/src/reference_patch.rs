@@ -12,11 +12,8 @@
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-#[cfg(all(test, feature = "std"))]
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::RelativeAddressExt;
 #[cfg(all(test, feature = "std"))]
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;

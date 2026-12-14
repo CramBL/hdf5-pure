@@ -7,9 +7,7 @@ use core::cell::RefCell;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use core::mem;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FormatError;

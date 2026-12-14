@@ -16,7 +16,7 @@ use hdf5_pure::PhysicalAddress;
 use hdf5_pure::RelativeAddress;
 use hdf5_pure::SyncPolicy;
 use hdf5_pure::UserblockSize;
-use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
+use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_format::__private::{self as format, Encode};
 use rstest::rstest;
 use test_util::free_space;

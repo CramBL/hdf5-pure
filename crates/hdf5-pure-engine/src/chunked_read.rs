@@ -22,8 +22,6 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataFrame;
 use hdf5_pure_core::__private::ReadAt;
 #[cfg(test)]
-use hdf5_pure_core::__private::RelativeAddressExt;
-#[cfg(test)]
 use hdf5_pure_core::AddressRange;
 #[cfg(test)]
 use hdf5_pure_core::FixedPointType;
@@ -885,7 +883,6 @@ mod tests {
     #[cfg(feature = "std")]
     use std::io::Cursor;
 
-    use hdf5_pure_core::__private::BaseAddressExt;
     #[cfg(feature = "std")]
     use hdf5_pure_core::__private::MetadataBytesExt;
     use hdf5_pure_core::BaseAddress;

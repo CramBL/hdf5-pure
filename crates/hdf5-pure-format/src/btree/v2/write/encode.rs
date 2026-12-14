@@ -3,7 +3,6 @@ use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::btree::v2;
 use crate::btree::v2::header::HEADER_SIGNATURE;
 use crate::btree::v2::header::HEADER_VERSION;
@@ -249,7 +248,6 @@ impl BTreeV2Plan {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
     /// use hdf5_pure_format::__private::{
     ///     BTreeV2Plan, BTREE_V2_ATTRIBUTE_NAME, BTREE_V2_NODE_SIZE,

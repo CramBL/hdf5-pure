@@ -7,7 +7,6 @@ use hdf5_pure_core::FileSpaceStrategy;
 
 use crate::address::DecodedRelativeAddress;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;

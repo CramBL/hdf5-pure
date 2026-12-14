@@ -11,7 +11,6 @@ use crate::OffsetWidth;
 use crate::PhysicalAddress;
 use crate::SuperblockVersion;
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
 use crate::source::ReadSeekSource;
 use crate::source::SourceReader;
 use crate::superblock;

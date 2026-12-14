@@ -30,7 +30,6 @@ use super::geometry::ObjectHeaderAllocationGeometry;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_core::RelativeAddress;
 /// use hdf5_pure_format::__private::{
 ///     FormatWidths, ObjectHeaderAllocation, ObjectHeaderPrefix,
@@ -157,7 +156,6 @@ impl<'a> ObjectHeaderAllocation<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::{
     ///     Encode, FormatWidths, ObjectHeaderAllocation, ObjectHeaderPrefix,
@@ -269,7 +267,6 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::{
     ///     FormatWidths, ObjectHeaderAllocationGeometry, ObjectHeaderPrefix,
@@ -379,7 +376,6 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::AddressRange;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::FormatWidths;
@@ -485,7 +481,6 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::{
     ///     FormatWidths, ObjectHeaderAllocationGeometry, ObjectHeaderPrefix,

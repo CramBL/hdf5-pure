@@ -12,7 +12,6 @@ use core::cmp::Reverse;
 use core::mem;
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as datatype;

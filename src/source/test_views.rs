@@ -1,6 +1,6 @@
 //! Test helpers that construct physical and stored views over sources and byte slices.
 
-use crate::address::{AddressMap, BaseAddress, BaseAddressExt, ImageFormat};
+use crate::address::{AddressMap, BaseAddress, ImageFormat};
 use crate::width::FormatWidths;
 
 use super::{PhysicalBytes, PhysicalView, Source, SourceReader, StoredBytes, StoredView};

@@ -1,6 +1,5 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::{BaseAddress, PhysicalAddress};
 use hdf5_pure_format::__private::{
     AccessMode, FormatWidths, MessageFilter, ParsedObjectHeaderPrefix,

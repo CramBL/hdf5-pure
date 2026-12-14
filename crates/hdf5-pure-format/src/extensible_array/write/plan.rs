@@ -20,7 +20,6 @@ use crate::width::FormatWidths;
 ///
 /// ```
 /// use hdf5_pure_core::RelativeAddress;
-/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 /// use hdf5_pure_format::__private::ExtensibleArrayPlan;
 /// use hdf5_pure_format::__private::FormatWidths;

@@ -5,7 +5,7 @@ use test_util::object_header::v2::{self as independent, HeaderFlags};
 use test_util::widths::Widths;
 
 use super::super::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::object_header::v2::ObjectHeaderPrefix;

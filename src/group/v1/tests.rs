@@ -7,7 +7,6 @@ use super::*;
 use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
 use crate::convert::Narrow;
 use crate::data_layout::DataLayout;
 use crate::dataspace::Dataspace;
@@ -42,7 +41,7 @@ fn group_reads_preserve_metadata_ownership_and_cache_admission(
     use test_util::symbol_table;
     use test_util::widths::Widths;
 
-    use crate::address::{ImageFormat, RelativeAddress, RelativeAddressExt};
+    use crate::address::{ImageFormat, RelativeAddress};
     use crate::datatype::CharacterSet;
     use crate::error::FormatError;
     use crate::source::{self, BytesSource, MetadataCacheConfig, MetadataCachingSource, Source};

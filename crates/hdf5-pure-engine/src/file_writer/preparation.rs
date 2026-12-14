@@ -5,7 +5,6 @@ use alloc::vec::Vec;
 use core::num::{NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FillTime;
@@ -1355,9 +1354,7 @@ mod tests {
     use core::num::NonZeroUsize;
     use core::sync::atomic::{AtomicUsize, Ordering};
 
-    use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::AttrValue;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::Datatype;

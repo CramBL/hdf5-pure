@@ -143,7 +143,6 @@ fn writing_and_reading_a_chunked_dataset_matches_its_recorded_figures() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn hard_link_messages_match_recorded_figures(profiler: &heapscope::Profiler) {
     use hdf5_pure::{OffsetWidth, RelativeAddress};
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_format::__private::{
         Encode, GroupLinkStorage, LinkInfoMessage, OwnedLink, OwnedLinkTarget,
     };

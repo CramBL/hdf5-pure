@@ -5,7 +5,6 @@ use alloc::vec::Vec;
 #[cfg(feature = "fs")]
 use std::path::Path;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DeflateLevel;

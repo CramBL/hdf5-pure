@@ -4,7 +4,6 @@ use rstest::rstest;
 use test_util::free_space;
 
 use super::*;
-use crate::address::RelativeAddressExt;
 use crate::convert::Narrow;
 use crate::free_space_manager::header::CHECKSUM_LEN;
 use crate::free_space_manager::{

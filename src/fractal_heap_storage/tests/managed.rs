@@ -8,9 +8,7 @@ use hdf5_pure_format::__private::FractalHeapHeader;
 use test_util::fractal_heap;
 use test_util_hdf5::heap_allocations::{AllocationKind, Heap};
 
-use crate::address::{
-    AddressMap, BaseAddress, BaseAddressExt, RelativeAddress, RelativeAddressExt,
-};
+use crate::address::{AddressMap, BaseAddress, RelativeAddress};
 use crate::fractal_heap_storage::{self, FractalHeapAllocation};
 use crate::source::{self, BytesSource};
 use crate::width::{LengthWidth, OffsetWidth};

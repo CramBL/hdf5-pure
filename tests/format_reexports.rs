@@ -366,15 +366,34 @@ fn sealed_address_trait_supports_generic_physical_and_relative_operations() {
     assert_eq!(physical_end, hdf5_pure::PhysicalAddress::new(608));
     assert_eq!(physical_distance, 96);
 
-    let relative_start = hdf5_pure::RelativeAddress::undefined(hdf5_pure::OffsetWidth::Two)
-        .checked_sub(15)
-        .unwrap();
+    let relative_start = hdf5_pure::RelativeAddress::new(64);
     let (relative_end, relative_distance) = span_end_and_distance(relative_start, 15);
-    assert_eq!(
-        relative_end,
-        hdf5_pure::RelativeAddress::undefined(hdf5_pure::OffsetWidth::Two)
-    );
+    assert_eq!(relative_end, hdf5_pure::RelativeAddress::new(79));
     assert_eq!(relative_distance, 15);
+}
+
+#[test]
+fn facade_address_constructors_and_base_queries_work_in_const() {
+    const PHYSICAL_ZERO: hdf5_pure::PhysicalAddress = hdf5_pure::PhysicalAddress::ZERO;
+    const PHYSICAL_AT: hdf5_pure::PhysicalAddress = hdf5_pure::PhysicalAddress::new(512);
+    const RELATIVE_ZERO: hdf5_pure::RelativeAddress = hdf5_pure::RelativeAddress::ZERO;
+    const RELATIVE_AT: hdf5_pure::RelativeAddress = hdf5_pure::RelativeAddress::new(96);
+    const BASE_ZERO: hdf5_pure::BaseAddress = hdf5_pure::BaseAddress::ZERO;
+    const BASE_AT: hdf5_pure::BaseAddress = hdf5_pure::BaseAddress::new(512);
+    const BASE_ZERO_IS_ZERO: bool = BASE_ZERO.is_zero();
+    const BASE_AT_IS_ZERO: bool = BASE_AT.is_zero();
+
+    assert_eq!(PHYSICAL_ZERO.get(), 0);
+    assert_eq!(PHYSICAL_AT.get(), 512);
+    assert_eq!(RELATIVE_ZERO.get(), 0);
+    assert_eq!(RELATIVE_AT.get(), 96);
+    assert_eq!(BASE_ZERO.get(), 0);
+    assert_eq!(BASE_AT.get(), 512);
+    const {
+        assert!(BASE_ZERO_IS_ZERO);
+        assert!(!BASE_AT_IS_ZERO);
+    }
+    assert!(BASE_ZERO < BASE_AT);
 }
 
 #[rstest::rstest]

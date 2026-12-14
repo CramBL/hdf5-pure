@@ -63,7 +63,7 @@ impl ManagerSections {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::ByteLength;
     /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{
     ///     AdmittedFreeSnapshot, Extent, FreeList, ManagerKind, ManagerSections,
@@ -199,7 +199,6 @@ pub const TRAILING_RESERVE_TAILS: u64 = 4;
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::RelativeAddress;
 
     use rstest::rstest;

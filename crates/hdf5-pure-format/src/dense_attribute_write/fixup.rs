@@ -4,7 +4,6 @@ use core::ops::Range;
 
 use crate::__private as format_boundary;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::AttributeMessage;
 use crate::bytes;
@@ -184,7 +183,6 @@ impl DenseAttrs {
     ///
     /// ```
     /// use hdf5_pure_core::RelativeAddress;
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_format::{CharacterSet, Datatype, FormatError, StringPadding};
     /// use hdf5_pure_format::__private::{
     ///     AttributeMessage, Dataspace, DataspaceType, DatatypeLocation,

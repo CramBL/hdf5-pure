@@ -3,7 +3,6 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
@@ -117,7 +116,6 @@ impl PreparedHardLinkRecord {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::FormatError;
     use hdf5_pure_core::MessageType;
     use hdf5_pure_core::OffsetWidth;

@@ -1,7 +1,6 @@
 use std::panic;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::RelativeAddress;

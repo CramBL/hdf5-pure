@@ -1,4 +1,3 @@
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;

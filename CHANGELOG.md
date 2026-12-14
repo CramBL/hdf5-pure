@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Address` is exported as a public sealed trait for generic checked byte arithmetic across
+  coordinate address types.
+- `BaseAddress::new` and the matching `const` constructor, zero constants, and zero-base query
+  are available on the public address types.
+- `BaseAddress` implements `Ord`, and the public address, address-range, and superblock-width
+  types implement `Hash`.
 - `File` and related portable reading, building, streaming-source, data-producer, and dataset-hash
   verification APIs are available in `no_std` builds with `alloc`. Filesystem paths, in-place
   editing, `std::io` adapters, and repacking require the `std` feature
@@ -97,6 +103,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+- `MessageType` formats recognized identifiers as `MessageType::CONSTANT` and unrecognized
+  identifiers as `MessageType::from_u16(0x...)` in `Debug` output.
+- Pure getters and query methods on `PhysicalAddress` and the related address, range, width,
+  message-type, and filter-mask primitives are marked `#[must_use]`.
 - `DatasetBuilder::with_deflate` and related Deflate reads and writes work in `no_std` builds
   with `alloc` under the `deflate` Cargo feature (`miniz_oxide`). The `fast-deflate` feature
   enables the `flate2` (`zlib-ng`) backend on targets with the Rust standard library without
@@ -117,6 +127,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- **Breaking:** `OBJECT_HEADER_MESSAGE_MAX` is removed from the public API.
+- **Breaking:** `MessageType::Unknown` and the deprecated CamelCase constants on `MessageType`
+  are removed.
 - **Breaking:** The `checksum` Cargo feature is removed across the workspace. The library
   verifies metadata checksums in every configuration
   ([#1560](https://github.com/CramBL/hdf5-pure/pull/1560)).

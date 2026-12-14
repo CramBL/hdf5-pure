@@ -6,7 +6,6 @@
 
 use core::mem;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private::ChunkEncoding;

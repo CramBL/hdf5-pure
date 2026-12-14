@@ -85,6 +85,9 @@ impl PhysicalAddress {
     pub fn checked_distance_from(self, earlier: Self) -> Option<u64> {
         Address::distance_from(self, earlier)
     }
+
+    /// The physical position at byte offset zero, the beginning of the source.
+    pub const ZERO: Self = Self(0);
 }
 
 /// An encoded address classified at the width of its field.
@@ -168,14 +171,31 @@ pub type DecodedStoredAddress = DecodedRelativeAddress;
 pub struct BaseAddress(u64);
 
 impl BaseAddress {
+    /// Creates a base address from an absolute byte offset.
+    #[must_use]
+    pub const fn new(base: u64) -> Self {
+        Self(base)
+    }
+
     /// Returns the base as a plain integer.
     #[must_use]
     pub const fn get(self) -> u64 {
         self.0
     }
+
+    /// Returns `true` if this base is at byte offset zero, where a [`RelativeAddress`] and its
+    /// [`PhysicalAddress`] have the same offset.
+    #[must_use]
+    pub const fn is_zero(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The base address at byte offset zero, where a [`RelativeAddress`] and its
+    /// [`PhysicalAddress`] have the same offset.
+    pub const ZERO: Self = Self(0);
 }
 
-/// The constructors and conversions of a [`BaseAddress`] that the workspace crates share.
+/// The address conversions of a [`BaseAddress`] that the workspace crates share.
 ///
 /// The trait's items are not part of the public API of [`BaseAddress`]. The workspace crates
 /// import the trait from the hidden `__private` module.
@@ -183,22 +203,6 @@ impl BaseAddress {
 /// The caller classifies undefined markers at the field's [`OffsetWidth`] before converting a
 /// defined address.
 pub trait BaseAddressExt {
-    /// The base address of a file with no userblock, where a relative address and an absolute file
-    /// position are the same number.
-    ///
-    /// A caller passes this constant where the base shifts nothing it reads: a file it has
-    /// established to have no userblock, or a view of the file already framed at the base.
-    const ZERO: Self;
-
-    /// Creates a base address from an encoded or effective absolute address.
-    fn new(base: u64) -> Self;
-
-    /// Returns `true` if a relative address and an absolute file position are the same number.
-    ///
-    /// The framing helpers in `hdf5-pure` are the identity for such a file, and a streaming
-    /// read passes the inner source along as it is.
-    fn is_zero(&self) -> bool;
-
     /// Resolves a relative address against this base.
     ///
     /// # Errors
@@ -219,16 +223,6 @@ pub trait BaseAddressExt {
 
 #[doc(hidden)]
 impl BaseAddressExt for BaseAddress {
-    const ZERO: Self = Self(0);
-
-    fn new(base: u64) -> Self {
-        Self(base)
-    }
-
-    fn is_zero(&self) -> bool {
-        self.0 == 0
-    }
-
     fn resolve(self, stored: RelativeAddress) -> Result<PhysicalAddress, FormatError> {
         stored
             .get()
@@ -266,6 +260,12 @@ impl BaseAddressExt for BaseAddress {
 pub struct RelativeAddress(u64);
 
 impl RelativeAddress {
+    /// Creates a relative address from an encoded base-relative value.
+    #[must_use]
+    pub const fn new(address: u64) -> Self {
+        Self(address)
+    }
+
     /// Returns the undefined address of a file whose addresses are `offset_width` bytes wide.
     ///
     /// The undefined address has every bit of the address field set, so the width fixes which
@@ -386,32 +386,14 @@ impl RelativeAddress {
     pub const fn is_undefined(self, offset_width: OffsetWidth) -> bool {
         self.0 == Self::undefined(offset_width).0
     }
+
+    /// The relative address at the file's address base.
+    pub const ZERO: Self = Self(0);
 }
 
 /// A deprecated alias for [`RelativeAddress`].
 #[deprecated(note = "use `RelativeAddress` instead")]
 pub type StoredAddress = RelativeAddress;
-
-/// The constructors of a [`RelativeAddress`] shared by the workspace crates.
-///
-/// The trait's items are outside the supported API of [`RelativeAddress`]. The workspace crates
-/// import the trait from the hidden `__private` module.
-pub trait RelativeAddressExt {
-    /// The relative address at the file's address base.
-    const ZERO: Self;
-
-    /// Creates a relative address from an encoded base-relative value.
-    fn new(stored: u64) -> Self;
-}
-
-#[doc(hidden)]
-impl RelativeAddressExt for RelativeAddress {
-    const ZERO: Self = Self(0);
-
-    fn new(stored: u64) -> Self {
-        Self(stored)
-    }
-}
 
 /// Checked byte arithmetic within one address coordinate system.
 ///

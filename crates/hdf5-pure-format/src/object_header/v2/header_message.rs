@@ -251,7 +251,6 @@ impl HeaderMessage<shared_message::write::SharedReference> {
     /// Places a reference to a committed datatype in a header message with the constant flag.
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
     /// use hdf5_pure_format::__private::write::{self, HeaderMessage};
     /// use hdf5_pure_format::__private::{

@@ -228,7 +228,7 @@ mod tests {
 
     use super::*;
     use crate::VariableLengthType;
-    use crate::address::{RelativeAddress, RelativeAddressExt};
+    use crate::address::RelativeAddress;
     use crate::codec::{DecodeFrame, Encode};
     use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags, LayoutVersion, write};
     use crate::width::{FormatWidths, LengthWidth};

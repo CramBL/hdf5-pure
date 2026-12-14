@@ -2,7 +2,6 @@
 
 use hdf5_pure_core::RelativeAddress;
 
-use crate::address::RelativeAddressExt;
 use crate::bytes;
 use crate::bytes::ByteCursor;
 use crate::bytes::UnexpectedEof;
@@ -27,7 +26,6 @@ use crate::width::OffsetWidth;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_core::RelativeAddress;
 /// use hdf5_pure_format::__private::VariableLengthDescriptor;
 /// use hdf5_pure_format::{FormatError, OffsetWidth};

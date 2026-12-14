@@ -2,7 +2,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
-use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, RelativeAddressExt};
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };

@@ -6,7 +6,7 @@ use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
 use test_util::widths::Widths;
 
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::btree::v1::{BTreeV1ChunkNode, BTreeV1ChunkNodeBytes};
 use crate::convert::Narrow;
 use crate::error::FormatError;

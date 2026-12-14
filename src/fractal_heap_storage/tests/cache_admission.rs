@@ -12,9 +12,7 @@ use hdf5_pure_format::__private::{
 use test_util::fractal_heap;
 use test_util::free_space;
 
-use crate::address::{
-    AddressMap, BaseAddress, BaseAddressExt, RelativeAddress, RelativeAddressExt,
-};
+use crate::address::{AddressMap, BaseAddress, RelativeAddress};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::fractal_heap_storage::{self, FractalHeapAllocation};

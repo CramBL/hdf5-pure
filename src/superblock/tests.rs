@@ -7,7 +7,6 @@ use test_util::widths::Widths;
 use super::LocatedSuperblock;
 use crate::SuperblockVersion;
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::source::BytesSource;

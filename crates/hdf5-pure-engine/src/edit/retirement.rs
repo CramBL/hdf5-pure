@@ -239,10 +239,8 @@ mod tests {
     use std::io::ErrorKind;
     use std::path::Path;
 
-    use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_core::__private::FileRange;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::DeflateLevel;
     use hdf5_pure_core::FileSpaceSettings;

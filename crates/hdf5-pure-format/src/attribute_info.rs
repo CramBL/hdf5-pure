@@ -48,7 +48,6 @@ impl AttributeInfoMessage {
     /// Creates a message for dense attributes with a creation-order index.
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::{DecodedRelativeAddress, OffsetWidth, RelativeAddress};
     /// use hdf5_pure_format::__private::{AttributeCreationOrderIndex, AttributeInfoMessage};
     ///
@@ -509,7 +508,7 @@ const INDEX_CREATION_ORDER: u8 = 0x02;
 #[cfg(test)]
 mod tests {
     use super::{AttributeCreationOrderIndex, AttributeInfoMessage};
-    use crate::address::{RelativeAddress, RelativeAddressExt};
+    use crate::address::RelativeAddress;
     use crate::width::OffsetWidth;
 
     #[test]

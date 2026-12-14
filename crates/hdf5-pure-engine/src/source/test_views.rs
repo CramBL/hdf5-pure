@@ -1,6 +1,5 @@
 //! Test helpers that construct physical and stored views over sources and byte slices.
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_metadata::__private::{AddressMap, ImageFormat};

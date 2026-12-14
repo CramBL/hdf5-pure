@@ -68,7 +68,7 @@ fn stored_address_displacements_are_checked(
     #[case] advanced: Result<u64, FormatError>,
     #[case] retreated: Option<u64>,
 ) {
-    let address = stored(address);
+    let address = RelativeAddress::new(address);
     assert_eq!(
         address.checked_add(length).map(RelativeAddress::get),
         advanced
@@ -115,56 +115,65 @@ fn stored_address_distances_require_ordered_endpoints(
     #[case] start: u64,
     #[case] expected: Option<u64>,
 ) {
-    assert_eq!(stored(end).checked_distance_from(stored(start)), expected);
-    assert_eq!(stored(end).cmp(&stored(start)), end.cmp(&start));
+    assert_eq!(
+        RelativeAddress::new(end).checked_distance_from(RelativeAddress::new(start)),
+        expected
+    );
+    assert_eq!(
+        RelativeAddress::new(end).cmp(&RelativeAddress::new(start)),
+        end.cmp(&start)
+    );
 }
 
-fn stored(value: u64) -> RelativeAddress {
-    use hdf5_pure_core::__private::RelativeAddressExt;
+#[test]
+fn address_constructors_zero_and_is_zero_evaluate_in_const() {
+    const PHYSICAL_ZERO: PhysicalAddress = PhysicalAddress::ZERO;
+    const PHYSICAL_VALUE: PhysicalAddress = PhysicalAddress::new(512);
+    const RELATIVE_ZERO: RelativeAddress = RelativeAddress::ZERO;
+    const RELATIVE_VALUE: RelativeAddress = RelativeAddress::new(96);
+    const BASE_ZERO: BaseAddress = BaseAddress::ZERO;
+    const BASE_VALUE: BaseAddress = BaseAddress::new(512);
+    const BASE_ZERO_IS_ZERO: bool = BASE_ZERO.is_zero();
+    const BASE_VALUE_IS_ZERO: bool = BASE_VALUE.is_zero();
 
-    RelativeAddress::new(value)
-}
-
-fn base(value: u64) -> BaseAddress {
-    use hdf5_pure_core::__private::BaseAddressExt;
-
-    BaseAddress::new(value)
-}
-
-fn hash_of<T: Hash>(value: &T) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    value.hash(&mut hasher);
-    hasher.finish()
-}
-
-fn assert_hash_matches_eq<T: Eq + Hash>(left: T, right: T) {
-    assert!(left == right);
-    assert_eq!(hash_of(&left), hash_of(&right));
+    assert_eq!(PHYSICAL_ZERO, PhysicalAddress::new(0));
+    assert_eq!(PHYSICAL_ZERO.get(), 0);
+    assert_eq!(PHYSICAL_VALUE.get(), 512);
+    assert_eq!(RELATIVE_ZERO, RelativeAddress::new(0));
+    assert_eq!(RELATIVE_ZERO.get(), 0);
+    assert_eq!(RELATIVE_VALUE.get(), 96);
+    assert_eq!(BASE_ZERO, BaseAddress::new(0));
+    assert_eq!(BASE_ZERO.get(), 0);
+    assert_eq!(BASE_VALUE.get(), 512);
+    const {
+        assert!(BASE_ZERO_IS_ZERO);
+        assert!(!BASE_VALUE_IS_ZERO);
+    }
 }
 
 #[test]
 fn core_address_and_width_primitives_hash_consistently_with_equality() {
-    assert_hash_matches_eq(PhysicalAddress::new(0), PhysicalAddress::new(0));
+    assert_hash_matches_eq(PhysicalAddress::ZERO, PhysicalAddress::new(0));
     assert_hash_matches_eq(PhysicalAddress::new(512), PhysicalAddress::new(512));
-    assert_hash_matches_eq(stored(0), stored(0));
-    assert_hash_matches_eq(stored(512), stored(512));
-    assert_hash_matches_eq(base(0), base(0));
-    assert_hash_matches_eq(base(512), base(512));
+    assert_hash_matches_eq(RelativeAddress::ZERO, RelativeAddress::new(0));
+    assert_hash_matches_eq(RelativeAddress::new(512), RelativeAddress::new(512));
+    assert_hash_matches_eq(BaseAddress::ZERO, BaseAddress::new(0));
+    assert_hash_matches_eq(BaseAddress::new(512), BaseAddress::new(512));
     assert_hash_matches_eq(
         DecodedRelativeAddress::Undefined,
         DecodedRelativeAddress::Undefined,
     );
     assert_hash_matches_eq(
-        DecodedRelativeAddress::Defined(stored(512)),
-        DecodedRelativeAddress::Defined(stored(512)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(512)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(512)),
     );
     assert_hash_matches_eq(
         AddressRange::new(PhysicalAddress::new(512), 96).unwrap(),
         AddressRange::new(PhysicalAddress::new(512), 96).unwrap(),
     );
     assert_hash_matches_eq(
-        AddressRange::new(stored(512), 96).unwrap(),
-        AddressRange::new(stored(512), 96).unwrap(),
+        AddressRange::new(RelativeAddress::new(512), 96).unwrap(),
+        AddressRange::new(RelativeAddress::new(512), 96).unwrap(),
     );
     for width in [OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight] {
         assert_hash_matches_eq(width, width);
@@ -182,9 +191,23 @@ fn core_address_and_width_primitives_hash_consistently_with_equality() {
 #[case::below_maximum(512, u64::MAX)]
 #[case::above_userblock(u64::MAX, 512)]
 fn base_address_ordering_matches_numeric_order(#[case] left: u64, #[case] right: u64) {
-    assert_eq!(base(left).cmp(&base(right)), left.cmp(&right));
     assert_eq!(
-        base(left).partial_cmp(&base(right)),
+        BaseAddress::new(left).cmp(&BaseAddress::new(right)),
+        left.cmp(&right)
+    );
+    assert_eq!(
+        BaseAddress::new(left).partial_cmp(&BaseAddress::new(right)),
         left.partial_cmp(&right)
     );
+}
+
+fn assert_hash_matches_eq<T: Eq + Hash>(left: T, right: T) {
+    assert!(left == right);
+    assert_eq!(hash_of(&left), hash_of(&right));
+}
+
+fn hash_of<T: Hash>(value: &T) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
 }

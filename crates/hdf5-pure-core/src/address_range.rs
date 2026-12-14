@@ -319,7 +319,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::address::{PhysicalAddress, RelativeAddress, RelativeAddressExt};
+    use crate::address::{PhysicalAddress, RelativeAddress};
 
     #[rstest]
     #[case::stored(RelativeAddress::new)]

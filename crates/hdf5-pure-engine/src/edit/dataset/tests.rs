@@ -1,8 +1,6 @@
 use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::ByteLength;
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;

@@ -1,7 +1,6 @@
 use core::num::NonZeroU64;
 use std::collections::BTreeMap;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;

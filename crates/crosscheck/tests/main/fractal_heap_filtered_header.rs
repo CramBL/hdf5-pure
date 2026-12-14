@@ -3,7 +3,7 @@
 use std::fs;
 
 use hdf5_pure::File;
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
+use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::FilterDescription;

@@ -130,7 +130,7 @@ impl FixedArrayHeader {
     ///
     /// ```
     /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, RelativeAddress};
-    /// use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
+    /// use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
     /// use hdf5_pure_format::{__private as format, FormatError};
     ///
     /// let widths = format::FormatWidths::from_sizes(2, 4)?;

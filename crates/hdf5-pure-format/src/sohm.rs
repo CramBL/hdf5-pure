@@ -661,7 +661,6 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
-    use crate::address::RelativeAddressExt;
 
     /// Returns a master table with one header per index of `indexes`, checksum included.
     fn table_image(indexes: &[SohmIndexHeader]) -> Vec<u8> {

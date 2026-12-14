@@ -7,7 +7,6 @@ use super::index::{
 };
 use super::placement::DenseLinkPlacement;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::btree::v2 as btree_v2;
 use crate::btree::v2::BTREE_V2_LINK_CREATION_ORDER;
 use crate::btree::v2::BTREE_V2_LINK_NAME;
@@ -47,7 +46,6 @@ use crate::width::OffsetWidth;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_core::RelativeAddress;
 /// use hdf5_pure_format::CharacterSet;
 /// use hdf5_pure_format::LengthWidth;

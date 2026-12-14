@@ -13,7 +13,6 @@ use test_util::object_header::MessageType;
 use test_util::object_header::v2;
 use test_util::object_header::v2::HeaderFlags;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpaceStrategy;
 
 use super::super::PagedPersistencePlan;

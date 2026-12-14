@@ -1,6 +1,5 @@
 use core::ptr;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{FormatError, RelativeAddress};
 use hdf5_pure_format::__private::{
     DecodeFrame, DecodePrefix, Encode, FILTER_PIPELINE_VERSION_TWO, FilterDescription,

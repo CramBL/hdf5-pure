@@ -2,7 +2,7 @@ use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{Address, MetadataBytes};
 
 use super::header::{self, BTreeV1NodeHeader, BTreeV1NodeType};
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;

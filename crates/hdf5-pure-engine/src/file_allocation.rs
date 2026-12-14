@@ -238,9 +238,7 @@ impl FileAllocation {
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::FormatWidths;

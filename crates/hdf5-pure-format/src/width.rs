@@ -18,7 +18,6 @@
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
 
 use hdf5_pure_core::__private::DecodedRelativeAddress;
-use hdf5_pure_core::__private::RelativeAddressExt;
 pub use hdf5_pure_core::LengthWidth;
 pub use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;

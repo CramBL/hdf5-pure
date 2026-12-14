@@ -1,4 +1,4 @@
-use hdf5_pure_core::__private::{FileSpaceInfoFields, RelativeAddressExt};
+use hdf5_pure_core::__private::FileSpaceInfoFields;
 use hdf5_pure_core::{
     DecodedRelativeAddress, FileSpaceInfo, FileSpacePageSize, FileSpaceStrategy, FormatError,
     LengthWidth, OffsetWidth, RelativeAddress,

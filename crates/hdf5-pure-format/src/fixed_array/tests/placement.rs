@@ -12,7 +12,6 @@ use super::super::FixedArrayPlan;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::chunk_record::ChunkRecord;
 use crate::chunk_record::IndexSlots;
 use crate::error::FormatError;

@@ -4,7 +4,6 @@ use alloc::vec;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::RelativeAddress;

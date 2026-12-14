@@ -166,7 +166,6 @@ const DEFAULT_WORK_LIMIT: u64 = 16_777_216;
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use rstest::rstest;
 
     use super::*;

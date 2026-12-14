@@ -796,7 +796,6 @@ mod tests {
     use alloc::vec;
     use core::marker::PhantomData;
 
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
     use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;

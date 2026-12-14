@@ -20,10 +20,8 @@
 #[cfg(feature = "__libhdf5-1.10")]
 use std::path::Path;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;

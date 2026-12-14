@@ -28,7 +28,6 @@ impl BTreeV2Plan {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
     /// use hdf5_pure_format::__private::{
     ///     BTreeV2Header, BTreeV2Plan, BTREE_V2_LINK_NAME, DecodeFrame, FormatWidths,

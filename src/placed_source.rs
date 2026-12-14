@@ -8,7 +8,6 @@ use hdf5_pure_core::PhysicalAddress;
 
 use crate::address::AddressMap;
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
 use crate::address::ImageFormat;
 use crate::error::FormatError;
 use crate::source::PhysicalView;

@@ -8,9 +8,7 @@ use rstest::rstest;
 
 use super::support::Fixture;
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
 use crate::address::RelativeAddress;
-use crate::address::RelativeAddressExt;
 use crate::chunk_record;
 use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;

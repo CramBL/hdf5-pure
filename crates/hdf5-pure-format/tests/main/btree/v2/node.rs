@@ -1,4 +1,3 @@
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     BTREE_V2_LINK_NAME, BTreeV2CollectionRoot, BTreeV2Header, BTreeV2Layout, BTreeV2NodeView,

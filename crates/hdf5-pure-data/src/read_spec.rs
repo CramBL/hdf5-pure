@@ -334,7 +334,6 @@ mod tests {
     use alloc::vec;
     use core::num::NonZeroUsize;
 
-    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::{DatatypeByteOrder, FillTime, FixedPointType};
 
     use super::*;

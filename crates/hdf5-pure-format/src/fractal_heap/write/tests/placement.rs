@@ -1,6 +1,6 @@
 use rstest::rstest;
 
-use crate::address::{RelativeAddress, RelativeAddressExt};
+use crate::address::RelativeAddress;
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapGeometry;
 use crate::fractal_heap::write::ManagedHeapPlan;

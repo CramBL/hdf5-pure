@@ -1,7 +1,6 @@
 use core::cell::{Cell, RefCell};
 use core::ops::Range;
 
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     AttributeContext, AttributeMessage, BorrowedBody, DatatypeLocation, DecodeFrame, DecodePrefix,

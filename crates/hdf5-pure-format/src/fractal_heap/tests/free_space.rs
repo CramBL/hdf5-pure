@@ -1,4 +1,3 @@
-use hdf5_pure_core::__private::RelativeAddressExt;
 use rstest::rstest;
 use test_util::fractal_heap;
 use test_util::widths::Widths;

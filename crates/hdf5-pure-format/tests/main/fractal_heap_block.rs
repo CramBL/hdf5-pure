@@ -1,6 +1,6 @@
 use core::ptr;
 
-use hdf5_pure_core::__private::{FileRange, FileRegion, RelativeAddressExt};
+use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::{FormatError, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
     self, DecodeFrame, FILTER_PIPELINE_VERSION_TWO, FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,

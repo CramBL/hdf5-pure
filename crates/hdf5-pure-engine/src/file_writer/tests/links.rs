@@ -1,4 +1,3 @@
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{
     CharacterSet, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy, LengthWidth,
     MessageType, OffsetWidth, RelativeAddress, UserblockSize,

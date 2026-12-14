@@ -1,7 +1,6 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
 use hdf5_pure::File;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;

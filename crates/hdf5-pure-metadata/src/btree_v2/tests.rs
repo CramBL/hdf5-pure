@@ -6,10 +6,8 @@ use core::cmp::Ordering;
 use core::mem;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
     RelativeAddress,

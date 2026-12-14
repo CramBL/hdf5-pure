@@ -9,7 +9,6 @@ use hdf5_pure_core::{SuperblockStatus, SuperblockVersion};
 
 use super::write::{self, ADDRESS_COUNT};
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
 use crate::bytes;
 use crate::checksum;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
