@@ -124,11 +124,10 @@ fn a_continuation_signature_is_checked_before_its_checksum() {
     );
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::gap_byte(Damage::Gap)]
 #[case::stored_checksum(Damage::Checksum)]
-fn a_damaged_chunk_is_rejected_when_checksums_are_verified(
+fn a_damaged_chunk_is_rejected_with_checksum_mismatch(
     #[case] damage: Damage,
     #[values(Chunk::Root, Chunk::Continuation)] chunk: Chunk,
 ) {
@@ -143,48 +142,6 @@ fn a_damaged_chunk_is_rejected_when_checksums_are_verified(
             expected: u32::from_le_bytes(bytes[checksum_at..].try_into().unwrap()),
             computed: checksum::lookup3(&bytes[..checksum_at]),
         }
-    );
-}
-
-#[cfg(not(feature = "checksum"))]
-#[rstest]
-#[case::gap_byte(Damage::Gap)]
-#[case::stored_checksum(Damage::Checksum)]
-fn a_damaged_chunk_keeps_its_stored_checksum_and_gap_when_checksums_are_not_verified(
-    #[case] damage: Damage,
-    #[values(Chunk::Root, Chunk::Continuation)] chunk: Chunk,
-) {
-    let bytes = damage.apply(chunk.build(HeaderFlags::default(), &GAP));
-    let checksum_at = bytes.len() - checksum::CHECKSUM;
-    let records_start = chunk.records_start(&bytes);
-    let record_end = records_start
-        + MessageRecordLayout::CREATION_ORDER_UNTRACKED.prefix_len()
-        + GROUP_INFO_BODY.len();
-
-    let frame = chunk
-        .decode(&bytes, MessageRecordLayout::CREATION_ORDER_UNTRACKED)
-        .unwrap();
-
-    assert_eq!(
-        frame.checksum(),
-        u32::from_le_bytes(bytes[checksum_at..].try_into().unwrap())
-    );
-    assert_eq!(frame.records_range(), records_start..checksum_at);
-    assert_eq!(
-        entries(frame.records()),
-        [
-            Ok(Entry::Record {
-                msg_type: MessageType::GROUP_INFO,
-                creation_index: None,
-                range: records_start..record_end,
-                body_range: record_end - GROUP_INFO_BODY.len()..record_end,
-                body: GROUP_INFO_BODY.to_vec(),
-            }),
-            Ok(Entry::Gap {
-                range: record_end..checksum_at,
-                bytes: bytes[record_end..checksum_at].to_vec(),
-            }),
-        ]
     );
 }
 

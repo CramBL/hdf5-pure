@@ -289,10 +289,7 @@ fn page_initialization_errors_prevent_later_references_and_reuse(
     assert_eq!(replay, interrupted);
     let file = File::from_bytes(interrupted.clone()).unwrap();
     let values = file.dataset("d").unwrap().read_i32();
-    if cfg!(feature = "checksum")
-        && target == gate.reference
-        && matches!(fault, Fault::Write(WriteFailure::Partial))
-    {
+    if target == gate.reference && matches!(fault, Fault::Write(WriteFailure::Partial)) {
         let block = fixture
             .page
             .parent

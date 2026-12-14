@@ -40,8 +40,8 @@ impl ExtensibleArrayIndexBlockRef {
     /// differs from the header's, and [`FormatError::InvalidExtensibleArrayBlockOwner`] if the
     /// header address differs from the header's own. Returns
     /// [`FormatError::OffsetOverflow`] if the base address plus the header address is past
-    /// [`u64::MAX`], and, under the `checksum` feature, [`FormatError::ChecksumMismatch`] if the
-    /// checksum does not match the index block's bytes.
+    /// [`u64::MAX`], and [`FormatError::ChecksumMismatch`] if the checksum does not match the
+    /// index block's bytes.
     pub fn parse<'a>(
         &self,
         region: FileRegion<'a>,
@@ -135,7 +135,7 @@ impl<'a> DecodeFrame<'a> for ExtensibleArrayIndexBlock<'a> {
     ///
     /// `frame` must match [`ExtensibleArrayIndexBlockRef::parse_range`]. Checks the `EAIB`
     /// signature, version 0, client ID, and owner header address, verifies the trailing four-byte
-    /// checksum under the `checksum` feature, and borrows the inline elements and child block
+    /// checksum, and borrows the inline elements and child block
     /// address tables. Inline chunk records are decoded by [`ExtensibleArrayElements::records`]
     /// through [`Self::elements`], and child block addresses are decoded by [`Self::data_blocks`]
     /// and [`Self::super_blocks`].
@@ -150,9 +150,9 @@ impl<'a> DecodeFrame<'a> for ExtensibleArrayIndexBlock<'a> {
     /// [`FormatError::InvalidExtensibleArrayVersion`] if the version is not 0,
     /// [`FormatError::InvalidExtensibleArrayBlockClient`] if the client ID differs from the
     /// header's, [`FormatError::OffsetOverflow`] if the base address plus the stored header
-    /// address exceeds [`u64::MAX`], or [`FormatError::InvalidExtensibleArrayBlockOwner`] if the
-    /// resolved header address differs from the header's own. With the `checksum` feature,
-    /// returns [`FormatError::ChecksumMismatch`] if verification fails.
+    /// address exceeds [`u64::MAX`], [`FormatError::InvalidExtensibleArrayBlockOwner`] if the
+    /// resolved header address differs from the header's own, or
+    /// [`FormatError::ChecksumMismatch`] if checksum verification fails.
     fn decode_frame(
         frame: &'a [u8],
         block: ExtensibleArrayIndexBlockRef,

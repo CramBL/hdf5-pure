@@ -163,30 +163,19 @@ fn count_field_cannot_overlap_its_chunk_checksum() {
 }
 
 #[test]
-fn update_preserves_the_configured_input_checksum_policy() {
+fn update_rejects_an_input_checksum_mismatch() {
     let (field, mut bytes) = fixture(Form::WithoutFlags, 0);
     let checksum_at = bytes.len() - checksum::CHECKSUM;
     bytes[checksum_at] ^= 1;
     let result = field.update(FileRegion::new(field.chunk(), &bytes).unwrap(), 1);
-    #[cfg(feature = "checksum")]
-    {
-        let expected = u32::from_le_bytes(bytes[checksum_at..].try_into().unwrap());
-        assert_eq!(
-            result.unwrap_err(),
-            ObjectReferenceCountUpdateError::Format(FormatError::ChecksumMismatch {
-                expected,
-                computed: checksum::lookup3(&bytes[..checksum_at])
-            })
-        );
-    }
-    #[cfg(not(feature = "checksum"))]
-    {
-        let output = apply(field, &bytes, &result.unwrap());
-        assert_eq!(
-            &output[checksum_at..],
-            checksum::lookup3(&output[..checksum_at]).to_le_bytes()
-        );
-    }
+    let expected = u32::from_le_bytes(bytes[checksum_at..].try_into().unwrap());
+    assert_eq!(
+        result.unwrap_err(),
+        ObjectReferenceCountUpdateError::Format(FormatError::ChecksumMismatch {
+            expected,
+            computed: checksum::lookup3(&bytes[..checksum_at])
+        })
+    );
 }
 
 fn fixture(form: Form, bias: u64) -> (ObjectReferenceCountField, Vec<u8>) {

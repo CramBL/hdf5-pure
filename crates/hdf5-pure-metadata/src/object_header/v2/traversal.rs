@@ -14,8 +14,8 @@ use crate::object_header::context::ParseContext;
 
 /// Parses a version 2 header and observes each chunk after checking its framing.
 ///
-/// Checksum verification follows the `checksum` feature. Calls the observer before checking
-/// message compatibility and filtering records. Continuations are visited breadth-first.
+/// Verifies each chunk's checksum and calls the observer before checking message compatibility
+/// and filtering records. Continuations are visited breadth-first.
 ///
 /// # Errors
 ///

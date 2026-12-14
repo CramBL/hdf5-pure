@@ -162,10 +162,9 @@ pub struct ExtensibleArrayHeader {
 impl ExtensibleArrayHeader {
     /// Parses the complete header at `offset` in `file_data` and ignores bytes after its checksum.
     ///
-    /// Reads the signature and version before checking the checksum. With the `checksum`
-    /// feature, verifies the four-byte Jenkins checksum over all preceding header bytes.
-    /// Then checks the client ID, the element size for filtered chunks, and the creation parameters
-    /// in that order.
+    /// Reads the signature and version before verifying the four-byte Jenkins checksum over all
+    /// preceding header bytes. Then checks the client ID, the element size for filtered chunks,
+    /// and the creation parameters in that order.
     ///
     /// # Errors
     ///
@@ -174,8 +173,8 @@ impl ExtensibleArrayHeader {
     /// The parser caps the required end at [`usize::MAX`].
     ///
     /// Returns [`FormatError::InvalidExtensibleArraySignature`] for a signature other than
-    /// `EAHD`, [`FormatError::InvalidExtensibleArrayVersion`] for a version other than 0,
-    /// or [`FormatError::ChecksumMismatch`] if verification is enabled and the checksum differs.
+    /// `EAHD`, [`FormatError::InvalidExtensibleArrayVersion`] for a version other than 0, or
+    /// [`FormatError::ChecksumMismatch`] if the stored checksum differs from the computed one.
     /// Returns [`FormatError::InvalidExtensibleArrayClient`] for a client ID other than 0 or 1,
     /// or [`FormatError::InvalidExtensibleArrayGeometry`] for an unsupported filtered element
     /// size or creation parameter.
@@ -298,17 +297,15 @@ impl DecodePrefix<'_> for ExtensibleArrayHeader {
     /// Decodes a version 0 Extensible Array header at the start of `input`.
     ///
     /// Reads the `EAHD` header and its four-byte trailing checksum at `widths`, ignoring trailing
-    /// bytes. Checks the signature and version before verifying the checksum under the `checksum`
-    /// feature, then checks the client ID, the element size for filtered chunks, and the creation
-    /// parameters in that order.
+    /// bytes. Checks the signature and version before verifying the checksum, then checks the
+    /// client ID, the element size for filtered chunks, and the creation parameters in that order.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than
     /// [`Self::serialized_size`], [`FormatError::InvalidExtensibleArraySignature`] if
     /// the bytes do not start with `EAHD`, [`FormatError::InvalidExtensibleArrayVersion`] if the
-    /// version is not 0, or, with the `checksum` feature, [`FormatError::ChecksumMismatch`] if
-    /// verification fails. Returns [`FormatError::InvalidExtensibleArrayClient`] for a client ID
+    /// version is not 0, or [`FormatError::ChecksumMismatch`] if checksum verification fails. Returns [`FormatError::InvalidExtensibleArrayClient`] for a client ID
     /// other than 0 or 1, or [`FormatError::InvalidExtensibleArrayGeometry`] for an unsupported
     /// filtered element size or creation parameter.
     fn decode_prefix(input: &[u8], widths: FormatWidths) -> Result<Parsed<Self>, Self::Error> {

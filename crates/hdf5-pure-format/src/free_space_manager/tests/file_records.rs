@@ -2,7 +2,6 @@ use rstest::rstest;
 use test_util::free_space;
 
 use super::*;
-#[cfg(feature = "checksum")]
 use crate::checksum;
 use crate::free_space_manager::header::CHECKSUM_LEN;
 use crate::free_space_manager::{self, SECTION_CLASS_SIMPLE, test_support};
@@ -195,7 +194,6 @@ fn each_unused_section_list_byte_accepts_every_checksummed_value(#[case] at: usi
     }
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn unused_section_list_bytes_remain_covered_by_the_checksum() {
     let widths = test_support::widths(8, 8);
@@ -309,7 +307,6 @@ fn a_section_list_shorter_than_its_used_length_fails_to_parse() {
     );
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn the_checksum_at_the_end_of_the_used_length_is_verified() {
     // The error reports the flipped checksum, and not the zeros appended past the used length.

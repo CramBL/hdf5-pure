@@ -114,17 +114,10 @@ fn direct_decode_frame_applies_verification_policy_separately_from_checksum_pres
 
     let feature_context =
         base_context.with_checksum_policy(FractalHeapChecksumPolicy::FeatureControlled);
-    let feature_result = FractalHeapDirectBlockView::decode_frame(&frame, feature_context);
-    #[cfg(feature = "checksum")]
     assert_eq!(
-        feature_result.unwrap_err(),
+        FractalHeapDirectBlockView::decode_frame(&frame, feature_context).unwrap_err(),
         FormatError::ChecksumMismatch { expected, computed }
     );
-    #[cfg(not(feature = "checksum"))]
-    {
-        let view = feature_result.unwrap();
-        assert_eq!(view.data().len(), 128 - base_context.data_offset());
-    }
 
     let skip_context = base_context.with_checksum_policy(FractalHeapChecksumPolicy::Skip);
     let skipped = FractalHeapDirectBlockView::decode_frame(&frame, skip_context).unwrap();
@@ -255,7 +248,7 @@ fn indirect_decode_frame_rejects_invalid_prefix_fields(
 }
 
 #[test]
-fn indirect_decode_frame_verifies_trailing_checksum_under_checksum_feature() {
+fn indirect_decode_frame_rejects_checksum_mismatch() {
     let heap = build_heap(OffsetWidth::Eight, 1, false, false);
     let block = indirect_root(&heap);
     let mut frame = build_indirect_frame(&heap, 1, 0, false, &[(0, 0, 512)]);
@@ -263,21 +256,13 @@ fn indirect_decode_frame_verifies_trailing_checksum_under_checksum_feature() {
     let stored = u32::from_le_bytes(frame[checksum_at..].try_into().unwrap());
     frame[checksum_at] ^= 1;
 
-    let result = FractalHeapIndirectBlockView::decode_frame(&frame, block);
-    #[cfg(feature = "checksum")]
     assert_eq!(
-        result.unwrap_err(),
+        FractalHeapIndirectBlockView::decode_frame(&frame, block).unwrap_err(),
         FormatError::ChecksumMismatch {
             expected: stored ^ 1,
             computed: __private::jenkins_lookup3(&frame[..checksum_at]),
         }
     );
-    #[cfg(not(feature = "checksum"))]
-    {
-        let view = result.unwrap();
-        assert_eq!(view.bytes(), frame.as_slice());
-        assert_eq!(stored, __private::jenkins_lookup3(&frame[..checksum_at]));
-    }
 }
 
 #[test]

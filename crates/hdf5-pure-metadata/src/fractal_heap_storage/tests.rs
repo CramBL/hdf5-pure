@@ -716,7 +716,6 @@ fn an_indirect_root_reports_every_direct_and_nested_indirect_block_once() {
     assert_eq!(storage.allocations(), expected);
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn an_indirect_block_with_a_bad_checksum_is_rejected() {
     const DIRECT: u64 = 0x800;

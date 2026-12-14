@@ -362,16 +362,11 @@ private_doc_tests = "deny"
 unescaped_backticks = "deny"
 
 [features]
-default = ["std", "checksum", "deflate"]
+default = ["std", "deflate"]
 std = [
     "hdf5-pure-engine/fs",
     "hdf5-pure-filter/std",
     "hdf5-pure-io/std",
-]
-checksum = [
-    "hdf5-pure-engine/checksum",
-    "hdf5-pure-format/checksum",
-    "hdf5-pure-metadata/checksum",
 ]
 deflate = [
     "hdf5-pure-data/deflate",

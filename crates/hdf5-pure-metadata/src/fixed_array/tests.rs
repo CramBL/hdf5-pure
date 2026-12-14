@@ -54,7 +54,6 @@ fn expected_reads(base: u64, n: u64, has_filters: bool, pages: &[u64]) -> Vec<(u
     if n <= 1_024 {
         reads.push((block, prefix));
         reads.push((block + prefix + n * stride, 4));
-        #[cfg(feature = "checksum")]
         for offset in (0..prefix + n * stride).step_by(4_096) {
             reads.push((block + offset, (prefix + n * stride - offset).min(4_096)));
         }
@@ -238,16 +237,11 @@ fn unpaged_checksum_covers_every_window_before_visiting(#[case] field: usize) {
             Ok(())
         },
     );
-    if cfg!(feature = "checksum") {
-        assert_eq!(
-            result.unwrap_err(),
-            FormatError::ChecksumMismatch { expected, computed }
-        );
-        assert_eq!(visits, 0);
-    } else {
-        result.unwrap();
-        assert_eq!(visits, unpaged_expected(4_099, false).len());
-    }
+    assert_eq!(
+        result.unwrap_err(),
+        FormatError::ChecksumMismatch { expected, computed }
+    );
+    assert_eq!(visits, 0);
 }
 
 #[rstest]

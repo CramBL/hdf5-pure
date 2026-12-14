@@ -222,7 +222,7 @@ fn index_reader_decodes_the_same_mixed_records_from_lists_and_btrees(
 }
 
 #[test]
-fn index_reader_applies_btree_header_checksum_policy_before_checking_the_stride() {
+fn index_reader_verifies_btree_header_checksum_before_checking_the_stride() {
     let stride = sohm::RECORD_SIZE + 1;
     let mut header = btree_header(Widths::EIGHT, stride, 1);
     let checksum_error = damage_checksum(&mut header);
@@ -231,14 +231,7 @@ fn index_reader_applies_btree_header_checksum_policy_before_checking_the_stride(
         SohmIndexKind::BTree,
         1,
         OffsetWidth::Eight,
-        Err(if cfg!(feature = "checksum") {
-            checksum_error
-        } else {
-            FormatError::DataSizeMismatch {
-                expected: usize::from(sohm::RECORD_SIZE),
-                actual: usize::from(stride),
-            }
-        }),
+        Err(checksum_error),
     );
 }
 
@@ -249,31 +242,15 @@ fn index_reader_applies_btree_header_checksum_policy_before_checking_the_stride(
     SohmIndexKind::BTree,
     ROOT_ADDRESS,
 )]
-fn shared_message_index_reader_applies_checksum_policy_before_decoding_locations(
+fn shared_message_index_reader_verifies_checksum_before_decoding_locations(
     #[case] mut image: Vec<u8>,
     #[case] kind: SohmIndexKind,
     #[case] container_at: usize,
 ) {
     let location_error = FormatError::InvalidSohmRecordLocation(INVALID_LOCATION);
-    assert_index_records(
-        &image,
-        kind,
-        1,
-        OffsetWidth::Eight,
-        Err(location_error.clone()),
-    );
+    assert_index_records(&image, kind, 1, OffsetWidth::Eight, Err(location_error));
     let checksum_error = damage_checksum(&mut image[container_at..]);
-    assert_index_records(
-        &image,
-        kind,
-        1,
-        OffsetWidth::Eight,
-        Err(if cfg!(feature = "checksum") {
-            checksum_error
-        } else {
-            location_error
-        }),
-    );
+    assert_index_records(&image, kind, 1, OffsetWidth::Eight, Err(checksum_error));
 }
 
 fn record_with_invalid_location() -> Vec<u8> {

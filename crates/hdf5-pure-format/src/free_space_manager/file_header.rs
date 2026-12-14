@@ -123,8 +123,8 @@ impl FreeSpaceManagerHeader {
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if `data` is shorter than the header,
-    /// [`FormatError::ChecksumMismatch`] if the checksum does not match and the `checksum` feature
-    /// is enabled, [`FormatError::UnsupportedVersion`] if the version is not 0, and
+    /// [`FormatError::ChecksumMismatch`] if checksum verification fails,
+    /// [`FormatError::UnsupportedVersion`] if the version is not 0, and
     /// [`FormatError::InvalidFreeSpaceManager`] if the signature is not `FSHD`, the client ID
     /// is not 1, the serialized section count differs from the section count, the "Number of
     /// Un-Serialized Sections" field is not 0, the header counts more

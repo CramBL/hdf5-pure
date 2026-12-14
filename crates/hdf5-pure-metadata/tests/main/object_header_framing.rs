@@ -202,7 +202,7 @@ fn an_object_header_chunk_can_end_with_a_gap_shorter_than_a_record_prefix(
 }
 
 #[rstest]
-fn an_object_header_chunk_checksum_mismatch_precedes_framing_when_verification_is_enabled(
+fn an_object_header_chunk_checksum_mismatch_precedes_framing(
     #[values(Chunk::Root, Chunk::Continuation)] chunk: Chunk,
     #[values(Backend::Buffered, Backend::Source)] backend: Backend,
 ) {
@@ -211,20 +211,12 @@ fn an_object_header_chunk_checksum_mismatch_precedes_framing_when_verification_i
     let computed = checksum::lookup3(&image[extent.start..checksum_at]);
     let stored = !computed;
     image[checksum_at..extent.end].copy_from_slice(&stored.to_le_bytes());
-    let available = checksum_at - extent.start;
 
     assert_eq!(
         backend.parse(&image, MessageFilter::All).unwrap_err(),
-        if cfg!(feature = "checksum") {
-            FormatError::ChecksumMismatch {
-                expected: stored,
-                computed,
-            }
-        } else {
-            FormatError::UnexpectedEof {
-                expected: available + 1,
-                available,
-            }
+        FormatError::ChecksumMismatch {
+            expected: stored,
+            computed,
         },
     );
 }

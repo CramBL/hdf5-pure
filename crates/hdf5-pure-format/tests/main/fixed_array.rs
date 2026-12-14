@@ -123,7 +123,7 @@ fn header_decode_frame_rejects_malformed_fields(
 }
 
 #[test]
-fn header_decode_frame_verifies_checksum_when_enabled() {
+fn header_decode_frame_rejects_checksum_mismatch() {
     let widths = FormatWidths {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
@@ -137,15 +137,10 @@ fn header_decode_frame_verifies_checksum_when_enabled() {
 
     let locator =
         FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
-    let result = FixedArrayHeader::decode_frame(&header_bytes, locator);
-    if cfg!(feature = "checksum") {
-        assert_eq!(
-            result.unwrap_err(),
-            FormatError::ChecksumMismatch { expected, computed },
-        );
-    } else {
-        assert_eq!(result.unwrap().entries(), 3);
-    }
+    assert_eq!(
+        FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap_err(),
+        FormatError::ChecksumMismatch { expected, computed },
+    );
 }
 
 #[test]
@@ -384,18 +379,10 @@ fn data_block_decode_frame_verifies_checksum_and_ref_parse_preserves_insufficien
     let expected = u32::from_le_bytes(corrupted[parse_len - 4..].try_into().unwrap());
     let computed = format::jenkins_lookup3(&corrupted[..parse_len - 4]);
 
-    let result = FixedArrayDataBlock::decode_frame(&corrupted, block);
-    if cfg!(feature = "checksum") {
-        assert_eq!(
-            result.unwrap_err(),
-            FormatError::ChecksumMismatch { expected, computed },
-        );
-    } else {
-        assert_eq!(
-            result.unwrap(),
-            FixedArrayDataBlock::decode_frame(&data_block_bytes[..parse_len], block).unwrap(),
-        );
-    }
+    assert_eq!(
+        FixedArrayDataBlock::decode_frame(&corrupted, block).unwrap_err(),
+        FormatError::ChecksumMismatch { expected, computed },
+    );
 
     let short_region = region(parse_range.start(), &data_block_bytes[..parse_len - 1]);
     assert_eq!(
@@ -549,18 +536,10 @@ fn page_decode_frame_verifies_checksum_and_ref_parse_preserves_insufficient_regi
     let expected = u32::from_le_bytes(corrupted[len - 4..].try_into().unwrap());
     let computed = format::jenkins_lookup3(&corrupted[..len - 4]);
 
-    let result = FixedArrayPage::decode_frame(&corrupted, page_ref);
-    if cfg!(feature = "checksum") {
-        assert_eq!(
-            result.unwrap_err(),
-            FormatError::ChecksumMismatch { expected, computed },
-        );
-    } else {
-        assert_eq!(
-            result.unwrap(),
-            FixedArrayPage::decode_frame(page_bytes, page_ref).unwrap(),
-        );
-    }
+    assert_eq!(
+        FixedArrayPage::decode_frame(&corrupted, page_ref).unwrap_err(),
+        FormatError::ChecksumMismatch { expected, computed },
+    );
 
     let short_region = region(range.start(), &page_bytes[..len - 1]);
     assert_eq!(

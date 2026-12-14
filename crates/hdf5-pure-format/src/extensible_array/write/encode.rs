@@ -198,7 +198,7 @@ impl ExtensibleArrayEmission<'_> {
     /// Writes the complete allocation at the start of `output` and returns its length in bytes.
     ///
     /// A paged data block includes its prefix and every page. The writer computes all checksums
-    /// regardless of the `checksum` feature and preserves any output suffix.
+    /// and preserves any output suffix.
     ///
     /// # Errors
     ///

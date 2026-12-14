@@ -66,9 +66,9 @@ impl<'a> ObjectHeaderChunk<'a> {
 
     /// Returns the frame of a version 2 chunk, or `None` for a version 1 header.
     ///
-    /// The parser checks the signature of the frame, and its checksum where the `checksum` feature
-    /// is enabled, before it calls the observer. [`ObjectHeaderChunkFrame::records`] reads the
-    /// records and any gap after them, with ranges from the start of the chunk.
+    /// The parser checks the signature and verifies the checksum of the frame before calling the
+    /// observer. [`ObjectHeaderChunkFrame::records`] reads the records and any gap after them,
+    /// with ranges from the start of the chunk.
     pub const fn v2_frame(self) -> Option<ObjectHeaderChunkFrame<'a>> {
         self.v2_frame
     }

@@ -308,7 +308,7 @@ The MATLAB complex helpers use the class-6 compound `{real, imag}` convention.
 | Shared object-header messages | ✅ | ⬆️ | Edits that invalidate shared-message tables are rejected. |
 | File Space Info v0 | ✅ | ⬆️ | New messages use v1. |
 | File Space Info v1 | ✅ | ✅ | |
-| Metadata checksums | ✅ | ✅ | General validation requires the `checksum` feature. |
+| Metadata checksums | ✅ | ✅ | |
 | Independent address/length widths: 2, 4, or 8 bytes | ✅ | ✅ | |
 
 Shared object-header messages are supported for datatypes, dataspaces, fill values, filter pipelines, and attributes.

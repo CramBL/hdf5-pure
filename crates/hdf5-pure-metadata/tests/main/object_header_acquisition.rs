@@ -248,10 +248,7 @@ fn a_reference_count_observation_reads_the_record_a_full_traversal_retains() {
 #[case::a_version_1_record_past_its_block(Damage::Version1RecordPastItsBlock)]
 #[case::a_version_2_block_past_the_end(Damage::Version2BlockPastTheEnd)]
 #[case::a_version_2_record_past_its_block(Damage::Version2RecordPastItsBlock)]
-#[cfg_attr(
-    feature = "checksum",
-    case::a_version_2_block_with_a_damaged_checksum(Damage::Version2Checksum)
-)]
+#[case::a_version_2_block_with_a_damaged_checksum(Damage::Version2Checksum)]
 fn a_buffer_and_a_streaming_source_reject_a_damaged_continuation_alike(#[case] damage: Damage) {
     let (image, expected) = damage.image();
 
@@ -360,16 +357,15 @@ enum Damage {
     Version1RecordPastItsBlock,
     Version2BlockPastTheEnd,
     Version2RecordPastItsBlock,
-    #[cfg(feature = "checksum")]
     Version2Checksum,
 }
 
 impl Damage {
     fn observed_chunks(self) -> usize {
         match self {
-            Self::Version1BlockPastTheEnd | Self::Version2BlockPastTheEnd => 1,
-            #[cfg(feature = "checksum")]
-            Self::Version2Checksum => 1,
+            Self::Version1BlockPastTheEnd
+            | Self::Version2BlockPastTheEnd
+            | Self::Version2Checksum => 1,
             Self::Version1RecordPastItsBlock | Self::Version2RecordPastItsBlock => 2,
         }
     }
@@ -430,7 +426,6 @@ impl Damage {
                     },
                 )
             }
-            #[cfg(feature = "checksum")]
             Self::Version2Checksum => {
                 let mut block = block;
                 let checksum_at = block.len() - checksum::CHECKSUM;

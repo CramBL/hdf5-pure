@@ -17,9 +17,8 @@ use super::geometry::ObjectHeaderAllocationGeometry;
 ///
 /// Created by [`ObjectHeaderAllocation::chunk_encodings`]. Its [`Encode`] implementation writes
 /// either chunk 0 (the `OHDR` prefix, retained message records, optional padding and continuation
-/// record, and checksum) or a continuation chunk (the `OCHK` signature, optional padding and
-/// continuation record, and checksum). Always writes the trailing Jenkins lookup3 checksum
-/// regardless of the `checksum` feature.
+/// record, and trailing Jenkins lookup3 checksum) or a continuation chunk (the `OCHK` signature,
+/// optional padding and continuation record, and trailing checksum).
 ///
 /// Chunk 0 is defined in "Version 2 Data Object Header Prefix" of the [format specification, version
 /// 4.0][prefix-spec], and continuation blocks in "The Object Header Continuation Message" of the

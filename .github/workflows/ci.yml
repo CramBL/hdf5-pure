@@ -226,7 +226,7 @@ jobs:
           files: target/nextest/extended/junit.xml
           flags: extended
 
-  # Tests std and deflate without defaults, then each full-public feature beside the defaults.
+  # Tests each full-public feature beside the defaults.
   feature-tests:
     name: feature tests / ubuntu-latest / ${{ matrix.shard }}
     runs-on: ubuntu-latest
@@ -295,7 +295,7 @@ jobs:
             cargo hack -p hdf5-pure --features "${configurations[index]}" nextest run --locked --no-default-features --cargo-profile ci-test-optimized --profile extended
           done
 
-  # Non-default format, Miri-selection, and Linux allocation checks separated from
+  # Miri-selection and Linux allocation checks separated from
   # `test / ubuntu-latest / default` so `extended-tests` is not delayed behind them.
   subfeature-checks:
     name: subfeature checks / ubuntu-latest
@@ -311,10 +311,6 @@ jobs:
       - *test-mold
       - *feature-test-cache
       - *test-tools
-
-      # Run Format's tests with checksum verification disabled.
-      - name: Test Format without default features
-        run: cargo nextest run --locked --cargo-profile ci-test-optimized -p hdf5-pure-format --no-default-features
 
       # Execute each Miri family with its native feature configuration.
       - name: Check Miri test selection

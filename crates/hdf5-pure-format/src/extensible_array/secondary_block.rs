@@ -80,8 +80,8 @@ impl ExtensibleArraySuperBlockRef {
     /// header address differs from the header's own. Returns
     /// [`FormatError::InvalidExtensibleArrayBlockOffset`] if the block offset differs from the
     /// super block's position in the array, [`FormatError::OffsetOverflow`] if the base address
-    /// plus the header address is past [`u64::MAX`], and, under the `checksum` feature,
-    /// [`FormatError::ChecksumMismatch`] if the checksum does not match the super block's bytes.
+    /// plus the header address is past [`u64::MAX`], and [`FormatError::ChecksumMismatch`] if the
+    /// checksum does not match the super block's bytes.
     pub fn parse<'a>(
         &self,
         region: FileRegion<'a>,
@@ -173,7 +173,7 @@ impl<'a> DecodeFrame<'a> for ExtensibleArraySuperBlock<'a> {
     ///
     /// `frame` must match [`ExtensibleArraySuperBlockRef::parse_range`]. Checks the `EASB`
     /// signature, version 0, client ID, owner header address, and block offset, verifies the
-    /// trailing four-byte checksum under the `checksum` feature, and borrows the page-init bitmap
+    /// trailing four-byte checksum, and borrows the page-init bitmap
     /// and data-block address table. Data-block addresses are decoded by [`Self::data_blocks`].
     ///
     /// # Errors
@@ -187,10 +187,10 @@ impl<'a> DecodeFrame<'a> for ExtensibleArraySuperBlock<'a> {
     /// [`FormatError::InvalidExtensibleArrayBlockClient`] if the client ID differs from the
     /// header's, [`FormatError::OffsetOverflow`] if the base address plus the stored header
     /// address exceeds [`u64::MAX`], [`FormatError::InvalidExtensibleArrayBlockOwner`] if the
-    /// resolved header address differs from the header's own, or
+    /// resolved header address differs from the header's own,
     /// [`FormatError::InvalidExtensibleArrayBlockOffset`] if the block offset differs from the
-    /// super block's position in the array. With the `checksum` feature, returns
-    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    /// super block's position in the array, or [`FormatError::ChecksumMismatch`] if checksum
+    /// verification fails.
     fn decode_frame(
         frame: &'a [u8],
         block: ExtensibleArraySuperBlockRef,

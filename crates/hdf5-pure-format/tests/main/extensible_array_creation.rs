@@ -153,7 +153,6 @@ fn standalone_header_rejects_invalid_element_encodings(
     );
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn standalone_header_checksum_corruption_is_rejected() {
     let fixture = Header::new(Width::Four, Width::Two, Client::Unfiltered, Creation::Small);

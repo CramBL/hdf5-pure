@@ -538,13 +538,13 @@ impl OhChunk {
 
 /// Reads chunk 0 with its checksum excluded from the message buffer.
 ///
-/// Verifies the checksum when the `checksum` feature is enabled.
+/// Verifies the chunk checksum.
 ///
 /// # Errors
 ///
 /// Returns [`Error::EditUnsupported`] for an unsupported or truncated header. Returns
-/// [`FormatError::ChecksumMismatch`] if checksum verification is enabled and the checksum is
-/// invalid. Propagates parsing and source-read errors.
+/// [`FormatError::ChecksumMismatch`] if checksum verification fails. Propagates parsing and
+/// source-read errors.
 fn read_oh_chunk0<S: Source + ?Sized>(src: &S, addr: PhysicalAddress) -> Result<OhChunk, Error> {
     let file_len = src.len();
     let window = file_len
@@ -709,13 +709,13 @@ impl ContinuationChunk {
 
     /// Reads the complete block and excludes its checksum from the message buffer.
     ///
-    /// Verifies the checksum when the `checksum` feature is enabled.
+    /// Verifies the block checksum.
     ///
     /// # Errors
     ///
     /// Returns [`Error::EditUnsupported`] if the block signature is invalid. Returns
-    /// [`FormatError::ChecksumMismatch`] if checksum verification is enabled and the checksum
-    /// is invalid. Propagates source-read, size-conversion, and parsing errors.
+    /// [`FormatError::ChecksumMismatch`] if checksum verification fails. Propagates source-read,
+    /// size-conversion, and parsing errors.
     fn read<S: Source + ?Sized>(self, src: &S) -> Result<OhChunk, Error> {
         let mut buf =
             src.read_metadata_at(self.span.start().get(), self.span.length().to_usize()?)?;

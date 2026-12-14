@@ -1993,7 +1993,6 @@ fn group_child_address_base_overflow_is_rejected() {
     bytes[matches[0]..matches[0] + 8].copy_from_slice(&TARGET.to_le_bytes());
 
     // Refresh the checksum so address conversion checks the edited link field.
-    #[cfg(feature = "checksum")]
     {
         let root_addr = file.root().header_address().unwrap() as usize;
         assert_eq!(&bytes[root_addr..root_addr + 4], b"OHDR");
@@ -2030,7 +2029,6 @@ fn group_child_address_base_overflow_is_rejected() {
 }
 
 /// Updates chunk 0's checksum and returns the checksummed header range.
-#[cfg(feature = "checksum")]
 fn refresh_v2_header_checksum(bytes: &mut [u8], header_addr: usize) -> std::ops::Range<usize> {
     assert_eq!(&bytes[header_addr..header_addr + 4], b"OHDR");
     let flags = bytes[header_addr + 5];
@@ -2053,7 +2051,6 @@ fn refresh_v2_header_checksum(bytes: &mut [u8], header_addr: usize) -> std::ops:
 }
 
 // Dataset sizes straddle the typed reader's window threshold.
-#[cfg(feature = "checksum")]
 #[test]
 fn a_layout_size_disagreeing_with_the_dataspace_is_refused_at_every_dataset_size() {
     for n in [1000usize, 200_000] {

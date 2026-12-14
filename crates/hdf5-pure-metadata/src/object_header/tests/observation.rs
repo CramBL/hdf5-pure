@@ -208,7 +208,7 @@ fn a_source_failure_preserves_only_preceding_chunk_observations(#[case] version:
 }
 
 #[test]
-fn chunk_observation_preserves_checksum_feature_policy() {
+fn chunk_observation_stops_before_a_corrupted_continuation_checksum() {
     let mut child = v2::continuation_chunk(&[Message::nil(32)], v2::HeaderFlags::default());
     let last = child.len() - 1;
     child[last] ^= 1;
@@ -219,7 +219,7 @@ fn chunk_observation_preserves_checksum_feature_policy() {
     image.place(FIRST as usize, &child);
     let bytes = image.build();
     let mut count = 0;
-    let result = crate::object_header::parse_from_source_with_chunk_observer(
+    let error = crate::object_header::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(0),
@@ -227,25 +227,17 @@ fn chunk_observation_preserves_checksum_feature_policy() {
         BaseAddress::ZERO,
         MessageFilter::All,
         &mut |_| count += 1,
+    )
+    .unwrap_err();
+    let covered = child.len() - checksum::CHECKSUM;
+    assert_eq!(
+        error,
+        FormatError::ChecksumMismatch {
+            expected: u32::from_le_bytes(child[covered..].try_into().unwrap()),
+            computed: checksum::lookup3(&child[..covered]),
+        }
     );
-    #[cfg(feature = "checksum")]
-    {
-        let error = result.unwrap_err();
-        let covered = child.len() - checksum::CHECKSUM;
-        assert_eq!(
-            error,
-            FormatError::ChecksumMismatch {
-                expected: u32::from_le_bytes(child[covered..].try_into().unwrap()),
-                computed: checksum::lookup3(&child[..covered]),
-            }
-        );
-        assert_eq!(count, 1);
-    }
-    #[cfg(not(feature = "checksum"))]
-    {
-        assert!(result.unwrap().messages.is_empty());
-        assert_eq!(count, 2);
-    }
+    assert_eq!(count, 1);
 }
 
 #[derive(Clone, Copy)]

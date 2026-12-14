@@ -138,7 +138,7 @@ fn header_decode_frame_rejects_malformed_fields(
 }
 
 #[test]
-fn header_decode_prefix_and_frame_enforce_checksum_feature() {
+fn header_decode_prefix_and_frame_reject_checksum_mismatch() {
     let widths = FormatWidths {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
@@ -152,28 +152,18 @@ fn header_decode_prefix_and_frame_enforce_checksum_feature() {
     let prefix_result = ExtensibleArrayHeader::decode_prefix(&header_bytes, widths);
     let frame_result = ExtensibleArrayHeader::decode_frame(&header_bytes, widths);
 
-    #[cfg(feature = "checksum")]
-    {
-        let stored = u32::from_le_bytes(
-            header_bytes[expected_len - 4..expected_len]
-                .try_into()
-                .unwrap(),
-        );
-        let computed = format::jenkins_lookup3(&header_bytes[..expected_len - 4]);
-        let expected = FormatError::ChecksumMismatch {
-            expected: stored,
-            computed,
-        };
-        assert_eq!(prefix_result.unwrap_err(), expected);
-        assert_eq!(frame_result.unwrap_err(), expected);
-    }
-
-    #[cfg(not(feature = "checksum"))]
-    {
-        let parsed = prefix_result.unwrap();
-        assert_eq!(parsed.consumed(), expected_len);
-        assert_eq!(frame_result.unwrap(), parsed.into_value());
-    }
+    let stored = u32::from_le_bytes(
+        header_bytes[expected_len - 4..expected_len]
+            .try_into()
+            .unwrap(),
+    );
+    let computed = format::jenkins_lookup3(&header_bytes[..expected_len - 4]);
+    let expected = FormatError::ChecksumMismatch {
+        expected: stored,
+        computed,
+    };
+    assert_eq!(prefix_result.unwrap_err(), expected);
+    assert_eq!(frame_result.unwrap_err(), expected);
 }
 
 #[test]
@@ -365,7 +355,7 @@ fn index_block_decode_frame_rejects_malformed_prefix(
 }
 
 #[test]
-fn index_block_decode_frame_enforces_checksum_feature() {
+fn index_block_decode_frame_rejects_checksum_mismatch() {
     let widths = FormatWidths {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
@@ -391,28 +381,15 @@ fn index_block_decode_frame_enforces_checksum_feature() {
     index_bytes[len - 1] ^= 0x01;
 
     let result = ExtensibleArrayIndexBlock::decode_frame(&index_bytes, index_ref);
-    #[cfg(feature = "checksum")]
-    {
-        let stored = u32::from_le_bytes(index_bytes[len - 4..len].try_into().unwrap());
-        let computed = format::jenkins_lookup3(&index_bytes[..len - 4]);
-        assert_eq!(
-            result.unwrap_err(),
-            FormatError::ChecksumMismatch {
-                expected: stored,
-                computed,
-            },
-        );
-    }
-    #[cfg(not(feature = "checksum"))]
-    {
-        let decoded = result.unwrap();
-        let inline: Vec<_> = decoded
-            .elements()
-            .records(CHUNK_BYTE_SIZE)
-            .collect::<Result<_, _>>()
-            .unwrap();
-        assert_eq!(inline, vec![(0, records[0])]);
-    }
+    let stored = u32::from_le_bytes(index_bytes[len - 4..len].try_into().unwrap());
+    let computed = format::jenkins_lookup3(&index_bytes[..len - 4]);
+    assert_eq!(
+        result.unwrap_err(),
+        FormatError::ChecksumMismatch {
+            expected: stored,
+            computed,
+        },
+    );
 }
 
 #[rstest]
@@ -513,22 +490,15 @@ fn super_block_decode_frame_reads_data_blocks_and_checks_framing(
     let mut bad_checksum = super_bytes.to_vec();
     bad_checksum[len - 1] ^= 0x01;
     let checksum_result = ExtensibleArraySuperBlock::decode_frame(&bad_checksum, super_ref);
-    #[cfg(feature = "checksum")]
-    {
-        let stored = u32::from_le_bytes(bad_checksum[len - 4..len].try_into().unwrap());
-        let computed = format::jenkins_lookup3(&bad_checksum[..len - 4]);
-        assert_eq!(
-            checksum_result.unwrap_err(),
-            FormatError::ChecksumMismatch {
-                expected: stored,
-                computed,
-            },
-        );
-    }
-    #[cfg(not(feature = "checksum"))]
-    {
-        assert_eq!(checksum_result.unwrap().data_blocks().count(), 1);
-    }
+    let stored = u32::from_le_bytes(bad_checksum[len - 4..len].try_into().unwrap());
+    let computed = format::jenkins_lookup3(&bad_checksum[..len - 4]);
+    assert_eq!(
+        checksum_result.unwrap_err(),
+        FormatError::ChecksumMismatch {
+            expected: stored,
+            computed,
+        },
+    );
 
     let framing = super_ref.framing();
     let prefix_len = usize::try_from(framing.prefix_range().unwrap().length()).unwrap();
@@ -730,25 +700,15 @@ fn paged_data_block_decode_frame_reborrows_parent_bitmap_and_frames_prefix_only(
     let len = bad_checksum.len();
     bad_checksum[len - 1] ^= 0x01;
     let checksum_result = ExtensibleArrayDataBlock::decode_frame(&bad_checksum, paged_block_ref);
-    #[cfg(feature = "checksum")]
-    {
-        let stored = u32::from_le_bytes(bad_checksum[len - 4..len].try_into().unwrap());
-        let computed = format::jenkins_lookup3(&bad_checksum[..len - 4]);
-        assert_eq!(
-            checksum_result.unwrap_err(),
-            FormatError::ChecksumMismatch {
-                expected: stored,
-                computed,
-            },
-        );
-    }
-    #[cfg(not(feature = "checksum"))]
-    {
-        assert!(matches!(
-            checksum_result.unwrap(),
-            ExtensibleArrayDataBlock::Pages(_)
-        ));
-    }
+    let stored = u32::from_le_bytes(bad_checksum[len - 4..len].try_into().unwrap());
+    let computed = format::jenkins_lookup3(&bad_checksum[..len - 4]);
+    assert_eq!(
+        checksum_result.unwrap_err(),
+        FormatError::ChecksumMismatch {
+            expected: stored,
+            computed,
+        },
+    );
 }
 
 #[rstest]
@@ -865,30 +825,16 @@ fn page_decode_frame_frames_all_physical_slots_and_trims_beyond_max_index_set(
     let mut corrupted_trimmed_tail = page_bytes.to_vec();
     corrupted_trimmed_tail[3 * stride] ^= 0x01;
     let tail_result = ExtensibleArrayPage::decode_frame(&corrupted_trimmed_tail, page_ref);
-    #[cfg(feature = "checksum")]
-    {
-        let len = corrupted_trimmed_tail.len();
-        let stored = u32::from_le_bytes(corrupted_trimmed_tail[len - 4..len].try_into().unwrap());
-        let computed = format::jenkins_lookup3(&corrupted_trimmed_tail[..len - 4]);
-        assert_eq!(
-            tail_result.unwrap_err(),
-            FormatError::ChecksumMismatch {
-                expected: stored,
-                computed,
-            },
-        );
-    }
-    #[cfg(not(feature = "checksum"))]
-    {
-        assert_eq!(
-            tail_result
-                .unwrap()
-                .records(CHUNK_BYTE_SIZE)
-                .collect::<Result<Vec<_>, _>>()
-                .unwrap(),
-            vec![(18, records[0]), (19, records[1])],
-        );
-    }
+    let len = corrupted_trimmed_tail.len();
+    let stored = u32::from_le_bytes(corrupted_trimmed_tail[len - 4..len].try_into().unwrap());
+    let computed = format::jenkins_lookup3(&corrupted_trimmed_tail[..len - 4]);
+    assert_eq!(
+        tail_result.unwrap_err(),
+        FormatError::ChecksumMismatch {
+            expected: stored,
+            computed,
+        },
+    );
 }
 
 fn build_compact_array(

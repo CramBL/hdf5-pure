@@ -150,7 +150,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "checksum")]
     #[rstest]
     #[case::root_chunk(false)]
     #[case::continuation_chunk(true)]

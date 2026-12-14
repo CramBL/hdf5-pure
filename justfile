@@ -46,8 +46,7 @@ test-extended *ARGS:
 test-extended-full *ARGS:
     cargo nextest run --locked {{ WORKSPACE }} {{ FULL_PUBLIC }} --profile extended {{ ARGS }}
 
-# The facade's tests with std and deflate without defaults, followed by
-# each full-public feature beside the defaults.
+# The facade's tests with each full-public feature beside the defaults.
 test-each-feature *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -63,8 +62,7 @@ doctest *ARGS:
 doctest-full *ARGS:
     cargo test --locked --doc {{ WORKSPACE }} {{ FULL_PUBLIC }} {{ ARGS }}
 
-# The facade's doctests with std and deflate without defaults, followed by
-# each full-public feature beside the defaults.
+# The facade's doctests with each full-public feature beside the defaults.
 doctest-each-feature *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail

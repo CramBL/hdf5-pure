@@ -30,7 +30,6 @@ use test_util::allocation_oracle::AllocationKind;
 use test_util::allocation_oracle::Context;
 use test_util::allocation_oracle::Coverage;
 use test_util::allocation_oracle::Interval;
-use test_util::bytes as byte_values;
 use test_util::checksum;
 use test_util::disk_log;
 use test_util::disk_log::DiskOp;
@@ -61,8 +60,6 @@ use crate::object_path::ObjectPathBuf;
 use crate::source;
 use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
-use crate::source::RangeReader;
-use crate::source::SourceReader;
 
 #[rstest]
 #[case::flat_plain(false, false, SyncPolicy::Always)]
@@ -477,25 +474,7 @@ fn run_failure(fault: FaultSpec, policy: SyncPolicy, buffered: bool, filtered: b
     }
     assert_eq!(replay, interrupted, "{fault:?}: recorded bytes differ");
     if let Some(target) = partial.filter(|target| target.metadata_reference()) {
-        if cfg!(feature = "checksum") {
-            assert_torn(&interrupted, &workload, target, frame.unwrap());
-        } else if matches!(
-            target,
-            WriteTarget::Superblock
-                | WriteTarget::Layout
-                | WriteTarget::Direct
-                | WriteTarget::Secondary
-                | WriteTarget::Indirect
-        ) {
-            let pointer = roles
-                .reads
-                .iter()
-                .find(|pointer| pointer.role == target)
-                .unwrap();
-            assert_malformed_pointer(&interrupted, &workload, pointer, frame.unwrap());
-        } else {
-            workload.assert_readable_failure(&interrupted, &hole, event, fault);
-        }
+        assert_torn(&interrupted, &workload, target, frame.unwrap());
     } else {
         workload.assert_readable_failure(&interrupted, &hole, event, fault);
     }
@@ -551,17 +530,6 @@ struct Roles {
     managers: Vec<(usize, Vec<usize>)>,
     /// Metadata blocks containing each selected reference or visibility field and its checksum.
     frames: Vec<(WriteTarget, Interval)>,
-    reads: Vec<PointerRead>,
-}
-
-/// A pointer field paired with its target allocation and parse length in a successful fixture.
-struct PointerRead {
-    role: WriteTarget,
-    field: Interval,
-    /// The complete target allocation, including separately read pages.
-    allocation: FileRange,
-    /// The number of bytes in the target's initial parse range.
-    parse_length: u64,
 }
 
 impl Roles {
@@ -673,12 +641,6 @@ impl Roles {
             (WriteTarget::Dataspace, object_frame.unwrap()),
             (WriteTarget::Count, header.parsed),
         ];
-        let mut reads = vec![PointerRead {
-            role: WriteTarget::Layout,
-            field: layout_field,
-            allocation: ea.range(),
-            parse_length: ea.range().length(),
-        }];
         let mut direct = None;
         let mut secondary = None;
         let mut indirect = None;
@@ -708,7 +670,6 @@ impl Roles {
             let child = child.unwrap();
             children.push((
                 child.range(),
-                child.parse_range().length(),
                 workload.prepared_index(child.parse_range(), |region| {
                     child.parse(region).map(|_| ())
                 }),
@@ -720,7 +681,6 @@ impl Roles {
             let parent = parent.unwrap();
             children.push((
                 parent.parse_range(),
-                parent.parse_range().length(),
                 workload.prepared_index(parent.parse_range(), |region| {
                     parent.parse(region).map(|_| ())
                 }),
@@ -735,7 +695,6 @@ impl Roles {
                 let child = child.unwrap();
                 children.push((
                     child.range(),
-                    child.parse_range().length(),
                     workload.prepared_index(child.parse_range(), |region| {
                         child.parse(region).map(|_| ())
                     }),
@@ -744,42 +703,24 @@ impl Roles {
                 ));
             }
         }
-        for (range, length, preparation, parent, kind) in children {
+        for (range, preparation, parent, kind) in children {
             let field = pointer_field(&workload.final_bytes, interval(parent), range.start().get());
             let operation = workload.reference(field, range.start().get());
             match kind {
                 WriteTarget::Direct => {
                     if direct.is_none() {
-                        reads.push(PointerRead {
-                            role: kind,
-                            field,
-                            allocation: range,
-                            parse_length: length,
-                        });
                         frames.push((kind, interval(parent)));
                     }
                     direct.get_or_insert(operation);
                 }
                 WriteTarget::Secondary => {
                     if secondary.is_none() {
-                        reads.push(PointerRead {
-                            role: kind,
-                            field,
-                            allocation: range,
-                            parse_length: length,
-                        });
                         frames.push((kind, interval(parent)));
                     }
                     secondary.get_or_insert(operation);
                 }
                 WriteTarget::Indirect => {
                     if indirect.is_none() {
-                        reads.push(PointerRead {
-                            role: kind,
-                            field,
-                            allocation: range,
-                            parse_length: length,
-                        });
                         frames.push((kind, interval(parent)));
                     }
                     indirect.get_or_insert(operation);
@@ -911,32 +852,6 @@ impl Roles {
             .unwrap()
             .parsed;
         frames.push((WriteTarget::Superblock, superblock_frame));
-        let first_publication = superblock.unwrap();
-        let published = workload.prefix(first_publication + 1);
-        let extension_address =
-            hdf5_pure_metadata::__private::superblock::read(published.as_slice())
-                .unwrap()
-                .superblock
-                .superblock_extension_address
-                .unwrap()
-                .get();
-        let extension_allocation = workload.snapshots[first_publication + 1]
-            .live
-            .iter()
-            .find(|fact| {
-                fact.kind == AllocationKind::Manager && fact.parsed.start() == extension_address
-            })
-            .unwrap();
-        reads.push(PointerRead {
-            role: WriteTarget::Superblock,
-            field: pointer_field(&published, superblock_frame, extension_address),
-            allocation: FileRange::new(
-                PhysicalAddress::new(extension_allocation.range.start()),
-                extension_allocation.range.length(),
-            )
-            .unwrap(),
-            parse_length: extension_allocation.parsed.length(),
-        });
         let last_child = pointers
             .iter()
             .map(|(_, _, operation)| *operation)
@@ -960,7 +875,6 @@ impl Roles {
             pointers,
             managers,
             frames,
-            reads,
         }
     }
 
@@ -1084,7 +998,6 @@ impl Roles {
             pointers: _,
             managers: _,
             frames: _,
-            reads: _,
         } = self;
         match target {
             WriteTarget::Payload => positions[*payload],
@@ -1121,7 +1034,6 @@ impl Roles {
             pointers: _,
             managers: _,
             frames: _,
-            reads: _,
         } = self;
         match target {
             SyncTarget::Payload => self.content_barrier(workload, *payload),
@@ -1463,148 +1375,6 @@ fn assert_torn(image: &[u8], workload: &Workload, target: WriteTarget, range: In
         FormatError::ChecksumMismatch { expected, computed }
     );
     assert_ne!(expected, computed);
-}
-
-/// Checks parser addresses and errors against an independently decoded interrupted pointer field.
-///
-/// For array pointers, checks overflow against the complete target allocation and end-of-file
-/// errors against the initial parse range.
-fn assert_malformed_pointer(
-    image: &[u8],
-    workload: &Workload,
-    &PointerRead {
-        role: target,
-        field,
-        allocation,
-        parse_length,
-    }: &PointerRead,
-    frame: Interval,
-) {
-    let stored = byte_values::u64_at(image, usize::try_from(field.start()).unwrap());
-    assert_ne!(stored, allocation.start().get());
-    let file = File::from_bytes(image.to_vec()).unwrap();
-    if target == WriteTarget::Superblock {
-        let address = hdf5_pure_metadata::__private::superblock::read(image)
-            .unwrap()
-            .superblock
-            .superblock_extension_address
-            .unwrap()
-            .get();
-        assert_eq!(address, stored);
-        let version = byte_values::slice_at(image, usize::try_from(stored).unwrap(), 1)[0];
-        let error = file.persisted_free_sections().unwrap_err();
-        let Error::Format(error) = error else {
-            panic!("expected a malformed extension, got {error:?}")
-        };
-        assert_eq!(error, FormatError::InvalidObjectHeaderVersion(version));
-        return;
-    }
-    file.persisted_free_sections().unwrap();
-    let located =
-        hdf5_pure_metadata::__private::superblock::read(workload.final_bytes.as_slice()).unwrap();
-    let complete = File::from_bytes(workload.final_bytes.clone()).unwrap();
-    let DataLayout::Chunked {
-        index:
-            ChunkIndexLayout::ExtensibleArray {
-                address: Some(address),
-                ..
-            },
-        ..
-    } = complete.dataset("d").unwrap().data_layout().unwrap()
-    else {
-        panic!("the dataset has an EA index")
-    };
-    let source = BytesSource::new(image);
-    if target == WriteTarget::Layout {
-        let DataLayout::Chunked {
-            index:
-                ChunkIndexLayout::ExtensibleArray {
-                    address: Some(torn),
-                    ..
-                },
-            ..
-        } = file.dataset("d").unwrap().data_layout().unwrap()
-        else {
-            panic!("the layout stores a torn EA address")
-        };
-        assert_eq!(torn.get(), stored);
-        assert_ne!(torn, address);
-        let expected = match stored.checked_add(parse_length) {
-            Some(expected) => FormatError::UnexpectedSourceEof {
-                expected,
-                available: u64::try_from(image.len()).unwrap(),
-            },
-            None => FormatError::OffsetOverflow {
-                offset: stored,
-                length: parse_length,
-            },
-        };
-        assert_eq!(
-            extensible_array::read_header(&source::zero_base_source(&source), located.widths, torn)
-                .unwrap_err(),
-            expected
-        );
-        return;
-    }
-    let header = extensible_array::read_header(
-        &source::zero_base_source(&BytesSource::new(&workload.final_bytes)),
-        located.widths,
-        address,
-    )
-    .unwrap();
-    let index = header.index_block().unwrap();
-    let parsed = index.parse(region(image, index.parse_range())).unwrap();
-    let ranges: Vec<_> = match target {
-        WriteTarget::Direct => parsed
-            .data_blocks()
-            .map(|block| block.map(|block| block.parse_range()))
-            .collect(),
-        WriteTarget::Secondary => parsed
-            .super_blocks()
-            .map(|block| block.map(|block| block.parse_range()))
-            .collect(),
-        WriteTarget::Indirect => {
-            let parent = parsed
-                .super_blocks()
-                .map(Result::unwrap)
-                .find(|parent| interval(parent.parse_range()) == frame)
-                .unwrap();
-            parent
-                .parse(region(image, parent.parse_range()))
-                .unwrap()
-                .data_blocks()
-                .map(|block| block.map(|block| block.parse_range()))
-                .collect()
-        }
-        _ => panic!("the target stores a child pointer"),
-    };
-    if stored.checked_add(allocation.length()).is_none() {
-        let errors: Vec<_> = ranges.into_iter().filter_map(Result::err).collect();
-        assert_eq!(
-            errors,
-            [FormatError::OffsetOverflow {
-                offset: stored,
-                length: allocation.length(),
-            }]
-        );
-        return;
-    }
-    let range = ranges
-        .into_iter()
-        .map(Result::unwrap)
-        .find(|range| range.start().get() == stored)
-        .unwrap();
-    assert_eq!(
-        (range.start().get(), range.length()),
-        (stored, parse_length)
-    );
-    assert_eq!(
-        SourceReader::new(&source).read_range(range).unwrap_err(),
-        FormatError::UnexpectedSourceEof {
-            expected: stored.checked_add(parse_length).unwrap(),
-            available: u64::try_from(image.len()).unwrap()
-        }
-    );
 }
 
 /// Records first and subsequent appends from an undefined index with compact fixture geometry.

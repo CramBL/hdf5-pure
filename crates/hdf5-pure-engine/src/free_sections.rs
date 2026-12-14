@@ -172,7 +172,7 @@ impl PersistedFreeSections {
 pub trait PersistedFreeSectionsExt: Sized {
     /// Reads every defined manager and checks the combined sections and metadata allocations.
     ///
-    /// Verifies header and section-list checksums regardless of the `checksum` feature.
+    /// Verifies header and section-list checksums.
     ///
     /// # Errors
     ///

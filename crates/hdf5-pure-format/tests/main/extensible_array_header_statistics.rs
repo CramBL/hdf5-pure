@@ -143,7 +143,6 @@ fn checks_client_before_creation_geometry(
     assert_both_errors(&surrounded(&body, &[]), widths, expected);
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::client(CLIENT_AT, 2)]
 #[case::statistics(STATISTICS_END - 1, 0x81)]

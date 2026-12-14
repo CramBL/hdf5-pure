@@ -18,7 +18,7 @@ This crate builds with `no_std` and `alloc` and performs no filesystem I/O under
 features. Its scope covers HDF5 file sessions over abstract storage backends: reading files,
 creating new files, editing files in place, managing persisted free space and caches, and repacking
 files. Optional `std` and `fs` features enable standard-library support and filesystem-backed file
-operations through [hdf5-pure-fs][fs], alongside optional checksum, compression, `provenance`,
+operations through [hdf5-pure-fs][fs], alongside optional compression, `provenance`,
 `ndarray`, and `serde` features.
 
 ## Shared requirements

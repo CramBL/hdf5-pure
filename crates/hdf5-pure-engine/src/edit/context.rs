@@ -590,33 +590,19 @@ mod tests {
             .root_header_address(192)
             .eof_address(8192)
             .build();
-        #[cfg(feature = "checksum")]
         let computed = u32::from_le_bytes(*published.last_chunk().unwrap());
         *published.last_mut().unwrap() ^= 0xFF;
         let error = context.recover(&published).unwrap_err();
-        #[cfg(feature = "checksum")]
-        {
-            let Error::Format(error) = error else {
-                panic!("expected superblock checksum mismatch");
-            };
-            assert_eq!(
-                error,
-                FormatError::ChecksumMismatch {
-                    expected: computed ^ 0xFF00_0000,
-                    computed,
-                }
-            );
-        }
-        #[cfg(not(feature = "checksum"))]
-        {
-            let Error::EditUnsupported(reason) = error else {
-                panic!("expected changed publication framing");
-            };
-            assert_eq!(
-                reason,
-                "PAGE superblock framing changed after a failed publication; close and reopen the file before editing again"
-            );
-        }
+        let Error::Format(error) = error else {
+            panic!("expected superblock checksum mismatch");
+        };
+        assert_eq!(
+            error,
+            FormatError::ChecksumMismatch {
+                expected: computed ^ 0xFF00_0000,
+                computed,
+            }
+        );
         assert_eq!(context.superblock(), &before);
     }
 

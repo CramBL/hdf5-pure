@@ -57,8 +57,8 @@ impl FixedArrayHeaderLocator {
     /// [`FormatError::InvalidFixedArrayGeometry`] if the page bits, the entry size, or the entry
     /// count is out of range. Returns [`FormatError::OffsetOverflow`] if the base address plus
     /// `address` or plus the data block address, or the end of the header or of the data block,
-    /// is past [`u64::MAX`], and, under the `checksum` feature, [`FormatError::ChecksumMismatch`]
-    /// if the checksum does not match the header's bytes.
+    /// is past [`u64::MAX`], and [`FormatError::ChecksumMismatch`] if the checksum does not match
+    /// the header's bytes.
     pub fn parse(&self, region: FileRegion<'_>) -> Result<FixedArrayHeader, FormatError> {
         let range = self.parse_range()?;
         FixedArrayHeader::decode_frame(region.subregion(range)?.bytes(), *self)
@@ -193,8 +193,7 @@ impl DecodePrefix<'_> for FixedArrayHeader {
     /// Decodes a version 0 Fixed Array header at the start of `input`.
     ///
     /// Reads the `FAHD` header and its four-byte trailing checksum at the widths in `locator`,
-    /// ignoring trailing bytes. With the `checksum` feature, verifies the checksum after checking
-    /// the signature and version.
+    /// ignoring trailing bytes. Verifies the checksum after checking the signature and version.
     ///
     /// # Errors
     ///
@@ -204,8 +203,8 @@ impl DecodePrefix<'_> for FixedArrayHeader {
     /// [`FormatError::InvalidFixedArrayClient`] if the client ID is 2 or more, or
     /// [`FormatError::InvalidFixedArrayGeometry`] if the page bits, entry size, or entry count is
     /// out of range. Returns [`FormatError::OffsetOverflow`] if the header or data-block address
-    /// or range overflows [`u64::MAX`], and, with the `checksum` feature,
-    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    /// or range overflows [`u64::MAX`], and [`FormatError::ChecksumMismatch`] if checksum
+    /// verification fails.
     fn decode_prefix(
         input: &[u8],
         locator: FixedArrayHeaderLocator,

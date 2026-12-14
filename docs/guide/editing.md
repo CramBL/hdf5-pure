@@ -821,12 +821,12 @@ Contiguous and chunked datasets (chunk index plus chunk data) and whole group su
 
 For a fractal heap with a managed-space free-space manager, reclamation includes the manager
 header and the complete allocated section list, including reserved capacity. The editor
-validates the header and the used section-list bytes, with mandatory checksum checks. The sections
+validates the header, the used section-list bytes, and their checksums. The sections
 recorded within that manager describe logical heap space and are excluded from file-space
 reclamation. Invalid or unsupported manager metadata prevents reclamation of the heap.
 
-Before editing or reclaiming a checksummed fractal-heap direct block, the editor validates the
-complete block's checksum, including when the `checksum` feature is disabled. Read-only heap
+Before editing or reclaiming a checksummed fractal-heap direct block, the editor verifies the
+complete block's checksum. Read-only heap
 object lookups may read only a block prefix and the object bytes. Those bounded reads
 validate structural fields and object bounds without establishing the complete block's checksum
 integrity. In a filtered heap, the whole direct block is read and decoded for a lookup, and the

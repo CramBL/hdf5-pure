@@ -249,7 +249,6 @@ fn a_region_short_of_its_range_is_rejected(
     );
 }
 
-#[cfg(feature = "checksum")]
 #[derive(Clone, Copy, Debug)]
 enum Corrupted {
     Header,
@@ -261,7 +260,6 @@ enum Corrupted {
     LastPage,
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 fn a_corrupted_checksum_is_rejected(
     #[values(

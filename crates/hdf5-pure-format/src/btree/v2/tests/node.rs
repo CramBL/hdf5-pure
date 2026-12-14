@@ -472,7 +472,6 @@ impl NodeFixture {
     }
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn indexed_node_reports_checksum_mismatch() {
     let header = BTreeV2Header::decode_frame(

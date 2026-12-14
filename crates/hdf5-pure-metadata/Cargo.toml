@@ -11,8 +11,7 @@ description = "Pure-Rust HDF5 metadata interpretation, traversal, resolution, an
 include = ["/src/**", "/LICENSE-*", "/README.md"]
 
 [features]
-default = ["checksum"]
-checksum = ["hdf5-pure-format/checksum"]
+default = []
 deflate = ["hdf5-pure-filter/deflate"]
 fast-deflate = ["deflate", "hdf5-pure-filter/fast-deflate"]
 

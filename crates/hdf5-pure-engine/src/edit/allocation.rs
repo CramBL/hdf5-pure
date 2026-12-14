@@ -535,8 +535,7 @@ impl WriteEngine {
     /// Reads persisted managers and rejects free sections overlapping their published storage.
     ///
     /// Checks complete header and section-list allocations, including unused section-list
-    /// capacity, and the current extension chunks. Manager checksum verification applies
-    /// independently of the `checksum` feature.
+    /// capacity, and the current extension chunks, and verifies manager checksums.
     ///
     /// # Errors
     ///

@@ -692,7 +692,7 @@ impl Located {
     /// The result includes filter and fill message locations for that decision.
     ///
     /// For allocated Extensible Arrays, the reader verifies the header, index block, and every
-    /// defined secondary block, including their checksums regardless of the `checksum` feature.
+    /// defined secondary block, including their checksums.
     /// It checks complete index and data block allocations against the published EOF and physical
     /// source, computes allocation statistics, and leaves file storage unchanged. Reads use bounded
     /// [`ReadAt`] windows.
@@ -2101,8 +2101,8 @@ impl AppendFields {
 /// unchanged. Encodes the dimension and statistics at the file's length width before reading
 /// a trailing chunk or preparing new payloads.
 ///
-/// Verifies existing data blocks and initialized pages touched by the append before allocating
-/// storage. Metadata checksum verification is independent of the `checksum` feature.
+/// Verifies existing data blocks and initialized pages touched by the append, including their
+/// checksums, before allocating storage.
 ///
 /// `grow_visible_tail` permits rewriting a trailing chunk under a filter pipeline. An
 /// exclusively locked session passes `true`, and the SWMR writer passes `false`. A partial
@@ -2863,16 +2863,14 @@ struct Walk {
 /// The walk works over a store with no whole-file mirror. It reads the first
 /// [`OBJECT_HEADER_PREFIX_MAX_LEN`] bytes of the header, or fewer where the file
 /// ends sooner, then chunk 0 from its signature to its checksum, then one
-/// window per continuation block. It verifies the checksum of every chunk
-/// where the `checksum` feature is enabled.
+/// window per continuation block. It verifies the checksum of every chunk.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Format`] if the header ends inside its prefix or does not
 /// begin with its signature, if the version is not 2, if a continuation block
-/// lacks its signature or is too short for it and its checksum, if the
-/// `checksum` feature is enabled and the checksum of a chunk does not match
-/// its bytes, if a chunk runs past the end of `source`, if the body
+/// lacks its signature or is too short for it and its checksum, if the checksum
+/// of a chunk does not match its bytes, if a chunk runs past the end of `source`, if the body
 /// of a message record runs past the end of its chunk, if a continuation
 /// message ends inside its fields or stores the undefined address, or if the
 /// header has more than 255 continuation blocks.
@@ -4376,10 +4374,7 @@ mod tests {
     #[case::a_continuation_to_the_undefined_address(continuation_message_to_the_undefined_address())]
     #[case::a_short_continuation_block(continuation_block_shorter_than_its_signature_and_checksum())]
     #[case::a_continuation_block_without_its_signature(continuation_block_without_its_signature())]
-    #[cfg_attr(
-        feature = "checksum",
-        case::a_chunk_0_with_a_damaged_checksum(chunk_0_with_a_damaged_checksum())
-    )]
+    #[case::a_chunk_0_with_a_damaged_checksum(chunk_0_with_a_damaged_checksum())]
     fn a_damaged_header_fails_the_walk(#[case] (bytes, expected): (Vec<u8>, FormatError)) {
         let Err(err) = walk_v2_object_header(
             bytes.as_slice(),
@@ -4400,7 +4395,6 @@ mod tests {
         (header, FormatError::InvalidObjectHeaderVersion(1))
     }
 
-    #[cfg(feature = "checksum")]
     fn chunk_0_with_a_damaged_checksum() -> (Vec<u8>, FormatError) {
         let mut header = one_message_header().build();
         let checksum_at = header.len() - test_util::checksum::CHECKSUM;
@@ -4490,7 +4484,6 @@ mod tests {
         )
     }
 
-    #[cfg(feature = "checksum")]
     #[test]
     fn a_continuation_block_with_a_damaged_checksum_fails_the_walk() {
         let mut block = v2_bytes::continuation_chunk(

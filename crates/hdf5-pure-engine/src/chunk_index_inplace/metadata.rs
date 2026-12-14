@@ -24,7 +24,7 @@ use super::Store;
 use crate::error::Error;
 use crate::error::FormatError;
 
-/// Reads and parses the header after verifying its checksum, regardless of the `checksum` feature.
+/// Reads and parses the header after verifying its checksum.
 ///
 /// # Errors
 ///
@@ -80,7 +80,7 @@ pub(super) struct IndexBlockBytes {
 }
 
 impl IndexBlockBytes {
-    /// Reads the complete index block and verifies its checksum, regardless of the `checksum` feature.
+    /// Reads the complete index block and verifies its checksum.
     ///
     /// # Errors
     ///

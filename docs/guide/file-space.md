@@ -643,8 +643,7 @@ It fails before changing file bytes, length, or status flags.
 Read-only opening ignores the policy.
 
 Persisted inspection reports invalid metadata.
-Both persisted inspection and strict recovery verify manager checksums, even without the
-`checksum` feature.
+Both persisted inspection and strict recovery verify manager checksums.
 
 | Persisted inspection failure | Error |
 |---|---|
@@ -683,7 +682,7 @@ Unused aggregate space is released through the threshold policy. PAGE publicatio
 page tails and classes.
 
 The editor drains earlier pending writes before reusing storage retired by a staged commit.
-It checks manager checksums regardless of the `checksum` feature and rejects free sections
+It verifies manager checksums and rejects free sections
 overlapping published manager or extension allocations.
 
 ### Interruptions and errors

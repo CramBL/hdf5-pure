@@ -524,7 +524,6 @@ fn rejects_common_section_list_framing(#[case] at: usize, #[case] value: u8) {
     assert_eq!(err, expected);
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::header(true)]
 #[case::section_list(false)]

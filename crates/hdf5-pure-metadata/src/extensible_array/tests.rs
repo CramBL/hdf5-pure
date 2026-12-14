@@ -347,7 +347,6 @@ fn the_index_spans_cover_every_block_and_read_no_data_block(
     );
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 // Super block 4, the last block of 300 elements, holds 4 data block addresses.
 #[case::header(ARRAY_AT, HEADER_LEN)]

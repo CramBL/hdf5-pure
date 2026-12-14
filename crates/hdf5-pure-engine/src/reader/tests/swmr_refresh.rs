@@ -4,23 +4,17 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-#[cfg(feature = "checksum")]
 use hdf5_pure_format::__private::{Encode, ExtensibleArrayHeader, SohmIndexKind, write};
-#[cfg(feature = "checksum")]
 use hdf5_pure_format::__private::{SohmIndexHeader, SohmTable};
 use hdf5_pure_fs::__private::FileBackend;
 use rstest::rstest;
-#[cfg(feature = "checksum")]
 use test_util::object_header::{Message, MessageType as WireType, v2};
-#[cfg(feature = "checksum")]
 use test_util::sohm;
 use test_util::temp;
-#[cfg(feature = "checksum")]
 use test_util::widths::Widths;
 use test_util_hdf5::dataset::Unlimited;
 
 use super::*;
-#[cfg(feature = "checksum")]
 use crate::FileBuilder;
 use crate::swmr_source::{RefreshableSource, RefreshedSuperblock};
 
@@ -96,10 +90,7 @@ fn swmr_refresh_bounds_read_bytes_and_calls_on_large_dataset() {
 }
 
 #[rstest]
-#[cfg_attr(
-    feature = "checksum",
-    case::checksum_mismatch(SuperblockFault::ChecksumMismatch)
-)]
+#[case::checksum_mismatch(SuperblockFault::ChecksumMismatch)]
 #[case::truncated(SuperblockFault::Truncated)]
 fn swmr_refresh_retries_transient_superblock_parse_failures(#[case] fault: SuperblockFault) {
     let path = temp::temp_path("swmr-refresh-transient-superblock.h5");
@@ -153,10 +144,7 @@ fn swmr_refresh_retries_transient_superblock_parse_failures(#[case] fault: Super
 }
 
 #[rstest]
-#[cfg_attr(
-    feature = "checksum",
-    case::checksum_mismatch(SuperblockFault::ChecksumMismatch)
-)]
+#[case::checksum_mismatch(SuperblockFault::ChecksumMismatch)]
 #[case::truncated(SuperblockFault::Truncated)]
 fn swmr_refresh_preserves_previous_state_after_exhausted_superblock_parse_retries(
     #[case] fault: SuperblockFault,
@@ -250,7 +238,6 @@ fn swmr_refresh_preserves_previous_state_on_metadata_io_error() {
     file.close().unwrap();
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::uncached(false)]
 #[case::cached(true)]
@@ -290,7 +277,6 @@ fn swmr_open_retries_transient_superblock_checksum_mismatch(#[case] cached: bool
     file.close().unwrap();
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::uncached(false)]
 #[case::cached(true)]
@@ -321,7 +307,6 @@ fn swmr_open_exhausts_retries_on_persistent_superblock_checksum_mismatch(#[case]
     assert_eq!(fault_reads.load(Ordering::Relaxed), 100);
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::uncached(false)]
 #[case::cached(true)]
@@ -368,7 +353,6 @@ fn swmr_dataset_read_retries_transient_chunk_index_checksum_mismatch(#[case] cac
     file.close().unwrap();
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::uncached(false)]
 #[case::cached(true)]
@@ -406,7 +390,6 @@ fn swmr_object_header_read_retries_transient_checksum_mismatch(#[case] cached: b
     file.close().unwrap();
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::uncached(false)]
 #[case::cached(true)]
@@ -451,7 +434,6 @@ fn swmr_dataset_read_exhausts_retries_on_persistent_chunk_index_checksum_mismatc
     file.close().unwrap();
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::uncached(false)]
 #[case::cached(true)]
@@ -595,7 +577,6 @@ fn swmr_open_stops_on_first_io_error() {
     assert_eq!(fault_reads.load(Ordering::Relaxed), 1);
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn non_swmr_opens_stop_on_first_checksum_mismatch() {
     let path = temp::temp_path("non-swmr-checksum-no-retry.h5");
@@ -678,7 +659,6 @@ fn non_swmr_opens_stop_on_first_checksum_mismatch() {
 
 #[derive(Clone, Copy, Debug)]
 enum SuperblockFault {
-    #[cfg(feature = "checksum")]
     ChecksumMismatch,
     Truncated,
 }
@@ -688,7 +668,6 @@ impl SuperblockFault {
         let mut bytes = fs::read(path).unwrap();
         assert!(bytes.len() >= Self::SUPERBLOCK_LEN);
         match self {
-            #[cfg(feature = "checksum")]
             Self::ChecksumMismatch => {
                 bytes.truncate(Self::SUPERBLOCK_LEN);
                 let computed = u32::from_le_bytes(*bytes.last_chunk().unwrap());
@@ -713,7 +692,6 @@ impl SuperblockFault {
     const SUPERBLOCK_LEN: usize = 48;
     // Past the 15-byte candidate prefix and shorter than the 48-byte superblock.
     const TRUNCATED_LEN: usize = 30;
-    #[cfg(feature = "checksum")]
     const CHECKSUM_OFFSET: u64 = (Self::SUPERBLOCK_LEN - 4) as u64;
 }
 
@@ -738,13 +716,11 @@ fn extensible_array_header_address(path: &Path) -> (u64, FormatWidths) {
     (physical, widths)
 }
 
-#[cfg(feature = "checksum")]
 fn extensible_array_header_checksum_offset(path: &Path) -> u64 {
     let (address, widths) = extensible_array_header_address(path);
     address + u64::try_from(ExtensibleArrayHeader::serialized_size(widths) - 4).unwrap()
 }
 
-#[cfg(feature = "checksum")]
 fn dataset_object_header_checksum_offset(path: &Path, dataset_path: &str) -> u64 {
     let file = File::open(path).unwrap();
     let object_path = ObjectPath::parse(dataset_path);
@@ -770,7 +746,6 @@ fn dataset_object_header_checksum_offset(path: &Path, dataset_path: &str) -> u64
     chunk_end.expect("dataset header has chunk 0") - 4
 }
 
-#[cfg(feature = "checksum")]
 fn corrupted_checksum_error(path: &Path, checksum_offset: u64) -> FormatError {
     let bytes = fs::read(path).unwrap();
     let offset = usize::try_from(checksum_offset).unwrap();
@@ -781,7 +756,6 @@ fn corrupted_checksum_error(path: &Path, checksum_offset: u64) -> FormatError {
     FormatError::ChecksumMismatch { expected, computed }
 }
 
-#[cfg(feature = "checksum")]
 fn write_v3_file_with_sohm_table(path: &Path) -> u64 {
     let mut builder = FileBuilder::new();
     builder

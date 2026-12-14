@@ -2,7 +2,6 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::AttributeInfoField;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_format::__private::MessageFlags;
-#[cfg(feature = "checksum")]
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use hdf5_pure_format::__private::{
     AttributeContext, AttributePhaseChange, BorrowedBody, Encode, MessageRecordLayout,
@@ -10,23 +9,18 @@ use hdf5_pure_format::__private::{
 };
 use rstest::rstest;
 use test_util::attribute_info::{AttributeInfo, CreationOrderIndex, Width};
-#[cfg(feature = "checksum")]
 use test_util::checksum;
 use test_util::object_header::v2::HeaderFlags;
 
 use super::test_util::encode_attr_body;
 use super::{AttrOp, EditedAttrs};
-#[cfg(feature = "checksum")]
 use crate::edit::WriteEngine;
 use crate::edit::object_header::OhRegion;
 use crate::edit::test_util as edit_test_util;
 use crate::error::{Error, FormatError};
-#[cfg(feature = "checksum")]
 use crate::object_path::ObjectPathBuf;
-#[cfg(feature = "checksum")]
 use crate::source::MetadataCacheConfig;
 use crate::writer::FileBuilder;
-#[cfg(feature = "checksum")]
 use crate::{File, FileLocking, PersistedFreeSpacePolicy};
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -250,7 +244,6 @@ fn bulk_attribute_edits_reject_unknown_required_messages(#[case] flags: MessageF
     );
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn root_attribute_edit_rejects_a_corrupted_header_checksum() {
     let directory = tempfile::tempdir().unwrap();

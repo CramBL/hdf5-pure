@@ -83,8 +83,8 @@ impl<'a> ExtensibleArrayDataBlockRef<'a> {
     /// position nor an accepted libhdf5 offset, [`FormatError::InvalidExtensibleArrayGeometry`] if the
     /// block's first slot is past [`u64::MAX`], [`FormatError::OffsetOverflow`] if the base
     /// address plus the header address, or the start of the first page of a paged block, is past
-    /// [`u64::MAX`], and, under the `checksum` feature, [`FormatError::ChecksumMismatch`] if the
-    /// checksum does not match the bytes of the range.
+    /// [`u64::MAX`], and [`FormatError::ChecksumMismatch`] if the checksum does not match the
+    /// bytes of the range.
     pub fn parse<'b>(
         &self,
         region: FileRegion<'b>,
@@ -169,8 +169,8 @@ impl<'a> DecodeFrame<'a> for ExtensibleArrayDataBlock<'a> {
     /// `frame` must match [`ExtensibleArrayDataBlockRef::parse_range`]: the whole block when
     /// unpaged, or the prefix and its four-byte trailing checksum when paged. Checks the `EADB`
     /// signature, version 0, client ID, owner header address, and block offset, accepting the
-    /// alternate offset libhdf5 writes in a direct data block. Verifies the trailing checksum
-    /// under the `checksum` feature, then returns either the borrowed unpaged elements below the
+    /// alternate offset libhdf5 writes in a direct data block. Verifies the trailing checksum,
+    /// then returns either the borrowed unpaged elements below the
     /// header's "Max Index Set" or the paged block's [`ExtensibleArrayPages`]. Individual chunk
     /// records are decoded by [`ExtensibleArrayElements::records`], and pages of a paged block
     /// are decoded separately through
@@ -191,8 +191,8 @@ impl<'a> DecodeFrame<'a> for ExtensibleArrayDataBlock<'a> {
     /// block offset matches neither its position nor an accepted libhdf5 offset. Returns
     /// [`FormatError::InvalidExtensibleArrayGeometry`] if the block's first slot is past
     /// [`u64::MAX`], [`FormatError::OffsetOverflow`] if the base address plus the stored header
-    /// address, or the start of the first page of a paged block, exceeds [`u64::MAX`], and, with
-    /// the `checksum` feature, [`FormatError::ChecksumMismatch`] if verification fails.
+    /// address, or the start of the first page of a paged block, exceeds [`u64::MAX`], and
+    /// [`FormatError::ChecksumMismatch`] if checksum verification fails.
     fn decode_frame(
         frame: &'a [u8],
         data_block: ExtensibleArrayDataBlockRef<'a>,

@@ -243,8 +243,8 @@ impl FractalHeapHugeObjectLayout {
     /// Parses the tracker header from its physical region and checks its record encoding.
     ///
     /// The caller traverses the B-tree using the returned header and supplies individual record
-    /// bytes to [`FractalHeapHugeObjectTracker::parse_record`]. With the `checksum` feature, the
-    /// parser verifies the header checksum.
+    /// bytes to [`FractalHeapHugeObjectTracker::parse_record`]. The parser verifies the header
+    /// checksum.
     ///
     /// # Errors
     ///

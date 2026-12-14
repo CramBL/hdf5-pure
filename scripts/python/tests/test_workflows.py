@@ -17,8 +17,6 @@ def load(name):
 
 
 FEATURE_CONFIGURATIONS = (
-    "std,deflate",
-    "default,checksum",
     "default,fast-deflate",
     "default,ndarray",
     "default,num-complex",

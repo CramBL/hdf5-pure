@@ -71,7 +71,7 @@ files](crate::_guide::streaming#streaming-from-something-that-is-not-a-path).
 
 Trimming the build: `deflate` is on by default, and its backend is pure Rust, so
 it compiles to WASM. A build that handles only uncompressed datasets drops it
-with `default-features = false, features = ["checksum"]`, adding `std` only if
+with `default-features = false`, adding `std` only if
 it needs `std::io` adapters, [`repack`](crate::repack()), or the [`mat`](crate::mat) module.
 
 ## `no_std` with `alloc`

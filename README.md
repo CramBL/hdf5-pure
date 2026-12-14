@@ -99,8 +99,8 @@ The `matlab_fixtures` example (run with `--features serde`) writes `.mat` v7.3 f
 $ cargo add hdf5-pure
 ```
 
-The default features, `std`, `checksum`, and `deflate`, enable filesystem and `std::io` APIs,
-metadata checksums, and Deflate compression. The [Cargo features](#cargo-features) section lists
+The default features, `std` and `deflate`, enable filesystem and `std::io` APIs and Deflate
+compression. The [Cargo features](#cargo-features) section lists
 the others, and the [changelog](CHANGELOG.md) records the changes in each release.
 
 For WebAssembly, keep the default features and add the target:
@@ -473,16 +473,16 @@ datetime / duration / categorical types.
 
 ## Cargo features
 
-The default feature set is `std`, `checksum`, and `deflate`. Optional features are
+The default feature set is `std` and `deflate`. Optional features are
 `fast-deflate`, `provenance`, `zfp`, `ndarray`, `serde`, and `num-complex`. The
 [Cargo features section of the crate documentation](https://docs.rs/hdf5-pure/latest/hdf5_pure/#cargo-features)
 is the canonical description of what each feature enables and which dependencies or other
 features it implies.
 
-For bare-metal `no_std`, disable default features and keep `checksum` for metadata validation:
+For bare-metal `no_std`, disable default features:
 
 ```console
-$ cargo add hdf5-pure --no-default-features --features checksum
+$ cargo add hdf5-pure --no-default-features
 ```
 
 A `no_std` build with `alloc` exposes the portable `File`, `FileBuilder`, `Source`, and builder

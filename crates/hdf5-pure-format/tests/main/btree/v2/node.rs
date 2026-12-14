@@ -183,7 +183,7 @@ fn decode_frame_rejects_swapped_leaf_and_internal_signatures(
 #[rstest]
 #[case::leaf(NodeKind::Leaf)]
 #[case::internal(NodeKind::Internal)]
-fn decode_frame_checks_node_checksum_only_when_enabled(#[case] kind: NodeKind) {
+fn decode_frame_rejects_a_mismatched_node_checksum(#[case] kind: NodeKind) {
     let header = kind.header();
     let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
     let root = layout.root().unwrap();
@@ -193,22 +193,16 @@ fn decode_frame_checks_node_checksum_only_when_enabled(#[case] kind: NodeKind) {
     bytes[6] ^= 1;
     let computed = checksum::lookup3(&bytes[..checksum_at]);
 
-    let result = BTreeV2NodeView::decode_frame(&bytes, root);
-    if cfg!(feature = "checksum") {
-        let Err(error) = result else {
-            panic!("expected checksum mismatch");
-        };
-        assert_eq!(
-            error,
-            FormatError::ChecksumMismatch {
-                expected: stored,
-                computed,
-            }
-        );
-    } else {
-        let view = result.unwrap();
-        assert_eq!(view.record_count(), 1);
-    }
+    let Err(error) = BTreeV2NodeView::decode_frame(&bytes, root) else {
+        panic!("expected checksum mismatch");
+    };
+    assert_eq!(
+        error,
+        FormatError::ChecksumMismatch {
+            expected: stored,
+            computed,
+        }
+    );
 }
 
 #[test]

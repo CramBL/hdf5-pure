@@ -426,27 +426,14 @@ fn header_decode_enforces_checksum_policy() {
 
     let feature_controlled =
         required.with_checksum_policy(FreeSpaceManagerChecksumPolicy::FeatureControlled);
-    #[cfg(feature = "checksum")]
-    {
-        assert_eq!(
-            FreeSpaceManagerHeaderFrame::decode_prefix(&bytes, feature_controlled).unwrap_err(),
-            mismatch
-        );
-        assert_eq!(
-            FreeSpaceManagerHeaderFrame::decode_frame(&bytes, feature_controlled).unwrap_err(),
-            mismatch
-        );
-    }
-    #[cfg(not(feature = "checksum"))]
-    {
-        let parsed =
-            FreeSpaceManagerHeaderFrame::decode_prefix(&bytes, feature_controlled).unwrap();
-        assert_eq!(parsed.consumed(), bytes.len());
-        assert_eq!(
-            FreeSpaceManagerHeaderFrame::decode_frame(&bytes, feature_controlled).unwrap(),
-            parsed.into_value()
-        );
-    }
+    assert_eq!(
+        FreeSpaceManagerHeaderFrame::decode_prefix(&bytes, feature_controlled).unwrap_err(),
+        mismatch
+    );
+    assert_eq!(
+        FreeSpaceManagerHeaderFrame::decode_frame(&bytes, feature_controlled).unwrap_err(),
+        mismatch
+    );
 }
 
 #[rstest]
@@ -617,17 +604,9 @@ fn section_list_decode_frame_enforces_checksum_policy() {
 
     let feature_controlled =
         required.with_checksum_policy(FreeSpaceManagerChecksumPolicy::FeatureControlled);
-    #[cfg(feature = "checksum")]
     assert_eq!(
         FreeSpaceManagerSectionListView::decode_frame(&bytes, feature_controlled).unwrap_err(),
         mismatch
-    );
-    #[cfg(not(feature = "checksum"))]
-    assert_eq!(
-        FreeSpaceManagerSectionListView::decode_frame(&bytes, feature_controlled)
-            .unwrap()
-            .records(),
-        &bytes[feature_controlled.prefix_len()..checksum_at]
     );
 }
 

@@ -159,15 +159,7 @@ pub fn jenkins_lookup3(data: &[u8]) -> u32 {
 /// if the stored checksum differs from the computed one. Neither error occurs when the
 /// `checksum` feature is disabled.
 pub(crate) fn verify_trailing(block: &[u8]) -> Result<(), crate::error::FormatError> {
-    #[cfg(not(feature = "checksum"))]
-    {
-        let _ = block;
-        Ok(())
-    }
-    #[cfg(feature = "checksum")]
-    {
-        verify_trailing_required(block)
-    }
+    verify_trailing_required(block)
 }
 
 /// Validates a trailing checksum regardless of the `checksum` feature.
@@ -213,22 +205,7 @@ pub(crate) fn verify_zeroed(
     block: &[u8],
     checksum_at: usize,
 ) -> Result<(), crate::error::FormatError> {
-    let stored = u32::from_le_bytes(*crate::bytes::array_at(block, checksum_at)?);
-    #[cfg(feature = "checksum")]
-    {
-        let computed = hashlittle_zeroed::<true>(block, 0, checksum_at);
-        if stored != computed {
-            return Err(crate::error::FormatError::ChecksumMismatch {
-                expected: stored,
-                computed,
-            });
-        }
-    }
-    #[cfg(not(feature = "checksum"))]
-    {
-        let _ = stored;
-    }
-    Ok(())
+    verify_zeroed_required(block, checksum_at)
 }
 
 /// Validates an embedded checksum regardless of the `checksum` feature.
