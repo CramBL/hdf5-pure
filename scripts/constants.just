@@ -16,5 +16,7 @@ NO_STD_PUBLIC_FEATURES := "deflate,provenance,zfp"
 FULL_PUBLIC_FEATURES := "fast-deflate,ndarray,num-complex,provenance,serde,zfp"
 # The complete feature sets for local tests, doctests, and CI shards.
 FEATURE_TEST_CONFIGURATIONS := "default," + replace(FULL_PUBLIC_FEATURES, ",", " default,")
-# The same features on the facade, as cargo arguments for a run over several packages.
-FULL_PUBLIC := "--features " + replace_regex(FULL_PUBLIC_FEATURES, '[^,]+', 'hdf5-pure/$0')
+# The optional `hdf5-pure-mat` features enabled alongside the facade's full-public features.
+MAT_FULL_FEATURES := "deflate,fast-deflate,fs,num-complex,serde"
+# The same features on the facade and `hdf5-pure-mat`, as cargo arguments for a run over several packages.
+FULL_PUBLIC := "--features " + replace_regex(FULL_PUBLIC_FEATURES, '[^,]+', 'hdf5-pure/$0') + "," + replace_regex(MAT_FULL_FEATURES, '[^,]+', 'hdf5-pure-mat/$0')
