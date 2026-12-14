@@ -15,7 +15,7 @@ features = []
 [[crate.profile]]
 name = "full-public"
 default_features = true
-features = ["fast-deflate", "ndarray", "provenance", "serde", "zfp", "num-complex"]
+features = ["fast-deflate", "mat", "ndarray", "provenance", "serde", "zfp", "num-complex"]
 
 [[crate]]
 package = "hdf5-pure-core"

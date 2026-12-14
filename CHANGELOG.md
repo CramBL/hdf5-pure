@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `File` and related portable reading, building, streaming-source, data-producer, and dataset-hash
   verification APIs are available in `no_std` builds with `alloc`. Filesystem paths, in-place
-  editing, `std::io` adapters, repacking, and MATLAB `.mat` support require the `std` feature
+  editing, `std::io` adapters, and repacking require the `std` feature
   ([#1559](https://github.com/CramBL/hdf5-pure/pull/1559)).
 - `File::copy_from` accepts streaming, custom-source, and read-write files as copy sources in
   addition to buffered files, reading the committed state of a read-write source
@@ -57,6 +57,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** The `mat` module is gated behind the opt-in `mat` Cargo feature, and `serde`
+  enables MATLAB serialization only when combined with `mat` without implying `std`. In-memory
+  `mat` and `num-complex` operations build in `no_std` with `alloc`, while writer and file-path
+  entry points require `std` ([#1563](https://github.com/CramBL/hdf5-pure/pull/1563)).
+- **Breaking:** `mat::Options` replaces its public fields with `const` builders and accessors,
+  implements `Copy`, and removes its unused unsupported-value and row-major policy fields and
+  enums ([#1563](https://github.com/CramBL/hdf5-pure/pull/1563)).
+- **Breaking:** `mat::userblock::verify_header` replaces its `&'static str` error with
+  `MatError::InvalidUserblock` ([#1563](https://github.com/CramBL/hdf5-pure/pull/1563)).
+- **Breaking:** Internal submodules of `mat` are private, removing duplicate module paths and
+  low-level helper submodules while keeping public MATLAB items at `mat`, `mat::userblock`, and
+  `mat::complex` ([#1563](https://github.com/CramBL/hdf5-pure/pull/1563)).
 - **Breaking:** `Group::attrs` and related attribute-reading methods replace `HashMap` with
   `BTreeMap` ([#1557](https://github.com/CramBL/hdf5-pure/pull/1557)).
 - **Breaking:** `File::open_rw` and related read-write and SWMR-writer constructors always edit

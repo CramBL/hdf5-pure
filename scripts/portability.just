@@ -5,9 +5,9 @@ import "constants.just"
 set working-directory := ".."
 
 # The full-public features except `fast-deflate`, whose zlib-ng C build lacks an i686 toolchain.
-FULL_PUBLIC_WITHOUT_ZLIB_NG := "--features deflate,fs,ndarray,num-complex,provenance,serde,zfp"
+FULL_PUBLIC_WITHOUT_ZLIB_NG := "--features deflate,fs,mat,ndarray,num-complex,provenance,serde,zfp"
 # The features the 32-bit and big-endian tests build the portable crates with, in place of their defaults.
-PORTABILITY_FEATURES := "fast-deflate,fs,ndarray,num-complex,provenance,serde,zfp"
+PORTABILITY_FEATURES := "fast-deflate,fs,mat,ndarray,num-complex,provenance,serde,zfp"
 CROSS_VERBOSE := if env("CI_CROSS_CANDIDATE", "false") == "true" { "-vv" } else { "" }
 # The package whose tests run the in-memory API on wasm32.
 WASM_TEST := "hdf5-pure-wasm-test"
@@ -15,17 +15,20 @@ WASM_TEST := "hdf5-pure-wasm-test"
 # The cross-target tests need `cross` and Docker, and the wasm32 tests a `wasm-bindgen-test-runner`, so they are not run here.
 default: check-no-std check-wasm check-bare-metal clippy-32bit cast-gate
 
-# The portable crates on the host without defaults, the facade with `deflate`, and `hdf5-pure-mat` with its `no_std` features.
+# The portable crates on the host without defaults, the facade with `deflate` and its MAT features, and `hdf5-pure-mat` with its `no_std` features.
 check-no-std:
     cargo check --locked {{ PORTABLE }} --no-default-features
     cargo check --locked -p hdf5-pure --no-default-features --features deflate
+    cargo check --locked -p hdf5-pure --no-default-features --features deflate,mat,serde,num-complex
     cargo check --locked -p hdf5-pure-mat --no-default-features --features deflate,serde,num-complex
 
-# The portable crates without defaults, the facade with `deflate` or defaults, `hdf5-pure-mat` with its `no_std` features, and Clippy over the wasm32 tests.
+# The portable crates without defaults, the facade with `deflate` or defaults (with and without its MAT features), `hdf5-pure-mat` with its `no_std` features, and Clippy over the wasm32 tests.
 check-wasm:
     cargo check --locked {{ PORTABLE }} --target wasm32-unknown-unknown --no-default-features
     cargo check --locked -p hdf5-pure --target wasm32-unknown-unknown --no-default-features --features deflate
+    cargo check --locked -p hdf5-pure --target wasm32-unknown-unknown --no-default-features --features deflate,mat,serde,num-complex
     cargo check --locked -p hdf5-pure --target wasm32-unknown-unknown
+    cargo check --locked -p hdf5-pure --target wasm32-unknown-unknown --features mat,serde,num-complex
     cargo check --locked -p hdf5-pure-mat --target wasm32-unknown-unknown --no-default-features --features deflate,serde,num-complex
     cargo clippy --locked -p {{ WASM_TEST }} --target wasm32-unknown-unknown --all-targets -- -D warnings
 
@@ -37,10 +40,11 @@ test-wasm:
 wasm-bindgen-version:
     @cargo pkgid --locked wasm-bindgen | sed 's/.*@//'
 
-# The portable crates without defaults, the facade with `deflate`, and `hdf5-pure-mat` with its `no_std` features on bare metal.
+# The portable crates without defaults, the facade with `deflate` and its MAT features, and `hdf5-pure-mat` with its `no_std` features on bare metal.
 check-bare-metal:
     cargo build --locked {{ PORTABLE }} --no-default-features --target thumbv7em-none-eabi
     cargo build --locked -p hdf5-pure --no-default-features --features deflate --target thumbv7em-none-eabi
+    cargo build --locked -p hdf5-pure --no-default-features --features deflate,mat,serde,num-complex --target thumbv7em-none-eabi
     cargo build --locked -p hdf5-pure-mat --no-default-features --features deflate,serde,num-complex --target thumbv7em-none-eabi
 
 # Clippy over the portable crates on i686, with the default and the full-public features.

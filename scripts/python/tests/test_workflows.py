@@ -18,6 +18,7 @@ def load(name):
 
 FEATURE_CONFIGURATIONS = (
     "default,fast-deflate",
+    "default,mat",
     "default,ndarray",
     "default,num-complex",
     "default,provenance",
