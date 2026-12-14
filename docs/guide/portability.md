@@ -10,8 +10,8 @@ capabilities `std` gates.
 Rust `std` library is available on that target, so a WASM build can keep the
 default features, including pure-Rust `deflate`. Disabling `std` keeps the
 portable [`File`](crate::File) and [`FileBuilder`](crate::FileBuilder) APIs
-and omits filesystem and `std::io` entry points, [`repack`](crate::repack()),
-and the [`mat`](crate::mat) module.
+(and in-memory [`mat`](crate::mat) operations when `mat` is enabled) and omits
+filesystem and `std::io` entry points and [`repack`](crate::repack()).
 
 ```console
 $ rustup target add wasm32-unknown-unknown
@@ -71,8 +71,8 @@ files](crate::_guide::streaming#streaming-from-something-that-is-not-a-path).
 
 Trimming the build: `deflate` is on by default, and its backend is pure Rust, so
 it compiles to WASM. A build that handles only uncompressed datasets drops it
-with `default-features = false`, adding `std` only if
-it needs `std::io` adapters, [`repack`](crate::repack()), or the [`mat`](crate::mat) module.
+with `default-features = false`, adding `std` only if it needs `std::io`
+adapters, filesystem entry points, or [`repack`](crate::repack()).
 
 ## `no_std` with `alloc`
 
@@ -90,11 +90,21 @@ and [`File::from_source`](crate::File::from_source)),
 [`DatasetBlock`](crate::DatasetBlock), [`H5Element`](crate::H5Element),
 [`ScaleOffset`](crate::ScaleOffset), the datatype constructors
 ([`make_f64_type`](crate::make_f64_type) and its siblings), and the format
-primitives. Three public features also build without `std`:
+primitives. Six public features also build without `std`:
 
 - `deflate`: Deflate compression and decompression through
   [`DatasetBuilder::with_deflate`](crate::DatasetBuilder::with_deflate),
   [`DeflateLevel`](crate::DeflateLevel), and the reader
+- `mat`: in-memory MATLAB v7.3 conventions, builders, and block producers
+  through [`mat::MatBuilder`](crate::mat::MatBuilder),
+  [`mat::DataProducer`](crate::mat::DataProducer), and
+  [`mat::userblock`](crate::mat::userblock)
+- `serde`: `serde` support for [`LibVer`](crate::LibVer) and, with `mat`,
+  in-memory `.mat` serialization and deserialization through
+  [`mat::to_bytes`](crate::mat::to_bytes) and
+  [`mat::from_bytes`](crate::mat::from_bytes)
+- `num-complex`: [`mat::ComplexElement`](crate::mat::ComplexElement)
+  implementations for `num_complex::Complex<T>` (implies `mat` and `serde`)
 - `provenance`: SHA-256 dataset verification through
   [`DatasetBuilder::with_provenance`](crate::DatasetBuilder::with_provenance),
   [`Dataset::verify_provenance`](crate::Dataset::verify_provenance), and
@@ -107,7 +117,13 @@ The `std` feature gates filesystem paths, in-place editing, `std::io` adapters
 ([`FileBuilder::finish_to`](crate::FileBuilder::finish_to),
 [`ReadSeekSource`](crate::ReadSeekSource),
 [`repack_into`](crate::repack_into)), [`repack`](crate::repack()),
-[`is_hdf5`](crate::is_hdf5), and the [`mat`](crate::mat) module.
+[`is_hdf5`](crate::is_hdf5), and the `std::io` and file entry points of
+[`mat`](crate::mat)
+([`MatBuilder::finish_to`](crate::mat::MatBuilder::finish_to),
+[`MatBuilder::write`](crate::mat::MatBuilder::write),
+[`mat::to_writer`](crate::mat::to_writer),
+[`mat::to_file`](crate::mat::to_file), and
+[`mat::from_file`](crate::mat::from_file)).
 
 | Capability | API | Requires `std` |
 |---|---|:---:|
@@ -116,6 +132,8 @@ The `std` feature gates filesystem paths, in-place editing, `std::io` adapters
 | Parse a file from memory | [`File::from_bytes`](crate::File::from_bytes) | no (`alloc` only) |
 | Streaming read from host-served byte ranges | [`File::from_source`](crate::File::from_source), [`Source`](crate::Source) | no (`alloc` only) |
 | Deflate compression and decompression | [`DatasetBuilder::with_deflate`](crate::DatasetBuilder::with_deflate), [`DeflateLevel`](crate::DeflateLevel) | no (`alloc`, `deflate`) |
+| MATLAB `.mat` builders and conventions in memory | [`MatBuilder::finish`](crate::mat::MatBuilder::finish), [`mat::userblock`](crate::mat::userblock) | no (`alloc`, `mat`) |
+| MATLAB `.mat` via `serde` in memory | [`mat::to_bytes`](crate::mat::to_bytes), [`mat::from_bytes`](crate::mat::from_bytes) | no (`alloc`, `mat`, `serde`) |
 | SHA-256 dataset verification | [`DatasetBuilder::with_provenance`](crate::DatasetBuilder::with_provenance), [`Dataset::verify_provenance`](crate::Dataset::verify_provenance) | no (`alloc`, `provenance`) |
 | ZFP compression and decompression | [`DatasetBuilder::with_zfp`](crate::DatasetBuilder::with_zfp), [`ZfpRate`](crate::ZfpRate) | no (`alloc`, `zfp`) |
 | Write a file to an `io::Write` sink | [`FileBuilder::finish_to`](crate::FileBuilder::finish_to) | yes |
@@ -126,12 +144,12 @@ The `std` feature gates filesystem paths, in-place editing, `std::io` adapters
 | Append in SWMR mode | [`File::open_swmr_writer`](crate::File::open_swmr_writer) | yes |
 | Append in place (non-SWMR) | [`File::open_rw`](crate::File::open_rw) + [`Dataset::append`](crate::Dataset::append) | yes |
 | Compact a file | [`repack`](crate::repack()) | yes |
-| MATLAB `.mat` via serde | [`mat`](crate::mat) module | yes (`serde`) |
+| MATLAB `.mat` writers and file I/O | [`MatBuilder::finish_to`](crate::mat::MatBuilder::finish_to), [`MatBuilder::write`](crate::mat::MatBuilder::write), [`mat::to_writer`](crate::mat::to_writer), [`mat::to_file`](crate::mat::to_file), [`mat::from_file`](crate::mat::from_file) | yes (`mat`, plus `serde` for `to_writer`, `to_file`, and `from_file`) |
 | N-dimensional array I/O | [`with_ndarray`](crate::DatasetBuilder::with_ndarray) / [`read_array`](crate::Dataset::read_array) | yes (`ndarray`) |
 
-The `ndarray` and `serde` features both imply this crate's `std` feature. The
-`fast-deflate` feature does not imply `std`, and its `flate2` (`zlib-ng`)
-backend requires the Rust standard library.
+The `ndarray` feature implies this crate's `std` feature. The `fast-deflate`
+feature does not imply `std`, and its `flate2` (`zlib-ng`) backend requires the
+Rust standard library.
 [Cargo features](crate#cargo-features) has the full feature matrix, and
 the [Installation section of the README](https://github.com/CramBL/hdf5-pure#installation)
 covers dependency setup.
@@ -150,7 +168,7 @@ across releases and decides whether it opens a file at all. It was 1.8.12 before
 R2021b, 1.10.7 in R2021b, 1.10.x through R2024a, and 1.14.4.3 since R2024b. A
 version 3 superblock is a 1.10 addition, so MATLAB before R2021b cannot open a
 file in this crate's older default. The `mat` writer therefore emits the HDF5
-1.8 format by default ([`mat::Options::libver`](crate::mat::Options)), which
+1.8 format by default ([`mat::Options::libver`](crate::mat::Options::libver)), which
 every one of those releases reads, and
 [`FileBuilder::with_libver_bounds`](crate::FileBuilder::with_libver_bounds)
 reaches the same format for a plain `.h5` file destined for an old reader.
@@ -159,8 +177,8 @@ the MAT v7.3 path while `h5read` and `h5disp` used 1.10.7, the split behind the
 odd symptom of a file `h5disp` prints and `load` rejects. R2021b is not alone in
 it: R2023a reports HDF5 1.10.8 and its `load` still rejects a version 3
 superblock, so the linked library version does not identify the formats `load`
-accepts, which the [`mat` module](crate::mat#the-on-disk-format-matlabs-load-needs)
-covers under the on-disk format MATLAB's `load` needs. MATLAB itself writes an
+accepts (see [`mat::Options::with_libver`](crate::mat::Options::with_libver)).
+MATLAB itself writes an
 older format still: a version 0 superblock with v1 symbol-table groups, which
 this crate reads and does not produce.
 
@@ -224,15 +242,17 @@ runs the suite as `i686` binaries on an x86_64 host.
 ### Memory safety
 
 The default and `no_std` builds include unsafe numeric byte copies and dense
-chunk assembly. With `serde`, the MATLAB writer also writes through raw pointers
-for tiled row-major to column-major transposition, and the
+chunk assembly. With `mat`, `hdf5-pure-mat` transfers producer errors across an
+atomic pointer slot, and with `mat` and `serde`, it writes through raw pointers
+for tiled row-major to column-major transposition while the
 [`mat::complex`](crate::mat::complex) array helpers read complex slices as bytes.
 CI exercises selected boundaries under Miri with `-Zmiri-strict-provenance`.
 
 | Test family | Boundary coverage |
 |---|---|
-| `mat::complex` | Empty and populated complex slices, including every supported `num_complex::Complex<T>` component type |
-| `mat::transpose` | Tiled transposition into uninitialized capacity |
+| `producer::tests::error_slot` (`hdf5-pure-mat`) | Atomic pointer ownership transfers for producer error reporting |
+| `complex::` (`hdf5-pure-mat`) | Empty and populated complex slices, including every supported `num_complex::Complex<T>` component type |
+| `transpose::` (`hdf5-pure-mat`) | Tiled transposition into uninitialized capacity |
 | `nosync` (`hdf5-pure-engine`) | Single-threaded cache guards and successive borrows |
 | `read_execution::tests::dense_assembly` (`hdf5-pure-data`) | Complete initialization, clipped chunks, and failed assembly |
 | `primitive_bytes::tests` (`hdf5-pure-data`) | Little-endian and native-endian primitive byte copies |

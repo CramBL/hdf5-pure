@@ -4,7 +4,6 @@ use std::io::{self, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use hdf5_pure::mat::MatBuilder;
 use hdf5_pure::{
     AttrValue, CharacterSet, ComplexType, CompoundTypeBuilder, DatasetBlock, DatasetBuilder,
     DatasetCreateProperties, DatasetDataProducer, Datatype, DeflateLevel, Error, File, FileBuilder,
@@ -1029,5 +1028,4 @@ fn builders_remain_send_sync_and_unwind_safe() {
     assert_traits::<GroupBuilder>();
     assert_traits::<FinishedGroup>();
     assert_traits::<FileBuilder>();
-    assert_traits::<MatBuilder>();
 }

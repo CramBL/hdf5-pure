@@ -345,6 +345,9 @@ interoperability.
 
 ## Userblock (MATLAB v7.3)
 
+With the `mat` feature, `hdf5_pure::mat::userblock` builds and verifies the 512-byte MAT v7.3
+userblock header:
+
 ```rust
 use hdf5_pure::{FileBuilder, UserblockSize};
 use hdf5_pure::mat::userblock;
@@ -379,13 +382,14 @@ builder.add_group(grp.finish());
 
 ## MATLAB v7.3 `.mat` via serde
 
-With the `serde` feature, Rust structs can be serialized directly to `.mat`
-v7.3 files and back:
+With the `mat` and `serde` features, Rust structs can be serialized directly to `.mat`
+v7.3 files and back (`mat::to_file` and `mat::from_file` also require `std`, while
+`mat::to_bytes` and `mat::from_bytes` work in `no_std` builds with `alloc`):
 
 > These files are written in the HDF5 1.8 on-disk format, which every MATLAB
 > release can open. A version 3 superblock is an HDF5 1.10 addition, and MATLAB
-> used HDF5 1.8.12 before R2021b, so the newer format is unreadable there. Set
-> `mat::Options::libver` to `LibVer::V110` to opt into it, which compression
+> used HDF5 1.8.12 before R2021b, so the newer format is unreadable there. Call
+> `mat::Options::new().with_libver(LibVer::V110)` to opt into it, which compression
 > requires. See the [`mat` module](https://docs.rs/hdf5-pure/latest/hdf5_pure/mat/).
 
 ```rust,no_run
@@ -474,7 +478,7 @@ datetime / duration / categorical types.
 ## Cargo features
 
 The default feature set is `std` and `deflate`. Optional features are
-`fast-deflate`, `provenance`, `zfp`, `ndarray`, `serde`, and `num-complex`. The
+`mat`, `serde`, `num-complex`, `fast-deflate`, `ndarray`, `provenance`, and `zfp`. The
 [Cargo features section of the crate documentation](https://docs.rs/hdf5-pure/latest/hdf5_pure/#cargo-features)
 is the canonical description of what each feature enables and which dependencies or other
 features it implies.
@@ -487,8 +491,9 @@ $ cargo add hdf5-pure --no-default-features
 
 A `no_std` build with `alloc` exposes the portable `File`, `FileBuilder`, `Source`, and builder
 APIs (`File::from_bytes`, `File::from_source`, `FileBuilder::finish`, `DatasetDataProducer`).
-The `deflate`, `provenance`, and `zfp` features also build without `std`. Filesystem paths,
-in-place editing, `std::io` adapters, `repack`, and the `mat` module require `std`.
+The `deflate`, `mat`, `serde`, `num-complex`, `provenance`, and `zfp` features also build without
+`std`. Filesystem paths, in-place editing, `std::io` adapters, `repack`, and the writer and file
+entry points of `mat` require `std`.
 
 ## Limitations
 

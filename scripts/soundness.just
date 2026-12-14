@@ -3,10 +3,6 @@ set lazy
 import "constants.just"
 set working-directory := ".."
 
-# Features shared by native checks and the MAT Miri batch.
-MIRI_MAT_FEATURES := "std,serde,num-complex"
-# Test families in the MAT Miri batch.
-MIRI_MAT_FAMILIES := "mat::complex mat::transpose"
 # Features shared by native checks and the memory Miri batch.
 MIRI_MEMORY_FEATURES := "std"
 # Cache synchronization family in the memory Miri batch.
@@ -24,11 +20,6 @@ default: miri-selection miri allocation-coverage heap-baseline
 miri-selection CARGO_PROFILE="test":
     #!/usr/bin/env bash
     set -euo pipefail
-    for family in {{ MIRI_MAT_FAMILIES }}; do
-        cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure --no-default-features \
-            --features {{ MIRI_MAT_FEATURES }} --lib --no-tests fail --ignore-default-filter \
-            -E "test(/^$family/)"
-    done
     for family in {{ MIRI_MEMORY_FAMILIES }}; do
         cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-engine --no-default-features \
             --features {{ MIRI_MEMORY_FEATURES }} --lib --no-tests fail --ignore-default-filter \
@@ -50,9 +41,6 @@ miri $MIRIFLAGS="-Zmiri-strict-provenance": miri-toolchain
     # Miri artifacts contain compiler-specific metadata. Store them under the pinned nightly so
     # artifacts from another Miri toolchain cannot share this target directory. cargo-miri adds its
     # own `miri` subdirectory below this path.
-    CARGO_TARGET_DIR="target/{{ NIGHTLY }}" cargo +{{ NIGHTLY }} miri test --locked \
-        -p hdf5-pure --no-default-features --features {{ MIRI_MAT_FEATURES }} --lib -- \
-        {{ MIRI_MAT_FAMILIES }}
     # Check the single-threaded cache lock in `hdf5-pure-engine`.
     CARGO_TARGET_DIR="target/{{ NIGHTLY }}" cargo +{{ NIGHTLY }} miri test --locked \
         -p hdf5-pure-engine --no-default-features --features {{ MIRI_MEMORY_FEATURES }} --lib -- \

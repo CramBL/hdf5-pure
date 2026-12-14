@@ -207,25 +207,26 @@
 //!
 //! | Feature | Default | Pulls in | Implies | Description |
 //! |---|---|---|---|---|
-//! | `std` | yes | nothing | nothing | filesystem and `std::io` APIs, in-place editing, [`repack`](fn@repack), and the [`mat`] module |
+//! | `std` | yes | nothing | nothing | filesystem and `std::io` APIs, in-place editing, and [`repack`](fn@repack) |
 //! | `deflate` | yes | `miniz_oxide` | nothing | deflate (zlib) compression, pure-Rust `no_std` backend |
-//! | `serde` | no | `serde` | `std` | serialization of MATLAB v7.3 `.mat` files through serde |
+//! | `mat` | no | `hdf5-pure-mat` | nothing | MATLAB v7.3 (`.mat`) conventions, builders, and streaming producers in the [`mat`] module |
+//! | `serde` | no | `serde` | nothing | `serde` support for [`LibVer`] and, with `mat`, MATLAB v7.3 `.mat` files |
 //! | `fast-deflate` | no | `flate2` (`zlib-ng`) | nothing | deflate (zlib) compression through the native zlib-ng backend (requires the Rust standard library) |
 //! | `ndarray` | no | the `ndarray` crate | `std` | N-dimensional array I/O through the [`ndarray`](https://docs.rs/ndarray) crate |
-//! | `num-complex` | no | `num-complex` | `serde` | [`mat::ComplexElement`] for `num_complex::Complex<T>`, for the bulk complex-array helpers |
+//! | `num-complex` | no | `num-complex` | `mat`, `serde` | [`mat::ComplexElement`] for `num_complex::Complex<T>`, for the bulk complex-array helpers |
 //! | `provenance` | no | `sha2` | nothing | SHA-256 data provenance tracking |
-//! | `zfp` | no | nothing | nothing | ZFP fixed-rate compression (HDF5 filter 32013), `f32`, `f64`, `i32` and `i64` in ranks 1 to 4 |
+//! | `zfp` | no | nothing | nothing | ZFP fixed-rate compression (HDF5 filter 32013), `f32`, `f64`, `i32`, and `i64` in ranks 1 to 4 |
 //!
-//! The default feature set is `std` and `deflate`. `serde` and `ndarray` both imply
-//! `std`, so enabling either one enables `std`.
+//! The default feature set is `std` and `deflate`. `ndarray` implies `std`, and `num-complex`
+//! implies `mat` and `serde`.
 //!
 //! ## `std`
 //!
 //! Enables standard-library support, filesystem access, and `std::io` adapters:
 //! [`File::open`], [`File::open_rw`], [`File::open_swmr`], [`File::open_swmr_writer`],
 //! [`File::create`], [`FileBuilder::write`], [`FileBuilder::finish_to`], [`ReadSeekSource`],
-//! [`is_hdf5`], [`repack`](fn@repack), [`repack_into`], [`repack_to_path`], and the [`mat`]
-//! module.
+//! [`is_hdf5`], [`repack`](fn@repack), [`repack_into`], and [`repack_to_path`]. When `mat` is
+//! enabled, `std` also adds `std::io` and filesystem entry points to [`mat`].
 //!
 //! With `std` disabled, the crate compiles as `#![no_std]` with `alloc` and keeps the portable
 //! reader and writer API: [`File`], [`Group`], [`Dataset`], [`FileBuilder`], [`DatasetBuilder`],
@@ -240,23 +241,35 @@
 //! [`DatasetBuilder::with_deflate`]. See the [compression guide](crate::_guide::compression) for
 //! usage.
 //!
+//! ## `mat`
+//!
+//! Re-exports `hdf5-pure-mat` as the [`mat`] module for MATLAB v7.3 (`.mat`) conventions,
+//! builders, and streaming producers: [`mat::MatBuilder`], [`mat::StructWriter`],
+//! [`mat::CellWriter`], [`mat::DataProducer`], [`mat::Options`], [`mat::MatClass`],
+//! [`mat::MatError`], and [`mat::userblock`].
+//!
+//! Builds in `no_std` with `alloc` for in-memory output through [`mat::MatBuilder::finish`].
+//! Enabling `std` adds [`mat::MatBuilder::finish_to`] and [`mat::MatBuilder::write`], and
+//! enabling `serde` adds `serde`-based serialization, deserialization, and typed views.
+//!
+//! In the workspace `hdf5-pure-mat` crate, the `mat_streaming` example requires `fs`
+//! (`cargo run -p hdf5-pure-mat --example mat_streaming --features fs`), and the
+//! `matlab_fixtures` example requires `fs` and `serde`
+//! (`cargo run -p hdf5-pure-mat --example matlab_fixtures --features fs,serde`).
+//!
 //! ## `serde`
 //!
-//! Adds serde-based (de)serialization of MATLAB v7.3 `.mat` files through the [`mat`] module
-//! ([`mat::to_file`], [`mat::to_writer`], [`mat::from_file`], [`Matrix`](crate::mat::Matrix),
-//! [`Complex32`](crate::mat::Complex32), [`Complex64`](crate::mat::Complex64)). It pulls in the
-//! `serde` dependency and implies `std`.
+//! Enables `serde` support for [`LibVer`] without requiring `std` or `mat`. When `mat` is also
+//! enabled, it adds `serde`-based serialization and deserialization of MATLAB v7.3 `.mat` files
+//! ([`mat::to_bytes`], [`mat::from_bytes`], [`Matrix`](crate::mat::Matrix),
+//! [`Complex32`](crate::mat::Complex32), [`Complex64`](crate::mat::Complex64), and decoded MCOS
+//! and table views). Combining `mat`, `serde`, and `std` adds [`mat::to_writer`],
+//! [`mat::to_file`], and [`mat::from_file`].
 //!
-//! Only the serde-driven entry points are gated. The mid-level [`mat::MatBuilder`], including
-//! [`write_blocks`](crate::mat::MatBuilder::write_blocks),
-//! [`finish_to`](crate::mat::MatBuilder::finish_to) and [`write`](crate::mat::MatBuilder::write),
-//! needs `std` and not `serde`, so a writer that builds its `.mat` explicitly does not pay for the
-//! dependency.
-//!
-//! In the workspace `hdf5-pure-mat` crate, the `matlab_fixtures` example requires `fs` and `serde`
-//! (`cargo run -p hdf5-pure-mat --example matlab_fixtures --features fs,serde`), and the
-//! `mat_streaming` example requires `fs` (`cargo run -p hdf5-pure-mat --example mat_streaming
-//! --features fs`).
+//! Only the `serde`-driven entry points and typed views require `serde`. [`mat::MatBuilder`] and
+//! [`mat::DataProducer`] require only `mat` (plus `std` for [`mat::MatBuilder::finish_to`] and
+//! [`mat::MatBuilder::write`]), so a caller building `.mat` files directly does not pull in
+//! `serde`.
 //!
 //! ## `fast-deflate`
 //!
@@ -279,14 +292,15 @@
 //!
 //! ## `num-complex`
 //!
-//! Implements [`mat::ComplexElement`] for `num_complex::Complex<T>`, so a slice of the de-facto
-//! standard Rust complex type can be handed to the bulk array helpers ([`mat::complex::i16_array`]
-//! and friends) without a conversion pass. It implies `serde`. See
-//! [large complex arrays](crate::mat#large-complex-arrays).
+//! Implements [`mat::ComplexElement`] for `num_complex::Complex<T>`, so a caller can pass a slice
+//! of `num_complex::Complex<T>` to the bulk array helpers in [`mat::complex`] (such as
+//! [`mat::complex::i16_array`]) without a conversion pass. It implies `mat` and `serde` and
+//! builds without `std`.
 //!
-//! `ComplexElement` is `unsafe` and asserts a memory layout, and the orphan rule allows an
-//! implementation only from a crate that owns one of the two types, so these implementations ship
-//! here. A complex type of the caller's own needs no feature: implement the trait for it directly.
+//! [`mat::ComplexElement`] is `unsafe` and requires a matching memory layout. Because the orphan
+//! rule allows an implementation only from a crate that owns one of the two types, these
+//! implementations ship in `hdf5-pure-mat`. A caller with its own complex type can implement
+//! [`mat::ComplexElement`] directly without this feature.
 //!
 //! ## `provenance`
 //!
@@ -362,11 +376,13 @@
 //!
 //! The crate then compiles as `#![no_std]` with `alloc` alone and exposes the portable reader and
 //! writer API: [`File::from_bytes`], [`File::from_source`], [`FileBuilder::finish`],
-//! [`DatasetDataProducer`], [`Source`], and the datatype and builder primitives. Filesystem paths,
-//! in-place editing, `std::io` adapters, [`repack`](fn@repack), and the [`mat`] module require
-//! `std`. `fast-deflate` uses the native zlib-ng backend and is for native builds. The pure-Rust
-//! `deflate` backend works on `no_std` and WASM targets. See the
-//! [portability guide](crate::_guide::portability) for the full per-target breakdown.
+//! [`DatasetDataProducer`], [`Source`], and the datatype and builder primitives. The `deflate`,
+//! `mat`, `serde`, `num-complex`, `provenance`, and `zfp` features also build without `std`.
+//! Filesystem paths, in-place editing, `std::io` adapters, [`repack`](fn@repack), and the
+//! writer and file entry points of [`mat`] require `std`. `fast-deflate` uses the native zlib-ng
+//! backend and is for native builds. The pure-Rust `deflate` backend works on `no_std` and WASM
+//! targets. See the [portability guide](crate::_guide::portability) for the full per-target
+//! breakdown.
 //!
 //! # Write paths
 //!
@@ -436,6 +452,7 @@
         not(all(
             feature = "std",
             feature = "ndarray",
+            feature = "mat",
             feature = "serde",
             feature = "provenance",
             feature = "zfp",
@@ -453,7 +470,13 @@ extern crate alloc;
 #[cfg(doc)]
 pub mod _guide;
 
-#[cfg(all(doctest, feature = "ndarray", feature = "serde"))]
+#[cfg(all(
+    doctest,
+    feature = "std",
+    feature = "ndarray",
+    feature = "mat",
+    feature = "serde",
+))]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
 
@@ -531,8 +554,9 @@ mod test_util;
 #[cfg(test)]
 pub(crate) mod width;
 
-#[cfg(feature = "std")]
-pub mod mat;
+#[cfg(feature = "mat")]
+#[doc(inline)]
+pub use hdf5_pure_mat as mat;
 
 #[doc(inline)]
 pub use hdf5_pure_core::AttributeInfoField;
