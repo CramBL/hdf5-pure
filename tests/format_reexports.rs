@@ -11,10 +11,16 @@ use hdf5_pure::DatasetBlock;
 use hdf5_pure::DatasetDataProducer;
 use hdf5_pure::Datatype;
 use hdf5_pure::DatatypeMemberName;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure::DeflateLevel;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FillTime;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure::FilterId;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure::FilterParameters;
 use hdf5_pure::FixedPointType;
 use hdf5_pure::FormatError;
 use hdf5_pure::Group;
@@ -522,4 +528,40 @@ fn provenance_facade_writes_and_verifies_dataset_hashes() {
         file.dataset("plain").unwrap().verify_provenance().unwrap(),
         VerifyResult::NoHash
     );
+}
+
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+#[test]
+fn deflate_facade_writes_and_reads_compressed_chunked_dataset() {
+    let values: Vec<i32> = (0..4096).map(|index| index % 16).collect();
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("compressed")
+        .with_i32_data(&values)
+        .with_chunks(&[1024])
+        .with_deflate(DeflateLevel::Six);
+    let bytes = builder.finish().unwrap();
+
+    let file = File::from_bytes(bytes).unwrap();
+    let dataset = file.dataset("compressed").unwrap();
+    let layout = dataset.layout().unwrap();
+    let Layout::Chunked { chunk_shape, .. } = &layout else {
+        panic!("expected a chunked layout, got {layout:?}");
+    };
+    assert_eq!(chunk_shape, &vec![1024]);
+
+    let filters = dataset.filter_pipeline().unwrap();
+    assert_eq!(filters.len(), 1);
+    assert_eq!(filters[0].id(), FilterId::Deflate);
+    assert_eq!(
+        filters[0].parameters(),
+        &FilterParameters::Deflate(DeflateLevel::Six)
+    );
+
+    let chunks = dataset.chunks().unwrap();
+    assert_eq!(chunks.len(), 4);
+    for chunk in &chunks {
+        assert!(chunk.storage_size < 1024 * 4, "{chunk:?}");
+    }
+    assert_eq!(dataset.read_i32().unwrap(), values);
 }

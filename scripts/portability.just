@@ -15,13 +15,15 @@ WASM_TEST := "hdf5-pure-wasm-test"
 # The cross-target tests need `cross` and Docker, and the wasm32 tests a `wasm-bindgen-test-runner`, so they are not run here.
 default: check-no-std check-wasm check-bare-metal clippy-32bit cast-gate
 
-# The portable crates on the host without their default features.
+# The portable crates on the host without defaults, and the facade with `deflate`.
 check-no-std:
     cargo check --locked {{ PORTABLE }} --no-default-features
+    cargo check --locked -p hdf5-pure --no-default-features --features deflate
 
-# The portable crates without their default features for wasm32, the facade with its defaults, then Clippy over the wasm32 tests.
+# The portable crates without defaults, the facade with `deflate` or defaults, and Clippy over the wasm32 tests.
 check-wasm:
     cargo check --locked {{ PORTABLE }} --target wasm32-unknown-unknown --no-default-features
+    cargo check --locked -p hdf5-pure --target wasm32-unknown-unknown --no-default-features --features deflate
     cargo check --locked -p hdf5-pure --target wasm32-unknown-unknown
     cargo clippy --locked -p {{ WASM_TEST }} --target wasm32-unknown-unknown --all-targets -- -D warnings
 
@@ -33,9 +35,10 @@ test-wasm:
 wasm-bindgen-version:
     @cargo pkgid --locked wasm-bindgen | sed 's/.*@//'
 
-# The portable crates without their default features on bare metal.
+# The portable crates without defaults and the facade with `deflate` on bare metal.
 check-bare-metal:
     cargo build --locked {{ PORTABLE }} --no-default-features --target thumbv7em-none-eabi
+    cargo build --locked -p hdf5-pure --no-default-features --features deflate --target thumbv7em-none-eabi
 
 # Clippy over the portable crates on i686, with the default and the full-public features.
 clippy-32bit:

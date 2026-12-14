@@ -487,8 +487,8 @@ $ cargo add hdf5-pure --no-default-features
 
 A `no_std` build with `alloc` exposes the portable `File`, `FileBuilder`, `Source`, and builder
 APIs (`File::from_bytes`, `File::from_source`, `FileBuilder::finish`, `DatasetDataProducer`).
-Filesystem paths, in-place editing, `std::io` adapters, `repack`, and the `mat` module require
-`std`.
+The `deflate`, `provenance`, and `zfp` features also build without `std`. Filesystem paths,
+in-place editing, `std::io` adapters, `repack`, and the `mat` module require `std`.
 
 ## Limitations
 
