@@ -22,14 +22,14 @@ use core::fmt;
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub struct MessageType(u16);
 
 macro_rules! message_types {
     (
         $(
             $(#[$meta:meta])*
-            $constant:ident / $compat:ident = $value:literal => $display:literal;
+            $constant:ident = $value:literal => $display:literal;
         )+
     ) => {
         impl MessageType {
@@ -54,6 +54,7 @@ macro_rules! message_types {
             /// name in this module. An identifier can be defined by the HDF5 specification without
             /// being recognized by this crate.
             #[inline]
+            #[must_use]
             pub const fn is_known(self) -> bool {
                 matches!(self, $(Self::$constant)|+)
             }
@@ -63,35 +64,26 @@ macro_rules! message_types {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 match *self {
                     $(
-                        Self::$constant => f.write_str(stringify!($compat)),
+                        Self::$constant => {
+                            f.write_str(concat!("MessageType::", stringify!($constant)))
+                        }
                     )+
-                    other => f.debug_tuple("Unknown").field(&other.0).finish(),
+                    other => write!(f, "MessageType::from_u16(0x{:04x})", other.0),
                 }
             }
         }
 
-        // Duplicate discriminants are rejected by the compiler, so this enum validates that every
-        // recognized message in the registry has a distinct raw identifier.
-        #[expect(dead_code, reason = "compile-time discriminant uniqueness check")]
-        #[repr(u16)]
-        enum KnownMessageTypeDiscriminant {
-            $(
-                $compat = $value,
-            )+
-        }
-
-        #[expect(
-            non_upper_case_globals,
-            reason = "deprecated CamelCase aliases preserved for compatibility"
-        )]
-        impl MessageType {
-            $(
-                #[doc(hidden)]
-                #[deprecated(note = "use the uppercase MessageType associated constant")]
-                $(#[$meta])*
-                pub const $compat: Self = Self::$constant;
-            )+
-        }
+        const _: () = {
+            let mut remaining: &[u16] = &[$($value),+];
+            while let Some((&first, rest)) = remaining.split_first() {
+                let mut tail = rest;
+                while let Some((&other, next)) = tail.split_first() {
+                    assert!(first != other, "duplicate MessageType identifier");
+                    tail = next;
+                }
+                remaining = rest;
+            }
+        };
 
         #[cfg(test)]
         const KNOWN: &[(u16, MessageType, &'static str, &'static str)] = &[
@@ -100,7 +92,7 @@ macro_rules! message_types {
                     $value,
                     MessageType::$constant,
                     $display,
-                    stringify!($compat),
+                    concat!("MessageType::", stringify!($constant)),
                 ),
             )+
         ];
@@ -109,25 +101,25 @@ macro_rules! message_types {
 
 message_types! {
     /// Identifies an object header message that the reader ignores.
-    NIL / Nil = 0x0000 => "NIL";
+    NIL = 0x0000 => "NIL";
 
     /// Identifies the dimensionality and extents of a dataset.
-    DATASPACE / Dataspace = 0x0001 => "dataspace";
+    DATASPACE = 0x0001 => "dataspace";
 
     /// Identifies the storage and indexing information for a group's links.
-    LINK_INFO / LinkInfo = 0x0002 => "link info";
+    LINK_INFO = 0x0002 => "link info";
 
     /// Identifies the datatype of a dataset or committed datatype.
-    DATATYPE / Datatype = 0x0003 => "datatype";
+    DATATYPE = 0x0003 => "datatype";
 
     /// Identifies a fill value encoded in the original fill-value message format.
-    FILL_VALUE_OLD / FillValueOld = 0x0004 => "fill value (old)";
+    FILL_VALUE_OLD = 0x0004 => "fill value (old)";
 
     /// Identifies the value used to fill unwritten dataset elements.
-    FILL_VALUE / FillValue = 0x0005 => "fill value";
+    FILL_VALUE = 0x0005 => "fill value";
 
     /// Identifies a link stored in an object header.
-    LINK / Link = 0x0006 => "link";
+    LINK = 0x0006 => "link";
 
     /// Identifies dataset data stored in files outside the HDF5 file.
     ///
@@ -138,56 +130,53 @@ message_types! {
     /// [format specification, version 4.0][spec].
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_external
-    EXTERNAL_DATA_FILES / ExternalDataFiles = 0x0007 => "external data files";
+    EXTERNAL_DATA_FILES = 0x0007 => "external data files";
 
     /// Identifies how a dataset's raw data is stored.
-    DATA_LAYOUT / DataLayout = 0x0008 => "data layout";
+    DATA_LAYOUT = 0x0008 => "data layout";
 
     // 0x0009 is the Bogus message. "The Bogus Message" of the format specification, version 4.0,
     // reserves it for testing and says that it should never be stored in a valid file.
 
     /// Identifies storage parameters for a group.
-    GROUP_INFO / GroupInfo = 0x000A => "group info";
+    GROUP_INFO = 0x000A => "group info";
 
     /// Identifies the filter pipeline applied to a dataset's raw data.
-    FILTER_PIPELINE / FilterPipeline = 0x000B => "filter pipeline";
+    FILTER_PIPELINE = 0x000B => "filter pipeline";
 
     /// Identifies an attribute stored in an object header.
-    ATTRIBUTE / Attribute = 0x000C => "attribute";
+    ATTRIBUTE = 0x000C => "attribute";
 
     // "Data Object Header Messages" of the format specification, version 4.0, defines 0x000D as
     // Object Comment and 0x000E as Object Modification Time (Old). This crate does not interpret
     // either message.
 
     /// Identifies the table used to locate shared object header messages.
-    SHARED_MESSAGE_TABLE / SharedMessageTable = 0x000F => "shared message table";
+    SHARED_MESSAGE_TABLE = 0x000F => "shared message table";
 
     /// Identifies a block that contains additional object header messages.
-    OBJECT_HEADER_CONTINUATION / ObjectHeaderContinuation =
-        0x0010 => "object header continuation";
+    OBJECT_HEADER_CONTINUATION = 0x0010 => "object header continuation";
 
     /// Identifies the symbol-table storage used by an old-style group.
-    SYMBOL_TABLE / SymbolTable = 0x0011 => "symbol table";
+    SYMBOL_TABLE = 0x0011 => "symbol table";
 
     /// Identifies the last modification time of an object.
-    OBJECT_MODIFICATION_TIME / ObjectModificationTime =
-        0x0012 => "object modification time";
+    OBJECT_MODIFICATION_TIME = 0x0012 => "object modification time";
 
     /// Identifies non-default B-tree K values stored with an object.
-    B_TREE_K_VALUES / BTreeKValues = 0x0013 => "B-tree K values";
+    B_TREE_K_VALUES = 0x0013 => "B-tree K values";
 
     // "The Driver Info Message" of the format specification, version 4.0, defines 0x0014. This
     // crate does not interpret that message.
 
     /// Identifies the storage and indexing information for densely stored attributes.
-    ATTRIBUTE_INFO / AttributeInfo = 0x0015 => "attribute info";
+    ATTRIBUTE_INFO = 0x0015 => "attribute info";
 
     /// Identifies the number of hard links that point to an object.
-    OBJECT_REFERENCE_COUNT / ObjectReferenceCount =
-        0x0016 => "object reference count";
+    OBJECT_REFERENCE_COUNT = 0x0016 => "object reference count";
 
     /// Identifies the information used to manage free space in the file.
-    FILE_SPACE_INFO / FileSpaceInfo = 0x0017 => "file space info";
+    FILE_SPACE_INFO = 0x0017 => "file space info";
 }
 
 impl MessageType {
@@ -196,12 +185,14 @@ impl MessageType {
     /// Every [`u16`] is accepted. Use [`Self::is_known`] or [`Self::unknown_id`] when the
     /// distinction between recognized and unrecognized identifiers matters.
     #[inline]
+    #[must_use]
     pub const fn from_u16(value: u16) -> Self {
         Self(value)
     }
 
     /// Returns the raw HDF5 message type identifier.
     #[inline]
+    #[must_use]
     pub const fn to_u16(self) -> u16 {
         self.0
     }
@@ -211,6 +202,7 @@ impl MessageType {
     /// An unrecognized identifier can still be defined by the HDF5 specification. It has no
     /// associated symbolic name in this crate.
     #[inline]
+    #[must_use]
     pub const fn is_unknown(self) -> bool {
         !self.is_known()
     }
@@ -219,23 +211,9 @@ impl MessageType {
     ///
     /// Returns [`None`] when [`Self::is_known`] is `true`.
     #[inline]
+    #[must_use]
     pub const fn unknown_id(self) -> Option<u16> {
         if self.is_known() { None } else { Some(self.0) }
-    }
-
-    /// Constructs a message type without interpreting the raw identifier.
-    ///
-    /// The value can identify either a recognized or an unrecognized message. This function is
-    /// equivalent to [`Self::from_u16`].
-    #[doc(hidden)]
-    #[deprecated(note = "use MessageType::from_u16")]
-    #[expect(
-        non_snake_case,
-        reason = "deprecated PascalCase constructor preserved for compatibility"
-    )]
-    #[inline]
-    pub const fn Unknown(value: u16) -> Self {
-        Self(value)
     }
 }
 
@@ -351,16 +329,28 @@ mod tests {
 
     #[test]
     fn every_known_message_uses_its_symbolic_debug_name() {
+        assert_eq!(
+            format!("{:?}", MessageType::DATATYPE),
+            "MessageType::DATATYPE"
+        );
         for &(raw, message, _, debug) in KNOWN {
             assert_eq!(format!("{message:?}"), debug, "{raw:#06x}");
         }
     }
 
     #[test]
-    fn an_unknown_message_uses_the_unknown_debug_form() {
+    fn unrecognized_messages_format_debug_with_lowercase_hex_from_u16() {
+        assert_eq!(
+            format!("{:?}", MessageType::from_u16(0x0009)),
+            "MessageType::from_u16(0x0009)"
+        );
         assert_eq!(
             format!("{:?}", MessageType::from_u16(0x00FF)),
-            "Unknown(255)"
+            "MessageType::from_u16(0x00ff)"
+        );
+        assert_eq!(
+            format!("{:?}", MessageType::from_u16(0xABCD)),
+            "MessageType::from_u16(0xabcd)"
         );
     }
 }

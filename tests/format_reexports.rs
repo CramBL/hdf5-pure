@@ -164,18 +164,14 @@ fn message_type_reexport_and_base_address_get_are_public() {
         hdf5_pure::MessageType::from_u16(3),
         hdf5_pure::MessageType::DATATYPE
     );
-}
-
-#[expect(
-    deprecated,
-    reason = "checks that deprecated MessageType names remain usable"
-)]
-#[test]
-fn deprecated_message_type_names_remain_usable() {
-    let named: hdf5_pure::MessageType = hdf5_pure::MessageType::Datatype;
-    let unknown: hdf5_pure::MessageType = hdf5_pure::MessageType::Unknown(0x00FF);
-    assert_eq!(named, hdf5_pure::MessageType::DATATYPE);
-    assert_eq!(unknown.to_u16(), 0x00FF);
+    assert_eq!(
+        format!("{:?}", hdf5_pure::MessageType::DATATYPE),
+        "MessageType::DATATYPE"
+    );
+    assert_eq!(
+        format!("{:?}", hdf5_pure::MessageType::from_u16(0x00FF)),
+        "MessageType::from_u16(0x00ff)"
+    );
 }
 
 #[expect(
