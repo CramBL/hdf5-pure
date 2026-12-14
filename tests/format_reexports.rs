@@ -565,3 +565,216 @@ fn deflate_facade_writes_and_reads_compressed_chunked_dataset() {
     }
     assert_eq!(dataset.read_i32().unwrap(), values);
 }
+
+#[cfg(feature = "mat")]
+#[test]
+fn mat_reexport_matches_hdf5_pure_mat_and_builds_in_memory() {
+    use hdf5_pure::LibVer;
+    use hdf5_pure::mat::{
+        self, Block, BlockElement, Blocking, CellWriter, Compression, DataProducer,
+        EmptyMarkerEncoding, EmptySequencePolicy, InvalidNamePolicy, MatBuilder, MatClass,
+        MatError, NullPolicy, OneDimensionalMode, Options, StringClass, StructWriter,
+        UnitVariantEncoding, userblock,
+    };
+
+    const OPTIONS: Options = Options::new().with_libver(LibVer::V18);
+    let copied = OPTIONS;
+    assert_eq!(copied.libver(), LibVer::V18);
+
+    let _: Option<MatBuilder> = None::<hdf5_pure_mat::MatBuilder>;
+    let _: Option<StructWriter<'_>> = None::<hdf5_pure_mat::StructWriter<'_>>;
+    let _: Option<CellWriter<'_>> = None::<hdf5_pure_mat::CellWriter<'_>>;
+    let _: Option<MatClass> = None::<hdf5_pure_mat::MatClass>;
+    let _: Option<MatError> = None::<hdf5_pure_mat::MatError>;
+    let _: Option<Options> = None::<hdf5_pure_mat::Options>;
+    let _: Option<Compression> = None::<hdf5_pure_mat::Compression>;
+    let _: Option<EmptyMarkerEncoding> = None::<hdf5_pure_mat::EmptyMarkerEncoding>;
+    let _: Option<EmptySequencePolicy> = None::<hdf5_pure_mat::EmptySequencePolicy>;
+    let _: Option<InvalidNamePolicy> = None::<hdf5_pure_mat::InvalidNamePolicy>;
+    let _: Option<NullPolicy> = None::<hdf5_pure_mat::NullPolicy>;
+    let _: Option<OneDimensionalMode> = None::<hdf5_pure_mat::OneDimensionalMode>;
+    let _: Option<StringClass> = None::<hdf5_pure_mat::StringClass>;
+    let _: Option<UnitVariantEncoding> = None::<hdf5_pure_mat::UnitVariantEncoding>;
+    let _: Option<Block> = None::<hdf5_pure_mat::Block>;
+    let _: Option<Blocking> = None::<hdf5_pure_mat::Blocking>;
+    fn require_block_element<T: hdf5_pure_mat::BlockElement>() {}
+    fn require_facade_block_element<T: BlockElement>() {
+        require_block_element::<T>();
+    }
+    require_facade_block_element::<f64>();
+    fn require_data_producer<T: hdf5_pure_mat::DataProducer + ?Sized>() {}
+    fn require_facade_data_producer<T: DataProducer + ?Sized>() {
+        require_data_producer::<T>();
+    }
+    require_facade_data_producer::<dyn DataProducer>();
+
+    let verify_fn: fn(&[u8]) -> Result<(), MatError> = userblock::verify_header;
+    let _: fn(&[u8]) -> Result<(), hdf5_pure_mat::MatError> = verify_fn;
+
+    let mut builder = mat::MatBuilder::new(OPTIONS);
+    builder.write_scalar_f64("x", 3.5).unwrap();
+    let bytes = builder.finish().unwrap();
+
+    userblock::verify_header(&bytes).unwrap();
+    let short_error = userblock::verify_header(&[0u8; 4]).unwrap_err();
+    let MatError::InvalidUserblock(reason) = short_error else {
+        panic!("expected InvalidUserblock, got {short_error:?}");
+    };
+    assert_eq!(reason, "file too short for MAT v7.3 userblock");
+
+    let file = File::from_bytes(bytes).unwrap();
+    assert_eq!(file.dataset("x").unwrap().read_f64().unwrap(), vec![3.5]);
+}
+
+#[cfg(all(feature = "mat", feature = "std"))]
+#[test]
+fn mat_reexport_with_std_writes_to_writer_and_path() {
+    use hdf5_pure::mat::{MatBuilder, Options, userblock};
+
+    let mut expected_builder = MatBuilder::new(Options::new());
+    expected_builder.write_scalar_f64("x", 7.25).unwrap();
+    let expected = expected_builder.finish().unwrap();
+
+    let mut streamed = Vec::new();
+    let mut writer_builder = MatBuilder::new(Options::new());
+    writer_builder.write_scalar_f64("x", 7.25).unwrap();
+    writer_builder.finish_to(&mut streamed).unwrap();
+    assert_eq!(streamed, expected);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("reexport_builder.mat");
+    let mut file_builder = MatBuilder::new(Options::new());
+    file_builder.write_scalar_f64("x", 7.25).unwrap();
+    file_builder.write(&path).unwrap();
+
+    let on_disk = std::fs::read(&path).unwrap();
+    assert_eq!(on_disk, expected);
+    userblock::verify_header(&on_disk).unwrap();
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(file.dataset("x").unwrap().read_f64().unwrap(), vec![7.25]);
+    drop(file);
+    drop(dir);
+}
+
+#[cfg(all(feature = "mat", feature = "serde"))]
+#[test]
+fn mat_reexport_with_serde_roundtrips_in_memory() {
+    use hdf5_pure::mat::{
+        self, Complex32, Complex64, ComplexElement, MatCategorical, MatColumn, MatDatetime,
+        MatDuration, MatElement, MatEnum, MatTable, MatTimetable, Matrix,
+    };
+    use serde::{Deserialize, Serialize};
+
+    let _: Option<Complex32> = None::<hdf5_pure_mat::Complex32>;
+    let _: Option<Complex64> = None::<hdf5_pure_mat::Complex64>;
+    let _: Option<Matrix<f64>> = None::<hdf5_pure_mat::Matrix<f64>>;
+    let _: Option<MatDatetime> = None::<hdf5_pure_mat::MatDatetime>;
+    let _: Option<MatDuration> = None::<hdf5_pure_mat::MatDuration>;
+    let _: Option<MatCategorical> = None::<hdf5_pure_mat::MatCategorical>;
+    let _: Option<MatEnum> = None::<hdf5_pure_mat::MatEnum>;
+    let _: Option<MatColumn> = None::<hdf5_pure_mat::MatColumn>;
+    let _: Option<MatTable> = None::<hdf5_pure_mat::MatTable>;
+    let _: Option<MatTimetable> = None::<hdf5_pure_mat::MatTimetable>;
+    fn require_mat_element<T: hdf5_pure_mat::MatElement>() {}
+    fn require_facade_mat_element<T: MatElement>() {
+        require_mat_element::<T>();
+    }
+    require_facade_mat_element::<f64>();
+    fn require_complex_element<T: hdf5_pure_mat::ComplexElement>() {}
+    fn require_facade_complex_element<T: ComplexElement>() {
+        require_complex_element::<T>();
+    }
+    require_facade_complex_element::<Complex64>();
+
+    #[derive(Debug, Deserialize, PartialEq, Serialize)]
+    struct Sample {
+        grid: Matrix<f64>,
+        phasor: Complex64,
+    }
+
+    let sample = Sample {
+        grid: Matrix::from_row_major(2, 2, vec![1.0, 2.0, 3.0, 4.0]),
+        phasor: Complex64::new(1.5, -2.5),
+    };
+    let bytes = mat::to_bytes(&sample).unwrap();
+    let decoded: Sample = mat::from_bytes(&bytes).unwrap();
+    assert_eq!(decoded, sample);
+}
+
+#[cfg(all(feature = "mat", feature = "serde", feature = "std"))]
+#[test]
+fn mat_reexport_with_serde_and_std_roundtrips_writer_and_file() {
+    use hdf5_pure::mat;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Debug, Deserialize, PartialEq, Serialize)]
+    struct Record {
+        values: Vec<f64>,
+    }
+
+    let record = Record {
+        values: vec![1.0, 2.0, 3.0],
+    };
+    let mut streamed = Vec::new();
+    mat::to_writer(&record, &mut streamed).unwrap();
+    let from_writer: Record = mat::from_bytes(&streamed).unwrap();
+    assert_eq!(from_writer, record);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("reexport_serde.mat");
+    mat::to_file(&record, &path).unwrap();
+    let from_file: Record = mat::from_file(&path).unwrap();
+    assert_eq!(from_file, record);
+    drop(dir);
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn serde_feature_roundtrips_libver_without_mat_or_std() {
+    use hdf5_pure::LibVer;
+
+    for version in [
+        LibVer::Earliest,
+        LibVer::V18,
+        LibVer::V110,
+        LibVer::V112,
+        LibVer::V114,
+    ] {
+        let json = serde_json::to_string(&version).unwrap();
+        let decoded: LibVer = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, version);
+    }
+}
+
+#[cfg(feature = "num-complex")]
+#[test]
+fn num_complex_feature_enables_mat_complex_element_in_memory() {
+    use hdf5_pure::mat::{self, Complex64, ComplexElement};
+    use num_complex::Complex;
+    use serde::{Deserialize, Serialize};
+
+    fn require_complex_element<T: ComplexElement>() {}
+    require_complex_element::<Complex<f64>>();
+
+    #[derive(Serialize)]
+    struct Out<'a> {
+        #[serde(serialize_with = "hdf5_pure::mat::complex::f64_array")]
+        samples: &'a [Complex<f64>],
+    }
+
+    #[derive(Debug, Deserialize, PartialEq)]
+    struct In {
+        samples: Vec<Complex64>,
+    }
+
+    let input = [Complex::new(1.0, -2.0), Complex::new(3.5, 4.25)];
+    let bytes = mat::to_bytes(&Out { samples: &input }).unwrap();
+    let decoded: In = mat::from_bytes(&bytes).unwrap();
+    assert_eq!(
+        decoded,
+        In {
+            samples: vec![Complex64::new(1.0, -2.0), Complex64::new(3.5, 4.25)],
+        }
+    );
+}

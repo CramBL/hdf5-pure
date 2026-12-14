@@ -332,7 +332,7 @@ builder.write(&path)?;
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-The rest of the region stays zero-filled, and content longer than the userblock is rejected with [`FormatError::UserblockContentTooLarge`](crate::FormatError::UserblockContentTooLarge), never allowed to displace the superblock. This is how the MATLAB v7.3 writer emits its 512-byte header, as the MATLAB interop guide shows.
+The rest of the region stays zero-filled, and content longer than the userblock is rejected with [`FormatError::UserblockContentTooLarge`](crate::FormatError::UserblockContentTooLarge), never allowed to displace the superblock. This is how the MATLAB v7.3 writer emits its 512-byte header (see [`mat::userblock`](crate::mat::userblock)).
 
 ### Datasets that never become resident
 
@@ -340,7 +340,7 @@ The rest of the region stays zero-filled, and content longer than the userblock 
 
 **Repacking** an existing file streams each chunk from the source to the destination, verbatim and one at a time, without decoding or re-encoding it. [`repack`](crate::repack()) is the entry point, and the [repack](crate::_guide::repack) guide walks a repack end to end.
 
-**Producing** a dataset's bytes at write time is available on the MATLAB writer as [`MatBuilder::write_blocks`](crate::mat::MatBuilder::write_blocks), which takes a [`DataProducer`](crate::mat::producer::DataProducer) the writer calls once per block during emission. Layout works from the shape alone, so the producer is never called before the write begins. Paired with [`MatBuilder::finish_to`](crate::mat::MatBuilder::finish_to), a `.mat` of any size is written in about one block of memory. The full API is in the MATLAB interop guide, with why it is uncompressed-only and which array shape an acquisition should choose.
+**Producing** a dataset's bytes at write time is available through [`DatasetBuilder::with_data_producer`](crate::DatasetBuilder::with_data_producer) for plain HDF5 datasets and, with the `mat` feature, through [`MatBuilder::write_blocks`](crate::mat::MatBuilder::write_blocks) for MATLAB files. `MatBuilder::write_blocks` takes a [`DataProducer`](crate::mat::DataProducer) that the writer calls once per block during emission. The writer plans file layout from the shape alone, so it does not call the producer before emission begins. Paired with [`MatBuilder::finish_to`](crate::mat::MatBuilder::finish_to) (which requires `std`), the writer emits a `.mat` file of any size in about one block of memory. See [`DataProducer`](crate::mat::DataProducer), [`Blocking::plan`](crate::mat::Blocking::plan), [`MatBuilder::write_blocks`](crate::mat::MatBuilder::write_blocks), and [`MatError::CompressionUnsupportedForBlocks`](crate::mat::MatError::CompressionUnsupportedForBlocks) for the block layout and why produced datasets must be uncompressed.
 
 ## Related topics
 

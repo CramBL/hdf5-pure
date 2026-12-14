@@ -24,6 +24,7 @@
     feature = "deflate",
     not(any(
         feature = "fast-deflate",
+        feature = "mat",
         feature = "provenance",
         feature = "zfp",
         feature = "ndarray",

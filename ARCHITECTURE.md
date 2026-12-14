@@ -20,14 +20,14 @@ and README for exact dependencies, optional features, and crate scope.
 | `hdf5-pure-fs` | OS file backends, deferred file creation, and advisory file locking |
 | `hdf5-pure-engine` | Portable HDF5 file reading, writing, editing, caching, durability, and repacking engine |
 | `hdf5-pure-mat` | Portable MATLAB v7.3 (`.mat`) conventions on top of HDF5 |
-| `hdf5-pure` | The stable public facade and MATLAB v7.3 support |
+| `hdf5-pure` | The stable public facade |
 
 `hdf5-pure-engine` bridges the layers. It reads bytes from storage, turns persisted free-space
 managers into `hdf5-pure-space` state, has `hdf5-pure-format` encode what it writes, and owns
 synchronization, superblock publication, reclamation, and crash ordering. Allocation decisions
 belong to `hdf5-pure-space`, and `hdf5-pure-format` encodes the free-space managers that record
-them. `hdf5-pure` re-exports the public API from `hdf5-pure-core` and `hdf5-pure-engine` and adds
-MATLAB v7.3 support.
+them. `hdf5-pure` re-exports the public API from `hdf5-pure-core`, `hdf5-pure-engine`, and
+`hdf5-pure-mat`.
 
 Change workspace interfaces together with their callers when a safer or simpler design warrants
 it. A change that breaks a supported public API follows [RELEASES.md](RELEASES.md).
@@ -36,16 +36,17 @@ it. A change that breaks a supported public API follows [RELEASES.md](RELEASES.m
 
 `hdf5-pure` is the stable public facade, and `hdf5-pure-core` is stable because it owns the
 shared types the facade re-exports. The other crates have no independent compatibility guarantee.
-Types that `hdf5-pure` re-exports from `hdf5-pure-engine` follow the facade's compatibility
-policy. Every crate below `hdf5-pure` except `hdf5-pure-mat` exports its workspace-internal interfaces
-through a hidden `__private` module. Apart from that module, `hdf5-pure-core` exports shared
-public types, `hdf5-pure-engine` exports public engine types, `hdf5-pure-mat` exports public
-MAT v7.3 types, `hdf5-pure-format` re-exports only `hdf5-pure-core` items, and the other crate
-roots export nothing.
+Types that `hdf5-pure` re-exports from `hdf5-pure-engine` and `hdf5-pure-mat` follow the facade's
+compatibility policy. Every crate below `hdf5-pure` except `hdf5-pure-mat` exports its
+workspace-internal interfaces through a hidden `__private` module. Apart from that module,
+`hdf5-pure-core` exports shared public types, `hdf5-pure-engine` exports public engine types,
+`hdf5-pure-mat` exports public MAT v7.3 types, `hdf5-pure-format` re-exports only
+`hdf5-pure-core` items, and the other crate roots export nothing.
 
 The public API of `hdf5-pure` never exposes a type owned by an internal implementation crate. A
-shared type that needs a stable identity across crates belongs in `hdf5-pure-core`, and engine
-types belong in `hdf5-pure-engine`. The facade re-exports both. Rust visibility, the
+shared type that needs a stable identity across crates belongs in `hdf5-pure-core`, engine
+types belong in `hdf5-pure-engine`, and MATLAB v7.3 types belong in `hdf5-pure-mat`. The facade
+re-exports all three. Rust visibility, the
 `unnameable_types` lint, and review keep to this rule. `cargo-semver-checks` compares the stable
 crates with their last release, using the profiles in `scripts/api-profiles.toml`.
 

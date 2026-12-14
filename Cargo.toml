@@ -23,10 +23,10 @@ include = [
 ]
 
 # Publish the full public API on docs.rs. The default feature set hides the
-# `ndarray`, `serde` (`mat`), `zfp`, and `provenance` surfaces (and
+# `ndarray`, `mat`, `serde`, `num-complex`, `zfp`, and `provenance` surfaces (and
 # leaves their cross-references as dead links).
 [package.metadata.docs.rs]
-features = ["provenance", "zfp", "ndarray", "serde", "num-complex"]
+features = ["provenance", "zfp", "ndarray", "mat", "serde", "num-complex"]
 # `src/lib.rs` enables rustdoc's `doc_cfg` under this cfg, so each gated
 # item shows the feature that brings it.
 rustdoc-args = ["--cfg", "docsrs"]
@@ -368,17 +368,20 @@ std = [
     "hdf5-pure-engine/fs",
     "hdf5-pure-filter/std",
     "hdf5-pure-io/std",
+    "hdf5-pure-mat?/fs",
 ]
 deflate = [
     "hdf5-pure-data/deflate",
     "hdf5-pure-engine/deflate",
     "hdf5-pure-filter/deflate",
+    "hdf5-pure-mat?/deflate",
     "hdf5-pure-metadata/deflate",
 ]
 fast-deflate = [
     "hdf5-pure-data/fast-deflate",
     "hdf5-pure-engine/fast-deflate",
     "hdf5-pure-filter/fast-deflate",
+    "hdf5-pure-mat?/fast-deflate",
     "hdf5-pure-metadata/fast-deflate",
 ]
 provenance = ["hdf5-pure-engine/provenance"]
@@ -389,13 +392,12 @@ zfp = ["hdf5-pure-data/zfp", "hdf5-pure-engine/zfp", "hdf5-pure-filter/zfp"]
 # (`DatasetBuilder::with_ndarray`, `Dataset::read_array`/`read_array_dyn`).
 # Requires `std` (it builds on the File/Dataset reader and writer APIs).
 ndarray = ["dep:ndarray", "hdf5-pure-engine/ndarray", "std"]
-# Serde-based (de)serialization of MATLAB v7.3 .mat files.
-# Requires `std` (uses File/Group/Dataset reader APIs).
-serde = ["dep:serde", "hdf5-pure-engine/serde", "std"]
-# `mat::ComplexElement` `impl`s for `num_complex::Complex<T>`, so the bulk array
-# helpers in `mat::complex` take the de-facto standard Rust complex type
-# directly.
-num-complex = ["dep:num-complex", "serde"]
+# MATLAB v7.3 (`.mat`) conventions, builders, and streaming producers.
+mat = ["dep:hdf5-pure-mat"]
+# Serde support for `LibVer` and, with `mat`, MATLAB v7.3 `.mat` files.
+serde = ["hdf5-pure-engine/serde", "hdf5-pure-mat?/serde"]
+# `mat::ComplexElement` implementations for `num_complex::Complex<T>`.
+num-complex = ["mat", "serde", "hdf5-pure-mat/num-complex"]
 
 [dependencies]
 hdf5-pure-core.workspace = true
@@ -404,13 +406,9 @@ hdf5-pure-engine.workspace = true
 hdf5-pure-filter.workspace = true
 hdf5-pure-format.workspace = true
 hdf5-pure-io.workspace = true
+hdf5-pure-mat = { workspace = true, optional = true }
 hdf5-pure-metadata.workspace = true
 ndarray = { workspace = true, optional = true }
-num-complex = { version = "0.4", optional = true, default-features = false }
-serde = { version = "1", optional = true, default-features = false, features = [
-    "derive",
-    "alloc",
-] }
 
 [dev-dependencies]
 benchmark-util.workspace = true
@@ -418,6 +416,7 @@ criterion.workspace = true
 hdf5-pure-space.workspace = true
 heapscope.workspace = true
 insta.workspace = true
+num-complex = { version = "0.4", default-features = false }
 proptest.workspace = true
 rstest.workspace = true
 serde = { version = "1", features = ["derive"] }
