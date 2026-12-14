@@ -7,7 +7,6 @@
 //! object references. `None` becomes `struct([])` (an empty struct array)
 //! so every cell slot has a well-defined MATLAB type.
 
-use hdf5_pure::mat;
 use libhdf5::types::{FixedAscii, TypeDescriptor};
 use libhdf5::{ObjectReference1, ReferencedObject};
 use serde::{Deserialize, Serialize};
@@ -35,7 +34,7 @@ fn vec_of_struct_writes_cell_array_with_refs_group() {
             Point { x: 3.0, y: 4.0 },
         ],
     };
-    mat::to_file(&root, &path).unwrap();
+    hdf5_pure_mat::to_file(&root, &path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
 
@@ -94,7 +93,7 @@ fn vec_of_option_with_none_uses_empty_struct_marker() {
             Some(Point { x: 3.0, y: 4.0 }),
         ],
     };
-    mat::to_file(&root, &path).unwrap();
+    hdf5_pure_mat::to_file(&root, &path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
 
@@ -183,7 +182,7 @@ fn nested_vec_of_vec_produces_cell_of_cells() {
             vec![None, Some(Point { x: 2.0, y: 2.0 })],
         ],
     };
-    mat::to_file(&root, &path).unwrap();
+    hdf5_pure_mat::to_file(&root, &path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
 
@@ -251,7 +250,7 @@ fn ragged_vec_of_vec_falls_back_to_cell() {
     let root = RaggedRoot {
         rows: vec![vec![1.0, 2.0, 3.0], vec![4.0, 5.0]],
     };
-    mat::to_file(&root, &path).unwrap();
+    hdf5_pure_mat::to_file(&root, &path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
 
@@ -281,7 +280,7 @@ fn empty_vec_of_struct_serializes_as_empty_double() {
     }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("empty.mat");
-    mat::to_file(&Root { items: Vec::new() }, &path).unwrap();
+    hdf5_pure_mat::to_file(&Root { items: Vec::new() }, &path).unwrap();
     let file = libhdf5::File::open(&path).unwrap();
     let ds = file.dataset("items").unwrap();
     let cls = ds
@@ -292,11 +291,7 @@ fn empty_vec_of_struct_serializes_as_empty_double() {
     assert_eq!(cls.as_str(), "double");
 }
 
-/// Cell-array reading resolves each element's `#refs#` object reference back
-/// into a `MatValue` and reconstructs the sequence, so a `Vec<Struct>`
-/// round-trips through the pure-Rust deserializer. (Pure-Rust read coverage
-/// lives in `tests/main/mat_cell_read.rs`. This case pairs it with the C-library
-/// write checks above.)
+// Pure-Rust cell-array read tests are in `crates/hdf5-pure-mat/tests/main/mat_cell_read.rs`.
 #[test]
 fn from_file_on_cell_array_roundtrips() {
     let dir = tempfile::tempdir().unwrap();
@@ -305,9 +300,9 @@ fn from_file_on_cell_array_roundtrips() {
     let original = PathRoot {
         path: vec![Point { x: 10.0, y: 20.0 }, Point { x: 30.0, y: 40.0 }],
     };
-    mat::to_file(&original, &path).unwrap();
+    hdf5_pure_mat::to_file(&original, &path).unwrap();
 
-    let back: PathRoot = mat::from_file(&path).expect("cell array should deserialize");
+    let back: PathRoot = hdf5_pure_mat::from_file(&path).expect("cell array should deserialize");
     assert_eq!(back, original);
 }
 
@@ -319,7 +314,7 @@ fn c_library_can_open_cell_array_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("c_check.mat");
 
-    mat::to_file(
+    hdf5_pure_mat::to_file(
         &PathRoot {
             path: vec![Point { x: 1.0, y: 2.0 }, Point { x: 3.0, y: 4.0 }],
         },
@@ -368,7 +363,7 @@ fn cell_references_resolve_in_element_order() {
         Point { x: 30.0, y: -30.0 },
         Point { x: 40.0, y: -40.0 },
     ];
-    mat::to_file(
+    hdf5_pure_mat::to_file(
         &PathRoot {
             path: inputs.clone(),
         },

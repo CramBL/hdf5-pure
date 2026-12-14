@@ -438,7 +438,7 @@ impl Drop for MatVar {
 // Tests
 // =======================================================================
 
-use hdf5_pure::mat::{self, ComplexI16, Matrix};
+use hdf5_pure_mat::{ComplexI16, MatBuilder, Matrix, Options};
 use serde::{Deserialize, Serialize};
 
 use test_util_hdf5::lock;
@@ -455,7 +455,7 @@ fn matio_reads_scalars_from_hdf5_pure() {
     let _g = lock::matio_lock();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("scalars.mat");
-    mat::to_file(
+    hdf5_pure_mat::to_file(
         &Scalars {
             x: 1.5,
             n: -7,
@@ -482,7 +482,7 @@ fn matio_reads_vectors_from_hdf5_pure() {
     let _g = lock::matio_lock();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("vectors.mat");
-    mat::to_file(
+    hdf5_pure_mat::to_file(
         &Vectors {
             xs: vec![1.0, 2.0, 3.0, 4.0],
             ns: vec![-1, 0, 1],
@@ -523,7 +523,7 @@ fn matio_reads_2d_matrix_from_hdf5_pure() {
     let v = MatrixOnly {
         m: Matrix::from_row_major(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
     };
-    mat::to_file(&v, &path).unwrap();
+    hdf5_pure_mat::to_file(&v, &path).unwrap();
 
     let f = MatFile::open(&path);
     let m = f.read("m").unwrap();
@@ -552,7 +552,7 @@ fn matio_reads_nested_struct_from_hdf5_pure() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nested.mat");
 
-    mat::to_file(
+    hdf5_pure_mat::to_file(
         &Nested {
             name: 99,
             config: Config {
@@ -591,7 +591,7 @@ fn hdf5_pure_reads_scalars_written_by_matio() {
         f.write(MatVar::u32_scalar("u", 42));
     }
 
-    let parsed: Scalars = mat::from_file(&path).unwrap();
+    let parsed: Scalars = hdf5_pure_mat::from_file(&path).unwrap();
     assert_eq!(
         parsed,
         Scalars {
@@ -613,7 +613,7 @@ fn hdf5_pure_reads_vectors_written_by_matio() {
         f.write(MatVar::i32_row_vec("ns", &[-1, 0, 1]));
     }
 
-    let parsed: Vectors = mat::from_file(&path).unwrap();
+    let parsed: Vectors = hdf5_pure_mat::from_file(&path).unwrap();
     assert_eq!(
         parsed,
         Vectors {
@@ -641,7 +641,7 @@ fn hdf5_pure_reads_matrix_written_by_matio() {
         ));
     }
 
-    let parsed: MatrixOnly = mat::from_file(&path).unwrap();
+    let parsed: MatrixOnly = hdf5_pure_mat::from_file(&path).unwrap();
     assert_eq!(parsed.m.rows(), 2);
     assert_eq!(parsed.m.cols(), 3);
     assert_eq!(parsed.m.data(), &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
@@ -662,7 +662,7 @@ fn hdf5_pure_reads_nested_struct_written_by_matio() {
         f.write(cfg);
     }
 
-    let parsed: Nested = mat::from_file(&path).unwrap();
+    let parsed: Nested = hdf5_pure_mat::from_file(&path).unwrap();
     assert_eq!(
         parsed,
         Nested {
@@ -686,7 +686,7 @@ fn full_roundtrip_via_matio() {
     let path1 = dir.path().join("a.mat");
     let path2 = dir.path().join("b.mat");
 
-    mat::to_file(
+    hdf5_pure_mat::to_file(
         &Vectors {
             xs: vec![0.5, 1.5, 2.5],
             ns: vec![10, 20, 30],
@@ -706,7 +706,7 @@ fn full_roundtrip_via_matio() {
         dst.write(MatVar::i32_row_vec("ns", &ns));
     }
 
-    let parsed: Vectors = mat::from_file(&path2).unwrap();
+    let parsed: Vectors = hdf5_pure_mat::from_file(&path2).unwrap();
     assert_eq!(parsed.xs, vec![0.5, 1.5, 2.5]);
     assert_eq!(parsed.ns, vec![10, 20, 30]);
 }
@@ -717,7 +717,6 @@ fn full_roundtrip_via_matio() {
 /// datasets with a unit dimension into Vec1D and lose the orientation.
 #[test]
 fn hdf5_pure_reads_column_vector_matrix_from_matio() {
-    use hdf5_pure::mat::Matrix;
     let _g = lock::matio_lock();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("colvec.mat");
@@ -731,7 +730,7 @@ fn hdf5_pure_reads_column_vector_matrix_from_matio() {
     struct ColOnly {
         m: Matrix<f64>,
     }
-    let parsed: ColOnly = mat::from_file(&path).unwrap();
+    let parsed: ColOnly = hdf5_pure_mat::from_file(&path).unwrap();
     assert_eq!(parsed.m.rows(), 3);
     assert_eq!(parsed.m.cols(), 1);
     assert_eq!(parsed.m.data(), &[10.0, 20.0, 30.0]);
@@ -740,7 +739,6 @@ fn hdf5_pure_reads_column_vector_matrix_from_matio() {
 /// Companion: row-vector matrix from matio round-trips as (1, N).
 #[test]
 fn hdf5_pure_reads_row_vector_matrix_from_matio() {
-    use hdf5_pure::mat::Matrix;
     let _g = lock::matio_lock();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("rowvec.mat");
@@ -754,7 +752,7 @@ fn hdf5_pure_reads_row_vector_matrix_from_matio() {
     struct RowOnly {
         m: Matrix<f64>,
     }
-    let parsed: RowOnly = mat::from_file(&path).unwrap();
+    let parsed: RowOnly = hdf5_pure_mat::from_file(&path).unwrap();
     assert_eq!(parsed.m.rows(), 1);
     assert_eq!(parsed.m.cols(), 4);
     assert_eq!(parsed.m.data(), &[10.0, 20.0, 30.0, 40.0]);
@@ -774,7 +772,7 @@ fn matio_reads_complex_int16_from_hdf5_pure() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("capture.mat");
 
-    mat::to_file(
+    hdf5_pure_mat::to_file(
         &Capture {
             samples: vec![
                 ComplexI16::new(i16::MIN, i16::MAX),
@@ -851,7 +849,7 @@ fn hdf5_pure_reads_complex_int16_written_by_matio() {
     );
     assert!(!attrs.contains_key("MATLAB_int_decode"));
 
-    let parsed: Capture = mat::from_file(&path).unwrap();
+    let parsed: Capture = hdf5_pure_mat::from_file(&path).unwrap();
     assert_eq!(
         parsed,
         Capture {
@@ -867,7 +865,7 @@ fn hdf5_pure_reads_complex_int16_written_by_matio() {
     // payload bytes come out identical to matio's, interleaved `(re, im)`
     // little-endian pairs.
     let ours = dir.path().join("ours_capture.mat");
-    let mut mb = hdf5_pure::mat::MatBuilder::new(hdf5_pure::mat::Options::default());
+    let mut mb = MatBuilder::new(Options::default());
     mb.write_complex_i16(
         "samples",
         &[1, 3],
@@ -892,14 +890,8 @@ struct MaybeHolder {
     tail: i32,
 }
 
-/// `None` under the default `NullPolicy::EmptyStructArray` is MATLAB
-/// `struct([])`, and the reference library agrees it is one.
-///
-/// This also pins the two emitters together. `to_bytes` has no `Options` and
-/// writes through `ser::emit`, `to_bytes_with_options` writes through
-/// `MatBuilder`, and under default options they have to produce the same file:
-/// they previously disagreed about the empty marker's element type, which
-/// nothing noticed while `None` still dropped the field.
+// Compares `hdf5_pure_mat::to_bytes` and `hdf5_pure_mat::to_bytes_with_options` on a `None` field
+// under default `NullPolicy::EmptyStructArray`, and checks the marker against libmatio.
 #[test]
 fn empty_struct_array_agrees_with_matio_and_across_both_emitters() {
     let _g = lock::matio_lock();
@@ -909,8 +901,8 @@ fn empty_struct_array_agrees_with_matio_and_across_both_emitters() {
         tail: 7,
     };
 
-    let no_options = mat::to_bytes(&v).unwrap();
-    let with_options = mat::to_bytes_with_options(&v, &mat::Options::default()).unwrap();
+    let no_options = hdf5_pure_mat::to_bytes(&v).unwrap();
+    let with_options = hdf5_pure_mat::to_bytes_with_options(&v, &Options::default()).unwrap();
     assert_eq!(
         no_options, with_options,
         "`to_bytes` and `to_bytes_with_options(&Options::default())` must agree byte for byte"
@@ -981,7 +973,7 @@ fn empty_struct_array_reads_back_as_none() {
         maybe: None,
         tail: 7,
     };
-    mat::to_file(&v, &path).unwrap();
-    let parsed: MaybeHolder = mat::from_file(&path).unwrap();
+    hdf5_pure_mat::to_file(&v, &path).unwrap();
+    let parsed: MaybeHolder = hdf5_pure_mat::from_file(&path).unwrap();
     assert_eq!(parsed, v);
 }

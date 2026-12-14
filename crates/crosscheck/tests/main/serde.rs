@@ -4,7 +4,7 @@
 //! files we produce are valid HDF5 and follow MATLAB conventions that other
 //! tools (scipy, MATLAB itself) should also accept.
 
-use hdf5_pure::mat::{self, Complex64, ComplexI16, Matrix};
+use hdf5_pure_mat::{Complex64, ComplexI16, Matrix};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -38,7 +38,7 @@ fn c_library_reads_nested_struct_file() {
         },
     };
 
-    mat::to_file(&e, &path).unwrap();
+    hdf5_pure_mat::to_file(&e, &path).unwrap();
 
     // Now open with hdf5-metno (C library).
     let file = libhdf5::File::open(&path).unwrap();
@@ -107,7 +107,7 @@ fn c_library_reads_2d_matrix_with_matlab_orientation() {
     let s = MatStruct {
         data: Matrix::from_row_major(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
     };
-    mat::to_file(&s, &path).unwrap();
+    hdf5_pure_mat::to_file(&s, &path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
     let ds = file.dataset("data").unwrap();
@@ -136,7 +136,7 @@ fn c_library_reads_complex_as_compound() {
             Complex64::new(-1.0, 0.0),
         ],
     };
-    mat::to_file(&w, &path).unwrap();
+    hdf5_pure_mat::to_file(&w, &path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
     let ds = file.dataset("signal").unwrap();
@@ -186,7 +186,7 @@ fn c_library_reads_complex_int16_as_a_four_byte_compound() {
             ComplexI16::new(1234, -4321),
         ],
     };
-    mat::to_file(&c, &path).unwrap();
+    hdf5_pure_mat::to_file(&c, &path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
     let ds = file.dataset("samples").unwrap();
@@ -230,7 +230,7 @@ fn c_library_reads_logical_as_uint8() {
         on: true,
         bits: vec![true, false, true, true, false],
     };
-    mat::to_file(&f, &path).unwrap();
+    hdf5_pure_mat::to_file(&f, &path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
 
@@ -269,7 +269,7 @@ fn to_file_and_from_file_roundtrip() {
         },
     };
 
-    mat::to_file(&e, &path).unwrap();
-    let back: Experiment = mat::from_file(&path).unwrap();
+    hdf5_pure_mat::to_file(&e, &path).unwrap();
+    let back: Experiment = hdf5_pure_mat::from_file(&path).unwrap();
     assert_eq!(back, e);
 }
