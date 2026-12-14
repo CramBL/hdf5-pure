@@ -1,12 +1,19 @@
-//! MATLAB v7.3 (`.mat`) file conventions on top of HDF5.
+//! MATLAB v7.3 (`.mat`) file conventions and builders on top of HDF5.
 //!
 //! Builds with `no_std` and `alloc` and performs no filesystem I/O under its default features.
-//! The optional `std` feature adds `std::io::Error` support to [`MatError`], the optional `serde`
-//! feature adds `serde` implementations for [`Options`] and [`MatError`], and optional features
-//! forward to `hdf5-pure-engine`.
+//! Optional features forward to `hdf5-pure-engine` and enable additional APIs:
 //!
-//! The crate exports MAT v7.3 convention types and helpers:
+//! - `std` adds `std::io::Error` support to [`MatError`] and enables `MatBuilder::finish_to`
+//! - `fs` enables `std` and adds `MatBuilder::write`
+//! - `serde` adds `serde` implementations for [`Options`] and [`MatError`]
+//! - `deflate` and `fast-deflate` enable Deflate dataset compression
 //!
+//! The crate exports MAT v7.3 builders, streaming producers, and convention types:
+//!
+//! - [`MatBuilder`], [`StructWriter`], and [`CellWriter`] for writing MAT v7.3 files, structs, and
+//!   cell arrays
+//! - [`DataProducer`], [`Block`], [`Blocking`], and [`BlockElement`] for streaming contiguous
+//!   datasets one block at a time
 //! - [`MatClass`] for `MATLAB_class` attribute values
 //! - [`Options`] and its policy enums for MAT v7.3 writer configuration
 //! - [`userblock`] for writing and verifying 512-byte MAT v7.3 userblock headers
@@ -58,43 +65,20 @@
 
 extern crate alloc;
 
+mod builder;
 mod class;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "crate-internal convention helpers are only called from unit tests"
-    )
-)]
 mod dims;
 mod error;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "crate-internal convention helpers are only called from unit tests"
-    )
-)]
 mod identifier;
 mod options;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "crate-internal convention helpers are only called from unit tests"
-    )
-)]
+mod producer;
 mod string_object;
 pub mod userblock;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "crate-internal convention helpers are only called from unit tests"
-    )
-)]
 mod utf16;
 
+pub use builder::CellWriter;
+pub use builder::MatBuilder;
+pub use builder::StructWriter;
 pub use class::MatClass;
 pub use error::MatError;
 pub use options::Compression;
@@ -106,3 +90,7 @@ pub use options::OneDimensionalMode;
 pub use options::Options;
 pub use options::StringClass;
 pub use options::UnitVariantEncoding;
+pub use producer::Block;
+pub use producer::BlockElement;
+pub use producer::Blocking;
+pub use producer::DataProducer;
