@@ -259,11 +259,12 @@ fn sealed_address_trait_keeps_private_supertrait() {
     let src = std::fs::read_to_string(root.join("crates/hdf5-pure-core/src/address.rs"))
         .expect("cannot read crates/hdf5-pure-core/src/address.rs");
     assert!(
-        src.contains("pub trait Address: sealed::AddressRepresentation {"),
+        extract_top_level_block(&src, "pub trait Address: sealed::AddressRepresentation {")
+            .is_some(),
         "Address must stay bounded by its private sealed::AddressRepresentation supertrait"
     );
     assert!(
-        src.contains("\nmod sealed {"),
+        extract_top_level_block(&src, "mod sealed {").is_some(),
         "Address's sealing module must remain private"
     );
 }
@@ -287,36 +288,69 @@ fn superblock_fields_and_internal_status_items_stay_private() {
     let superblock_src =
         std::fs::read_to_string(root.join("crates/hdf5-pure-core/src/superblock.rs"))
             .expect("cannot read crates/hdf5-pure-core/src/superblock.rs");
-    let struct_superblock = superblock_src
-        .split_once("\npub struct Superblock {")
-        .and_then(|(_, rest)| rest.split_once("\n}\n"))
-        .map(|(body, _)| body)
+    let struct_superblock = extract_top_level_block(&superblock_src, "pub struct Superblock {")
         .expect("pub struct Superblock block missing");
     assert!(
-        !struct_superblock.contains("pub "),
+        !struct_superblock.iter().any(|line| line.contains("pub ")),
         "Superblock fields must remain private"
     );
-    let impl_superblock = superblock_src
-        .split_once("\nimpl Superblock {")
-        .and_then(|(_, rest)| rest.split_once("\n}\n"))
-        .map(|(body, _)| body)
+    let impl_superblock = extract_top_level_block(&superblock_src, "impl Superblock {")
         .expect("impl Superblock block missing");
     for forbidden in ["fn set_version", "fn set_consistency_flags", "fn status("] {
         assert!(
-            !impl_superblock.contains(forbidden),
+            !impl_superblock.iter().any(|line| line.contains(forbidden)),
             "impl Superblock must not publicly expose `{forbidden}`"
         );
     }
 
-    let impl_flags = superblock_src
-        .split_once("\nimpl SuperblockStatusFlags {")
-        .and_then(|(_, rest)| rest.split_once("\n}\n"))
-        .map(|(body, _)| body)
+    let impl_flags = extract_top_level_block(&superblock_src, "impl SuperblockStatusFlags {")
         .expect("impl SuperblockStatusFlags block missing");
     for forbidden in ["fn write_marked", "fn swmr_write_marked"] {
         assert!(
-            !impl_flags.contains(forbidden),
+            !impl_flags.iter().any(|line| line.contains(forbidden)),
             "impl SuperblockStatusFlags must not publicly expose `{forbidden}`"
         );
     }
+}
+
+#[test]
+fn extract_top_level_block_matches_lf_and_crlf_identically() {
+    let lf = "mod first {\n    fn inner() {\n    }\n}\n\npub mod exposed {\n    const Y: u8 = 2;\n}\n\npub struct Target {\n    field: u32,\n}\n\nmod tail {\n    const X: u8 = 1;\n}";
+    let crlf = lf.replace('\n', "\r\n");
+
+    for (header, expected) in [
+        ("mod first {", Some(vec!["    fn inner() {", "    }"])),
+        ("pub struct Target {", Some(vec!["    field: u32,"])),
+        ("mod tail {", Some(vec!["    const X: u8 = 1;"])),
+        ("mod exposed {", None),
+        ("fn inner() {", None),
+        ("pub struct Missing {", None),
+    ] {
+        assert_eq!(extract_top_level_block(lf, header), expected);
+        assert_eq!(extract_top_level_block(&crlf, header), expected);
+    }
+
+    let unclosed_lf = "pub struct Unclosed {\n    field: u32,\n";
+    let unclosed_crlf = unclosed_lf.replace('\n', "\r\n");
+    assert_eq!(
+        extract_top_level_block(unclosed_lf, "pub struct Unclosed {"),
+        None
+    );
+    assert_eq!(
+        extract_top_level_block(&unclosed_crlf, "pub struct Unclosed {"),
+        None
+    );
+}
+
+fn extract_top_level_block<'a>(source: &'a str, header: &str) -> Option<Vec<&'a str>> {
+    let mut lines = source.lines();
+    lines.find(|&line| line == header)?;
+    let mut body = Vec::new();
+    for line in lines {
+        if line == "}" {
+            return Some(body);
+        }
+        body.push(line);
+    }
+    None
 }
