@@ -2,8 +2,8 @@ use core::hash::{Hash, Hasher};
 use std::hash::DefaultHasher;
 
 use hdf5_pure_core::{
-    AddressRange, BaseAddress, DecodedRelativeAddress, FormatError, LengthWidth, OffsetWidth,
-    PhysicalAddress, RelativeAddress,
+    AddressRange, BaseAddress, DecodedRelativeAddress, EofAddress, FormatError, LengthWidth,
+    OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 
 #[test]
@@ -135,6 +135,8 @@ fn address_constructors_zero_and_is_zero_evaluate_in_const() {
     const BASE_VALUE: BaseAddress = BaseAddress::new(512);
     const BASE_ZERO_IS_ZERO: bool = BASE_ZERO.is_zero();
     const BASE_VALUE_IS_ZERO: bool = BASE_VALUE.is_zero();
+    const EOF_VALUE: EofAddress = EofAddress::new(4096);
+    const EOF_RAW: u64 = EOF_VALUE.get();
 
     assert_eq!(PHYSICAL_ZERO, PhysicalAddress::new(0));
     assert_eq!(PHYSICAL_ZERO.get(), 0);
@@ -145,9 +147,12 @@ fn address_constructors_zero_and_is_zero_evaluate_in_const() {
     assert_eq!(BASE_ZERO, BaseAddress::new(0));
     assert_eq!(BASE_ZERO.get(), 0);
     assert_eq!(BASE_VALUE.get(), 512);
+    assert_eq!(EOF_VALUE, EofAddress::new(4096));
+    assert_eq!(EOF_RAW, 4096);
     const {
         assert!(BASE_ZERO_IS_ZERO);
         assert!(!BASE_VALUE_IS_ZERO);
+        assert!(EOF_RAW == 4096);
     }
 }
 
@@ -159,6 +164,8 @@ fn core_address_and_width_primitives_hash_consistently_with_equality() {
     assert_hash_matches_eq(RelativeAddress::new(512), RelativeAddress::new(512));
     assert_hash_matches_eq(BaseAddress::ZERO, BaseAddress::new(0));
     assert_hash_matches_eq(BaseAddress::new(512), BaseAddress::new(512));
+    assert_hash_matches_eq(EofAddress::new(0), EofAddress::new(0));
+    assert_hash_matches_eq(EofAddress::new(4096), EofAddress::new(4096));
     assert_hash_matches_eq(
         DecodedRelativeAddress::Undefined,
         DecodedRelativeAddress::Undefined,
@@ -197,6 +204,24 @@ fn base_address_ordering_matches_numeric_order(#[case] left: u64, #[case] right:
     );
     assert_eq!(
         BaseAddress::new(left).partial_cmp(&BaseAddress::new(right)),
+        left.partial_cmp(&right)
+    );
+}
+
+#[rstest::rstest]
+#[case::zero_equal(0, 0)]
+#[case::zero_before_nonzero(0, 512)]
+#[case::nonzero_after_zero(512, 0)]
+#[case::equal_nonzero(512, 512)]
+#[case::below_maximum(512, u64::MAX)]
+#[case::maximum_after_nonzero(u64::MAX, 512)]
+fn eof_address_ordering_matches_numeric_order(#[case] left: u64, #[case] right: u64) {
+    assert_eq!(
+        EofAddress::new(left).cmp(&EofAddress::new(right)),
+        left.cmp(&right)
+    );
+    assert_eq!(
+        EofAddress::new(left).partial_cmp(&EofAddress::new(right)),
         left.partial_cmp(&right)
     );
 }

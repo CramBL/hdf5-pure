@@ -382,6 +382,9 @@ fn facade_address_constructors_and_base_queries_work_in_const() {
     const BASE_AT: hdf5_pure::BaseAddress = hdf5_pure::BaseAddress::new(512);
     const BASE_ZERO_IS_ZERO: bool = BASE_ZERO.is_zero();
     const BASE_AT_IS_ZERO: bool = BASE_AT.is_zero();
+    const EOF_AT: hdf5_pure::EofAddress = hdf5_pure::EofAddress::new(4096);
+    const EOF_RAW: u64 = EOF_AT.get();
+    let _: Option<hdf5_pure::EofAddress> = None::<hdf5_pure_core::EofAddress>;
 
     assert_eq!(PHYSICAL_ZERO.get(), 0);
     assert_eq!(PHYSICAL_AT.get(), 512);
@@ -389,9 +392,12 @@ fn facade_address_constructors_and_base_queries_work_in_const() {
     assert_eq!(RELATIVE_AT.get(), 96);
     assert_eq!(BASE_ZERO.get(), 0);
     assert_eq!(BASE_AT.get(), 512);
+    assert_eq!(EOF_RAW, 4096);
+    assert!(hdf5_pure::EofAddress::new(0) < EOF_AT);
     const {
         assert!(BASE_ZERO_IS_ZERO);
         assert!(!BASE_AT_IS_ZERO);
+        assert!(EOF_RAW == 4096);
     }
     assert!(BASE_ZERO < BASE_AT);
 }

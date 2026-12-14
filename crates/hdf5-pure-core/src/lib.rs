@@ -86,6 +86,7 @@ pub use address::DecodedRelativeAddress;
     reason = "re-exports the deprecated DecodedStoredAddress alias for compatibility"
 )]
 pub use address::DecodedStoredAddress;
+pub use address::EofAddress;
 pub use address::PhysicalAddress;
 pub use address::RelativeAddress;
 #[expect(
