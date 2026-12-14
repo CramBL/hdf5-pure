@@ -267,3 +267,47 @@ fn sealed_address_trait_keeps_private_supertrait() {
         "Address's sealing module must remain private"
     );
 }
+
+#[test]
+fn superblock_internal_status_and_mutators_stay_in_private_module() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let core_lib = std::fs::read_to_string(root.join("crates/hdf5-pure-core/src/lib.rs"))
+        .expect("cannot read crates/hdf5-pure-core/src/lib.rs");
+    let facade_lib =
+        std::fs::read_to_string(root.join("src/lib.rs")).expect("cannot read src/lib.rs");
+    assert!(
+        !core_lib.contains("pub use superblock::SuperblockStatus;"),
+        "SuperblockStatus must not be re-exported from hdf5-pure-core root"
+    );
+    assert!(
+        !facade_lib.contains("pub use hdf5_pure_core::SuperblockStatus;"),
+        "SuperblockStatus must not be re-exported from hdf5-pure root"
+    );
+
+    let superblock_src =
+        std::fs::read_to_string(root.join("crates/hdf5-pure-core/src/superblock.rs"))
+            .expect("cannot read crates/hdf5-pure-core/src/superblock.rs");
+    let impl_superblock = superblock_src
+        .split_once("\nimpl Superblock {")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map(|(body, _)| body)
+        .expect("impl Superblock block missing");
+    for forbidden in ["fn set_version", "fn set_consistency_flags", "fn status("] {
+        assert!(
+            !impl_superblock.contains(forbidden),
+            "impl Superblock must not publicly expose `{forbidden}`"
+        );
+    }
+
+    let impl_flags = superblock_src
+        .split_once("\nimpl SuperblockStatusFlags {")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map(|(body, _)| body)
+        .expect("impl SuperblockStatusFlags block missing");
+    for forbidden in ["fn write_marked", "fn swmr_write_marked"] {
+        assert!(
+            !impl_flags.contains(forbidden),
+            "impl SuperblockStatusFlags must not publicly expose `{forbidden}`"
+        );
+    }
+}

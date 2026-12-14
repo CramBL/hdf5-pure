@@ -6,8 +6,6 @@ use crate::width::OffsetWidth;
 
 /// The values encoded in a file's superblock.
 ///
-/// The encoding version and file consistency flags are stored together in [`SuperblockStatus`].
-///
 /// The [base address](Self::base_address) and [end-of-file address](Self::eof_address) are
 /// absolute file addresses. The other address fields hold base-relative [`RelativeAddress`]
 /// values. The reader interprets those values in the opened image's address context when
@@ -22,7 +20,7 @@ use crate::width::OffsetWidth;
 /// version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Superblock {
     /// The encoding version and file consistency flags.
     status: SuperblockStatus,
@@ -61,6 +59,24 @@ pub struct Superblock {
 }
 
 impl Superblock {
+    /// Returns the superblock's encoding version.
+    #[must_use]
+    pub const fn version(&self) -> SuperblockVersion {
+        self.status.version()
+    }
+
+    /// Returns every stored flag bit, including reserved bits.
+    #[must_use]
+    pub const fn consistency_flags(&self) -> SuperblockStatusFlags {
+        self.status.flags()
+    }
+}
+
+/// The internal [`Superblock`] accessor and setters that the workspace crates share.
+///
+/// The trait's items are not part of the public API of [`Superblock`]. The workspace crates
+/// import the trait from the hidden `__private` module.
+pub trait SuperblockExt {
     /// Changes the encoding version while preserving the file consistency flags.
     ///
     /// Other superblock fields are unchanged.
@@ -69,10 +85,7 @@ impl Superblock {
     ///
     /// Returns [`FormatError::SuperblockStatusFlagsTooWide`] if `version` is 2 or 3 and the
     /// current flags contain any bit above bit 7. The superblock is unchanged on error.
-    pub fn set_version(&mut self, version: SuperblockVersion) -> Result<(), FormatError> {
-        self.status = SuperblockStatus::new(version, self.consistency_flags())?;
-        Ok(())
-    }
+    fn set_version(&mut self, version: SuperblockVersion) -> Result<(), FormatError>;
 
     /// Replaces the file consistency flags while preserving the superblock version.
     ///
@@ -80,27 +93,27 @@ impl Superblock {
     ///
     /// Returns [`FormatError::SuperblockStatusFlagsTooWide`] if the version is 2 or 3 and `flags`
     /// contains any bit above bit 7. The superblock is unchanged on error.
-    pub fn set_consistency_flags(
-        &mut self,
-        flags: SuperblockStatusFlags,
-    ) -> Result<(), FormatError> {
+    fn set_consistency_flags(&mut self, flags: SuperblockStatusFlags) -> Result<(), FormatError>;
+
+    /// Returns the version and its consistency flags at their encoded width.
+    #[must_use]
+    fn status(&self) -> SuperblockStatus;
+}
+
+#[doc(hidden)]
+impl SuperblockExt for Superblock {
+    fn set_version(&mut self, version: SuperblockVersion) -> Result<(), FormatError> {
+        self.status = SuperblockStatus::new(version, self.consistency_flags())?;
+        Ok(())
+    }
+
+    fn set_consistency_flags(&mut self, flags: SuperblockStatusFlags) -> Result<(), FormatError> {
         self.status = SuperblockStatus::new(self.version(), flags)?;
         Ok(())
     }
 
-    /// Returns the version and its consistency flags at their encoded width.
-    pub const fn status(&self) -> SuperblockStatus {
+    fn status(&self) -> SuperblockStatus {
         self.status
-    }
-
-    /// Returns the encoding version stored with the consistency flags.
-    pub const fn version(&self) -> SuperblockVersion {
-        self.status.version()
-    }
-
-    /// Returns every stored flag bit, including reserved bits.
-    pub const fn consistency_flags(&self) -> SuperblockStatusFlags {
-        self.status.flags()
     }
 }
 
@@ -178,7 +191,7 @@ impl SuperblockFields {
 /// "Format Signature and Superblock" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SuperblockVersion {
     /// Version 0, with a root group symbol-table entry.
     Zero,
@@ -192,6 +205,7 @@ pub enum SuperblockVersion {
 
 impl SuperblockVersion {
     /// Returns the version byte stored in the superblock.
+    #[must_use]
     pub const fn get(self) -> u8 {
         match self {
             Self::Zero => 0,
@@ -297,52 +311,73 @@ pub struct SuperblockStatusFlags {
 
 impl SuperblockStatusFlags {
     /// Creates empty status flags.
+    #[must_use]
     pub const fn new() -> Self {
         Self { bits: 0 }
     }
 
-    /// Creates status flags with write access marked.
-    pub const fn write_marked() -> Self {
-        Self {
-            bits: SuperblockStatusFlag::WriteAccess.mask(),
-        }
-    }
-
-    /// Creates status flags with both write access and SWMR write access marked.
-    pub const fn swmr_write_marked() -> Self {
-        Self {
-            bits: SuperblockStatusFlag::WriteAccess.mask()
-                | SuperblockStatusFlag::SwmrWriteAccess.mask(),
-        }
-    }
-
     /// Returns `true` if every status bit is clear.
+    #[must_use]
     pub const fn is_empty(self) -> bool {
         self.bits == 0
     }
 
     /// Returns `true` if `flag` is set.
+    #[must_use]
     pub const fn contains(self, flag: SuperblockStatusFlag) -> bool {
         self.bits & flag.mask() != 0
     }
 
     /// Returns `true` if SWMR write access is marked without write access.
+    #[must_use]
     pub const fn is_inconsistent(self) -> bool {
         self.contains(SuperblockStatusFlag::SwmrWriteAccess)
             && !self.contains(SuperblockStatusFlag::WriteAccess)
     }
 
     /// Returns every stored bit, including reserved bits.
+    #[must_use]
     pub const fn bits(self) -> u32 {
         self.bits
     }
 
     /// Returns all bits except [`WriteAccess`](SuperblockStatusFlag::WriteAccess) and
     /// [`SwmrWriteAccess`](SuperblockStatusFlag::SwmrWriteAccess).
+    #[must_use]
     pub const fn unknown_bits(self) -> u32 {
         self.bits
             & !(SuperblockStatusFlag::WriteAccess.mask()
                 | SuperblockStatusFlag::SwmrWriteAccess.mask())
+    }
+}
+
+/// The internal [`SuperblockStatusFlags`] constructors that the workspace crates share.
+///
+/// The trait's items are not part of the public API of [`SuperblockStatusFlags`]. The workspace
+/// crates import the trait from the hidden `__private` module.
+pub trait SuperblockStatusFlagsExt {
+    /// Creates status flags with write access marked.
+    #[must_use]
+    fn write_marked() -> Self;
+
+    /// Creates status flags with both write access and SWMR write access marked.
+    #[must_use]
+    fn swmr_write_marked() -> Self;
+}
+
+#[doc(hidden)]
+impl SuperblockStatusFlagsExt for SuperblockStatusFlags {
+    fn write_marked() -> Self {
+        Self {
+            bits: SuperblockStatusFlag::WriteAccess.mask(),
+        }
+    }
+
+    fn swmr_write_marked() -> Self {
+        Self {
+            bits: SuperblockStatusFlag::WriteAccess.mask()
+                | SuperblockStatusFlag::SwmrWriteAccess.mask(),
+        }
     }
 }
 
@@ -368,7 +403,7 @@ pub const fn superblock_status_flags(bits: u32) -> SuperblockStatusFlags {
 }
 
 /// An access flag in a version 3 superblock's [`SuperblockStatusFlags`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SuperblockStatusFlag {
     /// The file is open for write access.
     WriteAccess,

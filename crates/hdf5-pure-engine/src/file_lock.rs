@@ -19,6 +19,8 @@ use core::marker::PhantomData;
 #[cfg(feature = "fs")]
 use std::path::Path;
 
+#[cfg(feature = "fs")]
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_core::SuperblockStatusFlag;
 #[cfg(any(feature = "fs", test))]
@@ -398,12 +400,11 @@ mod tests {
     #[cfg(feature = "fs")]
     use std::io;
 
-    use hdf5_pure_core::__private::SuperblockFields;
+    use hdf5_pure_core::__private::{SuperblockFields, SuperblockStatus, SuperblockStatusFlagsExt};
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
     use hdf5_pure_core::RelativeAddress;
-    use hdf5_pure_core::SuperblockStatus;
     #[cfg(feature = "fs")]
     use hdf5_pure_format::__private::Encode;
     #[cfg(feature = "fs")]

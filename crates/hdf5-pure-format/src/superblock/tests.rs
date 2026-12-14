@@ -1,8 +1,8 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::{FileRange, FileRegion};
-use hdf5_pure_core::{PhysicalAddress, Superblock, SuperblockStatus, SuperblockVersion};
+use hdf5_pure_core::__private::{FileRange, FileRegion, SuperblockExt, SuperblockStatus};
+use hdf5_pure_core::{PhysicalAddress, Superblock, SuperblockVersion};
 use rstest::rstest;
 use test_util::superblock::v0;
 use test_util::superblock::v2;

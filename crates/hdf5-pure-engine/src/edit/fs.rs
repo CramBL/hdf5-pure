@@ -13,6 +13,8 @@ use std::sync::Arc;
 #[cfg(test)]
 use std::sync::atomic::AtomicU64;
 
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
+use hdf5_pure_core::SuperblockStatusFlags;
 use hdf5_pure_core::SuperblockVersion;
 #[cfg(test)]
 use hdf5_pure_metadata::__private::superblock;
@@ -20,7 +22,6 @@ use hdf5_pure_metadata::__private::superblock;
 use super::OpeningBuffering;
 use super::OpeningSession;
 use super::PersistedFreeSpacePolicy;
-use super::SWMR_WRITE_FLAGS;
 use super::SyncPolicy;
 use super::WriteEngine;
 use crate::error::Error;
@@ -314,7 +315,7 @@ impl WriteEngine {
         }
         // The flag write invalidates facts even when accepted references overlap the superblock.
         opened.shared_table = None;
-        session.set_consistency_flags(SWMR_WRITE_FLAGS)?;
+        session.set_consistency_flags(SuperblockStatusFlags::swmr_write_marked())?;
         Ok(opened)
     }
 

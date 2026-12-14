@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ::test_util;
+use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::OffsetWidth;

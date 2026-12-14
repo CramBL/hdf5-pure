@@ -9,3 +9,4 @@ mod metadata_bytes;
 mod numeric_builders;
 mod ranges;
 mod source;
+mod superblock;

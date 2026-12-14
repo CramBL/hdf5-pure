@@ -2,10 +2,10 @@ use alloc::format;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::{self, SuperblockFields};
+use hdf5_pure_core::__private::{self, SuperblockFields, SuperblockStatus};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::Superblock;
-use hdf5_pure_core::{SuperblockStatus, SuperblockVersion};
+use hdf5_pure_core::SuperblockVersion;
 
 use super::write::{self, ADDRESS_COUNT};
 use crate::address::BaseAddress;

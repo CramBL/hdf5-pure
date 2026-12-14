@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use hdf5_pure::{AttrValue, Error, File, FileBuilder, FormatError, SuperblockStatusFlags};
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 use rstest::rstest;
 use test_util::attribute;
 use test_util::dataspace;

@@ -8,6 +8,7 @@
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::SuperblockStatusFlags;
 use hdf5_pure::{AttrValue, Error, File};
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 
 use test_util::superblock;
 use test_util_hdf5::assertion::StatusOpen;

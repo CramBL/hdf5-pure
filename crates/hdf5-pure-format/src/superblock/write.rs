@@ -1,8 +1,8 @@
 //! Checked encoder for version 2 and 3 superblocks.
 
+use hdf5_pure_core::__private::{SuperblockExt, SuperblockStatus};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::Superblock as CoreSuperblock;
-use hdf5_pure_core::SuperblockStatus;
 
 use crate::address::BaseAddress;
 use crate::address::DecodedRelativeAddress;
@@ -150,8 +150,8 @@ impl Superblock {
     /// Writes a version 3 superblock with two-byte addresses and four-byte lengths.
     ///
     /// ```
-    /// use hdf5_pure_core::__private::BaseAddressExt;
-    /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, RelativeAddress, SuperblockStatus};
+    /// use hdf5_pure_core::__private::{BaseAddressExt, SuperblockStatus};
+    /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, RelativeAddress};
     /// use hdf5_pure_format::FormatError;
     /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::__private::{FormatWidths, ModernSuperblockLayout};

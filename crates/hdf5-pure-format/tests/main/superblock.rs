@@ -1,7 +1,7 @@
-use hdf5_pure_core::__private::{FileRange, FileRegion, SuperblockFields};
+use hdf5_pure_core::__private::{FileRange, FileRegion, SuperblockFields, SuperblockStatus};
 use hdf5_pure_core::{
     BaseAddress, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress, Superblock,
-    SuperblockStatus, SuperblockVersion,
+    SuperblockVersion,
 };
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
