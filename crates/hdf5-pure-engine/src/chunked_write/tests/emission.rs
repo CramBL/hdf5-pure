@@ -68,7 +68,7 @@ fn writer_padding_rejects_an_end_before_its_position() {
 #[rstest]
 #[case::single_chunk(&[64], &[64], None, [16, 28], 17)]
 #[case::multiple_chunks(&[128], &[32], None, [17, 17], 17)]
-#[case::unlimited_axis(&[128], &[32], Some(&[MaxExtent::Unlimited][..]), [21, 21], 21)]
+#[case::unlimited_axis(&[128], &[32], Some(&[MaxExtent::unlimited()][..]), [21, 21], 21)]
 #[case::partial_edge(&[2, 3], &[2, 2], None, [18, 18], 18)]
 fn header_lengths_and_filter_parameters_match_geometry(
     #[case] shape: &[u64],
@@ -155,7 +155,7 @@ fn measuring_a_chunked_region_agrees_with_assembling_it() {
         (&[512], &[512], None),
         (&[4096], &[512], None),
         (&[4096], &[64], None),
-        (&[4096], &[512], Some(&[MaxExtent::Unlimited])),
+        (&[4096], &[512], Some(const { &[MaxExtent::unlimited()] })),
     ];
 
     for (shape, chunk_dims, maxshape) in cases {
@@ -256,7 +256,7 @@ fn chunked_data_len_matches_what_assemble_produces() {
                     support::chunked(&[chunk], &[])
                 };
                 let dims = [chunk];
-                let maxshape = unlimited.then_some([MaxExtent::Unlimited]);
+                let maxshape = unlimited.then_some([MaxExtent::unlimited()]);
                 let set = chunked_write::compress_chunks(
                     chunked_write::DEFAULT_WIDTHS,
                     &raw,
@@ -289,11 +289,11 @@ fn chunked_data_len_matches_what_assemble_produces() {
 #[case::single(&[64], &[64], None)]
 #[case::fixed(&[256], &[32], None)]
 #[case::fixed_paged(&[8_256], &[1], None)]
-#[case::extensible(&[256], &[32], Some(&[MaxExtent::Unlimited][..]))]
-#[case::extensible_blocks(&[2_048], &[8], Some(&[MaxExtent::Unlimited][..]))]
+#[case::extensible(&[256], &[32], Some(&[MaxExtent::unlimited()][..]))]
+#[case::extensible_blocks(&[2_048], &[8], Some(&[MaxExtent::unlimited()][..]))]
 #[case::partial(&[3, 5], &[2, 3], None)]
-#[case::maximum_grid(&[3, 5], &[2, 3], Some(&[MaxExtent::Fixed(8), MaxExtent::Fixed(12)][..]))]
-#[case::empty(&[0], &[8], Some(&[MaxExtent::Unlimited][..]))]
+#[case::maximum_grid(&[3, 5], &[2, 3], Some(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(12).unwrap()][..]))]
+#[case::empty(&[0], &[8], Some(&[MaxExtent::unlimited()][..]))]
 fn direct_emission_uses_retained_chunks_and_matches_assembly(
     #[case] shape: &[u64],
     #[case] chunk_dims: &[u64],

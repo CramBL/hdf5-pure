@@ -110,7 +110,7 @@ use hdf5_pure::{File, FileBuilder, FixedAscii, MaxExtent};
 let mut builder = FileBuilder::new();
 builder.create_dataset("labels")
     .with_data(&[FixedAscii::<4>::new("ab")?])
-    .with_maxshape(&[MaxExtent::Unlimited])
+    .with_maxshape(&[MaxExtent::unlimited()])
     .with_chunks(&[4]);
 builder.write(&path)?;
 

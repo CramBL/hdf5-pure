@@ -171,7 +171,7 @@ fn shape() -> Dataspace {
     Dataspace::new(
         DataspaceType::Simple,
         vec![10, 10],
-        Some(vec![MaxExtent::Unlimited, MaxExtent::Unlimited]),
+        Some(vec![MaxExtent::unlimited(), MaxExtent::unlimited()]),
     )
     .unwrap()
 }

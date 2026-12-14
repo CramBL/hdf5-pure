@@ -114,7 +114,7 @@ use crate::reader::Dataset;
 /// let mut builder = FileBuilder::new();
 /// builder.create_dataset("samples")
 ///     .with_i32_data(&[])
-///     .with_maxshape(&[MaxExtent::Unlimited])
+///     .with_maxshape(&[MaxExtent::unlimited()])
 ///     .with_chunks(&[4]);
 /// builder.write(&path)?;
 ///
@@ -141,7 +141,7 @@ use crate::reader::Dataset;
 /// let mut builder = FileBuilder::new();
 /// builder.create_dataset("d")
 ///     .with_i32_data(&[0])
-///     .with_maxshape(&[MaxExtent::Fixed(4)])
+///     .with_maxshape(&[MaxExtent::fixed(4)?])
 ///     .with_chunks(&[4]);
 /// builder.write(&path)?;
 /// let file = File::open_rw(&path)?;
@@ -400,7 +400,7 @@ impl fmt::Debug for BufferedAppender<'_> {
 /// let mut builder = FileBuilder::new();
 /// builder.create_dataset("samples")
 ///     .with_i32_data(&[])
-///     .with_maxshape(&[MaxExtent::Unlimited])
+///     .with_maxshape(&[MaxExtent::unlimited()])
 ///     .with_chunks(&[4]);
 /// builder.write(&path)?;
 ///
@@ -701,7 +701,7 @@ impl BufferState {
     /// and the immediate append.
     fn settle(&mut self, dataset: &mut Dataset, mark: usize) -> Result<(), Error> {
         let result = (|| {
-            if let MaxExtent::Fixed(maximum) = self.maximum {
+            if let Some(maximum) = self.maximum.size() {
                 let current = dataset.append_geometry()?.current_dim;
                 let remaining =
                     maximum
@@ -848,12 +848,12 @@ mod tests {
             .create_dataset("d")
             .with_i32_data(&[0, 1, 2, 3])
             .with_chunks(&[4])
-            .with_maxshape(&[MaxExtent::Unlimited]);
+            .with_maxshape(&[MaxExtent::unlimited()]);
         builder
             .create_dataset("other")
             .with_i32_data(&[0, 1, 2, 3])
             .with_chunks(&[4])
-            .with_maxshape(&[MaxExtent::Unlimited]);
+            .with_maxshape(&[MaxExtent::unlimited()]);
         builder.write(&path).unwrap();
         let before = std::fs::read(&path).unwrap();
         let file =
@@ -1190,7 +1190,7 @@ mod tests {
             .create_dataset("d")
             .with_i32_data(values)
             .with_chunks(&[chunk])
-            .with_maxshape(&[MaxExtent::Unlimited]);
+            .with_maxshape(&[MaxExtent::unlimited()]);
         builder.write(path).unwrap();
     }
 

@@ -102,7 +102,7 @@ fn reusable_space_stats_match_session_transitions(
         .create_dataset("log")
         .with_i32_data(&vec![1; 4_096])
         .with_chunks(&[4_096])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
         .with_i32_data(&vec![7; 16_384]);
@@ -238,7 +238,7 @@ fn reusable_sections_follow_commits_and_immediate_appends() {
         .create_dataset("log")
         .with_i32_data(&[1; 4_096])
         .with_chunks(&[4_096])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
         .with_i32_data(&vec![7; 16_384]);

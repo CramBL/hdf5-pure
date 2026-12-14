@@ -243,7 +243,7 @@ fn measure_partial_replacements(
     builder
         .create_dataset("d")
         .with_i32_data(&[1])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4096]);
     builder.write(path).unwrap();
     let file = File::open_rw_with_options(
@@ -400,7 +400,7 @@ fn measure_persistent_appends(
     }
     target
         .with_chunks(&[CHUNK as u64])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
         .with_u8_data(&vec![3; 2 * 1024 * 1024]);
@@ -599,7 +599,7 @@ fn reusable_space_stats_poll_without_allocating(
                     .with_i32_data(&[])
                     .with_shape(&[0])
                     .with_chunks(&[64])
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -1842,7 +1842,7 @@ fn one_append_costs_its_batch_not_the_dataset() {
         .create_dataset("t")
         .with_f64_data(&[0.0f64; CHUNK_ELEMS as usize])
         .with_shape(&[CHUNK_ELEMS])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK_ELEMS]);
     builder.write(&path).unwrap();
 
@@ -1935,7 +1935,7 @@ fn gathering_writes_does_not_recopy_what_it_holds() {
         .create_dataset("growing")
         .with_f64_data(&[1.0f64; CHUNK])
         .with_shape(&[CHUNK as u64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK as u64]);
     builder.write(&path).unwrap();
 
@@ -2010,7 +2010,7 @@ fn a_page_buffer_does_not_recopy_what_it_holds_across_operations() {
         .create_dataset("growing")
         .with_f64_data(&[1.0f64; CHUNK])
         .with_shape(&[CHUNK as u64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK as u64]);
     builder.write(&path).unwrap();
 
@@ -2142,7 +2142,7 @@ fn open_rw_of_a_persisting_fsm_file_does_not_allocate_the_file() {
         .create_dataset("samples")
         .with_u64_data(&data)
         .with_shape(&[data.len() as u64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK_ELEMS as u64]);
     builder.write(&path).unwrap();
     drop(data);
@@ -2300,7 +2300,7 @@ fn write_growing_fixture(path: &std::path::Path, datasets: usize, chunk_elems: u
             .create_dataset(&format!("d{i}"))
             .with_f64_data(&initial)
             .with_shape(&[chunk_elems])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[chunk_elems]);
     }
     builder.write(path).unwrap();
@@ -2797,7 +2797,7 @@ fn prepared_dataspace_uses_only_the_destination_allocation() {
     let maximum_dimensions = [7, u64::MAX];
     let dataspace = Dataspace::simple(
         dimensions.to_vec(),
-        Some(vec![MaxExtent::Fixed(7), MaxExtent::Unlimited]),
+        Some(vec![MaxExtent::fixed(7).unwrap(), MaxExtent::unlimited()]),
     )
     .unwrap();
     let expected =
@@ -2905,7 +2905,10 @@ fn repack_bounds_metadata_retention_and_preparation(
                 after.shape().unwrap(),
                 [u64::try_from(values.len()).unwrap()]
             );
-            assert_eq!(after.maxshape().unwrap(), Some(vec![MaxExtent::Unlimited]));
+            assert_eq!(
+                after.maxshape().unwrap(),
+                Some(vec![MaxExtent::unlimited()])
+            );
             assert_eq!(after.chunk_shape().unwrap(), Some(vec![16]));
             assert_eq!(
                 after.filter_pipeline().unwrap(),
@@ -2930,7 +2933,7 @@ fn write_repack_resource_tree(path: &Path, branches: usize) {
                 dataset
                     .with_i32_data(&repack_resource_values(index))
                     .with_chunks(&[16])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .set_attr("index", AttrValue::I32(i32::try_from(index).unwrap()));
                 if index.is_multiple_of(3) {
                     dataset.with_deflate(DeflateLevel::Six);
@@ -3169,7 +3172,7 @@ fn file_open_swmr_and_refresh_bound_memory_without_buffering_the_file() {
         .create_dataset("values")
         .with_f64_data(&data)
         .with_shape(&[ELEMENTS as u64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK as u64]);
     builder.write(&path).unwrap();
     drop(data);
@@ -3244,7 +3247,7 @@ fn swmr_writer_keeps_memory_bounded_on_large_file_and_appends() {
             .create_dataset("values")
             .with_f64_data(&seed)
             .with_shape(&[CHUNK_ELEMS * INITIAL_CHUNKS as u64])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[CHUNK_ELEMS]);
         builder.write(&path).unwrap();
     }

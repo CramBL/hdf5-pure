@@ -74,7 +74,7 @@ fn parsed_headers_read_metadata_again_after_an_in_place_change() {
         .create_dataset("values")
         .with_i32_data(&[])
         .with_chunks(&[2])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let mut dataset = file.dataset("values").unwrap();
@@ -212,7 +212,7 @@ fn buffered_replacement_failure_keeps_landed_prefix_and_live_storage(
     builder
         .create_dataset("d")
         .with_i32_data(&[0, 1, 2])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[512]);
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();
@@ -838,7 +838,7 @@ fn revalidation_fixture(path: &std::path::Path) {
         b.create_dataset(ds)
             .with_i32_data(&[0, 1])
             .with_shape(&[2])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
     }
     b.create_dataset("plain").with_i32_data(&[7, 8, 9]);
@@ -981,7 +981,7 @@ fn a_reference_handle_reads_until_a_commit_could_have_moved_its_object() {
     b.create_dataset("log")
         .with_i32_data(&[0, 1])
         .with_shape(&[2])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     b.create_dataset("refs").with_path_references(&["log"]);
     b.write(&path).unwrap();
@@ -1230,7 +1230,7 @@ fn an_edit_that_moves_no_header_leaves_a_reference_handle_reading(
         b.create_dataset(ds)
             .with_i32_data(&[0, 1])
             .with_shape(&[2])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
     }
     b.create_dataset("refs").with_path_references(&["log"]);
@@ -3113,7 +3113,7 @@ fn every_read_write_open_carries_the_fapl_sync_policy() {
         b.create_dataset("d")
             .with_i32_data(&[1, 2, 3, 4])
             .with_shape(&[4])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[2]);
         b.write(&path).unwrap();
         path
@@ -3483,7 +3483,7 @@ fn close_and_drop_force_their_barrier_under_every_policy() {
         b.create_dataset("d")
             .with_i32_data(&(0..8).collect::<Vec<_>>())
             .with_shape(&[8])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
         // The persisting fixture requires manager settlement during ordinary teardown.
         b.with_file_space_settings(

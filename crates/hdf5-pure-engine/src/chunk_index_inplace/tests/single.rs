@@ -209,7 +209,7 @@ fn single_chunk_filtered_lengths_fail_before_payload_allocation() {
             bytes[..20_000].to_vec(),
             1,
         )
-        .with_maxshape(&[MaxExtent::Fixed(4)])
+        .with_maxshape(&[MaxExtent::fixed(4).unwrap()])
         .with_chunks(&[4])
         .with_deflate(DeflateLevel::One);
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
@@ -376,12 +376,12 @@ fn single_chunk_overlapping_live_storage_is_rejected_before_publication(#[case] 
     builder
         .create_dataset("d")
         .with_i32_data(&[0])
-        .with_maxshape(&[MaxExtent::Fixed(4)])
+        .with_maxshape(&[MaxExtent::fixed(4).unwrap()])
         .with_chunks(&[4]);
     builder
         .create_dataset("other")
         .with_i32_data(&[7])
-        .with_maxshape(&[MaxExtent::Fixed(4)])
+        .with_maxshape(&[MaxExtent::fixed(4).unwrap()])
         .with_chunks(&[4]);
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
     let root = store.superblock.root_group_address().get();
@@ -696,12 +696,12 @@ fn single_chunk_plans_reject_a_different_dataset_before_allocating() {
     builder
         .create_dataset("d")
         .with_i32_data(&[0])
-        .with_maxshape(&[MaxExtent::Fixed(4)])
+        .with_maxshape(&[MaxExtent::fixed(4).unwrap()])
         .with_chunks(&[4]);
     builder
         .create_dataset("other")
         .with_i32_data(&[7])
-        .with_maxshape(&[MaxExtent::Fixed(4)])
+        .with_maxshape(&[MaxExtent::fixed(4).unwrap()])
         .with_chunks(&[4]);
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
     let address = dataset_address(&store);
@@ -758,7 +758,7 @@ fn fixture_chunk(widths: FormatWidths, filtered: bool, chunk: u64) -> WindowProb
     let target = builder
         .create_dataset("d")
         .with_i32_data(&[0])
-        .with_maxshape(&[MaxExtent::Fixed(chunk)])
+        .with_maxshape(&[MaxExtent::fixed(chunk).unwrap()])
         .with_chunks(&[chunk]);
     if filtered {
         target.with_deflate(DeflateLevel::One);

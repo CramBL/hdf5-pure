@@ -100,7 +100,7 @@ fn mixed_reservations_stream_identically(
             vec![f64_chunk(&[1.0, 2.0]), f64_chunk(&[3.0, 4.0])],
             &[4],
             &[2],
-            Some(&[MaxExtent::Unlimited]),
+            Some(&[MaxExtent::unlimited()]),
             Arc::clone(chunk_calls),
             None,
         );
@@ -740,7 +740,7 @@ fn streamed_equals_buffered_across_index_variants() {
         vec![f64_chunk(&[1.0, 2.0]), f64_chunk(&[3.0, 4.0])],
         &[4],
         &[2],
-        Some(&[MaxExtent::Unlimited]),
+        Some(&[MaxExtent::unlimited()]),
         &[1.0, 2.0, 3.0, 4.0],
     );
 }

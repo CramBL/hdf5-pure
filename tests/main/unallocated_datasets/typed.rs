@@ -64,7 +64,7 @@ fn typed_declarations_preserve_independently_configured_settings(
         }
         schema
             .with_chunks(&[2, 2])
-            .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(4)])
+            .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(4).unwrap()])
             .with_fletcher32()
             .with_fill_value(-7_i32)
             .with_fill_time(fill_time)
@@ -79,7 +79,7 @@ fn typed_declarations_preserve_independently_configured_settings(
     assert_eq!(schema.shape().unwrap(), [0, 4]);
     assert_eq!(
         schema.maxshape().unwrap(),
-        Some(vec![MaxExtent::Unlimited, MaxExtent::Fixed(4)])
+        Some(vec![MaxExtent::unlimited(), MaxExtent::fixed(4).unwrap()])
     );
     assert_eq!(schema.chunk_shape().unwrap(), Some(vec![2, 2]));
     assert_eq!(schema.filters().unwrap(), [FilterId::Fletcher32]);

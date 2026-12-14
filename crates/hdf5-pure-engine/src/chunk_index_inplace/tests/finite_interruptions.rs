@@ -22,7 +22,7 @@ pub(super) fn allocated(widths: FormatWidths, maximum: u64, filtered: bool) -> V
     let dataset = builder
         .create_dataset("d")
         .with_i32_data(&[0])
-        .with_maxshape(&[MaxExtent::Fixed(maximum)])
+        .with_maxshape(&[MaxExtent::fixed(maximum).unwrap()])
         .with_chunks(&[4]);
     if filtered {
         dataset.with_deflate(DeflateLevel::One);

@@ -6,7 +6,7 @@ use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::width::LengthWidth;
 
-use super::shape::{self, Dataspace, DataspaceType};
+use super::shape::{Dataspace, DataspaceType};
 
 /// A dataspace header and its complete dimension lists borrowed from the input.
 ///
@@ -53,7 +53,7 @@ impl StoredDataspace<'_> {
                 Kind::VersionTwo(space_type) => space_type,
             },
             current.collect(|value| value),
-            maxima.map(|fields| fields.collect(shape::max_extent_from_length)),
+            maxima.map(|fields| fields.collect(hdf5_pure_core::__private::max_extent_from_length)),
         )
     }
 }

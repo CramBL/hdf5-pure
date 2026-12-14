@@ -270,7 +270,7 @@ pub(super) fn record(
                 .create_dataset("d")
                 .with_i32_data(&[0, 1, 2, 3])
                 .with_chunks(&[4])
-                .with_maxshape(&[MaxExtent::Unlimited]);
+                .with_maxshape(&[MaxExtent::unlimited()]);
             builder.write(path).unwrap();
             false
         }

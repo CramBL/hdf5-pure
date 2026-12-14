@@ -59,10 +59,10 @@ fn filtered_creation_matches_c_written_chunks_and_streaming_output(
             let mut maxshape = maximum
                 .iter()
                 .copied()
-                .map(MaxExtent::Fixed)
+                .map(|v| MaxExtent::fixed(v).unwrap())
                 .collect::<Vec<_>>();
             if unlimited {
-                maxshape[0] = MaxExtent::Unlimited;
+                maxshape[0] = MaxExtent::unlimited();
             }
             dataset.with_maxshape(&maxshape);
         }

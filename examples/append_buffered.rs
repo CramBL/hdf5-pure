@@ -33,7 +33,7 @@ fn main() {
         .create_dataset("samples")
         .with_i32_data(&[])
         .with_shape(&[0])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK])
         .with_shuffle()
         .with_deflate(DeflateLevel::Six);

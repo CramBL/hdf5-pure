@@ -33,7 +33,10 @@ fn metadata_fields_use_independent_file_widths(
     let wire = Widths::new(usize::from(offsets.get()), usize::from(lengths.get()));
     let space = Dataspace::simple(
         vec![3, 5],
-        Some(vec![MaxExtent::Fixed(7), MaxExtent::Fixed(9)]),
+        Some(vec![
+            MaxExtent::fixed(7).unwrap(),
+            MaxExtent::fixed(9).unwrap(),
+        ]),
     )
     .unwrap();
     assert_eq!(
@@ -193,7 +196,8 @@ fn dataspace_dimensions_preserve_the_selected_length_width(
     #[case] width: LengthWidth,
     #[case] value: u64,
 ) {
-    let dataspace = Dataspace::simple(vec![value], Some(vec![MaxExtent::Fixed(value)])).unwrap();
+    let dataspace =
+        Dataspace::simple(vec![value], Some(vec![MaxExtent::fixed(value).unwrap()])).unwrap();
     let expected = dataspace::VersionTwo::simple(
         Widths::new(8, usize::from(width.get())),
         &[value],
@@ -283,7 +287,7 @@ fn bounded_dataspace_encoding_checks_capacity_before_writing(
     let maxima = [0x2345, 3];
     let dataspace = Dataspace::simple(
         dimensions.to_vec(),
-        store_maxima.then(|| maxima.map(MaxExtent::Fixed).to_vec()),
+        store_maxima.then(|| maxima.map(|v| MaxExtent::fixed(v).unwrap()).to_vec()),
     )
     .unwrap();
     let expected = dataspace::VersionTwo::simple(
@@ -343,26 +347,27 @@ fn construction_rejects_rank_inconsistent_with_dataspace_type(
 }
 
 #[rstest]
-#[case::missing_maximum(&[0], Some([].as_slice()))]
-#[case::extra_maximum(&[0], Some([MaxExtent::Fixed(1), MaxExtent::Fixed(2)].as_slice()))]
+#[case::missing_maximum(&[0], Some(vec![]))]
+#[case::extra_maximum(&[0], Some(vec![MaxExtent::fixed(1).unwrap(), MaxExtent::fixed(2).unwrap()]))]
 fn construction_rejects_maximum_dimensions_with_a_different_rank(
     #[case] dimensions: &[u64],
-    #[case] maxima: Option<&[MaxExtent]>,
+    #[case] maxima: Option<Vec<MaxExtent>>,
 ) {
-    let dataspace = Dataspace::simple(dimensions.to_vec(), maxima.map(<[MaxExtent]>::to_vec));
+    let maximum_count = maxima.as_ref().map(Vec::len);
+    let dataspace = Dataspace::simple(dimensions.to_vec(), maxima);
     assert_eq!(
         dataspace.unwrap_err(),
         FormatError::InvalidDataspaceDimensionCount {
             rank: 1,
             dimensions: dimensions.len(),
-            maximum_dimensions: maxima.map(<[MaxExtent]>::len),
+            maximum_dimensions: maximum_count,
         },
     );
 }
 
 #[test]
 fn unlimited_encodes_an_eight_byte_all_ones_maximum() {
-    let maximum = MaxExtent::Unlimited;
+    let maximum = MaxExtent::unlimited();
     let dataspace = Dataspace::simple(vec![0], Some(vec![maximum])).unwrap();
     let expected = dataspace::VersionTwo::simple(Widths::EIGHT, &[0], Some(&[u64::MAX])).build();
     assert_eq!(
@@ -375,23 +380,23 @@ fn unlimited_encodes_an_eight_byte_all_ones_maximum() {
         Dataspace::parse(&expected, LengthWidth::Eight)
             .unwrap()
             .max_dimensions(),
-        Some([MaxExtent::Unlimited].as_slice()),
+        Some([MaxExtent::unlimited()].as_slice()),
     );
 }
 
 #[rstest]
 #[case::dimension_two(LengthWidth::Two, 0x1_0000, None, 0x1_0000)]
 #[case::dimension_four(LengthWidth::Four, 0x1_0000_0000, None, 0x1_0000_0000)]
-#[case::maximum_two(LengthWidth::Two, 0, Some(MaxExtent::Fixed(0x1_0000)), 0x1_0000)]
+#[case::maximum_two(LengthWidth::Two, 0, Some(MaxExtent::fixed(0x1_0000).unwrap()), 0x1_0000)]
 #[case::maximum_four(
     LengthWidth::Four,
     0,
-    Some(MaxExtent::Fixed(0x1_0000_0000)),
+    Some(MaxExtent::fixed(0x1_0000_0000).unwrap()),
     0x1_0000_0000
 )]
-#[case::unlimited_two(LengthWidth::Two, 0, Some(MaxExtent::Unlimited), u64::MAX)]
-#[case::unlimited_four(LengthWidth::Four, 0, Some(MaxExtent::Unlimited), u64::MAX)]
-#[case::current_before_maximum(LengthWidth::Two, 0x1_0000, Some(MaxExtent::Unlimited), 0x1_0000)]
+#[case::unlimited_two(LengthWidth::Two, 0, Some(MaxExtent::unlimited()), u64::MAX)]
+#[case::unlimited_four(LengthWidth::Four, 0, Some(MaxExtent::unlimited()), u64::MAX)]
+#[case::current_before_maximum(LengthWidth::Two, 0x1_0000, Some(MaxExtent::unlimited()), 0x1_0000)]
 fn dataspace_fields_outside_the_length_width_are_rejected(
     #[case] width: LengthWidth,
     #[case] dimension: u64,
@@ -409,15 +414,15 @@ fn dataspace_fields_outside_the_length_width_are_rejected(
 }
 
 #[rstest]
-#[case::two(LengthWidth::Two, MaxExtent::Fixed(0xffff))]
-#[case::four(LengthWidth::Four, MaxExtent::Fixed(0xffff_ffff))]
-#[case::eight(LengthWidth::Eight, MaxExtent::Unlimited)]
+#[case::two(LengthWidth::Two, MaxExtent::fixed(0xffff).unwrap())]
+#[case::four(LengthWidth::Four, MaxExtent::fixed(0xffff_ffff).unwrap())]
+#[case::eight(LengthWidth::Eight, MaxExtent::unlimited())]
 fn unlimited_maxima_are_stored_as_the_value_an_all_ones_field_reads(
     #[case] width: LengthWidth,
     #[case] stored: MaxExtent,
 ) {
     assert_eq!(
-        format::stored_max_extent(width, MaxExtent::Unlimited),
+        format::stored_max_extent(width, MaxExtent::unlimited()),
         stored
     );
     let mut all_ones = dataspace::v2(
@@ -443,7 +448,7 @@ fn stored_maxima_reject_a_dimension_outside_the_length_width(
     #[case] dimension: u64,
 ) {
     assert_eq!(
-        format::stored_max_dimensions(width, &[1, dimension], vec![MaxExtent::Unlimited; 2])
+        format::stored_max_dimensions(width, &[1, dimension], vec![MaxExtent::unlimited(); 2])
             .unwrap_err(),
         FormatError::LengthTooLarge {
             length: dimension,

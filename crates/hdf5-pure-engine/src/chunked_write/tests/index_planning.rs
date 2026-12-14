@@ -65,7 +65,7 @@ fn an_unallocated_dataset_plans_no_chunks_over_the_shape_it_declares() {
         chunked_write::DEFAULT_WIDTHS,
         &shape,
         &chunk,
-        Some(&[MaxExtent::Unlimited]),
+        Some(&[MaxExtent::unlimited()]),
         400,
         false,
         StorageAllocation::Unallocated,
@@ -76,10 +76,10 @@ fn an_unallocated_dataset_plans_no_chunks_over_the_shape_it_declares() {
 }
 
 #[rstest]
-#[case::explicit_empty(StorageAllocation::Unallocated, &[0], &[4], Some(&[MaxExtent::Unlimited][..]), true)]
-#[case::rotated_empty(StorageAllocation::Unallocated, &[3, 0], &[2, 4], Some(&[MaxExtent::Fixed(3), MaxExtent::Unlimited][..]), true)]
-#[case::ordinary_empty(StorageAllocation::Allocated, &[0], &[4], Some(&[MaxExtent::Unlimited][..]), false)]
-#[case::nonempty_schema(StorageAllocation::Unallocated, &[7], &[4], Some(&[MaxExtent::Unlimited][..]), false)]
+#[case::explicit_empty(StorageAllocation::Unallocated, &[0], &[4], Some(&[MaxExtent::unlimited()][..]), true)]
+#[case::rotated_empty(StorageAllocation::Unallocated, &[3, 0], &[2, 4], Some(&[MaxExtent::fixed(3).unwrap(), MaxExtent::unlimited()][..]), true)]
+#[case::ordinary_empty(StorageAllocation::Allocated, &[0], &[4], Some(&[MaxExtent::unlimited()][..]), false)]
+#[case::nonempty_schema(StorageAllocation::Unallocated, &[7], &[4], Some(&[MaxExtent::unlimited()][..]), false)]
 #[case::fixed_schema(StorageAllocation::Unallocated, &[0], &[4], None, true)]
 fn chunk_index_storage_matches_the_requested_allocation(
     #[case] allocation: StorageAllocation,
@@ -177,7 +177,7 @@ fn the_index_bound_counts_unused_bytes_rather_than_slots(
         chunked_write::DEFAULT_WIDTHS,
         &[1],
         &[1],
-        Some(&[MaxExtent::Fixed(widest)]),
+        Some(&[MaxExtent::fixed(widest).unwrap()]),
         chunk_bytes,
         has_filters,
         StorageAllocation::Allocated,
@@ -190,7 +190,7 @@ fn the_index_bound_counts_unused_bytes_rather_than_slots(
         chunked_write::DEFAULT_WIDTHS,
         &[1],
         &[1],
-        Some(&[MaxExtent::Fixed(widest + 1)]),
+        Some(&[MaxExtent::fixed(widest + 1).unwrap()]),
         chunk_bytes,
         has_filters,
         StorageAllocation::Allocated,
@@ -215,7 +215,7 @@ fn growth_along_the_indexed_dimension_leaves_no_unused_slots() {
         chunked_write::DEFAULT_WIDTHS,
         &[8, 8],
         &[4, 4],
-        Some(&[MaxExtent::Unlimited, MaxExtent::Fixed(8)]),
+        Some(&[MaxExtent::unlimited(), MaxExtent::fixed(8).unwrap()]),
         64,
         false,
         StorageAllocation::Allocated,
@@ -240,7 +240,7 @@ fn an_extensible_array_rejects_a_chunk_past_the_slots_it_can_address() {
             chunked_write::DEFAULT_WIDTHS,
             &[2, 1],
             &[1, 1],
-            Some(&[MaxExtent::Unlimited, MaxExtent::Fixed(stride)]),
+            Some(&[MaxExtent::unlimited(), MaxExtent::fixed(stride).unwrap()]),
             4,
             false,
             StorageAllocation::Allocated,

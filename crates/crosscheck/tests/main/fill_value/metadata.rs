@@ -51,7 +51,7 @@ fn creation_requests_preserve_reference_values_and_metadata(
             .with_i32_data(&values)
             .with_shape(&[2, 3])
             .with_chunks(&[2, 2])
-            .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(3)])
+            .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()])
             .with_fill_value(-7_i32)
             .with_fill_time(fill_time)
             .set_attr("note", AttrValue::VarLenString("prepared attribute".into()));

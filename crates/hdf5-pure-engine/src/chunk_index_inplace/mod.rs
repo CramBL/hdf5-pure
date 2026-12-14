@@ -482,9 +482,13 @@ impl AppendIndex {
     /// Returns the first dimension's maximum extent for append preflight.
     pub(crate) fn maximum(&self) -> MaxExtent {
         match self {
-            Self::Allocated(_) | Self::Unallocated(_) => MaxExtent::Unlimited,
-            Self::Fixed(index) => MaxExtent::Fixed(index.geometry.maximum),
-            Self::Single(index) => MaxExtent::Fixed(index.geometry.maximum),
+            Self::Allocated(_) | Self::Unallocated(_) => MaxExtent::unlimited(),
+            Self::Fixed(index) => {
+                hdf5_pure_core::__private::max_extent_from_length(index.geometry.maximum)
+            }
+            Self::Single(index) => {
+                hdf5_pure_core::__private::max_extent_from_length(index.geometry.maximum)
+            }
         }
     }
 
@@ -785,7 +789,7 @@ impl Located {
         let current_dim = dataspace.dimensions()[0];
         let maximum = dataspace
             .max_dimensions()
-            .map_or(MaxExtent::Fixed(current_dim), |maximum| maximum[0]);
+            .map_or(Some(current_dim), |maximum| maximum[0].size());
         let dimension = ObjectHeaderField::new(dataspace_msg, dimension_fields)?;
         metadata::require_range(file, dimension.chunk)?;
 
@@ -798,7 +802,7 @@ impl Located {
         match &fields {
             Some(ChunkIndexFields::SingleChunk(_) | ChunkIndexFields::FixedArray { .. }) => {}
             Some(ChunkIndexFields::ExtensibleArray(_)) => {
-                if maximum != MaxExtent::Unlimited {
+                if maximum.is_some() {
                     return Err(unsupported(
                         "an extensible-array index requires an unlimited maximum",
                     ));
@@ -870,7 +874,7 @@ impl Located {
             }),
         ) = (&layout, &fields)
         {
-            let MaxExtent::Fixed(maximum) = maximum else {
+            let Some(maximum) = maximum else {
                 return Err(unsupported("a fixed-array index requires a finite maximum"));
             };
             return Ok(LocateResult {
@@ -906,7 +910,7 @@ impl Located {
             Some(ChunkIndexFields::SingleChunk(field)),
         ) = (&layout, &fields)
         {
-            let MaxExtent::Fixed(maximum) = maximum else {
+            let Some(maximum) = maximum else {
                 return Err(unsupported(
                     "a single-chunk index requires a finite maximum",
                 ));
@@ -3041,7 +3045,7 @@ mod tests {
             .create_dataset("d")
             .with_i32_data(&[0, 1, 2])
             .with_shape(&[3])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
         let mut store = WindowProbeStore::open(builder.finish().unwrap());
         let walk = walk_v2_object_header(
@@ -3270,7 +3274,7 @@ mod tests {
             .create_dataset("d")
             .with_i32_data(&[0, 1, 2])
             .with_shape(&[3])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
         let mut store = WindowProbeStore::open(builder.finish().unwrap());
         store.data.resize(65_530, 0);
@@ -3451,7 +3455,7 @@ mod tests {
         let dataset = builder
             .create_dataset("d")
             .with_unallocated_storage(crate::make_i32_type(), &[dimension])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
         if filtered {
             dataset.with_fletcher32();
@@ -3482,7 +3486,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::rank_two(&[0, 2], &[4, 2], &[MaxExtent::Unlimited, MaxExtent::Fixed(2)], "only rank-1 datasets are supported")]
+    #[case::rank_two(&[0, 2], &[4, 2], &[MaxExtent::unlimited(), MaxExtent::fixed(2).unwrap()], "only rank-1 datasets are supported")]
     fn empty_index_eligibility_rejects_unsupported_dataspaces(
         #[case] shape: &[u64],
         #[case] chunk: &[u64],
@@ -3662,7 +3666,7 @@ mod tests {
             .create_dataset("d")
             .with_i32_data(&(0..n).collect::<Vec<_>>())
             .with_shape(&[u64::try_from(n).unwrap()])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[1]);
         if filtered {
             dataset.with_deflate(DeflateLevel::One);
@@ -4228,7 +4232,7 @@ mod tests {
         b.create_dataset("d")
             .with_i32_data(&data)
             .with_shape(&[n as u64])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[chunk]);
         b.finish().unwrap()
     }
@@ -5166,7 +5170,7 @@ mod tests {
         b.create_dataset("d")
             .with_i32_data(&(0..4096).collect::<Vec<_>>())
             .with_shape(&[4096])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4])
             .with_deflate(DeflateLevel::One);
         b.write(&path).unwrap();
@@ -5299,7 +5303,7 @@ mod tests {
             builder
                 .create_dataset(name)
                 .with_f64_data(&[1.46, 1.56])
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .with_create_properties(
                     DatasetCreateProperties::new()
                         .with_chunks(&[4])
@@ -5407,7 +5411,7 @@ mod tests {
         builder
             .create_dataset("d")
             .with_i32_data(&[0])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[512])
             .with_deflate(DeflateLevel::Six);
         let mut store = WindowProbeStore::open(builder.finish().unwrap());
@@ -5653,7 +5657,7 @@ mod tests {
                 .create_dataset("d")
                 .with_i32_data(&EDGE_INITIAL)
                 .with_shape(&[6])
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[4])
                 .with_fill_value(EDGE_FILL);
             match self {

@@ -44,9 +44,9 @@ fn cases() -> Vec<Case> {
             &[7],
             &[3],
             &[
-                &[MaxExtent::Fixed(7)][..],
-                &[MaxExtent::Fixed(16)][..],
-                &[MaxExtent::Unlimited][..],
+                &[MaxExtent::fixed(7).unwrap()][..],
+                &[MaxExtent::fixed(16).unwrap()][..],
+                &[MaxExtent::unlimited()][..],
             ],
         ),
         (
@@ -54,9 +54,9 @@ fn cases() -> Vec<Case> {
             &[3],
             &[4],
             &[
-                &[MaxExtent::Fixed(3)][..],
-                &[MaxExtent::Fixed(8)][..],
-                &[MaxExtent::Unlimited][..],
+                &[MaxExtent::fixed(3).unwrap()][..],
+                &[MaxExtent::fixed(8).unwrap()][..],
+                &[MaxExtent::unlimited()][..],
             ],
         ),
         (
@@ -64,14 +64,14 @@ fn cases() -> Vec<Case> {
             &[3, 3],
             &[2, 2],
             &[
-                &[MaxExtent::Fixed(3), MaxExtent::Fixed(3)][..],
-                &[MaxExtent::Fixed(8), MaxExtent::Fixed(3)][..],
-                &[MaxExtent::Fixed(3), MaxExtent::Fixed(8)][..],
-                &[MaxExtent::Fixed(8), MaxExtent::Fixed(8)][..],
-                &[MaxExtent::Unlimited, MaxExtent::Fixed(3)][..],
-                &[MaxExtent::Fixed(3), MaxExtent::Unlimited][..],
-                &[MaxExtent::Unlimited, MaxExtent::Fixed(8)][..],
-                &[MaxExtent::Fixed(8), MaxExtent::Unlimited][..],
+                &[MaxExtent::fixed(3).unwrap(), MaxExtent::fixed(3).unwrap()][..],
+                &[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(3).unwrap()][..],
+                &[MaxExtent::fixed(3).unwrap(), MaxExtent::fixed(8).unwrap()][..],
+                &[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(8).unwrap()][..],
+                &[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()][..],
+                &[MaxExtent::fixed(3).unwrap(), MaxExtent::unlimited()][..],
+                &[MaxExtent::unlimited(), MaxExtent::fixed(8).unwrap()][..],
+                &[MaxExtent::fixed(8).unwrap(), MaxExtent::unlimited()][..],
             ],
         ),
         (
@@ -79,10 +79,10 @@ fn cases() -> Vec<Case> {
             &[3, 3],
             &[4, 4],
             &[
-                &[MaxExtent::Fixed(3), MaxExtent::Fixed(3)][..],
-                &[MaxExtent::Fixed(8), MaxExtent::Fixed(8)][..],
-                &[MaxExtent::Unlimited, MaxExtent::Fixed(3)][..],
-                &[MaxExtent::Fixed(3), MaxExtent::Unlimited][..],
+                &[MaxExtent::fixed(3).unwrap(), MaxExtent::fixed(3).unwrap()][..],
+                &[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(8).unwrap()][..],
+                &[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()][..],
+                &[MaxExtent::fixed(3).unwrap(), MaxExtent::unlimited()][..],
             ],
         ),
         (
@@ -91,54 +91,54 @@ fn cases() -> Vec<Case> {
             &[1, 2, 2],
             &[
                 &[
-                    MaxExtent::Fixed(2),
-                    MaxExtent::Fixed(3),
-                    MaxExtent::Fixed(4),
+                    MaxExtent::fixed(2).unwrap(),
+                    MaxExtent::fixed(3).unwrap(),
+                    MaxExtent::fixed(4).unwrap(),
                 ][..],
                 &[
-                    MaxExtent::Fixed(4),
-                    MaxExtent::Fixed(3),
-                    MaxExtent::Fixed(4),
+                    MaxExtent::fixed(4).unwrap(),
+                    MaxExtent::fixed(3).unwrap(),
+                    MaxExtent::fixed(4).unwrap(),
                 ][..],
                 &[
-                    MaxExtent::Fixed(2),
-                    MaxExtent::Fixed(6),
-                    MaxExtent::Fixed(4),
+                    MaxExtent::fixed(2).unwrap(),
+                    MaxExtent::fixed(6).unwrap(),
+                    MaxExtent::fixed(4).unwrap(),
                 ][..],
                 &[
-                    MaxExtent::Fixed(2),
-                    MaxExtent::Fixed(3),
-                    MaxExtent::Fixed(8),
+                    MaxExtent::fixed(2).unwrap(),
+                    MaxExtent::fixed(3).unwrap(),
+                    MaxExtent::fixed(8).unwrap(),
                 ][..],
                 &[
-                    MaxExtent::Fixed(4),
-                    MaxExtent::Fixed(6),
-                    MaxExtent::Fixed(8),
+                    MaxExtent::fixed(4).unwrap(),
+                    MaxExtent::fixed(6).unwrap(),
+                    MaxExtent::fixed(8).unwrap(),
                 ][..],
                 &[
-                    MaxExtent::Unlimited,
-                    MaxExtent::Fixed(3),
-                    MaxExtent::Fixed(4),
+                    MaxExtent::unlimited(),
+                    MaxExtent::fixed(3).unwrap(),
+                    MaxExtent::fixed(4).unwrap(),
                 ][..],
                 &[
-                    MaxExtent::Fixed(2),
-                    MaxExtent::Unlimited,
-                    MaxExtent::Fixed(4),
+                    MaxExtent::fixed(2).unwrap(),
+                    MaxExtent::unlimited(),
+                    MaxExtent::fixed(4).unwrap(),
                 ][..],
                 &[
-                    MaxExtent::Fixed(2),
-                    MaxExtent::Fixed(3),
-                    MaxExtent::Unlimited,
+                    MaxExtent::fixed(2).unwrap(),
+                    MaxExtent::fixed(3).unwrap(),
+                    MaxExtent::unlimited(),
                 ][..],
                 &[
-                    MaxExtent::Unlimited,
-                    MaxExtent::Fixed(6),
-                    MaxExtent::Fixed(8),
+                    MaxExtent::unlimited(),
+                    MaxExtent::fixed(6).unwrap(),
+                    MaxExtent::fixed(8).unwrap(),
                 ][..],
                 &[
-                    MaxExtent::Fixed(4),
-                    MaxExtent::Fixed(6),
-                    MaxExtent::Unlimited,
+                    MaxExtent::fixed(4).unwrap(),
+                    MaxExtent::fixed(6).unwrap(),
+                    MaxExtent::unlimited(),
                 ][..],
             ],
         ),
@@ -291,7 +291,7 @@ fn pure_reads_an_implicit_index_numbered_over_the_maximum_grid() {
     let src = dir.path().join("implicit.h5");
     let dst = dir.path().join("repacked.h5");
     let shape = [4u64, 4];
-    let maxshape = [MaxExtent::Fixed(4), MaxExtent::Fixed(8)];
+    let maxshape = [MaxExtent::fixed(4).unwrap(), MaxExtent::fixed(8).unwrap()];
     let expected = values(&shape);
     c_write_early_allocated(&src, &shape, &[2, 2], &maxshape);
 
@@ -379,13 +379,13 @@ fn one_stored_chunk_with_room_for_more_is_not_the_single_chunk_layout() {
         &fixed,
         &[3, 3],
         &[4, 4],
-        &[MaxExtent::Fixed(3), MaxExtent::Fixed(3)],
+        &[MaxExtent::fixed(3).unwrap(), MaxExtent::fixed(3).unwrap()],
     );
     pure_write(
         &growable,
         &[3, 3],
         &[4, 4],
-        &[MaxExtent::Fixed(8), MaxExtent::Fixed(8)],
+        &[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(8).unwrap()],
     );
 
     let kind = |p: &std::path::Path| {
@@ -418,7 +418,7 @@ fn two_unlimited_dimensions_are_refused() {
     b.create_dataset("d")
         .with_u32_data(&values(&[3, 3]))
         .with_shape(&[3, 3])
-        .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::unlimited()])
         .with_chunks(&[2, 2]);
     let err = b.write(&path).unwrap_err();
     let Error::Format(error) = err else {
@@ -454,7 +454,7 @@ fn two_unlimited_dimensions_are_refused_in_a_session_too() {
             .create_dataset("d", |b| {
                 b.with_u32_data(&values(&[3, 3]))
                     .with_shape(&[3, 3])
-                    .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::unlimited()])
                     .with_chunks(&[2, 2]);
             })
             .unwrap_err();
@@ -498,7 +498,10 @@ fn a_maximum_shape_needing_a_mostly_empty_index_is_refused() {
     b.create_dataset("d")
         .with_u32_data(&values(&[3, 3]))
         .with_shape(&[3, 3])
-        .with_maxshape(&[MaxExtent::Fixed(2_000_000), MaxExtent::Fixed(2_000_000)])
+        .with_maxshape(&[
+            MaxExtent::fixed(2_000_000).unwrap(),
+            MaxExtent::fixed(2_000_000).unwrap(),
+        ])
         .with_chunks(&[2, 2]);
     let err = b.write(&path).unwrap_err();
     let Error::Format(error) = err else {
@@ -515,7 +518,7 @@ fn a_maximum_shape_needing_a_mostly_empty_index_is_refused() {
     b.create_dataset("d")
         .with_u32_data(&values(&[3, 3]))
         .with_shape(&[3, 3])
-        .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(3)])
+        .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()])
         .with_chunks(&[2, 2]);
     b.write(&path).unwrap();
     assert_eq!(dataset::read_libhdf5::<u32>(&path, "d"), values(&[3, 3]));
@@ -528,7 +531,7 @@ fn a_maximum_shape_needing_a_mostly_empty_index_is_refused() {
     b.create_dataset("d")
         .with_u32_data(&values(&[8, 8]))
         .with_shape(&[8, 8])
-        .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(131_072)])
+        .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(131_072).unwrap()])
         .with_chunks(&[1, 1]);
     b.write(&path).unwrap();
     assert_eq!(dataset::read_libhdf5::<u32>(&path, "d"), values(&[8, 8]));
@@ -552,7 +555,7 @@ fn repack_of_a_c_written_sparse_dataset_stays_the_same_order_of_size() {
             &src,
             &shape,
             &[1, 1],
-            &[MaxExtent::Unlimited, MaxExtent::Fixed(wide)],
+            &[MaxExtent::unlimited(), MaxExtent::fixed(wide).unwrap()],
         );
         hdf5_pure::repack(&src, &dst, &hdf5_pure::RepackOptions::new()).unwrap();
 
@@ -622,7 +625,7 @@ fn repack_preserves_a_resizable_multidimensional_dataset() {
     b.create_dataset("d")
         .with_u32_data(&data)
         .with_shape(&[8, 8])
-        .with_maxshape(&[MaxExtent::Fixed(8), MaxExtent::Fixed(16)])
+        .with_maxshape(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(16).unwrap()])
         .with_chunks(&[4, 4])
         .with_deflate(DeflateLevel::Six);
     b.write(&src).unwrap();
@@ -657,7 +660,7 @@ fn a_shrinking_inplace_overwrite_keeps_each_chunk_in_its_slot() {
     b.create_dataset("d")
         .with_u32_data(&noisy)
         .with_shape(&[8, 8])
-        .with_maxshape(&[MaxExtent::Fixed(8), MaxExtent::Fixed(16)])
+        .with_maxshape(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(16).unwrap()])
         .with_chunks(&[4, 4])
         .with_deflate(DeflateLevel::Six);
     b.write(&path).unwrap();
@@ -711,7 +714,7 @@ fn a_paged_data_block_with_an_empty_first_page_keeps_its_chunks() {
         .with_u32_data(&data)
         .with_shape(&shape)
         .with_chunks(&[1, 1])
-        .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(3500)]);
+        .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3500).unwrap()]);
     b.write(&path).unwrap();
 
     assert_eq!(pure_read(&path), data, "pure read");
@@ -735,7 +738,7 @@ fn pure_reads_a_c_written_block_whose_pages_are_not_leading() {
         &path,
         &shape,
         &[1, 1],
-        &[MaxExtent::Unlimited, MaxExtent::Fixed(12_000)],
+        &[MaxExtent::unlimited(), MaxExtent::fixed(12_000).unwrap()],
     );
 
     assert_eq!(
@@ -775,7 +778,7 @@ fn a_shrinking_inplace_overwrite_keeps_ea_chunks_in_their_slots() {
     b.create_dataset("d")
         .with_u32_data(&noisy)
         .with_shape(&[8, 8])
-        .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(16)])
+        .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(16).unwrap()])
         .with_chunks(&[4, 4])
         .with_deflate(DeflateLevel::Six);
     b.write(&path).unwrap();
@@ -834,7 +837,7 @@ fn a_sparse_extensible_array_matches_the_c_library_block_statistics() {
         ([8, 8], 100_000),
         ([8, 8], 1_000_000),
     ] {
-        let maxshape = [MaxExtent::Unlimited, MaxExtent::Fixed(wide)];
+        let maxshape = [MaxExtent::unlimited(), MaxExtent::fixed(wide).unwrap()];
         let pure_path = dir.path().join("pure.h5");
         let c_path = dir.path().join("c.h5");
         pure_write(&pure_path, &shape, &[1, 1], &maxshape);

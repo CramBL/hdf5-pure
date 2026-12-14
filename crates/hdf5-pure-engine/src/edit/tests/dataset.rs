@@ -250,8 +250,8 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
 #[case::chunk_rank(true, |b: &mut DatasetBuilder| { b.with_chunks(&[1, 1]); }, FormatError::InvalidChunkGeometry("chunk dimensions must have the same rank as the dataset shape"))]
 #[case::chunk_zero(true, |b: &mut DatasetBuilder| { b.with_chunks(&[0]); }, FormatError::InvalidChunkGeometry("chunk dimensions must all be non-zero"))]
 #[case::scalar_chunks(true, |b: &mut DatasetBuilder| { b.with_shape(&[]).with_chunks(&[1]); }, FormatError::InvalidChunkGeometry("a scalar dataset cannot be chunked, filtered, or extensible"))]
-#[case::maximum_rank(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::Fixed(1), MaxExtent::Fixed(1)]); }, FormatError::InvalidChunkGeometry("maxshape must have the same rank as the dataset shape"))]
-#[case::maximum_below_current(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::Fixed(0)]); }, FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension"))]
+#[case::maximum_rank(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::fixed(1).unwrap(), MaxExtent::fixed(1).unwrap()]); }, FormatError::InvalidChunkGeometry("maxshape must have the same rank as the dataset shape"))]
+#[case::maximum_below_current(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::fixed(0).unwrap()]); }, FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension"))]
 #[case::byte_extent_overflow(true, |b: &mut DatasetBuilder| { b.with_shape(&[u64::MAX / 4 + 1]); }, FormatError::DatasetSizeOverflow { size: 4, dimension: u64::MAX / 4 + 1 })]
 #[case::zero_element_width(true, |b: &mut DatasetBuilder| { b.with_dtype(Datatype::String { size: 0, padding: StringPadding::NullPad, charset: CharacterSet::Ascii }); }, FormatError::ZeroSizedDatatype { class: STRING_DATATYPE_CLASS })]
 #[case::unallocated_payload(true, |b: &mut DatasetBuilder| { b.with_unallocated_storage(type_builders::make_i32_type(), &[1]); }, FormatError::ConflictingDatasetStorage)]
@@ -614,7 +614,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
         b.create_dataset("d")
             .with_f64_data(&committed)
             .with_shape(&[6])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4])
             .with_zfp(ZfpRate::try_from(8.0).unwrap());
         b.write(path).unwrap();
@@ -659,7 +659,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
         b.create_dataset("d")
             .with_f64_data(&committed[..4])
             .with_shape(&[4])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4])
             .with_zfp(ZfpRate::try_from(8.0).unwrap());
         b.write(&p).unwrap();
@@ -745,7 +745,7 @@ fn a_lossy_scale_offset_mode_is_rejected_and_a_lossless_one_is_not() {
         b.create_dataset("d")
             .with_f64_data(&[0.5, 1.5, 2.5, 3.5, 4.5, 5.5])
             .with_shape(&[6])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4])
             .with_scale_offset(ScaleOffset::FloatDScale(1));
         b.write(&p).unwrap();
@@ -774,7 +774,7 @@ fn a_lossy_scale_offset_mode_is_rejected_and_a_lossless_one_is_not() {
         b.create_dataset("d")
             .with_i32_data(&(0..6).collect::<Vec<_>>())
             .with_shape(&[6])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4])
             .with_scale_offset(ScaleOffset::Integer(0));
         b.write(&p).unwrap();

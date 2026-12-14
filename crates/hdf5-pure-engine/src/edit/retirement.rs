@@ -745,7 +745,7 @@ mod tests {
         builder
             .create_dataset("d")
             .with_i32_data(&[0, 1, 2])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[512]);
         builder
             .create_dataset("spare")
@@ -762,7 +762,7 @@ mod tests {
         let dataset = builder.create_dataset("d");
         dataset
             .with_i32_data(&[0, 1, 2])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[512]);
         if filtered {
             dataset.with_deflate(DeflateLevel::Six);

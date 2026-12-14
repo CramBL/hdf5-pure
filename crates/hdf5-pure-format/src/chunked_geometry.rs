@@ -235,14 +235,14 @@ mod tests {
 
     #[rstest]
     #[case::fixed(None, None)]
-    #[case::fixed_at_current(Some(vec![MaxExtent::Fixed(6), MaxExtent::Fixed(8)]), None)]
+    #[case::fixed_at_current(Some(vec![MaxExtent::fixed(6).unwrap(), MaxExtent::fixed(8).unwrap()]), None)]
     #[case::finite_maximum(
-        Some(vec![MaxExtent::Fixed(12), MaxExtent::Fixed(8)]),
-        Some(vec![MaxExtent::Fixed(12), MaxExtent::Fixed(8)]),
+        Some(vec![MaxExtent::fixed(12).unwrap(), MaxExtent::fixed(8).unwrap()]),
+        Some(vec![MaxExtent::fixed(12).unwrap(), MaxExtent::fixed(8).unwrap()]),
     )]
     #[case::unlimited(
-        Some(vec![MaxExtent::Unlimited, MaxExtent::Fixed(8)]),
-        Some(vec![MaxExtent::Unlimited, MaxExtent::Fixed(8)]),
+        Some(vec![MaxExtent::unlimited(), MaxExtent::fixed(8).unwrap()]),
+        Some(vec![MaxExtent::unlimited(), MaxExtent::fixed(8).unwrap()]),
     )]
     fn geometry_borrows_spatial_and_extensible_maximum_dimensions(
         #[case] maximum: Option<Vec<MaxExtent>>,
@@ -429,14 +429,14 @@ mod tests {
 
     #[rstest]
     #[case::fixed(None, None)]
-    #[case::fixed_at_current(Some(vec![MaxExtent::Fixed(6), MaxExtent::Fixed(8)]), None)]
+    #[case::fixed_at_current(Some(vec![MaxExtent::fixed(6).unwrap(), MaxExtent::fixed(8).unwrap()]), None)]
     #[case::finite_maximum(
-        Some(vec![MaxExtent::Fixed(12), MaxExtent::Fixed(8)]),
-        Some(vec![MaxExtent::Fixed(12), MaxExtent::Fixed(8)]),
+        Some(vec![MaxExtent::fixed(12).unwrap(), MaxExtent::fixed(8).unwrap()]),
+        Some(vec![MaxExtent::fixed(12).unwrap(), MaxExtent::fixed(8).unwrap()]),
     )]
     #[case::unlimited(
-        Some(vec![MaxExtent::Unlimited, MaxExtent::Fixed(8)]),
-        Some(vec![MaxExtent::Unlimited, MaxExtent::Fixed(8)]),
+        Some(vec![MaxExtent::unlimited(), MaxExtent::fixed(8).unwrap()]),
+        Some(vec![MaxExtent::unlimited(), MaxExtent::fixed(8).unwrap()]),
     )]
     fn from_decoded_borrows_spatial_and_extensible_maximum_dimensions(
         #[case] maximum: Option<Vec<MaxExtent>>,

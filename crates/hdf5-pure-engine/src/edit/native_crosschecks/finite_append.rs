@@ -203,7 +203,7 @@ fn deferred_fixed_arrays_preserve_complete_page_metadata_allocations(
         let dataset = builder
             .create_dataset("d")
             .with_unallocated_storage(type_builders::make_i32_type(), &[0])
-            .with_maxshape(&[MaxExtent::Fixed(4_100)])
+            .with_maxshape(&[MaxExtent::fixed(4_100).unwrap()])
             .with_chunks(&[4]);
         if filtered {
             dataset.with_deflate(DeflateLevel::One);

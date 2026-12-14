@@ -45,7 +45,7 @@ fn chunked_extensible_fill_round_trips() {
         fb.create_dataset("d")
             .with_f64_data(&[1.0, 2.0, 3.0, 4.0])
             .with_shape(&[4])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[2])
             .with_fill_value(3.5_f64);
     });
@@ -364,7 +364,7 @@ fn fill_time_never_with_defined_fill_retains_metadata() {
     fb.create_dataset("d")
         .with_f64_data(&[1.0, 2.0, 3.0, 4.0])
         .with_shape(&[4])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[2])
         .with_fill_value(3.5_f64);
     let mut bytes = fb.finish().unwrap();
@@ -531,7 +531,7 @@ fn fill_time_never_with_defined_fill_round_trips_through_builder() {
         fb.create_dataset("d")
             .with_f64_data(&[1.0, 2.0, 3.0, 4.0])
             .with_shape(&[4])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[2])
             .with_fill_value(3.5_f64)
             .with_fill_time(FillTime::Never);

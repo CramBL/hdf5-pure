@@ -287,7 +287,7 @@ fn interleave_append_stage_commit_append() {
             .create_dataset("created", |b| {
                 b.with_i32_data(&(0..4).collect::<Vec<_>>())
                     .with_shape(&[4])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[4]);
             })
             .unwrap();
@@ -370,7 +370,7 @@ fn guard_refuses_ancestor_delete() {
         grp.create_dataset("d")
             .with_i32_data(&(0..4).collect::<Vec<_>>())
             .with_shape(&[4])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
         b.add_group(grp.finish());
         b.write(&p).unwrap();

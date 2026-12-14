@@ -426,7 +426,7 @@ fn preserves_multidim_and_maxshape() {
     b.create_dataset("grid")
         .with_f64_data(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
         .with_shape(&[2, 3])
-        .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(3)])
+        .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()])
         .with_chunks(&[1, 3]);
     b.write(&src).unwrap();
 
@@ -547,7 +547,7 @@ fn repack_preserves_unallocated_lossy_float_datasets(
         dataset.with_unallocated_storage(hdf5_pure::make_f64_type(), &[size]);
     }
     dataset
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[512])
         .with_fill_time(fill_time)
         .with_scale_offset(ScaleOffset::FloatDScale(7));
@@ -569,7 +569,7 @@ fn repack_preserves_unallocated_lossy_float_datasets(
     assert_eq!(destination.shape().unwrap(), [size]);
     assert_eq!(
         destination.maxshape().unwrap(),
-        Some(vec![MaxExtent::Unlimited])
+        Some(vec![MaxExtent::unlimited()])
     );
     assert_eq!(destination.chunk_shape().unwrap(), Some(vec![512]));
     assert_eq!(destination.fill_value::<f64>().unwrap(), fill_value);
@@ -1331,7 +1331,7 @@ impl RebuiltContent {
             Self::UnallocatedResizable => {
                 dataset
                     .with_unallocated_storage(hdf5_pure::make_i32_type(), &[10])
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             }
             Self::VariableLengthStrings => {
                 dataset.with_vlen_strings(&["a", "bb", "ccc", "", "e", "f", "g", "h", "i", "j"]);

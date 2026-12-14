@@ -464,7 +464,7 @@ fn write_appendable(
     dataset
         .with_i32_data(&(0..initial).collect::<Vec<_>>())
         .with_shape(&[initial as u64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[chunk]);
     if filtered {
         dataset.with_deflate(DeflateLevel::Six);

@@ -90,21 +90,21 @@ fn roundtrip_2d_chunks() {
 #[test]
 fn ea_roundtrip_1d_inline_only() {
     let values: Vec<f64> = (0..10).map(|i| i as f64).collect();
-    let result = roundtrip_ea(&values, &[10], &[10], &[MaxExtent::Unlimited]);
+    let result = roundtrip_ea(&values, &[10], &[10], &[MaxExtent::unlimited()]);
     assert_eq!(result, values);
 }
 
 #[test]
 fn ea_roundtrip_1d_multi_chunks() {
     let values: Vec<f64> = (0..20).map(|i| i as f64).collect();
-    let result = roundtrip_ea(&values, &[20], &[5], &[MaxExtent::Unlimited]);
+    let result = roundtrip_ea(&values, &[20], &[5], &[MaxExtent::unlimited()]);
     assert_eq!(result, values);
 }
 
 #[test]
 fn ea_roundtrip_1d_many_chunks() {
     let values: Vec<f64> = (0..100).map(|i| i as f64).collect();
-    let result = roundtrip_ea(&values, &[100], &[10], &[MaxExtent::Unlimited]);
+    let result = roundtrip_ea(&values, &[100], &[10], &[MaxExtent::unlimited()]);
     assert_eq!(result, values);
 }
 
@@ -113,7 +113,7 @@ fn ea_roundtrip_1d_many_chunks() {
 fn ea_roundtrip_super_block_sizes() {
     for &n in &[245u64, 300, 2000, 50000] {
         let values: Vec<f64> = (0..n).map(|i| i as f64).collect();
-        let result = roundtrip_ea(&values, &[n], &[1], &[MaxExtent::Unlimited]);
+        let result = roundtrip_ea(&values, &[n], &[1], &[MaxExtent::unlimited()]);
         assert_eq!(result.len(), n as usize, "length mismatch at n={n}");
         assert_eq!(result, values, "data mismatch at n={n}");
     }
@@ -125,7 +125,7 @@ fn ea_roundtrip_super_block_sizes() {
 fn ea_roundtrip_paged_data_blocks() {
     let n: u64 = 132_000;
     let values: Vec<f64> = (0..n).map(|i| i as f64).collect();
-    let result = roundtrip_ea(&values, &[n], &[1], &[MaxExtent::Unlimited]);
+    let result = roundtrip_ea(&values, &[n], &[1], &[MaxExtent::unlimited()]);
     assert_eq!(result.len(), n as usize);
     assert_eq!(result, values);
 }

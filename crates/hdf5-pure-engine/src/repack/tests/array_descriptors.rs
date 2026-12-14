@@ -34,7 +34,7 @@ fn array_descriptors_read_metadata_before_fetching_each_payload_once(
         let dataset = builder.create_dataset(&format!("d{index}"));
         dataset.with_i32_data(&values).with_chunks(&[32]);
         if unlimited {
-            dataset.with_maxshape(&[MaxExtent::Unlimited]);
+            dataset.with_maxshape(&[MaxExtent::unlimited()]);
         }
         if filtered {
             dataset.with_fletcher32();

@@ -653,10 +653,10 @@ impl WriteEngine {
                 "append would overflow the dataset dimension",
             ))?;
 
-        let maximum = disk_ds
+        let limit = disk_ds
             .max_dimensions()
-            .map_or(MaxExtent::Fixed(current_dim0), |maximum| maximum[0]);
-        if let MaxExtent::Fixed(limit) = maximum
+            .map_or(Some(current_dim0), |maximum| maximum[0].size());
+        if let Some(limit) = limit
             && new_dim0 > limit
         {
             return Err(Error::AppendUnsupported(
@@ -1768,8 +1768,12 @@ impl WriteEngine {
         let grown = lead
             .checked_add(bytes.len() as u64 / row_bytes)
             .ok_or(Error::AppendUnsupported("staged dataset length overflows"))?;
-        if let Some(max) = fd.ds.max_dimensions().and_then(|m| m.first().copied())
-            && matches!(max, MaxExtent::Fixed(limit) if limit < grown)
+        if let Some(limit) = fd
+            .ds
+            .max_dimensions()
+            .and_then(|m| m.first().copied())
+            .and_then(MaxExtent::size)
+            && limit < grown
         {
             return Err(Error::AppendUnsupported(
                 "appending would grow the staged dataset past its maximum shape",

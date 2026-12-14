@@ -177,7 +177,7 @@ fn create_replacement(file: &File, contents: &[u8]) {
             dataset
                 .with_u8_data(contents)
                 .with_chunks(&[16_384])
-                .with_maxshape(&[MaxExtent::Unlimited]);
+                .with_maxshape(&[MaxExtent::unlimited()]);
         })
         .unwrap();
     file.commit().unwrap();

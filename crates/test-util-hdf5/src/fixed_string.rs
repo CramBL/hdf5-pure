@@ -93,7 +93,7 @@ pub fn extensible_ascii(builder: &mut FileBuilder) {
         .create_dataset("station")
         .with_ascii_strings_sized(&["north", "s"], 16)
         .unwrap()
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
 }
 

@@ -4984,7 +4984,7 @@ fn c_library_reads_our_paged_file_after_group_churn() {
                             b.with_i32_data(&[])
                                 .with_shape(&[0])
                                 .with_chunks(&[64])
-                                .with_maxshape(&[MaxExtent::Unlimited]);
+                                .with_maxshape(&[MaxExtent::unlimited()]);
                         });
                     }
                 })
@@ -5001,7 +5001,7 @@ fn c_library_reads_our_paged_file_after_group_churn() {
                     b.with_i32_data(&[7i32, 8, 9])
                         .with_shape(&[3])
                         .with_chunks(&[2])
-                        .with_maxshape(&[MaxExtent::Unlimited]);
+                        .with_maxshape(&[MaxExtent::unlimited()]);
                 });
             })
             .unwrap();
@@ -5117,7 +5117,7 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
                             b.with_i32_data(&payload)
                                 .with_shape(&[ROWS as u64])
                                 .with_chunks(&[512])
-                                .with_maxshape(&[MaxExtent::Unlimited]);
+                                .with_maxshape(&[MaxExtent::unlimited()]);
                         });
                     }
                 })
@@ -5221,7 +5221,7 @@ fn c_library_reads_our_file_after_an_append_reused_free_space(#[case] paged: boo
                 b.with_i32_data(&[])
                     .with_shape(&[0])
                     .with_chunks(&[16384])
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             })
             .unwrap();
         file.commit().unwrap();

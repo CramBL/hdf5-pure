@@ -40,7 +40,7 @@ fn finite_appends_reuse_the_ownership_proof_until_commit(
         builder
             .create_dataset(name)
             .with_i32_data(&[0])
-            .with_maxshape(&[MaxExtent::Fixed(index.maximum() * 4)])
+            .with_maxshape(&[MaxExtent::fixed(index.maximum() * 4).unwrap()])
             .with_chunks(&[16]);
     }
     for index in 0..groups {

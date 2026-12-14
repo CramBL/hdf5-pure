@@ -110,7 +110,7 @@ fn incompatible_fixed_appends_preserve_file<T: H5Element>(
         .create_dataset("values")
         .with_raw_data(datatype.clone(), raw.clone(), 2)
         .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
     {
@@ -223,7 +223,7 @@ fn byte_array_appends_preserve_big_endian_base_metadata<const N: usize>(
         builder
             .with_raw_data(datatype.clone(), values[..2].as_flattened().to_vec(), 2)
             .with_chunks(&[4])
-            .with_maxshape(&[MaxExtent::Unlimited]);
+            .with_maxshape(&[MaxExtent::unlimited()]);
     };
     let mut builder = FileBuilder::new();
     if let TargetState::Committed(_) = state {

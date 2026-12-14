@@ -1825,7 +1825,7 @@ mod tests {
     fn btree_v2_dataspace(dimensions: &[u64]) -> Dataspace {
         Dataspace::simple(
             dimensions.to_vec(),
-            Some(vec![MaxExtent::Unlimited; dimensions.len()]),
+            Some(vec![MaxExtent::unlimited(); dimensions.len()]),
         )
         .unwrap()
     }
@@ -3354,8 +3354,8 @@ mod tests {
 
     #[rstest]
     #[case::paged_fixed_array(3_000, None)]
-    #[case::extensible_array_super_blocks(2_000, Some(MaxExtent::Unlimited))]
-    #[case::paged_extensible_array(140_000, Some(MaxExtent::Unlimited))]
+    #[case::extensible_array_super_blocks(2_000, Some(MaxExtent::unlimited()))]
+    #[case::paged_extensible_array(140_000, Some(MaxExtent::unlimited()))]
     fn streaming_chunk_arrays_match_buffered(
         #[case] elements: u64,
         #[case] max_extent: Option<MaxExtent>,
@@ -3517,8 +3517,8 @@ mod tests {
         let dataspace = Dataspace::simple(
             vec![2],
             Some(vec![match kind {
-                ChunkArrayKind::FixedArray => MaxExtent::Fixed(2),
-                ChunkArrayKind::ExtensibleArray => MaxExtent::Unlimited,
+                ChunkArrayKind::FixedArray => MaxExtent::fixed(2).unwrap(),
+                ChunkArrayKind::ExtensibleArray => MaxExtent::unlimited(),
             }]),
         )
         .unwrap();
@@ -3592,7 +3592,7 @@ mod tests {
         ChunkArrayKind::FixedArray,
         &[2],
         &[4],
-        &[MaxExtent::Fixed(8)],
+        &[MaxExtent::fixed(8).unwrap()],
         &[0, 1, 3],
         4,
         &[vec![0], vec![2]],
@@ -3604,7 +3604,7 @@ mod tests {
         ChunkArrayKind::ExtensibleArray,
         &[2, 2],
         &[3, 3],
-        &[MaxExtent::Fixed(8), MaxExtent::Unlimited],
+        &[MaxExtent::fixed(8).unwrap(), MaxExtent::unlimited()],
         &[0, 1, 2],
         3,
         &[vec![0, 0], vec![2, 0]],
@@ -3662,7 +3662,7 @@ mod tests {
         );
         let dataspace = Dataspace::simple(
             vec![3, 0],
-            Some(vec![MaxExtent::Unlimited, MaxExtent::Fixed(0)]),
+            Some(vec![MaxExtent::unlimited(), MaxExtent::fixed(0).unwrap()]),
         )
         .unwrap();
 
@@ -4362,9 +4362,10 @@ mod tests {
         let dataspace = Dataspace::simple(
             GRID_DIMS.to_vec(),
             match kind {
-                GridIndex::ExtensibleArray => {
-                    Some(vec![MaxExtent::Unlimited, MaxExtent::Fixed(GRID_DIMS[1])])
-                }
+                GridIndex::ExtensibleArray => Some(vec![
+                    MaxExtent::unlimited(),
+                    MaxExtent::fixed(GRID_DIMS[1]).unwrap(),
+                ]),
                 GridIndex::BTreeV1 | GridIndex::FixedArray | GridIndex::Implicit => None,
             },
         )

@@ -9,7 +9,7 @@ fn main() -> Result<(), Error> {
         .create_dataset("temperature")
         .with_unallocated_storage(hdf5_pure::make_f64_type(), &[100, 8])
         .with_chunks(&[10, 8])
-        .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(8)])
+        .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(8)?])
         .with_fill_value(-273.15_f64);
     let file = File::from_bytes(builder.finish()?)?;
     let dataset = file.dataset("temperature")?;

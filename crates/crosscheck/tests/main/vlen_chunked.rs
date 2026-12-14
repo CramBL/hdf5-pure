@@ -111,7 +111,7 @@ fn c_library_reads_resizable_vlen_strings() {
     b.create_dataset("labels")
         .with_vlen_strings(&data.iter().map(String::as_str).collect::<Vec<_>>())
         .with_shape(&[data.len() as u64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     b.write(&path).unwrap();
 

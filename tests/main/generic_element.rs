@@ -276,7 +276,7 @@ fn assert_typed_append_datatype<T: H5Element + PartialEq + Debug>(
         .create_dataset("values")
         .with_unallocated_storage_for::<T>(&[0])
         .with_chunks(&[3])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let mut dataset = file.dataset("values").unwrap();

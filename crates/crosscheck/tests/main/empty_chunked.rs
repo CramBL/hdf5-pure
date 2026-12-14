@@ -35,7 +35,7 @@ fn edit_in_an_empty_chunked_dataset(path: &std::path::Path, unlimited: bool) {
         .create_dataset("col", |b| {
             b.with_i64_data(&[]).with_shape(&[0]).with_chunks(&[512]);
             if unlimited {
-                b.with_maxshape(&[MaxExtent::Unlimited]);
+                b.with_maxshape(&[MaxExtent::unlimited()]);
             }
         })
         .unwrap();
@@ -133,8 +133,12 @@ fn c_opens_the_chunk_index_of_every_empty_chunked_dataset_we_write() {
                 // Only the leading dimension: an Extensible Array indexes
                 // exactly one unlimited dimension, and the C library refuses to
                 // open a dataset that declares two.
-                let mut ms: Vec<MaxExtent> = shape.iter().copied().map(MaxExtent::Fixed).collect();
-                ms[0] = MaxExtent::Unlimited;
+                let mut ms: Vec<MaxExtent> = shape
+                    .iter()
+                    .copied()
+                    .map(|v| MaxExtent::fixed(v).unwrap())
+                    .collect();
+                ms[0] = MaxExtent::unlimited();
                 ds.with_maxshape(&ms);
             }
         }
@@ -262,7 +266,7 @@ fn c_reads_the_whole_file_writers_empty_chunked_datasets() {
                 .with_shape(&[0])
                 .with_chunks(&[512]);
             if unlimited {
-                ds.with_maxshape(&[MaxExtent::Unlimited]);
+                ds.with_maxshape(&[MaxExtent::unlimited()]);
             }
         }
         b.write(&path).unwrap();

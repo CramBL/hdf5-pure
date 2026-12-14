@@ -226,7 +226,7 @@ impl Index {
             Self::Extensible => {
                 dataset
                     .with_chunks(&[2])
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             }
             Self::Edge => {
                 dataset.with_chunks(&[4]);

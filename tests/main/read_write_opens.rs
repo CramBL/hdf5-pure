@@ -502,7 +502,7 @@ fn create_with_options_of_a_persisting_fsm_file_appends_and_reopens() {
         .create_dataset("samples", |b| {
             b.with_u64_data(&[0u64; 256])
                 .with_shape(&[256])
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[256]);
         })
         .unwrap();

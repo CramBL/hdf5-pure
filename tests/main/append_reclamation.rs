@@ -261,7 +261,7 @@ fn create(path: &Path, strategy: FileSpaceStrategy, encoding: Encoding, values: 
     let dataset = builder.create_dataset("d");
     dataset
         .with_f64_data(values)
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_create_properties(
             DatasetCreateProperties::new()
                 .with_chunks(&[512])

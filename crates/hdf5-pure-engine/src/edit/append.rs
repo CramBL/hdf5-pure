@@ -424,7 +424,7 @@ impl WriteEngine {
             new_dimension,
             self.context.widths().lengths,
         )?;
-        if let MaxExtent::Fixed(maximum) = self.located[&oh_addr].index.maximum()
+        if let Some(maximum) = self.located[&oh_addr].index.maximum().size()
             && new_dimension > maximum
         {
             return Err(Error::AppendInPlaceUnsupported(

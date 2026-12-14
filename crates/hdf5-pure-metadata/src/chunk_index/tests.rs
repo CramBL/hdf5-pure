@@ -387,7 +387,7 @@ fn build_fixture(kind: IndexFixtureKind) -> IndexFixture {
                 },
             };
             let dataspace =
-                Dataspace::simple(vec![CHUNK_ELEMENTS * 2], Some(vec![MaxExtent::Unlimited]))
+                Dataspace::simple(vec![CHUNK_ELEMENTS * 2], Some(vec![MaxExtent::unlimited()]))
                     .unwrap();
             let resident = PhysicalBytes::new(
                 &stored_image,
@@ -470,7 +470,7 @@ fn build_fixture(kind: IndexFixtureKind) -> IndexFixture {
                 },
                 dataspace: Dataspace::simple(
                     vec![CHUNK_ELEMENTS * 2],
-                    Some(vec![MaxExtent::Unlimited]),
+                    Some(vec![MaxExtent::unlimited()]),
                 )
                 .unwrap(),
                 expected_chunks: vec![

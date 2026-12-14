@@ -82,7 +82,7 @@ fn relocating_append_updates_only_the_first_dataspace_dimension() {
         .create_dataset("d")
         .with_i32_data(&[1, 2, 3])
         .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::Fixed(8)]);
+        .with_maxshape(&[MaxExtent::fixed(8).unwrap()]);
     let mut image = builder.finish().unwrap();
     let file = File::from_bytes(image.clone()).unwrap();
     let address = file.dataset("d").unwrap().header_address().unwrap();
@@ -168,7 +168,7 @@ fn empty_page_creation_reserves_only_defined_index_storage(
     }
     dataset.with_chunks(&[4]);
     if unlimited {
-        dataset.with_maxshape(&[MaxExtent::Unlimited]);
+        dataset.with_maxshape(&[MaxExtent::unlimited()]);
     }
     if filtered {
         dataset.with_shuffle();
@@ -538,8 +538,8 @@ fn overwrites_prepare_variable_length_bytes_once_before_application(
 
 #[rstest]
 #[case::dimension(65_536, None, 65_536)]
-#[case::maximum(1, Some(MaxExtent::Fixed(65_536)), 65_536)]
-#[case::dimension_unlimited(65_536, Some(MaxExtent::Unlimited), 65_536)]
+#[case::maximum(1, Some(MaxExtent::fixed(65_536).unwrap()), 65_536)]
+#[case::dimension_unlimited(65_536, Some(MaxExtent::unlimited()), 65_536)]
 fn staged_declarations_reject_unrepresentable_length_fields(
     #[case] dimension: u64,
     #[case] maximum: Option<MaxExtent>,
@@ -568,9 +568,9 @@ fn staged_declarations_reject_unrepresentable_length_fields(
 }
 
 #[rstest]
-#[case::two(LengthWidth::Two, MaxExtent::Fixed(0xffff))]
-#[case::four(LengthWidth::Four, MaxExtent::Fixed(0xffff_ffff))]
-#[case::eight(LengthWidth::Eight, MaxExtent::Unlimited)]
+#[case::two(LengthWidth::Two, MaxExtent::fixed(0xffff).unwrap())]
+#[case::four(LengthWidth::Four, MaxExtent::fixed(0xffff_ffff).unwrap())]
+#[case::eight(LengthWidth::Eight, MaxExtent::unlimited())]
 fn staged_declarations_store_an_unlimited_maximum_as_the_length_width_maximum(
     #[case] lengths: LengthWidth,
     #[case] stored: MaxExtent,
@@ -579,7 +579,7 @@ fn staged_declarations_store_an_unlimited_maximum_as_the_length_width_maximum(
     builder
         .with_unallocated_storage(type_builders::make_u8_type(), &[3, 4])
         .with_chunks(&[1024, 4])
-        .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(4)]);
+        .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(4).unwrap()]);
     let staged = super::flatten_dataset(
         FormatWidths {
             offsets: OffsetWidth::Eight,
@@ -592,7 +592,7 @@ fn staged_declarations_store_an_unlimited_maximum_as_the_length_width_maximum(
     assert_eq!(staged.ds.dimensions(), [3, 4]);
     assert_eq!(
         staged.ds.max_dimensions(),
-        Some([stored, MaxExtent::Fixed(4)].as_slice())
+        Some([stored, MaxExtent::fixed(4).unwrap()].as_slice())
     );
     assert_eq!(staged.maxshape.as_deref(), staged.ds.max_dimensions());
 }

@@ -66,7 +66,7 @@ pub(super) fn run(
         .create_dataset("d")
         .with_i32_data(&[0; 16])
         .with_chunks(&[16])
-        .with_maxshape(&[MaxExtent::Fixed(16 + 8 * u64::try_from(holes).unwrap() * 4)]);
+        .with_maxshape(&[MaxExtent::fixed(16 + 8 * u64::try_from(holes).unwrap() * 4).unwrap()]);
     builder
         .create_group_with("g", |group| {
             for index in 0..holes {
@@ -323,7 +323,9 @@ fn append_and_replace(file: &File, values: &[i32], cycle: usize) {
             builder
                 .with_i32_data(values)
                 .with_chunks(&[4])
-                .with_maxshape(&[MaxExtent::Fixed(u64::try_from(values.len() + 4).unwrap())]);
+                .with_maxshape(&[
+                    MaxExtent::fixed(u64::try_from(values.len() + 4).unwrap()).unwrap()
+                ]);
         })
         .unwrap();
     file.dataset("d")

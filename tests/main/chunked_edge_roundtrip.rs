@@ -55,7 +55,10 @@ fn an_extensible_array_rejects_an_unencodable_block_offset() {
         .with_i32_data(&[7, 9])
         .with_shape(&[2, 1])
         .with_chunks(&[1, 1])
-        .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(8_589_934_579)]);
+        .with_maxshape(&[
+            MaxExtent::unlimited(),
+            MaxExtent::fixed(8_589_934_579).unwrap(),
+        ]);
     let error = builder.finish().unwrap_err();
     assert!(
         matches!(

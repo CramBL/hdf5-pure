@@ -2015,7 +2015,7 @@ fn a_commit_after_an_append_preserves_published_raw_page_tails() {
     b.create_dataset("d")
         .with_i32_data(&(0..64).collect::<Vec<i32>>())
         .with_shape(&[64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[64]);
     b.write(&p).unwrap();
 
@@ -2097,7 +2097,7 @@ fn inplace_appends_keep_new_index_allocations_in_metadata_pages() {
     b.create_dataset("d")
         .with_i32_data(&(0..64).collect::<Vec<i32>>())
         .with_shape(&[64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[64]);
     b.write(&p).unwrap();
 

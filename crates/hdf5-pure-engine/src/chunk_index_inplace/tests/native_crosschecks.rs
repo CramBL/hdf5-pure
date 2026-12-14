@@ -759,7 +759,7 @@ fn single_chunk_appends_preserve_native_values_and_widths(
     assert_eq!(filter_fields.is_some(), filtered);
     let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     assert_eq!(state.pipeline.is_some(), filtered);
-    assert_eq!(state.index.maximum(), MaxExtent::Fixed(4));
+    assert_eq!(state.index.maximum(), MaxExtent::fixed(4).unwrap());
     while expected.len() < 4 {
         let value = i32::try_from(expected.len()).unwrap();
         let raw = i32_bytes(&[value]);
@@ -854,7 +854,7 @@ fn finite_chunk_lossy_completion_preserves_raw_prefix_until_extent_publication(
     builder
         .create_dataset("d")
         .with_f32_data(&expected[..1])
-        .with_maxshape(&[MaxExtent::Fixed(kind.maximum())])
+        .with_maxshape(&[MaxExtent::fixed(kind.maximum()).unwrap()])
         .with_create_properties(
             crate::DatasetCreateProperties::new()
                 .with_chunks(&[4])
@@ -1018,7 +1018,7 @@ impl Producer {
                     .create_dataset("d")
                     .with_i32_data(values)
                     .with_shape(&[values.len().to_u64()])
-                    .with_maxshape(&[MaxExtent::Fixed(maximum.to_u64())])
+                    .with_maxshape(&[MaxExtent::fixed(maximum.to_u64()).unwrap()])
                     .with_chunks(&[4]);
                 if filtered {
                     dataset.with_deflate(DeflateLevel::One);
@@ -1058,7 +1058,7 @@ impl Producer {
                     .create_dataset("d")
                     .with_i32_data(&values)
                     .with_shape(&[u64::try_from(initial).unwrap()])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[chunk]);
                 if filtered {
                     dataset.with_deflate(DeflateLevel::One);

@@ -181,13 +181,13 @@ pub(in crate::edit) fn append_with_variable_length_siblings(
         .create_dataset("series")
         .with_i32_data(&[0, 1, 2, 3])
         .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::Fixed(16)])
+        .with_maxshape(&[MaxExtent::fixed(16).unwrap()])
         .set_attr("labels", AttrValue::VarLenStringArray(labels.clone()));
     builder
         .create_dataset("single")
         .with_i32_data(&[1])
         .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::Fixed(4)]);
+        .with_maxshape(&[MaxExtent::fixed(4).unwrap()]);
     builder.write(path).unwrap();
     let original = std::fs::read(path).unwrap();
     let heap_ranges = test_util::global_heap::collection_ranges(

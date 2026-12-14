@@ -1393,8 +1393,8 @@ impl ChunkedFixture<'_> {
         extents_the_c_library_accepts(self.shape, self.chunk)
             .iter()
             .map(|extent| match extent.max {
-                Some(max) => MaxExtent::Fixed(max as u64),
-                None => MaxExtent::Unlimited,
+                Some(max) => MaxExtent::fixed(max as u64).unwrap(),
+                None => MaxExtent::unlimited(),
             })
             .collect()
     }

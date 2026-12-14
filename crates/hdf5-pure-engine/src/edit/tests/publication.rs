@@ -914,7 +914,7 @@ fn bounded_persist_append_without_finalize_is_readable() {
     b.create_dataset("d")
         .with_i32_data(&(0..6).collect::<Vec<i32>>())
         .with_shape(&[6])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     b.write(&p).unwrap();
     {
@@ -953,7 +953,7 @@ fn bounded_paged_reopen_after_publication_stays_aligned_and_readable() {
     b.create_dataset("d")
         .with_i32_data(&(0..64).collect::<Vec<i32>>())
         .with_shape(&[64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[64]);
     b.write(&p).unwrap();
     {
@@ -1171,7 +1171,7 @@ fn page_buffer_budget_controls_writes_within_publication_batches(
             b.create_dataset(&std::format!("t{t}"))
                 .with_i32_data(&(0..256).collect::<Vec<_>>())
                 .with_shape(&[256])
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[64]);
         }
         b.write(path).unwrap();
@@ -1373,7 +1373,7 @@ fn a_page_buffer_below_the_gather_budget_writes_the_same_file() {
             .create_dataset("d", |b| {
                 b.with_i32_data(&(0..64).collect::<Vec<i32>>())
                     .with_shape(&[64])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[64]);
             })
             .unwrap();
@@ -1575,7 +1575,7 @@ fn finalize_persist_has_nothing_left_to_write() {
     b.create_dataset("t0")
         .with_i32_data(&(0..256).collect::<Vec<_>>())
         .with_shape(&[256])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[64]);
     b.write(&path).unwrap();
 
@@ -1725,7 +1725,7 @@ fn sync_policy_governs_every_barrier() {
         b.create_dataset("d")
             .with_i32_data(&(0..8).collect::<Vec<_>>())
             .with_shape(&[8])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
         b.write(&path).unwrap();
 
@@ -1816,7 +1816,7 @@ fn sync_policy_governs_the_persisting_and_flag_barriers() {
         b.create_dataset("d")
             .with_i32_data(&(0..8).collect::<Vec<_>>())
             .with_shape(&[8])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
         b.create_dataset("victim")
             .with_f64_data(&[1.5f64; 64])

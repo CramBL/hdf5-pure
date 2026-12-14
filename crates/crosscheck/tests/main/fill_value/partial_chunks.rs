@@ -220,7 +220,7 @@ fn a_dataset_created_in_a_session_pads_with_its_fill_value() {
             .create_dataset("col", |b| {
                 b.with_u32_data(&[1u32, 2, 3, 4, 5])
                     .with_shape(&[5])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[4])
                     .with_fill_value(fill);
             })
@@ -279,7 +279,7 @@ fn c_reads_pure_written_chunk_padding_under_fill_time_never() {
     b.create_dataset("col")
         .with_u32_data(&data)
         .with_shape(&[5])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4])
         .with_fill_value(fill)
         .with_fill_time(FillTime::Never);

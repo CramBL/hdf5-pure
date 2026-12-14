@@ -85,7 +85,7 @@ fn empty_unlimited_dataset_file(pipeline: Pipeline) -> Vec<u8> {
         .create_dataset("samples")
         .with_f64_data(&[])
         .with_shape(&[0])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK_ELEMENTS]);
     apply_filters(dataset, pipeline.filters());
     builder.finish().unwrap()

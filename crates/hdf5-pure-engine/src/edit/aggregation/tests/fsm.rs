@@ -341,7 +341,7 @@ fn large_chunk_appends_retain_only_metadata_spare() {
         .create_dataset("values")
         .with_f64_data(&[0.0; 512])
         .with_shape(&[512])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[512]);
     builder.write(&path).unwrap();
     let mut engine = open_engine(&path);

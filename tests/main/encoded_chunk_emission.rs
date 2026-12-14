@@ -19,11 +19,11 @@ use rstest::rstest;
 #[case::single(&[32], &[32], None)]
 #[case::fixed(&[257], &[16], None)]
 #[case::fixed_large(&[4_097], &[128], None)]
-#[case::extensible(&[257], &[16], Some(&[MaxExtent::Unlimited][..]))]
-#[case::extensible_large(&[4_097], &[128], Some(&[MaxExtent::Unlimited][..]))]
+#[case::extensible(&[257], &[16], Some(&[MaxExtent::unlimited()][..]))]
+#[case::extensible_large(&[4_097], &[128], Some(&[MaxExtent::unlimited()][..]))]
 #[case::partial(&[3, 5], &[2, 3], None)]
-#[case::maximum_grid(&[3, 5], &[2, 3], Some(&[MaxExtent::Fixed(8), MaxExtent::Fixed(12)][..]))]
-#[case::empty(&[0], &[16], Some(&[MaxExtent::Unlimited][..]))]
+#[case::maximum_grid(&[3, 5], &[2, 3], Some(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(12).unwrap()][..]))]
+#[case::empty(&[0], &[16], Some(&[MaxExtent::unlimited()][..]))]
 fn buffered_and_streaming_encoded_chunks_have_identical_bytes(
     #[case] shape: &[u64],
     #[case] chunks: &[u64],

@@ -180,7 +180,7 @@ fn libhdf5_reads_and_edits_an_aggregated_creation(
         .create_dataset("extensible")
         .with_i32_data(&[7, 8, 9])
         .with_chunks(&[2])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
     {
         let file = libhdf5::File::open_rw(&path).unwrap();

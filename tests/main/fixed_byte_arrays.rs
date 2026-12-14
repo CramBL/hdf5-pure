@@ -193,7 +193,7 @@ fn invalid_byte_array_appends_preserve_target_state<const N: usize>(
         .create_dataset("values")
         .with_u8_data(&[11, 22])
         .with_chunks(&[4])
-        .with_maxshape(&[hdf5_pure::MaxExtent::Unlimited]);
+        .with_maxshape(&[hdf5_pure::MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();
     {
@@ -276,7 +276,7 @@ fn zero_width_appends_preserve_buffered_input_and_allow_recovery() {
         .create_dataset("values")
         .with_u8_data(&[11, 22])
         .with_chunks(&[4])
-        .with_maxshape(&[hdf5_pure::MaxExtent::Unlimited]);
+        .with_maxshape(&[hdf5_pure::MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let mut dataset = file.dataset("values").unwrap();

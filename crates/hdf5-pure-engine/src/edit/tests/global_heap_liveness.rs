@@ -514,7 +514,7 @@ impl Written {
                     dataset.with_deflate(DeflateLevel::Six);
                 }
                 if extendable {
-                    dataset.with_maxshape(&[MaxExtent::Unlimited]);
+                    dataset.with_maxshape(&[MaxExtent::unlimited()]);
                 }
             }
             Self::Dataset => {

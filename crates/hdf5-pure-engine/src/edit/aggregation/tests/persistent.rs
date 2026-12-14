@@ -180,7 +180,7 @@ fn persistent_staged_edits_and_immediate_appends_survive_reopen(
         .create_dataset("values")
         .with_u8_data(&vec![7; chunk])
         .with_shape(&[chunk as u64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[chunk as u64]);
     builder.write(&path).unwrap();
     let mut engine = open_engine(&path);

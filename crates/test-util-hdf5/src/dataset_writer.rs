@@ -117,7 +117,7 @@ impl ScaleOffsetWriter {
                 file.root()
                     .create_dataset("col", |dataset| {
                         configure(dataset, &[]);
-                        dataset.with_maxshape(&[MaxExtent::Unlimited]);
+                        dataset.with_maxshape(&[MaxExtent::unlimited()]);
                     })
                     .unwrap();
                 match self {
@@ -139,7 +139,7 @@ impl ScaleOffsetWriter {
             Self::StagedAppend => {
                 DatasetWriter::Streaming.create(path, "col", |dataset| {
                     configure(dataset, &[]);
-                    dataset.with_maxshape(&[MaxExtent::Unlimited]);
+                    dataset.with_maxshape(&[MaxExtent::unlimited()]);
                 });
                 crate::dataset::pure_append_staged(path, "col", values);
             }

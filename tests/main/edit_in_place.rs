@@ -1401,7 +1401,7 @@ fn copy_extensible_chunked_dataset() {
                 b.with_f64_data(&data)
                     .with_shape(&[80])
                     .with_chunks(&[16])
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -2396,7 +2396,7 @@ fn add_extensible_dataset() {
             .create_dataset("stream", |b| {
                 b.with_i32_data(&data)
                     .with_shape(&[64])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[16]);
             })
             .unwrap();
@@ -2800,7 +2800,7 @@ fn write_dataset_overwrites_extensible_chunked_in_place() {
                 b.with_f64_data(&orig)
                     .with_shape(&[60])
                     .with_chunks(&[16])
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -3058,7 +3058,7 @@ fn write_dataset_overwrites_filtered_extensible_fits_with_slack() {
                 b.with_i32_data(&orig)
                     .with_shape(&[2048])
                     .with_chunks(&[512])
-                    .with_maxshape(&[MaxExtent::Unlimited]) // unlimited => Extensible Array index
+                    .with_maxshape(&[MaxExtent::unlimited()]) // unlimited => Extensible Array index
                     .with_deflate(DeflateLevel::Six);
             })
             .unwrap();
@@ -3360,7 +3360,7 @@ fn appending_to_a_staged_provenance_dataset_keeps_its_hash_true() {
             .create_dataset("col", |b| {
                 b.with_f64_data(&[1.0, 2.0])
                     .with_shape(&[2])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[4])
                     .with_provenance("test-suite", "2026-02-19T12:00:00Z", Some("bench"));
             })
@@ -3877,7 +3877,7 @@ fn add_reference_dataset_targeting_unprocessed_sibling_group_is_rejected_without
 
 #[rstest]
 #[case::chunked(|builder: &mut DatasetBuilder| { builder.with_chunks(&[1]); })]
-#[case::extensible(|builder: &mut DatasetBuilder| { builder.with_maxshape(&[MaxExtent::Unlimited]); })]
+#[case::extensible(|builder: &mut DatasetBuilder| { builder.with_maxshape(&[MaxExtent::unlimited()]); })]
 fn add_chunked_or_extensible_reference_dataset_is_rejected_without_writing(
     #[case] configure: fn(&mut DatasetBuilder),
 ) {
@@ -5214,7 +5214,7 @@ fn add_extensible_vlen_string_dataset_is_rejected_without_writing() {
             .root()
             .create_dataset("labels", |b| {
                 b.with_vlen_strings(&["a", "b", "c"])
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             })
             .unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
@@ -5567,7 +5567,7 @@ fn add_empty_extensible_chunked_dataset_and_grow_it() {
             .create_dataset("col", |b| {
                 b.with_i64_data(&[])
                     .with_shape(&[0])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[2]);
             })
             .unwrap();
@@ -5643,7 +5643,7 @@ fn add_empty_chunked_datasets_of_every_flavor() {
         root.create_dataset("two_d", |b| {
             b.with_f64_data(&[])
                 .with_shape(&[0, 3])
-                .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(3)])
+                .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()])
                 .with_chunks(&[4, 3]);
         })
         .unwrap();
@@ -5653,14 +5653,14 @@ fn add_empty_chunked_datasets_of_every_flavor() {
         root.create_dataset("declared", |b| {
             b.with_dtype(hdf5_pure::make_u64_type())
                 .with_shape(&[0])
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[512]);
         })
         .unwrap();
         root.create_dataset("filtered", |b| {
             b.with_i32_data(&[])
                 .with_shape(&[0])
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[16])
                 .with_deflate(DeflateLevel::Six)
                 .with_shuffle();
@@ -6386,7 +6386,7 @@ fn a_refused_commit_restores_every_kind_of_staged_edit(
         g.create_dataset("inner")
             .with_i32_data(&[1, 2, 3, 4])
             .with_chunks(&[2])
-            .with_maxshape(&[MaxExtent::Unlimited]);
+            .with_maxshape(&[MaxExtent::unlimited()]);
         b.add_group(g.finish());
         b.write(&path).unwrap();
     }
@@ -7267,7 +7267,7 @@ fn a_staged_subtree_is_addressable_before_the_commit() {
             g.create_dataset("sys_time", |b| {
                 b.with_u64_data(&[])
                     .with_shape(&[0])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[4]);
             });
         })
@@ -7291,7 +7291,7 @@ fn a_staged_subtree_is_addressable_before_the_commit() {
 
     // What the builder settled is answered from the staged record.
     assert_eq!(col.shape().unwrap(), vec![0]);
-    assert_eq!(col.maxshape().unwrap(), Some(vec![MaxExtent::Unlimited]));
+    assert_eq!(col.maxshape().unwrap(), Some(vec![MaxExtent::unlimited()]));
     assert_eq!(col.dtype().unwrap(), DType::U64);
     assert!(col.is_chunked());
     assert!(col.filters().unwrap().is_empty());
@@ -7360,7 +7360,7 @@ fn reading_a_staged_object_reports_that_it_is_not_committed() {
     let mut col = grp
         .create_dataset("col", |b| {
             b.with_i32_data(&[7, 8])
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[2]);
         })
         .unwrap();
@@ -7604,7 +7604,7 @@ fn appending_through_a_handle_onto_a_replaced_dataset_is_refused() {
     let mut b = FileBuilder::new();
     b.create_dataset("x")
         .with_i32_data(&[1, 2, 3])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     b.write(&path).unwrap();
 
@@ -7616,7 +7616,7 @@ fn appending_through_a_handle_onto_a_replaced_dataset_is_refused() {
         .root()
         .create_dataset("x", |b| {
             b.with_i32_data(&[100])
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[4]);
         })
         .unwrap();

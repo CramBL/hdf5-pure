@@ -434,7 +434,7 @@ fn deleting_extensible_dataset_reclaims_storage() {
             .create_dataset("ext", |b| {
                 b.with_f64_data(&vec![2.5; 4096])
                     .with_chunks(&[64])
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -1404,7 +1404,7 @@ fn paged_churn_reaches_a_steady_size() {
                 g.create_dataset(name, |b| {
                     b.with_i32_data(&rows)
                         .with_shape(&[rows.len() as u64])
-                        .with_maxshape(&[MaxExtent::Unlimited])
+                        .with_maxshape(&[MaxExtent::unlimited()])
                         .with_chunks(&[128]);
                 })
                 .unwrap();
@@ -2086,7 +2086,7 @@ fn create_populated_group(f: &File, name: &str, rows: usize, cols: usize) {
                     b.with_i32_data(&payload)
                         .with_shape(&[rows as u64])
                         .with_chunks(&[512])
-                        .with_maxshape(&[MaxExtent::Unlimited]);
+                        .with_maxshape(&[MaxExtent::unlimited()]);
                 });
             }
         })
@@ -2372,7 +2372,7 @@ fn create_log(session: &File, name: &str) {
             b.with_i32_data(&[])
                 .with_shape(&[0])
                 .with_chunks(&[1024])
-                .with_maxshape(&[MaxExtent::Unlimited]);
+                .with_maxshape(&[MaxExtent::unlimited()]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -2579,7 +2579,7 @@ fn create_reuse_log(session: &File, name: &str) {
             b.with_i32_data(&[])
                 .with_shape(&[0])
                 .with_chunks(&[REUSE_CHUNK])
-                .with_maxshape(&[MaxExtent::Unlimited]);
+                .with_maxshape(&[MaxExtent::unlimited()]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -2876,7 +2876,7 @@ fn scratch_delete_releases(
             g.create_dataset("log", |b| {
                 b.with_i32_data(&[]).with_shape(&[0]).with_chunks(&[64]);
                 if resizable {
-                    b.with_maxshape(&[MaxExtent::Unlimited]);
+                    b.with_maxshape(&[MaxExtent::unlimited()]);
                 }
             });
         })
@@ -2944,7 +2944,7 @@ fn paged_delete_of_an_empty_extensible_dataset_reclaims_its_index() {
                 b.with_i32_data(&[])
                     .with_shape(&[0])
                     .with_chunks(&[64])
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             });
         })
         .unwrap();
@@ -3043,7 +3043,7 @@ fn paged_group_churn_with_empty_datasets_reaches_a_steady_size() {
                         b.with_i32_data(&[])
                             .with_shape(&[0])
                             .with_chunks(&[64])
-                            .with_maxshape(&[MaxExtent::Unlimited]);
+                            .with_maxshape(&[MaxExtent::unlimited()]);
                     });
                 }
             })
@@ -3093,7 +3093,7 @@ fn populated_group_churn(
                         b.with_i32_data(&[])
                             .with_shape(&[0])
                             .with_chunks(&[64])
-                            .with_maxshape(&[MaxExtent::Unlimited]);
+                            .with_maxshape(&[MaxExtent::unlimited()]);
                     });
                 }
             })

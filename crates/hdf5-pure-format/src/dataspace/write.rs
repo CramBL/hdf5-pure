@@ -64,7 +64,7 @@ impl<'a> Dataspace<'a> {
     /// ```
     /// use hdf5_pure_format::{__private as format, FormatError, LengthWidth, MaxExtent};
     ///
-    /// let dataspace = format::Dataspace::simple(vec![258], Some(vec![MaxExtent::Fixed(513)]))?;
+    /// let dataspace = format::Dataspace::simple(vec![258], Some(vec![MaxExtent::fixed(513)?]))?;
     /// let encoded = format::write::Dataspace::new(&dataspace, LengthWidth::Two)?;
     /// let mut output = [0xff; 9];
     /// let written = encoded.write_into(&mut output)?;

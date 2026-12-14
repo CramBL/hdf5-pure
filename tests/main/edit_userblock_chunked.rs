@@ -223,7 +223,7 @@ fn userblock_extensible_array_add_and_overwrite_roundtrip() {
                 b.with_f64_data(&added)
                     .with_shape(&[500])
                     .with_chunks(&[40])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_deflate(DeflateLevel::Six);
             })
             .unwrap();

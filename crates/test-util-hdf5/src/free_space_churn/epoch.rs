@@ -127,7 +127,7 @@ pub(super) fn write_epoch(file: &File, spec: EpochSpec) {
                     builder
                         .with_i32_data(&data)
                         .with_shape(&[u64::try_from(data.len()).unwrap()])
-                        .with_maxshape(&[MaxExtent::Unlimited])
+                        .with_maxshape(&[MaxExtent::unlimited()])
                         .with_chunks(&[u64::try_from(CHUNK).unwrap()]);
                 })
                 .unwrap();
@@ -441,7 +441,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
             ));
             assert_eq!(
                 file.dataset(&path).unwrap().maxshape().unwrap(),
-                Some(vec![MaxExtent::Unlimited])
+                Some(vec![MaxExtent::unlimited()])
             );
         }
         EpochFlavor::Rank2 => {

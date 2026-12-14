@@ -1207,12 +1207,13 @@ fn unused_index_error(
     num_chunks: usize,
     unused_bytes: u64,
 ) -> FormatError {
-    if let MaxExtent::Fixed(width_maximum) =
-        hdf5_pure_format::__private::stored_max_extent(widths.lengths, MaxExtent::Unlimited)
-        && maxshape.is_some_and(|maxshape| maxshape.contains(&MaxExtent::Fixed(width_maximum)))
+    let width_maximum =
+        hdf5_pure_format::__private::stored_max_extent(widths.lengths, MaxExtent::unlimited());
+    if let Some(width_maximum_size) = width_maximum.size()
+        && maxshape.is_some_and(|maxshape| maxshape.contains(&width_maximum))
     {
         return FormatError::ChunkedReadError(format!(
-            "at {}-byte lengths a maximum of {width_maximum}, the largest length the file \
+            "at {}-byte lengths a maximum of {width_maximum_size}, the largest length the file \
              holds and the one an unlimited dimension is stored as, needs a chunk index holding \
              {allocated} elements for {num_chunks} chunk(s) at this chunk shape, so \
              {unused_bytes} bytes of it describe no chunk, past the {MAX_UNUSED_INDEX_BYTES} \
@@ -1244,7 +1245,7 @@ fn index_grid(
     chunk_dims: &[u64],
     maxshape: Option<&[MaxExtent]>,
 ) -> Result<ChunkGrid, FormatError> {
-    let order = if maxshape.is_some_and(|ms| ms.contains(&MaxExtent::Unlimited)) {
+    let order = if maxshape.is_some_and(|ms| ms.contains(&MaxExtent::unlimited())) {
         GridOrder::UnlimitedFirst
     } else {
         GridOrder::RowMajor

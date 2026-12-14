@@ -765,7 +765,7 @@ fn repack_roundtrips_filtered_and_resizable_vlen_string_datasets() {
         b.create_dataset("growable")
             .with_vlen_strings(&refs)
             .with_shape(&[words.len() as u64])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[8]);
         b.write(&src).unwrap();
     }
@@ -2019,7 +2019,7 @@ fn repack_preserves_c_written_unallocated_storage_in_every_layout() {
         if layout == "extensible" {
             assert_eq!(
                 ds.maxshape().unwrap(),
-                Some(vec![MaxExtent::Unlimited]),
+                Some(vec![MaxExtent::unlimited()]),
                 "[{layout}] resizability carried"
             );
             // The one case where the destination is not smaller than the source:
@@ -2182,7 +2182,7 @@ fn repack_preserves_native_unallocated_lossy_float_datasets(
         assert_eq!(destination.shape().unwrap(), [u64::try_from(size).unwrap()]);
         assert_eq!(
             destination.maxshape().unwrap(),
-            Some(vec![MaxExtent::Unlimited])
+            Some(vec![MaxExtent::unlimited()])
         );
         assert_eq!(destination.chunk_shape().unwrap(), Some(vec![512]));
         assert_eq!(destination.datatype().unwrap(), source.datatype().unwrap());
@@ -2892,7 +2892,7 @@ fn assert_native_metadata_tree(
             );
             assert_eq!(
                 dataset.maxshape().unwrap(),
-                Some(vec![MaxExtent::Unlimited])
+                Some(vec![MaxExtent::unlimited()])
             );
             assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![4]));
             assert_eq!(

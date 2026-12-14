@@ -145,7 +145,7 @@ fn dataset_closures_may_read_the_same_file() {
         b.create_dataset("growable")
             .with_i32_data(&[10, 20])
             .with_chunks(&[2])
-            .with_maxshape(&[MaxExtent::Unlimited]);
+            .with_maxshape(&[MaxExtent::unlimited()]);
         b.write(&path).unwrap();
     }
     let p = path.clone();

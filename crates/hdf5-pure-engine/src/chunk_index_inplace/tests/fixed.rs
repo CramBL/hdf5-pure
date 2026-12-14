@@ -40,7 +40,7 @@ fn fixed_array_appends_preserve_finite_values_and_widths(
         .create_dataset("d")
         .with_i32_data(initial)
         .with_shape(&[initial.len().to_u64()])
-        .with_maxshape(&[MaxExtent::Fixed(16)])
+        .with_maxshape(&[MaxExtent::fixed(16).unwrap()])
         .with_chunks(&[4]);
     if filtered {
         dataset.with_deflate(DeflateLevel::One);
@@ -177,7 +177,7 @@ fn public_fixed_array_appends_use_the_session_store() {
     builder
         .create_dataset("d")
         .with_i32_data(&[0])
-        .with_maxshape(&[MaxExtent::Fixed(16)])
+        .with_maxshape(&[MaxExtent::fixed(16).unwrap()])
         .with_chunks(&[4]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
@@ -344,7 +344,7 @@ fn hidden_fixed_array_records_require_exclusive_ownership(#[case] overlap: Hidde
     builder
         .create_dataset("d")
         .with_i32_data(&[0])
-        .with_maxshape(&[MaxExtent::Fixed(12)])
+        .with_maxshape(&[MaxExtent::fixed(12).unwrap()])
         .with_chunks(&[4]);
     builder
         .create_dataset("other")
@@ -637,7 +637,7 @@ fn fixed_array_filtered_lengths_fail_before_allocating_payloads() {
             bytes[..20_000].to_vec(),
             1,
         )
-        .with_maxshape(&[MaxExtent::Fixed(12)])
+        .with_maxshape(&[MaxExtent::fixed(12).unwrap()])
         .with_chunks(&[4])
         .with_deflate(DeflateLevel::One);
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
@@ -836,7 +836,7 @@ fn fixture_with_geometry(
         .create_dataset("d")
         .with_i32_data(values)
         .with_shape(&[values.len().to_u64()])
-        .with_maxshape(&[MaxExtent::Fixed(maximum)])
+        .with_maxshape(&[MaxExtent::fixed(maximum).unwrap()])
         .with_chunks(&[4]);
     if filtered {
         dataset.with_deflate(DeflateLevel::One);

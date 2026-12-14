@@ -37,7 +37,7 @@ fn edited_schemas_read_fill_without_element_storage(
             schema.with_chunks(&[2, 2]).with_fletcher32();
         }
         if extensible {
-            schema.with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(4)]);
+            schema.with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(4).unwrap()]);
         }
     })
     .unwrap();
@@ -96,7 +96,7 @@ fn edited_schemas_reject_unrepresentable_shapes(
 #[case::zero_chunk(|schema: &mut DatasetBuilder| { schema.with_chunks(&[0, 2]); }, Error::Format(FormatError::InvalidChunkGeometry("chunk dimensions must all be non-zero")))]
 #[case::wide_chunk(|schema: &mut DatasetBuilder| { schema.with_chunks(&[4_294_967_297, 1]); }, Error::Format(FormatError::InvalidChunkGeometry("chunk logical byte size exceeds the reader's single-chunk allocation limit")))]
 #[case::large_chunk(|schema: &mut DatasetBuilder| { schema.with_dtype(hdf5_pure::make_u8_type()).with_chunks(&[65_536, 65_536]); }, Error::Format(FormatError::InvalidChunkGeometry("chunk logical byte size exceeds the reader's single-chunk allocation limit")))]
-#[case::maximum_shape(|schema: &mut DatasetBuilder| { schema.with_maxshape(&[MaxExtent::Fixed(2), MaxExtent::Fixed(4)]); }, Error::Format(FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension")))]
+#[case::maximum_shape(|schema: &mut DatasetBuilder| { schema.with_maxshape(&[MaxExtent::fixed(2).unwrap(), MaxExtent::fixed(4).unwrap()]); }, Error::Format(FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension")))]
 #[case::scalar_chunk(|schema: &mut DatasetBuilder| { schema.with_shape(&[]).with_chunks(&[]); }, Error::Format(FormatError::InvalidChunkGeometry("a scalar dataset cannot be chunked, filtered, or extensible")))]
 #[case::zero_width_type(|schema: &mut DatasetBuilder| { schema.with_dtype(Datatype::String { size: 0, padding: hdf5_pure::StringPadding::NullPad, charset: hdf5_pure::CharacterSet::Ascii }); }, Error::Format(FormatError::ZeroSizedDatatype { class: 3 }))]
 #[case::filter_type(|schema: &mut DatasetBuilder| { schema.with_dtype(Datatype::String { size: 4, padding: hdf5_pure::StringPadding::NullPad, charset: hdf5_pure::CharacterSet::Ascii }).with_scale_offset(hdf5_pure::ScaleOffset::Integer(0)); }, Error::Format(FormatError::FilterError("scale-offset requires an integer or floating-point scalar datatype with a definite (little/big endian) byte order".into())))]
@@ -135,7 +135,7 @@ fn edited_logging_schema_can_be_appended(#[case] commit_before_append: bool) {
                 schema
                     .with_unallocated_storage(hdf5_pure::make_f64_type(), &[0])
                     .with_chunks(&[512])
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             })
             .unwrap();
         if commit_before_append {

@@ -357,7 +357,7 @@ fn fixture(path: &Path, paged: bool, deferred: bool, encoding: Encoding) {
     };
     target
         .with_chunks(&[u64::try_from(CHUNK).unwrap()])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     match encoding {
         #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         Encoding::Deflate => {

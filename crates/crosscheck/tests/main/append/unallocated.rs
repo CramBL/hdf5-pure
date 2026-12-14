@@ -332,7 +332,7 @@ impl Creation {
             }
             dataset
                 .with_chunks(&[4])
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .with_fill_value(-7_i32);
             if filtered {
                 dataset.with_shuffle().with_deflate(DeflateLevel::Six);

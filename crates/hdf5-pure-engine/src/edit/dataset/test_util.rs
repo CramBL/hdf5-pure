@@ -38,7 +38,7 @@ impl Creation {
             Self::Extensible(_) | Self::Pending | Self::Unallocated => {
                 builder
                     .with_chunks(&[4])
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             }
             Self::Fixed(_) => {
                 builder.with_chunks(&[4]);
@@ -46,13 +46,13 @@ impl Creation {
             Self::FixedSparse => {
                 builder
                     .with_chunks(&[4])
-                    .with_maxshape(&[MaxExtent::Fixed(320)]);
+                    .with_maxshape(&[MaxExtent::fixed(320).unwrap()]);
             }
             Self::Rotated(maximum) => {
                 builder
                     .with_shape(&[2, 2])
                     .with_chunks(&[1, 1])
-                    .with_maxshape(&[MaxExtent::Fixed(maximum), MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::fixed(maximum).unwrap(), MaxExtent::unlimited()]);
             }
         }
         if filtered {

@@ -234,8 +234,14 @@ fn existing_error_signatures_and_shapes_compile() {
         hdf5_pure::StringPadding::SpacePad,
         hdf5_pure_core::StringPadding::SpacePad
     );
-    assert_eq!(MaxExtent::Unlimited.size(), None);
-    assert_eq!(MaxExtent::Fixed(3).size(), Some(3));
+    assert_eq!(MaxExtent::unlimited().size(), None);
+    assert!(MaxExtent::unlimited().is_unlimited());
+    assert_eq!(MaxExtent::fixed(3).unwrap().size(), Some(3));
+    assert!(!MaxExtent::fixed(3).unwrap().is_unlimited());
+    assert_eq!(
+        MaxExtent::fixed(u64::MAX),
+        Err(FormatError::InvalidMaxExtent)
+    );
     assert_eq!(
         FormatError::SignatureNotFound,
         hdf5_pure_core::FormatError::SignatureNotFound

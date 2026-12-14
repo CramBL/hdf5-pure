@@ -294,7 +294,7 @@ fn staged_length_failures_preserve_published_content(
     let beyond = (u64::MAX >> (64 - 8 * lengths.get())) + 1;
     let (dimension, maximum, length) = match failure {
         LengthFailure::Dimension => (beyond, None, beyond),
-        LengthFailure::Maximum => (1, Some(MaxExtent::Fixed(beyond)), beyond),
+        LengthFailure::Maximum => (1, Some(MaxExtent::fixed(beyond).unwrap()), beyond),
     };
     let file = File::create_with_options(
         &path,
@@ -351,29 +351,29 @@ enum Emission {
     LengthWidth::Two,
     &[3],
     &[1024],
-    &[MaxExtent::Unlimited],
-    &[MaxExtent::Fixed(0xffff)]
+    &[MaxExtent::unlimited()],
+    &[MaxExtent::fixed(0xffff).unwrap()]
 )]
 #[case::one_four(
     LengthWidth::Four,
     &[3],
     &[1 << 20],
-    &[MaxExtent::Unlimited],
-    &[MaxExtent::Fixed(0xffff_ffff)]
+    &[MaxExtent::unlimited()],
+    &[MaxExtent::fixed(0xffff_ffff).unwrap()]
 )]
 #[case::one_eight(
     LengthWidth::Eight,
     &[3],
     &[1024],
-    &[MaxExtent::Unlimited],
-    &[MaxExtent::Unlimited]
+    &[MaxExtent::unlimited()],
+    &[MaxExtent::unlimited()]
 )]
 #[case::two_two(
     LengthWidth::Two,
     &[3, 4],
     &[512, 512],
-    &[MaxExtent::Unlimited, MaxExtent::Unlimited],
-    &[MaxExtent::Fixed(0xffff), MaxExtent::Fixed(0xffff)]
+    &[MaxExtent::unlimited(), MaxExtent::unlimited()],
+    &[MaxExtent::fixed(0xffff).unwrap(), MaxExtent::fixed(0xffff).unwrap()]
 )]
 fn builders_store_an_unlimited_maximum_as_the_length_width_maximum(
     #[case] lengths: LengthWidth,
@@ -412,29 +412,29 @@ fn builders_store_an_unlimited_maximum_as_the_length_width_maximum(
     LengthWidth::Two,
     &[3],
     &[1024],
-    &[MaxExtent::Unlimited],
-    &[MaxExtent::Fixed(0xffff)]
+    &[MaxExtent::unlimited()],
+    &[MaxExtent::fixed(0xffff).unwrap()]
 )]
 #[case::one_four(
     LengthWidth::Four,
     &[3],
     &[1 << 20],
-    &[MaxExtent::Unlimited],
-    &[MaxExtent::Fixed(0xffff_ffff)]
+    &[MaxExtent::unlimited()],
+    &[MaxExtent::fixed(0xffff_ffff).unwrap()]
 )]
 #[case::one_eight(
     LengthWidth::Eight,
     &[3],
     &[1024],
-    &[MaxExtent::Unlimited],
-    &[MaxExtent::Unlimited]
+    &[MaxExtent::unlimited()],
+    &[MaxExtent::unlimited()]
 )]
 #[case::two_two(
     LengthWidth::Two,
     &[3, 4],
     &[512, 512],
-    &[MaxExtent::Unlimited, MaxExtent::Unlimited],
-    &[MaxExtent::Fixed(0xffff), MaxExtent::Fixed(0xffff)]
+    &[MaxExtent::unlimited(), MaxExtent::unlimited()],
+    &[MaxExtent::fixed(0xffff).unwrap(), MaxExtent::fixed(0xffff).unwrap()]
 )]
 fn edits_store_an_unlimited_maximum_as_the_length_width_maximum(
     #[case] lengths: LengthWidth,
@@ -481,18 +481,18 @@ fn edits_store_an_unlimited_maximum_as_the_length_width_maximum(
 
 // A Fixed Array slot for every chunk up to 0xffff_ffff, all but one unused, 8 bytes each.
 #[rstest]
-#[case::one_dimension(&[3], &[64], &[MaxExtent::Unlimited], 67_108_864, 536_870_904)]
+#[case::one_dimension(&[3], &[64], &[MaxExtent::unlimited()], 67_108_864, 536_870_904)]
 #[case::fixed_width_maximum(
     &[3],
     &[64],
-    &[MaxExtent::Fixed(0xffff_ffff)],
+    &[MaxExtent::fixed(0xffff_ffff).unwrap()],
     67_108_864,
     536_870_904
 )]
 #[case::two_dimensions(
     &[3, 4],
     &[1 << 12, 1 << 12],
-    &[MaxExtent::Unlimited, MaxExtent::Unlimited],
+    &[MaxExtent::unlimited(), MaxExtent::unlimited()],
     1_099_511_627_776,
     8_796_093_022_200
 )]
@@ -546,7 +546,7 @@ fn builders_reject_an_unlimited_dimension_whose_size_exceeds_the_length_width(
         .create_dataset("d")
         .with_unallocated_storage(hdf5_pure::make_u8_type(), &[dimension])
         .with_chunks(&[chunk])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     let error = builder.finish().unwrap_err();
     assert!(
         matches!(error, Error::Format(FormatError::LengthTooLarge { length, length_size }) if length == dimension && length_size == lengths.get()),
@@ -577,7 +577,7 @@ fn appends_reach_the_length_width_maximum_of_an_unlimited_dimension(
             dataset
                 .with_unallocated_storage(hdf5_pure::make_u8_type(), &[maximum - 2])
                 .with_chunks(&[chunk])
-                .with_maxshape(&[MaxExtent::Unlimited]);
+                .with_maxshape(&[MaxExtent::unlimited()]);
         })
         .unwrap();
     if committed {
@@ -648,7 +648,7 @@ fn staged_appends_reject_growth_past_the_four_byte_length_limit() {
             dataset
                 .with_unallocated_storage(hdf5_pure::make_u8_type(), &[maximum])
                 .with_chunks(&[1 << 20])
-                .with_maxshape(&[MaxExtent::Unlimited]);
+                .with_maxshape(&[MaxExtent::unlimited()]);
         })
         .unwrap();
     let mut dataset = file.dataset("d").unwrap();
@@ -698,7 +698,7 @@ fn staged_creation_appends_reject_buffers_above_the_host_allocation_limit(#[case
             dataset
                 .with_unallocated_storage(hdf5_pure::make_u8_type(), &[initial])
                 .with_chunks(&[1024])
-                .with_maxshape(&[MaxExtent::Unlimited]);
+                .with_maxshape(&[MaxExtent::unlimited()]);
         })
         .unwrap();
     let mut dataset = file.dataset("d").unwrap();

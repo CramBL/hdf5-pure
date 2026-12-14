@@ -140,7 +140,7 @@ fn content_the_older_format_cannot_carry_is_rejected(
             fw.create_dataset("d")
                 .with_i32_data(&[1, 2, 3])
                 .with_shape(&[3])
-                .with_maxshape(&[MaxExtent::Unlimited]);
+                .with_maxshape(&[MaxExtent::unlimited()]);
         }
     }
     assert_eq!(

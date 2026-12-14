@@ -2331,7 +2331,7 @@ mod tests {
             }
             builder
                 .with_chunks(&[2])
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .set_attr("index", AttrValue::I32(i32::try_from(index).unwrap()));
             #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
             if *filtered {
@@ -2631,14 +2631,14 @@ mod tests {
                     .with_chunks(&[*chunk_elements as u64])
                     .with_fletcher32();
                 if *unlimited {
-                    builder.with_maxshape(&[MaxExtent::Unlimited]);
+                    builder.with_maxshape(&[MaxExtent::unlimited()]);
                 }
                 return Ok(Object::dataset(builder)?);
             }
             builder.with_raw_chunks_lazy(
                 crate::make_i32_type(),
                 &[(chunks * chunk_elements) as u64],
-                unlimited.then_some(&[MaxExtent::Unlimited][..]),
+                unlimited.then_some(&[MaxExtent::unlimited()][..]),
                 &[*chunk_elements as u64],
                 NonZeroUsize::new(4).unwrap(),
                 ChunkedLayoutFlags::NONE,

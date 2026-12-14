@@ -30,7 +30,7 @@ fn unpublished_append_restores_space_before_a_larger_retry(
     builder
         .create_dataset("values")
         .with_i32_data(&vec![0; CHUNK_ELEMENTS])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK_ELEMENTS as u64]);
     builder.write(&path).unwrap();
     let properties = FileAccessProperties::new().with_sync_policy(policy);

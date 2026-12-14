@@ -228,7 +228,7 @@ fn staged_appends_with_lossy_tail_permission_accept_pending_and_committed_datase
         .create_dataset("d", |builder| {
             builder
                 .with_f64_data(&[1.5])
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[4])
                 .with_scale_offset(ScaleOffset::FloatDScale(1));
         })
@@ -289,7 +289,7 @@ fn lossy_tail_options_preserve_raw_and_lossless_tail_support(#[case] raw_lossy: 
             .create_dataset("d")
             .with_f64_data(&[1.46])
             .with_chunks(&[4])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_fletcher32();
         builder.write(&path).unwrap();
     }
@@ -494,7 +494,7 @@ fn buffered_lossy_permission_preserves_raw_and_lossless_tails(#[case] raw_lossy:
             .create_dataset("d")
             .with_f64_data(&[1.46])
             .with_chunks(&[4])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_fletcher32();
         builder.write(&path).unwrap();
     }
@@ -674,7 +674,7 @@ impl Filter {
             .create_dataset("d")
             .with_f64_data(values)
             .with_shape(&[values.len() as u64])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_create_properties(
                 DatasetCreateProperties::new()
                     .with_chunks(&[4])
