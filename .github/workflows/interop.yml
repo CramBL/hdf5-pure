@@ -128,25 +128,23 @@ jobs:
     needs: [changes, releases]
     if: needs.changes.outputs.run == 'true'
 
-    strategy: &hdf5-matrix
+    strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.releases.outputs.matrix) }}
 
-    env: &hdf5-env
+    env:
       # Enables the value and content-hash crosschecks.
       CROSSCHECK_FEATURES: serde,ndarray,provenance
       HDF5_CARGO_PROFILE: ${{ matrix.os == 'windows-latest' && 'ci-test-optimized' || 'ci-test' }}
       HDF5_VERSION: ${{ matrix.version }}
 
     steps:
-      - &hdf5-checkout
-        name: Checkout
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - &hdf5-rust
-        name: Install Rust
+      - name: Install Rust
         run: rustup toolchain install
 
       - name: Cache Cargo
@@ -156,14 +154,12 @@ jobs:
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.version == needs.releases.outputs.latest }}
 
-      - &hdf5-tools
-        name: Install tools
+      - name: Install tools
         uses: $/.github/actions/install-tools
         with:
           tools: cargo-nextest just
 
-      - &hdf5-uv
-        name: Install uv
+      - name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
 
       - name: Setup Windows zlib
@@ -215,24 +211,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: just interop::test-hdf5-group "$HDF5_VERSION" @global "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
 
-      - name: Archive interop tests
-        shell: bash
-        run: |
-          release_feature="$(just interop::hdf5-release-feature "$HDF5_VERSION")"
-          hdf5_env="$(just interop::hdf5-env "$HDF5_VERSION")"
-          eval "$hdf5_env"
-          cargo nextest archive --locked --cargo-profile "$HDF5_CARGO_PROFILE" -p hdf5-pure-crosscheck -p hdf5-pure -p hdf5-pure-engine --features "libhdf5,$CROSSCHECK_FEATURES${release_feature:+,$release_feature}" --archive-file "${{ runner.temp }}/interop-archive.tar.zst" --zstd-long
-          tar -cf - -C tmp/hdf5 "$HDF5_VERSION" > "${{ runner.temp }}/hdf5-build.tar"
-
-      # The extended job takes libhdf5 from this artifact: a cache entry can be evicted before it runs.
-      - name: Upload interop archive
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: interop-archive-${{ matrix.version }}-${{ matrix.os }}
-          path: |
-            ${{ runner.temp }}/interop-archive.tar.zst
-            ${{ runner.temp }}/hdf5-build.tar
-          retention-days: 1
+      - name: Extended crosschecks
+        if: ${{ !cancelled() }}
+        run: just interop::test-extended-hdf5 "$HDF5_VERSION" "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
 
       # Checks the paired snapshots against the pinned bundled library.
       - name: Check free-space oracle snapshots
@@ -241,73 +222,16 @@ jobs:
           INSTA_UPDATE: "no"
         run: just interop::test-bundled --cargo-profile ci-test file_space reader::native_crosschecks fractal_heap_storage::native_crosschecks
 
-      - name: Archive bundled interop tests
+      - name: Check extended free-space oracle snapshots
         if: matrix.os == 'ubuntu-latest' && matrix.version == needs.releases.outputs.latest
-        run: cargo nextest archive --locked --cargo-profile ci-test -p hdf5-pure-crosscheck -p hdf5-pure -p hdf5-pure-engine --features __libhdf5-bundled,serde,ndarray --archive-file "${{ runner.temp }}/interop-bundled-archive.tar.zst" --zstd-long
-
-      - name: Upload bundled interop archive
-        if: matrix.os == 'ubuntu-latest' && matrix.version == needs.releases.outputs.latest
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: interop-bundled-archive
-          path: ${{ runner.temp }}/interop-bundled-archive.tar.zst
-          retention-days: 1
+        env:
+          INSTA_UPDATE: "no"
+        run: just interop::test-extended-bundled --cargo-profile ci-test
 
       # Clippy needs a libhdf5 to build against, so it runs here, once.
       - name: Lint the crosschecks
         if: matrix.os == 'ubuntu-latest' && matrix.version == needs.releases.outputs.latest
         run: just interop::lint-hdf5 "$HDF5_VERSION" "$CROSSCHECK_FEATURES"
-
-  extended-hdf5:
-    name: extended hdf5 / ${{ matrix.version }} / ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    needs: [changes, releases, hdf5]
-    if: needs.changes.outputs.run == 'true'
-    strategy: *hdf5-matrix
-    env: *hdf5-env
-
-    steps:
-      - *hdf5-checkout
-      - *hdf5-tools
-      - *hdf5-uv
-
-      - name: Setup Windows zlib
-        if: runner.os == 'Windows'
-        uses: $/.github/actions/setup-windows-zlib
-
-      - name: Download interop archive
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: interop-archive-${{ matrix.version }}-${{ matrix.os }}
-          path: ${{ runner.temp }}
-
-      - name: Unpack the HDF5 build
-        run: |
-          mkdir -p tmp/hdf5
-          tar -xf - -C tmp/hdf5 < "${{ runner.temp }}/hdf5-build.tar"
-
-      - name: Download bundled interop archive
-        if: matrix.os == 'ubuntu-latest' && matrix.version == needs.releases.outputs.latest
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: interop-bundled-archive
-          path: ${{ runner.temp }}
-
-      - name: Extended crosschecks
-        shell: bash
-        run: |
-          release_feature="$(just interop::hdf5-release-feature "$HDF5_VERSION")"
-          hdf5_env="$(just interop::hdf5-env "$HDF5_VERSION")"
-          eval "$hdf5_env"
-          if [ -z "$release_feature" ]; then export NEXTEST_NO_TESTS=pass; fi
-          cargo nextest run --archive-file "${{ runner.temp }}/interop-archive.tar.zst" --workspace-remap=. --profile extended-interop
-
-      - name: Check extended free-space oracle snapshots
-        if: matrix.os == 'ubuntu-latest' && matrix.version == needs.releases.outputs.latest
-        env:
-          INSTA_UPDATE: "no"
-        run: cargo nextest run --archive-file "${{ runner.temp }}/interop-bundled-archive.tar.zst" --workspace-remap=. --profile extended-interop
 
   # libhdf5 for MATLAB files, reading back what `mat` writes.
   # From conda-forge because the test calls `Mat_VarCreateStruct2`, which no
@@ -409,7 +333,7 @@ jobs:
     name: ci-interop-guard
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [changes, releases, hdf5, extended-hdf5, matio]
+    needs: [changes, releases, hdf5, matio]
     permissions:
       contents: none
     if: always()
