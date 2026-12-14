@@ -2,9 +2,9 @@
 
 use core::num::NonZeroU16;
 
+use hdf5_pure_core::__private::OBJECT_HEADER_MESSAGE_MAX;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
-use hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX;
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::GroupInfo;

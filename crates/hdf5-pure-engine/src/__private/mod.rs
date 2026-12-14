@@ -20,7 +20,6 @@ pub mod type_builders;
 pub use crate::attribute_policy::AttributePolicy;
 pub use crate::attribute_policy::AttributeStorage;
 pub use crate::bytes::resize_buffer;
-pub use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 pub use crate::error::ResolveError;
 pub use crate::file_create_properties::FileCreatePropertiesExt;
 pub use crate::file_space_info::DEFAULT_THRESHOLD;

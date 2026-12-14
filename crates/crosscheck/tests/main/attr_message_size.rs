@@ -10,7 +10,8 @@
 //! correctly — otherwise the limit would just be sitting in the wrong place. So
 //! this writes right up against it and reads the values back through libhdf5.
 
-use hdf5_pure::{AttrValue, FileBuilder, OBJECT_HEADER_MESSAGE_MAX};
+use hdf5_pure::{AttrValue, FileBuilder};
+use hdf5_pure_core::__private::OBJECT_HEADER_MESSAGE_MAX;
 
 use test_util::fractal_heap;
 

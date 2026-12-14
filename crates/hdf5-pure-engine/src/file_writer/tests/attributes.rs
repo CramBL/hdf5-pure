@@ -1,6 +1,7 @@
+use hdf5_pure_core::__private::OBJECT_HEADER_MESSAGE_MAX;
 use hdf5_pure_core::{
     AttrValue, ComplexType, Datatype, DatatypeByteOrder, FileSpaceSettings, FileSpaceStrategy,
-    FloatingPointType, FormatError, MessageType, OBJECT_HEADER_MESSAGE_MAX,
+    FloatingPointType, FormatError, MessageType,
 };
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeContext;

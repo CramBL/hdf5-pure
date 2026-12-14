@@ -56,7 +56,7 @@ pub enum FormatError {
     /// An attribute's serialized message exceeds the version 2 object header's
     /// 2-byte message-size field. The writer rejects an attribute that cannot
     /// fit in compact storage. The fields hold the attribute name and its
-    /// serialized message size. The limit is [`OBJECT_HEADER_MESSAGE_MAX`].
+    /// serialized message size. The limit is 65,535 bytes ([`u16::MAX`]).
     AttributeMessageTooLarge {
         /// The attribute's name.
         name: String,
@@ -1469,7 +1469,7 @@ pub enum FormatError {
     /// An object-header message exceeds the version 2 object header's 2-byte
     /// message-size field. The whole-file writer reports the message type code
     /// and the serialized size. The in-place editor reports `Error::EditUnsupported`
-    /// for the same condition. The limit is [`OBJECT_HEADER_MESSAGE_MAX`].
+    /// for the same condition. The limit is 65,535 bytes ([`u16::MAX`]).
     ObjectHeaderMessageTooLarge {
         /// The header message's type code (see the HDF5 message type table).
         message_type: u16,
@@ -1857,6 +1857,11 @@ pub enum FormatError {
     },
 }
 
+/// The maximum serialized size of an object header message in bytes, matching the 2-byte
+/// message-size field ([`u16::MAX`]).
+///
+/// Workspace crates import this constant from the hidden `__private` module, outside the supported
+/// public API.
 pub const OBJECT_HEADER_MESSAGE_MAX: usize = u16::MAX as usize;
 
 impl fmt::Display for FormatError {
