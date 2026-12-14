@@ -632,6 +632,7 @@ version = "0.0.0"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-engine",
+ "num-complex",
  "rstest",
  "serde",
  "serde_json",
