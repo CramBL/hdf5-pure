@@ -1,0 +1,8 @@
+# Normalize text files to LF across platforms.
+* text=auto eol=lf
+
+# Disable text conversion, diffs, and merges for binary data files.
+*.bin binary
+*.h5 binary
+*.hdf5 binary
+*.mat binary
