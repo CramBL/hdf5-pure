@@ -10,11 +10,12 @@ its API may change in any release.
 ## Scope
 
 This crate builds with `no_std` and `alloc` and performs no filesystem I/O under its default
-features. Its scope covers MATLAB v7.3 format conventions layered over HDF5: `MATLAB_class`
+features. Its scope covers MATLAB v7.3 format conventions and builders layered over HDF5:
+`MatBuilder`, `StructWriter`, `CellWriter`, streaming `DataProducer` block writes, `MATLAB_class`
 values, 512-byte userblock headers, writer options, error types, dimension mapping, identifier
 validation, UTF-16 helpers, and MCOS string object layouts. Optional `std`, `fs`, `deflate`,
-`fast-deflate`, and `serde` features enable standard-library error integration, `serde` support,
-and corresponding [hdf5-pure-engine][engine] capabilities.
+`fast-deflate`, and `serde` features enable `std::io::Error` integration, `std::io::Write` and
+file-path output, `serde` support, and corresponding [hdf5-pure-engine][engine] capabilities.
 
 ## Shared requirements
 

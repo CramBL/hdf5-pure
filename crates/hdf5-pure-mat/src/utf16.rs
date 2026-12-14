@@ -18,6 +18,10 @@ pub(crate) fn encode_utf16(value: &str) -> Vec<u16> {
 /// # Errors
 ///
 /// Returns [`MatError::Utf16Decode`] if `units` contains an unpaired surrogate.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "UTF-16 decoding is only called from unit tests")
+)]
 pub(crate) fn decode_utf16(units: &[u16]) -> Result<String, MatError> {
     String::from_utf16(units).map_err(|error| MatError::Utf16Decode(error.to_string()))
 }
