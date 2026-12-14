@@ -149,6 +149,7 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_format::__private::DataspaceExt;
 use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::ObjectClass;
@@ -756,7 +757,7 @@ fn emit_dataset(
     }
 
     let dims = dataspace.dimensions().to_vec();
-    let n_elements = dataspace.num_elements()?.get();
+    let n_elements = dataspace.num_elements()?;
 
     // The chunks the source holds, walked once. Both the unallocated test below
     // and the verbatim planner further down need the list, and each walk is the
@@ -1183,7 +1184,7 @@ fn emit_embedded_address_dataset(
     }
 
     let dims = dataspace.dimensions();
-    let n_elements = dataspace.num_elements()?;
+    let n_elements = dataspace.element_count()?;
 
     // Read the element bytes once, resolving the variable-length payloads in the
     // same pass when there are any.

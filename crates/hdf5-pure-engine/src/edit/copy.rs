@@ -19,6 +19,7 @@ use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::MessageFlags;

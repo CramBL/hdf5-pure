@@ -27,6 +27,7 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::ExtensibleArrayInitialization;
 use hdf5_pure_format::__private::FixedArrayHeader;

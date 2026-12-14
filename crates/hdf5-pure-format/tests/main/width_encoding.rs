@@ -3,10 +3,10 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
-    BorrowedBody, ChunkIndexV4, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceRecord,
-    DataspaceType, DecodeFrame, EA_CLIENT_ID_UNFILTERED, Encode, ExtensibleArrayBlockWriter,
-    ExtensibleArrayCreationParameters, FilteredSingleChunk, FormatWidths, FractalHeapHeader,
-    LayoutVersion, LinkMessage, LinkTarget, MessageRecordLayout,
+    BorrowedBody, ChunkIndexV4, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceFormatExt,
+    DataspaceRecord, DataspaceType, DecodeFrame, EA_CLIENT_ID_UNFILTERED, Encode,
+    ExtensibleArrayBlockWriter, ExtensibleArrayCreationParameters, FilteredSingleChunk,
+    FormatWidths, FractalHeapHeader, LayoutVersion, LinkMessage, LinkTarget, MessageRecordLayout,
 };
 use rstest::rstest;
 use test_util::bytes::push_uint;

@@ -6,7 +6,7 @@ use crate::error::FormatError;
 use crate::object_header::{BorrowedBody, TypedBody};
 use crate::width::LengthWidth;
 
-use super::shape::Dataspace;
+use super::shape::{Dataspace, DataspaceExt};
 use super::stored::StoredDataspace;
 
 /// A checked dataspace and the message body that contains it.
@@ -29,7 +29,7 @@ impl<'a> DataspaceRecord<'a> {
     ///
     /// Returns [`FormatError::TrailingMetadataBytes`] if bytes follow the dataspace in a
     /// standalone object, and otherwise the header, dimension list, and shape errors of
-    /// [`Dataspace::parse`].
+    /// [`DataspaceFormatExt::parse`](super::DataspaceFormatExt::parse).
     ///
     /// # Examples
     ///
@@ -101,7 +101,7 @@ impl<'a> DataspaceRecord<'a> {
     ///
     /// Returns [`FormatError::DataspaceMaximumTooSmall`] if `current` exceeds the maximum,
     /// or [`FormatError::LengthTooLarge`] if it exceeds the file's length width.
-    /// Propagates the dimension errors of [`Dataspace::set_first_dimension`].
+    /// Propagates the dimension errors of [`DataspaceExt::set_first_dimension`].
     pub fn with_first_dimension(self, current: u64) -> Result<Vec<u8>, FormatError> {
         let Self {
             body,

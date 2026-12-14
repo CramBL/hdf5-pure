@@ -8,7 +8,7 @@ use hdf5_pure_core::__private::ElementSize;
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::DecodeFrame;
 use crate::convert::Narrow;
-use crate::dataspace::{Dataspace, DataspaceRecord};
+use crate::dataspace::{Dataspace, DataspaceExt, DataspaceFormatExt, DataspaceRecord};
 use crate::datatype::{self, CharacterSet, Datatype};
 use crate::error::FormatError;
 use crate::message_type::MessageType;

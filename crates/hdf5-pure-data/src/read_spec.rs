@@ -6,11 +6,11 @@ use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::ElementSize;
 use hdf5_pure_core::{Datatype, FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
-    ChunkIndexLayout, ChunkedLayoutFlags, DataLayout, Dataspace, FilterPipeline, Narrow,
+    ChunkIndexLayout, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceExt, FilterPipeline,
+    Narrow,
 };
 
 use crate::fill_value::FillPattern;
@@ -111,7 +111,7 @@ impl<'a> RawReadSpec<'a> {
             byte_len: DatasetByteLen(ByteLength::new(
                 dataspace
                     .num_elements()
-                    .map_or(u64::MAX, ElementCount::get)
+                    .unwrap_or(u64::MAX)
                     .saturating_mul(u64::from(datatype.type_size())),
             )),
         }

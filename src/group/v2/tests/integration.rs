@@ -4,6 +4,7 @@ use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_data::__private as data_read;
 use hdf5_pure_data::__private::{FillPattern, RawReadSpec};
 use hdf5_pure_engine::__private::data_read as engine_data_read;
+use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::read;
 
 use super::super::*;

@@ -1,7 +1,8 @@
 use hdf5_pure_core::{PhysicalAddress, Superblock};
 use hdf5_pure_data::__private::{self as data, FillPattern, RawReadSpec, WholeReadPlan};
 use hdf5_pure_format::__private::{
-    AccessMode, AttributeContext, DataLayout, DecodePrefix, MessageRecordLayout, ObjectHeader, read,
+    AccessMode, AttributeContext, DataLayout, DataspaceFormatExt, DecodePrefix,
+    MessageRecordLayout, ObjectHeader, read,
 };
 use hdf5_pure_metadata::__private::{
     AddressMap, PhysicalBytes, StoredBytes, attribute, group, object_header, superblock,

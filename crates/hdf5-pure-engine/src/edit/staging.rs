@@ -8,6 +8,7 @@ use core::mem;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::DataspaceExt;
 
 use super::attributes::AttrOp;
 use super::copy::CopyTree;

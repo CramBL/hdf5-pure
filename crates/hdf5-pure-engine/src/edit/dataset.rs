@@ -40,6 +40,8 @@ use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_format::__private::DataspaceExt;
+use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DataspaceType;
 use hdf5_pure_format::__private::DatatypeLocation;

@@ -10,6 +10,7 @@ use super::message::{
 };
 use crate::bytes::ByteCursor;
 use crate::codec::{DecodePrefix, Parsed, Sealed};
+use crate::dataspace::DataspaceExt;
 use crate::error::FormatError;
 
 /// An Attribute message decoded with the ranges of its fields.
