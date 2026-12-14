@@ -94,7 +94,7 @@ fn complete_typed_fills_preserve_metadata_and_unwritten_elements<T, N>(
         if schema.chunked() {
             dataset
                 .with_chunks(&[4])
-                .with_maxshape(&[MaxExtent::Unlimited]);
+                .with_maxshape(&[MaxExtent::unlimited()]);
         }
         if schema.filtered() {
             dataset.with_fletcher32();

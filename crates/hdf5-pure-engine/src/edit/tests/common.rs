@@ -22,7 +22,7 @@ pub(super) fn build_appendable(path: &Path, n: i32, chunk: u64) {
     b.create_dataset("d")
         .with_i32_data(&data)
         .with_shape(&[n as u64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[chunk]);
     b.write(path).unwrap();
 }
@@ -66,7 +66,7 @@ pub(super) fn gather_fixture(path: &std::path::Path, tables: usize, paged: bool)
         b.create_dataset(&std::format!("t{t}"))
             .with_i32_data(&(0..256).collect::<Vec<_>>())
             .with_shape(&[256])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[64]);
     }
     b.write(path).unwrap();

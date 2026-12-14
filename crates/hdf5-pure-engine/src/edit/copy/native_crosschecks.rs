@@ -340,7 +340,7 @@ fn create_source(path: &Path, widths: FormatWidths, fixture: Fixture) {
                     .create_dataset("extensible")
                     .with_u32_data(&values)
                     .with_chunks(&[2])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_deflate(DeflateLevel::One);
             }
             group

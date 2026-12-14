@@ -42,7 +42,7 @@ pub(in crate::edit) fn created_fixture(
         .create_dataset("replacement", |builder| {
             builder.with_i32_data(&expected).with_chunks(&[64]);
             if extensible {
-                builder.with_maxshape(&[MaxExtent::Unlimited]);
+                builder.with_maxshape(&[MaxExtent::unlimited()]);
             }
         })
         .unwrap();

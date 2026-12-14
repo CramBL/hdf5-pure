@@ -71,7 +71,7 @@ fn schemas_match_reference_unallocated_storage(
             schema.with_shuffle().with_deflate(DeflateLevel::Six);
         }
         if extensible {
-            schema.with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(4)]);
+            schema.with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(4).unwrap()]);
         }
     };
     creation.write(&pure_path, configure);
@@ -184,7 +184,7 @@ fn schemas_preserve_the_largest_version_four_chunk(
         schema
             .with_unallocated_storage(hdf5_pure::make_u8_type(), &[1])
             .with_chunks(&[u64::from(u32::MAX)])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_fill_value(42_u8);
     });
     let reference = libhdf5::File::open(&reference_path)

@@ -256,7 +256,7 @@ fn immediate_growth_keeps_previous_reserves_disjoint() {
         .create_dataset("append")
         .with_i32_data(&[1, 2, 3, 4])
         .with_shape(&[4])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();

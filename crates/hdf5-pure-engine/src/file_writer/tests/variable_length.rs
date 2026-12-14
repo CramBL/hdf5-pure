@@ -199,7 +199,7 @@ fn resizable_vlen_string_dataset_roundtrips() {
     fw.create_dataset("growable")
         .with_vlen_strings(&["one", "two", "three"])
         .with_shape(&[3])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[2]);
     let bytes = fw.finish().unwrap();
     let f = crate::reader::File::from_bytes(bytes).unwrap();

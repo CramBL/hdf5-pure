@@ -1175,7 +1175,7 @@ fn pure_fixture_with_threshold(
     configure(target);
     target
         .with_chunks(&[u64::try_from(CHUNK).unwrap()])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
         .with_u8_data(&vec![7; HOLE]);

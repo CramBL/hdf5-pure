@@ -33,7 +33,7 @@ fn main() {
         .create_dataset("samples")
         .with_i32_data(&initial)
         .with_shape(&[initial.len() as u64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     builder.write(&path).expect("write initial file");
 

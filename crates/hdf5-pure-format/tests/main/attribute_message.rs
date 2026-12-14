@@ -44,7 +44,8 @@ fn inline_attribute_matches_independent_bytes(
     let message = AttributeMessage {
         name: name.into(),
         datatype: Datatype::VariableLength(VariableLengthType::sequence(one_byte_string())),
-        dataspace: Dataspace::simple(vec![2], Some(vec![MaxExtent::Fixed(0x1234)])).unwrap(),
+        dataspace: Dataspace::simple(vec![2], Some(vec![MaxExtent::fixed(0x1234).unwrap()]))
+            .unwrap(),
         raw_data: data,
         datatype_location: DatatypeLocation::Inline,
     };
@@ -536,7 +537,7 @@ fn f64_attribute() -> AttributeMessage {
         datatype: Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
             DatatypeByteOrder::LittleEndian,
         )),
-        dataspace: Dataspace::simple(vec![2], Some(vec![MaxExtent::Fixed(5)])).unwrap(),
+        dataspace: Dataspace::simple(vec![2], Some(vec![MaxExtent::fixed(5).unwrap()])).unwrap(),
         raw_data: [21.5f64, -3.25].map(f64::to_le_bytes).concat(),
         datatype_location: DatatypeLocation::Inline,
     }

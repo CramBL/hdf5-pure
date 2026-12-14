@@ -1820,7 +1820,7 @@ impl DatasetBuilder {
     ///         .create_dataset("temperature")
     ///         .with_unallocated_storage(make_f64_type(), &[100, 8])
     ///         .with_chunks(&[10, 8])
-    ///         .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(8)]);
+    ///         .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(8)?]);
     ///     let bytes = builder.finish()?;
     ///     assert_eq!(&bytes[..4], b"\x89HDF");
     ///     Ok(())
@@ -1840,7 +1840,7 @@ impl DatasetBuilder {
     ///     .create_dataset("temperature")
     ///     .with_unallocated_storage(make_f64_type(), &[0])
     ///     .with_chunks(&[512])
-    ///     .with_maxshape(&[MaxExtent::Unlimited]);
+    ///     .with_maxshape(&[MaxExtent::unlimited()]);
     /// builder.write(&path)?;
     /// let file = File::open_rw(&path)?;
     /// let mut dataset = file.dataset("temperature")?;
@@ -2168,15 +2168,13 @@ impl DatasetBuilder {
     /// Sets the maximum dimensions of a resizable dataset.
     ///
     /// A dimension the dataset grows along without bound is
-    /// [`MaxExtent::Unlimited`]. The maximum shape has to have the rank of the
+    /// [`MaxExtent::unlimited()`]. The maximum shape has to have the rank of the
     /// shape and bound it in every dimension, or the write is rejected. At most
     /// one dimension may be unlimited: the chunk index for more than one is a
-    /// version-2 B-tree, which this crate cannot write. [`MaxExtent::Fixed`] at
-    /// the unlimited size, `u64::MAX`, is rejected as well, since it is written
-    /// as [`MaxExtent::Unlimited`].
+    /// version-2 B-tree, which this crate cannot write.
     ///
     /// With 2- or 4-byte lengths, the writer stores an unlimited dimension as
-    /// [`MaxExtent::Fixed`] at the largest length the file holds, `0xffff` or
+    /// a fixed [`MaxExtent`] at the largest length the file holds, `0xffff` or
     /// `0xffff_ffff`, and the dataset reads back with that maximum. Only at
     /// eight-byte lengths is a dataset limited to one unlimited dimension. A
     /// chunk index has a slot for every chunk up to a fixed maximum, so a fine

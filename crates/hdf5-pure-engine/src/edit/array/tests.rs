@@ -518,7 +518,7 @@ fn failed_staged_array_writes_restore_reusable_state_and_predecessor_values(#[ca
     builder
         .create_dataset("d")
         .with_i32_data(&[1; 16])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[16]);
     builder.create_dataset("hole").with_i32_data(&[7; 1_024]);
     builder.create_dataset("ceiling").with_i32_data(&[9; 16]);

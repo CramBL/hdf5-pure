@@ -1416,7 +1416,7 @@ mod tests {
             builder.with_raw_chunks_lazy(
                 crate::make_i32_type(),
                 &[4],
-                unlimited.then_some(&[MaxExtent::Unlimited][..]),
+                unlimited.then_some(&[MaxExtent::unlimited()][..]),
                 &[2],
                 NonZeroUsize::new(4).unwrap(),
                 ChunkedLayoutFlags::NONE,
@@ -1526,7 +1526,7 @@ mod tests {
         let mut builder = DatasetBuilder::new("values");
         builder.with_i32_data(&values).with_chunks(&[2]);
         if unlimited {
-            builder.with_maxshape(&[MaxExtent::Unlimited]);
+            builder.with_maxshape(&[MaxExtent::unlimited()]);
         }
         let (dataset, _) =
             PreparedDataset::prepare(builder, &mut SharedHeapCollections::new()).unwrap();
@@ -1646,7 +1646,7 @@ mod tests {
         let mut builder = DatasetBuilder::new("values");
         builder.with_i32_data(&[1, 2, 3, 4]).with_chunks(&[2]);
         if unlimited {
-            builder.with_maxshape(&[MaxExtent::Unlimited]);
+            builder.with_maxshape(&[MaxExtent::unlimited()]);
         }
         if filtered {
             builder.with_fletcher32();
@@ -1679,7 +1679,7 @@ mod tests {
             builder.with_raw_chunks_lazy(
                 crate::make_i32_type(),
                 &[4],
-                unlimited.then_some(&[MaxExtent::Unlimited][..]),
+                unlimited.then_some(&[MaxExtent::unlimited()][..]),
                 &[2],
                 NonZeroUsize::new(4).unwrap(),
                 ChunkedLayoutFlags::NONE,
@@ -1831,7 +1831,7 @@ mod tests {
         let mut builder = DatasetBuilder::new("values");
         builder.with_i32_data(&values).with_chunks(&[2]);
         if unlimited {
-            builder.with_maxshape(&[MaxExtent::Unlimited]);
+            builder.with_maxshape(&[MaxExtent::unlimited()]);
         }
         let (dataset, _) =
             PreparedDataset::prepare(builder, &mut SharedHeapCollections::new()).unwrap();
@@ -1917,7 +1917,7 @@ mod tests {
         builder.with_raw_chunks_lazy(
             crate::make_i32_type(),
             &[4],
-            unlimited.then_some(&[MaxExtent::Unlimited][..]),
+            unlimited.then_some(&[MaxExtent::unlimited()][..]),
             &[2],
             NonZeroUsize::new(4).unwrap(),
             ChunkedLayoutFlags::NONE,
@@ -2011,7 +2011,7 @@ mod tests {
         let mut builder = DatasetBuilder::new("values");
         builder.with_i32_data(&[1, 2, 3, 4]).with_chunks(&[2]);
         if unlimited {
-            builder.with_maxshape(&[MaxExtent::Unlimited]);
+            builder.with_maxshape(&[MaxExtent::unlimited()]);
         }
         let (dataset, _) =
             PreparedDataset::prepare(builder, &mut SharedHeapCollections::new()).unwrap();
@@ -2074,7 +2074,7 @@ mod tests {
         let mut other = DatasetBuilder::new("other");
         other.with_i32_data(&[1, 2, 3, 4]).with_chunks(&[2]);
         if change_kind {
-            other.with_maxshape(&[MaxExtent::Unlimited]);
+            other.with_maxshape(&[MaxExtent::unlimited()]);
         } else {
             other.with_i32_data(&[1, 2, 3, 4, 5, 6]).with_shape(&[6]);
         }

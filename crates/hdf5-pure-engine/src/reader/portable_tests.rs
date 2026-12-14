@@ -136,7 +136,7 @@ fn editing_session_advances_revisions_refreshes_handle_caches_and_seals_on_close
         .create_dataset("samples")
         .with_data(&[1_i32, 2, 3, 4])
         .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     let mut group = GroupBuilder::new("grp");
     group.create_dataset("values").with_data(&[10_i32, 20]);
     builder.add_group(group.finish());

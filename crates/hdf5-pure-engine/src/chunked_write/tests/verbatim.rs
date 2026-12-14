@@ -21,9 +21,9 @@ use crate::error::FormatError;
 #[rstest]
 #[case::single(&[1], None, &[0], 0, None)]
 #[case::fixed(&[4], None, &[0, 1, 2, 3], 4, Some(ChunkArrayKind::FixedArray))]
-#[case::fixed_sparse(&[2, 2], Some(&[MaxExtent::Fixed(2), MaxExtent::Fixed(8)][..]), &[0, 1, 8, 9], 16, Some(ChunkArrayKind::FixedArray))]
-#[case::extensible(&[4], Some(&[MaxExtent::Unlimited][..]), &[0, 1, 2, 3], 4, Some(ChunkArrayKind::ExtensibleArray))]
-#[case::rotated(&[2, 2], Some(&[MaxExtent::Fixed(8), MaxExtent::Unlimited][..]), &[0, 8, 1, 9], 10, Some(ChunkArrayKind::ExtensibleArray))]
+#[case::fixed_sparse(&[2, 2], Some(&[MaxExtent::fixed(2).unwrap(), MaxExtent::fixed(8).unwrap()][..]), &[0, 1, 8, 9], 16, Some(ChunkArrayKind::FixedArray))]
+#[case::extensible(&[4], Some(&[MaxExtent::unlimited()][..]), &[0, 1, 2, 3], 4, Some(ChunkArrayKind::ExtensibleArray))]
+#[case::rotated(&[2, 2], Some(&[MaxExtent::fixed(8).unwrap(), MaxExtent::unlimited()][..]), &[0, 8, 1, 9], 10, Some(ChunkArrayKind::ExtensibleArray))]
 fn prepared_verbatim_chunks_retain_records_and_shared_array_geometry(
     #[case] shape: &[u64],
     #[case] maxshape: Option<&[MaxExtent]>,
@@ -199,7 +199,7 @@ fn payload_descriptor_relocation_preserves_records_and_capacity(
         ChunkedLayoutFlags::NONE,
         Some(&[]),
         RelativeAddress::new(512),
-        Some(&[MaxExtent::Fixed(2), MaxExtent::Fixed(8)]),
+        Some(&[MaxExtent::fixed(2).unwrap(), MaxExtent::fixed(8).unwrap()]),
     )
     .unwrap();
     let mut payload = prepared.into_payload();
@@ -374,7 +374,7 @@ fn a_verbatim_plan_reserves_only_the_chunks_and_the_index() {
         (
             "extensible array",
             &[21u64][..],
-            Some(&[MaxExtent::Unlimited][..]),
+            Some(&[MaxExtent::unlimited()][..]),
             &[37u64, 111, 5][..],
             Some(&b"EAHD"[..]),
         ),
@@ -485,7 +485,7 @@ fn a_verbatim_chunk_too_large_for_its_index_field_fails() {
 
 #[rstest]
 #[case::fixed_array(&[21], None, 3)]
-#[case::extensible_array(&[21], Some(&[MaxExtent::Unlimited][..]), 3)]
+#[case::extensible_array(&[21], Some(&[MaxExtent::unlimited()][..]), 3)]
 #[case::single_chunk(&[7], None, 1)]
 fn a_verbatim_plan_stores_the_partial_edge_chunk_flag_it_is_given(
     #[case] shape: &[u64],

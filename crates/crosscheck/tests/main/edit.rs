@@ -705,7 +705,7 @@ fn chunked_and_filtered_datasets_added_in_place_are_c_readable() {
             .create_dataset("stream", |b| {
                 b.with_i32_data(&ext_data)
                     .with_shape(&[128])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[32]);
             })
             .unwrap();

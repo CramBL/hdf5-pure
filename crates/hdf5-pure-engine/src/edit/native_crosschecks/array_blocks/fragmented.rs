@@ -79,7 +79,7 @@ fn creation_reuses_native_holes_and_preserves_survivors_and_chunk_records(
         .create_dataset("d", |builder| {
             builder.with_i32_data(&expected).with_chunks(&[128]);
             if extensible {
-                builder.with_maxshape(&[MaxExtent::Unlimited]);
+                builder.with_maxshape(&[MaxExtent::unlimited()]);
             }
             if filtered {
                 builder.with_deflate(DeflateLevel::Six);
@@ -300,11 +300,11 @@ fn creation_preserves_sparse_slots_variable_filters_and_reuse_policy(
             if rotated {
                 builder
                     .with_chunks(&[1, 128])
-                    .with_maxshape(&[MaxExtent::Fixed(4), MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::fixed(4).unwrap(), MaxExtent::unlimited()]);
             } else {
                 builder
                     .with_chunks(&[128])
-                    .with_maxshape(&[MaxExtent::Fixed(8_192)]);
+                    .with_maxshape(&[MaxExtent::fixed(8_192).unwrap()]);
             }
             builder.with_shuffle().with_deflate(DeflateLevel::Six);
         })

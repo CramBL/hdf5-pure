@@ -176,7 +176,7 @@ fn warmed_shuffled_base(path: &Path) {
     b.create_dataset("d")
         .with_i32_data(&(0..CHUNK as i32).collect::<Vec<_>>())
         .with_shape(&[CHUNK])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK])
         .with_shuffle();
     b.write(path).unwrap();
@@ -204,7 +204,7 @@ fn warmed_base_with_a_persisted_hole(path: &Path) {
     b.create_dataset("d")
         .with_i32_data(&[0i32])
         .with_shape(&[1])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK]);
     b.create_dataset("victim")
         .with_i32_data(&vec![7i32; REUSE_HOLE / 4]);

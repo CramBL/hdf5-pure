@@ -227,7 +227,7 @@ fn open_session(path: &Path) -> WriteEngine {
     builder
         .create_dataset("appendable")
         .with_i32_data(&[1])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[1]);
     builder.create_dataset("overwritten").with_i32_data(&[1]);
     builder.create_dataset("attributed").with_i32_data(&[1]);

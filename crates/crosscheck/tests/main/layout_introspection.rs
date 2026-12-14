@@ -58,7 +58,7 @@ fn unallocated_finite_indexes_report_append_capability(
     assert_eq!(target.shape().unwrap(), [0]);
     assert_eq!(
         target.maxshape().unwrap(),
-        Some(vec![MaxExtent::Fixed(fixture.maximum())])
+        Some(vec![MaxExtent::fixed(fixture.maximum()).unwrap()])
     );
     assert_eq!(target.chunks().unwrap(), vec![]);
     target.append(&[1_i32, 2, 3]).unwrap();
@@ -103,12 +103,12 @@ fn chunk_dimensions_written_by_pure_are_readable_by_libhdf5(
     let narrow_builder = builder.create_dataset("i32");
     narrow_builder.with_i32_data(&values).with_chunks(&[chunk]);
     if index == ChunkIndex::ExtensibleArray {
-        narrow_builder.with_maxshape(&[MaxExtent::Unlimited]);
+        narrow_builder.with_maxshape(&[MaxExtent::unlimited()]);
     }
     let wide_builder = builder.create_dataset("i64");
     wide_builder.with_i64_data(&wide).with_chunks(&[chunk]);
     if index == ChunkIndex::ExtensibleArray {
-        wide_builder.with_maxshape(&[MaxExtent::Unlimited]);
+        wide_builder.with_maxshape(&[MaxExtent::unlimited()]);
     }
     builder.write(&path).unwrap();
     {
@@ -117,7 +117,7 @@ fn chunk_dimensions_written_by_pure_are_readable_by_libhdf5(
             .create_dataset("edited", |builder| {
                 builder.with_i32_data(&values).with_chunks(&[chunk]);
                 if index == ChunkIndex::ExtensibleArray {
-                    builder.with_maxshape(&[MaxExtent::Unlimited]);
+                    builder.with_maxshape(&[MaxExtent::unlimited()]);
                 }
             })
             .unwrap();

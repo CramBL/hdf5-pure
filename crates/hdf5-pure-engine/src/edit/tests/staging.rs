@@ -77,7 +77,7 @@ fn staged_queries_report_only_explicit_creations() {
     e.create_group(&ObjectPathBuf::parse("a")).unwrap();
     let mut col = DatasetBuilder::new("");
     col.with_i32_data(&[1, 2])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[2]);
     e.stage_created_dataset(&ObjectPathBuf::parse("a/b/col"), col)
         .unwrap();
@@ -118,7 +118,7 @@ fn staged_dataset_metadata_respects_filter_availability(
     let mut e = open_session(&path);
     let mut col = DatasetBuilder::new("");
     col.with_i32_data(&[1, 2, 3, 4])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[2]);
     match filter {
         MetadataFilter::Deflate => col.with_deflate(DeflateLevel::Four),
@@ -145,7 +145,7 @@ fn staged_dataset_metadata_respects_filter_availability(
         staged.unwrap();
         let meta = e.staged_dataset_meta(&ObjectPathBuf::parse("col")).unwrap();
         assert_eq!(meta.dimensions, vec![4]);
-        assert_eq!(meta.maxshape, Some(vec![MaxExtent::Unlimited]));
+        assert_eq!(meta.maxshape, Some(vec![MaxExtent::unlimited()]));
         assert_eq!(meta.datatype.type_size(), 4);
         assert!(meta.chunked);
         assert_eq!(meta.filters, vec![(expected, false)]);
@@ -518,7 +518,7 @@ fn incompatible_staged_appends_preserve_pending_dataset_shape() {
     let mut capped = DatasetBuilder::new("");
     capped
         .with_i32_data(&[1, 2])
-        .with_maxshape(&[MaxExtent::Fixed(3)])
+        .with_maxshape(&[MaxExtent::fixed(3).unwrap()])
         .with_chunks(&[2]);
     e.stage_created_dataset(&ObjectPathBuf::parse("capped"), capped)
         .unwrap();

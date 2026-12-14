@@ -346,7 +346,7 @@ fn only_a_partial_edge_chunk_under_skip_bypasses_the_pipeline(
 )]
 #[case::maxshape_without_chunks(
     |b: &mut DatasetBuilder| {
-        b.with_maxshape(&[MaxExtent::Unlimited])
+        b.with_maxshape(&[MaxExtent::unlimited()])
             .with_create_properties(skipping_with(|p| p));
     },
     ChunkIndex::ExtensibleArray,

@@ -355,7 +355,7 @@ fn finite_all_ones_maxima_remain_finite_in_both_libraries(
             builder
                 .create_dataset("schema")
                 .with_unallocated_storage(crate::make_u8_type(), &[0])
-                .with_maxshape(&[MaxExtent::Fixed(maximum)])
+                .with_maxshape(&[MaxExtent::fixed(maximum).unwrap()])
                 .with_chunks(&[4]);
             builder.write(&path).unwrap();
         }
@@ -374,13 +374,13 @@ fn finite_all_ones_maxima_remain_finite_in_both_libraries(
     let mut dataset = file.dataset("schema").unwrap();
     assert_eq!(
         dataset.maxshape().unwrap(),
-        Some(vec![MaxExtent::Fixed(maximum)])
+        Some(vec![MaxExtent::fixed(maximum).unwrap()])
     );
     dataset.set_attr("tag", AttrValue::U32(17)).unwrap();
     file.commit().unwrap();
     assert_eq!(
         dataset.maxshape().unwrap(),
-        Some(vec![MaxExtent::Fixed(maximum)])
+        Some(vec![MaxExtent::fixed(maximum).unwrap()])
     );
     drop(dataset);
     file.close().unwrap();
@@ -1012,8 +1012,8 @@ enum Index {
 impl Index {
     fn maximum(self) -> MaxExtent {
         match self {
-            Self::Extensible => MaxExtent::Unlimited,
-            Self::Finite(index) => MaxExtent::Fixed(index.maximum()),
+            Self::Extensible => MaxExtent::unlimited(),
+            Self::Finite(index) => MaxExtent::fixed(index.maximum()).unwrap(),
         }
     }
 }
@@ -1072,12 +1072,12 @@ fn create_with_base(
             if filtered {
                 builder = builder.deflate(1);
             }
-            let series = match index.maximum() {
-                MaxExtent::Fixed(maximum) => builder
+            let series = match index.maximum().size() {
+                Some(maximum) => builder
                     .shape((4..=usize::try_from(maximum).unwrap(),))
                     .create("series")
                     .unwrap(),
-                MaxExtent::Unlimited => builder.shape((1..,)).create("series").unwrap(),
+                None => builder.shape((1..,)).create("series").unwrap(),
             };
             series.resize((1,)).unwrap();
             series.write_raw(&[0_i32]).unwrap();

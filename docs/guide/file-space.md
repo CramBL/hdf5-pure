@@ -410,7 +410,7 @@ builder.with_file_space_settings(
 builder.create_dataset("samples")
     .with_i32_data(&(0..1000).collect::<Vec<i32>>())
     .with_shape(&[1000])
-    .with_maxshape(&[MaxExtent::Unlimited])
+    .with_maxshape(&[MaxExtent::unlimited()])
     .with_chunks(&[256]);
 builder.write(&path)?;
 

@@ -149,7 +149,7 @@ impl Case {
                 .create_dataset("single")
                 .with_i32_data(&[1])
                 .with_chunks(&[4])
-                .with_maxshape(&[MaxExtent::Fixed(4)]);
+                .with_maxshape(&[MaxExtent::fixed(4).unwrap()]);
             group.create_dataset("contiguous").with_i32_data(&[13; 32]);
             group
                 .create_dataset("strings")
@@ -385,7 +385,10 @@ impl Case {
             Datatype::FixedPoint(FixedPointType::i32()),
             if phase == Phase::Create { 1 } else { 2 },
         );
-        assert_eq!(single.maxshape().unwrap(), Some(vec![MaxExtent::Fixed(4)]));
+        assert_eq!(
+            single.maxshape().unwrap(),
+            Some(vec![MaxExtent::fixed(4).unwrap()])
+        );
         assert!(single.filters().unwrap().is_empty());
         assert_eq!(
             single.read_i32().unwrap(),
@@ -519,8 +522,8 @@ impl Case {
 
     fn maximum(&self) -> MaxExtent {
         match self.index {
-            Index::Extensible => MaxExtent::Unlimited,
-            Index::Finite => MaxExtent::Fixed(24),
+            Index::Extensible => MaxExtent::unlimited(),
+            Index::Finite => MaxExtent::fixed(24).unwrap(),
         }
     }
 

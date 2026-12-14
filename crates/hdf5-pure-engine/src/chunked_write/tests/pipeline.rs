@@ -62,7 +62,7 @@ fn auto_chunking_a_zero_element_shape_is_rejected(#[case] shape: &[u64]) {
         chunk_dims: None,
         ..Default::default()
     };
-    let unlimited = vec![MaxExtent::Unlimited; shape.len()];
+    let unlimited = vec![MaxExtent::unlimited(); shape.len()];
     let extent = Dataspace::simple(shape.to_vec(), Some(unlimited)).unwrap();
     assert_eq!(
         auto.validate_geometry(&extent).unwrap_err(),
@@ -75,7 +75,7 @@ fn auto_chunking_a_zero_element_shape_is_rejected(#[case] shape: &[u64]) {
         chunk_dims: Some(vec![512]),
         ..Default::default()
     };
-    let unlimited = Dataspace::simple(vec![0], Some(vec![MaxExtent::Unlimited])).unwrap();
+    let unlimited = Dataspace::simple(vec![0], Some(vec![MaxExtent::unlimited()])).unwrap();
     explicit.validate_geometry(&unlimited).unwrap();
     let bounded = Dataspace::simple(vec![0], None).unwrap();
     explicit.validate_geometry(&bounded).unwrap();

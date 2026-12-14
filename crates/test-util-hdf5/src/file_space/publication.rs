@@ -52,7 +52,7 @@ pub fn session(path: &Path) -> File {
         .create_dataset("d")
         .with_i32_data(&(0..CHUNK as i32).collect::<Vec<_>>())
         .with_chunks(&[CHUNK as u64])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
         .with_u8_data(&vec![7; 4 * 1024 * 1024]);

@@ -430,7 +430,7 @@ fn scratch_delete_releases(
             g.create_dataset("log", |b| {
                 b.with_i32_data(&[]).with_shape(&[0]).with_chunks(&[64]);
                 if resizable {
-                    b.with_maxshape(&[MaxExtent::Unlimited]);
+                    b.with_maxshape(&[MaxExtent::unlimited()]);
                 }
             });
         })

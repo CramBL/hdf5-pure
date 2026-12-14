@@ -18,7 +18,7 @@ A SWMR writer honors [`SyncPolicy`](crate::SyncPolicy) like any other read-write
 
 ## Laying out the dataset
 
-A SWMR-capable dataset must have one unlimited dimension and be chunked. The latest format indexes such a dataset with an Extensible Array, which is selected automatically. Create it with the usual [writing](crate::_guide::writing) builder: set the initial extent with [`with_shape`](crate::DatasetBuilder::with_shape), mark the dimension unlimited with [`with_maxshape`](crate::DatasetBuilder::with_maxshape) and [`MaxExtent::Unlimited`](crate::MaxExtent::Unlimited), and pick a chunk shape with [`with_chunks`](crate::DatasetBuilder::with_chunks).
+A SWMR-capable dataset must have one unlimited dimension and be chunked. The latest format indexes such a dataset with an Extensible Array, which is selected automatically. Create it with the usual [writing](crate::_guide::writing) builder: set the initial extent with [`with_shape`](crate::DatasetBuilder::with_shape), mark the dimension unlimited with [`with_maxshape`](crate::DatasetBuilder::with_maxshape) and [`MaxExtent::unlimited()`](crate::MaxExtent::unlimited), and pick a chunk shape with [`with_chunks`](crate::DatasetBuilder::with_chunks).
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -30,7 +30,7 @@ builder
     .create_dataset("log")
     .with_i32_data(&[0, 1, 2])   // initial rows
     .with_shape(&[3])
-    .with_maxshape(&[MaxExtent::Unlimited])  // one unlimited dimension
+    .with_maxshape(&[MaxExtent::unlimited()])  // one unlimited dimension
     .with_chunks(&[1]);
 builder.write(&path)?;
 # assert_eq!(hdf5_pure::File::open(&path)?.dataset("log")?.shape()?, vec![3]);
@@ -49,7 +49,7 @@ Open the existing file with [`File::open_swmr_writer`](crate::File::open_swmr_wr
 #     .create_dataset("log")
 #     .with_i32_data(&[0, 1, 2])
 #     .with_shape(&[3])
-#     .with_maxshape(&[MaxExtent::Unlimited])
+#     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[1]);
 # builder.write(&path)?;
 # use hdf5_pure::MaxExtent;
@@ -90,7 +90,7 @@ Open the file for reading with [`File::open_swmr`](crate::File::open_swmr), whic
 #     .create_dataset("log")
 #     .with_i32_data(&[0, 1, 2])
 #     .with_shape(&[3])
-#     .with_maxshape(&[MaxExtent::Unlimited])
+#     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[1]);
 # builder.write(&path)?;
 # use hdf5_pure::MaxExtent;
@@ -146,7 +146,7 @@ Use it only after the writer has stopped:
 #     .create_dataset("log")
 #     .with_i32_data(&[0, 1, 2])
 #     .with_shape(&[3])
-#     .with_maxshape(&[MaxExtent::Unlimited])
+#     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[1]);
 # builder.write(&path)?;
 # use hdf5_pure::MaxExtent;

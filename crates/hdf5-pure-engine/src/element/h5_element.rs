@@ -239,7 +239,7 @@ impl DatasetBuilder {
     /// fn declare<T: H5Element>(dataset: &mut DatasetBuilder) {
     ///     dataset.with_unallocated_storage_for::<T>(&[0])
     ///         .with_chunks(&[2])
-    ///         .with_maxshape(&[MaxExtent::Unlimited]);
+    ///         .with_maxshape(&[MaxExtent::unlimited()]);
     /// }
     ///
     /// let mut builder = FileBuilder::new();

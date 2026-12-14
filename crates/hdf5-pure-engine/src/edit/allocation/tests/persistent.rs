@@ -490,7 +490,7 @@ pub(super) fn fixture(path: &Path, strategy: PersistentStrategy) -> (u64, u64) {
         .create_dataset("values")
         .with_i32_data(&[0, 1, 2, 3])
         .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
         .with_u8_data(&vec![7; 65_536]);

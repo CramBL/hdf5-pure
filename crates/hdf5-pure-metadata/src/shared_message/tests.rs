@@ -241,7 +241,7 @@ fn a_target_from_an_object_header_keeps_the_header_version_and_its_record_tail(
         &Dataspace::new(
             DataspaceType::Simple,
             vec![10, 10],
-            Some(vec![MaxExtent::Unlimited, MaxExtent::Unlimited]),
+            Some(vec![MaxExtent::unlimited(), MaxExtent::unlimited()]),
         )
         .unwrap()
     );

@@ -913,7 +913,7 @@ impl Written {
                     .with_vlen_strings(&STRINGS)
                     .with_chunks(&[2])
                     .with_deflate(DeflateLevel::Six)
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             }
         }
     }

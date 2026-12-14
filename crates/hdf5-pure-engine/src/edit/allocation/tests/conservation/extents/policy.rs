@@ -51,7 +51,7 @@ fn append_publication_preserves_configured_section_threshold(
         .create_dataset("d")
         .with_unallocated_storage(crate::make_i32_type(), &[0])
         .with_chunks(&[u64::try_from(CHUNK).unwrap()])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
         .with_u8_data(&vec![7; SCRATCH]);

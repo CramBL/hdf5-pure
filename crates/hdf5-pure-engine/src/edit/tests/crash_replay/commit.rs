@@ -74,7 +74,7 @@ fn commit_base(path: &Path, paged: bool) {
     b.create_dataset("d")
         .with_i32_data(&(0..COMMIT_BASE).collect::<Vec<i32>>())
         .with_shape(&[COMMIT_BASE as u64])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[COMMIT_STEP as u64]);
     for r in 0..CHURN {
         let v = doomed_values(r);

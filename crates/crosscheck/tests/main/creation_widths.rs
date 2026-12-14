@@ -200,8 +200,8 @@ fn unlimited_maxima_at_narrow_lengths_reopen_with_the_length_width_maximum(
     #[values(Creation::Edit, Creation::Finish, Creation::FinishTo)] creation: Creation,
 ) {
     let maximum = u64::MAX >> (64 - 8 * lengths.get());
-    let stored = vec![MaxExtent::Fixed(maximum); shape.len()];
-    let declared = vec![MaxExtent::Unlimited; shape.len()];
+    let stored = vec![MaxExtent::fixed(maximum).unwrap(); shape.len()];
+    let declared = vec![MaxExtent::unlimited(); shape.len()];
     let values: Vec<i32> = (0..i32::try_from(shape.iter().product::<u64>()).unwrap()).collect();
     let configure = |dataset: &mut DatasetBuilder| {
         dataset
@@ -500,7 +500,7 @@ fn configure_dataset(builder: &mut DatasetBuilder, layout: Layout, elements: u64
         Layout::Extensible | Layout::FilteredExtensible => {
             builder
                 .with_chunks(&[1])
-                .with_maxshape(&[MaxExtent::Unlimited]);
+                .with_maxshape(&[MaxExtent::unlimited()]);
         }
     }
     if matches!(
@@ -544,7 +544,7 @@ fn userblocks_unallocated_storage_and_large_attributes_preserve_widths(
         .create_dataset("values")
         .with_i32_data(&[7, 11])
         .with_chunks(&[1])
-        .with_maxshape(&[MaxExtent::Fixed(4)]);
+        .with_maxshape(&[MaxExtent::fixed(4).unwrap()]);
     builder
         .create_dataset("unallocated")
         .with_unallocated_storage(hdf5_pure::make_i32_type(), &[2]);

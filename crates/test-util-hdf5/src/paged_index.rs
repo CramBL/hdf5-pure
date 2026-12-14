@@ -119,7 +119,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
     assert_eq!(space.dimensions(), [8192]);
     assert_eq!(
         space.max_dimensions(),
-        Some([MaxExtent::Unlimited].as_slice())
+        Some([MaxExtent::unlimited()].as_slice())
     );
     let layout = header
         .messages

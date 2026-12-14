@@ -216,7 +216,7 @@ builder
     .create_dataset("stream")
     .with_dtype(make_f64_type())
     .with_shape(&[0])
-    .with_maxshape(&[MaxExtent::Unlimited])
+    .with_maxshape(&[MaxExtent::unlimited()])
     .with_chunks(&[512]);
 # let file = hdf5_pure::File::from_bytes(builder.finish()?)?;
 # assert_eq!(file.dataset("stream")?.chunk_shape()?, Some(vec![512]));

@@ -99,7 +99,7 @@ fn whole_file_page_arrays_match_native_page_buffered_values(
         let dataset = builder.create_dataset("values");
         dataset.with_i32_data(&expected).with_chunks(&[1]);
         if unlimited {
-            dataset.with_maxshape(&[MaxExtent::Unlimited]);
+            dataset.with_maxshape(&[MaxExtent::unlimited()]);
         }
         if filtered {
             dataset.with_fletcher32();

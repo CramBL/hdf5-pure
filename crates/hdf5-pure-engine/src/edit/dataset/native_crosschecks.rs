@@ -579,9 +579,9 @@ fn finite_staged_commits_preserve_native_values(
         dataset
             .with_u32_data(&(1..=u32::try_from(index.initial()).unwrap()).collect::<Vec<_>>())
             .with_chunks(&[4])
-            .with_maxshape(&[MaxExtent::Fixed(
-                u64::try_from(index.maximum().unwrap()).unwrap(),
-            )]);
+            .with_maxshape(&[
+                MaxExtent::fixed(u64::try_from(index.maximum().unwrap()).unwrap()).unwrap(),
+            ]);
         if filtered {
             dataset.with_deflate(DeflateLevel::One);
         }

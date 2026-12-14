@@ -452,7 +452,7 @@ impl File {
     /// builder.create_dataset("samples")
     ///     .with_i32_data(&[1, 2, 3])
     ///     .with_chunks(&[4])
-    ///     .with_maxshape(&[MaxExtent::Unlimited]);
+    ///     .with_maxshape(&[MaxExtent::unlimited()]);
     /// builder.write(&path)?;
     ///
     /// let file = File::open_rw(&path)?;
@@ -661,9 +661,10 @@ impl File {
     ///         .with_length_width(LengthWidth::Two),
     ///     FileAccessProperties::new(),
     /// )?;
+    /// let max = MaxExtent::fixed(12)?;
     /// let mut samples = file.root().create_dataset("samples", |dataset| {
     ///     dataset.with_i32_data(&[1, 2]).with_chunks(&[4])
-    ///         .with_maxshape(&[MaxExtent::Fixed(12)]);
+    ///         .with_maxshape(&[max]);
     /// })?;
     /// file.commit()?;
     /// samples.append_staged(|append| { append.append_i32(&[3, 4]); })?;

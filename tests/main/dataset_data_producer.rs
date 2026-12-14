@@ -685,7 +685,7 @@ fn incompatible_builder_state_before_with_data_producer_is_rejected_without_call
         },
         BuilderMutationCase {
             mutate: |b| {
-                b.with_maxshape(&[MaxExtent::Unlimited]);
+                b.with_maxshape(&[MaxExtent::unlimited()]);
             },
             expected: FormatError::DatasetProducerRequiresContiguousStorage,
         },
@@ -782,7 +782,7 @@ fn incompatible_builder_modifiers_after_with_data_producer_fail_before_producer_
         },
         BuilderMutationCase {
             mutate: |b| {
-                b.with_maxshape(&[MaxExtent::Unlimited]);
+                b.with_maxshape(&[MaxExtent::unlimited()]);
             },
             expected: FormatError::DatasetProducerRequiresContiguousStorage,
         },

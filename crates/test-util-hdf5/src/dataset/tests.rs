@@ -22,7 +22,7 @@ fn a_created_dataset_is_unlimited_and_grows_by_either_append() {
     );
     let file = File::open(&path).unwrap();
     let d = file.dataset("d").unwrap();
-    assert_eq!(d.maxshape().unwrap(), Some(vec![MaxExtent::Unlimited]));
+    assert_eq!(d.maxshape().unwrap(), Some(vec![MaxExtent::unlimited()]));
     assert_eq!(
         d.layout().unwrap(),
         Layout::Chunked {

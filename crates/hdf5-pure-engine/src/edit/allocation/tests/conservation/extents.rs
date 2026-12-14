@@ -129,7 +129,7 @@ fn fresh_paged_storage_is_covered_by_eof_before_references(#[case] filtered: boo
         .with_unallocated_storage(crate::make_i32_type(), &[0]);
     target
         .with_chunks(&[u64::try_from(CHUNK).unwrap()])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     if filtered {
         target.with_fletcher32();
     }

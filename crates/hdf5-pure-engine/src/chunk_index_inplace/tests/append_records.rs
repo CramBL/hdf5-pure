@@ -45,7 +45,7 @@ fn retry_records_all_referenced_ea_blocks(
     let dataset = builder
         .create_dataset("d")
         .with_i32_data(&(0..start).collect::<Vec<_>>())
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[1]);
     if filtered {
         dataset.with_deflate(DeflateLevel::One);
@@ -239,7 +239,7 @@ fn replay_lossy_ea_append(
     builder
         .create_dataset("d")
         .with_f64_data(&[1.46, 1.56])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_create_properties(
             DatasetCreateProperties::new()
                 .with_chunks(&[4])

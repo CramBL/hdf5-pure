@@ -75,7 +75,7 @@ impl Dataspace {
     /// ```
     /// use hdf5_pure_format::{__private::Dataspace, FormatError, MaxExtent};
     ///
-    /// let maxima = vec![MaxExtent::Unlimited, MaxExtent::Fixed(3)];
+    /// let maxima = vec![MaxExtent::unlimited(), MaxExtent::fixed(3)?];
     /// let mut space = Dataspace::simple(vec![0, 3], Some(maxima))?;
     /// assert!(space.is_empty());
     /// space.set_first_dimension(2)?;
@@ -100,8 +100,7 @@ impl Dataspace {
     /// [`FormatError::InvalidDataspaceRank`] if the rank is invalid for the kind.
     /// Returns [`FormatError::InvalidDataspaceDimensionCount`] if the two lists differ in length.
     /// Returns [`FormatError::DatasetDimensionUnlimited`] for a current dimension of [`u64::MAX`],
-    /// [`FormatError::InvalidDataspaceMaximum`] for a finite maximum of [`u64::MAX`], or
-    /// [`FormatError::DataspaceMaximumTooSmall`] for a maximum below its current dimension.
+    /// or [`FormatError::DataspaceMaximumTooSmall`] for a maximum below its current dimension.
     pub fn new(
         space_type: DataspaceType,
         dimensions: Vec<u64>,
@@ -190,7 +189,7 @@ impl Dataspace {
         self.max_dimensions()
             .unwrap_or_default()
             .iter()
-            .filter(|max| matches!(max, MaxExtent::Unlimited))
+            .filter(|max| max.is_unlimited())
             .count()
     }
 
@@ -294,19 +293,16 @@ impl Dataspace {
         if current == UNLIMITED_LENGTH {
             return Err(FormatError::DatasetDimensionUnlimited { dimension });
         }
-        match maximum {
-            Some(MaxExtent::Fixed(UNLIMITED_LENGTH)) => {
-                Err(FormatError::InvalidDataspaceMaximum { dimension })
-            }
-            Some(MaxExtent::Fixed(maximum)) if maximum < current => {
-                Err(FormatError::DataspaceMaximumTooSmall {
-                    dimension,
-                    current,
-                    maximum,
-                })
-            }
-            _ => Ok(()),
+        if let Some(maximum) = maximum.and_then(MaxExtent::size)
+            && maximum < current
+        {
+            return Err(FormatError::DataspaceMaximumTooSmall {
+                dimension,
+                current,
+                maximum,
+            });
         }
+        Ok(())
     }
 
     #[expect(
@@ -355,31 +351,32 @@ pub fn stored_max_dimensions(
 /// Returns the maximum a dataspace message with `length_width`-byte lengths stores for `max`.
 ///
 /// A fixed maximum, and any maximum at eight-byte lengths, is stored as it is. At 2- and 4-byte
-/// lengths an unlimited maximum is stored as [`MaxExtent::Fixed`] at the largest length the
+/// lengths an unlimited maximum is stored as a fixed [`MaxExtent`] at the largest length the
 /// width holds, the value [`Dataspace::parse`] reads from an all-ones field of that width.
 ///
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_format::{__private as format, LengthWidth, MaxExtent};
+/// use hdf5_pure_format::{__private as format, FormatError, LengthWidth, MaxExtent};
 ///
 /// assert_eq!(
-///     format::stored_max_extent(LengthWidth::Four, MaxExtent::Unlimited),
-///     MaxExtent::Fixed(0xffff_ffff),
+///     format::stored_max_extent(LengthWidth::Four, MaxExtent::unlimited()),
+///     MaxExtent::fixed(0xffff_ffff)?,
 /// );
 /// assert_eq!(
-///     format::stored_max_extent(LengthWidth::Eight, MaxExtent::Unlimited),
-///     MaxExtent::Unlimited,
+///     format::stored_max_extent(LengthWidth::Eight, MaxExtent::unlimited()),
+///     MaxExtent::unlimited(),
 /// );
+/// # Ok::<(), FormatError>(())
 /// ```
 pub fn stored_max_extent(length_width: LengthWidth, max: MaxExtent) -> MaxExtent {
-    match (length_width, max) {
-        (LengthWidth::Eight, _) | (_, MaxExtent::Fixed(_)) => max,
+    match length_width {
         // libhdf5 reads the all-ones field back as this finite size and cannot open an extensible
         // array over it (https://github.com/HDFGroup/hdf5/issues/6864).
-        (LengthWidth::Two | LengthWidth::Four, MaxExtent::Unlimited) => {
-            MaxExtent::Fixed(width::length_width_max(length_width))
+        LengthWidth::Two | LengthWidth::Four if max.is_unlimited() => {
+            hdf5_pure_core::__private::max_extent_from_length(width::length_width_max(length_width))
         }
+        LengthWidth::Two | LengthWidth::Four | LengthWidth::Eight => max,
     }
 }
 
@@ -391,19 +388,8 @@ pub fn stored_max_extent(length_width: LengthWidth, max: MaxExtent) -> MaxExtent
 // (https://github.com/HDFGroup/hdf5/issues/6864).
 const UNLIMITED_LENGTH: u64 = u64::MAX;
 
-pub(super) fn max_extent_from_length(length: u64) -> MaxExtent {
-    if length == UNLIMITED_LENGTH {
-        MaxExtent::Unlimited
-    } else {
-        MaxExtent::Fixed(length)
-    }
-}
-
 fn max_extent_to_length(max: MaxExtent) -> u64 {
-    match max {
-        MaxExtent::Fixed(size) => size,
-        MaxExtent::Unlimited => UNLIMITED_LENGTH,
-    }
+    max.size().unwrap_or(UNLIMITED_LENGTH)
 }
 
 #[cfg(test)]
@@ -445,9 +431,9 @@ mod tests {
             maxima.then(|| {
                 vec![
                     if maximum == u64::MAX {
-                        MaxExtent::Unlimited
+                        MaxExtent::unlimited()
                     } else {
-                        MaxExtent::Fixed(maximum)
+                        MaxExtent::fixed(maximum).unwrap()
                     };
                     dimensions.len()
                 ]
@@ -559,7 +545,11 @@ mod tests {
         assert_eq!(space.dimensions, [3, 5, 7]);
         assert_eq!(
             space.max_dimensions,
-            maxima.map(|values| values.map(MaxExtent::Fixed).to_vec())
+            maxima.map(|values| {
+                values
+                    .map(|value| MaxExtent::fixed(value).unwrap())
+                    .to_vec()
+            })
         );
         for available in permutation_at..end {
             let complete = (available - permutation_at) / size;
@@ -647,7 +637,10 @@ mod tests {
         assert_eq!(parsed.dimensions, [3, 5]);
         assert_eq!(
             parsed.max_dimensions,
-            Some(vec![MaxExtent::Fixed(7), MaxExtent::Fixed(9)])
+            Some(vec![
+                MaxExtent::fixed(7).unwrap(),
+                MaxExtent::fixed(9).unwrap()
+            ])
         );
         assert_eq!(fields, start..start + 2 * usize::from(lengths.get()));
         bytes::write_length_at(&mut encoded, fields.start, 6, lengths).unwrap();
@@ -740,9 +733,9 @@ mod tests {
         assert_eq!(
             md,
             vec![
-                MaxExtent::Fixed(10),
-                MaxExtent::Unlimited,
-                MaxExtent::Fixed(100)
+                MaxExtent::fixed(10).unwrap(),
+                MaxExtent::unlimited(),
+                MaxExtent::fixed(100).unwrap()
             ]
         );
         assert_eq!(ds.num_elements().unwrap(), ElementCount::new(24));
@@ -846,14 +839,14 @@ mod tests {
     fn v1_with_max_dims() {
         let data = build_v1_dataspace(1, 0x01, &[5], Some(&[10]));
         let ds = Dataspace::parse(&data, LengthWidth::Eight).unwrap();
-        assert_eq!(ds.max_dimensions, Some(vec![MaxExtent::Fixed(10)]));
+        assert_eq!(ds.max_dimensions, Some(vec![MaxExtent::fixed(10).unwrap()]));
     }
 
     #[test]
     fn all_ones_max_dimension_is_unlimited_only_at_eight_bytes() {
         let eight = build_v1_dataspace(1, 0x01, &[5], Some(&[u64::MAX]));
         let ds = Dataspace::parse(&eight, LengthWidth::Eight).unwrap();
-        assert_eq!(ds.max_dimensions, Some(vec![MaxExtent::Unlimited]));
+        assert_eq!(ds.max_dimensions, Some(vec![MaxExtent::unlimited()]));
 
         // Four bytes cannot hold `H5S_UNLIMITED`: the C library zero-extends
         // the field, so all ones in four bytes is the finite maximum 2^32 - 1.
@@ -865,7 +858,7 @@ mod tests {
         let ds = Dataspace::parse(&four, LengthWidth::Four).unwrap();
         assert_eq!(
             ds.max_dimensions,
-            Some(vec![MaxExtent::Fixed(u64::from(u32::MAX))])
+            Some(vec![MaxExtent::fixed(u64::from(u32::MAX)).unwrap()])
         );
     }
 
@@ -873,7 +866,7 @@ mod tests {
     fn serialize_writes_all_ones_for_an_unlimited_maximum() {
         let ds = Dataspace::simple(
             vec![4, 6],
-            Some(vec![MaxExtent::Unlimited, MaxExtent::Fixed(6)]),
+            Some(vec![MaxExtent::unlimited(), MaxExtent::fixed(6).unwrap()]),
         )
         .unwrap();
         let bytes = write::Dataspace::new(&ds, LengthWidth::Eight)
@@ -889,7 +882,10 @@ mod tests {
     fn extensible_max_dimensions_skips_a_maximum_at_the_current_shape() {
         let fixed = Dataspace::simple(
             vec![4, 6],
-            Some(vec![MaxExtent::Fixed(4), MaxExtent::Fixed(6)]),
+            Some(vec![
+                MaxExtent::fixed(4).unwrap(),
+                MaxExtent::fixed(6).unwrap(),
+            ]),
         )
         .unwrap();
         assert_eq!(fixed.extensible_max_dimensions(), None);
@@ -899,12 +895,12 @@ mod tests {
 
         let grown = Dataspace::simple(
             vec![4, 6],
-            Some(vec![MaxExtent::Fixed(4), MaxExtent::Unlimited]),
+            Some(vec![MaxExtent::fixed(4).unwrap(), MaxExtent::unlimited()]),
         )
         .unwrap();
         assert_eq!(
             grown.extensible_max_dimensions(),
-            Some(&[MaxExtent::Fixed(4), MaxExtent::Unlimited][..])
+            Some(&[MaxExtent::fixed(4).unwrap(), MaxExtent::unlimited()][..])
         );
     }
 
@@ -932,14 +928,6 @@ mod tests {
         let stored = StoredDataspace::decode_prefix(&bytes, LengthWidth::Eight).unwrap();
         assert_eq!(stored.consumed(), bytes.len());
         assert_eq!(stored.into_value().into_dataspace().unwrap_err(), expected);
-    }
-
-    #[test]
-    fn finite_maximum_rejects_the_unlimited_marker() {
-        assert_eq!(
-            Dataspace::simple(vec![0], Some(vec![MaxExtent::Fixed(u64::MAX)])).unwrap_err(),
-            FormatError::InvalidDataspaceMaximum { dimension: 0 }
-        );
     }
 
     #[test]
@@ -971,7 +959,7 @@ mod tests {
     fn updating_the_first_dimension_preserves_the_shape_on_error() {
         let mut shape = Dataspace::simple(
             vec![3, 4],
-            Some(vec![MaxExtent::Fixed(5), MaxExtent::Unlimited]),
+            Some(vec![MaxExtent::fixed(5).unwrap(), MaxExtent::unlimited()]),
         )
         .unwrap();
         assert_eq!(
@@ -989,9 +977,9 @@ mod tests {
 
     #[test]
     fn max_extent_reports_its_size_and_bounds_a_dimension() {
-        assert_eq!(MaxExtent::Fixed(7).size(), Some(7));
-        assert_eq!(MaxExtent::Unlimited.size(), None);
-        assert!(!matches!(MaxExtent::Fixed(7), MaxExtent::Unlimited));
-        assert!(matches!(MaxExtent::Unlimited, MaxExtent::Unlimited));
+        assert_eq!(MaxExtent::fixed(7).unwrap().size(), Some(7));
+        assert_eq!(MaxExtent::unlimited().size(), None);
+        assert!(!MaxExtent::fixed(7).unwrap().is_unlimited());
+        assert!(MaxExtent::unlimited().is_unlimited());
     }
 }

@@ -91,7 +91,7 @@ fn write_source(path: &Path, subtrees: usize) -> Result<(), Box<dyn StdError>> {
                 dataset
                     .with_i32_data(&values)
                     .with_shape(&[u64::try_from(values.len())?])
-                    .with_maxshape(&[MaxExtent::Unlimited])
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[CHUNK_ELEMENTS])
                     .set_attr("index", AttrValue::I32(i32::try_from(index)?));
                 if index.is_multiple_of(3) {

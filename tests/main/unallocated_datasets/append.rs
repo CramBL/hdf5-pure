@@ -49,7 +49,7 @@ fn first_and_subsequent_appends_materialize_deferred_indexes(
             target
                 .with_unallocated_storage_for::<i32>(&[0])
                 .with_chunks(&[4])
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .with_fill_value(-7_i32);
             if filtered {
                 target.with_fletcher32();
@@ -100,7 +100,7 @@ fn first_append_uses_the_layouts_encoded_dimension_width(#[case] chunk_elements:
         .create_dataset("schema")
         .with_unallocated_storage(hdf5_pure::make_i32_type(), &[0])
         .with_chunks(&[chunk_elements])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_fill_value(-7_i32);
     builder.write(&path).unwrap();
     assert_deferred_layout(&std::fs::read(&path).unwrap());
@@ -129,7 +129,7 @@ fn first_append_rejects_unreadable_padding_before_initialization(#[case] filtere
     target
         .with_unallocated_storage(hdf5_pure::make_i32_type(), &[0])
         .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     if filtered {
         target.with_fletcher32();
     }
@@ -203,7 +203,7 @@ fn empty_append_operations_preserve_index_storage(
                 dataset.with_i32_data(&[]).with_shape(&[0]);
             }
             dataset
-                .with_maxshape(&[MaxExtent::Unlimited])
+                .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[4]);
             if filtered {
                 dataset.with_fletcher32();
@@ -256,7 +256,7 @@ fn empty_indexes_reject_incompatible_append_input_before_mutation(
     }
     dataset
         .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
@@ -287,7 +287,7 @@ fn empty_lossy_appender_operations_preserve_index_storage(
     }
     dataset
         .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_scale_offset(ScaleOffset::FloatDScale(1));
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();

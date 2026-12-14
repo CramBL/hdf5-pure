@@ -1,6 +1,7 @@
 mod addresses;
 mod complex;
 mod compound;
+mod dataspace;
 mod enumeration;
 mod file_space_settings;
 mod fixed_ascii;

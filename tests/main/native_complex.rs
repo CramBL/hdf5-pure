@@ -358,7 +358,7 @@ fn native_complex_raw_append_preserves_element_width_and_order(
         .create_dataset("values")
         .with_raw_data(expected.clone(), raw.clone(), container.count())
         .with_chunks(&[1])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let mut dataset = file.dataset("values").unwrap();

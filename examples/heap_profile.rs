@@ -225,7 +225,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .create_dataset("t")
             .with_f64_data(&[0.0f64; CHUNK_ELEMS as usize])
             .with_shape(&[CHUNK_ELEMS])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[CHUNK_ELEMS]);
         builder.write(&growing)?;
     }

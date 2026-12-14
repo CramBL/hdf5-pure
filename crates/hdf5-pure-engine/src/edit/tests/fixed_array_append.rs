@@ -50,7 +50,7 @@ fn measure(entries: u64, chunks: u32) -> Measured {
     builder
         .create_dataset("d")
         .with_i32_data(&[0])
-        .with_maxshape(&[MaxExtent::Fixed(entries * 4)])
+        .with_maxshape(&[MaxExtent::fixed(entries * 4).unwrap()])
         .with_chunks(&[4]);
     builder.write(&path).unwrap();
     let bytes = Arc::new(AtomicU64::new(0));

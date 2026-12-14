@@ -200,7 +200,7 @@ impl ArrayCase {
             Self::Unallocated | Self::UnallocatedEmpty => {
                 builder
                     .with_unallocated_storage(crate::make_i32_type(), &[self.count() as u64])
-                    .with_maxshape(&[MaxExtent::Unlimited]);
+                    .with_maxshape(&[MaxExtent::unlimited()]);
             }
             _ => {
                 builder
@@ -211,10 +211,10 @@ impl ArrayCase {
         builder.with_chunks(&[1]);
         match self {
             Self::Extensible(_) => {
-                builder.with_maxshape(&[MaxExtent::Unlimited]);
+                builder.with_maxshape(&[MaxExtent::unlimited()]);
             }
             Self::FixedEmpty => {
-                builder.with_maxshape(&[MaxExtent::Fixed(1_025)]);
+                builder.with_maxshape(&[MaxExtent::fixed(1_025).unwrap()]);
             }
             Self::Fixed(_) | Self::Unallocated | Self::UnallocatedEmpty => {}
         }

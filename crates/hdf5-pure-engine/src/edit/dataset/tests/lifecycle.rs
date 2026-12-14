@@ -205,7 +205,7 @@ fn stage(engine: &mut WriteEngine) {
     builder
         .with_i32_data(&values())
         .with_chunks(&[64])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("spacer0"), builder)
         .unwrap();

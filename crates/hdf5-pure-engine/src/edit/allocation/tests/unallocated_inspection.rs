@@ -30,7 +30,7 @@ fn unreadable_padding_rejection_preserves_issued_bytes(#[case] filtered: bool) {
     target
         .with_unallocated_storage(type_builders::make_i32_type(), &[0])
         .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     if filtered {
         target.with_fletcher32();
     }
@@ -100,7 +100,7 @@ fn empty_append_operations_preserve_issued_bytes(
         dataset.with_i32_data(&[]).with_shape(&[0]);
     }
     dataset
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     if filtered {
         dataset.with_fletcher32();
@@ -215,7 +215,7 @@ fn incompatible_append_rejections_preserve_issued_bytes(
     }
     dataset
         .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();
     assert_index_allocation(&original, !unallocated);
@@ -248,7 +248,7 @@ fn empty_lossy_appenders_preserve_issued_bytes(
     }
     dataset
         .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_scale_offset(ScaleOffset::FloatDScale(1));
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();

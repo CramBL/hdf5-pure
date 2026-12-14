@@ -51,7 +51,7 @@ impl AppendRefusalFixture {
                     .create_dataset("d")
                     .with_i32_data(&(0..6).collect::<Vec<_>>())
                     .with_shape(&[6])
-                    .with_maxshape(&[MaxExtent::Fixed(100)])
+                    .with_maxshape(&[MaxExtent::fixed(100).unwrap()])
                     .with_chunks(&[3]);
             }
             Self::Rank2 => {
@@ -59,7 +59,7 @@ impl AppendRefusalFixture {
                     .create_dataset("d")
                     .with_i32_data(&(0..12).collect::<Vec<_>>())
                     .with_shape(&[3, 4])
-                    .with_maxshape(&[MaxExtent::Unlimited, MaxExtent::Fixed(4)])
+                    .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(4).unwrap()])
                     .with_chunks(&[1, 4]);
             }
             Self::UnlimitedI32 => {
@@ -271,7 +271,7 @@ impl<T: H5Element> Unlimited<'_, T> {
             .create_dataset(name)
             .with_data(data)
             .with_shape(&[data.len() as u64])
-            .with_maxshape(&[MaxExtent::Unlimited]);
+            .with_maxshape(&[MaxExtent::unlimited()]);
         if partial_edge_chunks_unfiltered {
             dataset.with_create_properties(
                 DatasetCreateProperties::new()

@@ -36,7 +36,7 @@ use test_util::object_header::v2;
 ///     .with_i32_data(&[])
 ///     .with_shape(&[0])
 ///     .with_chunks(&[4])
-///     .with_maxshape(&[MaxExtent::Unlimited]);
+///     .with_maxshape(&[MaxExtent::unlimited()]);
 /// let original = builder.finish()?;
 /// let mut image = original.clone();
 /// __private::clear_index_header(&mut image);

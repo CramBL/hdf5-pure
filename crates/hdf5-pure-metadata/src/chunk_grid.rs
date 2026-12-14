@@ -150,8 +150,8 @@ impl ChunkGrid {
                     "chunk dimensions must all be non-zero".into(),
                 ));
             }
-            let extent = max_dims.map_or(MaxExtent::Fixed(dims[d]), |m| m[d]);
-            counts.push(extent.size().map(|size| size.div_ceil(chunk)));
+            let size = max_dims.map_or(Some(dims[d]), |m| m[d].size());
+            counts.push(size.map(|size| size.div_ceil(chunk)));
         }
 
         // libhdf5 swizzles on the first unlimited dimension (`H5VM_swizzle_coords`). A second
@@ -455,7 +455,7 @@ mod tests {
         let g = ChunkGrid::new(
             &[2, 2],
             &[3, 3],
-            Some(&[MaxExtent::Fixed(3), MaxExtent::Fixed(8)]),
+            Some(&[MaxExtent::fixed(3).unwrap(), MaxExtent::fixed(8).unwrap()]),
             GridOrder::RowMajor,
         )
         .unwrap();
@@ -473,7 +473,7 @@ mod tests {
         let grown = ChunkGrid::new(
             &[2, 2],
             &[3, 3],
-            Some(&[MaxExtent::Fixed(8), MaxExtent::Fixed(3)]),
+            Some(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(3).unwrap()]),
             GridOrder::RowMajor,
         )
         .unwrap();
@@ -492,7 +492,7 @@ mod tests {
         let g = ChunkGrid::new(
             &[2, 2],
             &[3, 3],
-            Some(&[MaxExtent::Fixed(3), MaxExtent::Unlimited]),
+            Some(&[MaxExtent::fixed(3).unwrap(), MaxExtent::unlimited()]),
             GridOrder::UnlimitedFirst,
         )
         .unwrap();
@@ -511,9 +511,9 @@ mod tests {
             &[1, 2, 2],
             &[2, 3, 4],
             Some(&[
-                MaxExtent::Fixed(2),
-                MaxExtent::Fixed(3),
-                MaxExtent::Unlimited,
+                MaxExtent::fixed(2).unwrap(),
+                MaxExtent::fixed(3).unwrap(),
+                MaxExtent::unlimited(),
             ]),
             GridOrder::UnlimitedFirst,
         )
@@ -536,7 +536,7 @@ mod tests {
         let g = ChunkGrid::new(
             &[2, 2],
             &[3, 3],
-            Some(&[MaxExtent::Unlimited, MaxExtent::Fixed(3)]),
+            Some(&[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()]),
             GridOrder::UnlimitedFirst,
         )
         .unwrap();
@@ -551,29 +551,29 @@ mod tests {
         for order in [GridOrder::RowMajor, GridOrder::UnlimitedFirst] {
             for max in [
                 Some(vec![
-                    MaxExtent::Fixed(4),
-                    MaxExtent::Fixed(6),
-                    MaxExtent::Fixed(8),
+                    MaxExtent::fixed(4).unwrap(),
+                    MaxExtent::fixed(6).unwrap(),
+                    MaxExtent::fixed(8).unwrap(),
                 ]),
                 Some(vec![
-                    MaxExtent::Fixed(2),
-                    MaxExtent::Fixed(3),
-                    MaxExtent::Fixed(4),
+                    MaxExtent::fixed(2).unwrap(),
+                    MaxExtent::fixed(3).unwrap(),
+                    MaxExtent::fixed(4).unwrap(),
                 ]),
                 Some(vec![
-                    MaxExtent::Unlimited,
-                    MaxExtent::Fixed(6),
-                    MaxExtent::Fixed(8),
+                    MaxExtent::unlimited(),
+                    MaxExtent::fixed(6).unwrap(),
+                    MaxExtent::fixed(8).unwrap(),
                 ]),
                 Some(vec![
-                    MaxExtent::Fixed(2),
-                    MaxExtent::Unlimited,
-                    MaxExtent::Fixed(8),
+                    MaxExtent::fixed(2).unwrap(),
+                    MaxExtent::unlimited(),
+                    MaxExtent::fixed(8).unwrap(),
                 ]),
                 Some(vec![
-                    MaxExtent::Fixed(2),
-                    MaxExtent::Fixed(6),
-                    MaxExtent::Unlimited,
+                    MaxExtent::fixed(2).unwrap(),
+                    MaxExtent::fixed(6).unwrap(),
+                    MaxExtent::unlimited(),
                 ]),
                 None,
             ] {
@@ -599,7 +599,7 @@ mod tests {
         let err = ChunkGrid::new(
             &[2, 2],
             &[3, 3],
-            Some(&[MaxExtent::Unlimited, MaxExtent::Unlimited]),
+            Some(&[MaxExtent::unlimited(), MaxExtent::unlimited()]),
             GridOrder::UnlimitedFirst,
         )
         .unwrap_err();
@@ -622,7 +622,7 @@ mod tests {
         let g = ChunkGrid::new(
             &[2, 2],
             &[3, 4],
-            Some(&[MaxExtent::Fixed(0), MaxExtent::Fixed(4)]),
+            Some(&[MaxExtent::fixed(0).unwrap(), MaxExtent::fixed(4).unwrap()]),
             GridOrder::RowMajor,
         )
         .unwrap();
@@ -640,9 +640,9 @@ mod tests {
             &[1, 1, 1],
             &[2, 2, 2],
             Some(&[
-                MaxExtent::Fixed(u64::MAX - 1),
-                MaxExtent::Fixed(u64::MAX - 1),
-                MaxExtent::Fixed(u64::MAX - 1),
+                MaxExtent::fixed(u64::MAX - 1).unwrap(),
+                MaxExtent::fixed(u64::MAX - 1).unwrap(),
+                MaxExtent::fixed(u64::MAX - 1).unwrap(),
             ]),
             GridOrder::RowMajor,
         )
@@ -662,8 +662,8 @@ mod tests {
             &[1, 1],
             &[2, 2],
             Some(&[
-                MaxExtent::Fixed(u64::MAX - 1),
-                MaxExtent::Fixed(u64::MAX - 1),
+                MaxExtent::fixed(u64::MAX - 1).unwrap(),
+                MaxExtent::fixed(u64::MAX - 1).unwrap(),
             ]),
             GridOrder::RowMajor,
         )
@@ -701,14 +701,14 @@ mod tests {
     #[case::wider_maximum_shape(
         &[2, 2],
         &[3, 3],
-        Some(vec![MaxExtent::Fixed(3), MaxExtent::Fixed(8)]),
+        Some(vec![MaxExtent::fixed(3).unwrap(), MaxExtent::fixed(8).unwrap()]),
         GridOrder::RowMajor,
         vec![(0, vec![0, 0]), (1, vec![0, 2]), (4, vec![2, 0]), (5, vec![2, 2])],
     )]
     #[case::rotated_unlimited_dimension(
         &[2, 2],
         &[3, 3],
-        Some(vec![MaxExtent::Fixed(3), MaxExtent::Unlimited]),
+        Some(vec![MaxExtent::fixed(3).unwrap(), MaxExtent::unlimited()]),
         GridOrder::UnlimitedFirst,
         vec![(0, vec![0, 0]), (2, vec![0, 2]), (1, vec![2, 0]), (3, vec![2, 2])],
     )]
@@ -736,20 +736,20 @@ mod tests {
     #[case::unnumberable(
         &[2, 2],
         &[3, 4],
-        &[MaxExtent::Fixed(3), MaxExtent::Fixed(0)],
+        &[MaxExtent::fixed(3).unwrap(), MaxExtent::fixed(0).unwrap()],
         "this chunked dataset has a dimension of no chunks at all, so its chunk index numbers \
          nothing; a slot in it cannot be resolved",
     )]
     #[case::slot_past_the_numbering(
         &[1, 1],
         &[3, 1],
-        &[MaxExtent::Fixed(1), MaxExtent::Fixed(u64::MAX)],
+        &[MaxExtent::fixed(1).unwrap(), MaxExtent::fixed(u64::MAX - 1).unwrap()],
         "chunk coordinates exceed the numbering the maximum shape allows",
     )]
     #[case::chunk_count_past_u64(
         &[1, 1],
         &[u64::MAX, u64::MAX],
-        &[MaxExtent::Fixed(1), MaxExtent::Fixed(1)],
+        &[MaxExtent::fixed(1).unwrap(), MaxExtent::fixed(1).unwrap()],
         "current shape describes more chunks than can be enumerated",
     )]
     fn the_slots_in_extent_of_a_grid_that_cannot_number_them_are_rejected(

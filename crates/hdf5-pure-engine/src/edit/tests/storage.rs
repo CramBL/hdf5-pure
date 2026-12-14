@@ -150,17 +150,17 @@ fn in_memory_storage_appends_immediately_and_staged() {
     builder
         .create_dataset("stream")
         .with_i32_data(&[1, 2])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     builder
         .create_dataset("stream_b")
         .with_i32_data(&[100])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     builder
         .create_dataset("staged")
         .with_i32_data(&[10, 20])
-        .with_maxshape(&[MaxExtent::Fixed(8)])
+        .with_maxshape(&[MaxExtent::fixed(8).unwrap()])
         .with_chunks(&[4]);
     let initial = builder.finish().unwrap();
 

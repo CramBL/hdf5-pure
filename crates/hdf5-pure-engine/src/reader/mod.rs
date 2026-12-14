@@ -2763,7 +2763,7 @@ impl File {
     /// # let path = directory.path().join("session-stats.h5");
     /// # let mut builder = FileBuilder::new();
     /// # builder.create_dataset("log").with_i32_data(&[1; 4]).with_chunks(&[4])
-    /// #     .with_maxshape(&[MaxExtent::Unlimited]);
+    /// #     .with_maxshape(&[MaxExtent::unlimited()]);
     /// # builder.write(&path)?;
     /// let file = File::open_rw(&path)?;
     /// file.dataset("log")?.append(&[2; 4])?;
@@ -4774,7 +4774,7 @@ impl Group {
     /// let mut col = file.root().create_dataset("col", |b| {
     ///     b.with_f64_data(&[])
     ///         .with_shape(&[0])
-    ///         .with_maxshape(&[MaxExtent::Unlimited])
+    ///         .with_maxshape(&[MaxExtent::unlimited()])
     ///         .with_chunks(&[512]);
     /// })?;
     /// col.append_staged(|a| {
@@ -5523,11 +5523,11 @@ impl Dataset {
     /// let mut builder = FileBuilder::new();
     /// builder.create_dataset("bytes")
     ///     .with_data(&[[0u8, 255]])
-    ///     .with_maxshape(&[MaxExtent::Unlimited])
+    ///     .with_maxshape(&[MaxExtent::unlimited()])
     ///     .with_chunks(&[4]);
     /// builder.create_dataset("labels")
     ///     .with_data(&[FixedAscii::<4>::new("ab")?])
-    ///     .with_maxshape(&[MaxExtent::Unlimited])
+    ///     .with_maxshape(&[MaxExtent::unlimited()])
     ///     .with_chunks(&[4]);
     /// builder.write(&path)?;
     ///
@@ -5551,7 +5551,7 @@ impl Dataset {
     /// let mut builder = FileBuilder::new();
     /// builder.create_dataset("d")
     ///     .with_i32_data(&[1])
-    ///     .with_maxshape(&[MaxExtent::Fixed(4)])
+    ///     .with_maxshape(&[MaxExtent::fixed(4)?])
     ///     .with_chunks(&[4]);
     /// builder.write(&path)?;
     /// let file = File::open_rw(&path)?;
@@ -5579,7 +5579,7 @@ impl Dataset {
     /// let mut builder = FileBuilder::new();
     /// builder.create_dataset("d")
     ///     .with_i32_data(&[1])
-    ///     .with_maxshape(&[MaxExtent::Fixed(12)])
+    ///     .with_maxshape(&[MaxExtent::fixed(12)?])
     ///     .with_chunks(&[4]);
     /// builder.write(&path)?;
     /// let file = File::open_rw(&path)?;
@@ -5881,7 +5881,7 @@ impl Dataset {
             .ok_or(Error::AppendInPlaceUnsupported(
                 "append would overflow the dataset dimension",
             ))?;
-        if let MaxExtent::Fixed(maximum) = maximum
+        if let Some(maximum) = maximum.size()
             && end > maximum
         {
             return Err(Error::AppendInPlaceUnsupported(
@@ -6043,7 +6043,7 @@ impl Dataset {
     /// builder.create_dataset("values")
     ///     .with_i32_data(&[1, 2])
     ///     .with_chunks(&[2])
-    ///     .with_maxshape(&[MaxExtent::Fixed(6)]);
+    ///     .with_maxshape(&[MaxExtent::fixed(6)?]);
     /// builder.write(&path)?;
     ///
     /// let file = File::open_rw(&path)?;
@@ -6053,7 +6053,7 @@ impl Dataset {
     /// })?;
     /// file.commit()?;
     /// assert_eq!(values.read::<i32>()?, [1, 2, 3, 4]);
-    /// assert_eq!(values.maxshape()?, Some(vec![MaxExtent::Fixed(6)]));
+    /// assert_eq!(values.maxshape()?, Some(vec![MaxExtent::fixed(6)?]));
     /// drop(values);
     /// file.close()?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -6245,7 +6245,7 @@ the same commit to replace it",
 
     /// Returns the dataset's maximum dimensions, when it is extensible.
     ///
-    /// A dimension that grows without bound is [`MaxExtent::Unlimited`].
+    /// A dimension that grows without bound is [`MaxExtent::unlimited()`].
     /// Returns `Ok(None)` for a fixed-shape dataset: one with no
     /// maximum-dimensions record, and one whose record is the current shape.
     /// A dataset this session has staged and not yet committed reports what was
@@ -6280,12 +6280,12 @@ the same commit to replace it",
     ///     .create_dataset("series")
     ///     .with_i32_data(&[1, 2])
     ///     .with_chunks(&[2])
-    ///     .with_maxshape(&[MaxExtent::Fixed(10)]);
+    ///     .with_maxshape(&[MaxExtent::fixed(10)?]);
     /// builder.write(&path)?;
     ///
     /// let file = File::open(&path)?;
     /// let dataset = file.dataset("series")?;
-    /// assert_eq!(dataset.maxshape()?, Some(vec![MaxExtent::Fixed(10)]));
+    /// assert_eq!(dataset.maxshape()?, Some(vec![MaxExtent::fixed(10)?]));
     /// drop(dataset);
     /// drop(file);
     /// # Ok::<(), Box<dyn std::error::Error>>(())

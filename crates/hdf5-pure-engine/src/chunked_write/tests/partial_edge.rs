@@ -163,7 +163,7 @@ fn the_default_policy_filters_every_chunk_and_stores_no_layout_flag() {
 
 #[rstest]
 #[case::fixed_array(&[10], &[4], None)]
-#[case::extensible_array(&[10], &[4], Some(&[MaxExtent::Unlimited][..]))]
+#[case::extensible_array(&[10], &[4], Some(&[MaxExtent::unlimited()][..]))]
 #[case::single_chunk(&[5], &[8], None)]
 fn the_sizing_and_assembly_passes_store_the_same_layout_flags(
     #[case] shape: &[u64],
@@ -573,7 +573,7 @@ fn edge_file() -> Vec<u8> {
         dataset
             .with_i32_data(&EDGE_INITIAL)
             .with_shape(&[6])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_fill_value(EDGE_FILL);
         EdgeFilters::ShuffleDeflate.configure(dataset, &[4]);
         dataset.chunk_options_mut().partial_edge_filtering = Some(PartialEdgeFiltering::Skip);

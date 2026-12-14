@@ -379,7 +379,6 @@ fn nested_compound_tuple_roundtrip() {
 #[case::scalar(&dataset::INVALID_GEOMETRY_CASES[4], "a scalar dataset cannot be chunked, filtered, or extensible")]
 #[case::maximum_below_shape(&dataset::INVALID_GEOMETRY_CASES[5], "maxshape must be at least the current shape in every dimension")]
 #[case::empty_inner_dimension(&dataset::WRITER_ONLY_INVALID_GEOMETRY_CASES[0], "a zero-element dataset must be given explicit chunk dimensions (its shape has none to derive)")]
-#[case::unlimited_marker(&dataset::WRITER_ONLY_INVALID_GEOMETRY_CASES[1], "a fixed maximum of u64::MAX is the format's unlimited marker; name MaxExtent::Unlimited for a dimension that grows without bound")]
 fn chunked_builder_rejects_invalid_geometry(
     #[case] case: &InvalidGeometryCase,
     #[case] expected: &str,
@@ -403,7 +402,7 @@ fn chunked_builder_accepts_empty_extensible_dataset() {
         .create_dataset("stream")
         .with_i32_data(&[])
         .with_shape(&[0])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[16]);
     let bytes = builder
         .finish()

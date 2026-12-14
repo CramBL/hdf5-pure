@@ -37,9 +37,9 @@ fn append_keeps_the_published_extent_at_each_completed_write(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("append.h5");
     let (index, maximum) = match index {
-        Index::Single => (ChunkIndex::SingleChunk, MaxExtent::Fixed(chunk)),
-        Index::Fixed => (ChunkIndex::FixedArray, MaxExtent::Fixed(chunk * 8)),
-        Index::Extensible => (ChunkIndex::ExtensibleArray, MaxExtent::Unlimited),
+        Index::Single => (ChunkIndex::SingleChunk, MaxExtent::fixed(chunk).unwrap()),
+        Index::Fixed => (ChunkIndex::FixedArray, MaxExtent::fixed(chunk * 8).unwrap()),
+        Index::Extensible => (ChunkIndex::ExtensibleArray, MaxExtent::unlimited()),
     };
     let mut builder = FileBuilder::new();
     if paged {

@@ -31,11 +31,11 @@ fn index_kind_reports_inplace_append_capability(
 }
 
 #[rstest::rstest]
-#[case::single_chunk(ChunkIndex::SingleChunk, MaxExtent::Fixed(4), false)]
-#[case::fixed_array(ChunkIndex::FixedArray, MaxExtent::Fixed(8), false)]
-#[case::extensible_array(ChunkIndex::ExtensibleArray, MaxExtent::Unlimited, false)]
-#[case::unallocated_fixed_array(ChunkIndex::FixedArray, MaxExtent::Fixed(8), true)]
-#[case::unallocated_extensible_array(ChunkIndex::ExtensibleArray, MaxExtent::Unlimited, true)]
+#[case::single_chunk(ChunkIndex::SingleChunk, MaxExtent::fixed(4).unwrap(), false)]
+#[case::fixed_array(ChunkIndex::FixedArray, MaxExtent::fixed(8).unwrap(), false)]
+#[case::extensible_array(ChunkIndex::ExtensibleArray, MaxExtent::unlimited(), false)]
+#[case::unallocated_fixed_array(ChunkIndex::FixedArray, MaxExtent::fixed(8).unwrap(), true)]
+#[case::unallocated_extensible_array(ChunkIndex::ExtensibleArray, MaxExtent::unlimited(), true)]
 fn capable_indexes_append_within_the_maximum(
     #[case] index: ChunkIndex,
     #[case] maximum: MaxExtent,
@@ -66,7 +66,7 @@ fn capable_indexes_append_within_the_maximum(
     };
     assert_eq!(target.read_i32().unwrap(), expected);
     assert_eq!(target.shape().unwrap(), [expected.len() as u64]);
-    if let MaxExtent::Fixed(_) = maximum {
+    if !maximum.is_unlimited() {
         let error = target.append(&[4_i32; 8]).unwrap_err();
         let Error::AppendInPlaceUnsupported(reason) = error else {
             panic!("expected AppendInPlaceUnsupported, got {error:?}");
@@ -95,7 +95,7 @@ fn chunk_dimensions_at_and_above_the_two_byte_limit_preserve_values(#[case] chun
         .create_dataset("d")
         .with_i32_data(&values)
         .with_chunks(&[chunk])
-        .with_maxshape(&[MaxExtent::Unlimited]);
+        .with_maxshape(&[MaxExtent::unlimited()]);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let dataset = file.dataset("d").unwrap();
     assert_eq!(dataset.shape().unwrap(), vec![200_000]);
@@ -282,7 +282,7 @@ fn chunked_extensible_array_supports_append() {
         b.create_dataset("d")
             .with_i32_data(&(0..8).collect::<Vec<_>>())
             .with_shape(&[8])
-            .with_maxshape(&[MaxExtent::Unlimited]) // unlimited -> extensible array
+            .with_maxshape(&[MaxExtent::unlimited()]) // unlimited -> extensible array
             .with_chunks(&[4]);
         b.write(&p).unwrap();
     }
@@ -396,7 +396,7 @@ fn unallocated_extensible_has_no_chunks() {
         b.create_dataset("d")
             .with_i32_data(&[]) // empty
             .with_shape(&[0])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[8]);
         b.write(&p).unwrap();
     }

@@ -30,8 +30,8 @@ use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 #[rstest]
 #[case::fixed(None, 1_024)]
-#[case::extensible(Some(MaxExtent::Unlimited), 1_024)]
-#[case::sparse(Some(MaxExtent::Fixed(2_048)), 1_024)]
+#[case::extensible(Some(MaxExtent::unlimited()), 1_024)]
+#[case::sparse(Some(MaxExtent::fixed(2_048).unwrap()), 1_024)]
 #[case::partial(None, 1_007)]
 fn fragmented_creation_uses_original_holes_and_accounts_for_metadata_growth(
     #[case] maximum: Option<MaxExtent>,

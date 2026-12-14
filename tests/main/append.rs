@@ -376,7 +376,7 @@ fn introspection_reports_eligibility() {
     let f = File::open(&path).unwrap();
     let ds = f.dataset("d").unwrap();
     assert!(ds.is_chunked());
-    assert_eq!(ds.maxshape().unwrap(), Some(vec![MaxExtent::Unlimited]));
+    assert_eq!(ds.maxshape().unwrap(), Some(vec![MaxExtent::unlimited()]));
     assert_eq!(ds.chunk_shape().unwrap(), Some(vec![4]));
     // shuffle (2) then deflate (1), in pipeline order.
     assert_eq!(

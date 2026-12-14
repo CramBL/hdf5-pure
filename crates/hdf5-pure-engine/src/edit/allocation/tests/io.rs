@@ -52,7 +52,7 @@ fn ownership_confirmation_follows_content_and_complete_eof_publication(
     builder
         .create_dataset("values")
         .with_i32_data(&[0, 1, 2, 3])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     builder.write(&path).unwrap();
     let events = Arc::new(Mutex::new(Vec::new()));

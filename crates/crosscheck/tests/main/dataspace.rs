@@ -67,7 +67,7 @@ fn dataspace_dimension_arrays_preserve_native_values_and_ranges(
         .unwrap()
         .maxdims()
         .into_iter()
-        .map(|maximum| MaxExtent::Fixed(u64::try_from(maximum.unwrap()).unwrap()))
+        .map(|maximum| MaxExtent::fixed(u64::try_from(maximum.unwrap()).unwrap()).unwrap())
         .collect();
     let address = c_object::header_address(&file, "values");
     drop(dataset);

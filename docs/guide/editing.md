@@ -177,7 +177,7 @@ A new dataset may be created **empty**, with zero elements, chunked, with or wit
 root.create_dataset("col", |b| {
     b.with_f64_data(&[])
         .with_shape(&[0])
-        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[512]);
 })?;
 # file.commit()?;
@@ -281,7 +281,7 @@ let epoch = file.root().create_group_with("epoch", |g| {
     g.create_dataset("sys_time", |b| {
         b.with_u64_data(&[])
             .with_shape(&[0])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[512]);
     });
 })?;
@@ -333,7 +333,7 @@ A deletion carries a group's whole subtree away, but only a commit that builds t
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("samples")
 #     .with_i32_data(&[5, 6, 7])
-#     .with_maxshape(&[MaxExtent::Unlimited])
+#     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[4]);
 # builder.write(&path)?;
 # use hdf5_pure::MaxExtent;
@@ -387,7 +387,7 @@ the whole chunk and replaces it separately from its predecessor.
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("samples")
 #     .with_i32_data(&[5, 6, 7])
-#     .with_maxshape(&[MaxExtent::Unlimited])
+#     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[4]);
 # builder.write(&path)?;
 # use hdf5_pure::MaxExtent;
@@ -479,7 +479,7 @@ This section mirrors [`examples/append_streaming.rs`](https://github.com/CramBL/
 # builder.create_dataset("samples")
 #     .with_f64_data(&[])
 #     .with_shape(&[0])
-#     .with_maxshape(&[MaxExtent::Unlimited])
+#     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[1024]);
 # builder.write(&path)?;
 # use hdf5_pure::MaxExtent;
@@ -545,7 +545,7 @@ windows, including a whole unpaged data block when necessary.
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("samples")
 #     .with_i32_data(&[5, 6, 7])
-#     .with_maxshape(&[MaxExtent::Unlimited])
+#     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[4]);
 # builder.write(&path)?;
 # use hdf5_pure::MaxExtent;
@@ -614,7 +614,7 @@ configures the cadence with [`SyncPolicy`](crate::SyncPolicy) through
 # builder.create_dataset("samples")
 #     .with_f64_data(&[])
 #     .with_shape(&[0])
-#     .with_maxshape(&[MaxExtent::Unlimited])
+#     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[256]);
 # builder.write(&path)?;
 # use hdf5_pure::MaxExtent;

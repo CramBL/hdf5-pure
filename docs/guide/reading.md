@@ -165,7 +165,7 @@ Four accessors describe a dataset's storage layout without reading any data. The
 | Method | Returns |
 |---|---|
 | [`Dataset::is_chunked()`](crate::Dataset::is_chunked) | `bool`, `true` for chunked storage. A filtered dataset is always chunked |
-| [`Dataset::maxshape()`](crate::Dataset::maxshape) | `Option<Vec<MaxExtent>>`, the maximum dimensions, with a dimension that grows without bound reported as [`MaxExtent::Unlimited`](crate::MaxExtent::Unlimited). `None` for a fixed-shape dataset |
+| [`Dataset::maxshape()`](crate::Dataset::maxshape) | `Option<Vec<MaxExtent>>`, the maximum dimensions, with a dimension that grows without bound reported as [`MaxExtent::unlimited()`](crate::MaxExtent::unlimited). `None` for a fixed-shape dataset |
 | [`Dataset::chunk_shape()`](crate::Dataset::chunk_shape) | `Option<Vec<u64>>`, the chunk dimensions, one per rank. `None` for a dataset that is not chunked |
 | [`Dataset::filters()`](crate::Dataset::filters) | `Result<Vec<FilterId>, Error>`, the typed filter identifiers in pipeline order. Empty for an unfiltered dataset |
 
@@ -191,7 +191,7 @@ through [`DatasetBuilder`](crate::DatasetBuilder).
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("samples")
 #     .with_i32_data(&[1, 2, 3])
-#     .with_maxshape(&[MaxExtent::Unlimited])
+#     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[512]);
 # builder.write(&path)?;
 use hdf5_pure::{File, MaxExtent};
@@ -202,7 +202,7 @@ let ds = file.dataset("samples")?;
 // Check chunked storage and an unlimited first dimension here. The editing
 // guide lists the complete requirements for each append path.
 let appendable = ds.is_chunked()
-    && matches!(ds.maxshape()?.as_deref(), Some([MaxExtent::Unlimited, ..]));
+    && matches!(ds.maxshape()?.as_deref(), Some([first, ..]) if first.is_unlimited());
 # assert!(appendable);
 # Ok::<(), hdf5_pure::Error>(())
 ```

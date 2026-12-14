@@ -82,7 +82,7 @@ fn image(name: &str, placement: Placement) -> Vec<u8> {
         datatype: Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
             DatatypeByteOrder::LittleEndian,
         )),
-        dataspace: Dataspace::simple(vec![2], Some(vec![MaxExtent::Fixed(5)])).unwrap(),
+        dataspace: Dataspace::simple(vec![2], Some(vec![MaxExtent::fixed(5).unwrap()])).unwrap(),
         raw_data: VALUES.map(f64::to_le_bytes).concat(),
         datatype_location: match placement {
             Placement::CommittedDatatype => {

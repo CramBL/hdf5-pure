@@ -417,7 +417,7 @@ fn compressed_chunk_set_binds_prepared_payload_to_widths_and_index() {
         &[6],
         &[4],
         ctx.element_size,
-        Some(&[MaxExtent::Unlimited]),
+        Some(&[MaxExtent::unlimited()]),
         options.has_filters(StorageAllocation::Allocated),
         StorageAllocation::Allocated,
     )

@@ -22,7 +22,7 @@ use rstest::rstest;
 #[rstest]
 #[case::single_chunk(&[6], None)]
 #[case::fixed_array(&[2], None)]
-#[case::extensible_array(&[2], Some(&[MaxExtent::Unlimited][..]))]
+#[case::extensible_array(&[2], Some(&[MaxExtent::unlimited()][..]))]
 #[case::partial_edge(&[4], None)]
 fn c_resolves_chunked_path_references_and_reads_chunk_records(
     #[case] chunk: &[u64],

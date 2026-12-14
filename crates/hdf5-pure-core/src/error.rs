@@ -733,11 +733,6 @@ pub enum FormatError {
         /// The number of maximum dimensions supplied, if present.
         maximum_dimensions: Option<usize>,
     },
-    /// A finite dataspace maximum equals the unlimited marker.
-    InvalidDataspaceMaximum {
-        /// The zero-based dimension index.
-        dimension: usize,
-    },
     /// A simple dataspace has rank zero or a scalar or null dataspace has a positive rank.
     InvalidDataspaceRank {
         /// The version 2 dataspace type code.
@@ -1154,6 +1149,8 @@ pub enum FormatError {
     ///
     /// Contains the reserved two-bit code.
     InvalidMantissaNormalization(u8),
+    /// A finite dataspace maximum passed to [`MaxExtent::fixed`](crate::MaxExtent::fixed) equals [`u64::MAX`].
+    InvalidMaxExtent,
     /// A time or bit-field datatype's significant bit range is empty or exceeds its element width.
     InvalidNumericBitRange {
         /// The datatype class code.
@@ -3073,10 +3070,9 @@ impl fmt::Display for FormatError {
                 f,
                 "dataspace dimension {dimension} has size {current} exceeding its maximum {maximum}"
             ),
-            Self::InvalidDataspaceMaximum { dimension } => write!(
-                f,
-                "finite maximum of dataspace dimension {dimension} equals the unlimited marker"
-            ),
+            Self::InvalidMaxExtent => {
+                write!(f, "finite maximum extent equals the unlimited marker")
+            }
             Self::DatasetDimensionUnlimited { dimension } => {
                 write!(
                     f,
@@ -3676,7 +3672,6 @@ impl Error for FormatError {
             | Self::InvalidCompoundV1ReservedByte { .. }
             | Self::InvalidCustomFilterId { .. }
             | Self::InvalidDataspaceDimensionCount { .. }
-            | Self::InvalidDataspaceMaximum { .. }
             | Self::InvalidDataspaceRank { .. }
             | Self::InvalidDataspaceType(..)
             | Self::InvalidDataspaceVersion(..)
@@ -3760,6 +3755,7 @@ impl Error for FormatError {
             | Self::InvalidLocalHeapSignature
             | Self::InvalidLocalHeapVersion(..)
             | Self::InvalidMantissaNormalization(..)
+            | Self::InvalidMaxExtent
             | Self::InvalidNumericBitRange { .. }
             | Self::InvalidNumericByteOrder { .. }
             | Self::InvalidObjectHeaderChunkLength { .. }

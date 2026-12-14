@@ -159,7 +159,7 @@ fn typed_fixed_elements_initialize_and_append_batches<T, N>(
         schema
             .with_unallocated_storage_for::<T>(&[0])
             .with_chunks(&[4])
-            .with_maxshape(&[MaxExtent::Unlimited]);
+            .with_maxshape(&[MaxExtent::unlimited()]);
         if filtered {
             schema.with_fletcher32();
         }
@@ -398,8 +398,7 @@ impl Schema {
 
     fn maximum(self) -> Option<usize> {
         match self.maxshape() {
-            Some(MaxExtent::Unlimited) => None,
-            Some(MaxExtent::Fixed(value)) => Some(usize::try_from(value).unwrap()),
+            Some(extent) => extent.size().map(|value| usize::try_from(value).unwrap()),
             None => self
                 .dims()
                 .first()
@@ -411,9 +410,9 @@ impl Schema {
         match self {
             Self::Scalar | Self::Contiguous => None,
             Self::EmptyChunked | Self::FixedChunked | Self::FilteredChunked => {
-                Some(MaxExtent::Fixed(4))
+                Some(MaxExtent::fixed(4).unwrap())
             }
-            _ => Some(MaxExtent::Unlimited),
+            _ => Some(MaxExtent::unlimited()),
         }
     }
 

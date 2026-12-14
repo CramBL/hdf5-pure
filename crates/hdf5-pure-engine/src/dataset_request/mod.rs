@@ -158,9 +158,14 @@ impl PreparedDataset {
             DataspaceType::Simple
         };
         let ds = Dataspace::new(space_type, shape, maxshape).map_err(|error| match error {
-            FormatError::InvalidDataspaceDimensionCount { .. } => FormatError::InvalidChunkGeometry("maxshape must have the same rank as the dataset shape"),
-            FormatError::DataspaceMaximumTooSmall { .. } => FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension"),
-            FormatError::InvalidDataspaceMaximum { .. } => FormatError::InvalidChunkGeometry("a fixed maximum of u64::MAX is the format's unlimited marker; name MaxExtent::Unlimited for a dimension that grows without bound"),
+            FormatError::InvalidDataspaceDimensionCount { .. } => {
+                FormatError::InvalidChunkGeometry(
+                    "maxshape must have the same rank as the dataset shape",
+                )
+            }
+            FormatError::DataspaceMaximumTooSmall { .. } => FormatError::InvalidChunkGeometry(
+                "maxshape must be at least the current shape in every dimension",
+            ),
             error => error,
         })?;
         if chunk_options.is_chunked() || ds.max_dimensions().is_some() {

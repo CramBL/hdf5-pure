@@ -893,7 +893,7 @@ mod tests {
     )]
     #[case::maximum_extent_stride(
         vec![4, 4],
-        Some(vec![MaxExtent::Fixed(4), MaxExtent::Fixed(8)]),
+        Some(vec![MaxExtent::fixed(4).unwrap(), MaxExtent::fixed(8).unwrap()]),
         vec![2, 2],
         4,
         vec![

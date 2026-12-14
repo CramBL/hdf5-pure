@@ -283,7 +283,7 @@ pub(super) fn deferred_base_with_creation(
     let configure = |dataset: &mut DatasetBuilder| {
         dataset
             .with_unallocated_storage(crate::make_i32_type(), &[0])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
         if filtered {
             dataset.with_fletcher32();
@@ -494,7 +494,7 @@ pub(super) fn warmed_base_padded(
         let d = b.create_dataset("d");
         d.with_i32_data(&[0i32])
             .with_shape(&[1])
-            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[CHUNK]);
         if pad > 0 {
             d.set_attr(
