@@ -125,7 +125,6 @@ pub use deflate_level::DeflateLevel;
 pub use edit_storage_conflict::EditStorageConflict;
 pub use error::AttributeInfoField;
 pub use error::FormatError;
-pub use error::OBJECT_HEADER_MESSAGE_MAX;
 pub use file_space_info::FileSpaceInfo;
 pub use file_space_info::FileSpacePageSize;
 pub use file_space_info::FileSpaceSettings;

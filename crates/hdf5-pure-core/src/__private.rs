@@ -23,6 +23,7 @@ pub use crate::display::Dims;
 pub use crate::display::EscapedName;
 pub use crate::display::QuotedBytes;
 pub use crate::display::write_elided;
+pub use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 pub use crate::file_space_info::{FileSpaceInfoFields, FileSpaceSettingsExt};
 pub use crate::filter_mask::FILTER_COUNT_MAX;
 pub use crate::filter_mask::PipelineFilterMask;

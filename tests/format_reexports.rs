@@ -128,10 +128,6 @@ fn core_types_keep_their_original_paths() {
     }
     require_facade_compound_field::<i32>();
     require_facade_compound_type::<(i32, f64)>();
-    assert_eq!(
-        hdf5_pure::OBJECT_HEADER_MESSAGE_MAX,
-        hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX
-    );
 }
 
 #[test]
@@ -237,7 +233,6 @@ fn existing_error_signatures_and_shapes_compile() {
     );
     assert_eq!(MaxExtent::Unlimited.size(), None);
     assert_eq!(MaxExtent::Fixed(3).size(), Some(3));
-    assert_eq!(hdf5_pure::OBJECT_HEADER_MESSAGE_MAX, usize::from(u16::MAX));
     assert_eq!(
         FormatError::SignatureNotFound,
         hdf5_pure_core::FormatError::SignatureNotFound

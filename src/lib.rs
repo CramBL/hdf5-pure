@@ -565,8 +565,6 @@ pub use hdf5_pure_core::EditStorageConflict;
 #[doc(inline)]
 pub use hdf5_pure_core::FormatError;
 #[doc(inline)]
-pub use hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX;
-#[doc(inline)]
 pub use hdf5_pure_core::TraversalLimit;
 #[doc(inline)]
 pub use hdf5_pure_engine::{Error, HeapCompactionState};
