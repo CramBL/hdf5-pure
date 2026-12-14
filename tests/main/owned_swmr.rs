@@ -6,11 +6,14 @@
 //! unfiltered, chunk-aligned SWMR subset), and the staged edit surface refused.
 
 use hdf5_pure::DeflateLevel;
+#[cfg(unix)]
 use hdf5_pure::SuperblockStatusFlags;
 use hdf5_pure::{AttrValue, Error, File};
+#[cfg(unix)]
 use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 
 use test_util::superblock;
+#[cfg(unix)]
 use test_util_hdf5::assertion::StatusOpen;
 use test_util_hdf5::dataset::{Filter, Unlimited};
 
