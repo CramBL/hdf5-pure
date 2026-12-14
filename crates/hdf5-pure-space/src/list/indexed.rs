@@ -7,8 +7,8 @@ use core::mem;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FileSpacePageSize, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{FileSpacePageSize, RelativeAddress};
 
 use super::FreeList;
 use crate::admission::TrackedSpace;
@@ -22,9 +22,9 @@ use crate::reservation::ReservationRequest;
 /// The PAGE block indexes are built on the first block request.
 pub(crate) struct IndexedFreeList<'a> {
     owner: &'a mut FreeList,
-    regions: BTreeMap<StoredAddress, Extent>,
-    sizes: BTreeSet<(ByteLength, StoredAddress)>,
-    interiors: BTreeSet<(ByteLength, StoredAddress)>,
+    regions: BTreeMap<RelativeAddress, Extent>,
+    sizes: BTreeSet<(ByteLength, RelativeAddress)>,
+    interiors: BTreeSet<(ByteLength, RelativeAddress)>,
     alignment: Option<NonZeroByteLength>,
     blocks: Option<Box<BlockIndex>>,
     buffer: Vec<Extent>,
@@ -59,7 +59,7 @@ impl<'a> IndexedFreeList<'a> {
     pub(crate) fn allocate(&mut self, size: NonZeroByteLength) -> Option<Extent> {
         let &(_, start) = self
             .sizes
-            .range((size.length(), StoredAddress::new(0))..)
+            .range((size.length(), RelativeAddress::new(0))..)
             .next()?;
         let region = self.remove(start);
         // The size index selects a nonempty extent at least as long as the request.
@@ -124,7 +124,7 @@ impl<'a> IndexedFreeList<'a> {
         debug_assert_eq!(size.get() % alignment.get(), 0);
         let &(_, start) = self
             .interiors
-            .range((size.length(), StoredAddress::new(0))..)
+            .range((size.length(), RelativeAddress::new(0))..)
             .next()?;
         let region = self.remove(start);
         // Entries in the interior index have a checked aligned interior of sufficient length.
@@ -232,7 +232,7 @@ impl<'a> IndexedFreeList<'a> {
         }
     }
 
-    fn remove(&mut self, start: StoredAddress) -> Extent {
+    fn remove(&mut self, start: RelativeAddress) -> Extent {
         let Self {
             owner: _,
             regions,
@@ -278,8 +278,8 @@ impl TrackedSpace for IndexedFreeList<'_> {
 /// Indexes single-page capacities and page-aligned suffix lengths by containing extent start.
 struct BlockIndex {
     page_size: FileSpacePageSize,
-    small: BTreeSet<(ByteLength, StoredAddress)>,
-    large: BTreeSet<(ByteLength, StoredAddress)>,
+    small: BTreeSet<(ByteLength, RelativeAddress)>,
+    large: BTreeSet<(ByteLength, RelativeAddress)>,
 }
 
 impl BlockIndex {
@@ -291,14 +291,14 @@ impl BlockIndex {
         }
     }
 
-    fn find(&self, size: NonZeroByteLength) -> Option<StoredAddress> {
+    fn find(&self, size: NonZeroByteLength) -> Option<RelativeAddress> {
         let index = if size.get() < self.page_size.get() {
             &self.small
         } else {
             &self.large
         };
         index
-            .range((size.length(), StoredAddress::new(0))..)
+            .range((size.length(), RelativeAddress::new(0))..)
             .next()
             .map(|&(_, start)| start)
     }

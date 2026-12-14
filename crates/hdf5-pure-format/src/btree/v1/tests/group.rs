@@ -2,7 +2,7 @@ use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
 use test_util::widths::Widths;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::btree::v1::{BTreeV1Node, BTreeV1NodeHeader};
 use crate::codec::DecodeFrame;
 use crate::error::FormatError;
@@ -23,7 +23,7 @@ fn parse_leaf_node() {
     assert_eq!(node.keys, vec![0, 5, 10]);
     assert_eq!(
         node.children,
-        vec![StoredAddress::new(0x100), StoredAddress::new(0x200)]
+        vec![RelativeAddress::new(0x100), RelativeAddress::new(0x200)]
     );
     assert_eq!(node.left_sibling, None);
     assert_eq!(node.right_sibling, None);
@@ -57,7 +57,7 @@ fn parse_leaf_node_differing_offset_and_length_sizes() {
     .unwrap();
     assert_eq!(node.entries_used, 1);
     assert_eq!(node.keys, vec![0x10, 0x20]);
-    assert_eq!(node.children, vec![StoredAddress::new(0x300)]);
+    assert_eq!(node.children, vec![RelativeAddress::new(0x300)]);
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn parse_4byte_offsets() {
     )
     .unwrap();
     assert_eq!(node.entries_used, 1);
-    assert_eq!(node.children, vec![StoredAddress::new(0x50)]);
+    assert_eq!(node.children, vec![RelativeAddress::new(0x50)]);
 }
 
 const WIDTHS: Widths = Widths::EIGHT;
@@ -110,7 +110,7 @@ fn a_group_node_parses_from_bytes_and_from_a_source() {
         left_sibling: None,
         right_sibling: None,
         keys: vec![0, 6],
-        children: vec![StoredAddress::new(0x300)],
+        children: vec![RelativeAddress::new(0x300)],
     };
 
     let formats = FormatWidths {
@@ -194,7 +194,7 @@ fn group_nodes_preserve_header_and_signature_error_precedence(
                 left_sibling: None,
                 right_sibling: None,
                 keys: vec![0, 6],
-                children: vec![StoredAddress::new(0x300)],
+                children: vec![RelativeAddress::new(0x300)],
             };
             assert_eq!(buffered.unwrap(), expected);
             assert_eq!(streamed.unwrap(), expected);

@@ -1,9 +1,9 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{
     DatatypeByteOrder, FloatingPointType, FormatError, LengthWidth, MaxExtent, OffsetWidth,
-    StoredAddress,
+    RelativeAddress,
 };
 use hdf5_pure_format::__private::{
     AttributeMessage, Dataspace, DatatypeLocation, Encode, FormatWidths, write,
@@ -87,7 +87,7 @@ fn image(name: &str, placement: Placement) -> Vec<u8> {
         raw_data: VALUES.map(f64::to_le_bytes).concat(),
         datatype_location: match placement {
             Placement::CommittedDatatype => {
-                DatatypeLocation::Committed(StoredAddress::new(committed_datatype))
+                DatatypeLocation::Committed(RelativeAddress::new(committed_datatype))
             }
             Placement::Version1
             | Placement::Inline
@@ -143,13 +143,13 @@ fn prepare(
         Placement::SharedDataspace => write::AttributeBody::new(attribute, WIDTHS)?
             .with_shared_dataspace(write::SharedReference::object_header(
                 WIDTHS.offsets,
-                StoredAddress::new(shared_dataspace),
+                RelativeAddress::new(shared_dataspace),
             )?),
         Placement::SymbolTableEntryDataspace => write::AttributeBody::new(attribute, WIDTHS)?
             .with_shared_dataspace(write::SharedReference::symbol_table_entry(
                 WIDTHS,
                 0,
-                StoredAddress::new(shared_dataspace),
+                RelativeAddress::new(shared_dataspace),
             )?),
     }
 }

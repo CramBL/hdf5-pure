@@ -1,10 +1,10 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, RelativeAddressExt};
 use hdf5_pure_core::{
     AddressRange, BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress,
-    StoredAddress,
+    RelativeAddress,
 };
 use hdf5_pure_format::__private;
 use hdf5_pure_format::__private::{ChunkRecord, FormatWidths, IndexSlots, Narrow, SlotOccupancy};
@@ -43,7 +43,7 @@ fn image_of(slots: &IndexSlots<'_>, has_filters: bool) -> Vec<u8> {
         WIDTHS.offsets,
         WIDTHS.lengths,
         has_filters,
-        StoredAddress::new(ARRAY_AT),
+        RelativeAddress::new(ARRAY_AT),
     )
     .unwrap();
     let mut image = vec![0; usize::try_from(ARRAY_AT).unwrap()];
@@ -76,7 +76,7 @@ fn buffered_records(image: &[u8], base: u64) -> Result<Vec<(u64, ChunkRecord)>, 
         )
         .stored(),
         WIDTHS,
-        StoredAddress::new(ARRAY_AT),
+        RelativeAddress::new(ARRAY_AT),
         8,
         |slot, record| {
             records.push((slot, record));
@@ -91,7 +91,7 @@ fn records(source: &PlacedSource) -> Result<Vec<(u64, ChunkRecord)>, FormatError
     super::read_chunks(
         &source.framed(),
         WIDTHS,
-        StoredAddress::new(ARRAY_AT),
+        RelativeAddress::new(ARRAY_AT),
         8,
         |slot, record| {
             records.push((slot, record));
@@ -301,7 +301,7 @@ fn an_array_without_an_index_block_has_no_chunks_and_only_its_header() {
     assert_eq!(records(&source).unwrap(), Vec::new());
     assert_eq!(source.read_lengths(), vec![HEADER_LEN]);
     assert_eq!(
-        super::index_spans(&source.framed(), WIDTHS, StoredAddress::new(ARRAY_AT)).unwrap(),
+        super::index_spans(&source.framed(), WIDTHS, RelativeAddress::new(ARRAY_AT)).unwrap(),
         stored_ranges(vec![(ARRAY_AT, HEADER_LEN)])
     );
 }
@@ -320,7 +320,7 @@ fn the_index_spans_cover_every_block_and_read_no_data_block(
     let end = bytes.len().to_u64();
     let source = PlacedSource::new(base, bytes);
     let mut spans =
-        super::index_spans(&source.framed(), WIDTHS, StoredAddress::new(ARRAY_AT)).unwrap();
+        super::index_spans(&source.framed(), WIDTHS, RelativeAddress::new(ARRAY_AT)).unwrap();
     let stats = __private::extensible_array_layout(
         SlotOccupancy::Dense(n),
         n,
@@ -336,11 +336,11 @@ fn the_index_spans_cover_every_block_and_read_no_data_block(
         2 + stats.nsuper_blks + stats.ndata_blks
     );
     spans.sort_unstable();
-    assert_eq!(spans[0].start(), StoredAddress::new(ARRAY_AT));
+    assert_eq!(spans[0].start(), RelativeAddress::new(ARRAY_AT));
     for pair in spans.windows(2) {
         assert_eq!(pair[0].end(), pair[1].start());
     }
-    assert_eq!(spans.last().unwrap().end(), StoredAddress::new(end));
+    assert_eq!(spans.last().unwrap().end(), RelativeAddress::new(end));
     assert_eq!(
         source.reads.into_inner().len().to_u64(),
         2 + stats.nsuper_blks
@@ -367,7 +367,7 @@ fn the_index_spans_reject_a_corrupted_checksum(#[case] start: u64, #[case] len: 
             )
             .stored(),
             WIDTHS,
-            StoredAddress::new(ARRAY_AT)
+            RelativeAddress::new(ARRAY_AT)
         )
         .unwrap_err(),
         FormatError::ChecksumMismatch {
@@ -377,9 +377,11 @@ fn the_index_spans_reject_a_corrupted_checksum(#[case] start: u64, #[case] len: 
     );
 }
 
-fn stored_ranges(bounds: impl IntoIterator<Item = (u64, u64)>) -> Vec<AddressRange<StoredAddress>> {
+fn stored_ranges(
+    bounds: impl IntoIterator<Item = (u64, u64)>,
+) -> Vec<AddressRange<RelativeAddress>> {
     bounds
         .into_iter()
-        .map(|(start, length)| AddressRange::new(StoredAddress::new(start), length).unwrap())
+        .map(|(start, length)| AddressRange::new(RelativeAddress::new(start), length).unwrap())
         .collect()
 }

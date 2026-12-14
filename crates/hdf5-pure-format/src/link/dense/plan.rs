@@ -6,8 +6,8 @@ use super::index::{
     CREATION_RECORD_LEN, HEAP_ID_LEN, LinkIndexEntries, NAME_RECORD_LEN, PlannedIndex,
 };
 use super::placement::DenseLinkPlacement;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::btree::v2 as btree_v2;
 use crate::btree::v2::BTREE_V2_LINK_CREATION_ORDER;
 use crate::btree::v2::BTREE_V2_LINK_NAME;
@@ -47,8 +47,8 @@ use crate::width::OffsetWidth;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::__private::StoredAddressExt;
-/// use hdf5_pure_core::StoredAddress;
+/// use hdf5_pure_core::__private::RelativeAddressExt;
+/// use hdf5_pure_core::RelativeAddress;
 /// use hdf5_pure_format::CharacterSet;
 /// use hdf5_pure_format::LengthWidth;
 /// use hdf5_pure_format::OffsetWidth;
@@ -68,14 +68,14 @@ use crate::width::OffsetWidth;
 /// let storage = GroupLinkStorage::new(&info, links)?;
 /// let plan = DenseLinkPlan::new(storage, LengthWidth::Eight)?;
 /// let allocation_len = plan.serialized_len();
-/// let heap_address = StoredAddress::new(4096);
+/// let heap_address = RelativeAddress::new(4096);
 /// let image = plan.serialize(heap_address)?;
 /// assert_eq!(image.bytes.len() as u64, allocation_len);
 /// assert_eq!(image.info, plan.link_info(heap_address)?);
 ///
 /// let mut cursor = 8192;
 /// let addresses: Vec<_> = plan.block_lengths().map(|length| {
-///     let address = StoredAddress::new(cursor);
+///     let address = RelativeAddress::new(cursor);
 ///     cursor += length + 128;
 ///     address
 /// }).collect();
@@ -226,7 +226,7 @@ impl DenseLinkPlan {
     /// and [`FormatError::DefinedAddressIsUndefined`] if a block starts at the undefined address.
     pub fn place(
         &self,
-        addresses: &[StoredAddress],
+        addresses: &[RelativeAddress],
     ) -> Result<DenseLinkPlacement<'_>, FormatError> {
         DenseLinkPlacement::new(self, addresses)
     }
@@ -245,7 +245,7 @@ impl DenseLinkPlan {
     ///
     /// Returns [`DenseLinkPlanError::Format`] if `base` is undefined, an address exceeds the
     /// stored address width, or address arithmetic overflows.
-    pub fn link_info(&self, base: StoredAddress) -> Result<LinkInfoMessage, DenseLinkPlanError> {
+    pub fn link_info(&self, base: RelativeAddress) -> Result<LinkInfoMessage, DenseLinkPlanError> {
         let mut info = self.compact_info();
         info.set_defined_address(LinkInfoAddressField::Heap, base)?;
         let end = base
@@ -255,7 +255,7 @@ impl DenseLinkPlan {
                 offset: base.get(),
                 length: self.total_len,
             })?;
-        if end > StoredAddress::undefined(self.offset_width).get() {
+        if end > RelativeAddress::undefined(self.offset_width).get() {
             return Err(FormatError::AddressTooLarge {
                 address: end,
                 offset_size: self.offset_width.get(),
@@ -286,13 +286,13 @@ impl DenseLinkPlan {
     /// Returns [`DenseLinkPlanError::Format`] if the output extent fails the checks of
     /// [`Self::link_info`], a field exceeds its encoding or platform width, or serialization
     /// differs from the planned layout.
-    pub fn serialize(&self, base: StoredAddress) -> Result<DenseLinkImage, DenseLinkPlanError> {
+    pub fn serialize(&self, base: RelativeAddress) -> Result<DenseLinkImage, DenseLinkPlanError> {
         let info = self.link_info(base)?;
         let mut cursor = base.get();
-        let addresses: Vec<StoredAddress> = self
+        let addresses: Vec<RelativeAddress> = self
             .block_lengths()
             .map(|length| {
-                let address = StoredAddress::new(cursor);
+                let address = RelativeAddress::new(cursor);
                 cursor += length;
                 address
             })
@@ -405,9 +405,9 @@ impl DenseLinkPlan {
             max_managed_object_size: u32::try_from(GROUP_HEAP_MAX_MANAGED_OBJECT)
                 .map_err(|_error| DenseLinkPlanError::LengthOverflow)?,
             next_huge_object_id: 0,
-            btree_huge_objects_address: StoredAddress::undefined(offset_width),
+            btree_huge_objects_address: RelativeAddress::undefined(offset_width),
             free_space_in_managed_blocks: heap.free_space(),
-            managed_block_free_space_manager_address: StoredAddress::undefined(offset_width),
+            managed_block_free_space_manager_address: RelativeAddress::undefined(offset_width),
             managed_space: heap.managed_space(),
             allocated_managed_space: heap.allocated_space(),
             direct_block_allocation_iterator_offset: heap.allocation_iterator(),
@@ -424,7 +424,7 @@ impl DenseLinkPlan {
             ),
             max_heap_size: GROUP_HEAP_MAX_HEAP_SIZE_BITS,
             start_root_rows: GROUP_HEAP_START_ROOT_ROWS,
-            root_block_address: StoredAddress::new(0),
+            root_block_address: RelativeAddress::new(0),
             current_rows_in_root_indirect_block: heap.root_rows(),
             filtering: FractalHeapFiltering::Unfiltered,
         };
@@ -450,10 +450,10 @@ impl DenseLinkPlan {
 
     pub(super) fn address(
         &self,
-        base: StoredAddress,
+        base: RelativeAddress,
         offset: u64,
-    ) -> Result<StoredAddress, FormatError> {
-        let address = StoredAddress::new(base.get().checked_add(offset).ok_or(
+    ) -> Result<RelativeAddress, FormatError> {
+        let address = RelativeAddress::new(base.get().checked_add(offset).ok_or(
             FormatError::OffsetOverflow {
                 offset: base.get(),
                 length: offset,

@@ -10,7 +10,7 @@ use super::layout::{
     IndexAddressField, LAYOUT_CLASS_CHUNKED, LAYOUT_CLASS_COMPACT, LAYOUT_CLASS_CONTIGUOUS,
     LAYOUT_PROPERTIES_OFFSET, LayoutVersion, MAX_INDEX_REFERENCE_LEN, SingleChunkField,
 };
-use crate::address::{DecodedStoredAddress, StoredAddress};
+use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::bytes::{self, SliceWriter, UnexpectedEof};
 use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
@@ -33,14 +33,14 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// Writes a version 4 contiguous layout message into a bounded slice:
 ///
 /// ```
-/// use hdf5_pure_core::StoredAddress;
-/// use hdf5_pure_core::__private::StoredAddressExt;
+/// use hdf5_pure_core::RelativeAddress;
+/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_format::{__private as format, FormatError};
 ///
 /// let widths = format::FormatWidths::from_sizes(4, 2)?;
 /// let layout = format::write::DataLayout::contiguous(
 ///     format::LayoutVersion::Four,
-///     Some(StoredAddress::new(0x1000)),
+///     Some(RelativeAddress::new(0x1000)),
 ///     256,
 ///     widths,
 /// )?;
@@ -101,7 +101,7 @@ impl<'a> DataLayout<'a> {
     /// `widths.lengths`.
     pub fn contiguous(
         version: LayoutVersion,
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
         size: u64,
         widths: FormatWidths,
     ) -> Result<Self, FormatError> {
@@ -425,12 +425,12 @@ pub enum ChunkIndexV4 {
         /// The chunk's stored size and filter mask, or `None` for an unfiltered chunk.
         filtered: Option<FilteredSingleChunk>,
         /// Base-relative address of the chunk, or `None` if unallocated.
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
     },
     /// The chunks occupy one contiguous array in coordinate order.
     Implicit {
         /// Base-relative address of the chunk array, or `None` if unallocated.
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
     },
     /// Fixed Array index for a dataspace of fixed maximum dimensions.
     FixedArray {
@@ -438,21 +438,21 @@ pub enum ChunkIndexV4 {
         /// than 64.
         page_bits: u8,
         /// Base-relative address of the Fixed Array header, or `None` if unallocated.
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
     },
     /// Extensible Array index for a dataspace with one unlimited dimension.
     ExtensibleArray {
         /// Creation parameters stored ahead of the Extensible Array header address.
         creation: ExtensibleArrayCreationParameters,
         /// Base-relative address of the Extensible Array header, or `None` if unallocated.
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
     },
     /// Version 2 B-tree index for a dataspace with multiple unlimited dimensions.
     BTreeV2 {
         /// Node size and split and merge percentages stored ahead of the B-tree header address.
         parameters: BTreeV2IndexParameters,
         /// Base-relative address of the B-tree header, or `None` if unallocated.
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
     },
 }
 
@@ -535,7 +535,7 @@ enum LayoutStorage<'a> {
         data: &'a [u8],
     },
     Contiguous {
-        address: StoredAddress,
+        address: RelativeAddress,
         size: u64,
         widths: FormatWidths,
     },
@@ -584,22 +584,22 @@ impl ChunkDimensions<'_> {
 enum CheckedChunkIndexV4 {
     SingleChunk {
         filtered: Option<FilteredSingleChunk>,
-        address: StoredAddress,
+        address: RelativeAddress,
     },
     Implicit {
-        address: StoredAddress,
+        address: RelativeAddress,
     },
     FixedArray {
         page_bits: u8,
-        address: StoredAddress,
+        address: RelativeAddress,
     },
     ExtensibleArray {
         creation: ExtensibleArrayCreationParameters,
-        address: StoredAddress,
+        address: RelativeAddress,
     },
     BTreeV2 {
         parameters: BTreeV2IndexParameters,
-        address: StoredAddress,
+        address: RelativeAddress,
     },
 }
 
@@ -653,12 +653,12 @@ impl CheckedChunkIndexV4 {
 }
 
 fn check_optional_address(
-    address: Option<StoredAddress>,
+    address: Option<RelativeAddress>,
     offsets: OffsetWidth,
-) -> Result<StoredAddress, FormatError> {
+) -> Result<RelativeAddress, FormatError> {
     match address {
-        Some(address) => DecodedStoredAddress::Defined(address),
-        None => DecodedStoredAddress::Undefined,
+        Some(address) => DecodedRelativeAddress::Defined(address),
+        None => DecodedRelativeAddress::Undefined,
     }
-    .to_stored(offsets)
+    .to_relative(offsets)
 }

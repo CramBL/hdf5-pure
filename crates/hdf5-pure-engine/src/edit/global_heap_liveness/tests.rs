@@ -1,12 +1,12 @@
 use alloc::collections::BTreeSet;
 use std::sync::Arc;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MetadataCacheConfig;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_core::VariableLengthType;
 use hdf5_pure_format::__private::AttributeMessage;
@@ -270,7 +270,7 @@ fn failed_partial_descriptor_batch_preserves_prior_references() {
     assert_eq!(
         engine
             .collect_contiguous_collections(
-                StoredAddress::new(start as u64),
+                RelativeAddress::new(start as u64),
                 (prefix.len() + tail.len()) as u64,
                 &slots,
                 &mut references,

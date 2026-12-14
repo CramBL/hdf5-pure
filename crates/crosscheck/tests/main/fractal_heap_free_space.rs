@@ -3,7 +3,7 @@
 use std::fs;
 
 use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::DecodedStoredAddress;
+use hdf5_pure_core::__private::DecodedRelativeAddress;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::BaseAddress;
@@ -92,7 +92,7 @@ fn parses_c_written_managed_free_space(
     assert_eq!(frame.client_id(), FRACTAL_HEAP_CLIENT_ID);
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let frame = manager.header();
-    let DecodedStoredAddress::Defined(list_addr) = frame.section_list_addr() else {
+    let DecodedRelativeAddress::Defined(list_addr) = frame.section_list_addr() else {
         panic!("expected a managed section list")
     };
     let reference = manager

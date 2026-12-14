@@ -1,5 +1,5 @@
-use hdf5_pure_core::__private::{FileRange, FileRegion, StoredAddressExt};
-use hdf5_pure_core::{FormatError, PhysicalAddress, StoredAddress};
+use hdf5_pure_core::__private::{FileRange, FileRegion, RelativeAddressExt};
+use hdf5_pure_core::{FormatError, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
     DecodeFrame, Encode, FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED, FormatWidths, FractalHeapBlock,
     FractalHeapBlockLayout, FractalHeapChecksumPolicy, FractalHeapDirectBlockView,
@@ -46,7 +46,7 @@ fn independently_placed_blocks_preserve_objects_and_checksums(
         .block_lengths()
         .rev()
         .map(|length| {
-            let address = StoredAddress::new(cursor);
+            let address = RelativeAddress::new(cursor);
             cursor += length + 37;
             address
         })
@@ -58,7 +58,7 @@ fn independently_placed_blocks_preserve_objects_and_checksums(
         geometry.iter().map(|entry| entry.1).sum::<u64>(),
         plan.region_size()
     );
-    let owner = StoredAddress::new(128);
+    let owner = RelativeAddress::new(128);
     let mut header = FractalHeapHeader::decode_frame(
         &fractal_heap::Header::new(0).build(Widths::EIGHT),
         FormatWidths {
@@ -136,13 +136,13 @@ fn independently_placed_blocks_preserve_objects_and_checksums(
 #[case::indirect(vec![491; 12])]
 fn contiguous_placement_matches_region_serialization(#[case] sizes: Vec<u64>) {
     let plan = ManagedHeapPlan::group_links(&sizes, OffsetWidth::Eight).unwrap();
-    let owner = StoredAddress::new(128);
-    let base = StoredAddress::new(512);
+    let owner = RelativeAddress::new(128);
+    let base = RelativeAddress::new(512);
     let mut cursor = base.get();
     let addresses: Vec<_> = plan
         .block_lengths()
         .map(|length| {
-            let address = StoredAddress::new(cursor);
+            let address = RelativeAddress::new(cursor);
             cursor += length;
             address
         })
@@ -173,7 +173,7 @@ fn placement_rejects_unrepresentable_blocks(
     #[case] expected: FormatError,
 ) {
     let plan = ManagedHeapPlan::group_links(&[1], OffsetWidth::Two).unwrap();
-    let addresses: Vec<_> = addresses.into_iter().map(StoredAddress::new).collect();
+    let addresses: Vec<_> = addresses.into_iter().map(RelativeAddress::new).collect();
     assert_eq!(plan.place(&addresses).err().unwrap(), expected);
 }
 
@@ -187,7 +187,7 @@ fn placement_rejects_overlapping_complete_blocks(
     #[case] second: usize,
 ) {
     let plan = ManagedHeapPlan::group_links(&[491, 1], OffsetWidth::Eight).unwrap();
-    let addresses = addresses.map(StoredAddress::new);
+    let addresses = addresses.map(RelativeAddress::new);
     assert_eq!(
         plan.place(&addresses).err().unwrap(),
         FormatError::FractalHeapBlockOverlap { first, second }
@@ -198,7 +198,7 @@ fn placement_rejects_overlapping_complete_blocks(
 fn placement_rejects_overflowing_block_ends() {
     let plan = ManagedHeapPlan::group_links(&[1], OffsetWidth::Eight).unwrap();
     assert_eq!(
-        plan.place(&[StoredAddress::new(u64::MAX - 1)])
+        plan.place(&[RelativeAddress::new(u64::MAX - 1)])
             .err()
             .unwrap(),
         FormatError::OffsetOverflow {
@@ -219,11 +219,11 @@ fn block_serialization_rejects_invalid_inputs_before_emission(
     #[case] expected: FormatError,
 ) {
     let plan = ManagedHeapPlan::group_links(&[1], OffsetWidth::Two).unwrap();
-    let placement = plan.place(&[StoredAddress::new(0)]).unwrap();
+    let placement = plan.place(&[RelativeAddress::new(0)]).unwrap();
     let borrowed: Vec<&[u8]> = objects.iter().map(Vec::as_slice).collect();
     assert_eq!(
         placement
-            .serialize_blocks(&borrowed, StoredAddress::new(owner))
+            .serialize_blocks(&borrowed, RelativeAddress::new(owner))
             .err()
             .unwrap(),
         expected
@@ -233,18 +233,18 @@ fn block_serialization_rejects_invalid_inputs_before_emission(
 #[test]
 fn placement_accepts_an_exclusive_end_at_the_undefined_address() {
     let plan = ManagedHeapPlan::group_links(&[1], OffsetWidth::Two).unwrap();
-    let placement = plan.place(&[StoredAddress::new(65_023)]).unwrap();
+    let placement = plan.place(&[RelativeAddress::new(65_023)]).unwrap();
     assert_eq!(
         placement.blocks().collect::<Vec<_>>(),
-        [(StoredAddress::new(65_023), 512)]
+        [(RelativeAddress::new(65_023), 512)]
     );
     let data = placement
-        .serialize_blocks(&[&[37]], StoredAddress::new(128))
+        .serialize_blocks(&[&[37]], RelativeAddress::new(128))
         .unwrap()
         .next()
         .unwrap()
         .unwrap();
-    assert_eq!(data.0, StoredAddress::new(65_023));
+    assert_eq!(data.0, RelativeAddress::new(65_023));
     assert_eq!(data.1.len(), 512);
 }
 
@@ -283,14 +283,14 @@ fn bounded_block_encodings_match_decoders_checksums_and_buffer_bounds(
         .block_lengths()
         .rev()
         .map(|length| {
-            let address = StoredAddress::new(cursor);
+            let address = RelativeAddress::new(cursor);
             cursor += length + 37;
             address
         })
         .collect();
     addresses.reverse();
     let placement = plan.place(&addresses).unwrap();
-    let owner = StoredAddress::new(128);
+    let owner = RelativeAddress::new(128);
     let block_offset_bytes = usize::from(bits).div_ceil(8);
     let direct_checksum_offset = 4 + 1 + usize::from(width.get()) + block_offset_bytes;
     let direct_header_len = direct_checksum_offset + 4;
@@ -464,8 +464,8 @@ fn serialize_wrappers_match_bounded_block_encodings(
         .map(|(index, &size)| vec![u8::try_from(index).unwrap(); usize::try_from(size).unwrap()])
         .collect();
     let borrowed: Vec<&[u8]> = objects.iter().map(Vec::as_slice).collect();
-    let owner = StoredAddress::new(128);
-    let base = StoredAddress::new(512);
+    let owner = RelativeAddress::new(128);
+    let base = RelativeAddress::new(512);
     let mut cursor = base.get();
     let mut expected_addresses = Vec::new();
     let mut contiguous_from_encoders = Vec::new();
@@ -474,7 +474,7 @@ fn serialize_wrappers_match_bounded_block_encodings(
         .unwrap()
         .zip(plan.block_lengths())
     {
-        assert_eq!(address, StoredAddress::new(cursor));
+        assert_eq!(address, RelativeAddress::new(cursor));
         assert_eq!(block.encoded_len() as u64, expected_len);
         let mut buf = vec![0; block.encoded_len()];
         assert_eq!(block.encode_into(&mut buf).unwrap(), buf.len());
@@ -526,8 +526,8 @@ fn plan_block_encodings_rejects_invalid_objects_and_addresses(
     assert_eq!(
         plan.block_encodings(
             &borrowed,
-            StoredAddress::new(base),
-            StoredAddress::new(owner)
+            RelativeAddress::new(base),
+            RelativeAddress::new(owner)
         )
         .err()
         .unwrap(),
@@ -546,11 +546,11 @@ fn placement_block_encodings_rejects_invalid_objects_and_owners(
     #[case] expected: FormatError,
 ) {
     let plan = ManagedHeapPlan::group_links(&[1], OffsetWidth::Two).unwrap();
-    let placement = plan.place(&[StoredAddress::new(0)]).unwrap();
+    let placement = plan.place(&[RelativeAddress::new(0)]).unwrap();
     let borrowed: Vec<&[u8]> = objects.iter().map(Vec::as_slice).collect();
     assert_eq!(
         placement
-            .block_encodings(&borrowed, StoredAddress::new(owner))
+            .block_encodings(&borrowed, RelativeAddress::new(owner))
             .err()
             .unwrap(),
         expected

@@ -18,8 +18,8 @@ use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FormatError;
 use hdf5_pure::MessageType as FormatMessageType;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
@@ -74,7 +74,7 @@ fn pure_initialization_supports_native_first_writes(
     let reader = File::from_bytes(image.clone()).unwrap();
     let mut superblock = reader.superblock().clone();
     drop(reader);
-    let address = StoredAddress::new(u64::try_from(image.len()).unwrap());
+    let address = RelativeAddress::new(u64::try_from(image.len()).unwrap());
     let creation = ExtensibleArrayCreationParameters::parse(&parameters).unwrap();
     let initialization = ExtensibleArrayInitialization::new(
         creation,

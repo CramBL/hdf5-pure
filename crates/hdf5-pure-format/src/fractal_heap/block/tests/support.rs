@@ -7,8 +7,8 @@ use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 use super::super::SIGNATURE_LEN;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::checksum;
 use crate::codec::DecodeFrame;
 use crate::filter_pipeline::{FilterDescription, FilterPipeline, VERSION_TWO};
@@ -58,8 +58,13 @@ pub(super) fn heap(
             .unwrap(),
         };
     }
-    FractalHeapBlockLayout::new(&header, offsets, LengthWidth::Eight, StoredAddress::new(96))
-        .unwrap()
+    FractalHeapBlockLayout::new(
+        &header,
+        offsets,
+        LengthWidth::Eight,
+        RelativeAddress::new(96),
+    )
+    .unwrap()
 }
 
 fn push_number(bytes: &mut Vec<u8>, number: u64, width: usize) {
@@ -97,7 +102,7 @@ pub(super) fn indirect_bytes(
 ) -> Vec<u8> {
     let mut bytes = prefix(heap, &INDIRECT_SIGNATURE, 0);
     let width = heap.layout.offset_width();
-    let undefined = StoredAddress::undefined(width).get();
+    let undefined = RelativeAddress::undefined(width).get();
     for row in 0..usize::from(heap.root_rows) {
         for column in 0..heap.layout.table_width() {
             let address = entries

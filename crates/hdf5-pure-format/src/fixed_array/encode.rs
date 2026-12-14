@@ -8,7 +8,7 @@ use super::framing::VERSION;
 use super::geometry::Geometry;
 use super::header;
 use super::header::HEADER_SIGNATURE;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes::{SliceWriter, UnexpectedEof};
 use crate::checksum;
 use crate::chunk_record::ChunkElement;
@@ -33,7 +33,7 @@ use crate::width::OffsetWidth;
 pub struct FixedArrayHeaderEncoding {
     widths: FormatWidths,
     geometry: Geometry,
-    data_block: StoredAddress,
+    data_block: RelativeAddress,
     length: usize,
 }
 
@@ -95,7 +95,7 @@ impl Sealed for FixedArrayHeaderEncoding {}
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_fixedarr
 #[derive(Clone, Copy)]
 pub struct FixedArrayDataBlockEncoding<'a> {
-    header: StoredAddress,
+    header: RelativeAddress,
     geometry: Geometry,
     paging: Option<CheckedPaging>,
     slots: &'a IndexSlots<'a>,
@@ -275,7 +275,7 @@ impl FixedArrayPlacement {
     pub fn serialize_blocks(
         &self,
         slots: &IndexSlots<'_>,
-    ) -> Result<[(StoredAddress, Vec<u8>); 2], FormatError> {
+    ) -> Result<[(RelativeAddress, Vec<u8>); 2], FormatError> {
         let [header, data_block] = self.ranges();
         let header_encoding = self.header_encoding();
         let data_block_encoding = self.data_block_encoding(slots)?;
@@ -309,7 +309,7 @@ struct CheckedPaging {
 fn write_data_block_prefix(
     output: &mut [u8],
     client_id: u8,
-    header: StoredAddress,
+    header: RelativeAddress,
     offsets: OffsetWidth,
 ) {
     let mut writer = SliceWriter::new(output);

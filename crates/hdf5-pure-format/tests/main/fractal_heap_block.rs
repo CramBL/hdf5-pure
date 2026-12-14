@@ -1,7 +1,7 @@
 use core::ptr;
 
-use hdf5_pure_core::__private::{FileRange, FileRegion, StoredAddressExt};
-use hdf5_pure_core::{FormatError, PhysicalAddress, StoredAddress};
+use hdf5_pure_core::__private::{FileRange, FileRegion, RelativeAddressExt};
+use hdf5_pure_core::{FormatError, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
     self, DecodeFrame, FILTER_PIPELINE_VERSION_TWO, FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,
     FilterDescription, FilterPipeline, FormatWidths, FractalHeapBlock, FractalHeapBlockLayout,
@@ -24,7 +24,7 @@ fn direct_decode_frame_borrows_block_and_data_across_widths_and_checksum_flags(
     #[case] checksummed: bool,
 ) {
     let context = FractalHeapDirectBlockContext::new(
-        StoredAddress::new(96),
+        RelativeAddress::new(96),
         offset_width,
         block_offset_width,
         heap_offset,
@@ -132,15 +132,15 @@ fn direct_decode_frame_treats_disabled_checksum_as_absent_under_required_policy(
 }
 
 #[rstest]
-#[case::undefined_owner(StoredAddress::new(0xFFFF), OffsetWidth::Two, 2, 0, 64, false)]
-#[case::overflowing_owner(StoredAddress::new(0x1_0000), OffsetWidth::Two, 2, 0, 64, false)]
-#[case::zero_block_offset_width(StoredAddress::new(96), OffsetWidth::Eight, 0, 0, 64, false)]
-#[case::wide_block_offset_width(StoredAddress::new(96), OffsetWidth::Eight, 9, 0, 64, false)]
-#[case::offset_exceeds_width(StoredAddress::new(96), OffsetWidth::Eight, 1, 256, 64, false)]
-#[case::extent_overflow(StoredAddress::new(96), OffsetWidth::Eight, 8, u64::MAX - 31, 64, false)]
-#[case::smaller_than_prefix(StoredAddress::new(96), OffsetWidth::Eight, 2, 0, 14, false)]
+#[case::undefined_owner(RelativeAddress::new(0xFFFF), OffsetWidth::Two, 2, 0, 64, false)]
+#[case::overflowing_owner(RelativeAddress::new(0x1_0000), OffsetWidth::Two, 2, 0, 64, false)]
+#[case::zero_block_offset_width(RelativeAddress::new(96), OffsetWidth::Eight, 0, 0, 64, false)]
+#[case::wide_block_offset_width(RelativeAddress::new(96), OffsetWidth::Eight, 9, 0, 64, false)]
+#[case::offset_exceeds_width(RelativeAddress::new(96), OffsetWidth::Eight, 1, 256, 64, false)]
+#[case::extent_overflow(RelativeAddress::new(96), OffsetWidth::Eight, 8, u64::MAX - 31, 64, false)]
+#[case::smaller_than_prefix(RelativeAddress::new(96), OffsetWidth::Eight, 2, 0, 14, false)]
 #[case::smaller_than_prefix_and_checksum(
-    StoredAddress::new(96),
+    RelativeAddress::new(96),
     OffsetWidth::Eight,
     2,
     0,
@@ -148,7 +148,7 @@ fn direct_decode_frame_treats_disabled_checksum_as_absent_under_required_policy(
     true
 )]
 fn direct_context_rejects_invalid_geometry(
-    #[case] owner: StoredAddress,
+    #[case] owner: RelativeAddress,
     #[case] offset_width: OffsetWidth,
     #[case] block_offset_width: usize,
     #[case] heap_offset: u64,
@@ -189,7 +189,7 @@ fn indirect_decode_frame_borrows_block_and_exposes_children_lazily(
     let FractalHeapBlock::Direct(first) = children[0] else {
         panic!("expected direct child");
     };
-    assert_eq!(first.address(), StoredAddress::new(512));
+    assert_eq!(first.address(), RelativeAddress::new(512));
     assert_eq!(first.heap_offset(), 0);
 }
 
@@ -277,7 +277,7 @@ fn indirect_decode_frame_defers_child_validation_until_child_access() {
     let Some(FractalHeapBlock::Direct(second)) = view.child(0, 1).unwrap() else {
         panic!("expected valid sibling direct child");
     };
-    assert_eq!(second.address(), StoredAddress::new(640));
+    assert_eq!(second.address(), RelativeAddress::new(640));
 }
 
 #[test]
@@ -375,8 +375,13 @@ fn build_heap(
             .unwrap(),
         };
     }
-    FractalHeapBlockLayout::new(&header, offsets, LengthWidth::Eight, StoredAddress::new(96))
-        .unwrap()
+    FractalHeapBlockLayout::new(
+        &header,
+        offsets,
+        LengthWidth::Eight,
+        RelativeAddress::new(96),
+    )
+    .unwrap()
 }
 
 fn direct_root(heap: &FractalHeapBlockLayout) -> FractalHeapDirectBlock<'_> {
@@ -434,7 +439,7 @@ fn build_indirect_frame(
     bytes.push(0);
     push_le(&mut bytes, 96, usize::from(width.get()));
     push_le(&mut bytes, heap_offset, layout.block_offset_size());
-    let undefined = StoredAddress::undefined(width).get();
+    let undefined = RelativeAddress::undefined(width).get();
     for row in 0..usize::from(rows) {
         for column in 0..layout.table_width() {
             let address = entries

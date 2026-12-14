@@ -2,7 +2,7 @@
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_space::__private::{AdmittedFreeSnapshot, FreeList};
 
@@ -132,9 +132,9 @@ impl FlatProjection {
     /// append placement.
     pub(super) fn place(
         self,
-        placed_at: Option<StoredAddress>,
+        placed_at: Option<RelativeAddress>,
         length: u64,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
     ) -> FlatTailLayout {
         let Self { post, managers } = self;
         FlatTailLayout {
@@ -151,9 +151,9 @@ impl FlatProjection {
 pub(super) struct FlatTailLayout {
     post: FreeList,
     managers: ManagerProjection,
-    placed_at: Option<StoredAddress>,
+    placed_at: Option<RelativeAddress>,
     length: u64,
-    eoa: StoredAddress,
+    eoa: RelativeAddress,
 }
 
 impl FlatTailLayout {
@@ -163,9 +163,9 @@ impl FlatTailLayout {
     ) -> (
         FreeList,
         ManagerProjection,
-        Option<StoredAddress>,
+        Option<RelativeAddress>,
         u64,
-        StoredAddress,
+        RelativeAddress,
     ) {
         let Self {
             post,

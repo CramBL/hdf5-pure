@@ -4,12 +4,12 @@ use alloc::vec;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
@@ -52,7 +52,7 @@ fn a_manager_past_the_end_of_the_file_fails_to_read(
             &buf,
             FormatWidths::from_sizes(8, 8).unwrap(),
             BaseAddress::ZERO,
-            &[DecodedStoredAddress::Defined(StoredAddress::new(
+            &[DecodedRelativeAddress::Defined(RelativeAddress::new(
                 manager_addr
             ))],
         ),
@@ -78,14 +78,14 @@ fn source_recovery_reads_used_bytes_and_records_allocated_bytes(
                 AddressMap::from_effective_base(BaseAddress::new(base)),
             ),
         ),
-        &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
+        &[DecodedRelativeAddress::Defined(RelativeAddress::new(619))],
     )
     .unwrap();
 
     assert_eq!(
         sections,
         vec![FreeSection {
-            addr: StoredAddress::new(2848),
+            addr: RelativeAddress::new(2848),
             size: 1600,
         }]
     );
@@ -133,7 +133,7 @@ fn source_recovery_rejects_invalid_allocation_geometry(
                     AddressMap::from_effective_base(BaseAddress::new(base)),
                 )
             ),
-            &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
+            &[DecodedRelativeAddress::Defined(RelativeAddress::new(619))],
         )
         .unwrap_err(),
         expected
@@ -151,46 +151,46 @@ fn both_read_paths_accept_checksummed_unused_section_list_bytes() {
     let mut file = vec![0; 645 + list.len()];
     file[48..48 + header.len()].copy_from_slice(&header);
     file[645..].copy_from_slice(&list);
-    let managers = [DecodedStoredAddress::Defined(StoredAddress::new(48))];
+    let managers = [DecodedRelativeAddress::Defined(RelativeAddress::new(48))];
     let expected = vec![
         FreeSection {
-            addr: StoredAddress::new(842),
+            addr: RelativeAddress::new(842),
             size: 10,
         },
         FreeSection {
-            addr: StoredAddress::new(5375),
+            addr: RelativeAddress::new(5375),
             size: 10,
         },
         FreeSection {
-            addr: StoredAddress::new(474),
+            addr: RelativeAddress::new(474),
             size: 24,
         },
         FreeSection {
-            addr: StoredAddress::new(2444),
+            addr: RelativeAddress::new(2444),
             size: 27,
         },
         FreeSection {
-            addr: StoredAddress::new(1595),
+            addr: RelativeAddress::new(1595),
             size: 47,
         },
         FreeSection {
-            addr: StoredAddress::new(130),
+            addr: RelativeAddress::new(130),
             size: 74,
         },
         FreeSection {
-            addr: StoredAddress::new(2618),
+            addr: RelativeAddress::new(2618),
             size: 194,
         },
         FreeSection {
-            addr: StoredAddress::new(3793),
+            addr: RelativeAddress::new(3793),
             size: 254,
         },
         FreeSection {
-            addr: StoredAddress::new(1122),
+            addr: RelativeAddress::new(1122),
             size: 326,
         },
         FreeSection {
-            addr: StoredAddress::new(4385),
+            addr: RelativeAddress::new(4385),
             size: 393,
         },
     ];
@@ -240,16 +240,16 @@ fn read_persisted_sections_follows_managers() {
         FormatWidths::from_sizes(8, 8).unwrap(),
         BaseAddress::ZERO,
         &[
-            DecodedStoredAddress::Defined(StoredAddress::new(619)),
-            DecodedStoredAddress::Undefined,
-            DecodedStoredAddress::Undefined,
+            DecodedRelativeAddress::Defined(RelativeAddress::new(619)),
+            DecodedRelativeAddress::Undefined,
+            DecodedRelativeAddress::Undefined,
         ],
     )
     .unwrap();
     assert_eq!(
         got,
         vec![FreeSection {
-            addr: StoredAddress::new(2848),
+            addr: RelativeAddress::new(2848),
             size: 1600,
         }]
     );
@@ -259,7 +259,7 @@ fn read_persisted_sections_follows_managers() {
             &buf,
             FormatWidths::from_sizes(8, 8).unwrap(),
             BaseAddress::ZERO,
-            &[DecodedStoredAddress::Undefined]
+            &[DecodedRelativeAddress::Undefined]
         )
         .unwrap()
         .is_empty()
@@ -273,7 +273,7 @@ fn an_undefined_manager_slot_is_skipped_in_a_four_byte_offset_file() {
             &[],
             FormatWidths::from_sizes(4, 8).unwrap(),
             BaseAddress::ZERO,
-            &[DecodedStoredAddress::Undefined]
+            &[DecodedRelativeAddress::Undefined]
         )
         .unwrap()
         .is_empty(),
@@ -286,8 +286,8 @@ fn a_manager_with_no_section_info_is_skipped_in_a_four_byte_offset_file() {
     let (fshd, _fsse) = hdf5_pure_format::__private::serialize_free_space_manager(
         FormatWidths::from_sizes(4, 8).unwrap(),
         &[],
-        StoredAddress::new(0),
-        StoredAddress::new(0xFFFF_FFFF),
+        RelativeAddress::new(0),
+        RelativeAddress::new(0xFFFF_FFFF),
         SECTION_CLASS_SIMPLE,
     )
     .unwrap();
@@ -297,7 +297,7 @@ fn a_manager_with_no_section_info_is_skipped_in_a_four_byte_offset_file() {
             &fshd,
             FormatWidths::from_sizes(4, 8).unwrap(),
             BaseAddress::ZERO,
-            &[DecodedStoredAddress::Defined(StoredAddress::new(0))]
+            &[DecodedRelativeAddress::Defined(RelativeAddress::new(0))]
         )
         .unwrap()
         .is_empty(),
@@ -312,7 +312,7 @@ fn a_manager_with_no_section_info_is_skipped_in_a_four_byte_offset_file() {
                 AddressMap::from_effective_base(BaseAddress::ZERO),
             ),
         ),
-        &[DecodedStoredAddress::Defined(StoredAddress::new(0))],
+        &[DecodedRelativeAddress::Defined(RelativeAddress::new(0))],
     )
     .unwrap();
     assert!(sections.is_empty());
@@ -335,23 +335,23 @@ fn a_manager_with_no_section_info_is_skipped_in_a_four_byte_offset_file() {
 fn serialize_roundtrips_through_parse() {
     let sections = [
         FreeSection {
-            addr: StoredAddress::new(4096),
+            addr: RelativeAddress::new(4096),
             size: 512,
         },
         FreeSection {
-            addr: StoredAddress::new(9000),
+            addr: RelativeAddress::new(9000),
             size: 512,
         },
         FreeSection {
-            addr: StoredAddress::new(20000),
+            addr: RelativeAddress::new(20000),
             size: 70000,
         },
     ];
     let (fshd, _fsse) = hdf5_pure_format::__private::serialize_free_space_manager(
         FormatWidths::from_sizes(8, 8).unwrap(),
         &sections,
-        StoredAddress::new(1000),
-        StoredAddress::new(1100),
+        RelativeAddress::new(1000),
+        RelativeAddress::new(1100),
         SECTION_CLASS_SIMPLE,
     )
     .unwrap();
@@ -359,15 +359,15 @@ fn serialize_roundtrips_through_parse() {
         FreeSpaceManagerHeader::parse(FormatWidths::from_sizes(8, 8).unwrap(), &fshd).unwrap();
     assert_eq!(header.total_sections(), 3);
     assert_eq!(header.total_space(), 512 + 512 + 70000);
-    assert_eq!(header.section_list_addr(), StoredAddress::new(1100));
+    assert_eq!(header.section_list_addr(), RelativeAddress::new(1100));
 
     // Place both blocks in a buffer and read them back through the manager
     // indirection. The recovered sections match (order-independent).
     let (fshd, fsse) = hdf5_pure_format::__private::serialize_free_space_manager(
         FormatWidths::from_sizes(8, 8).unwrap(),
         &sections,
-        StoredAddress::new(1000),
-        StoredAddress::new(1100),
+        RelativeAddress::new(1000),
+        RelativeAddress::new(1100),
         SECTION_CLASS_SIMPLE,
     )
     .unwrap();
@@ -378,7 +378,7 @@ fn serialize_roundtrips_through_parse() {
         &buf,
         FormatWidths::from_sizes(8, 8).unwrap(),
         BaseAddress::ZERO,
-        &[DecodedStoredAddress::Defined(StoredAddress::new(1000))],
+        &[DecodedRelativeAddress::Defined(RelativeAddress::new(1000))],
     )
     .unwrap();
     got.sort_by_key(|s| s.addr);
@@ -405,7 +405,7 @@ fn an_allocated_section_list_past_eof_is_rejected_by_both_read_paths() {
             &buf,
             FormatWidths::from_sizes(8, 8).unwrap(),
             BaseAddress::ZERO,
-            &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
+            &[DecodedRelativeAddress::Defined(RelativeAddress::new(619))],
         )
         .unwrap_err(),
         expected
@@ -419,7 +419,7 @@ fn an_allocated_section_list_past_eof_is_rejected_by_both_read_paths() {
                     AddressMap::from_effective_base(BaseAddress::ZERO),
                 )
             ),
-            &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
+            &[DecodedRelativeAddress::Defined(RelativeAddress::new(619))],
         )
         .unwrap_err(),
         expected
@@ -431,7 +431,7 @@ fn class_id_is_emitted_and_ignored_on_read() {
     // The class-id byte is written per section and round-trips (the reader
     // ignores its value, recovering the same offsets/sizes for any class).
     let sections = [FreeSection {
-        addr: StoredAddress::new(2000),
+        addr: RelativeAddress::new(2000),
         size: 12768,
     }];
     for class in [
@@ -442,8 +442,8 @@ fn class_id_is_emitted_and_ignored_on_read() {
         let (fshd, fsse) = hdf5_pure_format::__private::serialize_free_space_manager(
             FormatWidths::from_sizes(8, 8).unwrap(),
             &sections,
-            StoredAddress::new(1000),
-            StoredAddress::new(1100),
+            RelativeAddress::new(1000),
+            RelativeAddress::new(1100),
             class,
         )
         .unwrap();
@@ -456,7 +456,7 @@ fn class_id_is_emitted_and_ignored_on_read() {
             &buf,
             FormatWidths::from_sizes(8, 8).unwrap(),
             BaseAddress::ZERO,
-            &[DecodedStoredAddress::Defined(StoredAddress::new(1000))],
+            &[DecodedRelativeAddress::Defined(RelativeAddress::new(1000))],
         )
         .unwrap();
         assert_eq!(got, sections, "class {class} round-trips");

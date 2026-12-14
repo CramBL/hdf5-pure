@@ -1,11 +1,11 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::MaxExtent;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_data::__private::RawReadSpec;
 use hdf5_pure_format::__private::ChunkIndexLayout;
@@ -139,7 +139,7 @@ fn roundtrip_chunked(
     options: &ChunkOptions,
 ) -> Vec<f64> {
     let raw = support::f64_to_bytes(values);
-    let data_address = StoredAddress::new(0x1000);
+    let data_address = RelativeAddress::new(0x1000);
     let ctx = support::basic_chunk_context(chunk_dims, 8);
     let result = chunked_write::build_chunked_data_at_ext(
         &raw,
@@ -193,7 +193,7 @@ fn roundtrip_ea(
     maxshape: &[MaxExtent],
 ) -> Vec<f64> {
     let raw = support::f64_to_bytes(values);
-    let data_address = StoredAddress::new(0x1000);
+    let data_address = RelativeAddress::new(0x1000);
     let options = ChunkOptions {
         chunk_dims: Some(chunk_dims.to_vec()),
         ..Default::default()

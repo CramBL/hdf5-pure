@@ -27,9 +27,9 @@ use hdf5_pure::FixedPointType;
 use hdf5_pure::FormatError;
 use hdf5_pure::{AttrValue, Datatype, DatatypeByteOrder, File};
 #[cfg(target_endian = "little")]
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 #[cfg(target_endian = "little")]
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 #[cfg(target_endian = "little")]
 use hdf5_pure_format::__private::{
     AccessMode, DecodePrefix, FormatWidths, ObjectHeader, ObjectHeaderVersion, SharedLocation,
@@ -748,7 +748,7 @@ fn committed_and_heap_shared_messages_resolve_from_either_header_version(
     assert_eq!(user.version, version);
     assert_eq!(
         shared_location(&user, MessageType::DATATYPE),
-        SharedLocation::ObjectHeader(StoredAddress::new(committed))
+        SharedLocation::ObjectHeader(RelativeAddress::new(committed))
     );
     assert!(matches!(
         shared_location(&user, MessageType::DATASPACE),

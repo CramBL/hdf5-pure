@@ -1,6 +1,6 @@
 use super::reference::*;
 use super::write;
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::codec::{DecodePrefix, Encode};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
@@ -21,7 +21,7 @@ fn parse_v2_committed_ref() {
     assert_eq!(shared.ref_type, REF_TYPE_COMMITTED);
     assert_eq!(
         shared.location,
-        SharedLocation::ObjectHeader(StoredAddress::new(0x320))
+        SharedLocation::ObjectHeader(RelativeAddress::new(0x320))
     );
 }
 
@@ -36,7 +36,7 @@ fn parse_v2_ref_as_libhdf5_writes_it() {
         .into_value();
     assert_eq!(
         shared.location,
-        SharedLocation::ObjectHeader(StoredAddress::new(800))
+        SharedLocation::ObjectHeader(RelativeAddress::new(800))
     );
 }
 
@@ -55,7 +55,7 @@ fn parse_v1_ref_skips_the_local_heap_address() {
     assert_eq!(shared.version, 1);
     assert_eq!(
         shared.location,
-        SharedLocation::ObjectHeader(StoredAddress::new(0x5678))
+        SharedLocation::ObjectHeader(RelativeAddress::new(0x5678))
     );
 }
 
@@ -73,7 +73,7 @@ fn parse_v1_ref_uses_the_files_length_size() {
         .into_value();
     assert_eq!(
         shared.location,
-        SharedLocation::ObjectHeader(StoredAddress::new(0x5678))
+        SharedLocation::ObjectHeader(RelativeAddress::new(0x5678))
     );
 }
 
@@ -88,7 +88,7 @@ fn parse_v3_committed_ref() {
     assert_eq!(shared.version, 3);
     assert_eq!(
         shared.location,
-        SharedLocation::ObjectHeader(StoredAddress::new(0xABCD))
+        SharedLocation::ObjectHeader(RelativeAddress::new(0xABCD))
     );
 }
 
@@ -168,7 +168,7 @@ fn parse_four_byte_offsets() {
         .into_value();
     assert_eq!(
         shared.location,
-        SharedLocation::ObjectHeader(StoredAddress::new(0x1000))
+        SharedLocation::ObjectHeader(RelativeAddress::new(0x1000))
     );
 }
 
@@ -206,7 +206,7 @@ fn the_unresolvable_resolver_rejects_a_reference() {
 
 #[test]
 fn encoded_references_parse_back_to_their_locations() {
-    let address = StoredAddress::new(800);
+    let address = RelativeAddress::new(800);
     let committed = write::SharedReference::object_header(OffsetWidth::Eight, address)
         .unwrap()
         .to_bytes()

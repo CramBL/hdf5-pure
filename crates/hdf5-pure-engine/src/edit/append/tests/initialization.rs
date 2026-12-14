@@ -2,11 +2,11 @@ use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::ExtensibleArrayHeaderLocator;
 use hdf5_pure_format::__private::ExtensibleArrayInitialization;
@@ -210,7 +210,7 @@ fn engine(
                 .append(&vec![17; usize::try_from(capacity).unwrap()])
                 .unwrap();
             let raw = Extent::new(
-                StoredAddress::new(start + page + 16),
+                RelativeAddress::new(start + page + 16),
                 ByteLength::new(page - 32),
             )
             .unwrap();
@@ -218,14 +218,14 @@ fn engine(
                 vec![
                     (
                         Some(ManagerKind::PagedSmallMetadata),
-                        Extent::new(StoredAddress::new(start + 16), ByteLength::new(header))
+                        Extent::new(RelativeAddress::new(start + 16), ByteLength::new(header))
                             .unwrap(),
                     ),
                     (Some(ManagerKind::PagedSmallRaw), raw),
                     (
                         Some(ManagerKind::PagedSmallMetadata),
                         Extent::new(
-                            StoredAddress::new(start + 3 * page),
+                            RelativeAddress::new(start + 3 * page),
                             ByteLength::new(index_capacity),
                         )
                         .unwrap(),

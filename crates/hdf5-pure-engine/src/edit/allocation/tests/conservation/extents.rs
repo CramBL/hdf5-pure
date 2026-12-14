@@ -5,7 +5,7 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
@@ -729,7 +729,7 @@ pub(super) fn padded_manager(original: &[u8]) -> Vec<u8> {
         .manager_addrs
         .iter()
         .find_map(|address| match address {
-            DecodedStoredAddress::Defined(address) => Some(*address),
+            DecodedRelativeAddress::Defined(address) => Some(*address),
             _ => None,
         })
         .unwrap();
@@ -767,7 +767,7 @@ fn advertise_capacity(original: &[u8], free: &Coverage) -> Vec<u8> {
         .manager_addrs
         .iter()
         .find_map(|address| match address {
-            DecodedStoredAddress::Defined(address) => Some(*address),
+            DecodedRelativeAddress::Defined(address) => Some(*address),
             _ => None,
         })
         .unwrap();

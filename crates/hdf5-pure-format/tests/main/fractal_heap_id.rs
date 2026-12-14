@@ -1,7 +1,7 @@
 use core::ptr;
 
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FormatError, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{FormatError, RelativeAddress};
 use hdf5_pure_format::__private::{
     DecodeFrame, DecodePrefix, Encode, FILTER_PIPELINE_VERSION_TWO, FilterDescription,
     FilterPipeline, FormatWidths, FractalHeapFiltering, FractalHeapHeader, FractalHeapIdKind,
@@ -116,7 +116,7 @@ fn decode_prefix_decodes_huge_variants_under_configured_layout() {
     assert_eq!(
         parsed.value().kind(),
         FractalHeapIdKind::Huge(HugeObjectReference::Inline {
-            addr: StoredAddress::new(0x1234),
+            addr: RelativeAddress::new(0x1234),
             len: 17,
         })
     );
@@ -292,7 +292,7 @@ fn huge_direct_encoding_writes_exact_slot_and_preserves_surrounding_bytes(
 ) {
     let header = heap_header(heap_id_length, false);
     let encoding =
-        HugeHeapIdEncoding::direct(&header, widths, StoredAddress::new(address), length).unwrap();
+        HugeHeapIdEncoding::direct(&header, widths, RelativeAddress::new(address), length).unwrap();
     let required = usize::from(heap_id_length);
     assert_eq!(encoding.encoded_len(), required);
 
@@ -322,7 +322,7 @@ fn huge_direct_encoding_writes_exact_slot_and_preserves_surrounding_bytes(
     assert_eq!(
         decoded.kind(),
         FractalHeapIdKind::Huge(HugeObjectReference::Inline {
-            addr: StoredAddress::new(address),
+            addr: RelativeAddress::new(address),
             len: length,
         })
     );
@@ -443,7 +443,7 @@ fn huge_direct_encoding_rejects_invalid_layout_or_location(
 ) {
     let header = heap_header(heap_id_length, filtered);
     assert_eq!(
-        HugeHeapIdEncoding::direct(&header, widths, StoredAddress::new(address), length)
+        HugeHeapIdEncoding::direct(&header, widths, RelativeAddress::new(address), length)
             .unwrap_err(),
         expected
     );
@@ -457,7 +457,7 @@ fn heap_header(heap_id_length: u16, filtered: bool) -> FractalHeapHeader {
     header.max_heap_size = 40;
     header.max_direct_block_size = 65_536;
     header.max_managed_object_size = 65_535;
-    header.btree_huge_objects_address = StoredAddress::new(0x800);
+    header.btree_huge_objects_address = RelativeAddress::new(0x800);
     if filtered {
         header.filtering = FractalHeapFiltering::Filtered {
             root_direct_block_size: 0,

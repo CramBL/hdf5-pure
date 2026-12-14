@@ -6,7 +6,7 @@ use hdf5_pure_core::PhysicalAddress;
 use rstest::rstest;
 
 use super::support::WIDTHS;
-use crate::address::{BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
+use crate::address::{BaseAddress, BaseAddressExt, RelativeAddress, RelativeAddressExt};
 use crate::chunk_record::{ChunkRecord, IndexSlots};
 use crate::error::FormatError;
 use crate::extensible_array::header::HEADER_SIGNATURE;
@@ -128,7 +128,7 @@ impl SparseArray {
 fn a_slot_past_u32_max_is_read(#[values(0, 1 << 32)] base: u64) {
     let array = SparseArray::new(base);
     let locator =
-        ExtensibleArrayHeaderLocator::new(WIDTHS, BaseAddress::ZERO, StoredAddress::new(base));
+        ExtensibleArrayHeaderLocator::new(WIDTHS, BaseAddress::ZERO, RelativeAddress::new(base));
     let header = locator
         .parse(array.read(locator.parse_range().unwrap()))
         .unwrap();
@@ -173,7 +173,7 @@ fn a_slot_past_u32_max_is_read(#[values(0, 1 << 32)] base: u64) {
         vec![(
             SparseArray::SLOT,
             ChunkRecord {
-                address: StoredAddress::new(0x20),
+                address: RelativeAddress::new(0x20),
                 stored_size: 8,
                 filter_mask: 0,
             }
@@ -185,7 +185,7 @@ fn a_slot_past_u32_max_is_read(#[values(0, 1 << 32)] base: u64) {
 #[case::overflow(true)]
 fn builder_checks_the_complete_exclusive_end(#[case] overflow: bool) {
     let chunks = [ChunkRecord {
-        address: StoredAddress::new(16),
+        address: RelativeAddress::new(16),
         stored_size: 8,
         filter_mask: 0,
     }; 2];
@@ -205,7 +205,7 @@ fn builder_checks_the_complete_exclusive_end(#[case] overflow: bool) {
         OffsetWidth::Eight,
         LengthWidth::Eight,
         false,
-        StoredAddress::new(start),
+        RelativeAddress::new(start),
     );
     if overflow {
         assert_eq!(
@@ -220,8 +220,8 @@ fn builder_checks_the_complete_exclusive_end(#[case] overflow: bool) {
         assert_eq!(bytes.len() as u64, length);
         assert_eq!(&bytes[..HEADER_SIGNATURE.len()], &HEADER_SIGNATURE);
         assert_eq!(
-            StoredAddress::new(start).checked_add(length).unwrap(),
-            StoredAddress::new(u64::MAX)
+            RelativeAddress::new(start).checked_add(length).unwrap(),
+            RelativeAddress::new(u64::MAX)
         );
     }
 }

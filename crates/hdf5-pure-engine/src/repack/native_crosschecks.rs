@@ -4,14 +4,14 @@
 use core::num::NonZeroUsize;
 use std::path::Path;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::OwnedLink;
@@ -576,7 +576,7 @@ fn normalized_links(storage: GroupLinkStorage) -> Vec<OwnedLink> {
     let mut links = storage.into_links();
     for link in &mut links {
         if matches!(link.target(), OwnedLinkTarget::Hard { .. }) {
-            link.set_hard_target(StoredAddress::ZERO, OffsetWidth::Eight)
+            link.set_hard_target(RelativeAddress::ZERO, OffsetWidth::Eight)
                 .unwrap();
         }
     }

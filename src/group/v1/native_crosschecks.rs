@@ -21,7 +21,7 @@ use test_util_hdf5::soft_link::NativeLink;
 use super::*;
 use crate::PhysicalAddress;
 use crate::access_mode::AccessMode;
-use crate::address::{AddressMap, ImageBounds, ImageFormat, StoredAddress};
+use crate::address::{AddressMap, ImageBounds, ImageFormat, RelativeAddress};
 use crate::data_layout::{ChunkIndexLayout, DataLayout};
 use crate::link_message::LinkTarget;
 use crate::message_type::MessageType;
@@ -118,7 +118,7 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
     let value = addresses
         .to_stored(PhysicalAddress::new(value_address))
         .unwrap();
-    let listed = |entries: Vec<GroupEntry>| -> Vec<(String, StoredAddress)> {
+    let listed = |entries: Vec<GroupEntry>| -> Vec<(String, RelativeAddress)> {
         entries
             .into_iter()
             .map(|entry| (entry.name, entry.object_header_address))

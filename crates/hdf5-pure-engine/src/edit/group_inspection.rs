@@ -4,7 +4,7 @@ use std::path::Path;
 
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_metadata::__private::ObjectId;
@@ -21,7 +21,7 @@ use crate::source::OriginalSource;
 /// A group's stored address, link metadata, and Group Info message body.
 pub(super) struct GroupLinkInspection {
     /// The address used by hard links to this group.
-    pub(super) object_header_address: StoredAddress,
+    pub(super) object_header_address: RelativeAddress,
     /// Links with their encoded names, targets, and creation indexes.
     pub(super) links: GroupLinkStorage,
     /// The Group Info message body, including any stored phase-change thresholds.

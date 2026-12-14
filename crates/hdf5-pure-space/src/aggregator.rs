@@ -4,8 +4,8 @@ use core::fmt;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::RelativeAddress;
 
 use super::allocation::AllocationClass;
 use super::extent::Extent;
@@ -16,7 +16,7 @@ use super::extent::Extent;
 /// requests, allocation extends a trailing aggregate or uses the end of allocation (EOA).
 /// `H5MF__aggr_alloc` in `H5MFaggr.c`, HDF5 2.2.0, uses these allocation rules.
 ///
-/// The caller supplies the current EOA as a [`StoredAddress`] and resolves stored positions
+/// The caller supplies the current EOA as a [`RelativeAddress`] and resolves relative positions
 /// before performing storage operations. Copying this value saves the aggregate state
 /// for rollback. Storage changes require separate rollback by the caller.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -46,27 +46,27 @@ impl ClassicAggregators {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{AllocationClass, ClassicAggregators, Extent};
     ///
     /// let mut aggregates = ClassicAggregators::new();
     /// let snapshot = aggregates;
     /// let allocation = aggregates.allocate(
-    ///     StoredAddress::new(8_192), NonZeroByteLength::new(64).unwrap(), AllocationClass::Raw,
+    ///     RelativeAddress::new(8_192), NonZeroByteLength::new(64).unwrap(), AllocationClass::Raw,
     /// )?;
     /// assert_eq!(
     ///     allocation.extent(),
-    ///     Extent::new(StoredAddress::new(8_192), ByteLength::new(64)).unwrap(),
+    ///     Extent::new(RelativeAddress::new(8_192), ByteLength::new(64)).unwrap(),
     /// );
-    /// assert_eq!(allocation.end_of_allocation(), StoredAddress::new(10_240));
+    /// assert_eq!(allocation.end_of_allocation(), RelativeAddress::new(10_240));
     /// aggregates = snapshot;
     /// assert_eq!(aggregates.unused(AllocationClass::Raw), None);
     /// # Ok::<(), hdf5_pure_space::__private::AggregationError>(())
     /// ```
     pub fn allocate(
         &mut self,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         size: NonZeroByteLength,
         class: AllocationClass,
     ) -> Result<AggregationAllocation, AggregationError> {
@@ -93,20 +93,23 @@ impl ClassicAggregators {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{NonZeroByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::{NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{AllocationClass, ClassicAggregators};
     ///
     /// let mut aggregates = ClassicAggregators::new();
     /// let allocation = aggregates.allocate(
-    ///     StoredAddress::new(8_192), NonZeroByteLength::new(64).unwrap(), AllocationClass::Raw,
+    ///     RelativeAddress::new(8_192), NonZeroByteLength::new(64).unwrap(), AllocationClass::Raw,
     /// )?;
     /// let eoa = aggregates.release_tail(allocation.end_of_allocation())?;
-    /// assert_eq!(eoa, StoredAddress::new(8_256));
+    /// assert_eq!(eoa, RelativeAddress::new(8_256));
     /// assert_eq!(aggregates.unused(AllocationClass::Raw), None);
     /// # Ok::<(), hdf5_pure_space::__private::AggregationError>(())
     /// ```
-    pub fn release_tail(&mut self, eoa: StoredAddress) -> Result<StoredAddress, AggregationError> {
+    pub fn release_tail(
+        &mut self,
+        eoa: RelativeAddress,
+    ) -> Result<RelativeAddress, AggregationError> {
         let minimum = self.minimum_eoa();
         if eoa < minimum {
             return Err(AggregationError::EndOfAllocationTooSmall { eoa, minimum });
@@ -138,13 +141,13 @@ impl ClassicAggregators {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{AllocationClass, ClassicAggregators, Extent};
     ///
     /// let mut aggregates = ClassicAggregators::new();
     /// let metadata = aggregates.allocate(
-    ///     StoredAddress::new(8_192),
+    ///     RelativeAddress::new(8_192),
     ///     NonZeroByteLength::new(64).unwrap(),
     ///     AllocationClass::Metadata,
     /// )?;
@@ -152,16 +155,16 @@ impl ClassicAggregators {
     ///     metadata.end_of_allocation(), NonZeroByteLength::new(64).unwrap(), AllocationClass::Raw,
     /// )?;
     /// let released = aggregates.reset(raw.end_of_allocation())?;
-    /// assert_eq!(released.end_of_allocation(), StoredAddress::new(10_304));
+    /// assert_eq!(released.end_of_allocation(), RelativeAddress::new(10_304));
     /// assert_eq!(
     ///     released.released(AllocationClass::Metadata),
-    ///     Extent::new(StoredAddress::new(8_256), ByteLength::new(1_984)),
+    ///     Extent::new(RelativeAddress::new(8_256), ByteLength::new(1_984)),
     /// );
     /// assert_eq!(released.released(AllocationClass::Raw), None);
     /// assert_eq!(aggregates, ClassicAggregators::new());
     /// # Ok::<(), hdf5_pure_space::__private::AggregationError>(())
     /// ```
-    pub fn reset(&mut self, eoa: StoredAddress) -> Result<AggregationRelease, AggregationError> {
+    pub fn reset(&mut self, eoa: RelativeAddress) -> Result<AggregationRelease, AggregationError> {
         let mut next = *self;
         let eoa = next.release_tail(eoa)?;
         let released = AggregationRelease {
@@ -186,24 +189,24 @@ impl ClassicAggregators {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{
     ///     AggregationError, AllocationClass, ClassicAggregators, Extent,
     /// };
     ///
     /// let mut aggregates = ClassicAggregators::new();
     /// let reservation = aggregates.allocate(
-    ///     StoredAddress::new(8_192),
+    ///     RelativeAddress::new(8_192),
     ///     NonZeroByteLength::new(64).unwrap(),
     ///     AllocationClass::Metadata,
     /// )?;
     /// let before = aggregates;
     /// assert_eq!(
-    ///     aggregates.reconcile_eoa(StoredAddress::new(8_256)),
+    ///     aggregates.reconcile_eoa(RelativeAddress::new(8_256)),
     ///     Err(AggregationError::EndOfAllocationTooSmall {
-    ///         eoa: StoredAddress::new(8_256),
-    ///         minimum: StoredAddress::new(10_240),
+    ///         eoa: RelativeAddress::new(8_256),
+    ///         minimum: RelativeAddress::new(10_240),
     ///     }),
     /// );
     /// assert_eq!(aggregates, before);
@@ -212,17 +215,17 @@ impl ClassicAggregators {
     ///     NonZeroByteLength::new(1_984).unwrap(),
     ///     AllocationClass::Metadata,
     /// )?;
-    /// aggregates.reconcile_eoa(StoredAddress::new(8_256))?;
+    /// aggregates.reconcile_eoa(RelativeAddress::new(8_256))?;
     /// let raw = aggregates.allocate(
-    ///     StoredAddress::new(8_256), NonZeroByteLength::new(64).unwrap(), AllocationClass::Raw,
+    ///     RelativeAddress::new(8_256), NonZeroByteLength::new(64).unwrap(), AllocationClass::Raw,
     /// )?;
     /// assert_eq!(
     ///     raw.extent(),
-    ///     Extent::new(StoredAddress::new(8_256), ByteLength::new(64)).unwrap(),
+    ///     Extent::new(RelativeAddress::new(8_256), ByteLength::new(64)).unwrap(),
     /// );
     /// # Ok::<(), AggregationError>(())
     /// ```
-    pub fn reconcile_eoa(&mut self, eoa: StoredAddress) -> Result<(), AggregationError> {
+    pub fn reconcile_eoa(&mut self, eoa: RelativeAddress) -> Result<(), AggregationError> {
         let Self { metadata, raw } = self;
         let minimum = [*metadata, *raw]
             .into_iter()
@@ -230,7 +233,7 @@ impl ClassicAggregators {
             .filter(|window| window.unused().is_some())
             .map(|window| window.range.end())
             .max()
-            .unwrap_or(StoredAddress::ZERO);
+            .unwrap_or(RelativeAddress::ZERO);
         if eoa < minimum {
             return Err(AggregationError::EndOfAllocationTooSmall { eoa, minimum });
         }
@@ -256,7 +259,7 @@ impl ClassicAggregators {
     // by one block for a small request and by the request size for a large request.
     fn reserve(
         &mut self,
-        mut eoa: StoredAddress,
+        mut eoa: RelativeAddress,
         size: NonZeroByteLength,
         class: AllocationClass,
     ) -> Result<AggregationAllocation, AggregationError> {
@@ -339,14 +342,14 @@ impl ClassicAggregators {
         })
     }
 
-    fn minimum_eoa(&self) -> StoredAddress {
+    fn minimum_eoa(&self) -> RelativeAddress {
         let Self { metadata, raw } = self;
         metadata
             .iter()
             .chain(raw)
             .map(|window| window.range.end())
             .max()
-            .unwrap_or(StoredAddress::ZERO)
+            .unwrap_or(RelativeAddress::ZERO)
     }
 }
 
@@ -354,7 +357,7 @@ impl ClassicAggregators {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AggregationAllocation {
     extent: Extent,
-    eoa: StoredAddress,
+    eoa: RelativeAddress,
     released: Option<Extent>,
 }
 
@@ -365,7 +368,7 @@ impl AggregationAllocation {
     }
 
     /// Returns the EOA required after the allocation.
-    pub fn end_of_allocation(&self) -> StoredAddress {
+    pub fn end_of_allocation(&self) -> RelativeAddress {
         self.eoa
     }
 
@@ -382,7 +385,7 @@ impl AggregationAllocation {
 pub struct AggregationRelease {
     metadata: Option<Extent>,
     raw: Option<Extent>,
-    eoa: StoredAddress,
+    eoa: RelativeAddress,
 }
 
 impl AggregationRelease {
@@ -397,7 +400,7 @@ impl AggregationRelease {
     }
 
     /// Returns the EOA after releasing unused aggregate tails.
-    pub fn end_of_allocation(&self) -> StoredAddress {
+    pub fn end_of_allocation(&self) -> RelativeAddress {
         self.eoa
     }
 }
@@ -408,9 +411,9 @@ pub enum AggregationError {
     /// The supplied EOA excludes aggregate storage required by the operation.
     EndOfAllocationTooSmall {
         /// The EOA supplied by the caller.
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         /// The minimum permitted EOA for the operation.
-        minimum: StoredAddress,
+        minimum: RelativeAddress,
     },
     /// The extent's end exceeds [`u64::MAX`].
     OffsetOverflow { offset: u64, length: u64 },
@@ -438,7 +441,7 @@ impl fmt::Display for AggregationError {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Aggregate {
     range: Extent,
-    cursor: StoredAddress,
+    cursor: RelativeAddress,
 }
 
 impl Aggregate {
@@ -477,8 +480,8 @@ mod tests {
 
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_core::__private::NonZeroByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
 
     use super::AGGREGATE_BLOCK_SIZE;
@@ -495,7 +498,7 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         aggregates
             .allocate(
-                StoredAddress::new(8_192),
+                RelativeAddress::new(8_192),
                 NonZeroByteLength::new(64).unwrap(),
                 AllocationClass::Metadata,
             )
@@ -503,7 +506,7 @@ mod tests {
         if size == 2048 {
             aggregates
                 .allocate(
-                    StoredAddress::new(10_240),
+                    RelativeAddress::new(10_240),
                     NonZeroByteLength::new(1984).unwrap(),
                     AllocationClass::Metadata,
                 )
@@ -511,14 +514,14 @@ mod tests {
         }
         let before = aggregates;
         if accepted {
-            aggregates.reconcile_eoa(StoredAddress::new(eoa)).unwrap();
+            aggregates.reconcile_eoa(RelativeAddress::new(eoa)).unwrap();
             assert_eq!(
                 aggregates.unused(AllocationClass::Metadata),
                 before.unused(AllocationClass::Metadata)
             );
             aggregates
                 .allocate(
-                    StoredAddress::new(eoa),
+                    RelativeAddress::new(eoa),
                     NonZeroByteLength::new(1).unwrap(),
                     AllocationClass::Raw,
                 )
@@ -526,11 +529,11 @@ mod tests {
         } else {
             assert_eq!(
                 aggregates
-                    .reconcile_eoa(StoredAddress::new(eoa))
+                    .reconcile_eoa(RelativeAddress::new(eoa))
                     .unwrap_err(),
                 AggregationError::EndOfAllocationTooSmall {
-                    eoa: StoredAddress::new(eoa),
-                    minimum: StoredAddress::new(10_240)
+                    eoa: RelativeAddress::new(eoa),
+                    minimum: RelativeAddress::new(10_240)
                 }
             );
             assert_eq!(aggregates, before);
@@ -551,24 +554,24 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         let allocation = aggregates
             .allocate(
-                StoredAddress::new(start),
+                RelativeAddress::new(start),
                 NonZeroByteLength::new(size).unwrap(),
                 class,
             )
             .unwrap();
         assert_eq!(
             allocation.extent(),
-            Extent::new(StoredAddress::new(start), ByteLength::new(size)).unwrap()
+            Extent::new(RelativeAddress::new(start), ByteLength::new(size)).unwrap()
         );
         assert_eq!(
             allocation.end_of_allocation(),
-            StoredAddress::new(start + reserved)
+            RelativeAddress::new(start + reserved)
         );
         assert_eq!(allocation.released(), None);
         assert_eq!(
             aggregates.unused(class),
             Extent::new(
-                StoredAddress::new(start + size),
+                RelativeAddress::new(start + size),
                 ByteLength::new(reserved - size)
             )
         );
@@ -579,7 +582,7 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         let first = aggregates
             .allocate(
-                StoredAddress::new(100),
+                RelativeAddress::new(100),
                 NonZeroByteLength::new(64).unwrap(),
                 AllocationClass::Raw,
             )
@@ -593,7 +596,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             second.extent(),
-            Extent::new(StoredAddress::new(164), ByteLength::new(1984)).unwrap()
+            Extent::new(RelativeAddress::new(164), ByteLength::new(1984)).unwrap()
         );
         assert_eq!(aggregates.unused(AllocationClass::Raw), None);
         let third = aggregates
@@ -605,12 +608,12 @@ mod tests {
             .unwrap();
         assert_eq!(
             third.extent(),
-            Extent::new(StoredAddress::new(2148), ByteLength::new(1)).unwrap()
+            Extent::new(RelativeAddress::new(2148), ByteLength::new(1)).unwrap()
         );
-        assert_eq!(third.end_of_allocation(), StoredAddress::new(4196));
+        assert_eq!(third.end_of_allocation(), RelativeAddress::new(4196));
         assert_eq!(
             aggregates.unused(AllocationClass::Raw),
-            Extent::new(StoredAddress::new(2149), ByteLength::new(2047))
+            Extent::new(RelativeAddress::new(2149), ByteLength::new(2047))
         );
     }
 
@@ -619,7 +622,7 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         let metadata = aggregates
             .allocate(
-                StoredAddress::new(100),
+                RelativeAddress::new(100),
                 NonZeroByteLength::new(64).unwrap(),
                 AllocationClass::Metadata,
             )
@@ -640,20 +643,20 @@ mod tests {
             .unwrap();
         assert_eq!(
             raw.extent(),
-            Extent::new(StoredAddress::new(2148), ByteLength::new(64)).unwrap()
+            Extent::new(RelativeAddress::new(2148), ByteLength::new(64)).unwrap()
         );
         assert_eq!(
             second.extent(),
-            Extent::new(StoredAddress::new(164), ByteLength::new(64)).unwrap()
+            Extent::new(RelativeAddress::new(164), ByteLength::new(64)).unwrap()
         );
-        assert_eq!(second.end_of_allocation(), StoredAddress::new(4196));
+        assert_eq!(second.end_of_allocation(), RelativeAddress::new(4196));
         assert_eq!(
             aggregates.unused(AllocationClass::Metadata),
-            Extent::new(StoredAddress::new(228), ByteLength::new(1920))
+            Extent::new(RelativeAddress::new(228), ByteLength::new(1920))
         );
         assert_eq!(
             aggregates.unused(AllocationClass::Raw),
-            Extent::new(StoredAddress::new(2212), ByteLength::new(1984))
+            Extent::new(RelativeAddress::new(2212), ByteLength::new(1984))
         );
     }
 
@@ -664,31 +667,31 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         aggregates
             .allocate(
-                StoredAddress::new(100),
+                RelativeAddress::new(100),
                 NonZeroByteLength::new(64).unwrap(),
                 AllocationClass::Raw,
             )
             .unwrap();
         let allocation = aggregates
             .allocate(
-                StoredAddress::new(eoa),
+                RelativeAddress::new(eoa),
                 NonZeroByteLength::new(4000).unwrap(),
                 AllocationClass::Raw,
             )
             .unwrap();
         assert_eq!(
             allocation.extent(),
-            Extent::new(StoredAddress::new(start), ByteLength::new(4000)).unwrap()
+            Extent::new(RelativeAddress::new(start), ByteLength::new(4000)).unwrap()
         );
-        assert_eq!(allocation.end_of_allocation(), StoredAddress::new(end));
+        assert_eq!(allocation.end_of_allocation(), RelativeAddress::new(end));
         assert_eq!(allocation.released(), None);
         assert_eq!(
             aggregates.unused(AllocationClass::Raw),
             Extent::new(
                 if eoa == 2148 {
-                    StoredAddress::new(4164)
+                    RelativeAddress::new(4164)
                 } else {
-                    StoredAddress::new(164)
+                    RelativeAddress::new(164)
                 },
                 ByteLength::new(1984)
             )
@@ -700,7 +703,7 @@ mod tests {
         2047,
         2148,
         4196,
-        Extent::new(StoredAddress::new(2147), ByteLength::new(1))
+        Extent::new(RelativeAddress::new(2147), ByteLength::new(1))
     )]
     #[case::exactly_one_block(2048, 2148, 4196, None)]
     #[case::above_one_block(2049, 2149, 4197, None)]
@@ -713,7 +716,7 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         let first = aggregates
             .allocate(
-                StoredAddress::new(100),
+                RelativeAddress::new(100),
                 NonZeroByteLength::new(2047).unwrap(),
                 AllocationClass::Metadata,
             )
@@ -739,9 +742,9 @@ mod tests {
             .unwrap();
         assert_eq!(
             raw.extent(),
-            Extent::new(StoredAddress::new(start), ByteLength::new(64)).unwrap()
+            Extent::new(RelativeAddress::new(start), ByteLength::new(64)).unwrap()
         );
-        assert_eq!(raw.end_of_allocation(), StoredAddress::new(end));
+        assert_eq!(raw.end_of_allocation(), RelativeAddress::new(end));
         assert_eq!(aggregates.unused(AllocationClass::Metadata), remaining);
     }
 
@@ -750,7 +753,7 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         let first = aggregates
             .allocate(
-                StoredAddress::new(100),
+                RelativeAddress::new(100),
                 NonZeroByteLength::new(2000).unwrap(),
                 AllocationClass::Metadata,
             )
@@ -771,13 +774,13 @@ mod tests {
             .unwrap();
         assert_eq!(
             second.extent(),
-            Extent::new(StoredAddress::new(4196), ByteLength::new(64)).unwrap()
+            Extent::new(RelativeAddress::new(4196), ByteLength::new(64)).unwrap()
         );
         assert_eq!(
             second.released(),
-            Extent::new(StoredAddress::new(2100), ByteLength::new(48))
+            Extent::new(RelativeAddress::new(2100), ByteLength::new(48))
         );
-        assert_eq!(second.end_of_allocation(), StoredAddress::new(6244));
+        assert_eq!(second.end_of_allocation(), RelativeAddress::new(6244));
     }
 
     #[rstest]
@@ -785,7 +788,7 @@ mod tests {
     #[case::interior(
         5000,
         5000,
-        Extent::new(StoredAddress::new(2212), ByteLength::new(1984))
+        Extent::new(RelativeAddress::new(2212), ByteLength::new(1984))
     )]
     fn reset_releases_interior_spare_and_trims_only_eof(
         #[case] eoa: u64,
@@ -795,7 +798,7 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         let first = aggregates
             .allocate(
-                StoredAddress::new(100),
+                RelativeAddress::new(100),
                 NonZeroByteLength::new(64).unwrap(),
                 AllocationClass::Metadata,
             )
@@ -807,11 +810,11 @@ mod tests {
                 AllocationClass::Raw,
             )
             .unwrap();
-        let release = aggregates.reset(StoredAddress::new(eoa)).unwrap();
-        assert_eq!(release.end_of_allocation(), StoredAddress::new(end));
+        let release = aggregates.reset(RelativeAddress::new(eoa)).unwrap();
+        assert_eq!(release.end_of_allocation(), RelativeAddress::new(end));
         assert_eq!(
             release.released(AllocationClass::Metadata),
-            Extent::new(StoredAddress::new(164), ByteLength::new(1984))
+            Extent::new(RelativeAddress::new(164), ByteLength::new(1984))
         );
         assert_eq!(release.released(AllocationClass::Raw), raw);
         assert_eq!(aggregates, ClassicAggregators::new());
@@ -824,19 +827,19 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         aggregates
             .allocate(
-                StoredAddress::new(100),
+                RelativeAddress::new(100),
                 NonZeroByteLength::new(64).unwrap(),
                 class,
             )
             .unwrap();
         assert_eq!(
-            aggregates.release_tail(StoredAddress::new(2148)).unwrap(),
-            StoredAddress::new(164)
+            aggregates.release_tail(RelativeAddress::new(2148)).unwrap(),
+            RelativeAddress::new(164)
         );
         assert_eq!(aggregates, ClassicAggregators::new());
         assert_eq!(
-            aggregates.release_tail(StoredAddress::new(164)).unwrap(),
-            StoredAddress::new(164)
+            aggregates.release_tail(RelativeAddress::new(164)).unwrap(),
+            RelativeAddress::new(164)
         );
     }
 
@@ -847,7 +850,7 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         let error = aggregates
             .allocate(
-                StoredAddress::new(u64::MAX - 100),
+                RelativeAddress::new(u64::MAX - 100),
                 NonZeroByteLength::new(size).unwrap(),
                 AllocationClass::Raw,
             )
@@ -862,7 +865,7 @@ mod tests {
         assert_eq!(aggregates, ClassicAggregators::new());
         let first = aggregates
             .allocate(
-                StoredAddress::new(u64::MAX - 2048),
+                RelativeAddress::new(u64::MAX - 2048),
                 NonZeroByteLength::new(2047).unwrap(),
                 AllocationClass::Raw,
             )
@@ -890,7 +893,7 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         let first = aggregates
             .allocate(
-                StoredAddress::new(u64::MAX - 4096),
+                RelativeAddress::new(u64::MAX - 4096),
                 NonZeroByteLength::new(2047).unwrap(),
                 AllocationClass::Metadata,
             )
@@ -925,20 +928,20 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         aggregates
             .allocate(
-                StoredAddress::new(100),
+                RelativeAddress::new(100),
                 NonZeroByteLength::new(64).unwrap(),
                 AllocationClass::Metadata,
             )
             .unwrap();
         let snapshot = aggregates;
         let error = AggregationError::EndOfAllocationTooSmall {
-            eoa: StoredAddress::new(2147),
-            minimum: StoredAddress::new(2148),
+            eoa: RelativeAddress::new(2147),
+            minimum: RelativeAddress::new(2148),
         };
         assert_eq!(
             aggregates
                 .allocate(
-                    StoredAddress::new(2147),
+                    RelativeAddress::new(2147),
                     NonZeroByteLength::new(1).unwrap(),
                     AllocationClass::Raw
                 )
@@ -948,13 +951,13 @@ mod tests {
         assert_eq!(aggregates, snapshot);
         assert_eq!(
             aggregates
-                .release_tail(StoredAddress::new(2147))
+                .release_tail(RelativeAddress::new(2147))
                 .unwrap_err(),
             error
         );
         assert_eq!(aggregates, snapshot);
         assert_eq!(
-            aggregates.reset(StoredAddress::new(2147)).unwrap_err(),
+            aggregates.reset(RelativeAddress::new(2147)).unwrap_err(),
             error
         );
         assert_eq!(aggregates, snapshot);
@@ -965,7 +968,7 @@ mod tests {
         let mut aggregates = ClassicAggregators::new();
         let first = aggregates
             .allocate(
-                StoredAddress::new(100),
+                RelativeAddress::new(100),
                 NonZeroByteLength::new(64).unwrap(),
                 AllocationClass::Raw,
             )
@@ -996,7 +999,7 @@ mod tests {
     #[test]
     fn mixed_allocations_and_spares_are_disjoint() {
         let mut aggregates = ClassicAggregators::new();
-        let mut eoa = StoredAddress::new(4_294_967_296);
+        let mut eoa = RelativeAddress::new(4_294_967_296);
         let mut live = Vec::<Extent>::new();
         for index in 0..1000 {
             let class = if index % 3 == 0 {

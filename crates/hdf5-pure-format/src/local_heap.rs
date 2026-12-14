@@ -11,8 +11,8 @@ use hdf5_pure_core::__private::FileRegion;
 
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::address::DecodedStoredAddress;
-use crate::address::StoredAddress;
+use crate::address::DecodedRelativeAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
@@ -31,8 +31,8 @@ use crate::width::FormatWidths;
 /// ```
 /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 /// # use hdf5_pure_core::PhysicalAddress;
-/// # use hdf5_pure_core::__private::StoredAddressExt;
-/// # use hdf5_pure_core::{BaseAddress, StoredAddress};
+/// # use hdf5_pure_core::__private::RelativeAddressExt;
+/// # use hdf5_pure_core::{BaseAddress, RelativeAddress};
 /// # use hdf5_pure_format::__private::{FormatWidths, LocalHeapLocator};
 /// # use hdf5_pure_format::FormatError;
 /// # use test_util::local_heap::Segment;
@@ -43,7 +43,7 @@ use crate::width::FormatWidths;
 /// # let range = FileRange::new(PhysicalAddress::new(512), bytes.len() as u64)?;
 /// # let file = FileRegion::new(range, &bytes)?;
 /// let widths = FormatWidths::from_sizes(8, 8)?;
-/// let locator = LocalHeapLocator::new(widths, BaseAddress::new(512), StoredAddress::new(0));
+/// let locator = LocalHeapLocator::new(widths, BaseAddress::new(512), RelativeAddress::new(0));
 /// let heap = locator.parse(file.subregion(locator.parse_range()?)?)?;
 ///
 /// let names = heap.data_segment(file.subregion(heap.data_segment_range())?)?;
@@ -56,12 +56,12 @@ use crate::width::FormatWidths;
 pub struct LocalHeapLocator {
     widths: FormatWidths,
     base: BaseAddress,
-    address: StoredAddress,
+    address: RelativeAddress,
 }
 
 impl LocalHeapLocator {
     /// Creates the locator of the header at the base-relative `address`.
-    pub const fn new(widths: FormatWidths, base: BaseAddress, address: StoredAddress) -> Self {
+    pub const fn new(widths: FormatWidths, base: BaseAddress, address: RelativeAddress) -> Self {
         Self {
             widths,
             base,
@@ -125,7 +125,7 @@ impl LocalHeapLocator {
 pub struct LocalHeapHeader {
     data_segment_size: u64,
     free_list_head_offset: u64,
-    data_segment_address: StoredAddress,
+    data_segment_address: RelativeAddress,
 }
 
 impl LocalHeapHeader {
@@ -140,7 +140,7 @@ impl LocalHeapHeader {
     }
 
     /// Returns the defined, base-relative address of the heap's data segment.
-    pub const fn data_segment_address(&self) -> StoredAddress {
+    pub const fn data_segment_address(&self) -> RelativeAddress {
         self.data_segment_address
     }
 }
@@ -174,7 +174,7 @@ impl DecodePrefix<'_> for LocalHeapHeader {
         cursor.array::<RESERVED_LEN>()?;
         let data_segment_size = cursor.length(widths.lengths)?;
         let free_list_head_offset = cursor.length(widths.lengths)?;
-        let DecodedStoredAddress::Defined(data_segment_address) =
+        let DecodedRelativeAddress::Defined(data_segment_address) =
             cursor.decoded_address(widths.offsets)?
         else {
             return Err(FormatError::UndefinedLocalHeapDataSegment);
@@ -303,7 +303,7 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
-    use crate::address::StoredAddressExt;
+    use crate::address::RelativeAddressExt;
     use crate::fixture;
 
     fn header(widths: Widths, data_segment_address: u64, names: &[&str]) -> Vec<u8> {
@@ -314,7 +314,7 @@ mod tests {
         LocalHeapLocator::new(
             fixture::format_widths(widths),
             BaseAddress::new(base),
-            StoredAddress::new(address),
+            RelativeAddress::new(address),
         )
     }
 

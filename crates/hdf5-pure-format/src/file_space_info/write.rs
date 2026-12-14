@@ -5,7 +5,7 @@ use alloc::format;
 use hdf5_pure_core::FileSpaceInfo as FileSpaceInfoValue;
 
 use super::message::{self, NUM_FILE_FSM_MANAGERS, VERSION_0, VERSION_1};
-use crate::address::{DecodedStoredAddress, StoredAddress};
+use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::bytes::{self, UnexpectedEof};
 use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
@@ -49,8 +49,8 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 pub struct FileSpaceInfo<'a> {
     widths: FormatWidths,
     info: &'a FileSpaceInfoValue,
-    eoa: StoredAddress,
-    managers: Option<&'a [DecodedStoredAddress; NUM_FILE_FSM_MANAGERS]>,
+    eoa: RelativeAddress,
+    managers: Option<&'a [DecodedRelativeAddress; NUM_FILE_FSM_MANAGERS]>,
     encoded_len: usize,
 }
 
@@ -82,7 +82,7 @@ impl<'a> FileSpaceInfo<'a> {
         let Some(eoa_pre_fsm) = *eoa_pre_fsm else {
             return Err(FormatError::UnsupportedFileSpaceInfoVersion(VERSION_0));
         };
-        let managers: Option<&[DecodedStoredAddress; NUM_FILE_FSM_MANAGERS]> = if *persist {
+        let managers: Option<&[DecodedRelativeAddress; NUM_FILE_FSM_MANAGERS]> = if *persist {
             let Ok(managers) = manager_addrs.as_slice().try_into() else {
                 return Err(invalid_manager_count(manager_addrs.len()));
             };
@@ -94,10 +94,10 @@ impl<'a> FileSpaceInfo<'a> {
         if lengths == LengthWidth::Two {
             bytes::require_length(page_size.get(), lengths)?;
         }
-        let eoa = eoa_pre_fsm.to_stored(offsets)?;
+        let eoa = eoa_pre_fsm.to_relative(offsets)?;
         if let Some(managers) = managers {
             for &address in managers {
-                address.to_stored(offsets)?;
+                address.to_relative(offsets)?;
             }
         }
         let manager_bytes = managers.map_or(0, |values| values.len() * usize::from(offsets.get()));
@@ -230,10 +230,10 @@ fn write_checked_address(destination: &mut [u8], value: u64, width: OffsetWidth)
     }
 }
 
-fn checked_address_bits(address: DecodedStoredAddress) -> u64 {
+fn checked_address_bits(address: DecodedRelativeAddress) -> u64 {
     match address {
-        DecodedStoredAddress::Undefined => u64::MAX,
-        DecodedStoredAddress::Defined(address) => address.get(),
+        DecodedRelativeAddress::Undefined => u64::MAX,
+        DecodedRelativeAddress::Defined(address) => address.get(),
     }
 }
 

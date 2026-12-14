@@ -9,7 +9,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 
 use crate::byte_writer::ByteWriter;
 
@@ -144,7 +144,7 @@ impl<T> Reservation<T> {
     /// Returns [`FormatError::OffsetOverflow`] if the physical start or end exceeds [`u64::MAX`].
     pub fn new(
         base: BaseAddress,
-        address: StoredAddress,
+        address: RelativeAddress,
         length: ByteLength,
         value: T,
     ) -> Result<Self, FormatError> {
@@ -176,11 +176,11 @@ mod tests {
     use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_core::__private::FileRange;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::FormatError;
     use hdf5_pure_core::PhysicalAddress;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
 
     use super::Emission;
@@ -196,13 +196,13 @@ mod tests {
         let mut first = [
             Reservation::new(
                 base,
-                StoredAddress::new(7),
+                RelativeAddress::new(7),
                 ByteLength::new(2),
                 b"cd".as_slice(),
             ),
             Reservation::new(
                 base,
-                StoredAddress::new(10),
+                RelativeAddress::new(10),
                 ByteLength::new(1),
                 b"e".as_slice(),
             ),
@@ -210,7 +210,7 @@ mod tests {
         .into_iter();
         let mut second = core::iter::once(Reservation::new(
             base,
-            StoredAddress::new(2),
+            RelativeAddress::new(2),
             ByteLength::new(3),
             b"abc".as_slice(),
         ));
@@ -245,13 +245,13 @@ mod tests {
         let mut source = [
             Reservation::new(
                 base,
-                StoredAddress::new(first),
+                RelativeAddress::new(first),
                 ByteLength::new(length),
                 length,
             ),
             Reservation::new(
                 base,
-                StoredAddress::new(second),
+                RelativeAddress::new(second),
                 ByteLength::new(second_length),
                 second_length,
             ),
@@ -289,7 +289,7 @@ mod tests {
     ) {
         let mut source = core::iter::once(Reservation::new(
             BaseAddress::new(base),
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             ByteLength::new(length),
             (),
         ));
@@ -314,7 +314,7 @@ mod tests {
     fn emission_must_fill_its_reservation(#[case] bytes: &[u8], #[case] actual_end: u64) {
         let mut source = core::iter::once(Reservation::new(
             BaseAddress::new(0),
-            StoredAddress::new(3),
+            RelativeAddress::new(3),
             ByteLength::new(2),
             bytes,
         ));
@@ -337,7 +337,7 @@ mod tests {
         let start = (1u64 << 32) + 3;
         let mut source = core::iter::once(Reservation::new(
             BaseAddress::new(512),
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             ByteLength::new(1),
             b"x".as_slice(),
         ));
@@ -397,13 +397,13 @@ mod tests {
         let mut source = [
             Reservation::new(
                 BaseAddress::new(0),
-                StoredAddress::new(3),
+                RelativeAddress::new(3),
                 ByteLength::new(1),
                 1,
             ),
             Reservation::new(
                 BaseAddress::new(0),
-                StoredAddress::new(5),
+                RelativeAddress::new(5),
                 ByteLength::new(1),
                 2,
             ),
@@ -435,7 +435,7 @@ mod tests {
     ) {
         let mut source = core::iter::once(Reservation::new(
             BaseAddress::new(0),
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             ByteLength::new(1),
             b"x".as_slice(),
         ));
@@ -461,7 +461,7 @@ mod tests {
     fn reservation_start_and_into_parts_preserve_resolved_range_and_value() {
         let reservation = Reservation::new(
             BaseAddress::new(512),
-            StoredAddress::new(64),
+            RelativeAddress::new(64),
             ByteLength::new(16),
             b"payload",
         )

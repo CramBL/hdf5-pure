@@ -1,8 +1,8 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
-use hdf5_pure_core::{BaseAddress, FormatError, OffsetWidth, StoredAddress};
+use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
+use hdf5_pure_core::{BaseAddress, FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{BTreeV1NodeHeader, FormatWidths, Narrow};
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
@@ -47,11 +47,11 @@ fn collect_symbol_table_nodes_in_tree_order(
 
     let format_widths = FormatWidths::from_sizes(os, ls).unwrap();
     let source = PlacedSource::new(base, file.clone());
-    let expected = vec![StoredAddress::new(0xA00), StoredAddress::new(0xB00)];
+    let expected = vec![RelativeAddress::new(0xA00), RelativeAddress::new(0xB00)];
     assert_eq!(
         collect_symbol_table_nodes_from_source(
             &source.framed(),
-            StoredAddress::new(internal_offset as u64),
+            RelativeAddress::new(internal_offset as u64),
             format_widths,
         )
         .unwrap(),
@@ -75,13 +75,13 @@ fn collect_symbol_table_nodes_in_tree_order(
             &file,
             AddressMap::from_effective_base(BaseAddress::new(base)),
         ),
-        StoredAddress::new(internal_offset as u64),
+        RelativeAddress::new(internal_offset as u64),
         FormatWidths::from_sizes(os, ls).unwrap(),
     )
     .unwrap();
     assert_eq!(
         snods,
-        vec![StoredAddress::new(0xA00), StoredAddress::new(0xB00)]
+        vec![RelativeAddress::new(0xA00), RelativeAddress::new(0xB00)]
     );
 }
 
@@ -96,7 +96,7 @@ fn collect_rejects_wrong_node_type(#[case] base: u64) {
     assert_eq!(
         collect_symbol_table_nodes_from_source(
             &PlacedSource::new(base, file.clone()).framed(),
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             FormatWidths::from_sizes(8, 8).unwrap(),
         )
         .unwrap_err(),
@@ -108,7 +108,7 @@ fn collect_rejects_wrong_node_type(#[case] base: u64) {
             &file,
             AddressMap::from_effective_base(BaseAddress::new(base)),
         ),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FormatWidths::from_sizes(8, 8).unwrap(),
     )
     .unwrap_err();
@@ -130,7 +130,7 @@ fn collect_symbol_table_nodes_rejects_cyclic_btree(#[case] base: u64) {
     assert_eq!(
         collect_symbol_table_nodes_from_source(
             &source.framed(),
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             FormatWidths::from_sizes(os, ls).unwrap(),
         )
         .unwrap_err(),
@@ -146,7 +146,7 @@ fn collect_symbol_table_nodes_rejects_cyclic_btree(#[case] base: u64) {
             &file,
             AddressMap::from_effective_base(BaseAddress::new(base)),
         ),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FormatWidths::from_sizes(os, ls).unwrap(),
     )
     .unwrap_err();
@@ -191,7 +191,7 @@ fn group_walk_rejects_malformed_tree_before_repeated_reads(
     assert_eq!(
         collect_symbol_table_nodes_from_source(
             &source.framed(),
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             FormatWidths::from_sizes(8, 8).unwrap(),
         )
         .unwrap_err(),
@@ -217,7 +217,7 @@ fn group_walk_rejects_malformed_tree_before_repeated_reads(
                 &image,
                 AddressMap::from_effective_base(BaseAddress::new(base))
             ),
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             FormatWidths::from_sizes(8, 8).unwrap(),
         )
         .unwrap_err(),
@@ -248,14 +248,14 @@ fn group_walk_work_matches_distinct_node_count(#[case] shape: TraversalShape) {
     let source = PlacedSource::new(base, bytes.clone());
     let actual = collect_symbol_table_nodes_from_source(
         &source.framed(),
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         FormatWidths::from_sizes(8, 8).unwrap(),
     );
     let expected = match shape {
         TraversalShape::Binary(_) | TraversalShape::Chain(_) => Ok(payloads
             .iter()
             .copied()
-            .map(StoredAddress::new)
+            .map(RelativeAddress::new)
             .collect::<Vec<_>>()),
         TraversalShape::SharedChain(_) => Err(FormatError::InvalidBTreeSignature),
     };
@@ -287,7 +287,7 @@ fn group_walk_work_matches_distinct_node_count(#[case] shape: TraversalShape) {
                 &resident,
                 AddressMap::from_effective_base(BaseAddress::new(base))
             ),
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             FormatWidths::from_sizes(8, 8).unwrap(),
         ),
         expected,
@@ -313,7 +313,7 @@ fn collect_preserves_physical_eof_coordinates(
     assert_eq!(
         collect_symbol_table_nodes(
             PhysicalBytes::new(&image, addresses),
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             widths
         )
         .unwrap_err(),
@@ -325,7 +325,7 @@ fn collect_preserves_physical_eof_coordinates(
     let stored =
         PhysicalView::with_format(image.as_slice(), ImageFormat::new(widths, addresses)).stored();
     assert_eq!(
-        collect_symbol_table_nodes_from_source(&stored, StoredAddress::ZERO, widths).unwrap_err(),
+        collect_symbol_table_nodes_from_source(&stored, RelativeAddress::ZERO, widths).unwrap_err(),
         FormatError::UnexpectedSourceEof {
             expected: (base + required).to_u64(),
             available: image.len().to_u64(),
@@ -345,14 +345,14 @@ fn collect_preserves_address_overflow() {
     assert_eq!(
         collect_symbol_table_nodes(
             PhysicalBytes::new(&[], addresses),
-            StoredAddress::new(u64::MAX - 1),
+            RelativeAddress::new(u64::MAX - 1),
             widths
         )
         .unwrap_err(),
         expected,
     );
     assert_eq!(
-        collect_symbol_table_nodes_from_source(&stored, StoredAddress::new(u64::MAX - 1), widths)
+        collect_symbol_table_nodes_from_source(&stored, RelativeAddress::new(u64::MAX - 1), widths)
             .unwrap_err(),
         expected,
     );

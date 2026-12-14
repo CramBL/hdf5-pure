@@ -158,8 +158,8 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
             .manager_addrs
             .iter()
             .filter_map(|&a| match a {
-                hdf5_pure_core::DecodedStoredAddress::Defined(addr) => Some(addr.get()),
-                hdf5_pure_core::DecodedStoredAddress::Undefined => None,
+                hdf5_pure_core::DecodedRelativeAddress::Defined(addr) => Some(addr.get()),
+                hdf5_pure_core::DecodedRelativeAddress::Undefined => None,
             })
             .collect();
         assert!(

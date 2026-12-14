@@ -3,10 +3,10 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{Encode, MessageFlags, MessageRecordLayout};
@@ -50,7 +50,7 @@ impl PreparedHardLinkRecord {
         let link = write::Link::hard(
             offsets,
             name.as_str(),
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             creation_order,
             CharacterSet::Ascii,
         )?;
@@ -82,7 +82,7 @@ impl PreparedHardLinkRecord {
     /// [`FormatError::DefinedAddressIsUndefined`] if it equals the undefined marker, or
     /// [`FormatError::Internal`] if the target range is outside the record. Preserves the record
     /// on a width error.
-    pub(in crate::edit) fn patch_target(&mut self, address: StoredAddress) -> Result<(), Error> {
+    pub(in crate::edit) fn patch_target(&mut self, address: RelativeAddress) -> Result<(), Error> {
         let target = self.record.get_mut(self.target.clone()).ok_or_else(|| {
             FormatError::Internal("a prepared hard link target is outside its record".into())
         })?;
@@ -117,11 +117,11 @@ impl PreparedHardLinkRecord {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::FormatError;
     use hdf5_pure_core::MessageType;
     use hdf5_pure_core::OffsetWidth;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::MessageRecordLayout;
     use rstest::rstest;
     use test_util::link_message::HardLink;
@@ -151,7 +151,7 @@ mod tests {
             Some(17),
         )
         .unwrap();
-        record.patch_target(StoredAddress::new(address)).unwrap();
+        record.patch_target(RelativeAddress::new(address)).unwrap();
         let expected = HardLink::new("target", address)
             .creation_order(17)
             .build(Widths::new(usize::from(offsets.get()), 8));
@@ -181,7 +181,7 @@ mod tests {
         .unwrap();
         let before = record.as_bytes().to_vec();
         let error = record
-            .patch_target(StoredAddress::new(address))
+            .patch_target(RelativeAddress::new(address))
             .unwrap_err();
         let Error::Format(actual) = error else {
             panic!("expected Format, got {error:?}");
@@ -281,7 +281,7 @@ mod tests {
         )
         .unwrap();
         let before = record.as_bytes().to_vec();
-        record.patch_target(StoredAddress::new(address)).unwrap();
+        record.patch_target(RelativeAddress::new(address)).unwrap();
         let target = record.target.clone();
         assert_eq!(record.as_bytes().len(), before.len());
         assert_eq!(&record.as_bytes()[..target.start], &before[..target.start]);

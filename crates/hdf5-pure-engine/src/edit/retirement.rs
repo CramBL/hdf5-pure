@@ -242,14 +242,14 @@ mod tests {
     use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_core::__private::FileRange;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::DeflateLevel;
     use hdf5_pure_core::FileSpaceSettings;
     use hdf5_pure_core::FileSpaceStrategy;
     use hdf5_pure_core::MaxExtent;
     use hdf5_pure_core::PhysicalAddress;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::AccessMode;
     use hdf5_pure_metadata::__private::AddressMap;
     use hdf5_pure_metadata::__private::ObjectId;
@@ -346,11 +346,11 @@ mod tests {
             batch.entries(),
             [
                 (
-                    Extent::new(StoredAddress::new(100), ByteLength::new(20)).unwrap(),
+                    Extent::new(RelativeAddress::new(100), ByteLength::new(20)).unwrap(),
                     FreeClass::Page(PageType::Meta)
                 ),
                 (
-                    Extent::new(StoredAddress::new(120), ByteLength::new(30)).unwrap(),
+                    Extent::new(RelativeAddress::new(120), ByteLength::new(30)).unwrap(),
                     FreeClass::Page(PageType::Raw)
                 ),
             ]
@@ -412,11 +412,11 @@ mod tests {
                 .entries(),
             [
                 (
-                    Extent::new(StoredAddress::new(100), ByteLength::new(20)).unwrap(),
+                    Extent::new(RelativeAddress::new(100), ByteLength::new(20)).unwrap(),
                     FreeClass::Dead
                 ),
                 (
-                    Extent::new(StoredAddress::new(120), ByteLength::new(20)).unwrap(),
+                    Extent::new(RelativeAddress::new(120), ByteLength::new(20)).unwrap(),
                     FreeClass::Page(PageType::Raw)
                 ),
             ]
@@ -435,7 +435,7 @@ mod tests {
     ) {
         let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
         let chunk = ChunkInfo {
-            address: StoredAddress::new(64),
+            address: RelativeAddress::new(64),
             chunk_size: StoredChunkSize::v4(stored_size),
             filter_mask,
             offsets: vec![0],
@@ -463,7 +463,7 @@ mod tests {
         #[case] expected: FormatError,
     ) {
         let chunk = ChunkInfo {
-            address: StoredAddress::new(address),
+            address: RelativeAddress::new(address),
             chunk_size: StoredChunkSize::v4(size),
             filter_mask: 0,
             offsets: vec![0],

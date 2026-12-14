@@ -101,8 +101,8 @@ mod tests {
     use alloc::string::String;
     use alloc::vec;
 
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::{AttrValue, DecodedStoredAddress, MessageType, StoredAddress};
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::{AttrValue, DecodedRelativeAddress, MessageType, RelativeAddress};
     use hdf5_pure_format::__private::{
         AccessMode, AttributeCreationOrderIndex, AttributeInfoMessage, AttributePhaseChange,
         Encode, MessageFlags, MessageRecordLayout, ObjectHeaderWriter, write,
@@ -325,11 +325,11 @@ mod tests {
                 OffsetWidth::Eight,
                 Some(next),
                 if dense {
-                    DecodedStoredAddress::Defined(StoredAddress::new(1_024))
+                    DecodedRelativeAddress::Defined(RelativeAddress::new(1_024))
                 } else {
-                    DecodedStoredAddress::Undefined
+                    DecodedRelativeAddress::Undefined
                 },
-                DecodedStoredAddress::Undefined,
+                DecodedRelativeAddress::Undefined,
                 AttributeCreationOrderIndex::Undefined,
             )?,
             MessageFlags::NONE,

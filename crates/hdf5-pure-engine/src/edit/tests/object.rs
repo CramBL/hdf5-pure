@@ -6,7 +6,7 @@ use std::thread;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
@@ -16,7 +16,7 @@ use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::ReferenceType;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::TraversalLimit;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_core::VariableLengthType;
@@ -167,7 +167,7 @@ fn shared_attribute_detection_uses_attribute_message_flags() {
 #[test]
 fn a_hard_link_is_retargeted_at_its_address_field() {
     let mut region = hard_link_region(&[]);
-    edit::group::patch_link_target(&mut region, "child", StoredAddress::new(0x2000)).unwrap();
+    edit::group::patch_link_target(&mut region, "child", RelativeAddress::new(0x2000)).unwrap();
     assert_eq!(
         region[region.len() - 8..],
         0x2000u64.to_le_bytes(),
@@ -178,7 +178,7 @@ fn a_hard_link_is_retargeted_at_its_address_field() {
 #[test]
 fn a_hard_link_with_bytes_past_its_address_is_unsupported() {
     let mut region = hard_link_region(&[0]);
-    let err = edit::group::patch_link_target(&mut region, "child", StoredAddress::new(0x2000))
+    let err = edit::group::patch_link_target(&mut region, "child", RelativeAddress::new(0x2000))
         .unwrap_err();
     let Error::EditUnsupported(reason) = err else {
         panic!("expected EditUnsupported, got {err:?}");
@@ -264,7 +264,7 @@ fn a_copy_whose_committed_datatype_cannot_be_read_reports_the_read_failure() {
         MessageType::DATATYPE,
         &write::SharedReference::object_header(
             crate::file_writer::OFFSET_WIDTH,
-            StoredAddress::new(248),
+            RelativeAddress::new(248),
         )
         .unwrap()
         .to_bytes()
@@ -351,7 +351,7 @@ fn a_raw_reference_target_is_screened_like_a_path_one() {
     let prior_paths = BTreeSet::new();
     let resolve = |address: u64, removed: Vec<(u64, u64)>, moved: Vec<u64>| {
         WriteEngine::resolve_reference_target(
-            &ObjectRefTarget::Raw(StoredAddress::new(address)),
+            &ObjectRefTarget::Raw(RelativeAddress::new(address)),
             &prior_paths,
             &nodes,
             &[],
@@ -377,21 +377,21 @@ fn a_raw_reference_target_is_screened_like_a_path_one() {
     );
     assert_eq!(
         resolve(300, vec![(400, 71)], vec![299, 301]).unwrap(),
-        ReferenceTarget::Existing(StoredAddress::new(300)),
+        ReferenceTarget::Existing(RelativeAddress::new(300)),
         "an address outside every reclaimed span and every moved header is carried through"
     );
     assert_eq!(
         resolve(300, Vec::new(), Vec::new()).unwrap(),
-        ReferenceTarget::Existing(StoredAddress::new(300)),
+        ReferenceTarget::Existing(RelativeAddress::new(300)),
         "a commit that reclaims nothing screens nothing"
     );
     assert_eq!(
         resolve(0, vec![(0, 4096)], vec![0]).unwrap(),
-        ReferenceTarget::Existing(StoredAddress::new(0))
+        ReferenceTarget::Existing(RelativeAddress::new(0))
     );
     assert_eq!(
         resolve(UNDEF, vec![(0, u64::MAX)], vec![UNDEF]).unwrap(),
-        ReferenceTarget::Existing(StoredAddress::new(UNDEF))
+        ReferenceTarget::Existing(RelativeAddress::new(UNDEF))
     );
 }
 
@@ -438,7 +438,7 @@ fn reference_targets_resolve_equivalent_path_spellings(#[case] spelling: &str) {
     );
     assert_eq!(
         resolve(&BTreeSet::new(), &[]).unwrap(),
-        ReferenceTarget::Existing(StoredAddress::new(UNDEF))
+        ReferenceTarget::Existing(RelativeAddress::new(UNDEF))
     );
 
     let err = resolve(&BTreeSet::new(), &[ObjectPathBuf::parse("a/b")]).unwrap_err();
@@ -903,10 +903,10 @@ fn links_added_to_a_tracked_group_take_consecutive_creation_indexes() {
     let mut region = link_tracked_region(3, false, &["a", "b", "c"]);
     let mut order = LinkCreationOrder::for_region(&region).unwrap();
     region
-        .push_link("d", StoredAddress::new(0x200), order.take().unwrap())
+        .push_link("d", RelativeAddress::new(0x200), order.take().unwrap())
         .unwrap();
     region
-        .push_link("e", StoredAddress::new(0x300), order.take().unwrap())
+        .push_link("e", RelativeAddress::new(0x300), order.take().unwrap())
         .unwrap();
     order.record(&mut region).unwrap();
 
@@ -932,7 +932,7 @@ fn a_tracked_group_resumes_past_a_gap_a_deletion_left() {
         edit::group::remove_links_from_region(&region, &[LinkNameBuf::new("c").unwrap()]).unwrap();
     let mut order = LinkCreationOrder::for_region(&region).unwrap();
     region
-        .push_link("d", StoredAddress::new(0x200), order.take().unwrap())
+        .push_link("d", RelativeAddress::new(0x200), order.take().unwrap())
         .unwrap();
     order.record(&mut region).unwrap();
 
@@ -948,7 +948,7 @@ fn link_creation_indexing_preserves_index_addresses_while_updating_the_counter()
     let mut region = link_tracked_region(1, true, &["a"]);
     let mut order = LinkCreationOrder::for_region(&region).unwrap();
     region
-        .push_link("b", StoredAddress::new(0x200), order.take().unwrap())
+        .push_link("b", RelativeAddress::new(0x200), order.take().unwrap())
         .unwrap();
     order.record(&mut region).unwrap();
 
@@ -970,7 +970,7 @@ fn an_untracked_group_numbers_none_of_its_links() {
     let mut order = LinkCreationOrder::for_region(&region).unwrap();
     assert_eq!(order.take().unwrap(), None);
     region
-        .push_link("d", StoredAddress::new(0x200), None)
+        .push_link("d", RelativeAddress::new(0x200), None)
         .unwrap();
     order.record(&mut region).unwrap();
 
@@ -1006,7 +1006,7 @@ fn a_commit_that_strands_a_shared_message_record_is_rejected() {
         location: hdf5_pure_format::__private::SohmLocation::ObjectHeader {
             message_type: MessageType::ATTRIBUTE.to_u16() as u8,
             creation_index: 0,
-            address: StoredAddress::new(0x400),
+            address: RelativeAddress::new(0x400),
         },
     };
     let moved = InvalidatedAddresses {
@@ -1057,7 +1057,7 @@ fn a_version_1_reference_is_rewrapped_as_the_modern_committed_form() {
         edit::object_header::modernize_shared_reference(&v1, crate::file_writer::WIDTHS).unwrap(),
         write::SharedReference::object_header(
             crate::file_writer::WIDTHS.offsets,
-            StoredAddress::new(0x5678)
+            RelativeAddress::new(0x5678)
         )
         .unwrap()
     );
@@ -1640,7 +1640,7 @@ fn replace_layout_message_replaces_only_the_first_layout_record(
     );
     let layout = write::DataLayout::contiguous(
         LayoutVersion::Three,
-        Some(StoredAddress::new(0x900)),
+        Some(RelativeAddress::new(0x900)),
         16,
         region.widths(),
     )
@@ -1761,7 +1761,7 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
         BaseAddress::new(UB),
         "userblock file must have base == UB"
     );
-    sb.root_group_address = StoredAddress::new(u64::MAX - 1);
+    sb.root_group_address = RelativeAddress::new(u64::MAX - 1);
     let bytes = hdf5_pure_format::__private::write::Superblock::new(&sb)
         .unwrap()
         .to_bytes()
@@ -1772,7 +1772,7 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
     let session = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     assert_eq!(
         session.context.superblock().root_group_address,
-        StoredAddress::new(u64::MAX - 1)
+        RelativeAddress::new(u64::MAX - 1)
     );
     let err = hdf5_pure_metadata::__private::group::v2::resolve_path_any(
         session.opened_source().physical_view(),
@@ -2140,7 +2140,7 @@ fn plain_region(bytes: Vec<u8>) -> OhRegion {
 }
 
 fn hard_link_region(trailing: &[u8]) -> OhRegion {
-    let mut body = file_writer::make_link("child", StoredAddress::new(0x1000))
+    let mut body = file_writer::make_link("child", RelativeAddress::new(0x1000))
         .serialize(crate::file_writer::OFFSET_WIDTH)
         .unwrap();
     body.extend_from_slice(trailing);
@@ -2210,7 +2210,7 @@ fn link_tracked_region(max: u64, indexed: bool, links: &[&str]) -> OhRegion {
     region.push_fixture_message(MessageType::GROUP_INFO, &GROUP_INFO_BODY);
     for (i, name) in links.iter().enumerate() {
         region
-            .push_link(name, StoredAddress::new(0x100 + i as u64), Some(i as u64))
+            .push_link(name, RelativeAddress::new(0x100 + i as u64), Some(i as u64))
             .unwrap();
     }
     region

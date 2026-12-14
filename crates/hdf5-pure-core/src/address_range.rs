@@ -9,7 +9,7 @@ use crate::error::FormatError;
 /// A checked half-open interval in one address coordinate system.
 ///
 /// The start is inclusive and the end is exclusive. The length may be zero, and both endpoints
-/// fit in [`u64`]. Only [`StoredAddress`](crate::StoredAddress) and
+/// fit in [`u64`]. Only [`RelativeAddress`](crate::RelativeAddress) and
 /// [`PhysicalAddress`](crate::PhysicalAddress) are supported as address types.
 ///
 /// Ranges are ordered first by start and then by end. Use [`precedes`](Self::precedes) to compare
@@ -30,20 +30,20 @@ use crate::error::FormatError;
 /// Ranges in different coordinate systems cannot be compared:
 ///
 /// ```compile_fail,E0308
-/// use hdf5_pure_core::{AddressRange, PhysicalAddress, StoredAddress};
+/// use hdf5_pure_core::{AddressRange, PhysicalAddress, RelativeAddress};
 ///
-/// fn compare(stored: AddressRange<StoredAddress>, physical: AddressRange<PhysicalAddress>) {
-///     let _ = stored == physical;
+/// fn compare(relative: AddressRange<RelativeAddress>, physical: AddressRange<PhysicalAddress>) {
+///     let _ = relative == physical;
 /// }
 /// ```
 ///
 /// Geometric operations also require matching coordinate types:
 ///
 /// ```compile_fail,E0308
-/// use hdf5_pure_core::{AddressRange, PhysicalAddress, StoredAddress};
+/// use hdf5_pure_core::{AddressRange, PhysicalAddress, RelativeAddress};
 ///
-/// fn intersect(stored: AddressRange<StoredAddress>, physical: AddressRange<PhysicalAddress>) {
-///     let _ = stored.intersection(physical);
+/// fn intersect(relative: AddressRange<RelativeAddress>, physical: AddressRange<PhysicalAddress>) {
+///     let _ = relative.intersection(physical);
 /// }
 /// ```
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -234,7 +234,7 @@ impl<A: Address> AddressRangeExt<A> for AddressRange<A> {
 
 /// A checked interval with a positive byte length and a representable exclusive end.
 ///
-/// Only [`StoredAddress`](crate::StoredAddress) and [`PhysicalAddress`](crate::PhysicalAddress)
+/// Only [`RelativeAddress`](crate::RelativeAddress) and [`PhysicalAddress`](crate::PhysicalAddress)
 /// are supported as address types. Workspace crates import this type from the hidden `__private`
 /// module, outside the supported public API.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -292,13 +292,13 @@ impl<A> NonEmptyRange<A> {
 }
 
 const _: () = {
-    use crate::address::{PhysicalAddress, StoredAddress};
+    use crate::address::{PhysicalAddress, RelativeAddress};
 
-    assert!(mem::size_of::<AddressRange<StoredAddress>>() == 16);
+    assert!(mem::size_of::<AddressRange<RelativeAddress>>() == 16);
     assert!(mem::size_of::<AddressRange<PhysicalAddress>>() == 16);
-    assert!(mem::size_of::<NonEmptyRange<StoredAddress>>() == 16);
+    assert!(mem::size_of::<NonEmptyRange<RelativeAddress>>() == 16);
     assert!(mem::size_of::<NonEmptyRange<PhysicalAddress>>() == 16);
-    assert!(mem::size_of::<Option<NonEmptyRange<StoredAddress>>>() == 16);
+    assert!(mem::size_of::<Option<NonEmptyRange<RelativeAddress>>>() == 16);
     assert!(mem::size_of::<Option<NonEmptyRange<PhysicalAddress>>>() == 16);
 };
 
@@ -310,10 +310,10 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::address::{PhysicalAddress, StoredAddress, StoredAddressExt};
+    use crate::address::{PhysicalAddress, RelativeAddress, RelativeAddressExt};
 
     #[rstest]
-    #[case::stored(StoredAddress::new)]
+    #[case::stored(RelativeAddress::new)]
     #[case::physical(PhysicalAddress::new)]
     fn nonempty_ranges_preserve_positive_lengths<A: Address + Debug>(
         #[case] address: fn(u64) -> A,
@@ -345,7 +345,7 @@ mod tests {
     fn range_construction_and_accessors_match_checked_integers<A: Address + Debug>(
         #[case] start: u64,
         #[case] length: u64,
-        #[values(StoredAddress::new, PhysicalAddress::new)] address: fn(u64) -> A,
+        #[values(RelativeAddress::new, PhysicalAddress::new)] address: fn(u64) -> A,
     ) {
         let expected_end = start
             .checked_add(length)
@@ -394,7 +394,7 @@ mod tests {
         #[case] left: (u64, u64),
         #[case] right: (u64, u64),
         #[case] expected: Ordering,
-        #[values(StoredAddress::new, PhysicalAddress::new)] address: fn(u64) -> A,
+        #[values(RelativeAddress::new, PhysicalAddress::new)] address: fn(u64) -> A,
     ) {
         let left = NonEmptyRange::new(address(left.0), NonZeroU64::new(left.1).unwrap()).unwrap();
         let right =
@@ -404,7 +404,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::stored(StoredAddress::new)]
+    #[case::stored(RelativeAddress::new)]
     #[case::physical(PhysicalAddress::new)]
     fn nonempty_ranges_reject_end_overflow<A: Address + Debug>(#[case] address: fn(u64) -> A) {
         assert_eq!(
@@ -417,7 +417,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::stored(StoredAddress::new)]
+    #[case::stored(RelativeAddress::new)]
     #[case::physical(PhysicalAddress::new)]
     fn slice_and_require_within_match_buffer_bounds<A: Address + Debug>(
         #[case] address: fn(u64) -> A,

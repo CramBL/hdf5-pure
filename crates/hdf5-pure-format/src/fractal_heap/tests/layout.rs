@@ -79,7 +79,7 @@ fn an_indirect_block_locates_the_child_that_holds_an_offset() {
     assert_eq!(
         layout.find_child_for_offset(&block, 1, 0, 300),
         Ok(Some(FractalHeapChild::Direct {
-            addr: StoredAddress::new(0x2000),
+            addr: RelativeAddress::new(0x2000),
             block_size: 128,
             heap_offset: 256,
         }))

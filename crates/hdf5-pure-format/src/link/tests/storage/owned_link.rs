@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use rstest::rstest;
 
 use super::support;
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::bytes::ByteCursor;
 use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::datatype::CharacterSet;
@@ -16,7 +16,7 @@ use crate::width::OffsetWidth;
 #[rstest]
 #[case::hard(
     b"\x01\x00\x01l\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00",
-    OwnedLinkTarget::Hard { object_header_address: StoredAddress::new(512) },
+    OwnedLinkTarget::Hard { object_header_address: RelativeAddress::new(512) },
     12,
 )]
 #[case::soft(
@@ -49,8 +49,8 @@ fn a_link_prefix_ends_before_the_object_header_padding(
 #[rstest]
 #[case::hard(
     b"\x01\x00\x01l\x00\x02\x00\x00\x00\x00\x00\x00",
-    OwnedLinkTarget::Hard { object_header_address: StoredAddress::new(512) },
-    LinkTarget::Hard { object_header_address: StoredAddress::new(512) },
+    OwnedLinkTarget::Hard { object_header_address: RelativeAddress::new(512) },
+    LinkTarget::Hard { object_header_address: RelativeAddress::new(512) },
 )]
 #[case::soft(
     b"\x01\x08\x01\x01l\x04\x00../x",
@@ -88,7 +88,7 @@ fn link_targets_preserve_independent_message_bytes(
 }
 
 #[rstest]
-#[case::hard(OwnedLinkTarget::Hard { object_header_address: StoredAddress::new(512) })]
+#[case::hard(OwnedLinkTarget::Hard { object_header_address: RelativeAddress::new(512) })]
 #[case::soft(OwnedLinkTarget::soft(b"../target".to_vec()))]
 #[case::external(OwnedLinkTarget::external(b"other.h5".to_vec(), b"/target".to_vec()))]
 #[case::raw_soft(OwnedLinkTarget::soft(vec![0xfe]))]
@@ -117,7 +117,7 @@ fn owned_links_round_trip_raw_names_targets_and_creation_indexes(
 }
 
 #[rstest]
-#[case::hard(LinkTarget::Hard { object_header_address: StoredAddress::new(512) })]
+#[case::hard(LinkTarget::Hard { object_header_address: RelativeAddress::new(512) })]
 #[case::soft(LinkTarget::soft("../软".into()))]
 #[case::external(LinkTarget::external("文件.h5".into(), "/target".into()))]
 fn owned_links_preserve_messages_written_by_the_existing_serializer(#[case] target: LinkTarget) {
@@ -277,11 +277,11 @@ fn undefined_hard_targets_are_classified_at_the_encoded_width(#[case] width: Off
 #[test]
 fn hard_target_replacement_preserves_other_link_metadata_and_rejects_narrow_sentinels() {
     let mut link = support::hard_link(vec![0xff], Some(13));
-    link.set_hard_target(StoredAddress::new(0xffff), OffsetWidth::Eight)
+    link.set_hard_target(RelativeAddress::new(0xffff), OffsetWidth::Eight)
         .unwrap();
     let saved = link.clone();
     assert_eq!(
-        link.set_hard_target(StoredAddress::new(0xffff), OffsetWidth::Two)
+        link.set_hard_target(RelativeAddress::new(0xffff), OffsetWidth::Two)
             .unwrap_err(),
         LinkStorageError::UndefinedAddress
     );
@@ -296,10 +296,10 @@ fn hard_target_replacement_preserves_other_link_metadata_and_rejects_narrow_sent
     assert_eq!(
         link.target(),
         &OwnedLinkTarget::Hard {
-            object_header_address: StoredAddress::new(0xffff)
+            object_header_address: RelativeAddress::new(0xffff)
         }
     );
-    link.set_hard_target(StoredAddress::new(4096), OffsetWidth::Two)
+    link.set_hard_target(RelativeAddress::new(4096), OffsetWidth::Two)
         .unwrap();
     assert_eq!(
         OwnedLink::parse(&link.serialize(OffsetWidth::Two).unwrap(), OffsetWidth::Two).unwrap(),
@@ -316,12 +316,12 @@ fn target_replacement_and_sizing_reject_oversized_addresses() {
         offset_size: 2,
     });
     assert_eq!(
-        link.set_hard_target(StoredAddress::new(0x1_0000), OffsetWidth::Two)
+        link.set_hard_target(RelativeAddress::new(0x1_0000), OffsetWidth::Two)
             .unwrap_err(),
         error
     );
     assert_eq!(link, saved);
-    link.set_hard_target(StoredAddress::new(0x1_0000), OffsetWidth::Eight)
+    link.set_hard_target(RelativeAddress::new(0x1_0000), OffsetWidth::Eight)
         .unwrap();
     assert_eq!(link.encoded_len(OffsetWidth::Two).unwrap_err(), error);
 }
@@ -337,7 +337,7 @@ fn a_symbolic_link_cannot_be_retargeted_as_a_hard_link() {
     .unwrap();
     let original = link.clone();
     assert_eq!(
-        link.set_hard_target(StoredAddress::new(512), OffsetWidth::Eight)
+        link.set_hard_target(RelativeAddress::new(512), OffsetWidth::Eight)
             .unwrap_err(),
         LinkStorageError::NotHardLink
     );

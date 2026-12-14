@@ -3,7 +3,7 @@ use rstest::rstest;
 use test_util::free_space;
 
 use super::*;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddressExt;
 use crate::free_space_manager::file_header::{
     FILE_FSM_CLIENT_ID, FILE_FSM_EXPAND_PCT, FILE_FSM_SHRINK_PCT,
 };
@@ -16,7 +16,7 @@ use crate::free_space_manager::{self, FreeSpaceManagerHeader, SECTION_CLASS_SIMP
 #[case::section_list(false)]
 fn region_parsing_verifies_header_and_section_list_checksums(#[case] header_corrupt: bool) {
     let widths = test_support::widths(8, 8);
-    let header_address = StoredAddress::new(619);
+    let header_address = RelativeAddress::new(619);
     let header_ref = FreeSpaceManagerHeaderRef::new(widths, PhysicalAddress::new(619)).unwrap();
     let mut header_bytes = free_space::single_section_header();
     let mut list_bytes = free_space::single_section_info();
@@ -67,22 +67,22 @@ fn framing_classifies_undefined_section_list_at_its_width(#[case] widths: Format
     let (header_bytes, _) = free_space_manager::serialize_free_space_manager(
         widths,
         &[],
-        StoredAddress::new(32),
-        StoredAddress::undefined(widths.offsets),
+        RelativeAddress::new(32),
+        RelativeAddress::undefined(widths.offsets),
         SECTION_CLASS_SIMPLE,
     )
     .unwrap();
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header_bytes).unwrap();
-    assert_eq!(frame.section_list_addr(), DecodedStoredAddress::Undefined);
+    assert_eq!(frame.section_list_addr(), DecodedRelativeAddress::Undefined);
     assert_eq!(
         FreeSpaceManagerHeader::from_frame(&frame)
             .unwrap()
             .section_list_addr(),
-        StoredAddress::undefined(widths.offsets)
+        RelativeAddress::undefined(widths.offsets)
     );
     assert_eq!(
         frame
-            .section_list_ref(StoredAddress::new(32), PhysicalAddress::new(64))
+            .section_list_ref(RelativeAddress::new(32), PhysicalAddress::new(64))
             .unwrap_err(),
         FormatError::InvalidFreeSpaceManager("the header stores no section list address".into())
     );
@@ -111,7 +111,7 @@ fn common_framing_preserves_record_class_rejected_by_file_client() {
     let len = bytes.len();
     test_util::checksum::restamp(&mut bytes, 0, len);
     let reference = single_frame()
-        .section_list_ref(StoredAddress::new(619), PhysicalAddress::new(701))
+        .section_list_ref(RelativeAddress::new(619), PhysicalAddress::new(701))
         .unwrap();
     assert_eq!(
         reference.parse(region(701, &bytes)).unwrap().records(),
@@ -121,7 +121,7 @@ fn common_framing_preserves_record_class_rejected_by_file_client() {
         free_space_manager::parse_section_info(
             test_support::widths(8, 8),
             &bytes,
-            StoredAddress::new(619),
+            RelativeAddress::new(619),
             &FreeSpaceManagerHeader::from_frame(&single_frame()).unwrap()
         ),
         Err(FormatError::InvalidFreeSpaceSectionClass {
@@ -140,7 +140,7 @@ fn section_list_region_ignores_bytes_after_used_range() {
         ..single_frame()
     };
     let reference = frame
-        .section_list_ref(StoredAddress::new(619), PhysicalAddress::new(701))
+        .section_list_ref(RelativeAddress::new(619), PhysicalAddress::new(701))
         .unwrap();
     assert_eq!(
         reference.parse(region(701, &bytes)).unwrap().records(),
@@ -188,7 +188,7 @@ fn header_region_accepts_enclosing_bytes() {
             expand_percent: FILE_FSM_EXPAND_PCT,
             addr_space_bits: AddressSpaceBits::new(63).unwrap(),
             max_section_size: FILE_FSM_MAX_SECTION_SIZE,
-            section_list_addr: DecodedStoredAddress::Defined(StoredAddress::new(701)),
+            section_list_addr: DecodedRelativeAddress::Defined(RelativeAddress::new(701)),
             section_list_used: 35,
             section_list_allocated: 35,
             widths: test_support::widths(8, 8),
@@ -221,7 +221,7 @@ fn section_list_region_requires_only_used_bytes(#[case] spare: u64) {
         ..single_frame()
     };
     let reference = frame
-        .section_list_ref(StoredAddress::new(619), PhysicalAddress::new(0))
+        .section_list_ref(RelativeAddress::new(619), PhysicalAddress::new(0))
         .unwrap();
     assert_eq!(reference.range().length(), bytes.len() as u64 + spare);
     assert_eq!(reference.parse_range().length(), bytes.len() as u64);
@@ -239,7 +239,10 @@ fn section_list_reference_checks_complete_allocation_overflow() {
     };
     assert_eq!(
         frame
-            .section_list_ref(StoredAddress::new(619), PhysicalAddress::new(u64::MAX - 35))
+            .section_list_ref(
+                RelativeAddress::new(619),
+                PhysicalAddress::new(u64::MAX - 35)
+            )
             .unwrap_err(),
         FormatError::OffsetOverflow {
             offset: u64::MAX - 35,
@@ -256,7 +259,7 @@ fn section_list_reference_rejects_missing_prefix_geometry() {
     };
     assert_eq!(
         frame
-            .section_list_ref(StoredAddress::new(619), PhysicalAddress::new(701))
+            .section_list_ref(RelativeAddress::new(619), PhysicalAddress::new(701))
             .unwrap_err(),
         FormatError::InvalidFreeSpaceManager(
             "the section list uses 16 bytes, fewer than its 17-byte prefix and checksum".into()
@@ -291,7 +294,7 @@ fn section_list_reference_rejects_undefined_header_address(
     };
     assert_eq!(
         frame
-            .section_list_ref(StoredAddress::new(address), PhysicalAddress::new(701))
+            .section_list_ref(RelativeAddress::new(address), PhysicalAddress::new(701))
             .unwrap_err(),
         FormatError::InvalidFreeSpaceManager(reason.into())
     );
@@ -312,7 +315,7 @@ fn section_list_reference_rejects_header_address_outside_width(
     };
     assert_eq!(
         frame
-            .section_list_ref(StoredAddress::new(address), PhysicalAddress::new(701))
+            .section_list_ref(RelativeAddress::new(address), PhysicalAddress::new(701))
             .unwrap_err(),
         FormatError::AddressTooLarge {
             address,
@@ -326,7 +329,7 @@ fn section_list_reference_rejects_header_address_outside_width(
 #[case::shifted(702, 35)]
 fn section_list_region_rejects_insufficient_bytes(#[case] start: u64, #[case] length: usize) {
     let reference = single_frame()
-        .section_list_ref(StoredAddress::new(619), PhysicalAddress::new(701))
+        .section_list_ref(RelativeAddress::new(619), PhysicalAddress::new(701))
         .unwrap();
     assert_eq!(
         reference
@@ -355,7 +358,7 @@ fn section_list_region_rejects_invalid_framing(
     let len = bytes.len();
     test_util::checksum::restamp(&mut bytes, 0, len);
     let reference = single_frame()
-        .section_list_ref(StoredAddress::new(619), PhysicalAddress::new(701))
+        .section_list_ref(RelativeAddress::new(619), PhysicalAddress::new(701))
         .unwrap();
     assert_eq!(
         reference.parse(region(701, &bytes)).unwrap_err(),
@@ -386,7 +389,7 @@ fn region_parsing_rejects_invalid_checksum(#[case] header: bool) {
         let expected = checksum::jenkins_lookup3(&bytes[..31]);
         bytes[31] ^= 0xFF;
         let reference = single_frame()
-            .section_list_ref(StoredAddress::new(619), PhysicalAddress::new(701))
+            .section_list_ref(RelativeAddress::new(619), PhysicalAddress::new(701))
             .unwrap();
         assert_eq!(
             reference.parse(region(701, &bytes)).unwrap_err(),
@@ -425,7 +428,7 @@ fn unsupported_manager_versions_report_the_version(#[case] header: bool) {
     } else {
         let frame = single_frame();
         let reference = frame
-            .section_list_ref(StoredAddress::new(619), PhysicalAddress::new(701))
+            .section_list_ref(RelativeAddress::new(619), PhysicalAddress::new(701))
             .unwrap();
         assert_eq!(
             reference.parse(region(701, &bytes)).unwrap_err(),
@@ -435,7 +438,7 @@ fn unsupported_manager_versions_report_the_version(#[case] header: bool) {
             free_space_manager::parse_section_info(
                 test_support::widths(8, 8),
                 &bytes,
-                StoredAddress::new(619),
+                RelativeAddress::new(619),
                 &FreeSpaceManagerHeader::from_frame(&frame).unwrap()
             )
             .unwrap_err(),

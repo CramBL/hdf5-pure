@@ -18,7 +18,7 @@ use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
 use hdf5_pure::FreeSpaceManagerRole;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::StoredAddress;
+use hdf5_pure::RelativeAddress;
 use hdf5_pure::SyncPolicy;
 use hdf5_pure_core::__private::BaseAddressExt;
 
@@ -750,14 +750,14 @@ fn a_version_0_message_s_persisted_free_space_is_recovered_and_reused() {
         .split_at(file_space_info::VERSION_0_MANAGERS);
     assert_eq!(
         unused,
-        [hdf5_pure::DecodedStoredAddress::Undefined;
+        [hdf5_pure::DecodedRelativeAddress::Undefined;
             NUM_FILE_FSM_MANAGERS - file_space_info::VERSION_0_MANAGERS]
     );
     let v0_raw_managers: Vec<u64> = version_0_managers
         .iter()
         .map(|&m| match m {
-            hdf5_pure::DecodedStoredAddress::Defined(addr) => addr.get(),
-            hdf5_pure::DecodedStoredAddress::Undefined => u64::MAX,
+            hdf5_pure::DecodedRelativeAddress::Defined(addr) => addr.get(),
+            hdf5_pure::DecodedRelativeAddress::Undefined => u64::MAX,
         })
         .collect();
     file_space_info::replace_message(
@@ -1515,8 +1515,8 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
             .manager_addrs
             .iter()
             .filter_map(|&a| match a {
-                hdf5_pure::DecodedStoredAddress::Defined(addr) => Some(addr.get()),
-                hdf5_pure::DecodedStoredAddress::Undefined => None,
+                hdf5_pure::DecodedRelativeAddress::Defined(addr) => Some(addr.get()),
+                hdf5_pure::DecodedRelativeAddress::Undefined => None,
             })
             .collect();
         assert!(
@@ -1795,8 +1795,8 @@ fn a_persisting_commit_tail_is_placed_in_free_space() {
             .manager_addrs
             .iter()
             .filter_map(|&a| match a {
-                hdf5_pure::DecodedStoredAddress::Defined(addr) => Some(addr.get()),
-                hdf5_pure::DecodedStoredAddress::Undefined => None,
+                hdf5_pure::DecodedRelativeAddress::Defined(addr) => Some(addr.get()),
+                hdf5_pure::DecodedRelativeAddress::Undefined => None,
             })
             .collect();
         assert!(
@@ -2058,7 +2058,7 @@ fn assert_released_file_is_self_consistent(path: &std::path::Path) {
     let report = f.persisted_free_sections().unwrap().unwrap();
     for section in report.free_sections().sections() {
         let (addr, size) = (section.address().get(), section.length().get());
-        let _: StoredAddress = section.address();
+        let _: RelativeAddress = section.address();
         assert!(
             addr + size <= len,
             "a persisted free section [{addr}, {}) runs past the end of the \
@@ -2559,7 +2559,7 @@ fn assert_no_persisted_free_space_holds_live_chunks(path: &std::path::Path, data
             let (lo, hi) = (chunk.address, chunk.address + chunk.storage_size);
             for section in free.free_sections().sections() {
                 let (addr, len) = (section.address().get(), section.length().get());
-                let _: StoredAddress = section.address();
+                let _: RelativeAddress = section.address();
                 assert!(
                     addr >= hi || lo >= addr + len,
                     "the managers advertise [{addr}, {}) as free, which overlaps a live \

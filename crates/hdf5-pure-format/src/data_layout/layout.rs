@@ -4,7 +4,7 @@ use core::ops::Range;
 
 use super::read;
 use super::write::ChunkIndexV4;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes::{self, UnexpectedEof};
 use crate::chunk_record::ChunkRecord;
 use crate::codec::{DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
@@ -24,7 +24,7 @@ pub enum DataLayout {
     /// Contiguous: data stored at a single address in the file.
     Contiguous {
         /// File address of the data, or `None` if undefined (all 0xFF).
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
         /// Size of the data in bytes.
         size: u64,
     },
@@ -252,8 +252,8 @@ pub struct BTreeV2IndexParameters {
 /// Replacing a filtered Single Chunk reference at independent address and length widths:
 ///
 /// ```
-/// use hdf5_pure_core::StoredAddress;
-/// use hdf5_pure_core::__private::StoredAddressExt;
+/// use hdf5_pure_core::RelativeAddress;
+/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_format::{__private as format, FormatError};
 /// use format::Encode;
 ///
@@ -270,7 +270,7 @@ pub struct BTreeV2IndexParameters {
 ///     panic!("expected a Single Chunk reference");
 /// };
 /// let encoded = field.encode(Some(format::ChunkRecord {
-///     address: StoredAddress::new(0x1234), stored_size: 70_000, filter_mask: 3,
+///     address: RelativeAddress::new(0x1234), stored_size: 70_000, filter_mask: 3,
 /// }))?;
 /// assert_eq!(encoded.as_bytes(), &[0x70, 0x11, 1, 0, 3, 0, 0, 0, 0x34, 0x12]);
 /// body[field.range()].copy_from_slice(encoded.as_bytes());
@@ -284,8 +284,8 @@ pub struct BTreeV2IndexParameters {
 /// Replacing an array's header address, preserving its creation parameters:
 ///
 /// ```
-/// use hdf5_pure_core::StoredAddress;
-/// use hdf5_pure_core::__private::StoredAddressExt;
+/// use hdf5_pure_core::RelativeAddress;
+/// use hdf5_pure_core::__private::RelativeAddressExt;
 /// use hdf5_pure_format::{__private as format, FormatError};
 /// use format::Encode;
 ///
@@ -302,13 +302,13 @@ pub struct BTreeV2IndexParameters {
 ///     panic!("expected a Fixed Array reference");
 /// };
 /// assert_eq!(*page_bits, 10);
-/// let encoded = address.encode(Some(StoredAddress::new(512)))?;
+/// let encoded = address.encode(Some(RelativeAddress::new(512)))?;
 /// body[address.range()].copy_from_slice(encoded.as_bytes());
 /// assert_eq!(format::DataLayout::decode_frame(&body, widths)?.into_layout(),
 ///     format::DataLayout::Chunked {
 ///         flags: format::ChunkedLayoutFlags::NONE, chunk_dimensions: vec![4, 4],
 ///         index: format::ChunkIndexLayout::FixedArray {
-///             address: Some(StoredAddress::new(512)),
+///             address: Some(RelativeAddress::new(512)),
 ///         },
 ///     });
 /// # Ok::<(), FormatError>(())
@@ -406,7 +406,7 @@ impl IndexAddressField {
     ///
     /// Returns [`FormatError::AddressTooLarge`] if the address exceeds the offset width, or
     /// [`FormatError::DefinedAddressIsUndefined`] if a defined address equals its undefined marker.
-    pub fn encode(&self, address: Option<StoredAddress>) -> Result<IndexFieldBytes, FormatError> {
+    pub fn encode(&self, address: Option<RelativeAddress>) -> Result<IndexFieldBytes, FormatError> {
         let Self { range, offsets } = self;
         let mut field = IndexFieldBytes::new(range.len())?;
         field.write_address(0, address, *offsets)?;
@@ -448,7 +448,7 @@ impl IndexFieldBytes {
     fn write_address(
         &mut self,
         position: usize,
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
         offsets: OffsetWidth,
     ) -> Result<(), FormatError> {
         match address {
@@ -458,7 +458,7 @@ impl IndexFieldBytes {
             None => bytes::write_stored_address_at(
                 &mut self.bytes,
                 position,
-                StoredAddress::undefined(offsets),
+                RelativeAddress::undefined(offsets),
                 offsets,
             ),
         }
@@ -559,7 +559,7 @@ pub enum ChunkIndexLayout {
     /// latest format bounds.
     BTreeV1 {
         /// Address of the B-tree's root node.
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
     },
     /// One chunk holds the whole dataset, and the message stores the address of
     /// that chunk itself.
@@ -568,19 +568,19 @@ pub enum ChunkIndexLayout {
         /// flags mark the chunk as filtered.
         filtered: Option<FilteredSingleChunk>,
         /// Address of the single chunk.
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
     },
     /// The chunks lie in one array in the order of their coordinates, and a
     /// reader computes a chunk's address from its position.
     Implicit {
         /// Base address of the array of chunks.
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
     },
     /// A fixed array indexes the chunks of a dataspace of fixed maximum
     /// dimensions.
     FixedArray {
         /// Address of the fixed array header.
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
     },
     /// An extensible array indexes the chunks of a dataspace with one unlimited
     /// dimension.
@@ -588,19 +588,19 @@ pub enum ChunkIndexLayout {
         /// The checked creation parameters stored before the header address.
         creation: ExtensibleArrayCreationParameters,
         /// Address of the extensible array header.
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
     },
     /// A version 2 B-tree indexes the chunks of a dataspace with more than one
     /// unlimited dimension.
     BTreeV2 {
         /// Address of the B-tree's header.
-        address: Option<StoredAddress>,
+        address: Option<RelativeAddress>,
     },
 }
 
 impl ChunkIndexLayout {
     /// Returns the address stored with the index, whichever index it is.
-    pub fn address(self) -> Option<StoredAddress> {
+    pub fn address(self) -> Option<RelativeAddress> {
         match self {
             ChunkIndexLayout::BTreeV1 { address }
             | ChunkIndexLayout::SingleChunk { address, .. }

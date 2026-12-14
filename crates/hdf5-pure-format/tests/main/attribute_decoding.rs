@@ -1,8 +1,8 @@
 use core::cell::{Cell, RefCell};
 use core::ops::Range;
 
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     AttributeContext, AttributeMessage, BorrowedBody, DatatypeLocation, DecodeFrame, DecodePrefix,
     FormatWidths, OwnedBody, Parsed, SharedLocation, SharedMessageRef, SharedResolver, read,
@@ -153,17 +153,17 @@ fn rejects_bytes_after_a_child_in_its_declared_field(
 #[case::committed_two_four(
     Reference::ObjectHeader { version: 2, ref_type: COMMITTED, address: 0x1234 },
     Widths::new(2, 4),
-    DatatypeLocation::Committed(StoredAddress::new(0x1234))
+    DatatypeLocation::Committed(RelativeAddress::new(0x1234))
 )]
 #[case::committed_four_eight(
     Reference::ObjectHeader { version: 3, ref_type: COMMITTED, address: 0x1234_5678 },
     Widths::new(4, 8),
-    DatatypeLocation::Committed(StoredAddress::new(0x1234_5678))
+    DatatypeLocation::Committed(RelativeAddress::new(0x1234_5678))
 )]
 #[case::symbol_table_entry_eight_two(
     Reference::SymbolTableEntry { type_byte: 0, local_heap_address: 0x99, address: 0x4321 },
     Widths::new(8, 2),
-    DatatypeLocation::Committed(StoredAddress::new(0x4321))
+    DatatypeLocation::Committed(RelativeAddress::new(0x4321))
 )]
 #[case::heap_two_two(
     Reference::Heap { version: 3, ref_type: HEAP, heap_id: [0x5a; HEAP_ID_LEN] },
@@ -233,7 +233,7 @@ fn the_resolver_receives_each_shared_field_decoded_once(
         .into_message();
     assert_eq!(
         message.datatype_location,
-        DatatypeLocation::Committed(StoredAddress::new(0x320))
+        DatatypeLocation::Committed(RelativeAddress::new(0x320))
     );
     assert_eq!(
         resolver.received.take(),
@@ -242,7 +242,7 @@ fn the_resolver_receives_each_shared_field_decoded_once(
                 SharedMessageRef {
                     version: 2,
                     ref_type: COMMITTED,
-                    location: SharedLocation::ObjectHeader(StoredAddress::new(0x320)),
+                    location: SharedLocation::ObjectHeader(RelativeAddress::new(0x320)),
                 },
                 MessageType::DATATYPE
             ),

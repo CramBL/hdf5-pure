@@ -3,8 +3,8 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use crate::__private as format_boundary;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::AttributeMessage;
 use crate::bytes;
@@ -183,8 +183,8 @@ impl DenseAttrs {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::StoredAddress;
-    /// use hdf5_pure_core::__private::StoredAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_format::{CharacterSet, Datatype, FormatError, StringPadding};
     /// use hdf5_pure_format::__private::{
     ///     AttributeMessage, Dataspace, DataspaceType, DatatypeLocation,
@@ -217,13 +217,13 @@ impl DenseAttrs {
     ///         Ok(b"b")
     ///     },
     /// )?;
-    /// let emitted = ready.build(StoredAddress::new(0x8000))?;
+    /// let emitted = ready.build(RelativeAddress::new(0x8000))?;
     /// assert_eq!(emitted.blob.len() as u64, reserved);
     /// # Ok::<(), FormatError>(())
     /// ```
     pub fn finalize<'a>(
         self,
-        mut address: impl FnMut(usize) -> Result<StoredAddress, FormatError>,
+        mut address: impl FnMut(usize) -> Result<RelativeAddress, FormatError>,
         mut payload: impl FnMut(usize) -> Result<&'a [u8], FormatError>,
     ) -> Result<DenseAttrPlan, FormatError> {
         let Self { mut plan, fixups } = self;
@@ -259,7 +259,7 @@ impl DenseAttrs {
                         for reference in resolved.chunks_exact(reference_size) {
                             defined_dense_attr_reference(
                                 widths,
-                                StoredAddress::new(bytes::read_offset_width(
+                                RelativeAddress::new(bytes::read_offset_width(
                                     reference,
                                     DENSE_ATTR_VL_ADDRESS_OFFSET,
                                     widths.offsets,
@@ -302,7 +302,7 @@ impl DenseAttrs {
     /// Returns the placement errors documented by [`DenseAttrPlan::place`].
     pub fn attribute_info(
         &self,
-        addresses: &[StoredAddress],
+        addresses: &[RelativeAddress],
     ) -> Result<AttributeInfoMessage, FormatError> {
         self.plan.placement_info(addresses)
     }
@@ -324,7 +324,7 @@ impl DenseAttrs {
     /// Returns the address errors documented by [`DenseAttrPlan::attribute_info_for_heap`].
     pub fn attribute_info_for_heap(
         &self,
-        heap_address: StoredAddress,
+        heap_address: RelativeAddress,
     ) -> Result<AttributeInfoMessage, FormatError> {
         self.plan.attribute_info_for_heap(heap_address)
     }
@@ -392,9 +392,9 @@ impl FixupRange {
 /// [`FormatError::AddressTooLarge`] if it exceeds `widths.offsets`.
 fn defined_dense_attr_reference(
     widths: FormatWidths,
-    address: StoredAddress,
+    address: RelativeAddress,
 ) -> Result<(), FormatError> {
-    if address.get() > StoredAddress::undefined(widths.offsets).get() {
+    if address.get() > RelativeAddress::undefined(widths.offsets).get() {
         return Err(FormatError::AddressTooLarge {
             address: address.get(),
             offset_size: widths.offsets.get(),

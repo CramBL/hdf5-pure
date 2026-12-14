@@ -15,7 +15,7 @@ use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::Layout;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::PhysicalAddress;
-use hdf5_pure::StoredAddress;
+use hdf5_pure::RelativeAddress;
 use hdf5_pure::UserblockSize;
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use libhdf5::types::VarLenUnicode;
@@ -69,7 +69,7 @@ fn libhdf5_recovers_and_reuses_new_file_aggregate_spare(
             assert!(address >= previous_end);
             previous_end = address.checked_add(length).unwrap();
             assert!(previous_end <= file.size() - userblock);
-            let _: StoredAddress = section.address();
+            let _: RelativeAddress = section.address();
             assert_eq!(section.address().get(), address);
             assert_eq!(section.length().get(), length);
         }

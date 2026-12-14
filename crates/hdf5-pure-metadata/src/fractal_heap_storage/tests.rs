@@ -3,10 +3,10 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::{BaseAddressExt, NonEmptyRange, ReadAt, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, NonEmptyRange, ReadAt, RelativeAddressExt};
 use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
-    StoredAddress,
+    RelativeAddress,
 };
 use hdf5_pure_format::__private::{
     self, AccessMode, BTREE_V2_HUGE_OBJECT, BTREE_V2_HUGE_OBJECT_DIRECT, FilterDescription,
@@ -64,7 +64,7 @@ fn stored_view<R: ReadAt<PhysicalAddress>>(reader: R, addresses: AddressMap) -> 
 
 fn collect_fractal_heap_storage(
     file_data: &[u8],
-    heap_header_address: StoredAddress,
+    heap_header_address: RelativeAddress,
 ) -> Result<FractalHeapStorage, FractalHeapStorageError> {
     collect_fractal_heap_storage_from_source(
         &stored_view(
@@ -85,9 +85,9 @@ fn storage_header() -> FractalHeapHeader {
         flags: 0,
         max_managed_object_size: 64,
         next_huge_object_id: 0,
-        btree_huge_objects_address: StoredAddress::new(u64::MAX),
+        btree_huge_objects_address: RelativeAddress::new(u64::MAX),
         free_space_in_managed_blocks: 0,
-        managed_block_free_space_manager_address: StoredAddress::new(u64::MAX),
+        managed_block_free_space_manager_address: RelativeAddress::new(u64::MAX),
         managed_space: 0,
         allocated_managed_space: 0,
         direct_block_allocation_iterator_offset: 0,
@@ -101,7 +101,7 @@ fn storage_header() -> FractalHeapHeader {
         max_direct_block_size: 1024,
         max_heap_size: 16,
         start_root_rows: 2,
-        root_block_address: StoredAddress::new(u64::MAX),
+        root_block_address: RelativeAddress::new(u64::MAX),
         current_rows_in_root_indirect_block: 0,
         filtering: FractalHeapFiltering::Unfiltered,
     }
@@ -175,15 +175,15 @@ fn allocation(
     start: u64,
     len: u64,
     kind: FractalHeapAllocation,
-) -> (NonEmptyRange<StoredAddress>, FractalHeapAllocation) {
+) -> (NonEmptyRange<RelativeAddress>, FractalHeapAllocation) {
     (
-        NonEmptyRange::new(StoredAddress::new(start), NonZeroU64::new(len).unwrap()).unwrap(),
+        NonEmptyRange::new(RelativeAddress::new(start), NonZeroU64::new(len).unwrap()).unwrap(),
         kind,
     )
 }
 
 fn collect_storage(file: &[u8]) -> Result<FractalHeapStorage, FractalHeapStorageError> {
-    collect_fractal_heap_storage(file, StoredAddress::new(STORAGE_HEAP_AT))
+    collect_fractal_heap_storage(file, RelativeAddress::new(STORAGE_HEAP_AT))
 }
 
 #[rstest::rstest]
@@ -192,7 +192,7 @@ fn collect_storage(file: &[u8]) -> Result<FractalHeapStorage, FractalHeapStorage
 fn checksummed_direct_ownership_requires_complete_checksum_validation(#[case] corrupt: bool) {
     let header = FractalHeapHeader {
         flags: hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,
-        root_block_address: StoredAddress::new(STORAGE_ROOT_AT),
+        root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
         managed_space: 128,
         allocated_managed_space: 128,
         ..storage_header()
@@ -213,7 +213,7 @@ fn checksummed_direct_ownership_requires_complete_checksum_validation(#[case] co
     };
     let result = collect_fractal_heap_storage_from_source(
         &stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
-        StoredAddress::new(STORAGE_HEAP_AT),
+        RelativeAddress::new(STORAGE_HEAP_AT),
         FORMAT_WIDTHS,
     );
     if corrupt {
@@ -240,7 +240,7 @@ fn checksummed_direct_ownership_requires_complete_checksum_validation(#[case] co
 #[test]
 fn ownership_reads_only_prefixes_of_unchecksummed_direct_blocks() {
     let header = FractalHeapHeader {
-        root_block_address: StoredAddress::new(STORAGE_ROOT_AT),
+        root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
         starting_block_size: 1 << 20,
         max_direct_block_size: 4 << 20,
         max_heap_size: 32,
@@ -261,7 +261,7 @@ fn ownership_reads_only_prefixes_of_unchecksummed_direct_blocks() {
     };
     let storage = collect_fractal_heap_storage_from_source(
         &stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
-        StoredAddress::new(STORAGE_HEAP_AT),
+        RelativeAddress::new(STORAGE_HEAP_AT),
         FORMAT_WIDTHS,
     )
     .unwrap();
@@ -382,7 +382,7 @@ fn storage_reads_preserve_block_extent_errors(
         0x780
     };
     let header = FractalHeapHeader {
-        root_block_address: StoredAddress::new(address),
+        root_block_address: RelativeAddress::new(address),
         current_rows_in_root_indirect_block: if indirect { 2 } else { 0 },
         managed_space: if indirect { 1024 } else { 128 },
         allocated_managed_space: 128,
@@ -409,7 +409,7 @@ fn storage_reads_preserve_block_extent_errors(
     );
     let error = collect_fractal_heap_storage_from_source(
         &stored,
-        StoredAddress::new(STORAGE_HEAP_AT),
+        RelativeAddress::new(STORAGE_HEAP_AT),
         FORMAT_WIDTHS,
     )
     .unwrap_err();
@@ -439,7 +439,7 @@ fn region_traversal_reads_managed_objects_at_the_effective_base(
     const DIRECT: u64 = 0x1400;
     const NESTED: u64 = 0x1000;
     let mut header = storage_header();
-    header.root_block_address = StoredAddress::new(STORAGE_ROOT_AT);
+    header.root_block_address = RelativeAddress::new(STORAGE_ROOT_AT);
     header.current_rows_in_root_indirect_block = rows;
     let offset = if rows == 6 {
         storage_layout(&header).row_offset(5).unwrap()
@@ -495,7 +495,7 @@ fn region_traversal_reads_managed_objects_at_the_effective_base(
     let buffered = HeapObjectReader::new(
         HeapSource::resident(PhysicalBytes::new(&physical, addresses).stored().unwrap()),
         &header,
-        StoredAddress::new(STORAGE_HEAP_AT),
+        RelativeAddress::new(STORAGE_HEAP_AT),
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
@@ -506,7 +506,7 @@ fn region_traversal_reads_managed_objects_at_the_effective_base(
     let streamed = HeapObjectReader::new(
         HeapSource::new(&stored),
         &header,
-        StoredAddress::new(STORAGE_HEAP_AT),
+        RelativeAddress::new(STORAGE_HEAP_AT),
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
@@ -521,7 +521,7 @@ fn region_traversal_reads_managed_objects_at_the_effective_base(
 #[case::indirect(true)]
 fn ownership_regions_reject_a_wrong_heap_backlink(#[case] indirect: bool) {
     let header = FractalHeapHeader {
-        root_block_address: StoredAddress::new(STORAGE_ROOT_AT),
+        root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
         current_rows_in_root_indirect_block: if indirect { 2 } else { 0 },
         managed_space: if indirect { 1024 } else { 128 },
         allocated_managed_space: 128,
@@ -600,7 +600,7 @@ fn tiny_objects_add_no_file_allocation() {
 #[test]
 fn a_direct_root_is_one_full_block_for_all_managed_and_tiny_objects() {
     let header = FractalHeapHeader {
-        root_block_address: StoredAddress::new(STORAGE_ROOT_AT),
+        root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
         managed_space: 128,
         allocated_managed_space: 128,
         managed_objects_count: 3,
@@ -622,7 +622,7 @@ fn a_direct_root_is_one_full_block_for_all_managed_and_tiny_objects() {
             &bytes_reader(&file),
             AddressMap::from_effective_base(BaseAddress::ZERO),
         ),
-        StoredAddress::new(STORAGE_HEAP_AT),
+        RelativeAddress::new(STORAGE_HEAP_AT),
         FORMAT_WIDTHS,
     )
     .unwrap();
@@ -648,7 +648,7 @@ fn an_indirect_root_reports_every_direct_and_nested_indirect_block_once() {
     const CHILD_INDIRECT: u64 = 0x1000;
     const DIRECT_B: u64 = 0x1400;
     let header = FractalHeapHeader {
-        root_block_address: StoredAddress::new(STORAGE_ROOT_AT),
+        root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
         current_rows_in_root_indirect_block: 6,
         managed_space: 16 * 1024,
         allocated_managed_space: 256,
@@ -720,7 +720,7 @@ fn an_indirect_root_reports_every_direct_and_nested_indirect_block_once() {
 fn an_indirect_block_with_a_bad_checksum_is_rejected() {
     const DIRECT: u64 = 0x800;
     let header = FractalHeapHeader {
-        root_block_address: StoredAddress::new(STORAGE_ROOT_AT),
+        root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
         current_rows_in_root_indirect_block: 2,
         managed_space: 1024,
         allocated_managed_space: 128,
@@ -751,7 +751,7 @@ fn an_indirect_block_with_a_bad_checksum_is_rejected() {
 fn duplicate_managed_child_addresses_are_rejected() {
     const CHILD: u64 = 0x800;
     let header = FractalHeapHeader {
-        root_block_address: StoredAddress::new(STORAGE_ROOT_AT),
+        root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
         current_rows_in_root_indirect_block: 2,
         managed_space: 1024,
         allocated_managed_space: 256,
@@ -775,7 +775,7 @@ fn duplicate_managed_child_addresses_are_rejected() {
 #[test]
 fn a_truncated_direct_block_is_rejected_as_a_truncated_allocation() {
     let header = FractalHeapHeader {
-        root_block_address: StoredAddress::new(0x780),
+        root_block_address: RelativeAddress::new(0x780),
         managed_space: 128,
         allocated_managed_space: 128,
         ..storage_header()
@@ -798,7 +798,7 @@ fn a_truncated_direct_block_is_rejected_as_a_truncated_allocation() {
 #[test]
 fn a_truncated_indirect_block_is_rejected_as_a_truncated_allocation() {
     let header = FractalHeapHeader {
-        root_block_address: StoredAddress::new(0x780),
+        root_block_address: RelativeAddress::new(0x780),
         current_rows_in_root_indirect_block: 2,
         managed_space: 1024,
         ..storage_header()
@@ -827,7 +827,7 @@ fn a_filtered_direct_root_is_owned_at_its_stored_sizes() {
     let header = filtered_header(
         FractalHeapHeader {
             flags: hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,
-            root_block_address: StoredAddress::new(STORAGE_ROOT_AT),
+            root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
             managed_space: 128,
             allocated_managed_space: 128,
             managed_objects_count: 1,
@@ -846,7 +846,7 @@ fn a_filtered_direct_root_is_owned_at_its_stored_sizes() {
 
     let storage = collect_fractal_heap_storage_from_source(
         &stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
-        StoredAddress::new(STORAGE_HEAP_AT),
+        RelativeAddress::new(STORAGE_HEAP_AT),
         FORMAT_WIDTHS,
     )
     .unwrap();
@@ -883,7 +883,7 @@ fn a_filtered_indirect_root_owns_its_children_at_their_stored_sizes() {
     const DIRECT_B: u64 = 0x1400;
     let header = filtered_header(
         FractalHeapHeader {
-            root_block_address: StoredAddress::new(STORAGE_ROOT_AT),
+            root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
             current_rows_in_root_indirect_block: 6,
             managed_space: 16 * 1024,
             allocated_managed_space: 256,
@@ -1020,7 +1020,7 @@ fn filtered_huge_ownership_uses_encoded_extents_without_reading_payloads(
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base.to_u64()));
     let storage = collect_fractal_heap_storage_from_source(
         &stored_view(&source, addresses),
-        StoredAddress::new(STORAGE_HEAP_AT),
+        RelativeAddress::new(STORAGE_HEAP_AT),
         FORMAT_WIDTHS,
     )
     .unwrap();
@@ -1075,7 +1075,7 @@ fn filtered_huge_ownership_uses_encoded_extents_without_reading_payloads(
 
 #[rstest::rstest]
 #[case::count(|fixture: &mut FilteredHugeStorage| fixture.header.huge_objects_count = 2)]
-#[case::missing_tracker(|fixture: &mut FilteredHugeStorage| fixture.header.btree_huge_objects_address = StoredAddress::new(u64::MAX))]
+#[case::missing_tracker(|fixture: &mut FilteredHugeStorage| fixture.header.btree_huge_objects_address = RelativeAddress::new(u64::MAX))]
 #[case::encoded_accounting(|fixture: &mut FilteredHugeStorage| fixture.header.huge_objects_size = 17 + 19 + 23)]
 #[case::decoded_accounting(|fixture: &mut FilteredHugeStorage| fixture.header.huge_objects_size += 1)]
 #[case::duplicate_payload(|fixture: &mut FilteredHugeStorage| fixture.records[1][..FILTERED_HUGE_ENCODED_AT].copy_from_slice(&0x1000u64.to_le_bytes()))]
@@ -1333,7 +1333,7 @@ impl FilteredHugeStorage {
                 } else {
                     7
                 },
-                btree_huge_objects_address: StoredAddress::new(FILTERED_HUGE_TREE),
+                btree_huge_objects_address: RelativeAddress::new(FILTERED_HUGE_TREE),
                 huge_objects_count: 3,
                 huge_objects_size: 1000 + 2000 + 3000,
                 ..storage_header()
@@ -1347,7 +1347,7 @@ impl FilteredHugeStorage {
             }]),
         );
         if managed {
-            header.root_block_address = StoredAddress::new(STORAGE_ROOT_AT);
+            header.root_block_address = RelativeAddress::new(STORAGE_ROOT_AT);
             header.managed_space = 128;
             header.allocated_managed_space = 128;
             header.managed_objects_count = 1;
@@ -1506,7 +1506,7 @@ fn a_filter_without_a_decoder_makes_the_heap_an_unsupported_owner() {
     let block = direct_block(0, 128);
     let header = filtered_header(
         FractalHeapHeader {
-            root_block_address: StoredAddress::new(STORAGE_ROOT_AT),
+            root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
             managed_space: 128,
             allocated_managed_space: 128,
             ..storage_header()
@@ -1597,7 +1597,7 @@ fn malformed_filtered_direct_blocks_are_rejected(#[case] damage: FilteredDamage)
     let header = filtered_header(
         FractalHeapHeader {
             flags: hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,
-            root_block_address: StoredAddress::new(root_at),
+            root_block_address: RelativeAddress::new(root_at),
             current_rows_in_root_indirect_block: if indirect { 2 } else { 0 },
             managed_space: if indirect { 1024 } else { 128 },
             allocated_managed_space: if indirect { 256 } else { 128 },
@@ -1759,7 +1759,7 @@ fn managed_fsm_ownership_includes_reserved_capacity(#[case] spare: u64, #[case] 
     let source = stored_view(&inner, addresses);
     let result = collect_fractal_heap_storage_from_source(
         &source,
-        StoredAddress::new(STORAGE_HEAP_AT),
+        RelativeAddress::new(STORAGE_HEAP_AT),
         FORMAT_WIDTHS,
     )
     .unwrap();
@@ -1795,7 +1795,7 @@ fn managed_fsm_ownership_reads_only_used_section_list_bytes() {
     };
     let storage = collect_fractal_heap_storage_from_source(
         &stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
-        StoredAddress::new(STORAGE_HEAP_AT),
+        RelativeAddress::new(STORAGE_HEAP_AT),
         FORMAT_WIDTHS,
     )
     .unwrap();
@@ -1908,7 +1908,7 @@ fn managed_fsm_ownership_rejects_overlapping_reserved_capacity(#[case] manager_h
         },
     )
     .unwrap();
-    header.root_block_address = StoredAddress::new(MANAGED_FSSE_AT + used);
+    header.root_block_address = RelativeAddress::new(MANAGED_FSSE_AT + used);
     place_storage_header(&mut file, &header);
     place(
         &mut file,
@@ -1944,8 +1944,8 @@ fn managed_fsm_ownership_rejects_inconsistent_header_fields(
 
 fn managed_fsm_image(spare: u64) -> (Vec<u8>, u64) {
     let header = FractalHeapHeader {
-        managed_block_free_space_manager_address: StoredAddress::new(MANAGED_FSM_AT),
-        root_block_address: StoredAddress::new(STORAGE_ROOT_AT),
+        managed_block_free_space_manager_address: RelativeAddress::new(MANAGED_FSM_AT),
+        root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
         managed_space: 128,
         allocated_managed_space: 128,
         free_space_in_managed_blocks: 16,
@@ -2002,7 +2002,7 @@ const FSM_EXPAND_PERCENT: u16 = 120;
 fn encoded_huge_record(address: u64, length: u64, id: u64) -> Vec<u8> {
     let mut bytes = Vec::new();
     HugeObjectRecord {
-        address: StoredAddress::new(address),
+        address: RelativeAddress::new(address),
         length,
         id,
     }
@@ -2033,7 +2033,7 @@ fn a_huge_object_index_contributes_all_nodes_and_payloads() {
         encoded_huge_record(PAYLOAD_C, 41, 3),
     ];
     let header = FractalHeapHeader {
-        btree_huge_objects_address: StoredAddress::new(TREE),
+        btree_huge_objects_address: RelativeAddress::new(TREE),
         huge_objects_size: 31 + 37 + 41,
         huge_objects_count: 3,
         ..storage_header()
@@ -2119,7 +2119,7 @@ fn a_direct_huge_object_tree_still_contributes_its_payload() {
     record.extend_from_slice(&29u64.to_le_bytes());
     let header = FractalHeapHeader {
         heap_id_length: 17,
-        btree_huge_objects_address: StoredAddress::new(TREE),
+        btree_huge_objects_address: RelativeAddress::new(TREE),
         huge_objects_size: 29,
         huge_objects_count: 1,
         ..storage_header()
@@ -2188,7 +2188,7 @@ fn mixed_managed_huge_and_manager_allocations_are_exact(#[case] direct: bool, #[
         },
     )
     .unwrap();
-    header.btree_huge_objects_address = StoredAddress::new(TREE);
+    header.btree_huge_objects_address = RelativeAddress::new(TREE);
     header.huge_objects_count = 1;
     header.huge_objects_size = PAYLOAD_LEN;
     let (tree_type, record_size, record) = if direct {
@@ -2261,7 +2261,7 @@ fn overlapping_owned_allocations_are_rejected() {
     record.extend_from_slice(&32u64.to_le_bytes());
     let header = FractalHeapHeader {
         heap_id_length: 17,
-        btree_huge_objects_address: StoredAddress::new(TREE),
+        btree_huge_objects_address: RelativeAddress::new(TREE),
         huge_objects_size: 32,
         huge_objects_count: 1,
         ..storage_header()

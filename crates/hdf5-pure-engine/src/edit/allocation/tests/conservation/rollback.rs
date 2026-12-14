@@ -4,7 +4,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpacePageSize;
@@ -326,7 +326,7 @@ pub(super) fn force_tail(path: &Path) {
     let (extension, mut info) = WriteEngine::extension_fsinfo(&BytesSource::new(&bytes), &context)
         .unwrap()
         .unwrap();
-    info.manager_addrs.fill(DecodedStoredAddress::Undefined);
+    info.manager_addrs.fill(DecodedRelativeAddress::Undefined);
     let encoded = super::format::write::FileSpaceInfo::new(context.widths(), &info)
         .unwrap()
         .to_bytes()

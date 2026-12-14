@@ -110,7 +110,7 @@ proptest! {
         let (mut paged, freed, old_blocks) = fragmented_state(&fragments, page_size);
         paged.finish_seed();
         let quarters: u64 = fragments.iter().map(|&(_, quarters)| quarters).sum();
-        let eoa = StoredAddress::new(page_size + quarters * page_size / 4);
+        let eoa = RelativeAddress::new(page_size + quarters * page_size / 4);
         let threshold = threshold_quarters * page_size / 4;
         let (post, actual_eoa) = paged.post_free(ByteLength::new(threshold), eoa, freed.clone(), old_blocks.clone());
         let mut reference = PagedPostFree {
@@ -169,11 +169,11 @@ fn adjacent_completed_pages_retain_individual_threshold_admission(
     ];
     let (post, eoa) = paged.post_free(
         ByteLength::new(threshold),
-        StoredAddress::new(4 * PAGE),
+        RelativeAddress::new(4 * PAGE),
         freed,
         [],
     );
-    assert_eq!(eoa, StoredAddress::new(expected_eoa));
+    assert_eq!(eoa, RelativeAddress::new(expected_eoa));
     assert_eq!(paged_sections(&post), expected);
 }
 
@@ -350,9 +350,9 @@ pub(super) fn normalize_reference(
 pub(super) fn release_reference(
     post: &mut PagedPostFree,
     threshold: u64,
-    eoa: StoredAddress,
+    eoa: RelativeAddress,
     extents: Vec<(Extent, FreeClass)>,
-) -> StoredAddress {
+) -> RelativeAddress {
     let mut dropped = release_each_reference(post, threshold, extents.iter().copied());
     let page_size = post.page_size.get();
     if threshold > page_size {
@@ -365,7 +365,7 @@ pub(super) fn release_reference(
                     && !dropped_extents.contains(extent)
             })
             .flat_map(|extent| [extent.start().get(), extent.end().get() - 1])
-            .map(|addr| StoredAddress::new(addr / page_size * page_size))
+            .map(|addr| RelativeAddress::new(addr / page_size * page_size))
             .filter_map(|page| Extent::new(page, ByteLength::new(page_size)))
             .filter(|&page| {
                 [&post.meta, &post.raw, &post.dead]

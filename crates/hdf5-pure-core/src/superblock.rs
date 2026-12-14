@@ -1,5 +1,5 @@
 use crate::address::BaseAddress;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::error::FormatError;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
@@ -9,7 +9,7 @@ use crate::width::OffsetWidth;
 /// The encoding version and file consistency flags are stored together in [`SuperblockStatus`].
 ///
 /// The [base address](Self::base_address) and [end-of-file address](Self::eof_address) are
-/// absolute file addresses. The other address fields hold base-relative [`StoredAddress`]
+/// absolute file addresses. The other address fields hold base-relative [`RelativeAddress`]
 /// values. The reader interprets those values in the opened image's address context when
 /// locating metadata in the physical source.
 /// For a relocated image, the reader derives the effective base and end-of-file position by
@@ -42,8 +42,8 @@ pub struct Superblock {
     /// Root group object-header address relative to the HDF5 base address.
     ///
     /// Versions 0 and 1 store this address in the root symbol-table entry. Versions 2 and 3
-    /// store it directly in the superblock. [`StoredAddress::get`] returns the encoded value.
-    pub root_group_address: StoredAddress,
+    /// store it directly in the superblock. [`RelativeAddress::get`] returns the encoded value.
+    pub root_group_address: RelativeAddress,
     /// Group leaf node K (v0/v1 only).
     pub group_leaf_node_k: Option<u16>,
     /// Group internal node K (v0/v1 only).
@@ -51,11 +51,11 @@ pub struct Superblock {
     /// Indexed storage internal node K (v1 only).
     pub indexed_storage_internal_node_k: Option<u16>,
     /// Free-space address relative to the HDF5 base address, in versions 0 and 1.
-    pub free_space_address: Option<StoredAddress>,
+    pub free_space_address: Option<RelativeAddress>,
     /// Driver information block address relative to the HDF5 base address, in versions 0 and 1.
-    pub driver_info_address: Option<StoredAddress>,
+    pub driver_info_address: Option<RelativeAddress>,
     /// Superblock extension address relative to the HDF5 base address, in versions 2 and 3.
-    pub superblock_extension_address: Option<StoredAddress>,
+    pub superblock_extension_address: Option<RelativeAddress>,
     /// Jenkins lookup3 checksum (v2/v3 only).
     pub checksum: Option<u32>,
 }
@@ -119,7 +119,7 @@ pub struct SuperblockFields {
     /// The address of the first byte past the HDF5 data.
     pub eof_address: u64,
     /// The address of the root group's object header.
-    pub root_group_address: StoredAddress,
+    pub root_group_address: RelativeAddress,
     /// The group leaf node K for versions 0 and 1.
     pub group_leaf_node_k: Option<u16>,
     /// The group internal node K for versions 0 and 1.
@@ -127,11 +127,11 @@ pub struct SuperblockFields {
     /// The indexed storage internal node K for version 1.
     pub indexed_storage_internal_node_k: Option<u16>,
     /// The free-space address for versions 0 and 1.
-    pub free_space_address: Option<StoredAddress>,
+    pub free_space_address: Option<RelativeAddress>,
     /// The driver information block address for versions 0 and 1.
-    pub driver_info_address: Option<StoredAddress>,
+    pub driver_info_address: Option<RelativeAddress>,
     /// The superblock extension address for versions 2 and 3.
-    pub superblock_extension_address: Option<StoredAddress>,
+    pub superblock_extension_address: Option<RelativeAddress>,
     /// The Jenkins lookup3 checksum for versions 2 and 3.
     pub checksum: Option<u32>,
 }
@@ -392,7 +392,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::address::{BaseAddressExt, StoredAddressExt};
+    use crate::address::{BaseAddressExt, RelativeAddressExt};
 
     #[rstest]
     #[case::version_zero_high_flags(
@@ -582,7 +582,7 @@ mod tests {
             length_size: LengthWidth::Eight,
             base_address: BaseAddress::ZERO,
             eof_address: 4096,
-            root_group_address: StoredAddress::ZERO,
+            root_group_address: RelativeAddress::ZERO,
             group_leaf_node_k: None,
             group_internal_node_k: None,
             indexed_storage_internal_node_k: None,

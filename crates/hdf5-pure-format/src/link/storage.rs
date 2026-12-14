@@ -13,7 +13,7 @@ use core::error::Error;
 use core::fmt;
 
 use super::creation_order::LinkCreationPolicy;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::codec::{DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::datatype::CharacterSet;
@@ -196,7 +196,7 @@ impl GroupLinkStorage {
     pub fn set_hard_target(
         &mut self,
         name: &[u8],
-        address: StoredAddress,
+        address: RelativeAddress,
     ) -> Result<bool, LinkStorageError> {
         let offset_width = self.offset_width();
         let Some(link) = self.links.iter_mut().find(|link| link.name() == name) else {
@@ -223,9 +223,9 @@ impl GroupLinkStorage {
     /// [`LinkStorageError::Format`] for an address wider than the stored encoding width.
     pub fn use_dense_storage(
         &mut self,
-        heap: StoredAddress,
-        name_index: StoredAddress,
-        creation_index: Option<StoredAddress>,
+        heap: RelativeAddress,
+        name_index: RelativeAddress,
+        creation_index: Option<RelativeAddress>,
     ) -> Result<(), LinkStorageError> {
         if creation_index.is_some() != self.creation_order.is_indexed() {
             return Err(LinkStorageError::StorageAddresses);
@@ -403,7 +403,7 @@ impl OwnedLink {
     /// [`LinkStorageError::NotHardLink`] for a soft or external link.
     pub fn set_hard_target(
         &mut self,
-        address: StoredAddress,
+        address: RelativeAddress,
         offset_width: OffsetWidth,
     ) -> Result<(), LinkStorageError> {
         required_address(address, offset_width)?;
@@ -645,7 +645,7 @@ pub enum OwnedLinkTarget {
     /// Refers to an object header in the same file.
     Hard {
         /// The stored object-header address.
-        object_header_address: StoredAddress,
+        object_header_address: RelativeAddress,
     },
     /// Refers to a symbolic path.
     Indirect(Box<OwnedSymbolicLinkTarget>),
@@ -917,7 +917,7 @@ impl From<LinkProjectionError> for LinkStorageError {
 /// Returns [`LinkStorageError::UndefinedAddress`] for the width's undefined value and
 /// [`LinkStorageError::Format`] for an address wider than `offset_width`.
 fn required_address(
-    address: StoredAddress,
+    address: RelativeAddress,
     offset_width: OffsetWidth,
 ) -> Result<(), LinkStorageError> {
     if address.get() > width::offset_width_max(offset_width) {

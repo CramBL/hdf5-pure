@@ -4,7 +4,7 @@
 //! `crates/crosscheck/tests/main/file_space.rs`.
 
 use hdf5_pure::AttrValue;
-use hdf5_pure::DecodedStoredAddress;
+use hdf5_pure::DecodedRelativeAddress;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpacePageSize;
@@ -60,7 +60,7 @@ fn created_page_metadata_tail_survives_reopen_and_reuse(
         let file = File::open(&path).unwrap();
         assert_eq!(
             file.file_space_info().unwrap().unwrap().manager_addrs[0],
-            DecodedStoredAddress::Undefined
+            DecodedRelativeAddress::Undefined
         );
         let pages = if raw_len == 511 { 2 } else { 3 };
         assert_eq!(file.file_size(), base + pages * page);
@@ -206,7 +206,7 @@ fn paged_metadata_only() {
     let f = File::open(&path).unwrap();
     let info = f.file_space_info().unwrap().unwrap();
     assert!(info.persist);
-    let Some(hdf5_pure::DecodedStoredAddress::Defined(eoa)) = info.eoa_pre_fsm else {
+    let Some(hdf5_pure::DecodedRelativeAddress::Defined(eoa)) = info.eoa_pre_fsm else {
         panic!("expected Defined eoa_pre_fsm");
     };
     assert_eq!(eoa.get() % PAGE, 0);
@@ -228,7 +228,7 @@ fn paged_chunked_roundtrip() {
     let f = File::open(&path).unwrap();
     let info = f.file_space_info().unwrap().unwrap();
     assert!(info.persist);
-    let Some(hdf5_pure::DecodedStoredAddress::Defined(eoa)) = info.eoa_pre_fsm else {
+    let Some(hdf5_pure::DecodedRelativeAddress::Defined(eoa)) = info.eoa_pre_fsm else {
         panic!("expected Defined eoa_pre_fsm");
     };
     assert_eq!(eoa.get() % PAGE, 0);
@@ -260,7 +260,7 @@ fn paged_exact_page_multiple_large_block() {
     // No large fragment: the generic-large manager (slot 6) is undefined.
     assert_eq!(
         f.file_space_info().unwrap().unwrap().manager_addrs[6],
-        hdf5_pure::DecodedStoredAddress::Undefined
+        hdf5_pure::DecodedRelativeAddress::Undefined
     );
 }
 

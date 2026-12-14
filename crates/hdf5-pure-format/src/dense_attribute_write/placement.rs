@@ -2,7 +2,7 @@ use alloc::borrow::Cow;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::address::{DecodedStoredAddress, StoredAddress};
+use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::attribute_info::{AttributeCreationOrderIndex, AttributeInfoMessage};
 use crate::btree::v2::write::{BTreeV2HeaderEncoding, BTreeV2NodeEncoding, BTreeV2Placement};
 use crate::btree::v2::{HugeObjectDirectRecord, HugeObjectRecord};
@@ -28,7 +28,7 @@ use super::geometry::DENSE_ATTR_HEAP_ID_LENGTH;
 /// [`DenseAttrPlan::block_lengths`] order. Alignment and page boundaries are chosen by the caller.
 pub struct DenseAttrPlacement<'a> {
     plan: &'a DenseAttrPlan,
-    addresses: Vec<StoredAddress>,
+    addresses: Vec<RelativeAddress>,
     managed: Vec<&'a [u8]>,
     heap: ManagedHeapPlacement<'a>,
     header: FractalHeapHeader,
@@ -42,7 +42,7 @@ pub struct DenseAttrPlacement<'a> {
 impl<'a> DenseAttrPlacement<'a> {
     pub(super) fn new(
         plan: &'a DenseAttrPlan,
-        addresses: &[StoredAddress],
+        addresses: &[RelativeAddress],
     ) -> Result<Self, FormatError> {
         let attributes = plan.attributes();
         let geometry = plan.geometry();
@@ -91,7 +91,7 @@ impl<'a> DenseAttrPlacement<'a> {
             heap.root_address(),
             huge_index
                 .as_ref()
-                .map_or(StoredAddress::undefined(widths.offsets), |index| {
+                .map_or(RelativeAddress::undefined(widths.offsets), |index| {
                     index.address
                 }),
         );
@@ -174,7 +174,7 @@ impl<'a> DenseAttrPlacement<'a> {
     /// Returns complete block addresses and lengths in serialization order.
     ///
     /// The order matches [`DenseAttrPlan::block_lengths`].
-    pub fn blocks(&self) -> impl ExactSizeIterator<Item = (StoredAddress, u64)> + '_ {
+    pub fn blocks(&self) -> impl ExactSizeIterator<Item = (RelativeAddress, u64)> + '_ {
         self.addresses
             .iter()
             .copied()
@@ -206,8 +206,8 @@ impl<'a> DenseAttrPlacement<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::FormatError;
     /// use hdf5_pure_format::__private::{dense_attrs_plan, DenseAttrCreationOrder, Encode};
     ///
@@ -216,7 +216,7 @@ impl<'a> DenseAttrPlacement<'a> {
     /// let addresses: Vec<_> = plan
     ///     .block_lengths()
     ///     .map(|length| {
-    ///         let address = StoredAddress::new(cursor);
+    ///         let address = RelativeAddress::new(cursor);
     ///         cursor += length + 64;
     ///         address
     ///     })
@@ -240,7 +240,7 @@ impl<'a> DenseAttrPlacement<'a> {
     pub fn block_encodings(
         &self,
     ) -> Result<
-        impl ExactSizeIterator<Item = (StoredAddress, DenseAttrBlockEncoding<'_>)> + '_,
+        impl ExactSizeIterator<Item = (RelativeAddress, DenseAttrBlockEncoding<'_>)> + '_,
         FormatError,
     > {
         let Self {
@@ -319,7 +319,7 @@ impl<'a> DenseAttrPlacement<'a> {
 impl DenseAttrPlan {
     pub(super) fn placement_info(
         &self,
-        addresses: &[StoredAddress],
+        addresses: &[RelativeAddress],
     ) -> Result<AttributeInfoMessage, FormatError> {
         let lengths = self.block_lengths();
         let expected = lengths.len();
@@ -349,8 +349,8 @@ impl DenseAttrPlan {
         AttributeInfoMessage::new(
             geometry.widths().offsets,
             geometry.indexes().next_index(),
-            DecodedStoredAddress::Defined(addresses[0]),
-            DecodedStoredAddress::Defined(addresses[name]),
+            DecodedRelativeAddress::Defined(addresses[0]),
+            DecodedRelativeAddress::Defined(addresses[name]),
             if geometry.indexes().indexed() {
                 AttributeCreationOrderIndex::Defined(addresses[creation])
             } else {
@@ -459,13 +459,13 @@ impl Sealed for DenseAttrBlockEncoding<'_> {}
 /// Metadata bytes are owned. Huge-object bytes are borrowed from the [`DenseAttrPlan`].
 pub struct DenseAttrBlock<'a> {
     /// The block's stored file address.
-    pub address: StoredAddress,
+    pub address: RelativeAddress,
     /// The complete encoded block, including framing where present.
     pub bytes: Cow<'a, [u8]>,
 }
 
 struct PlacedIndex<'a> {
-    address: StoredAddress,
+    address: RelativeAddress,
     placement: BTreeV2Placement<'a>,
     records: Vec<u8>,
 }
@@ -474,7 +474,7 @@ impl PlacedIndex<'_> {
     fn block_encodings(
         &self,
         length_width: LengthWidth,
-    ) -> Result<impl Iterator<Item = (StoredAddress, DenseAttrBlockEncoding<'_>)> + '_, FormatError>
+    ) -> Result<impl Iterator<Item = (RelativeAddress, DenseAttrBlockEncoding<'_>)> + '_, FormatError>
     {
         let header = self.placement.header_encoding(length_width)?;
         let nodes = self

@@ -10,7 +10,7 @@ use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
 use hdf5_pure::PhysicalAddress;
-use hdf5_pure::StoredAddress;
+use hdf5_pure::RelativeAddress;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileSpaceInfoFields;
 use hdf5_pure_format::__private::Encode;
@@ -399,7 +399,7 @@ fn persisted_or_reused_sections(path: &Path, persist: bool) -> Vec<(u64, u64)> {
                 .sections()
                 .iter()
                 .map(|section| {
-                    let _: StoredAddress = section.address();
+                    let _: RelativeAddress = section.address();
                     (section.address().get(), section.length().get())
                 })
                 .collect::<Vec<_>>()

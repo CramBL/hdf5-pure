@@ -4,7 +4,7 @@ use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::DecodeFrame;
@@ -41,7 +41,7 @@ const BTREE_SOHM_INDEX_TYPE: u8 = 7;
 /// [`FormatError::DataSizeMismatch`] if its record size differs from [`SohmRecord::encoded_len`].
 /// Propagates source and parser errors while reading the index and its records.
 pub fn read_index_records_from_source(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     index: &SohmIndexHeader,
     widths: FormatWidths,
 ) -> Result<Vec<SohmRecord>, FormatError> {
@@ -67,7 +67,7 @@ pub fn read_index_records_from_source(
 ///
 /// Returns errors from [`SohmTable::read_from_source`].
 pub fn read_table_from_source(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     message: &SharedMessageTableMessage,
     offset_width: OffsetWidth,
 ) -> Result<SohmTable, FormatError> {
@@ -111,7 +111,7 @@ pub(crate) fn read_heap_message(
 ///
 /// Returns the errors of [`read_heap_message`], and source errors if a read fails.
 pub(crate) fn read_heap_message_from_source(
-    source: &dyn ReadAt<StoredAddress>,
+    source: &dyn ReadAt<RelativeAddress>,
     access_mode: AccessMode,
     table: &SohmTable,
     message_type: MessageType,
@@ -179,7 +179,7 @@ impl SohmBTreeIndex {
     /// [`SohmRecord::decode_frame`].
     fn read_records(
         &self,
-        source: &(impl ReadAt<StoredAddress> + ?Sized),
+        source: &(impl ReadAt<RelativeAddress> + ?Sized),
     ) -> Result<Vec<SohmRecord>, FormatError> {
         let Self {
             header,
@@ -205,7 +205,7 @@ impl SohmBTreeIndex {
 pub(super) fn index_for_read(
     table: &SohmTable,
     message_type: MessageType,
-) -> Result<(&SohmIndexHeader, StoredAddress), FormatError> {
+) -> Result<(&SohmIndexHeader, RelativeAddress), FormatError> {
     let index = table
         .index_for(message_type)
         .ok_or(FormatError::SohmIndexMissing(message_type.to_u16()))?;

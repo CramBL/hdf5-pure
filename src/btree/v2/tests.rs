@@ -8,7 +8,9 @@ use test_util::image::Image;
 use test_util::widths::Widths;
 
 use super::*;
-use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
+use crate::address::{
+    AddressMap, BaseAddress, BaseAddressExt, RelativeAddress, RelativeAddressExt,
+};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::source::{
@@ -57,13 +59,13 @@ fn storage_walk_matches_memory_and_seek_sources() {
     let seek = ReadSeekSource::new(Cursor::new(tree.file.clone())).unwrap();
     let memory_extents = collect_btree_v2_storage_extents(
         &crate::source::zero_base_source(&memory),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap();
     let seek_extents = collect_btree_v2_storage_extents(
         &crate::source::zero_base_source(&seek),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap();
@@ -97,7 +99,7 @@ fn streaming_btree_matches_buffered() {
     let mem = BytesSource::new(&file_data);
     let hdr_mem = BTreeV2Header::parse_from_source(
         &crate::source::zero_base_source(&mem),
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         FORMAT_WIDTHS,
     )
     .unwrap();
@@ -115,7 +117,7 @@ fn streaming_btree_matches_buffered() {
     let seek = ReadSeekSource::new(Cursor::new(file_data)).unwrap();
     let hdr_seek = BTreeV2Header::parse_from_source(
         &crate::source::zero_base_source(&seek),
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         FORMAT_WIDTHS,
     )
     .unwrap();

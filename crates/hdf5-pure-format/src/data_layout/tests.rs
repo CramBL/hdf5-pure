@@ -11,7 +11,7 @@ use super::layout::{
     LAYOUT_VERSION_4,
 };
 use super::*;
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::bytes::UnexpectedEof;
 use crate::chunk_record::ChunkRecord;
 use crate::codec::{DecodeFrame, DecodePrefix, Encode};
@@ -57,7 +57,7 @@ fn v3_contiguous() {
     assert_eq!(
         layout,
         DataLayout::Contiguous {
-            address: Some(StoredAddress::new(0x1000)),
+            address: Some(RelativeAddress::new(0x1000)),
             size: 256,
         }
     );
@@ -98,7 +98,7 @@ fn v3_chunked() {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![100, 200, 8],
             index: ChunkIndexLayout::BTreeV1 {
-                address: Some(StoredAddress::new(0x2000))
+                address: Some(RelativeAddress::new(0x2000))
             },
         }
     );
@@ -131,7 +131,7 @@ fn v4_contiguous() {
     assert_eq!(
         layout,
         DataLayout::Contiguous {
-            address: Some(StoredAddress::new(0x5000)),
+            address: Some(RelativeAddress::new(0x5000)),
             size: 512,
         }
     );
@@ -184,7 +184,7 @@ fn single_chunk_fields_preserve_independent_widths(
                 }
     );
     let record = allocated.then_some(ChunkRecord {
-        address: StoredAddress::new(0x4567),
+        address: RelativeAddress::new(0x4567),
         stored_size: 0x2345,
         filter_mask: 0x3344_aabb,
     });
@@ -233,7 +233,7 @@ fn array_address_fields_preserve_selected_offset_width(
     let start = test_util::data_layout::ONE_DIMENSION_INDEX_INFO_OFFSET + info_length;
     assert_eq!(field.range(), start..start + usize::from(offsets.get()));
     let encoded = field
-        .encode(allocated.then_some(StoredAddress::new(0x3456)))
+        .encode(allocated.then_some(RelativeAddress::new(0x3456)))
         .unwrap();
     let expected =
         test_util::data_layout::array_chunk(fixture_widths, index, allocated.then_some(0x3456));
@@ -268,7 +268,7 @@ fn single_chunk_fields_encode_exact_width_limits(
     };
     let encoded = field
         .encode(Some(ChunkRecord {
-            address: StoredAddress::new(address),
+            address: RelativeAddress::new(address),
             stored_size: size,
             filter_mask: u32::MAX,
         }))
@@ -312,7 +312,7 @@ fn single_chunk_fields_reject_unrepresentable_records(
         panic!("expected Single Chunk fields");
     };
     let Err(error) = field.encode(Some(ChunkRecord {
-        address: StoredAddress::new(address),
+        address: RelativeAddress::new(address),
         stored_size,
         filter_mask: 0,
     })) else {
@@ -369,7 +369,7 @@ fn v4_chunked_dimension_width_is_preserved(#[case] dim_size_encoded_length: u8, 
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![dim],
             index: ChunkIndexLayout::Implicit {
-                address: Some(StoredAddress::new(0x3000))
+                address: Some(RelativeAddress::new(0x3000))
             },
         }
     );
@@ -406,7 +406,7 @@ fn v4_chunked_single_chunk_no_filters() {
             chunk_dimensions: vec![64],
             index: ChunkIndexLayout::SingleChunk {
                 filtered: None,
-                address: Some(StoredAddress::new(0x3000)),
+                address: Some(RelativeAddress::new(0x3000)),
             },
         }
     );
@@ -432,7 +432,7 @@ fn v4_chunked_single_chunk_with_filters() {
                     filtered_size: 1024,
                     filter_mask: 3,
                 }),
-                address: Some(StoredAddress::new(0x3000)),
+                address: Some(RelativeAddress::new(0x3000)),
             },
         }
     );
@@ -452,7 +452,7 @@ fn v4_chunked_implicit_index_ignores_the_filter_flag() {
             flags: ChunkedLayoutFlags::new(SINGLE_INDEX_WITH_FILTER),
             chunk_dimensions: vec![64],
             index: ChunkIndexLayout::Implicit {
-                address: Some(StoredAddress::new(0x3000))
+                address: Some(RelativeAddress::new(0x3000))
             },
         }
     );
@@ -469,7 +469,7 @@ fn v4_chunked_fixed_array_skips_page_bits() {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![64],
             index: ChunkIndexLayout::FixedArray {
-                address: Some(StoredAddress::new(0x3000))
+                address: Some(RelativeAddress::new(0x3000))
             },
         }
     );
@@ -487,7 +487,7 @@ fn v4_chunked_extensible_array_retains_creation_parameters() {
             chunk_dimensions: vec![64],
             index: ChunkIndexLayout::ExtensibleArray {
                 creation: ExtensibleArrayCreationParameters::canonical(),
-                address: Some(StoredAddress::new(0x3000))
+                address: Some(RelativeAddress::new(0x3000))
             },
         }
     );
@@ -521,7 +521,7 @@ fn extensible_array_address_framing_tracks_dimension_width(
         panic!("expected Extensible Array layout");
     };
     assert_eq!(chunk_dimensions, [4, 4]);
-    assert_eq!(address, Some(StoredAddress::new(0x1234)));
+    assert_eq!(address, Some(RelativeAddress::new(0x1234)));
     let error = DataLayout::decode_frame(&bytes[..bytes.len() - 1], widths).unwrap_err();
     assert_eq!(
         error,
@@ -545,7 +545,7 @@ fn v4_chunked_btree_v2_skips_node_parameters() {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![64],
             index: ChunkIndexLayout::BTreeV2 {
-                address: Some(StoredAddress::new(0x3000))
+                address: Some(RelativeAddress::new(0x3000))
             },
         }
     );
@@ -623,7 +623,7 @@ fn v3_contiguous_4byte_offsets() {
     assert_eq!(
         layout,
         DataLayout::Contiguous {
-            address: Some(StoredAddress::new(0x800)),
+            address: Some(RelativeAddress::new(0x800)),
             size: 24,
         }
     );
@@ -661,7 +661,7 @@ fn a_chunked_layout_uses_the_minimum_width_of_its_largest_dimension(
         element_size,
         ChunkIndexV4::SingleChunk {
             filtered: None,
-            address: Some(StoredAddress::new(0x1000)),
+            address: Some(RelativeAddress::new(0x1000)),
         },
         WIDTHS_8_8,
     )
@@ -737,24 +737,24 @@ fn a_chunked_layout_reports_truncated_dimensions(#[case] width: u8) {
 
 #[rstest]
 #[case::single_chunk(
-    ChunkIndexV4::SingleChunk { filtered: None, address: Some(StoredAddress::new(0x1000)) },
+    ChunkIndexV4::SingleChunk { filtered: None, address: Some(RelativeAddress::new(0x1000)) },
     ChunkedLayoutFlags::NONE,
-    ChunkIndexLayout::SingleChunk { filtered: None, address: Some(StoredAddress::new(0x1000)) }
+    ChunkIndexLayout::SingleChunk { filtered: None, address: Some(RelativeAddress::new(0x1000)) }
 )]
 #[case::filtered_single_chunk(
-    ChunkIndexV4::SingleChunk { filtered: Some(FILTERED), address: Some(StoredAddress::new(0x1000)) },
+    ChunkIndexV4::SingleChunk { filtered: Some(FILTERED), address: Some(RelativeAddress::new(0x1000)) },
     ChunkedLayoutFlags::new(SINGLE_INDEX_WITH_FILTER),
-    ChunkIndexLayout::SingleChunk { filtered: Some(FILTERED), address: Some(StoredAddress::new(0x1000)) }
+    ChunkIndexLayout::SingleChunk { filtered: Some(FILTERED), address: Some(RelativeAddress::new(0x1000)) }
 )]
 #[case::fixed_array(
-    ChunkIndexV4::FixedArray { page_bits: FIXED_ARRAY_PAGE_BITS, address: Some(StoredAddress::new(0x1000)) },
+    ChunkIndexV4::FixedArray { page_bits: FIXED_ARRAY_PAGE_BITS, address: Some(RelativeAddress::new(0x1000)) },
     ChunkedLayoutFlags::NONE,
-    ChunkIndexLayout::FixedArray { address: Some(StoredAddress::new(0x1000)) }
+    ChunkIndexLayout::FixedArray { address: Some(RelativeAddress::new(0x1000)) }
 )]
 #[case::extensible_array(
-    ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(StoredAddress::new(0x1000)) },
+    ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(RelativeAddress::new(0x1000)) },
     ChunkedLayoutFlags::NONE,
-    ChunkIndexLayout::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(StoredAddress::new(0x1000)) }
+    ChunkIndexLayout::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(RelativeAddress::new(0x1000)) }
 )]
 fn an_encoded_chunked_layout_parses_back_to_its_index(
     #[values(OffsetWidth::Four, OffsetWidth::Eight)] offset_width: OffsetWidth,
@@ -784,22 +784,22 @@ fn an_encoded_chunked_layout_parses_back_to_its_index(
 
 #[rstest]
 #[case::extensible_array_with_unfiltered_partial_chunks(
-    ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(StoredAddress::new(0x1000)) },
+    ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(RelativeAddress::new(0x1000)) },
     DONT_FILTER_PARTIAL_BOUND_CHUNKS,
     DONT_FILTER_PARTIAL_BOUND_CHUNKS
 )]
 #[case::extensible_array_with_a_single_index_flag(
-    ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(StoredAddress::new(0x1000)) },
+    ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(RelativeAddress::new(0x1000)) },
     DONT_FILTER_PARTIAL_BOUND_CHUNKS | SINGLE_INDEX_WITH_FILTER,
     DONT_FILTER_PARTIAL_BOUND_CHUNKS
 )]
 #[case::unfiltered_single_chunk_with_a_single_index_flag(
-    ChunkIndexV4::SingleChunk { filtered: None, address: Some(StoredAddress::new(0x1000)) },
+    ChunkIndexV4::SingleChunk { filtered: None, address: Some(RelativeAddress::new(0x1000)) },
     SINGLE_INDEX_WITH_FILTER,
     0
 )]
 #[case::filtered_single_chunk_with_unfiltered_partial_chunks(
-    ChunkIndexV4::SingleChunk { filtered: Some(FILTERED), address: Some(StoredAddress::new(0x1000)) },
+    ChunkIndexV4::SingleChunk { filtered: Some(FILTERED), address: Some(RelativeAddress::new(0x1000)) },
     DONT_FILTER_PARTIAL_BOUND_CHUNKS,
     DONT_FILTER_PARTIAL_BOUND_CHUNKS | SINGLE_INDEX_WITH_FILTER
 )]
@@ -825,11 +825,11 @@ fn a_chunked_layout_stores_the_given_flags_and_the_single_index_flag_of_its_inde
 
 #[rstest]
 #[case::fixed_array(
-    ChunkIndexV4::FixedArray { page_bits: FIXED_ARRAY_PAGE_BITS, address: Some(StoredAddress::new(0x4000)) },
+    ChunkIndexV4::FixedArray { page_bits: FIXED_ARRAY_PAGE_BITS, address: Some(RelativeAddress::new(0x4000)) },
     &[CHUNK_INDEX_FIXED_ARRAY, FIXED_ARRAY_PAGE_BITS]
 )]
 #[case::extensible_array(
-    ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(StoredAddress::new(0x4000)) },
+    ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(RelativeAddress::new(0x4000)) },
     &[CHUNK_INDEX_EXTENSIBLE_ARRAY, 32, 4, 4, 16, 10]
 )]
 fn an_array_layout_stores_the_parameters_the_array_header_does(
@@ -861,7 +861,7 @@ fn a_dimension_takes_the_narrowest_width_that_holds_the_largest(
         1,
         ChunkIndexV4::FixedArray {
             page_bits: FIXED_ARRAY_PAGE_BITS,
-            address: Some(StoredAddress::new(0)),
+            address: Some(RelativeAddress::new(0)),
         },
         WIDTHS_8_8,
     )
@@ -888,7 +888,7 @@ fn a_chunked_layout_of_more_dimensions_than_its_field_holds_is_an_error() {
         1,
         ChunkIndexV4::FixedArray {
             page_bits: FIXED_ARRAY_PAGE_BITS,
-            address: Some(StoredAddress::new(0)),
+            address: Some(RelativeAddress::new(0)),
         },
         WIDTHS_8_8,
     )
@@ -912,7 +912,7 @@ fn an_encoded_contiguous_layout_parses_back_to_its_address_and_size(
         lengths: length_width,
     };
     let message =
-        write::DataLayout::contiguous(version, Some(StoredAddress::new(0x800)), 24, widths)
+        write::DataLayout::contiguous(version, Some(RelativeAddress::new(0x800)), 24, widths)
             .unwrap()
             .to_bytes()
             .unwrap();
@@ -922,7 +922,7 @@ fn an_encoded_contiguous_layout_parses_back_to_its_address_and_size(
             .unwrap()
             .into_layout(),
         DataLayout::Contiguous {
-            address: Some(StoredAddress::new(0x800)),
+            address: Some(RelativeAddress::new(0x800)),
             size: 24,
         }
     );
@@ -1038,7 +1038,7 @@ fn contiguous_decode_prefix_and_frame_track_exact_consumed_bytes(
 ) {
     let widths = FormatWidths { offsets, lengths };
     let exact =
-        write::DataLayout::contiguous(version, Some(StoredAddress::new(0x1200)), 96, widths)
+        write::DataLayout::contiguous(version, Some(RelativeAddress::new(0x1200)), 96, widths)
             .unwrap()
             .to_bytes()
             .unwrap();
@@ -1054,7 +1054,7 @@ fn contiguous_decode_prefix_and_frame_track_exact_consumed_bytes(
     assert_eq!(
         decoded.to_layout(),
         DataLayout::Contiguous {
-            address: Some(StoredAddress::new(0x1200)),
+            address: Some(RelativeAddress::new(0x1200)),
             size: 96,
         }
     );
@@ -1097,7 +1097,7 @@ fn v3_chunked_decode_prefix_and_frame_retain_wire_facts(
     assert_eq!(
         chunked.index(),
         ChunkIndexLayout::BTreeV1 {
-            address: Some(StoredAddress::new(0x2400)),
+            address: Some(RelativeAddress::new(0x2400)),
         }
     );
     assert_eq!(
@@ -1173,7 +1173,10 @@ fn v4_chunked_decode_prefix_and_frame_cover_all_index_types_and_widths(
     let chunked = decoded.chunked().unwrap();
     assert_eq!(chunked.dimension_width().get(), dimension_width);
     assert_eq!(chunked.chunk_dimensions(), &[12, 8]);
-    assert_eq!(chunked.index().address(), Some(StoredAddress::new(0x3400)));
+    assert_eq!(
+        chunked.index().address(),
+        Some(RelativeAddress::new(0x3400))
+    );
 
     match index_type {
         CHUNK_INDEX_SINGLE_CHUNK => {
@@ -1294,7 +1297,7 @@ fn object_header_record_layout_body_retains_allocated_tail_while_exact_object_re
     let widths = FormatWidths::from_sizes(4, 4).unwrap();
     let exact = write::DataLayout::contiguous(
         LayoutVersion::Four,
-        Some(StoredAddress::new(0x400)),
+        Some(RelativeAddress::new(0x400)),
         64,
         widths,
     )
@@ -1331,7 +1334,7 @@ fn object_header_record_layout_body_retains_allocated_tail_while_exact_object_re
     assert_eq!(
         typed.value().to_layout(),
         DataLayout::Contiguous {
-            address: Some(StoredAddress::new(0x400)),
+            address: Some(RelativeAddress::new(0x400)),
             size: 64,
         }
     );
@@ -1421,7 +1424,7 @@ fn contiguous_layout_encodes_into_bounded_slice_and_round_trips(
     #[values(LayoutVersion::Three, LayoutVersion::Four)] version: LayoutVersion,
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
     #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
-    #[values(None, Some(StoredAddress::new(0x1234)))] address: Option<StoredAddress>,
+    #[values(None, Some(RelativeAddress::new(0x1234)))] address: Option<RelativeAddress>,
 ) {
     let widths = FormatWidths { offsets, lengths };
     let size = if address.is_some() { 0x0456 } else { 0 };
@@ -1459,56 +1462,56 @@ fn contiguous_layout_encodes_into_bounded_slice_and_round_trips(
 #[case::two_address_overflow(
     OffsetWidth::Two,
     LengthWidth::Eight,
-    Some(StoredAddress::new(0x1_0000)),
+    Some(RelativeAddress::new(0x1_0000)),
     1,
     FormatError::AddressTooLarge { address: 0x1_0000, offset_size: 2 }
 )]
 #[case::four_address_overflow(
     OffsetWidth::Four,
     LengthWidth::Eight,
-    Some(StoredAddress::new(0x1_0000_0000)),
+    Some(RelativeAddress::new(0x1_0000_0000)),
     1,
     FormatError::AddressTooLarge { address: 0x1_0000_0000, offset_size: 4 }
 )]
 #[case::two_defined_undefined(
     OffsetWidth::Two,
     LengthWidth::Eight,
-    Some(StoredAddress::new(0xffff)),
+    Some(RelativeAddress::new(0xffff)),
     1,
     FormatError::DefinedAddressIsUndefined { address: 0xffff, offset_size: 2 }
 )]
 #[case::four_defined_undefined(
     OffsetWidth::Four,
     LengthWidth::Eight,
-    Some(StoredAddress::new(0xffff_ffff)),
+    Some(RelativeAddress::new(0xffff_ffff)),
     1,
     FormatError::DefinedAddressIsUndefined { address: 0xffff_ffff, offset_size: 4 }
 )]
 #[case::eight_defined_undefined(
     OffsetWidth::Eight,
     LengthWidth::Eight,
-    Some(StoredAddress::new(u64::MAX)),
+    Some(RelativeAddress::new(u64::MAX)),
     1,
     FormatError::DefinedAddressIsUndefined { address: u64::MAX, offset_size: 8 }
 )]
 #[case::two_length_overflow(
     OffsetWidth::Eight,
     LengthWidth::Two,
-    Some(StoredAddress::new(0x100)),
+    Some(RelativeAddress::new(0x100)),
     0x1_0000,
     FormatError::LengthTooLarge { length: 0x1_0000, length_size: 2 }
 )]
 #[case::four_length_overflow(
     OffsetWidth::Eight,
     LengthWidth::Four,
-    Some(StoredAddress::new(0x100)),
+    Some(RelativeAddress::new(0x100)),
     0x1_0000_0000,
     FormatError::LengthTooLarge { length: 0x1_0000_0000, length_size: 4 }
 )]
 fn contiguous_layout_rejects_unrepresentable_addresses_and_lengths(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[case] address: Option<StoredAddress>,
+    #[case] address: Option<RelativeAddress>,
     #[case] size: u64,
     #[case] expected: FormatError,
 ) {
@@ -1522,14 +1525,14 @@ fn contiguous_layout_rejects_unrepresentable_addresses_and_lengths(
 #[rstest]
 #[case::single_unfiltered(ChunkIndexV4::SingleChunk {
     filtered: None,
-    address: Some(StoredAddress::new(0x2400)),
+    address: Some(RelativeAddress::new(0x2400)),
 })]
 #[case::single_filtered(ChunkIndexV4::SingleChunk {
     filtered: Some(FilteredSingleChunk {
         filtered_size: 0x1234,
         filter_mask: 5,
     }),
-    address: Some(StoredAddress::new(0x2400)),
+    address: Some(RelativeAddress::new(0x2400)),
 })]
 #[case::single_unallocated(ChunkIndexV4::SingleChunk {
     filtered: Some(FilteredSingleChunk {
@@ -1539,15 +1542,15 @@ fn contiguous_layout_rejects_unrepresentable_addresses_and_lengths(
     address: None,
 })]
 #[case::implicit(ChunkIndexV4::Implicit {
-    address: Some(StoredAddress::new(0x2400)),
+    address: Some(RelativeAddress::new(0x2400)),
 })]
 #[case::fixed_array(ChunkIndexV4::FixedArray {
     page_bits: 11,
-    address: Some(StoredAddress::new(0x2400)),
+    address: Some(RelativeAddress::new(0x2400)),
 })]
 #[case::extensible_array(ChunkIndexV4::ExtensibleArray {
     creation: ExtensibleArrayCreationParameters::canonical(),
-    address: Some(StoredAddress::new(0x2400)),
+    address: Some(RelativeAddress::new(0x2400)),
 })]
 #[case::btree_v2(ChunkIndexV4::BTreeV2 {
     parameters: BTreeV2IndexParameters {
@@ -1555,7 +1558,7 @@ fn contiguous_layout_rejects_unrepresentable_addresses_and_lengths(
         split_percent: 100,
         merge_percent: 40,
     },
-    address: Some(StoredAddress::new(0x2400)),
+    address: Some(RelativeAddress::new(0x2400)),
 })]
 fn chunked_v4_layout_round_trips_across_index_types_and_widths(
     #[case] index: ChunkIndexV4,
@@ -1771,7 +1774,7 @@ fn chunked_layout_rejects_invalid_dimensions_parameters_and_addresses() {
                     filtered_size: 0x1_0000,
                     filter_mask: 0,
                 }),
-                address: Some(StoredAddress::new(0x100)),
+                address: Some(RelativeAddress::new(0x100)),
             },
             widths
         )
@@ -1787,7 +1790,7 @@ fn chunked_layout_rejects_invalid_dimensions_parameters_and_addresses() {
             &[4],
             4,
             ChunkIndexV4::Implicit {
-                address: Some(StoredAddress::new(0xffff)),
+                address: Some(RelativeAddress::new(0xffff)),
             },
             widths
         )
@@ -1803,7 +1806,7 @@ fn chunked_layout_rejects_invalid_dimensions_parameters_and_addresses() {
             &[4],
             4,
             ChunkIndexV4::Implicit {
-                address: Some(StoredAddress::new(0x1_0000)),
+                address: Some(RelativeAddress::new(0x1_0000)),
             },
             widths
         )
@@ -1839,7 +1842,7 @@ fn encoded_index_field_writes_bounded_bytes_and_leaves_short_buffer_unchanged(
         write::DataLayout::chunked(ChunkedLayoutFlags::NONE, &[8], 4, index, widths).unwrap();
     let mut body = layout.to_bytes().unwrap();
     let fields = layout.index_fields().unwrap();
-    let new_address = StoredAddress::new(0x2345);
+    let new_address = RelativeAddress::new(0x2345);
 
     let (range, encoded) = match fields {
         ChunkIndexFields::SingleChunk(field) => (
@@ -1884,7 +1887,7 @@ fn data_layout_decode_entry_points_delegate_to_decoded_data_layout() {
     let widths = FormatWidths::from_sizes(4, 2).unwrap();
     let exact = write::DataLayout::contiguous(
         LayoutVersion::Four,
-        Some(StoredAddress::new(0x1000)),
+        Some(RelativeAddress::new(0x1000)),
         256,
         widths,
     )

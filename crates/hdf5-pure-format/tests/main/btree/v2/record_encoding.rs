@@ -1,8 +1,8 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AttributeCreationOrderRecord;
 use hdf5_pure_format::__private::AttributeNameRecord;
 use hdf5_pure_format::__private::AttributeRecord;
@@ -42,7 +42,7 @@ fn huge_record_rejection_preserves_the_destination(
     #[case] expected: FormatError,
 ) {
     let record = HugeObjectRecord {
-        address: StoredAddress::new(address),
+        address: RelativeAddress::new(address),
         length,
         id,
     };
@@ -64,8 +64,8 @@ fn huge_records_preserve_each_representable_field(
 ) {
     let maximum_length = u64::MAX >> (64 - 8 * lengths.get());
     let record = HugeObjectRecord {
-        address: StoredAddress::new(if address_limit {
-            StoredAddress::undefined(offsets).get() - 1
+        address: RelativeAddress::new(if address_limit {
+            RelativeAddress::undefined(offsets).get() - 1
         } else {
             0
         }),

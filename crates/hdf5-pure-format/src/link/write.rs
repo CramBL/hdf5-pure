@@ -14,7 +14,7 @@ use super::view::{
     LinkMessageView, LinkTargetView, PREFIX_LEN, TYPE_PRESENT, UTF8, VERSION,
 };
 use super::wire::{EXTERNAL_LINK, HARD_LINK, SOFT_LINK};
-use crate::address::{DecodedStoredAddress, StoredAddress};
+use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
 use crate::datatype::CharacterSet;
@@ -121,7 +121,7 @@ impl<'a> Link<'a> {
     pub fn hard(
         offset_width: OffsetWidth,
         name: &'a str,
-        object_header_address: StoredAddress,
+        object_header_address: RelativeAddress,
         creation_order: Option<u64>,
         charset: CharacterSet,
     ) -> Result<Self, FormatError> {
@@ -156,15 +156,15 @@ impl<'a> Link<'a> {
     /// Writes a hard link into a buffer with one extra byte.
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::{CharacterSet, OffsetWidth};
     ///
     /// let link = write::Link::hard(
     ///     OffsetWidth::Two,
     ///     "alias",
-    ///     StoredAddress::new(0x1234),
+    ///     RelativeAddress::new(0x1234),
     ///     None,
     ///     CharacterSet::Ascii,
     /// )?;
@@ -303,7 +303,7 @@ impl<'a> Link<'a> {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`DecodedStoredAddress::to_stored`] for a hard address or
+    /// Returns the errors of [`DecodedRelativeAddress::to_relative`] for a hard address or
     /// [`FormatError::LinkMessageLengthOverflow`] if the complete length exceeds [`usize::MAX`].
     fn from_checked(
         offset_width: OffsetWidth,
@@ -314,7 +314,7 @@ impl<'a> Link<'a> {
             ..
         } = fields.target
         {
-            DecodedStoredAddress::Defined(object_header_address).to_stored(offset_width)?;
+            DecodedRelativeAddress::Defined(object_header_address).to_relative(offset_width)?;
             usize::from(offset_width.get())
         } else {
             usize::from(VALUE_LENGTH_LEN) + usize::from(fields.value_len)
@@ -424,8 +424,8 @@ pub(crate) fn initial_value_len(target: LinkTargetView<'_>) -> Result<u16, LinkW
         ..
     } = target
     {
-        DecodedStoredAddress::Defined(object_header_address)
-            .to_stored(OffsetWidth::Eight)
+        DecodedRelativeAddress::Defined(object_header_address)
+            .to_relative(OffsetWidth::Eight)
             .map_err(LinkWireError::from)?;
     }
     checked_value_len(target).map_err(|error| match error {

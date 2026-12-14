@@ -12,7 +12,7 @@ use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::DataLayout;
@@ -364,7 +364,7 @@ fn append_checked(
     widths: FormatWidths,
     addresses: AddressMap,
     contents: &[u8],
-) -> StoredAddress {
+) -> RelativeAddress {
     let start = PhysicalAddress::new(u64::try_from(bytes.len()).unwrap());
     context::require_range(
         widths.offsets,

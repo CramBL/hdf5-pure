@@ -594,8 +594,8 @@ pub(crate) fn checked_add_u64(left: u64, right: u64) -> Result<u64, FormatError>
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, StoredAddress};
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, RelativeAddress};
     use hdf5_pure_format::__private::DataLayout;
     use rstest::rstest;
 
@@ -711,7 +711,7 @@ mod tests {
             flags: ChunkedLayoutFlags::NONE,
             chunk_dimensions: vec![2, 3, 4],
             index: ChunkIndexLayout::FixedArray {
-                address: Some(StoredAddress::new(0x1000)),
+                address: Some(RelativeAddress::new(0x1000)),
             },
         };
         let spec =

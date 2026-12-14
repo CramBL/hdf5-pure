@@ -18,7 +18,7 @@ use core::hash::Hasher;
 
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::TraversalLimit;
 
 use crate::address::AddressMap;
@@ -364,7 +364,7 @@ impl ObjectId {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if `header` and the effective base of `addresses`
     /// sum past [`u64::MAX`].
-    pub fn resolve(addresses: AddressMap, header: StoredAddress) -> Result<Self, FormatError> {
+    pub fn resolve(addresses: AddressMap, header: RelativeAddress) -> Result<Self, FormatError> {
         addresses.to_physical(header).map(Self)
     }
 

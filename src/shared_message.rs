@@ -39,8 +39,8 @@ mod tests {
     use crate::address::BaseAddress;
     use crate::address::BaseAddressExt;
     use crate::address::ImageFormat;
-    use crate::address::StoredAddress;
-    use crate::address::StoredAddressExt;
+    use crate::address::RelativeAddress;
+    use crate::address::RelativeAddressExt;
     use crate::attribute::AttributeMessage;
     use crate::error::FormatError;
     use crate::message_flags::MessageFlags;
@@ -117,7 +117,7 @@ mod tests {
         let image = image_with_target(version, RecordType::ATTRIBUTE, &allocated);
         let reference = write::SharedReference::object_header(
             WIDTHS.offsets,
-            StoredAddress::new(TARGET_ADDRESS),
+            RelativeAddress::new(TARGET_ADDRESS),
         )
         .unwrap();
         assert_eq!(
@@ -269,7 +269,7 @@ mod tests {
                 message_count: 0,
                 kind: SohmIndexKind::List,
                 index_address: None,
-                heap_address: Some(StoredAddress::new(0)),
+                heap_address: Some(RelativeAddress::new(0)),
             }],
         }
     }

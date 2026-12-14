@@ -33,10 +33,10 @@ use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 #[cfg(feature = "std")]
-use crate::address::DecodedStoredAddress;
+use crate::address::DecodedRelativeAddress;
 use crate::address::ImageFormat;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 #[cfg(feature = "std")]
 use crate::attribute_info::AttributeCreationOrderIndex;
 use crate::attribute_info::AttributeInfoMessage;
@@ -134,15 +134,15 @@ fn place_one_name_record(
     AttributeInfoMessage::new(
         OffsetWidth::Eight,
         creation_index,
-        DecodedStoredAddress::Defined(StoredAddress::new(0)),
-        DecodedStoredAddress::Defined(StoredAddress::new(0x200)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0x200)),
         AttributeCreationOrderIndex::Absent,
     )
     .unwrap()
 }
 
 #[cfg(feature = "std")]
-fn attribute_shared_table(heap_address: Option<StoredAddress>) -> SohmTable {
+fn attribute_shared_table(heap_address: Option<RelativeAddress>) -> SohmTable {
     SohmTable {
         indexes: vec![crate::sohm::SohmIndexHeader {
             message_type_flags: 1 << MessageType::ATTRIBUTE.to_u16(),
@@ -175,14 +175,14 @@ fn dense_visits_preserve_metadata_owners_ranges_and_cache_admission(
     let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(4096));
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
     let stored = source::stored_view(&cached, addresses);
-    let table = attribute_shared_table(Some(StoredAddress::new(0)));
+    let table = attribute_shared_table(Some(RelativeAddress::new(0)));
     let mut observed = Vec::new();
     let mut visit = || {
         visit_dense_attribute_messages_from_source(
             &stored,
             AccessMode::ReadOnly,
             &info,
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             widths,
             Some(&table),
             |_| true,
@@ -205,7 +205,7 @@ fn dense_visits_preserve_metadata_owners_ranges_and_cache_admission(
     );
     let len = btree_v2::NODE_PREFIX + usize::from(NAME_RECORD_SIZE) + test_checksum::CHECKSUM;
     let metadata = stored
-        .read_metadata(StoredAddress::new(0x300), len)
+        .read_metadata(RelativeAddress::new(0x300), len)
         .unwrap();
     assert_eq!(metadata.as_ref(), &image[0x300..0x300 + len]);
     assert_eq!(
@@ -289,7 +289,7 @@ fn file_with_managed_attributes(count: usize) -> Vec<u8> {
 
 /// The root group's object header, its dense-attribute heap address, and the
 /// file's format widths.
-fn dense_attribute_root(bytes: &[u8]) -> (ObjectHeader, StoredAddress, FormatWidths) {
+fn dense_attribute_root(bytes: &[u8]) -> (ObjectHeader, RelativeAddress, FormatWidths) {
     let crate::superblock::LocatedSuperblock {
         superblock, widths, ..
     } = crate::superblock::read(bytes).unwrap();
@@ -381,7 +381,7 @@ fn a_managed_dense_walk_ignores_an_unreadable_huge_tracker() {
     assert_eq!(heap.huge_objects_count, 0);
     let tracker = bytes.len() as u64;
     bytes.extend_from_slice(&[0; 64]);
-    heap.btree_huge_objects_address = StoredAddress::new(tracker);
+    heap.btree_huge_objects_address = RelativeAddress::new(tracker);
     let header = heap.serialize(widths.offsets, widths.lengths).unwrap();
     bytes[at..at + header.len()].copy_from_slice(&header);
 

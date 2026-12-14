@@ -129,7 +129,7 @@ use std::io::Write;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ElementCount;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
@@ -137,7 +137,7 @@ use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::ReferenceType;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 #[cfg(all(test, feature = "std"))]
 use hdf5_pure_core::VariableLengthStringType;
 #[cfg(all(test, feature = "std"))]
@@ -1276,7 +1276,7 @@ fn resolve_embedded_references(
         let (byte_offset, address) = reference?;
         patches.push(ObjectRefPatch {
             byte_offset,
-            target: resolve_reference_address(StoredAddress::new(address), path, objects)?,
+            target: resolve_reference_address(RelativeAddress::new(address), path, objects)?,
         });
     }
     Ok(patches)
@@ -1640,7 +1640,7 @@ fn link_name_in(parent: &ObjectPathBuf, name: &str) -> Result<LinkNameBuf, Error
 /// Returns [`Error::RepackUnsupported`] if the datatype is dropped or lies outside the retained
 /// hard-link hierarchy. Propagates source address resolution errors.
 fn committed_type_target(
-    address: StoredAddress,
+    address: RelativeAddress,
     user: &str,
     objects: &SourceObjects,
 ) -> Result<ObjectTarget, Error> {
@@ -1659,7 +1659,7 @@ fn committed_type_target(
 
 /// Returns how an error message identifies a dropped object: by its path under a drop path, or
 /// by `address` where the object has none.
-fn dropped_object(path: Option<&ObjectPathBuf>, address: StoredAddress) -> String {
+fn dropped_object(path: Option<&ObjectPathBuf>, address: RelativeAddress) -> String {
     match path {
         Some(path) => format!("{:?}", path.to_string()),
         None => format!("at address {:#x}", address.get()),
@@ -1727,7 +1727,7 @@ fn emit_object_reference_dataset(
         }
         let mut targets = Vec::with_capacity(n_elements);
         for chunk in raw[..needed].as_chunks::<8>().0 {
-            let v = StoredAddress::new(u64::from_le_bytes(*chunk));
+            let v = RelativeAddress::new(u64::from_le_bytes(*chunk));
             targets.push(resolve_reference_address(v, path, objects)?);
         }
         targets
@@ -1776,7 +1776,7 @@ fn check_embedded_reference_layout(
 /// and are carried verbatim; anything else must name a hard-linked object that
 /// survives the repack.
 fn resolve_reference_address(
-    address: StoredAddress,
+    address: RelativeAddress,
     path: &ObjectPathBuf,
     objects: &SourceObjects,
 ) -> Result<ObjectRefTarget, Error> {

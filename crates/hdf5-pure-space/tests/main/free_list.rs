@@ -1,6 +1,6 @@
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_space::__private::{Extent, FreeList, FreeListError};
 use rstest::rstest;
 
@@ -176,5 +176,5 @@ fn extents(ranges: &[(u64, u64)]) -> Vec<Extent> {
 }
 
 fn extent(start: u64, len: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(len)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()
 }

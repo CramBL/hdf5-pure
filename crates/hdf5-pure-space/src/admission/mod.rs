@@ -33,11 +33,11 @@ impl ReturnedExtents {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{Extent, FreeClass, ReturnedExtents};
     ///
-    /// let first = Extent::new(StoredAddress::new(100), ByteLength::new(32)).unwrap();
+    /// let first = Extent::new(RelativeAddress::new(100), ByteLength::new(32)).unwrap();
     /// let second = Extent::new(first.end(), ByteLength::new(32)).unwrap();
     /// let returned = ReturnedExtents::from_sorted(vec![
     ///     (first, FreeClass::Dead),
@@ -200,8 +200,8 @@ mod tests {
     use alloc::vec::Vec;
 
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
 
     use super::{Release, ReturnedExtents, TrackedSpace};
@@ -226,7 +226,7 @@ mod tests {
                     FreeClass::Dead
                 };
                 (
-                    Extent::new(StoredAddress::new(start), ByteLength::new(len)).unwrap(),
+                    Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap(),
                     class,
                 )
             })
@@ -248,9 +248,13 @@ mod tests {
         #[case] next_len: u64,
         #[case] overlap: bool,
     ) {
-        let previous =
-            Extent::new(StoredAddress::new(first_start), ByteLength::new(first_len)).unwrap();
-        let next = Extent::new(StoredAddress::new(next_start), ByteLength::new(next_len)).unwrap();
+        let previous = Extent::new(
+            RelativeAddress::new(first_start),
+            ByteLength::new(first_len),
+        )
+        .unwrap();
+        let next =
+            Extent::new(RelativeAddress::new(next_start), ByteLength::new(next_len)).unwrap();
         let error = ReturnedExtents::from_sorted(vec![
             (previous, FreeClass::Dead),
             (next, FreeClass::Dead),
@@ -275,9 +279,9 @@ mod tests {
         #[case] len: u64,
         #[case] index: usize,
     ) {
-        let first = Extent::new(StoredAddress::new(100), ByteLength::new(20)).unwrap();
-        let second = Extent::new(StoredAddress::new(140), ByteLength::new(20)).unwrap();
-        let inserted = Extent::new(StoredAddress::new(start), ByteLength::new(len)).unwrap();
+        let first = Extent::new(RelativeAddress::new(100), ByteLength::new(20)).unwrap();
+        let second = Extent::new(RelativeAddress::new(140), ByteLength::new(20)).unwrap();
+        let inserted = Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap();
         let entries = vec![
             (first, FreeClass::Dead),
             (second, FreeClass::Page(PageType::Meta)),
@@ -310,18 +314,18 @@ mod tests {
     ) {
         let entries = vec![
             (
-                Extent::new(StoredAddress::new(100), ByteLength::new(20)).unwrap(),
+                Extent::new(RelativeAddress::new(100), ByteLength::new(20)).unwrap(),
                 FreeClass::Dead,
             ),
             (
-                Extent::new(StoredAddress::new(140), ByteLength::new(20)).unwrap(),
+                Extent::new(RelativeAddress::new(140), ByteLength::new(20)).unwrap(),
                 FreeClass::Page(PageType::Meta),
             ),
         ];
         let mut returned = ReturnedExtents::from_sorted(entries.clone()).unwrap();
         let error = returned
             .insert(
-                Extent::new(StoredAddress::new(start), ByteLength::new(len)).unwrap(),
+                Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap(),
                 FreeClass::Page(PageType::Raw),
             )
             .unwrap_err();
@@ -329,11 +333,11 @@ mod tests {
             error,
             FreeListError::Overlap {
                 previous: Extent::new(
-                    StoredAddress::new(previous_start),
+                    RelativeAddress::new(previous_start),
                     ByteLength::new(previous_len)
                 )
                 .unwrap(),
-                next: Extent::new(StoredAddress::new(next_start), ByteLength::new(next_len))
+                next: Extent::new(RelativeAddress::new(next_start), ByteLength::new(next_len))
                     .unwrap(),
             }
         );
@@ -359,12 +363,12 @@ mod tests {
         #[case] expected: &[(u64, u64)],
     ) {
         let mut fl = FreeList::new();
-        fl.free(Extent::new(StoredAddress::new(0), ByteLength::new(100)).unwrap());
+        fl.free(Extent::new(RelativeAddress::new(0), ByteLength::new(100)).unwrap());
 
         assert_eq!(
             fl.release(
                 ByteLength::new(THRESHOLD),
-                Extent::new(StoredAddress::new(500), ByteLength::new(len)).unwrap(),
+                Extent::new(RelativeAddress::new(500), ByteLength::new(len)).unwrap(),
                 ()
             ),
             release
@@ -383,13 +387,13 @@ mod tests {
     ) {
         let mut fl = FreeList::new();
         for &(addr, len) in tracked {
-            fl.free(Extent::new(StoredAddress::new(addr), ByteLength::new(len)).unwrap());
+            fl.free(Extent::new(RelativeAddress::new(addr), ByteLength::new(len)).unwrap());
         }
 
         assert_eq!(
             fl.release(
                 ByteLength::new(THRESHOLD),
-                Extent::new(StoredAddress::new(addr), ByteLength::new(len)).unwrap(),
+                Extent::new(RelativeAddress::new(addr), ByteLength::new(len)).unwrap(),
                 ()
             ),
             Release::Merge
@@ -405,13 +409,13 @@ mod tests {
             [
                 fl.release(
                     ByteLength::new(THRESHOLD),
-                    Extent::new(StoredAddress::new(0), ByteLength::new(THRESHOLD - 1)).unwrap(),
+                    Extent::new(RelativeAddress::new(0), ByteLength::new(THRESHOLD - 1)).unwrap(),
                     ()
                 ),
                 fl.release(
                     ByteLength::new(THRESHOLD),
                     Extent::new(
-                        StoredAddress::new(THRESHOLD - 1),
+                        RelativeAddress::new(THRESHOLD - 1),
                         ByteLength::new(THRESHOLD - 1)
                     )
                     .unwrap(),

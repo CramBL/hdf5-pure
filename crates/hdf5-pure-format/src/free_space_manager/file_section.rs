@@ -1,10 +1,10 @@
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 
 /// One free region of a file: the address the file stores for it and its length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FreeSection {
     /// The address of the region.
-    pub addr: StoredAddress,
+    pub addr: RelativeAddress,
     /// The length of the region in bytes.
     pub size: u64,
 }

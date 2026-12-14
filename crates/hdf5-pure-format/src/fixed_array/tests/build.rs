@@ -3,8 +3,8 @@ use alloc::vec::Vec;
 
 use rstest::rstest;
 
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::chunk_record;
 use crate::chunk_record::ChunkRecord;
 use crate::chunk_record::IndexSlots;
@@ -18,12 +18,12 @@ use crate::width::OffsetWidth;
 fn build_fixed_array_valid_structure() {
     let chunks = vec![
         ChunkRecord {
-            address: StoredAddress::new(0x1000),
+            address: RelativeAddress::new(0x1000),
             stored_size: 160,
             filter_mask: 0,
         },
         ChunkRecord {
-            address: StoredAddress::new(0x10A0),
+            address: RelativeAddress::new(0x10A0),
             stored_size: 160,
             filter_mask: 0,
         },
@@ -34,7 +34,7 @@ fn build_fixed_array_valid_structure() {
         OffsetWidth::Eight,
         LengthWidth::Eight,
         false,
-        StoredAddress::new(0x2000),
+        RelativeAddress::new(0x2000),
     )
     .unwrap();
     assert_eq!(&fa[0..4], b"FAHD");
@@ -56,7 +56,7 @@ fn fixed_array_len_matches_what_it_builds() {
     ) {
         let chunks: Vec<ChunkRecord> = (0..n)
             .map(|i| ChunkRecord {
-                address: StoredAddress::new(0x1000 + i * 8),
+                address: RelativeAddress::new(0x1000 + i * 8),
                 stored_size: 8,
                 filter_mask: 0,
             })
@@ -75,7 +75,7 @@ fn fixed_array_len_matches_what_it_builds() {
             offset_size,
             length_size,
             has_filters,
-            StoredAddress::new(0x10_0000),
+            RelativeAddress::new(0x10_0000),
         )
         .unwrap();
         assert_eq!(
@@ -115,7 +115,7 @@ fn fixed_array_len_matches_what_it_builds() {
 #[case::overflow(true)]
 fn builder_checks_the_complete_exclusive_end(#[case] overflow: bool) {
     let chunks = [ChunkRecord {
-        address: StoredAddress::new(16),
+        address: RelativeAddress::new(16),
         stored_size: 8,
         filter_mask: 0,
     }; 2];
@@ -130,7 +130,7 @@ fn builder_checks_the_complete_exclusive_end(#[case] overflow: bool) {
         OffsetWidth::Eight,
         LengthWidth::Eight,
         false,
-        StoredAddress::new(start),
+        RelativeAddress::new(start),
     );
     if overflow {
         assert_eq!(
@@ -145,8 +145,8 @@ fn builder_checks_the_complete_exclusive_end(#[case] overflow: bool) {
         assert_eq!(bytes.len() as u64, length);
         assert_eq!(&bytes[..HEADER_SIGNATURE.len()], &HEADER_SIGNATURE);
         assert_eq!(
-            StoredAddress::new(start).checked_add(length).unwrap(),
-            StoredAddress::new(u64::MAX)
+            RelativeAddress::new(start).checked_add(length).unwrap(),
+            RelativeAddress::new(u64::MAX)
         );
     }
 }

@@ -2,7 +2,7 @@ use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::ByteLength;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
@@ -15,7 +15,7 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use hdf5_pure_data::__private::FillPattern;
@@ -462,7 +462,7 @@ fn page_creation_emits_retained_chunks_without_an_aggregate_payload_buffer(#[cas
     );
     assert_eq!(engine.image().read_exact_at(start, raw.len()).unwrap(), raw);
     let (control, copied) = allocation::measure(&format!("page_creation_assembly_{count}"), || {
-        chunked_write::assemble_chunked_at(&set, StoredAddress::new(0)).unwrap()
+        chunked_write::assemble_chunked_at(&set, RelativeAddress::new(0)).unwrap()
     });
     assert!(control.data_bytes.starts_with(&raw));
     assert!(

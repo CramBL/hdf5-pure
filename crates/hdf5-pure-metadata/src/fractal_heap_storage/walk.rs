@@ -4,13 +4,13 @@ use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::DecodedStoredAddress;
+use hdf5_pure_core::__private::DecodedRelativeAddress;
 use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FormatError;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::FormatWidths;
@@ -75,12 +75,12 @@ impl From<FractalHeapLayoutError> for FractalHeapStorageError {
 /// [manager]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_freespaceindex
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FractalHeapStorage {
-    allocations: Vec<(NonEmptyRange<StoredAddress>, FractalHeapAllocation)>,
+    allocations: Vec<(NonEmptyRange<RelativeAddress>, FractalHeapAllocation)>,
 }
 
 impl FractalHeapStorage {
     /// Returns the proven owned allocations, each with its kind, in file-address order.
-    pub fn allocations(&self) -> &[(NonEmptyRange<StoredAddress>, FractalHeapAllocation)] {
+    pub fn allocations(&self) -> &[(NonEmptyRange<RelativeAddress>, FractalHeapAllocation)] {
         &self.allocations
     }
 }
@@ -137,8 +137,8 @@ pub enum FractalHeapAllocation {
 /// allocations, invalid checksums, filtered blocks that do not decode, and unsupported serialized
 /// manager section classes.
 pub fn collect_fractal_heap_storage_from_source(
-    source: &dyn ReadAt<StoredAddress>,
-    heap_header_address: StoredAddress,
+    source: &dyn ReadAt<RelativeAddress>,
+    heap_header_address: RelativeAddress,
     widths: FormatWidths,
 ) -> Result<FractalHeapStorage, FractalHeapStorageError> {
     let (header, header_range) = fractal_heap::read_header_and_range_from_source(
@@ -172,20 +172,20 @@ pub fn collect_fractal_heap_storage_from_source(
 }
 
 struct ManagedStorageWalk<'a, 'e> {
-    source: &'a dyn ReadAt<StoredAddress>,
+    source: &'a dyn ReadAt<RelativeAddress>,
     header: &'a FractalHeapHeader,
     blocks: &'a FractalHeapBlockLayout,
-    visited: BTreeSet<StoredAddress>,
-    allocations: &'e mut Vec<(NonEmptyRange<StoredAddress>, FractalHeapAllocation)>,
+    visited: BTreeSet<RelativeAddress>,
+    allocations: &'e mut Vec<(NonEmptyRange<RelativeAddress>, FractalHeapAllocation)>,
     allocated_direct_space: u64,
 }
 
 impl<'a, 'e> ManagedStorageWalk<'a, 'e> {
     fn new(
-        source: &'a dyn ReadAt<StoredAddress>,
+        source: &'a dyn ReadAt<RelativeAddress>,
         header: &'a FractalHeapHeader,
         blocks: &'a FractalHeapBlockLayout,
-        allocations: &'e mut Vec<(NonEmptyRange<StoredAddress>, FractalHeapAllocation)>,
+        allocations: &'e mut Vec<(NonEmptyRange<RelativeAddress>, FractalHeapAllocation)>,
     ) -> Self {
         Self {
             source,
@@ -343,10 +343,10 @@ impl<'a, 'e> ManagedStorageWalk<'a, 'e> {
 /// with nonzero size or space totals. Returns [`FractalHeapStorageError::Format`] for parser,
 /// source, or range failures, including unsupported serialized section classes.
 fn collect_managed_fsm_storage(
-    source: &dyn ReadAt<StoredAddress>,
+    source: &dyn ReadAt<RelativeAddress>,
     heap: &FractalHeapHeader,
     widths: FormatWidths,
-    allocations: &mut Vec<(NonEmptyRange<StoredAddress>, FractalHeapAllocation)>,
+    allocations: &mut Vec<(NonEmptyRange<RelativeAddress>, FractalHeapAllocation)>,
 ) -> Result<(), FractalHeapStorageError> {
     let address = heap.managed_block_free_space_manager_address;
     if address.is_undefined(widths.offsets) {
@@ -362,7 +362,7 @@ fn collect_managed_fsm_storage(
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, heap)?;
     let frame = manager.header();
     allocations.push((extent, FractalHeapAllocation::ManagedFsmHeader));
-    let DecodedStoredAddress::Defined(list_address) = frame.section_list_addr() else {
+    let DecodedRelativeAddress::Defined(list_address) = frame.section_list_addr() else {
         if frame.section_list_used() != 0
             || frame.section_list_allocated() != 0
             || frame.total_space() != 0
@@ -388,10 +388,10 @@ fn collect_managed_fsm_storage(
 /// disagree, numeric keys repeat, or the tracker encoding differs from the heap's parameters.
 /// Returns [`FractalHeapStorageError::Format`] for parser, source, or extent errors.
 fn collect_huge_storage(
-    source: &dyn ReadAt<StoredAddress>,
+    source: &dyn ReadAt<RelativeAddress>,
     heap: &FractalHeapHeader,
     widths: FormatWidths,
-    allocations: &mut Vec<(NonEmptyRange<StoredAddress>, FractalHeapAllocation)>,
+    allocations: &mut Vec<(NonEmptyRange<RelativeAddress>, FractalHeapAllocation)>,
 ) -> Result<(), FractalHeapStorageError> {
     let tree_address = heap.btree_huge_objects_address;
     if tree_address.is_undefined(widths.offsets) {
@@ -431,9 +431,9 @@ fn collect_huge_storage(
 
 /// Accumulates huge-object allocations, numeric keys, and decoded-size totals.
 struct HugeStorageWalk<'a, 'e> {
-    source: &'a dyn ReadAt<StoredAddress>,
+    source: &'a dyn ReadAt<RelativeAddress>,
     decoder: HugeObjectRecordDecoder,
-    allocations: &'e mut Vec<(NonEmptyRange<StoredAddress>, FractalHeapAllocation)>,
+    allocations: &'e mut Vec<(NonEmptyRange<RelativeAddress>, FractalHeapAllocation)>,
     keys: BTreeSet<u64>,
     /// The sum of decoded object sizes from the tracker records.
     payload_bytes: u64,
@@ -565,10 +565,10 @@ impl HugeStorageWalk<'_, '_> {
 /// is zero or the end exceeds [`u64::MAX`], or [`FormatError::UnexpectedSourceEof`] if the
 /// allocation exceeds [`ReadAt::len`]. Both errors report stored coordinates.
 fn extent_in_source(
-    source: &dyn ReadAt<StoredAddress>,
-    address: StoredAddress,
+    source: &dyn ReadAt<RelativeAddress>,
+    address: RelativeAddress,
     length: u64,
-) -> Result<NonEmptyRange<StoredAddress>, FractalHeapStorageError> {
+) -> Result<NonEmptyRange<RelativeAddress>, FractalHeapStorageError> {
     let positive_length = NonZeroU64::new(length).ok_or(FormatError::OffsetOverflow {
         offset: address.get(),
         length,

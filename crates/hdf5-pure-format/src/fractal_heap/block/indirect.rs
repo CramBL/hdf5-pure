@@ -1,7 +1,7 @@
-use hdf5_pure_core::__private::{DecodedStoredAddress, FileRange, FileRegion};
+use hdf5_pure_core::__private::{DecodedRelativeAddress, FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::codec::{DecodeFrame, Sealed};
@@ -14,7 +14,7 @@ use super::{FractalHeapBlock, FractalHeapBlockLayout, INDIRECT_SIGNATURE};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FractalHeapIndirectBlock<'a> {
     heap: &'a FractalHeapBlockLayout,
-    address: StoredAddress,
+    address: RelativeAddress,
     heap_offset: u64,
     rows: u16,
 }
@@ -48,7 +48,7 @@ impl<'a> FractalHeapIndirectBlock<'a> {
     }
 
     /// Returns the block's base-relative file address.
-    pub const fn address(&self) -> StoredAddress {
+    pub const fn address(&self) -> RelativeAddress {
         self.address
     }
     /// Returns the block's offset in the heap's managed address space, in bytes.
@@ -171,7 +171,7 @@ impl<'heap, 'bytes> FractalHeapIndirectBlockView<'heap, 'bytes> {
         } else {
             None
         };
-        let DecodedStoredAddress::Defined(address) = address else {
+        let DecodedRelativeAddress::Defined(address) = address else {
             if filtered.is_some_and(|(size, _mask)| size != 0) {
                 return Err(FormatError::InvalidFractalHeapGeometry);
             }
@@ -265,7 +265,7 @@ impl Sealed for FractalHeapIndirectBlockView<'_, '_> {}
 impl FractalHeapBlockLayout {
     pub(super) fn indirect(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         heap_offset: u64,
         rows: u16,
     ) -> Result<FractalHeapIndirectBlock<'_>, FormatError> {

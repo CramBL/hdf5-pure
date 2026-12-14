@@ -3,7 +3,7 @@
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::write;
@@ -175,7 +175,7 @@ pub(super) fn require_range(
 /// Returns [`FormatError::AddressTooLarge`] if `address` exceeds the width, or
 /// [`FormatError::DefinedAddressIsUndefined`] if it equals the undefined marker.
 fn require_address(offsets: OffsetWidth, address: u64) -> Result<(), FormatError> {
-    let undefined = StoredAddress::undefined(offsets).get();
+    let undefined = RelativeAddress::undefined(offsets).get();
     if address > undefined {
         return Err(FormatError::AddressTooLarge {
             address,
@@ -267,11 +267,11 @@ impl EncodedSuperblock {
 mod tests {
     use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::FileRange;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_core::SuperblockStatusFlags;
     use hdf5_pure_core::SuperblockVersion;
     use hdf5_pure_format::__private::Encode;
@@ -335,7 +335,7 @@ mod tests {
         assert_eq!(context.superblock().base_address.get(), base);
         let physical = context
             .address_map()
-            .to_physical(StoredAddress::new(96))
+            .to_physical(RelativeAddress::new(96))
             .unwrap();
         assert_eq!(physical.get(), base + 96);
         assert_eq!(context.address_map().to_stored(physical).unwrap().get(), 96);
@@ -389,7 +389,7 @@ mod tests {
     fn adoption_preserves_address_conversion_errors() {
         let mut context = FileContext::new(located(512, Widths::new(8, 8))).unwrap();
         let mut proposed = context.superblock().clone();
-        proposed.root_group_address = StoredAddress::new(128);
+        proposed.root_group_address = RelativeAddress::new(128);
         proposed.eof_address = 4096;
         let proposed = context.propose(proposed).unwrap();
         context.adopt(proposed).unwrap();
@@ -415,7 +415,7 @@ mod tests {
         assert_eq!(
             context
                 .address_map()
-                .to_physical(StoredAddress::new(u64::MAX))
+                .to_physical(RelativeAddress::new(u64::MAX))
                 .map(PhysicalAddress::get)
                 .unwrap_err(),
             FormatError::OffsetOverflow {
@@ -430,7 +430,7 @@ mod tests {
         let mut context = FileContext::new(located(512, Widths::EIGHT)).unwrap();
         let before = context.superblock().clone();
         let mut proposed = before.clone();
-        proposed.root_group_address = StoredAddress::new(192);
+        proposed.root_group_address = RelativeAddress::new(192);
         proposed.eof_address = 8192;
         proposed
             .set_consistency_flags(SuperblockStatusFlags::write_marked())
@@ -498,7 +498,7 @@ mod tests {
         let mut context = FileContext::new(located(512, Widths::EIGHT)).unwrap();
         let before = context.superblock().clone();
         let mut recovered = before.clone();
-        recovered.root_group_address = StoredAddress::new(192);
+        recovered.root_group_address = RelativeAddress::new(192);
         recovered.eof_address = 8192;
         recovered.base_address = base.unwrap_or(recovered.base_address);
         recovered.offset_size = offsets.unwrap_or(recovered.offset_size);
@@ -512,7 +512,7 @@ mod tests {
                 .unwrap();
         }
         if extension {
-            recovered.superblock_extension_address = Some(StoredAddress::new(256));
+            recovered.superblock_extension_address = Some(RelativeAddress::new(256));
         }
         let published = hdf5_pure_format::__private::write::Superblock::new(&recovered)
             .unwrap()

@@ -6,7 +6,7 @@ use test_util::object_header::{Message, MessageType as RecordType};
 
 use super::super::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
 use super::support::{self, EmptyRecords, TRACKED_FLAGS};
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::object_header::MessageRecordLayout;
@@ -18,7 +18,7 @@ fn too_many_owned_chunks_are_rejected() {
     let err = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         17_000_000,
         &[],
     )
@@ -32,7 +32,7 @@ fn oversized_materialization_is_rejected() {
     let err = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         u64::MAX,
         &[],
     )
@@ -52,7 +52,7 @@ fn narrow_continuation_lengths_bound_each_child_allocation() {
     let plan = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 2).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         1_048_576,
         &[],
     )
@@ -83,7 +83,7 @@ fn malformed_later_records_are_rejected_before_encoding() {
     let err = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         128,
         &records,
     )
@@ -107,7 +107,7 @@ fn external_continuation_records_require_flattening() {
     let err = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         128,
         &records,
     )
@@ -130,7 +130,7 @@ fn insufficient_capacity_is_rejected() {
     let err = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         16,
         &records,
     )
@@ -153,7 +153,7 @@ fn the_last_supported_chunk_fits_without_materializing_its_payload() {
     let plan = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         16_785_144,
         &records,
     )
@@ -163,7 +163,7 @@ fn the_last_supported_chunk_fits_without_materializing_its_payload() {
     let err = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         16_785_145,
         &records,
     )
@@ -186,7 +186,7 @@ fn empty_capacity_without_a_complete_representation_is_rejected(
     let err = ObjectHeaderAllocation::new(
         ObjectHeaderPrefix::with_layout(MessageRecordLayout::from_header_flags(flags.0)),
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         allocation,
         &records,
     )
@@ -241,7 +241,7 @@ fn chosen_chunk_lengths_reject_unrepresentable_records(
     )
     .unwrap();
     let err = geometry
-        .into_chunked_allocation(StoredAddress::new(128), lengths.iter().sum(), lengths)
+        .into_chunked_allocation(RelativeAddress::new(128), lengths.iter().sum(), lengths)
         .unwrap_err();
     assert_eq!(
         err,
@@ -265,7 +265,7 @@ fn chosen_root_lengths_select_a_representable_size_field(
     )
     .unwrap();
     let plan = geometry
-        .into_chunked_allocation(StoredAddress::new(128), root_len + 12, &[root_len, 12])
+        .into_chunked_allocation(RelativeAddress::new(128), root_len + 12, &[root_len, 12])
         .unwrap();
     assert_eq!(
         UintWidth::from_flags(
@@ -291,7 +291,7 @@ fn chosen_chunks_keep_the_chunk_count_limit(#[case] count: usize) {
     )
     .unwrap();
     let result =
-        geometry.into_chunked_allocation(StoredAddress::new(128), lengths.iter().sum(), &lengths);
+        geometry.into_chunked_allocation(RelativeAddress::new(128), lengths.iter().sum(), &lengths);
     if count > 256 {
         assert_eq!(result.unwrap_err(), FormatError::NestingDepthExceeded);
     } else {
@@ -312,7 +312,7 @@ fn narrow_length_fields_bound_exposed_and_chosen_chunks() {
     assert_eq!(geometry.continuation_chunk_lengths(false), 12..=65_535);
     assert_eq!(geometry.continuation_chunk_lengths(true), 22..=65_535);
     let err = geometry
-        .into_chunked_allocation(StoredAddress::new(128), 65_567, &[31, 65_536])
+        .into_chunked_allocation(RelativeAddress::new(128), 65_567, &[31, 65_536])
         .unwrap_err();
     assert_eq!(
         err,
@@ -333,7 +333,7 @@ fn chosen_chunk_length_sum_overflow_is_rejected() {
     .unwrap();
     assert_eq!(
         geometry
-            .into_chunked_allocation(StoredAddress::new(128), 64, &[u64::MAX, 1])
+            .into_chunked_allocation(RelativeAddress::new(128), 64, &[u64::MAX, 1])
             .unwrap_err(),
         FormatError::OffsetOverflow {
             offset: u64::MAX,

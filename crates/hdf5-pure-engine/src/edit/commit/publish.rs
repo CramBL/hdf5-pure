@@ -25,9 +25,9 @@ use hdf5_pure_space::__private::{
 
 pub(in crate::edit) use self::completion::PublishedTree;
 pub(in crate::edit) use self::storage::PublicationError;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::DecodedStoredAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::DecodedRelativeAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_format::__private::FormatWidths;
@@ -713,8 +713,8 @@ impl WriteEngine {
             strategy,
             threshold,
             page_size,
-            StoredAddress::ZERO,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
+            RelativeAddress::ZERO,
         );
         let ext_len = object_header::build_v2_object_header(
             &self.rewrite_extension_region(PhysicalAddress::new(old_ext_addr), &placeholder)?,
@@ -904,10 +904,10 @@ impl WriteEngine {
     /// Panics if the session does not use a flat free-space strategy.
     pub(in crate::edit) fn flat_post_free(
         &self,
-        eof: StoredAddress,
+        eof: RelativeAddress,
         to_free: &ReturnedExtents,
         old_blocks: &[FreeExtent],
-    ) -> (FreeList, StoredAddress) {
+    ) -> (FreeList, RelativeAddress) {
         let extents = to_free
             .entries()
             .iter()
@@ -943,12 +943,12 @@ impl WriteEngine {
     /// exceeds [`u64::MAX`].
     pub(in crate::edit) fn flat_tail_layout(
         &mut self,
-        current_eoa: StoredAddress,
+        current_eoa: RelativeAddress,
         to_free: &ReturnedExtents,
         old_blocks: &[FreeExtent],
         ext_len: u64,
         widths: FormatWidths,
-        limit: Option<StoredAddress>,
+        limit: Option<RelativeAddress>,
         purpose: PublicationPurpose,
     ) -> Result<FlatTailLayout, FormatError> {
         /// Limits reservation retries when the serialized manager length increases.
@@ -1117,8 +1117,8 @@ impl WriteEngine {
             strategy,
             threshold,
             page_size,
-            [DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS],
-            StoredAddress::ZERO,
+            [DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS],
+            RelativeAddress::ZERO,
         );
         let source = self.image();
         let predecessor = object_header::ExtensionReconstruction::read(
@@ -1165,9 +1165,9 @@ impl WriteEngine {
                 page_size,
                 slots.map(|address| {
                     if address.is_undefined(offset_width) {
-                        DecodedStoredAddress::Undefined
+                        DecodedRelativeAddress::Undefined
                     } else {
-                        DecodedStoredAddress::Defined(address)
+                        DecodedRelativeAddress::Defined(address)
                     }
                 }),
                 final_eoa,
@@ -1330,7 +1330,7 @@ impl WriteEngine {
     /// [entry]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_symboltableentry
     fn repoint_v0v1_root(
         &mut self,
-        new_root: StoredAddress,
+        new_root: RelativeAddress,
         new_eof: PhysicalAddress,
     ) -> Result<(), Error> {
         let os = self.context.superblock().offset_size.get();
@@ -1493,8 +1493,8 @@ fn flat_tail_capacity(
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_space::__private::Extent;
     use hdf5_pure_space::__private::ManagerSections;
@@ -1520,12 +1520,12 @@ mod tests {
         let widths = FormatWidths::from_sizes(8, lengths).unwrap();
         let managers = ManagerSections::flat(
             (0..sections)
-                .map(|i| Extent::new(StoredAddress::new(i * 2), ByteLength::new(1)).unwrap()),
+                .map(|i| Extent::new(RelativeAddress::new(i * 2), ByteLength::new(1)).unwrap()),
         );
         let minimum = ext_len + free_space_manager::manager_blocks_len(&managers, widths).unwrap();
         let free = FreeList::from_sorted(
             (0..sections)
-                .map(|i| Extent::new(StoredAddress::new(i * 2), ByteLength::new(1)).unwrap()),
+                .map(|i| Extent::new(RelativeAddress::new(i * 2), ByteLength::new(1)).unwrap()),
         )
         .unwrap();
         let projection = ManagerProjection::new(AdmittedFreeSnapshot::flat(&free), widths).unwrap();

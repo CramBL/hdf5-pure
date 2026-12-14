@@ -6,7 +6,7 @@ use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
@@ -16,7 +16,7 @@ use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::AccessMode;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -203,7 +203,7 @@ fn strict_persisted_failure_precedes_image_construction() {
         (manager_slot, header_address, section_list_address, section),
         (
             ManagerSlot::Raw.index(),
-            StoredAddress::new(u64::try_from(at).unwrap()),
+            RelativeAddress::new(u64::try_from(at).unwrap()),
             None,
             None
         )
@@ -231,7 +231,7 @@ fn reusable_space_stats_check_aggregate_byte_sums() {
     );
     session.space.seed_persisted(
         None,
-        FreeExtent::new(StoredAddress::new(0), ByteLength::new(u64::MAX)).unwrap(),
+        FreeExtent::new(RelativeAddress::new(0), ByteLength::new(u64::MAX)).unwrap(),
     );
     let mut aggregation = AggregateSpace::new(session.end_of_allocation().unwrap());
     aggregation
@@ -715,7 +715,7 @@ fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
             &BytesSource::new(&bytes),
             AddressMap::from_effective_base(BaseAddress::new(userblock)),
         ),
-        StoredAddress::new(heap_address - userblock),
+        RelativeAddress::new(heap_address - userblock),
         widths,
     )
     .unwrap();
@@ -838,7 +838,7 @@ fn deleting_a_compact_group_with_symbolic_links_reclaims_its_hard_linked_subtree
 #[test]
 fn a_v2_btree_chunk_index_is_metadata_when_reclaimed() {
     let btree = ChunkIndexLayout::BTreeV2 {
-        address: Some(StoredAddress::new(4096)),
+        address: Some(RelativeAddress::new(4096)),
     };
     assert_eq!(
         reclaim::chunk_index_free_class(btree, false),
@@ -850,7 +850,7 @@ fn a_v2_btree_chunk_index_is_metadata_when_reclaimed() {
     );
 
     let fixed = ChunkIndexLayout::FixedArray {
-        address: Some(StoredAddress::new(4096)),
+        address: Some(RelativeAddress::new(4096)),
     };
     assert_eq!(
         reclaim::chunk_index_free_class(fixed, true),
@@ -903,23 +903,23 @@ fn page_zero_detection_checks_each_index_span() {
         PAGE,
         c_written
             .iter()
-            .map(|&(addr, len)| (StoredAddress::new(addr), ByteLength::new(len)))
+            .map(|&(addr, len)| (RelativeAddress::new(addr), ByteLength::new(len)))
     ));
     assert!(!reclaim::touches_page_zero(
         PAGE,
-        [(StoredAddress::new(1024), ByteLength::new(200))]
+        [(RelativeAddress::new(1024), ByteLength::new(200))]
     ));
     assert!(reclaim::touches_page_zero(
         PAGE,
-        [(StoredAddress::new(511), ByteLength::new(200))]
+        [(RelativeAddress::new(511), ByteLength::new(200))]
     ));
     assert!(!reclaim::touches_page_zero(
         PAGE,
-        [(StoredAddress::new(512), ByteLength::new(200))]
+        [(RelativeAddress::new(512), ByteLength::new(200))]
     ));
     assert!(!reclaim::touches_page_zero(
         PAGE,
-        [(StoredAddress::new(0), ByteLength::new(0))]
+        [(RelativeAddress::new(0), ByteLength::new(0))]
     ));
     assert!(!reclaim::touches_page_zero(PAGE, []));
 }
@@ -1212,7 +1212,7 @@ fn paged_open_seeds_each_manager_by_slot(
         "the split lists hold exactly the file's free space"
     );
     all.sort_by_key(|extent| extent.start());
-    let mut prev_end = StoredAddress::ZERO;
+    let mut prev_end = RelativeAddress::ZERO;
     for extent in all {
         assert!(
             extent.start() >= prev_end,
@@ -1333,13 +1333,13 @@ fn a_paged_allocation_only_crosses_page_types_over_whole_free_pages() {
         if let Some((addr, len)) = meta {
             s.space.seed_persisted(
                 Some(ManagerKind::PagedSmallMetadata),
-                FreeExtent::new(StoredAddress::new(addr), ByteLength::new(len)).unwrap(),
+                FreeExtent::new(RelativeAddress::new(addr), ByteLength::new(len)).unwrap(),
             );
         }
         if let Some((addr, len)) = raw {
             s.space.seed_persisted(
                 Some(ManagerKind::PagedSmallRaw),
-                FreeExtent::new(StoredAddress::new(addr), ByteLength::new(len)).unwrap(),
+                FreeExtent::new(RelativeAddress::new(addr), ByteLength::new(len)).unwrap(),
             );
         }
         s
@@ -1394,7 +1394,7 @@ fn a_paged_allocation_only_crosses_page_types_over_whole_free_pages() {
     assert_eq!(
         sections.raw(),
         [FreeExtent::new(
-            StoredAddress::new(PAGE + 1024),
+            RelativeAddress::new(PAGE + 1024),
             ByteLength::new(PAGE - 1024)
         )
         .unwrap()],
@@ -1421,15 +1421,19 @@ fn a_paged_allocation_only_crosses_page_types_over_whole_free_pages() {
     assert_eq!(
         sections.raw(),
         [
-            FreeExtent::new(StoredAddress::new(PAGE + 512), ByteLength::new(PAGE - 512)).unwrap(),
-            FreeExtent::new(StoredAddress::new(3 * PAGE), ByteLength::new(PAGE)).unwrap(),
+            FreeExtent::new(
+                RelativeAddress::new(PAGE + 512),
+                ByteLength::new(PAGE - 512)
+            )
+            .unwrap(),
+            FreeExtent::new(RelativeAddress::new(3 * PAGE), ByteLength::new(PAGE)).unwrap(),
         ],
         "the fragment below the claimed page and the page above it both stay free"
     );
     assert_eq!(
         sections.metadata(),
         [FreeExtent::new(
-            StoredAddress::new(2 * PAGE + 1024),
+            RelativeAddress::new(2 * PAGE + 1024),
             ByteLength::new(PAGE - 1024)
         )
         .unwrap()],
@@ -1512,7 +1516,7 @@ fn flat_tail_reservation_reduces_a_section_to_a_storable_size() {
         ByteLength::new(0),
         FileSpacePageSize::DEFAULT,
     );
-    let start = StoredAddress::new(512);
+    let start = RelativeAddress::new(512);
     let free = FreeExtent::new(start, ByteLength::new(32_780)).unwrap();
     engine.space.seed_persisted(Some(ManagerKind::Flat), free);
     let widths = FormatWidths::from_sizes(8, 2).unwrap();
@@ -1596,13 +1600,13 @@ fn a_flat_tail_takes_exactly_the_extent_it_records() {
         );
         s.space.seed_persisted(
             Some(ManagerKind::Flat),
-            FreeExtent::new(StoredAddress::new(HOLE_AT), ByteLength::new(hole)).unwrap(),
+            FreeExtent::new(RelativeAddress::new(HOLE_AT), ByteLength::new(hole)).unwrap(),
         );
         let free_before = free_total(&s);
         let eoa = s.end_of_allocation().unwrap().get();
         let (post, _, at, tail_len, _) = s
             .flat_tail_layout(
-                StoredAddress::new(eoa),
+                RelativeAddress::new(eoa),
                 &ReturnedExtents::default(),
                 &[],
                 EXT_LEN,
@@ -1698,10 +1702,10 @@ fn paged_tail_allocation_releases_unused_page_bytes() {
         .metadata()
         .iter()
         .copied()
-        .find(|extent| extent.end() == StoredAddress::new(after))
+        .find(|extent| extent.end() == RelativeAddress::new(after))
         .expect("the page the tail opened leaves a free remainder at end-of-file");
     assert!(
-        extent.len() < ByteLength::new(PAGE) && extent.start() >= StoredAddress::new(before),
+        extent.len() < ByteLength::new(PAGE) && extent.start() >= RelativeAddress::new(before),
         "the tail's blocks take the front of the page it opened and the rest is free ({} of \
          {PAGE} at {}, file {before} -> {after})",
         extent.len().get(),
@@ -1801,7 +1805,7 @@ fn failed_paged_commit_leaves_the_free_lists_untouched() {
     let before = s.reusable_free_sections().unwrap();
     let good_ext = s.context.superblock().superblock_extension_address;
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(StoredAddress::ZERO);
+    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.delete(&ObjectPathBuf::parse("/drop")).unwrap();
@@ -1885,7 +1889,7 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
 
     let good_ext = s.context.superblock().superblock_extension_address;
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(StoredAddress::ZERO);
+    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.delete(&ObjectPathBuf::parse("/c")).unwrap();
@@ -1958,7 +1962,7 @@ fn a_failed_commit_leaves_no_reusable_span_the_image_names() {
     s.commit().unwrap();
     let good_ext = s.context.superblock().superblock_extension_address;
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(StoredAddress::ZERO);
+    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
@@ -2273,7 +2277,7 @@ fn chunk_index_classes_use_independent_snapshot_and_payload_facts(
         seeds.iter().map(|&(kind, start, length)| {
             (
                 kind,
-                FreeExtent::new(StoredAddress::new(start), ByteLength::new(length)).unwrap(),
+                FreeExtent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap(),
             )
         }),
     )
@@ -2326,8 +2330,11 @@ fn canonical_index_classes_borrow_state_for_page_aligned_chunk_data(#[case] coun
         (0..count).map(|page| {
             (
                 Some(ManagerKind::PagedSmallMetadata),
-                FreeExtent::new(StoredAddress::new(1_400 + page * 512), ByteLength::new(16))
-                    .unwrap(),
+                FreeExtent::new(
+                    RelativeAddress::new(1_400 + page * 512),
+                    ByteLength::new(16),
+                )
+                .unwrap(),
             )
         }),
     )
@@ -2377,7 +2384,7 @@ fn chunk_index_classes_follow_current_admitted_fragments() {
     builder.create_dataset("d").with_i32_data(&[1; 100]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    let fragment = FreeExtent::new(StoredAddress::new(1_400), ByteLength::new(16)).unwrap();
+    let fragment = FreeExtent::new(RelativeAddress::new(1_400), ByteLength::new(16)).unwrap();
     engine.space = SessionSpace::from_persisted(
         Some(FileSpaceStrategy::Page),
         ByteLength::new(1),
@@ -2401,7 +2408,7 @@ fn chunk_index_classes_follow_current_admitted_fragments() {
     assert_eq!(before, [(original[0], FreeClass::Page(PageType::Meta))]);
 }
 
-fn section_covers(sections: &[FreeExtent], required: AddressRange<StoredAddress>) -> bool {
+fn section_covers(sections: &[FreeExtent], required: AddressRange<RelativeAddress>) -> bool {
     sections
         .iter()
         .any(|extent| extent.range().contains(required))
@@ -2501,7 +2508,7 @@ fn reusable_overlaps(session: &WriteEngine, range: FileRange) -> bool {
         .any(|extent| extent.range().overlaps(required))
 }
 
-fn stored_range(session: &WriteEngine, range: FileRange) -> AddressRange<StoredAddress> {
+fn stored_range(session: &WriteEngine, range: FileRange) -> AddressRange<RelativeAddress> {
     AddressRange::new(
         session.address_map().to_stored(range.start()).unwrap(),
         range.length(),
@@ -2510,7 +2517,7 @@ fn stored_range(session: &WriteEngine, range: FileRange) -> AddressRange<StoredA
 }
 
 /// Returns whether each page intersection is free metadata or part of a whole free raw page.
-fn freed_as_metadata(sections: &PagedSections, required: AddressRange<StoredAddress>) -> bool {
+fn freed_as_metadata(sections: &PagedSections, required: AddressRange<RelativeAddress>) -> bool {
     if required.is_empty() {
         return true;
     }
@@ -2519,7 +2526,7 @@ fn freed_as_metadata(sections: &PagedSections, required: AddressRange<StoredAddr
     let last = required.end().checked_sub(1).unwrap().get() / page_size;
     (first..=last).all(|index| {
         let page = AddressRange::new(
-            StoredAddress::new(index.checked_mul(page_size).unwrap()),
+            RelativeAddress::new(index.checked_mul(page_size).unwrap()),
             page_size,
         )
         .unwrap();
@@ -2583,7 +2590,7 @@ fn write_rejected_heap_owner(
         let heap_address = attribute_heap_address(&session, addr);
         let heap = hdf5_pure_metadata::__private::fractal_heap_storage::collect_fractal_heap_storage_from_source(
             &session.opened_source().physical_view().stored(),
-            StoredAddress::new(heap_address),
+            RelativeAddress::new(heap_address),
             crate::file_writer::WIDTHS,
         )
         .unwrap();
@@ -2618,7 +2625,7 @@ fn write_rejected_heap_owner(
         }
         HeapDamage::FreeSpaceManager => {
             header.managed_block_free_space_manager_address =
-                StoredAddress::new(u64::try_from(bytes.len()).unwrap());
+                RelativeAddress::new(u64::try_from(bytes.len()).unwrap());
             let encoded = header
                 .serialize(OffsetWidth::Eight, LengthWidth::Eight)
                 .unwrap();
@@ -2639,7 +2646,7 @@ fn write_rejected_heap_owner(
             &BytesSource::new(bytes.as_slice()),
             AddressMap::from_effective_base(BaseAddress::ZERO),
         ),
-        StoredAddress::new(heap_address),
+        RelativeAddress::new(heap_address),
         crate::file_writer::WIDTHS,
     )
     .unwrap_err();
@@ -2705,7 +2712,7 @@ fn filter_attribute_heap(
     let pipeline = pipeline.to_bytes();
     let filtered_header = |root: u64| {
         let unfiltered = FractalHeapHeader {
-            root_block_address: StoredAddress::new(root),
+            root_block_address: RelativeAddress::new(root),
             ..header.clone()
         }
         .serialize(OffsetWidth::Eight, LengthWidth::Eight)

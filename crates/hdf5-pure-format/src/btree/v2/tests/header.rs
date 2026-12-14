@@ -2,8 +2,8 @@ use test_util::btree::v2 as btree_v2;
 use test_util::widths::Widths;
 
 use super::*;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::error::FormatError;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
@@ -31,7 +31,7 @@ fn a_header_parses_to_its_fields() {
     assert_eq!(hdr.node_size, 512);
     assert_eq!(hdr.record_size, 11);
     assert_eq!(hdr.depth, 0);
-    assert_eq!(hdr.root_node_address, StoredAddress::new(0x1000));
+    assert_eq!(hdr.root_node_address, RelativeAddress::new(0x1000));
     assert_eq!(hdr.num_records_in_root, 3);
     assert_eq!(hdr.total_records, 3);
 }

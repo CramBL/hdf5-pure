@@ -1,5 +1,5 @@
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
     DecodeFrame, DecodePrefix, Encode, FormatWidths, FractalHeapFreeSection,
@@ -27,7 +27,7 @@ fn file_sections_require_a_complete_group(
     let widths = FormatWidths::from_sizes(2, 2).unwrap();
     let (header, list) = free_space::raw_manager_two(128, 256, 3, 302, records);
     let header = FreeSpaceManagerHeader::parse(widths, &header).unwrap();
-    let owner = StoredAddress::new(128);
+    let owner = RelativeAddress::new(128);
     let error = FormatError::UnexpectedEof {
         expected: 22,
         available: 21,
@@ -60,7 +60,7 @@ fn parses_file_section_classes_with_unequal_widths(#[case] class: u8) {
     test_util::checksum::restamp(&mut list, 0, len);
 
     assert_eq!(
-        format::parse_section_info(widths, &list, StoredAddress::new(627), &header),
+        format::parse_section_info(widths, &list, RelativeAddress::new(627), &header),
         Ok(vec![section(3648, 1600)])
     );
 }
@@ -83,8 +83,8 @@ fn section_group_count_width_depends_on_total_section_count(#[case] count: u64) 
     let (written_header, written_list) = format::serialize_free_space_manager(
         widths,
         &sections,
-        StoredAddress::new(619),
-        StoredAddress::new(701),
+        RelativeAddress::new(619),
+        RelativeAddress::new(701),
         format::SECTION_CLASS_SIMPLE,
     )
     .unwrap();
@@ -93,7 +93,7 @@ fn section_group_count_width_depends_on_total_section_count(#[case] count: u64) 
 
     let header = FreeSpaceManagerHeader::parse(widths, &header).unwrap();
     assert_eq!(
-        format::parse_section_info(widths, &list, StoredAddress::new(619), &header),
+        format::parse_section_info(widths, &list, RelativeAddress::new(619), &header),
         Ok(sections)
     );
 }
@@ -110,9 +110,13 @@ fn a_section_size_sum_above_u64_retains_the_complete_sum() {
 
     let mut visited = Vec::new();
     assert_eq!(
-        format::visit_section_info(widths, &list, StoredAddress::new(619), &header, |section| {
-            visited.push(section)
-        }),
+        format::visit_section_info(
+            widths,
+            &list,
+            RelativeAddress::new(619),
+            &header,
+            |section| { visited.push(section) }
+        ),
         Err(FormatError::InvalidFreeSpaceSectionSizeSum {
             expected: 21,
             actual: Box::new(3 * u128::from(size)),
@@ -126,7 +130,7 @@ fn a_section_size_sum_above_u64_retains_the_complete_sum() {
 
 fn section(addr: u64, size: u64) -> FreeSection {
     FreeSection {
-        addr: StoredAddress::new(addr),
+        addr: RelativeAddress::new(addr),
         size,
     }
 }
@@ -168,8 +172,8 @@ fn placed_manager_blocks_match_independent_bytes(#[case] class: u8, #[case] padd
     assert_eq!(plan.header_len(), expected_header.len());
     assert_eq!(plan.section_list_len(), required);
 
-    let header_address = StoredAddress::new(0x320);
-    let section_list_address = StoredAddress::new(0x1_0080);
+    let header_address = RelativeAddress::new(0x320);
+    let section_list_address = RelativeAddress::new(0x1_0080);
     let placed = plan
         .place(
             header_address,
@@ -219,8 +223,8 @@ fn short_manager_block_outputs_stay_unchanged() {
     let plan = format::write::FreeSpaceManager::new(widths, vec![section(0x200, 5)], 0).unwrap();
     let placed = plan
         .place(
-            StoredAddress::new(0x100),
-            StoredAddress::new(0x500),
+            RelativeAddress::new(0x100),
+            RelativeAddress::new(0x500),
             Some(32),
         )
         .unwrap();
@@ -283,8 +287,12 @@ fn nonempty_manager_placement_rejects_invalid_block_addresses(
     let widths = FormatWidths::from_sizes(2, 2).unwrap();
     let plan = format::write::FreeSpaceManager::new(widths, vec![section(0x200, 5)], 0).unwrap();
     assert_eq!(
-        plan.place(StoredAddress::new(header), StoredAddress::new(list), None)
-            .unwrap_err(),
+        plan.place(
+            RelativeAddress::new(header),
+            RelativeAddress::new(list),
+            None
+        )
+        .unwrap_err(),
         expected
     );
 }
@@ -313,8 +321,8 @@ fn manager_placement_rejects_unrepresentable_allocations(
     let plan = format::write::FreeSpaceManager::new(widths, vec![section(0x200, 5)], 0).unwrap();
     assert_eq!(
         plan.place(
-            StoredAddress::new(0x100),
-            StoredAddress::new(0x500),
+            RelativeAddress::new(0x100),
+            RelativeAddress::new(0x500),
             Some(allocated),
         )
         .unwrap_err(),
@@ -419,19 +427,19 @@ fn header_decode_rejects_checksum_mismatch() {
 #[rstest]
 #[case::owner_exceeds_width(
     FormatWidths::from_sizes(2, 2).unwrap(),
-    StoredAddress::new(0x1_0000),
+    RelativeAddress::new(0x1_0000),
     35,
     FormatError::AddressTooLarge { address: 0x1_0000, offset_size: 2 }
 )]
 #[case::owner_undefined(
     FormatWidths::from_sizes(4, 4).unwrap(),
-    StoredAddress::new(0xFFFF_FFFF),
+    RelativeAddress::new(0xFFFF_FFFF),
     35,
     FormatError::InvalidFreeSpaceManager("the section list's expected header address is undefined".into())
 )]
 #[case::used_shorter_than_prefix_and_checksum(
     FormatWidths::from_sizes(8, 8).unwrap(),
-    StoredAddress::new(619),
+    RelativeAddress::new(619),
     16,
     FormatError::InvalidFreeSpaceManager(
         "the section list uses 16 bytes, fewer than its 17-byte prefix and checksum".into()
@@ -439,7 +447,7 @@ fn header_decode_rejects_checksum_mismatch() {
 )]
 fn section_list_context_rejects_invalid_owner_or_short_used_length(
     #[case] widths: FormatWidths,
-    #[case] owner: StoredAddress,
+    #[case] owner: RelativeAddress,
     #[case] used_len: u64,
     #[case] expected: FormatError,
 ) {
@@ -452,27 +460,27 @@ fn section_list_context_rejects_invalid_owner_or_short_used_length(
 #[rstest]
 #[case::two_byte(
     FormatWidths::from_sizes(2, 2).unwrap(),
-    StoredAddress::new(0x01E5),
+    RelativeAddress::new(0x01E5),
     free_space::two_byte_widths_section_info()
 )]
 #[case::four_byte(
     FormatWidths::from_sizes(4, 4).unwrap(),
-    StoredAddress::new(0x0217),
+    RelativeAddress::new(0x0217),
     free_space::four_byte_widths_section_info()
 )]
 #[case::mixed(
     FormatWidths::from_sizes(8, 4).unwrap(),
-    StoredAddress::new(0x0273),
+    RelativeAddress::new(0x0273),
     free_space::four_byte_lengths_section_info()
 )]
 #[case::eight_byte(
     FormatWidths::from_sizes(8, 8).unwrap(),
-    StoredAddress::new(619),
+    RelativeAddress::new(619),
     free_space::single_section_info()
 )]
 fn section_list_decode_frame_enforces_exact_used_span_and_returns_record_slice(
     #[case] widths: FormatWidths,
-    #[case] owner: StoredAddress,
+    #[case] owner: RelativeAddress,
     #[case] list_bytes: Vec<u8>,
 ) {
     let context =
@@ -511,7 +519,7 @@ fn section_list_decode_frame_rejects_bad_signature_version_and_owner() {
     let list_bytes = free_space::single_section_info();
     let context = FreeSpaceManagerSectionListContext::new(
         widths,
-        StoredAddress::new(619),
+        RelativeAddress::new(619),
         list_bytes.len() as u64,
     )
     .unwrap();
@@ -560,7 +568,7 @@ fn section_list_decode_frame_rejects_checksum_mismatch() {
 
     let context = FreeSpaceManagerSectionListContext::new(
         widths,
-        StoredAddress::new(619),
+        RelativeAddress::new(619),
         bytes.len() as u64,
     )
     .unwrap();
@@ -587,7 +595,7 @@ fn typed_file_and_heap_interpreters_consume_decoded_frames() {
     let file_sections = format::parse_section_info(
         widths,
         &oversized_list,
-        StoredAddress::new(48),
+        RelativeAddress::new(48),
         &file_header,
     )
     .unwrap();
@@ -605,7 +613,7 @@ fn typed_file_and_heap_interpreters_consume_decoded_frames() {
     let heap_list = fractal_heap::dense_link_free_space_sections();
     let list_context = FreeSpaceManagerSectionListContext::new(
         widths,
-        StoredAddress::new(1403),
+        RelativeAddress::new(1403),
         manager.header().section_list_used(),
     )
     .unwrap();

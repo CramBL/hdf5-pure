@@ -13,10 +13,10 @@ use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
 use hdf5_pure::PersistedFreeSpacePolicy;
 use hdf5_pure::PhysicalAddress;
-use hdf5_pure::StoredAddress;
+use hdf5_pure::RelativeAddress;
 use hdf5_pure::SyncPolicy;
 use hdf5_pure::UserblockSize;
-use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
 use hdf5_pure_format::__private::{self as format, Encode};
 use rstest::rstest;
 use test_util::free_space;
@@ -56,7 +56,7 @@ fn strict_persisted_corruption_has_context_and_preserves_the_file(
     fixture.manager(ManagerSlot::Metadata, &[(SECTION, 32)]);
     let mut slot = ManagerSlot::Metadata;
     let mut section = None;
-    let mut list = Some(StoredAddress::new(HEADER + HEADER_LEN));
+    let mut list = Some(RelativeAddress::new(HEADER + HEADER_LEN));
     let expected = match damage {
         Damage::Zero => {
             fixture.bytes[LIST + 14] = 0;
@@ -64,7 +64,7 @@ fn strict_persisted_corruption_has_context_and_preserves_the_file(
         }
         Damage::Overflow => {
             fixture.manager(ManagerSlot::Metadata, &[(u64::MAX - 15, 32)]);
-            section = Some((StoredAddress::new(u64::MAX - 15), 32));
+            section = Some((RelativeAddress::new(u64::MAX - 15), 32));
             FormatError::OffsetOverflow {
                 offset: u64::MAX - 15,
                 length: 32,
@@ -78,8 +78,8 @@ fn strict_persisted_corruption_has_context_and_preserves_the_file(
                 ManagerSlot::Metadata
             };
             fixture.manager(slot, &[(EOF - 16, 32)]);
-            section = Some((StoredAddress::new(EOF - 16), 32));
-            list = Some(StoredAddress::new(
+            section = Some((RelativeAddress::new(EOF - 16), 32));
+            list = Some(RelativeAddress::new(
                 HEADER + u64::try_from(slot.index()).unwrap() * STRIDE + HEADER_LEN,
             ));
             if damage == Damage::TrailingSlack {
@@ -122,11 +122,11 @@ fn strict_persisted_corruption_has_context_and_preserves_the_file(
             if damage == Damage::CrossOverlap {
                 slot = ManagerSlot::Unknown;
                 fixture.manager(slot, &[(address, 32)]);
-                list = Some(StoredAddress::new(HEADER + 7 * STRIDE + HEADER_LEN));
+                list = Some(RelativeAddress::new(HEADER + 7 * STRIDE + HEADER_LEN));
             } else {
                 fixture.manager(ManagerSlot::Metadata, &[(SECTION, 32), (address, 32)]);
             }
-            section = Some((StoredAddress::new(address), 32));
+            section = Some((RelativeAddress::new(address), 32));
             Error::OverlappingFreeSections {
                 address,
                 length: 32,
@@ -215,7 +215,7 @@ fn strict_persisted_corruption_has_context_and_preserves_the_file(
         ),
         (
             slot.index(),
-            StoredAddress::new(expected_header),
+            RelativeAddress::new(expected_header),
             list,
             section
         )
@@ -669,7 +669,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
         .zip(persisted.free_sections().sections())
     {
         let _: PhysicalAddress = physical.address();
-        let _: StoredAddress = stored.address();
+        let _: RelativeAddress = stored.address();
         assert_eq!(physical.address().get(), stored.address().get() + userblock);
         assert_eq!(physical.length(), stored.length());
     }
@@ -756,7 +756,7 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
             .iter()
             .zip(reusable.sections())
         {
-            let stored_range: AddressRange<StoredAddress> = section.range();
+            let stored_range: AddressRange<RelativeAddress> = section.range();
             let physical_range: AddressRange<PhysicalAddress> = physical.range();
             assert_eq!(
                 stored_range.start().get(),
@@ -779,8 +779,8 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
             .manager_addrs
             .iter()
             .filter_map(|&addr| match addr {
-                hdf5_pure::DecodedStoredAddress::Defined(stored) => Some(stored.get()),
-                hdf5_pure::DecodedStoredAddress::Undefined => None,
+                hdf5_pure::DecodedRelativeAddress::Defined(stored) => Some(stored.get()),
+                hdf5_pure::DecodedRelativeAddress::Undefined => None,
             })
             .collect::<BTreeSet<_>>();
         let bytes = std::fs::read(&path).unwrap();
@@ -857,8 +857,8 @@ fn a_deletion_that_frees_the_end_of_the_file_truncates_it(
     if strategy == Strategy::Page {
         assert_eq!(
             file.file_space_info().unwrap().unwrap().eoa_pre_fsm,
-            Some(hdf5_pure::DecodedStoredAddress::Defined(
-                hdf5_pure::StoredAddress::new(truncated - userblock)
+            Some(hdf5_pure::DecodedRelativeAddress::Defined(
+                hdf5_pure::RelativeAddress::new(truncated - userblock)
             ))
         );
         assert_eq!((truncated - userblock) % PAGE, 0);

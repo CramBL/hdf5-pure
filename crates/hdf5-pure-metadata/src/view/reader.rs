@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{FileRange, ReadAt, ResidentReadAt};
-use hdf5_pure_core::{AddressRange, FormatError, MetadataBytes, PhysicalAddress, StoredAddress};
+use hdf5_pure_core::{AddressRange, FormatError, MetadataBytes, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::{FormatWidths, Narrow};
 
 use crate::address::{AddressMap, ImageFormat};
@@ -108,7 +108,7 @@ impl<'a, R: ResidentReadAt<'a>> ResidentReadAt<'a> for PhysicalView<R> {
 /// Metadata reads with requests in the coordinate system of `R`.
 ///
 /// Returned [`MetadataBytes`] retain their physical ranges. Readers implementing
-/// [`ReadAt<PhysicalAddress>`] use [`FileRange`]. Readers implementing [`ReadAt<StoredAddress>`]
+/// [`ReadAt<PhysicalAddress>`] use [`FileRange`]. Readers implementing [`ReadAt<RelativeAddress>`]
 /// require a checked stored-coordinate range.
 pub trait RangeReader<R = FileRange> {
     /// Returns the bytes of `range`, borrowed from a byte slice or read through a [`ReadAt`]
@@ -129,10 +129,10 @@ impl<R: ReadAt<PhysicalAddress> + ?Sized> RangeReader<FileRange> for R {
     }
 }
 
-impl<R: ReadAt<StoredAddress> + ?Sized> RangeReader<AddressRange<StoredAddress>> for R {
+impl<R: ReadAt<RelativeAddress> + ?Sized> RangeReader<AddressRange<RelativeAddress>> for R {
     fn read_range(
         &self,
-        range: AddressRange<StoredAddress>,
+        range: AddressRange<RelativeAddress>,
     ) -> Result<MetadataBytes<'_>, FormatError> {
         self.read_metadata(range.start(), range.length().to_usize()?)
     }
@@ -178,7 +178,7 @@ impl<'a> PhysicalBytes<'a> {
 
 /// A byte reader addressed by stored coordinates relative to an effective base.
 ///
-/// Each read adds the captured effective base to its [`StoredAddress`] before forwarding to the
+/// Each read adds the captured effective base to its [`RelativeAddress`] before forwarding to the
 /// wrapped [`PhysicalView`]. Metadata reads retain the reader's ownership
 /// and physical ranges.
 #[derive(Clone, Copy)]
@@ -186,19 +186,19 @@ pub struct StoredView<R: ReadAt<PhysicalAddress>> {
     physical: PhysicalView<R>,
 }
 
-impl<R: ReadAt<PhysicalAddress>> ReadAt<StoredAddress> for StoredView<R> {
+impl<R: ReadAt<PhysicalAddress>> ReadAt<RelativeAddress> for StoredView<R> {
     fn len(&self) -> u64 {
         self.physical
             .len()
             .saturating_sub(self.physical.address_map().effective_base().get())
     }
 
-    fn read_into(&self, address: StoredAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+    fn read_into(&self, address: RelativeAddress, buf: &mut [u8]) -> Result<(), FormatError> {
         self.physical
             .read_into(self.physical.address_map().to_physical(address)?, buf)
     }
 
-    fn read_bytes(&self, address: StoredAddress, len: usize) -> Result<Vec<u8>, FormatError> {
+    fn read_bytes(&self, address: RelativeAddress, len: usize) -> Result<Vec<u8>, FormatError> {
         let range = AddressRange::new(address, len.to_u64())?;
         if range.end().get() > self.len() {
             return Err(FormatError::UnexpectedSourceEof {
@@ -212,7 +212,7 @@ impl<R: ReadAt<PhysicalAddress>> ReadAt<StoredAddress> for StoredView<R> {
 
     fn read_metadata_bytes(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         len: usize,
     ) -> Result<Vec<u8>, FormatError> {
         self.physical
@@ -221,7 +221,7 @@ impl<R: ReadAt<PhysicalAddress>> ReadAt<StoredAddress> for StoredView<R> {
 
     fn read_metadata(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         len: usize,
     ) -> Result<MetadataBytes<'_>, FormatError> {
         self.physical

@@ -1074,10 +1074,10 @@ pub(crate) const VERSION_TWO_REQUIRED: &str = "an object does not use a version 
 mod tests {
     use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::AttrValue;
     use hdf5_pure_core::BaseAddress;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::AttributePhaseChange;
     use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::ObjectTimes;
@@ -1220,7 +1220,8 @@ mod tests {
         assert_eq!(rewritten.props(), props);
         assert_eq!(&rewritten[..], &region_bytes(&body));
 
-        let allocation = Extent::new(StoredAddress::new(1_024), ByteLength::new(131_123)).unwrap();
+        let allocation =
+            Extent::new(RelativeAddress::new(1_024), ByteLength::new(131_123)).unwrap();
         let header = NormalizedHeader::new(&rewritten).unwrap();
         let encoded = header
             .geometry()
@@ -1299,7 +1300,7 @@ mod tests {
         let bytes = header
             .geometry()
             .unwrap()
-            .into_allocation(StoredAddress::ZERO, 8_192)
+            .into_allocation(RelativeAddress::ZERO, 8_192)
             .unwrap()
             .encode()
             .unwrap();

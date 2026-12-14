@@ -1,8 +1,8 @@
 use std::cell::RefCell;
 
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
 use hdf5_pure_format::__private::{
     self as format, BTreeV2Header, DecodeFrame, DecodePrefix, FormatWidths,
@@ -142,7 +142,7 @@ fn decode_prefix_and_frame_read_header_across_independent_widths(
         node_size: 0x1123,
         record_size: 0x0115,
         depth: 10,
-        root_node_address: StoredAddress::new(root_address),
+        root_node_address: RelativeAddress::new(root_address),
         num_records_in_root: 7,
         total_records,
     };
@@ -330,7 +330,7 @@ fn expected_header() -> BTreeV2Header {
         node_size: 0x1123,
         record_size: 0x0115,
         depth: 10,
-        root_node_address: StoredAddress::new(0x5423_6712),
+        root_node_address: RelativeAddress::new(0x5423_6712),
         num_records_in_root: 7,
         total_records: 0x0000_0001_9876_5432,
     }

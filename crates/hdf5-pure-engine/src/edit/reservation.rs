@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::{FileSpacePageSize, PhysicalAddress};
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_space::__private::{
@@ -583,10 +583,10 @@ impl Reservations {
 struct AppendCursor {
     offsets: OffsetWidth,
     addresses: AddressMap,
-    cursor: StoredAddress,
+    cursor: RelativeAddress,
     page_size: Option<FileSpacePageSize>,
     tail_type: Option<PageType>,
-    fresh_boundary: Option<StoredAddress>,
+    fresh_boundary: Option<RelativeAddress>,
 }
 
 impl AppendCursor {

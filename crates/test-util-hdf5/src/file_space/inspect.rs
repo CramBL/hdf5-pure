@@ -39,8 +39,8 @@ pub fn serialized_manager_padding(path: &Path) -> u64 {
         .iter()
         .enumerate()
         .filter_map(|(slot, &addr)| match addr {
-            hdf5_pure_core::DecodedStoredAddress::Defined(stored) => Some((slot, stored)),
-            hdf5_pure_core::DecodedStoredAddress::Undefined => None,
+            hdf5_pure_core::DecodedRelativeAddress::Defined(stored) => Some((slot, stored)),
+            hdf5_pure_core::DecodedRelativeAddress::Undefined => None,
         })
         .map(|(slot, stored)| {
             let at = usize::try_from(file.resolve_address(stored).unwrap().get()).unwrap();

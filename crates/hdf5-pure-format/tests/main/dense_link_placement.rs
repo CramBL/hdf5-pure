@@ -1,8 +1,8 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::DenseLinkBlockEncoding;
 use hdf5_pure_format::__private::DenseLinkPlan;
 use hdf5_pure_format::__private::Encode;
@@ -23,12 +23,12 @@ fn contiguous_child_placement_preserves_the_complete_image(
     #[values(false, true)] indexed: bool,
 ) {
     let plan = plan(count, width, indexed);
-    let base = StoredAddress::new(1024);
+    let base = RelativeAddress::new(1024);
     let mut cursor = base.get();
     let addresses: Vec<_> = plan
         .block_lengths()
         .map(|length| {
-            let address = StoredAddress::new(cursor);
+            let address = RelativeAddress::new(cursor);
             cursor += length;
             address
         })
@@ -65,7 +65,7 @@ fn placement_rejects_incomplete_or_overlapping_component_ranges(
     #[case] expected: FormatError,
 ) {
     let plan = plan(2, OffsetWidth::Eight, true);
-    let addresses: Vec<_> = addresses.into_iter().map(StoredAddress::new).collect();
+    let addresses: Vec<_> = addresses.into_iter().map(RelativeAddress::new).collect();
     assert_eq!(plan.place(&addresses).err().unwrap(), expected);
 }
 
@@ -79,15 +79,15 @@ fn placement_rejects_invalid_complete_component_extents(
     #[values(1, 3, 5)] block: usize,
 ) {
     let plan = plan(2, OffsetWidth::Two, true);
-    let mut addresses = [0, 1024, 2048, 3072, 4096, 5120].map(StoredAddress::new);
-    addresses[block] = StoredAddress::new(invalid);
+    let mut addresses = [0, 1024, 2048, 3072, 4096, 5120].map(RelativeAddress::new);
+    addresses[block] = RelativeAddress::new(invalid);
     assert_eq!(plan.place(&addresses).err().unwrap(), expected);
 }
 
 #[test]
 fn placement_accepts_the_maximum_exclusive_end() {
     let plan = plan(2, OffsetWidth::Two, true);
-    let addresses = [0, 1024, 2048, 3072, 4096, 65_023].map(StoredAddress::new);
+    let addresses = [0, 1024, 2048, 3072, 4096, 65_023].map(RelativeAddress::new);
     let placement = plan.place(&addresses).unwrap();
     let blocks: Vec<_> = placement
         .serialize_blocks()
@@ -95,14 +95,14 @@ fn placement_accepts_the_maximum_exclusive_end() {
         .map(Result::unwrap)
         .collect();
     assert_eq!(blocks.len(), addresses.len());
-    assert_eq!(blocks.last().unwrap().0, StoredAddress::new(65_023));
+    assert_eq!(blocks.last().unwrap().0, RelativeAddress::new(65_023));
     assert_eq!(blocks.last().unwrap().1.len(), 512);
 }
 
 #[test]
 fn placement_rejects_an_overflowing_component_end() {
     let plan = plan(2, OffsetWidth::Eight, false);
-    let addresses = [0, u64::MAX - 1, 2048, 3072].map(StoredAddress::new);
+    let addresses = [0, u64::MAX - 1, 2048, 3072].map(RelativeAddress::new);
     assert_eq!(
         plan.place(&addresses).err().unwrap(),
         FormatError::OffsetOverflow {
@@ -126,7 +126,7 @@ fn dense_link_block_encodings_match_serialize_blocks_and_respect_bounds(
     let addresses: Vec<_> = plan
         .block_lengths()
         .map(|length| {
-            let address = StoredAddress::new(cursor);
+            let address = RelativeAddress::new(cursor);
             cursor += length + 64;
             address
         })

@@ -3,7 +3,7 @@ use std::path::Path;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_metadata::__private::fractal_heap_storage;
 use hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapAllocation;
@@ -84,7 +84,7 @@ fn allocations(
     contents: Contents,
     indexing: Indexing,
     initial_eof: u64,
-) -> Vec<NonEmptyRange<StoredAddress>> {
+) -> Vec<NonEmptyRange<RelativeAddress>> {
     let engine = test_util::open_engine(path);
     let address = hdf5_pure_metadata::__private::group::v2::resolve_path_any(
         engine.opened_source().physical_view(),

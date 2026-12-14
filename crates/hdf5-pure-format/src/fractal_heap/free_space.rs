@@ -16,11 +16,11 @@ use core::num::NonZeroU16;
 use core::num::NonZeroU64;
 use core::ops::Range;
 
-use hdf5_pure_core::__private::DecodedStoredAddress;
+use hdf5_pure_core::__private::DecodedRelativeAddress;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 
 use super::geometry::FractalHeapLayoutError;
 use super::header::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
@@ -88,11 +88,11 @@ impl<'a> FractalHeapFreeSpaceManager<'a> {
     ///
     /// ```
     /// use hdf5_pure_core::__private::BaseAddressExt;
-    /// use hdf5_pure_core::__private::DecodedStoredAddress;
+    /// use hdf5_pure_core::__private::DecodedRelativeAddress;
     /// use hdf5_pure_core::__private::FileRegion;
-    /// use hdf5_pure_core::__private::StoredAddressExt;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_core::BaseAddress;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::FormatWidths;
     /// use hdf5_pure_format::__private::FreeSpaceManagerHeaderRef;
     /// use hdf5_pure_format::__private::FractalHeapFreeSection;
@@ -123,11 +123,11 @@ impl<'a> FractalHeapFreeSpaceManager<'a> {
     /// # ];
     /// let widths = FormatWidths::from_sizes(8, 8)?;
     /// let base = BaseAddress::new(512);
-    /// let header_addr = StoredAddress::new(32);
+    /// let header_addr = RelativeAddress::new(32);
     /// let header_ref = FreeSpaceManagerHeaderRef::new(widths, base.resolve(header_addr)?)?;
     /// let frame = header_ref.parse(FileRegion::new(header_ref.parse_range(), &header_bytes)?)?;
     /// let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap)?;
-    /// let DecodedStoredAddress::Defined(list_addr) = manager.header().section_list_addr() else {
+    /// let DecodedRelativeAddress::Defined(list_addr) = manager.header().section_list_addr() else {
     ///     return Ok(());
     /// };
     /// let list_ref = manager.section_list_ref(header_addr, base.resolve(list_addr)?)?;
@@ -176,7 +176,7 @@ impl<'a> FractalHeapFreeSpaceManager<'a> {
             ));
         }
         if frame.serialized_sections() > 0
-            && frame.section_list_addr() == DecodedStoredAddress::Undefined
+            && frame.section_list_addr() == DecodedRelativeAddress::Undefined
         {
             return Err(FormatError::InvalidFreeSpaceManager(
                 "a serialized heap manager has no section-list address".into(),
@@ -232,7 +232,7 @@ impl<'a> FractalHeapFreeSpaceManager<'a> {
     /// [`FormatError::OffsetOverflow`] if either physical range ends past [`u64::MAX`].
     pub fn section_list_ref(
         &self,
-        header_addr: StoredAddress,
+        header_addr: RelativeAddress,
         address: PhysicalAddress,
     ) -> Result<FractalHeapFreeSpaceSectionListRef<'_, 'a>, FormatError> {
         Ok(FractalHeapFreeSpaceSectionListRef {

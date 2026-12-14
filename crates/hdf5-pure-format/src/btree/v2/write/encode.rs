@@ -2,8 +2,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::btree::v2;
 use crate::btree::v2::header::HEADER_SIGNATURE;
 use crate::btree::v2::header::HEADER_VERSION;
@@ -48,7 +48,7 @@ pub struct BTreeV2HeaderEncoding {
     node_size: u32,
     record_size: NonZeroU16,
     depth: u16,
-    root_address: StoredAddress,
+    root_address: RelativeAddress,
     root_records: u16,
     total_records: u64,
     widths: FormatWidths,
@@ -57,7 +57,7 @@ pub struct BTreeV2HeaderEncoding {
 impl BTreeV2HeaderEncoding {
     fn from_checked(
         nodes: &CheckedNodeEncoding<'_>,
-        root_address: Option<StoredAddress>,
+        root_address: Option<RelativeAddress>,
         length_width: LengthWidth,
     ) -> Result<Self, FormatError> {
         let plan = nodes.plan();
@@ -71,7 +71,7 @@ impl BTreeV2HeaderEncoding {
             plan.block_end(address, 0)?;
             address
         } else {
-            StoredAddress::undefined(plan.offset_width())
+            RelativeAddress::undefined(plan.offset_width())
         };
         Ok(Self {
             tree_type: plan.tree_type(),
@@ -249,8 +249,8 @@ impl BTreeV2Plan {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
     /// use hdf5_pure_format::__private::{
     ///     BTreeV2Plan, BTREE_V2_ATTRIBUTE_NAME, BTREE_V2_NODE_SIZE,
     /// };
@@ -260,11 +260,11 @@ impl BTreeV2Plan {
     /// ).unwrap();
     /// let records = [0; 34];
     /// let image = plan.serialize(
-    ///     &records, StoredAddress::new(96), OffsetWidth::Eight, LengthWidth::Eight,
+    ///     &records, RelativeAddress::new(96), OffsetWidth::Eight, LengthWidth::Eight,
     /// )?;
     /// assert_eq!(image.nodes.len(), usize::try_from(BTREE_V2_NODE_SIZE).unwrap());
     /// let error = plan.serialize(
-    ///     &records, StoredAddress::new(u64::MAX), OffsetWidth::Eight, LengthWidth::Eight,
+    ///     &records, RelativeAddress::new(u64::MAX), OffsetWidth::Eight, LengthWidth::Eight,
     /// ).err().unwrap();
     /// assert_eq!(error, FormatError::OffsetOverflow {
     ///     offset: u64::MAX,
@@ -275,7 +275,7 @@ impl BTreeV2Plan {
     pub fn serialize(
         &self,
         records: &[u8],
-        nodes_address: StoredAddress,
+        nodes_address: RelativeAddress,
         offset_width: OffsetWidth,
         length_width: LengthWidth,
     ) -> Result<BTreeV2Image, FormatError> {
@@ -360,7 +360,7 @@ impl BTreeV2Placement<'_> {
         &'a self,
         records: &'a [u8],
     ) -> Result<
-        impl ExactSizeIterator<Item = (StoredAddress, BTreeV2NodeEncoding<'a>)> + 'a,
+        impl ExactSizeIterator<Item = (RelativeAddress, BTreeV2NodeEncoding<'a>)> + 'a,
         FormatError,
     > {
         let records = self.encoding().plan().check_records(records)?;
@@ -412,7 +412,7 @@ impl BTreeV2Placement<'_> {
         &'a self,
         records: &'a [u8],
     ) -> Result<
-        impl ExactSizeIterator<Item = Result<(StoredAddress, Vec<u8>), FormatError>> + 'a,
+        impl ExactSizeIterator<Item = Result<(RelativeAddress, Vec<u8>), FormatError>> + 'a,
         FormatError,
     > {
         Ok(self
@@ -425,19 +425,19 @@ impl BTreeV2Placement<'_> {
 #[derive(Clone, Copy)]
 enum CheckedNodeAddresses<'a> {
     Contiguous {
-        start: StoredAddress,
+        start: RelativeAddress,
         node_size: u32,
     },
-    Placed(&'a [StoredAddress]),
+    Placed(&'a [RelativeAddress]),
 }
 
 impl CheckedNodeAddresses<'_> {
-    fn address(self, index: usize) -> StoredAddress {
+    fn address(self, index: usize) -> RelativeAddress {
         match self {
             Self::Contiguous { start, node_size } => {
                 let offset = index.to_u64() * u64::from(node_size);
                 debug_assert!(start.get().checked_add(offset).is_some());
-                StoredAddress::new(start.get() + offset)
+                RelativeAddress::new(start.get() + offset)
             }
             Self::Placed(addresses) => addresses[index],
         }

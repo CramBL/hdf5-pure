@@ -14,7 +14,7 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Datatype;
@@ -22,7 +22,7 @@ use hdf5_pure_core::FillTime;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::VariableLengthType;
 use hdf5_pure_data::__private as filters;
 use hdf5_pure_data::__private::AppendExtentVisibility;
@@ -238,7 +238,7 @@ impl WriteEngine {
                     .resolve_vl_references(self.context.widths().offsets, &addrs)?;
             }
             let data_addr = if fd.storage.raw().is_empty() {
-                StoredAddress::new(UNDEF)
+                RelativeAddress::new(UNDEF)
             } else {
                 base.to_stored(PhysicalAddress::new(
                     self.alloc_or_append_typed(fd.storage.raw(), AllocationClass::Raw)?,
@@ -975,7 +975,7 @@ impl WriteEngine {
         } else {
             let mut sizing = kept_chunks.to_vec();
             sizing.extend(new_chunks.iter().map(|chunk| ChunkRecord {
-                address: StoredAddress::ZERO,
+                address: RelativeAddress::ZERO,
                 stored_size: chunk.stored_size(),
                 filter_mask: chunk.filter_mask(),
             }));
@@ -1030,7 +1030,7 @@ impl WriteEngine {
                 plan.write_next(&bytes)?;
                 address
             } else {
-                StoredAddress::ZERO
+                RelativeAddress::ZERO
             };
             plan.finish()?;
             (combined, index_stored)
@@ -1075,7 +1075,7 @@ impl WriteEngine {
         has_filters: bool,
         kept_chunks: &[ChunkRecord],
         new_chunks: &[EncodedChunk],
-    ) -> Result<(Vec<ChunkRecord>, StoredAddress), Error> {
+    ) -> Result<(Vec<ChunkRecord>, RelativeAddress), Error> {
         let base = self.context.address_map();
         let kind = appended_index.kind.array_kind().ok_or_else(|| {
             FormatError::Internal("a paged array append has no array index".into())
@@ -1599,7 +1599,7 @@ impl WriteEngine {
             flags,
             pipeline_message,
             meta,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
         )?;
         if self.space.page_size().is_some() && prepared.array_kind().is_some() {
             return self.write_paged_verbatim_chunks(prepared, chunks);
@@ -1865,7 +1865,9 @@ impl WriteEngine {
         let placed = addrs
             .iter()
             .zip(&staging.collections)
-            .map(|(&a, c)| FileRange::new(base.to_physical(StoredAddress::new(a))?, c.len() as u64))
+            .map(|(&a, c)| {
+                FileRange::new(base.to_physical(RelativeAddress::new(a))?, c.len() as u64)
+            })
             .collect::<Result<Vec<_>, FormatError>>()?;
         self.vl_overwrite_heaps.insert(vlen.path, placed);
         self.superseded_heaps.extend(superseded);
@@ -2054,7 +2056,7 @@ impl AppendIndex {
         chunks: &[ChunkRecord],
         chunk_bytes: u64,
         has_filters: bool,
-        address: StoredAddress,
+        address: RelativeAddress,
     ) -> Result<Vec<u8>, FormatError> {
         self.kind.array_kind().map_or_else(
             || Ok(Vec::new()),
@@ -2225,7 +2227,7 @@ pub(super) fn flatten_dataset(
     if !chunk_options.is_chunked() && maxshape.is_none() {
         write::DataLayout::contiguous(
             LayoutVersion::Three,
-            Some(StoredAddress::new(0)),
+            Some(RelativeAddress::new(0)),
             extent,
             widths,
         )?;
@@ -2233,7 +2235,7 @@ pub(super) fn flatten_dataset(
     let link = write::Link::hard(
         widths.offsets,
         name.as_str(),
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         Some(0),
         CharacterSet::Ascii,
     )?;
@@ -2504,7 +2506,7 @@ impl ChunkGeometry {
         flags: ChunkedLayoutFlags,
         pipeline_message: Option<&[u8]>,
         meta: &[ChunkMeta],
-        address: StoredAddress,
+        address: RelativeAddress,
     ) -> Result<chunked_write::VerbatimLayout, FormatError> {
         self.prepare_verbatim(widths, flags, pipeline_message, meta, address)?
             .into_layout()
@@ -2516,7 +2518,7 @@ impl ChunkGeometry {
         flags: ChunkedLayoutFlags,
         pipeline_message: Option<&'a [u8]>,
         meta: &[ChunkMeta],
-        address: StoredAddress,
+        address: RelativeAddress,
     ) -> Result<VerbatimChunks<'a>, FormatError> {
         let Self {
             shape,
@@ -2547,12 +2549,12 @@ impl ChunkGeometry {
 /// spans.
 fn try_inplace_chunk_writes(
     widths: FormatWidths,
-    src: &(impl ReadAt<StoredAddress> + ?Sized),
+    src: &(impl ReadAt<RelativeAddress> + ?Sized),
     layout: &DataLayout,
     ds: &Dataspace,
     geometry: &ChunkGeometry,
     new_chunks: &[EncodedChunk],
-) -> Option<Vec<(StoredAddress, Vec<u8>)>> {
+) -> Option<Vec<(RelativeAddress, Vec<u8>)>> {
     let infos = chunk_index::enumerate_chunks(src, layout, ds, widths).ok()?;
     let grid = chunked_read::plan_dense_grid(infos, &geometry.shape, &geometry.spatial)?;
     if grid.grid_order.len() != new_chunks.len() {
@@ -2615,13 +2617,13 @@ fn try_inplace_chunk_writes(
 /// An in-place index rewrite can tear on a failed write or crash.
 fn try_rebuild_index_in_place(
     widths: FormatWidths,
-    src: &(impl ReadAt<StoredAddress> + ?Sized),
+    src: &(impl ReadAt<RelativeAddress> + ?Sized),
     layout: &DataLayout,
     ds: &Dataspace,
     geometry: &ChunkGeometry,
     grid_order: &[hdf5_pure_metadata::__private::chunk_index::ChunkInfo],
     new_chunks: &[EncodedChunk],
-) -> Option<(StoredAddress, Vec<u8>)> {
+) -> Option<(RelativeAddress, Vec<u8>)> {
     let ChunkGeometry {
         spatial, raw_size, ..
     } = geometry;

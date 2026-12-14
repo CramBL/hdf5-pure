@@ -1,7 +1,7 @@
 use rstest::rstest;
 
 use super::support::{ARRAY_AT, FILTER_MASK_BYTES, Fixture, HEADER_MINIMUM_POINTERS};
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::extensible_array::block::CHECKSUM_LEN;
@@ -77,7 +77,7 @@ fn the_region_parser_preserves_append_metadata_and_geometry(
     assert_eq!(header.stored_statistics().max_idx_set, 20);
     assert_eq!(
         header.index_block_address(),
-        StoredAddress::new(ARRAY_AT + header_len)
+        RelativeAddress::new(ARRAY_AT + header_len)
     );
     assert_eq!(array.range().start().get(), base + ARRAY_AT);
     assert_eq!(array.range().length(), header_len);

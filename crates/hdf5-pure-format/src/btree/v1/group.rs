@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::{Address, ReadAt};
 
 use super::header::{self, BTreeV1NodeHeader, BTreeV1NodeType};
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
@@ -26,15 +26,15 @@ pub struct BTreeV1Node {
     /// The number of children the node points to.
     pub entries_used: u16,
     /// Address of the left sibling, or `None` where the node stores the undefined address.
-    pub left_sibling: Option<StoredAddress>,
+    pub left_sibling: Option<RelativeAddress>,
     /// Address of the right sibling, or `None` where the node stores the undefined address.
-    pub right_sibling: Option<StoredAddress>,
+    pub right_sibling: Option<RelativeAddress>,
     /// The `entries_used + 1` local heap offsets that delimit the child name ranges.
     /// For child `i`, key `i + 1` points to the greatest link name in its subtree.
     pub keys: Vec<u64>,
     /// The `entries_used` child addresses: symbol table nodes where the node is a leaf, and B-tree
     /// nodes one level down where it is not.
-    pub children: Vec<StoredAddress>,
+    pub children: Vec<RelativeAddress>,
 }
 
 impl BTreeV1Node {

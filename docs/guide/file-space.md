@@ -280,7 +280,7 @@ This drawing isolates the contiguity requirement. PAGE also requires a compatibl
 
 ### Address coordinates
 
-Persisted sections have [`StoredAddress`](crate::StoredAddress) addresses relative to the opened
+Persisted sections have [`RelativeAddress`](crate::RelativeAddress) addresses relative to the opened
 image's effective HDF5 base. Session-reusable sections have
 [`PhysicalAddress`](crate::PhysicalAddress) offsets from the beginning of the source, including
 any userblock.
@@ -290,9 +290,9 @@ For a file whose effective base is 4096:
 ```text
 Physical offset:  0                        4096                   4224
                   |        userblock       |   HDF5 allocations   | free section
-Stored address:                            0                      128
+Relative address:                          0                      128
 
-physical offset = 4096 + stored address  (not to scale)
+physical offset = 4096 + relative address  (not to scale)
 ```
 
 [`FreeSection::address`](crate::FreeSection::address) and
@@ -468,7 +468,7 @@ Barriers follow the selected [synchronization policy](crate::_guide::editing#cho
 
 ### Userblocks
 
-PAGE alignment uses stored addresses relative to the effective base. The editor supports staged
+PAGE alignment uses relative addresses from the effective base. The editor supports staged
 commits through bounded positioned I/O on files with a userblock, preserving the prefix.
 
 Immediate [`Dataset::append`](crate::Dataset::append) returns

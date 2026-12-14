@@ -6,7 +6,7 @@ use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 
 /// The effective base and end-of-file position of an opened HDF5 image.
@@ -114,14 +114,14 @@ impl ImageFormat {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the sum exceeds [`u64::MAX`].
-    pub fn to_physical(self, stored: StoredAddress) -> Result<PhysicalAddress, FormatError> {
+    pub fn to_physical(self, stored: RelativeAddress) -> Result<PhysicalAddress, FormatError> {
         self.address_map.to_physical(stored)
     }
 }
 
 /// The mapping between stored addresses and physical positions in an opened image.
 ///
-/// The reader adds the effective base to a [`StoredAddress`] to locate metadata in the source.
+/// The reader adds the effective base to a [`RelativeAddress`] to locate metadata in the source.
 /// The editor subtracts it when encoding a physical position in metadata.
 /// For a relocated image, the effective base differs from the encoded superblock base.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -141,7 +141,7 @@ impl AddressMap {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the sum exceeds [`u64::MAX`].
-    pub fn to_physical(self, stored: StoredAddress) -> Result<PhysicalAddress, FormatError> {
+    pub fn to_physical(self, stored: RelativeAddress) -> Result<PhysicalAddress, FormatError> {
         self.effective_base.resolve(stored)
     }
 
@@ -151,7 +151,7 @@ impl AddressMap {
     ///
     /// Returns [`FormatError::AddressBelowBase`] if the physical position is below the effective
     /// base.
-    pub fn to_stored(self, physical: PhysicalAddress) -> Result<StoredAddress, FormatError> {
+    pub fn to_stored(self, physical: PhysicalAddress) -> Result<RelativeAddress, FormatError> {
         self.effective_base.relative(physical)
     }
 
@@ -162,7 +162,7 @@ impl AddressMap {
     /// Returns [`FormatError::OffsetOverflow`] if the converted start or end exceeds [`u64::MAX`].
     pub fn to_physical_range(
         self,
-        range: AddressRange<StoredAddress>,
+        range: AddressRange<RelativeAddress>,
     ) -> Result<FileRange, FormatError> {
         FileRange::new(self.to_physical(range.start())?, range.length())
     }
@@ -175,7 +175,7 @@ impl AddressMap {
     pub fn to_stored_range(
         self,
         range: FileRange,
-    ) -> Result<AddressRange<StoredAddress>, FormatError> {
+    ) -> Result<AddressRange<RelativeAddress>, FormatError> {
         AddressRange::new(self.to_stored(range.start())?, range.length())
     }
 
@@ -189,12 +189,12 @@ impl AddressMap {
 mod tests {
     use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::FileRange;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::AddressRange;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::FormatError;
     use hdf5_pure_core::PhysicalAddress;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::FormatWidths;
     use rstest::rstest;
 
@@ -216,7 +216,9 @@ mod tests {
         let address_map = ImageBounds::reconcile(BaseAddress::new(encoded_base), 4096, signature)
             .unwrap()
             .address_map();
-        let physical = address_map.to_physical(StoredAddress::new(stored)).unwrap();
+        let physical = address_map
+            .to_physical(RelativeAddress::new(stored))
+            .unwrap();
         assert_eq!(physical.get(), expected);
         assert_eq!(address_map.to_stored(physical).unwrap().get(), stored);
     }
@@ -226,7 +228,7 @@ mod tests {
         let address_map = AddressMap::from_effective_base(BaseAddress::new(512));
         assert_eq!(
             address_map
-                .to_physical(StoredAddress::new(u64::MAX))
+                .to_physical(RelativeAddress::new(u64::MAX))
                 .unwrap_err(),
             FormatError::OffsetOverflow {
                 offset: u64::MAX,
@@ -280,7 +282,7 @@ mod tests {
         assert_eq!(
             opened
                 .address_map()
-                .to_physical(StoredAddress::new(16))
+                .to_physical(RelativeAddress::new(16))
                 .unwrap()
                 .get(),
             signature_offset + 16
@@ -335,7 +337,7 @@ mod tests {
             BaseAddress::new(signature)
         );
 
-        let stored = StoredAddress::new(stored_start);
+        let stored = RelativeAddress::new(stored_start);
         let physical = format.to_physical(stored).unwrap();
         assert_eq!(physical, PhysicalAddress::new(signature + stored_start));
         assert_eq!(address_map.to_stored(physical).unwrap(), stored);
@@ -356,7 +358,7 @@ mod tests {
     fn address_map_rejects_range_overflow_and_positions_below_base() {
         let address_map = AddressMap::from_effective_base(BaseAddress::new(512));
 
-        let overflowing_start = AddressRange::new(StoredAddress::new(u64::MAX), 0).unwrap();
+        let overflowing_start = AddressRange::new(RelativeAddress::new(u64::MAX), 0).unwrap();
         assert_eq!(
             address_map
                 .to_physical_range(overflowing_start)
@@ -367,7 +369,7 @@ mod tests {
             }
         );
 
-        let overflowing_end = AddressRange::new(StoredAddress::new(u64::MAX - 512), 1).unwrap();
+        let overflowing_end = AddressRange::new(RelativeAddress::new(u64::MAX - 512), 1).unwrap();
         assert_eq!(
             address_map.to_physical_range(overflowing_end).unwrap_err(),
             FormatError::OffsetOverflow {

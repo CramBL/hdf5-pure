@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use super::error::LinkWireError;
 use super::view::{LinkMessageView, LinkTargetView};
 use super::write;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::error::FormatError;
 use crate::width::UintWidth;
 
@@ -100,7 +100,7 @@ pub enum LinkTargetV1 {
     /// A hard link to an object header.
     Hard {
         /// The base-relative object-header address.
-        object_header_address: StoredAddress,
+        object_header_address: RelativeAddress,
         /// Whether to store the optional type field with the hard-link kind.
         explicit_type: bool,
     },

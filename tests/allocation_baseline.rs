@@ -142,8 +142,8 @@ fn writing_and_reading_a_chunked_dataset_matches_its_recorded_figures() {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn hard_link_messages_match_recorded_figures(profiler: &heapscope::Profiler) {
-    use hdf5_pure::{OffsetWidth, StoredAddress};
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure::{OffsetWidth, RelativeAddress};
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_format::__private::{
         Encode, GroupLinkStorage, LinkInfoMessage, OwnedLink, OwnedLinkTarget,
     };
@@ -168,7 +168,7 @@ fn hard_link_messages_match_recorded_figures(profiler: &heapscope::Profiler) {
         let name = format!("link_{index:05}");
         let address = (u64::try_from(index).unwrap() + 1) * 64;
         encoded_links.push(HardLink::new(&name, address).build(Widths::EIGHT));
-        expected.push((name.into_bytes(), StoredAddress::new(address)));
+        expected.push((name.into_bytes(), RelativeAddress::new(address)));
     }
 
     let info_bytes = LinkInfoMessage::compact(OffsetWidth::Eight, None, false)

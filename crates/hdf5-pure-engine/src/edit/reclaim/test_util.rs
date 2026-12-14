@@ -6,12 +6,12 @@
 
 use std::collections::BTreeSet;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::AttributeMessage;
@@ -74,7 +74,7 @@ pub(crate) fn storage_snapshot(
         offsets: sb.offset_size,
         lengths: sb.length_size,
     };
-    let base = file.resolve_address(StoredAddress::ZERO).unwrap();
+    let base = file.resolve_address(RelativeAddress::ZERO).unwrap();
     let physical_size = u64::try_from(bytes.len()).unwrap();
     let logical_size = sb.eof_address;
     let mut metadata = storage::file_metadata_extents(&image, bytes);
@@ -220,7 +220,7 @@ impl FixtureStorage<'_> {
             if index != 0 {
                 self.collections.insert(
                     self.file
-                        .resolve_address(StoredAddress::new(raw_address))
+                        .resolve_address(RelativeAddress::new(raw_address))
                         .unwrap(),
                 );
             }
@@ -337,7 +337,7 @@ impl FixtureStorage<'_> {
         }
     }
 
-    fn heap(&mut self, address: StoredAddress) {
+    fn heap(&mut self, address: RelativeAddress) {
         let heap = fractal_heap_storage::collect_fractal_heap_storage_from_source(
             &self.source,
             address,
@@ -358,7 +358,7 @@ impl FixtureStorage<'_> {
     }
 }
 
-fn resolve(file: &File, start: StoredAddress, length: u64) -> AddressRange<PhysicalAddress> {
+fn resolve(file: &File, start: RelativeAddress, length: u64) -> AddressRange<PhysicalAddress> {
     AddressRange::new(file.resolve_address(start).unwrap(), length).unwrap()
 }
 

@@ -3,8 +3,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use hdf5_pure_core::__private::{BaseAddressExt, MetadataFrame, ReadAt, StoredAddressExt};
-use hdf5_pure_core::{AddressRange, BaseAddress, FormatError, PhysicalAddress, StoredAddress};
+use hdf5_pure_core::__private::{BaseAddressExt, MetadataFrame, ReadAt, RelativeAddressExt};
+use hdf5_pure_core::{AddressRange, BaseAddress, FormatError, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_metadata::__private::AddressMap;
 #[cfg(feature = "std")]
@@ -30,8 +30,8 @@ fn streaming_metadata_keeps_its_owner_and_cache(#[case] base: u64) {
     );
     let context = ImageBounds::reconcile(BaseAddress::new(base), 1024, base).unwrap();
     let stored = super::stored_view(&source, context.address_map());
-    let first = stored.read_metadata(StoredAddress::new(4), 3).unwrap();
-    let second = stored.read_metadata(StoredAddress::new(4), 3).unwrap();
+    let first = stored.read_metadata(RelativeAddress::new(4), 3).unwrap();
+    let second = stored.read_metadata(RelativeAddress::new(4), 3).unwrap();
     assert_eq!(first.offset(), base + 4);
     assert_eq!(first.as_ref(), &data[base as usize + 4..base as usize + 7]);
     assert_eq!(first.as_ptr(), second.as_ptr());
@@ -42,12 +42,12 @@ fn streaming_metadata_keeps_its_owner_and_cache(#[case] base: u64) {
         (1, 1, 1, 3)
     );
     assert_eq!(
-        stored.read_bytes(StoredAddress::new(4), 3).unwrap(),
+        stored.read_bytes(RelativeAddress::new(4), 3).unwrap(),
         first.as_ref()
     );
     let mut buffer = [0; 3];
     stored
-        .read_into(StoredAddress::new(4), &mut buffer)
+        .read_into(RelativeAddress::new(4), &mut buffer)
         .unwrap();
     assert_eq!(buffer, first.as_ref());
     assert_eq!(source.metadata_cache_stats().unwrap(), stats);
@@ -95,7 +95,7 @@ fn stored_metadata_borrows_without_copying_or_cache_admission() {
         source.metadata_cache_stats().unwrap(),
         MetadataCacheStats::default()
     );
-    let range = AddressRange::new(StoredAddress::new(0), 1_048_576).unwrap();
+    let range = AddressRange::new(RelativeAddress::new(0), 1_048_576).unwrap();
     let expected = &data[512..];
     let (copy, control) = test_util::allocation::measure("stored_source_metadata_copy", || {
         std::hint::black_box(expected.to_vec())
@@ -187,7 +187,7 @@ fn metadata_reads_preserve_backend_overflow_errors(
     let stored = super::stored_view(source, AddressMap::from_effective_base(base));
     assert_eq!(
         stored
-            .read_metadata(StoredAddress::new(offset), length)
+            .read_metadata(RelativeAddress::new(offset), length)
             .unwrap_err(),
         expected,
     );
@@ -196,7 +196,7 @@ fn metadata_reads_preserve_backend_overflow_errors(
         base,
     };
     assert_eq!(legacy.read_metadata(offset, length).unwrap_err(), expected);
-    if let Ok(range) = AddressRange::new(StoredAddress::new(offset), length.to_u64()) {
+    if let Ok(range) = AddressRange::new(RelativeAddress::new(offset), length.to_u64()) {
         assert_eq!(stored.read_range(range).unwrap_err(), expected);
     }
     assert_eq!(default.last_read.get(), None);
@@ -209,7 +209,7 @@ fn unframed_sources_do_not_implement_stored_range_reads() {
     }
     struct ImplementsStoredReader;
     impl<T: ?Sized> AmbiguousIfStoredReader<()> for T {}
-    impl<T: RangeReader<AddressRange<StoredAddress>> + ?Sized>
+    impl<T: RangeReader<AddressRange<RelativeAddress>> + ?Sized>
         AmbiguousIfStoredReader<ImplementsStoredReader> for T
     {
     }
@@ -229,7 +229,7 @@ fn only_stored_views_implement_typed_payload_reads() {
     }
     struct ImplementsStoredRead;
     impl<T: ?Sized> AmbiguousIfStoredRead<()> for T {}
-    impl<T: ReadAt<StoredAddress> + ?Sized> AmbiguousIfStoredRead<ImplementsStoredRead> for T {}
+    impl<T: ReadAt<RelativeAddress> + ?Sized> AmbiguousIfStoredRead<ImplementsStoredRead> for T {}
     let _ = <BytesSource<[u8; 0]> as AmbiguousIfStoredRead<_>>::marker;
     let _ =
         <PhysicalView<SourceReader<'_, BytesSource<[u8; 0]>>> as AmbiguousIfStoredRead<_>>::marker;
@@ -246,7 +246,7 @@ fn resident_range_reads_borrow_without_allocating() {
     )
     .stored()
     .unwrap();
-    let range = AddressRange::new(StoredAddress::new(0), 1_048_576).unwrap();
+    let range = AddressRange::new(RelativeAddress::new(0), 1_048_576).unwrap();
     let expected = &data[512..];
     let (copy, control) = test_util::allocation::measure("resident_range_copy", || {
         std::hint::black_box(expected.to_vec())

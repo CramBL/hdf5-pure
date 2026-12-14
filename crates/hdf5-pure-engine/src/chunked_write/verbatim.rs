@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::MaxExtent;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private::LogicalChunkSize;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
@@ -69,7 +69,7 @@ pub trait ChunkProvider: Send + Sync {
 pub struct VerbatimChunks<'a> {
     widths: FormatWidths,
     pub(super) records: Vec<ChunkRecord>,
-    pub(super) data_address: StoredAddress,
+    pub(super) data_address: RelativeAddress,
     chunk_dims: Vec<u32>,
     element_size: NonZeroUsize,
     flags: ChunkedLayoutFlags,
@@ -104,7 +104,7 @@ impl<'a> VerbatimChunks<'a> {
         element_size: NonZeroUsize,
         flags: ChunkedLayoutFlags,
         pipeline_message: Option<&'a [u8]>,
-        data_address: StoredAddress,
+        data_address: RelativeAddress,
         maxshape: Option<&[MaxExtent]>,
     ) -> Result<Self, FormatError> {
         if meta.is_empty() {
@@ -178,7 +178,7 @@ impl<'a> VerbatimChunks<'a> {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the new stored exclusive end exceeds
     /// [`u64::MAX`].
-    pub fn assign_data_address(&mut self, address: StoredAddress) -> Result<(), FormatError> {
+    pub fn assign_data_address(&mut self, address: RelativeAddress) -> Result<(), FormatError> {
         address.checked_add(self.payload_len)?;
         let mut cursor = address;
         for record in &mut self.records {
@@ -233,7 +233,7 @@ impl<'a> VerbatimChunks<'a> {
     /// # Errors
     ///
     /// Returns the errors of [`ChunkIndexKind::build_layout`].
-    pub fn build_layout(&self, index: StoredAddress) -> Result<ChunkedLayout<'_>, FormatError> {
+    pub fn build_layout(&self, index: RelativeAddress) -> Result<ChunkedLayout<'_>, FormatError> {
         self.kind.build_layout(
             self.widths,
             self.flags,
@@ -255,7 +255,7 @@ impl<'a> VerbatimChunks<'a> {
     /// Returns the errors of [`ChunkIndexKind::build_layout`].
     pub fn into_payload_and_layout(
         self,
-        index: StoredAddress,
+        index: RelativeAddress,
     ) -> Result<(VerbatimPayload, ChunkedLayout<'static>), FormatError> {
         let Self {
             widths,
@@ -443,7 +443,7 @@ impl VerbatimPayload {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the new payload end exceeds [`u64::MAX`].
-    pub fn assign_data_address(&mut self, address: StoredAddress) -> Result<(), FormatError> {
+    pub fn assign_data_address(&mut self, address: RelativeAddress) -> Result<(), FormatError> {
         let Self {
             records,
             slot_of_chunk: _,
@@ -508,7 +508,7 @@ struct VerbatimIndexPlan {
     /// Which array to build. [`ChunkIndexKind::SingleChunk`] cannot appear here:
     /// a layout without a separate index uses `None` in the field holding this.
     kind: ChunkArrayKind,
-    address: StoredAddress,
+    address: RelativeAddress,
     /// Whether element records store a compressed size and filter mask.
     has_filters: bool,
     /// The unfiltered byte size of one whole chunk, which sizes the element's
@@ -580,7 +580,7 @@ pub fn plan_chunked_data_verbatim(
     element_size: NonZeroUsize,
     flags: ChunkedLayoutFlags,
     pipeline_message: Option<&[u8]>,
-    data_address: StoredAddress,
+    data_address: RelativeAddress,
     maxshape: Option<&[MaxExtent]>,
 ) -> Result<VerbatimLayout, FormatError> {
     VerbatimChunks::new(

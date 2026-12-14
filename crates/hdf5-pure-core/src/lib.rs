@@ -79,8 +79,18 @@ mod zfp_rate;
 pub mod __private;
 
 pub use address::BaseAddress;
+pub use address::DecodedRelativeAddress;
+#[expect(
+    deprecated,
+    reason = "re-exports the deprecated DecodedStoredAddress alias for compatibility"
+)]
 pub use address::DecodedStoredAddress;
 pub use address::PhysicalAddress;
+pub use address::RelativeAddress;
+#[expect(
+    deprecated,
+    reason = "re-exports the deprecated StoredAddress alias for compatibility"
+)]
 pub use address::StoredAddress;
 pub use address_range::AddressRange;
 pub use attr_value::AttrValue;

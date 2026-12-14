@@ -1,8 +1,8 @@
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{Encode, FormatWidths, FreeSection};
@@ -61,7 +61,7 @@ fn partial_page_queries_borrow_canonical_state(#[case] count: u64, #[case] strid
 }
 
 fn extent(start: u64, length: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(length)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
 }
 
 #[test]
@@ -69,14 +69,14 @@ fn manager_placement_and_encoding_use_only_caller_buffers() {
     let widths = FormatWidths::from_sizes(8, 4).unwrap();
     let sections = (0..4096u64)
         .map(|index| FreeSection {
-            addr: StoredAddress::new(0x10_0000 + 256 * index),
+            addr: RelativeAddress::new(0x10_0000 + 256 * index),
             size: 60 + index % 5,
         })
         .collect::<Vec<_>>();
-    let first_header = StoredAddress::new(0x200);
-    let first_list = StoredAddress::new(0x400);
-    let second_header = StoredAddress::new(0x50_0000);
-    let second_list = StoredAddress::new(0x800);
+    let first_header = RelativeAddress::new(0x200);
+    let first_list = RelativeAddress::new(0x400);
+    let second_header = RelativeAddress::new(0x50_0000);
+    let second_list = RelativeAddress::new(0x800);
     let ((expected_header, expected_list), control) =
         allocation::measure("allocating_file_manager_writer", || {
             format::serialize_free_space_manager(
@@ -126,12 +126,12 @@ fn allocating_manager_writer_bounds_peak_for_equal_sizes_at_two_byte_widths() {
     let widths = FormatWidths::from_sizes(2, 2).unwrap();
     let sections = (0..SECTION_COUNT)
         .map(|index| FreeSection {
-            addr: StoredAddress::new(0x6000 + 8 * index as u64),
+            addr: RelativeAddress::new(0x6000 + 8 * index as u64),
             size: 8,
         })
         .collect::<Vec<_>>();
-    let owner = StoredAddress::new(0x100);
-    let list = StoredAddress::new(0x200);
+    let owner = RelativeAddress::new(0x100);
+    let list = RelativeAddress::new(0x200);
     let ((header_bytes, list_bytes), measured) =
         allocation::measure("narrow_allocating_file_manager_writer", || {
             format::serialize_free_space_manager(
@@ -145,7 +145,7 @@ fn allocating_manager_writer_bounds_peak_for_equal_sizes_at_two_byte_widths() {
         });
 
     let retained = u64::try_from(header_bytes.len() + list_bytes.len()).unwrap();
-    let address_bytes = u64::try_from(SECTION_COUNT * size_of::<StoredAddress>()).unwrap();
+    let address_bytes = u64::try_from(SECTION_COUNT * size_of::<RelativeAddress>()).unwrap();
     assert_eq!(measured.live_bytes, retained, "{measured}");
     assert!(
         measured.peak_bytes <= retained + address_bytes + GROUP_OVERHEAD,
@@ -164,7 +164,7 @@ fn grouping_distinct_section_sizes_keeps_allocations_below_the_group_count() {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let sections = (1..=SECTION_COUNT)
         .map(|size| FreeSection {
-            addr: StoredAddress::new(8192 * size),
+            addr: RelativeAddress::new(8192 * size),
             size,
         })
         .collect::<Vec<_>>();

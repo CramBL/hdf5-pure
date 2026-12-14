@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
@@ -30,7 +30,7 @@ pub(super) struct PagedPersistencePlan {
     /// Complete superblock-extension chunks in continuation order, including owned padding.
     extension: Vec<Extent>,
     /// The manager addresses to record in File Space Info, undefined for inactive managers.
-    slots: [StoredAddress; NUM_FILE_FSM_MANAGERS],
+    slots: [RelativeAddress; NUM_FILE_FSM_MANAGERS],
     /// The manager headers and section lists at their measured lengths.
     blocks: Vec<EncodedManager>,
     /// The enclosing reservation and occupied allocation boundaries for retirement accounting.
@@ -55,7 +55,7 @@ impl PagedPersistencePlan {
     /// cannot be serialized at the geometry's field widths.
     pub fn new(
         space: &SessionSpace,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         freed: &[(Extent, FreeClass)],
         old_blocks: &[Extent],
         geometry: &ObjectHeaderAllocationGeometry<'_>,
@@ -180,7 +180,7 @@ impl PagedPersistencePlan {
     ) -> (
         PagedTail,
         Vec<Extent>,
-        [StoredAddress; NUM_FILE_FSM_MANAGERS],
+        [RelativeAddress; NUM_FILE_FSM_MANAGERS],
         Vec<EncodedManager>,
         PublicationReservation,
     ) {

@@ -18,8 +18,8 @@ mod tests {
     use crate::address::AddressMap;
     use crate::address::BaseAddress;
     use crate::address::BaseAddressExt;
-    use crate::address::StoredAddress;
-    use crate::address::StoredAddressExt;
+    use crate::address::RelativeAddress;
+    use crate::address::RelativeAddressExt;
     use crate::error::FormatError;
     use crate::message_type::MessageType;
     use crate::source::{self, BytesSource, MetadataCacheConfig, MetadataCachingSource, Source};
@@ -55,7 +55,7 @@ mod tests {
         let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
         let stored = source::stored_view(&cached, addresses);
         let message = SharedMessageTableMessage {
-            table_address: StoredAddress::new(64),
+            table_address: RelativeAddress::new(64),
             index_count: 1,
         };
         let expected = SohmTable {
@@ -66,8 +66,8 @@ mod tests {
                 btree_min: 40,
                 message_count: 2,
                 kind: SohmIndexKind::List,
-                index_address: Some(StoredAddress::new(128)),
-                heap_address: Some(StoredAddress::new(256)),
+                index_address: Some(RelativeAddress::new(128)),
+                heap_address: Some(RelativeAddress::new(256)),
             }],
         };
         assert_eq!(

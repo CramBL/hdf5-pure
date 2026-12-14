@@ -460,17 +460,17 @@ impl FixedArrayEntryWindow {
     ///
     /// ```
     /// use core::num::NonZeroUsize;
-    /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, StoredAddress};
-    /// use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAddressExt};
+    /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, RelativeAddress};
+    /// use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
     /// use hdf5_pure_format::{__private as format, FormatError};
     ///
     /// let widths = format::FormatWidths::from_sizes(2, 4)?;
     /// for entries in [2, 1_025] {
     ///     let placed = format::FixedArrayPlan::new(entries, 16, widths, false)?
-    ///         .place(StoredAddress::new(64), StoredAddress::new(256))?;
+    ///         .place(RelativeAddress::new(64), RelativeAddress::new(256))?;
     ///     let bytes = placed.serialize_header()?;
     ///     let locator = format::FixedArrayHeaderLocator::new(
-    ///         widths, BaseAddress::ZERO, StoredAddress::new(64),
+    ///         widths, BaseAddress::ZERO, RelativeAddress::new(64),
     ///     );
     ///     let header = locator.parse(FileRegion::new(
     ///         FileRange::new(PhysicalAddress::new(64), bytes.len() as u64)?, &bytes,
@@ -501,7 +501,7 @@ impl FixedArrayEntryWindow {
     ///     assert_eq!(window.end_slot(), entries);
     ///     let mut bytes = [0xcc; 3];
     ///     assert_eq!(window.encode_records(&mut bytes, &[Some(format::ChunkRecord {
-    ///         address: StoredAddress::new(0x1234), stored_size: 16, filter_mask: 0,
+    ///         address: RelativeAddress::new(0x1234), stored_size: 16, filter_mask: 0,
     ///     })])?, 2);
     ///     assert_eq!(bytes, [0x34, 0x12, 0xcc]);
     /// }

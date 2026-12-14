@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::AddressRange;
 
 use super::plan::ExtensibleArrayPlan;
-use crate::address::{DecodedStoredAddress, StoredAddress};
+use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::chunk_record::IndexSlots;
 use crate::codec::Encode;
 use crate::convert::Narrow;
@@ -26,7 +26,7 @@ impl ExtensibleArrayPlan {
     /// [`FormatError::ExtensibleArrayBlockOverlap`] if complete ranges overlap.
     pub fn place(
         &self,
-        addresses: &[StoredAddress],
+        addresses: &[RelativeAddress],
     ) -> Result<ExtensibleArrayPlacement<'_>, FormatError> {
         if addresses.len() != self.blocks().len() {
             return Err(FormatError::ExtensibleArrayBlockCount {
@@ -70,7 +70,7 @@ impl ExtensibleArrayPlan {
     pub(super) fn encode_contiguous(
         &self,
         slots: &IndexSlots<'_>,
-        address: StoredAddress,
+        address: RelativeAddress,
     ) -> Result<Vec<u8>, FormatError> {
         let whole = stored_block_range(self.widths().offsets, address, self.total_len())?;
         let mut ranges = Vec::new();
@@ -118,7 +118,7 @@ impl ExtensibleArrayPlan {
 #[derive(Debug)]
 pub struct ExtensibleArrayPlacement<'a> {
     plan: &'a ExtensibleArrayPlan,
-    ranges: Vec<AddressRange<StoredAddress>>,
+    ranges: Vec<AddressRange<RelativeAddress>>,
 }
 
 impl ExtensibleArrayPlacement<'_> {
@@ -127,13 +127,13 @@ impl ExtensibleArrayPlacement<'_> {
         self.plan
     }
     /// Returns stored starts and complete lengths in the plan's descriptor order.
-    pub fn blocks(&self) -> impl ExactSizeIterator<Item = (StoredAddress, u64)> + '_ {
+    pub fn blocks(&self) -> impl ExactSizeIterator<Item = (RelativeAddress, u64)> + '_ {
         self.ranges
             .iter()
             .map(|range| (range.start(), range.length()))
     }
 
-    pub(super) fn ranges(&self) -> &[AddressRange<StoredAddress>] {
+    pub(super) fn ranges(&self) -> &[AddressRange<RelativeAddress>] {
         &self.ranges
     }
 }
@@ -147,12 +147,12 @@ impl ExtensibleArrayPlacement<'_> {
 /// [`FormatError::OffsetOverflow`] if the exclusive end exceeds [`u64::MAX`].
 pub(super) fn stored_block_range(
     offsets: OffsetWidth,
-    address: StoredAddress,
+    address: RelativeAddress,
     length: u64,
-) -> Result<AddressRange<StoredAddress>, FormatError> {
-    let address = DecodedStoredAddress::Defined(address).to_stored(offsets)?;
+) -> Result<AddressRange<RelativeAddress>, FormatError> {
+    let address = DecodedRelativeAddress::Defined(address).to_relative(offsets)?;
     let range = AddressRange::new(address, length)?;
-    if range.end() > StoredAddress::undefined(offsets) {
+    if range.end() > RelativeAddress::undefined(offsets) {
         return Err(FormatError::AddressTooLarge {
             address: range.end().get(),
             offset_size: offsets.get(),

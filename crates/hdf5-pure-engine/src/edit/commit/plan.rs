@@ -12,9 +12,9 @@ use core::cmp::Reverse;
 use core::mem;
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as datatype;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_metadata::__private::AddressMap;
@@ -339,7 +339,7 @@ pub(super) struct PreparedReference {
 #[derive(Debug, Eq, PartialEq)]
 pub(in crate::edit) enum ReferenceTarget {
     /// An address retained from the current file, including null or undefined values.
-    Existing(StoredAddress),
+    Existing(RelativeAddress),
     /// A path scheduled before the referring dataset in the commit's write order.
     Placed(ObjectPathBuf),
 }
@@ -1319,7 +1319,7 @@ impl WriteEngine {
                 &path.as_path(),
             ) {
                 Ok(addr) => base.to_stored(PhysicalAddress::new(addr))?,
-                Err(_) => StoredAddress::new(UNDEF),
+                Err(_) => RelativeAddress::new(UNDEF),
             },
         ))
     }
@@ -1475,7 +1475,7 @@ impl InvalidatedAddresses {
     /// Returns a rejection for a reference into removed storage or a superseded header.
     ///
     /// Null, undefined, and unresolvable stored addresses are excluded from this screen.
-    pub(in crate::edit) fn refusal(&self, stored: StoredAddress) -> Option<&'static str> {
+    pub(in crate::edit) fn refusal(&self, stored: RelativeAddress) -> Option<&'static str> {
         if stored.get() == 0 || stored.get() == UNDEF {
             return None;
         }

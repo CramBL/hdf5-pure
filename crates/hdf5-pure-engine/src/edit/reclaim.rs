@@ -13,9 +13,9 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonEmptyRange;
 #[cfg(all(test, feature = "std"))]
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::MessageType;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
@@ -403,8 +403,8 @@ impl WriteEngine {
     fn dense_storage_spans(
         &self,
         owned: &[FileRange],
-        heap_address: StoredAddress,
-        index: &[NonEmptyRange<StoredAddress>],
+        heap_address: RelativeAddress,
+        index: &[NonEmptyRange<RelativeAddress>],
     ) -> Option<Vec<(FileRange, FreeClass)>> {
         let base = self.context.address_map();
         let eof = self.image.len();
@@ -445,7 +445,7 @@ impl WriteEngine {
     /// does not decode, inconsistent huge-object accounting, or invalid manager metadata.
     fn fractal_heap_spans(
         &self,
-        heap_address: StoredAddress,
+        heap_address: RelativeAddress,
     ) -> Option<Vec<(FileRange, FreeClass)>> {
         let base = self.context.address_map();
         let storage = fractal_heap_storage::collect_fractal_heap_storage_from_source(
@@ -920,7 +920,7 @@ impl WriteEngine {
         // B-tree is metadata by the format's allocation taxonomy. Other index structures are
         // classified through admitted typed fragments or proven adjacency to chunk data. An index
         // with an unproven PAGE type is recorded as dead.
-        let physical = |range: AddressRange<StoredAddress>| base.to_physical_range(range).ok();
+        let physical = |range: AddressRange<RelativeAddress>| base.to_physical_range(range).ok();
         let data = split
             .data
             .into_iter()
@@ -1374,7 +1374,7 @@ impl WriteEngine {
 
     fn absolute_owned_spans(
         &self,
-        spans: impl IntoIterator<Item = (StoredAddress, ByteLength)>,
+        spans: impl IntoIterator<Item = (RelativeAddress, ByteLength)>,
     ) -> Result<Vec<FileRange>, Error> {
         spans
             .into_iter()
@@ -1398,7 +1398,7 @@ impl WriteEngine {
     /// [`Error::InvalidFractalHeapStorage`] if the heap has inconsistent allocation geometry.
     fn collect_owned_heap(
         &self,
-        heap: StoredAddress,
+        heap: RelativeAddress,
         metadata: &mut Vec<FileRange>,
     ) -> Result<bool, Error> {
         let storage = match fractal_heap_storage::collect_fractal_heap_storage_from_source(
@@ -1598,7 +1598,7 @@ fn physical_ranges_disjoint_in_bounds(ranges: &mut [FileRange], length: u64) -> 
 /// its type.
 pub(super) fn collection_free_class(
     page_size: Option<FileSpacePageSize>,
-    stored: StoredAddress,
+    stored: RelativeAddress,
     len: u64,
 ) -> FreeClass {
     let len = ByteLength::new(len);
@@ -1618,7 +1618,7 @@ pub(super) fn collection_free_class(
 /// [`collection_free_class`] a global heap collection.
 pub(super) fn touches_page_zero(
     page_size: FileSpacePageSize,
-    spans: impl IntoIterator<Item = (StoredAddress, ByteLength)>,
+    spans: impl IntoIterator<Item = (RelativeAddress, ByteLength)>,
 ) -> bool {
     spans
         .into_iter()
@@ -1663,8 +1663,8 @@ pub(super) fn fractal_heap_allocation_class(kind: FractalHeapAllocation) -> Allo
 /// [`FractalHeapStorage::allocations`]: hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapStorage::allocations
 fn fractal_heap_free_spans(
     page_size: Option<FileSpacePageSize>,
-    allocations: &[(StoredAddress, ByteLength, FractalHeapAllocation)],
-) -> Vec<(StoredAddress, ByteLength, FreeClass)> {
+    allocations: &[(RelativeAddress, ByteLength, FractalHeapAllocation)],
+) -> Vec<(RelativeAddress, ByteLength, FreeClass)> {
     let Some(page_size) = page_size else {
         return allocations
             .iter()
@@ -1718,9 +1718,9 @@ fn fractal_heap_free_spans(
 /// unproven.
 fn huge_object_free_class(
     page_size: FileSpacePageSize,
-    run: &[(StoredAddress, ByteLength, FractalHeapAllocation)],
+    run: &[(RelativeAddress, ByteLength, FractalHeapAllocation)],
 ) -> FreeClass {
-    let is_huge_object = |&(_, _, kind): &(StoredAddress, ByteLength, FractalHeapAllocation)| {
+    let is_huge_object = |&(_, _, kind): &(RelativeAddress, ByteLength, FractalHeapAllocation)| {
         kind == FractalHeapAllocation::HugeObject
     };
     if run.iter().all(is_huge_object) {
@@ -1802,13 +1802,17 @@ mod tests {
         let allocations: Vec<_> = allocations
             .iter()
             .map(|&(address, length, kind)| {
-                (StoredAddress::new(address), ByteLength::new(length), kind)
+                (RelativeAddress::new(address), ByteLength::new(length), kind)
             })
             .collect();
         let expected: Vec<_> = expected
             .iter()
             .map(|&(address, length, class)| {
-                (StoredAddress::new(address), ByteLength::new(length), class)
+                (
+                    RelativeAddress::new(address),
+                    ByteLength::new(length),
+                    class,
+                )
             })
             .collect();
         assert_eq!(
@@ -1820,17 +1824,17 @@ mod tests {
     #[test]
     fn without_pages_each_fractal_heap_allocation_takes_its_libhdf5_page_type() {
         let allocations = [
-            (StoredAddress::new(0x0f80), ByteLength::new(0x80), HUGE),
-            (StoredAddress::new(0x1000), ByteLength::new(0x100), HEADER),
-            (StoredAddress::new(0x1100), ByteLength::new(0x80), HUGE),
+            (RelativeAddress::new(0x0f80), ByteLength::new(0x80), HUGE),
+            (RelativeAddress::new(0x1000), ByteLength::new(0x100), HEADER),
+            (RelativeAddress::new(0x1100), ByteLength::new(0x80), HUGE),
         ];
 
         assert_eq!(
             fractal_heap_free_spans(None, &allocations),
             [
-                (StoredAddress::new(0x0f80), ByteLength::new(0x80), RAW),
-                (StoredAddress::new(0x1000), ByteLength::new(0x100), META),
-                (StoredAddress::new(0x1100), ByteLength::new(0x80), RAW)
+                (RelativeAddress::new(0x0f80), ByteLength::new(0x80), RAW),
+                (RelativeAddress::new(0x1000), ByteLength::new(0x100), META),
+                (RelativeAddress::new(0x1100), ByteLength::new(0x80), RAW)
             ]
         );
     }
@@ -1851,7 +1855,7 @@ mod tests {
         let page_size = page_size.map(|size| FileSpacePageSize::try_from(size).unwrap());
 
         assert_eq!(
-            collection_free_class(page_size, StoredAddress::new(stored), len),
+            collection_free_class(page_size, RelativeAddress::new(stored), len),
             expected
         );
     }

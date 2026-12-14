@@ -4,7 +4,7 @@ use rstest::rstest;
 use test_util::free_space;
 
 use super::*;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddressExt;
 use crate::convert::Narrow;
 use crate::free_space_manager::header::CHECKSUM_LEN;
 use crate::free_space_manager::{
@@ -25,8 +25,8 @@ fn serialize_matches_c_library_single_section() {
     let (fshd, fsse) = serialize_free_space_manager(
         test_support::widths(8, 8),
         &[test_support::section(2848, 1600)],
-        StoredAddress::new(619),
-        StoredAddress::new(701),
+        RelativeAddress::new(619),
+        RelativeAddress::new(701),
         SECTION_CLASS_SIMPLE,
     )
     .unwrap();
@@ -55,8 +55,8 @@ fn serialize_matches_c_library_two_sections() {
             test_support::section(1155, 893),
             test_support::section(871, 16),
         ],
-        StoredAddress::new(736),
-        StoredAddress::new(818),
+        RelativeAddress::new(736),
+        RelativeAddress::new(818),
         SECTION_CLASS_SIMPLE,
     )
     .unwrap();
@@ -85,8 +85,8 @@ fn a_manager_round_trips_at_the_widths_of_its_file(
     let (fshd, fsse) = serialize_free_space_manager(
         widths,
         &sections,
-        StoredAddress::new(1000),
-        StoredAddress::new(1100),
+        RelativeAddress::new(1000),
+        RelativeAddress::new(1100),
         SECTION_CLASS_LARGE,
     )
     .unwrap();
@@ -102,7 +102,7 @@ fn a_manager_round_trips_at_the_widths_of_its_file(
     );
     assert_eq!(header.section_list_used(), fsse.len() as u64);
     let mut parsed =
-        free_space_manager::parse_section_info(widths, &fsse, StoredAddress::new(1000), &header)
+        free_space_manager::parse_section_info(widths, &fsse, RelativeAddress::new(1000), &header)
             .unwrap();
     parsed.sort_by_key(|s| s.addr);
     assert_eq!(parsed, sections);
@@ -115,8 +115,8 @@ fn a_mixed_width_header_holds_each_field_at_its_width() {
     let (fshd, fsse) = serialize_free_space_manager(
         test_support::widths(8, 4),
         &[test_support::section(0x0E40, 1600)],
-        StoredAddress::new(0x0273),
-        StoredAddress::new(0x02A9),
+        RelativeAddress::new(0x0273),
+        RelativeAddress::new(0x02A9),
         SECTION_CLASS_SIMPLE,
     )
     .unwrap();
@@ -143,20 +143,20 @@ fn a_mixed_width_header_holds_each_field_at_its_width() {
 #[case::total_space(
     test_support::widths(8, 2),
     vec![test_support::section(0x1000, 0x7000), test_support::section(0x9000, 0x7000), test_support::section(0x11000, 0x7000)],
-    StoredAddress::new(0x100),
+    RelativeAddress::new(0x100),
     FormatError::LengthTooLarge { length: 0x1_5000, length_size: 2 },
 )]
 fn a_length_wider_than_its_field_returns_an_error(
     #[case] widths: FormatWidths,
     #[case] sections: Vec<FreeSection>,
-    #[case] fsse_addr: StoredAddress,
+    #[case] fsse_addr: RelativeAddress,
     #[case] expected: FormatError,
 ) {
     assert_eq!(
         serialize_free_space_manager(
             widths,
             &sections,
-            StoredAddress::new(0x80),
+            RelativeAddress::new(0x80),
             fsse_addr,
             SECTION_CLASS_SIMPLE,
         ),
@@ -173,8 +173,8 @@ fn a_section_without_a_bin_returns_an_error(#[case] widths: FormatWidths, #[case
         serialize_free_space_manager(
             widths,
             &[test_support::section(0x100, size)],
-            StoredAddress::new(0x80),
-            StoredAddress::new(0xC0),
+            RelativeAddress::new(0x80),
+            RelativeAddress::new(0xC0),
             SECTION_CLASS_SIMPLE,
         )
     };
@@ -201,8 +201,8 @@ fn the_written_maximum_section_size_is_below_the_truncated_driver_addresses(
     let (fshd, _) = serialize_free_space_manager(
         widths,
         &[test_support::section(0x100, 0x10)],
-        StoredAddress::new(0x80),
-        StoredAddress::new(0xC0),
+        RelativeAddress::new(0x80),
+        RelativeAddress::new(0xC0),
         SECTION_CLASS_SIMPLE,
     )
     .unwrap();
@@ -227,14 +227,14 @@ fn serialization_records_the_requested_allocation(
 ) {
     let widths = test_support::widths(8, 8);
     let sections = [FreeSection {
-        addr: StoredAddress::new(4096),
+        addr: RelativeAddress::new(4096),
         size: 512,
     }];
     let (_, prefix) = serialize_free_space_manager(
         widths,
         &sections,
-        StoredAddress::new(1000),
-        StoredAddress::new(1100),
+        RelativeAddress::new(1000),
+        RelativeAddress::new(1100),
         SECTION_CLASS_SIMPLE,
     )
     .unwrap();
@@ -242,8 +242,8 @@ fn serialization_records_the_requested_allocation(
     let (header, list) = serialize_free_space_manager_with_allocation(
         widths,
         &sections,
-        StoredAddress::new(1000),
-        StoredAddress::new(1100),
+        RelativeAddress::new(1000),
+        RelativeAddress::new(1100),
         SECTION_CLASS_SIMPLE,
         extra.map(|extra| used + extra),
     )
@@ -260,7 +260,7 @@ fn serialization_records_the_requested_allocation(
             .all(|&byte| byte == 0)
     );
     assert_eq!(
-        free_space_manager::parse_section_info(widths, &list, StoredAddress::new(1000), &header)
+        free_space_manager::parse_section_info(widths, &list, RelativeAddress::new(1000), &header)
             .unwrap(),
         sections
     );
@@ -270,14 +270,14 @@ fn serialization_records_the_requested_allocation(
 fn serialization_rejects_an_allocation_shorter_than_the_section_list() {
     let widths = test_support::widths(8, 8);
     let sections = [FreeSection {
-        addr: StoredAddress::new(4096),
+        addr: RelativeAddress::new(4096),
         size: 512,
     }];
     let (_, list) = serialize_free_space_manager(
         widths,
         &sections,
-        StoredAddress::new(1000),
-        StoredAddress::new(1100),
+        RelativeAddress::new(1000),
+        RelativeAddress::new(1100),
         SECTION_CLASS_SIMPLE,
     )
     .unwrap();
@@ -287,8 +287,8 @@ fn serialization_rejects_an_allocation_shorter_than_the_section_list() {
         serialize_free_space_manager_with_allocation(
             widths,
             &sections,
-            StoredAddress::new(1000),
-            StoredAddress::new(1100),
+            RelativeAddress::new(1000),
+            RelativeAddress::new(1100),
             SECTION_CLASS_SIMPLE,
             Some(allocated),
         )
@@ -311,11 +311,11 @@ fn serialization_rejects_an_allocation_outside_the_length_width(
         serialize_free_space_manager_with_allocation(
             test_support::widths(8, length_size),
             &[FreeSection {
-                addr: StoredAddress::new(4096),
+                addr: RelativeAddress::new(4096),
                 size: 512,
             }],
-            StoredAddress::new(1000),
-            StoredAddress::new(1100),
+            RelativeAddress::new(1000),
+            RelativeAddress::new(1100),
             SECTION_CLASS_SIMPLE,
             Some(allocated),
         )
@@ -331,26 +331,26 @@ fn serialization_rejects_an_allocation_outside_the_length_width(
 #[case::section_list_address(
     test_support::widths(4, 4),
     vec![test_support::section(0x1000, 0x100)],
-    StoredAddress::new(0x1_0000_0000),
+    RelativeAddress::new(0x1_0000_0000),
     FormatError::AddressTooLarge { address: 0x1_0000_0000, offset_size: 4 },
 )]
 #[case::section_address(
     test_support::widths(2, 4),
     vec![test_support::section(0x1_0000, 0x100)],
-    StoredAddress::new(0x100),
+    RelativeAddress::new(0x100),
     FormatError::AddressTooLarge { address: 0x1_0000, offset_size: 2 },
 )]
 fn an_address_wider_than_its_field_returns_an_error(
     #[case] widths: FormatWidths,
     #[case] sections: Vec<FreeSection>,
-    #[case] fsse_addr: StoredAddress,
+    #[case] fsse_addr: RelativeAddress,
     #[case] expected: FormatError,
 ) {
     assert_eq!(
         serialize_free_space_manager(
             widths,
             &sections,
-            StoredAddress::new(0x80),
+            RelativeAddress::new(0x80),
             fsse_addr,
             SECTION_CLASS_SIMPLE,
         ),
@@ -368,8 +368,8 @@ fn serializing_sections_reports_the_addition_that_overflows_the_total() {
         serialize_free_space_manager(
             test_support::widths(8, 8),
             &sections,
-            StoredAddress::new(0x80),
-            StoredAddress::new(0x100),
+            RelativeAddress::new(0x80),
+            RelativeAddress::new(0x100),
             SECTION_CLASS_SIMPLE,
         ),
         Err(FormatError::FreeSpaceSectionSizeOverflow {

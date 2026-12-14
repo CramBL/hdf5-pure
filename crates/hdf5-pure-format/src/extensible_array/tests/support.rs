@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 
-use crate::address::{BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
+use crate::address::{BaseAddress, BaseAddressExt, RelativeAddress, RelativeAddressExt};
 use crate::chunk_record::{self, ChunkRecord, IndexSlots};
 use crate::error::FormatError;
 use crate::extensible_array::{
@@ -36,7 +36,7 @@ pub(super) fn records_at(
     let locator = ExtensibleArrayHeaderLocator::new(
         widths,
         BaseAddress::ZERO,
-        StoredAddress::new(header_offset as u64),
+        RelativeAddress::new(header_offset as u64),
     );
     records_in(image, locator, chunk_byte_size).unwrap()
 }
@@ -51,7 +51,7 @@ pub(super) fn back_to_back(
     slots
         .map(|slot| {
             let record = ChunkRecord {
-                address: StoredAddress::new(base_addr + slot * chunk_byte_size),
+                address: RelativeAddress::new(base_addr + slot * chunk_byte_size),
                 stored_size: chunk_byte_size,
                 filter_mask: 0,
             };
@@ -116,7 +116,7 @@ impl Fixture {
             widths.offsets,
             widths.lengths,
             has_filters,
-            StoredAddress::new(ARRAY_AT),
+            RelativeAddress::new(ARRAY_AT),
         )
         .unwrap();
         let mut bytes = vec![0; usize::try_from(ARRAY_AT).unwrap()];
@@ -132,7 +132,7 @@ impl Fixture {
         ExtensibleArrayHeaderLocator::new(
             self.widths,
             BaseAddress::new(self.base),
-            StoredAddress::new(ARRAY_AT),
+            RelativeAddress::new(ARRAY_AT),
         )
     }
 

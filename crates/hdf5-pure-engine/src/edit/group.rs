@@ -9,7 +9,7 @@ use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 #[cfg(test)]
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseLinkPlan;
@@ -573,7 +573,7 @@ pub(super) fn ensure_group_info(region: &mut OhRegion) -> Result<(), Error> {
 pub(super) fn patch_link_target(
     region: &mut OhRegion,
     name: &str,
-    new_addr: StoredAddress,
+    new_addr: RelativeAddress,
 ) -> Result<(), Error> {
     LinkPatches::new(region, core::iter::once(name)).patch_next(new_addr)
 }
@@ -733,7 +733,7 @@ impl OhRegion {
     pub(super) fn push_link(
         &mut self,
         name: &str,
-        addr: StoredAddress,
+        addr: RelativeAddress,
         creation_order: Option<u64>,
     ) -> Result<(), Error> {
         let name =
@@ -826,10 +826,10 @@ impl HeaderCountError {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::MessageType;
     #[cfg(test)]
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::MessageFlags;
     use hdf5_pure_format::__private::MessageRecordLayout;
@@ -923,12 +923,12 @@ mod tests {
         let mut expected = before.clone();
         for name in ["a", "b", "c"] {
             before
-                .push_link(name, StoredAddress::new(100), None)
+                .push_link(name, RelativeAddress::new(100), None)
                 .unwrap();
         }
         for name in surviving {
             expected
-                .push_link(name, StoredAddress::new(100), None)
+                .push_link(name, RelativeAddress::new(100), None)
                 .unwrap();
         }
         before.push_bytes(&[0, 0, 0]);
@@ -990,7 +990,7 @@ mod tests {
                 .unwrap(),
         );
         region
-            .push_link("child", StoredAddress::new(100), None)
+            .push_link("child", RelativeAddress::new(100), None)
             .unwrap();
         let record = edit_test_util::fixture_record(
             region.layout(),

@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -17,7 +17,7 @@ use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DataLayout;
@@ -454,7 +454,7 @@ fn source_link(name: String, target: usize) -> SourceLink<'static> {
                 name.into_bytes(),
                 CharacterSet::Ascii,
                 OwnedLinkTarget::Hard {
-                    object_header_address: StoredAddress::ZERO,
+                    object_header_address: RelativeAddress::ZERO,
                 },
                 None,
             )

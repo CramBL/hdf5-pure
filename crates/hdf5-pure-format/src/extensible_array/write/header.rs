@@ -1,7 +1,7 @@
 use super::ExtensibleArrayPlacement;
 use super::block;
 use super::plan::INDEX_BLOCK;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes::UnexpectedEof;
 use crate::chunk_record::{ArrayClient, ChunkElementEncoding, InvalidElementEncoding};
 use crate::codec::{Encode, Sealed};
@@ -208,7 +208,7 @@ impl HeaderEncoding<'_> {
                 // H5EA__hdr_create in H5EAhdr.c, HDF5 2.2.0, starts with zero statistics and an
                 // undefined index block address.
                 statistics.fill(0);
-                StoredAddress::undefined(offsets)
+                RelativeAddress::undefined(offsets)
             }
         };
         index_address.copy_from_slice(&address.get().to_le_bytes()[..usize::from(offsets.get())]);
@@ -233,7 +233,7 @@ impl Sealed for HeaderEncoding<'_> {}
 
 struct AllocatedIndexBlock<'a> {
     stats: &'a ExtensibleArrayStats,
-    address: StoredAddress,
+    address: RelativeAddress,
 }
 
 /// Checks the client and supplied element size for a header the writer will emit.

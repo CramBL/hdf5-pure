@@ -1,5 +1,5 @@
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     BTreeV1ChunkNode, BTreeV1ChunkNodeContext, BTreeV1Node, BTreeV1NodeHeader, BTreeV1NodeType,
     DecodeFrame, DecodePrefix, FormatWidths, Narrow,
@@ -15,10 +15,10 @@ fn widths(offsets: OffsetWidth, lengths: LengthWidth) -> (Widths, FormatWidths) 
     )
 }
 
-fn push_address(out: &mut Vec<u8>, address: Option<StoredAddress>, offset_width: OffsetWidth) {
+fn push_address(out: &mut Vec<u8>, address: Option<RelativeAddress>, offset_width: OffsetWidth) {
     let raw = match address {
         Some(address) => address.get(),
-        None => StoredAddress::undefined(offset_width).get(),
+        None => RelativeAddress::undefined(offset_width).get(),
     };
     match offset_width {
         OffsetWidth::Two => out.extend_from_slice(&u16::try_from(raw).unwrap().to_le_bytes()),
@@ -31,8 +31,8 @@ fn header_bytes(
     node_type: u8,
     node_level: u8,
     entries_used: u16,
-    left_sibling: Option<StoredAddress>,
-    right_sibling: Option<StoredAddress>,
+    left_sibling: Option<RelativeAddress>,
+    right_sibling: Option<RelativeAddress>,
     offset_width: OffsetWidth,
 ) -> Vec<u8> {
     let mut out = Vec::with_capacity(BTreeV1NodeHeader::encoded_len(offset_width));
@@ -45,16 +45,16 @@ fn header_bytes(
     out
 }
 
-fn sample_siblings(offset_width: OffsetWidth) -> (StoredAddress, StoredAddress) {
+fn sample_siblings(offset_width: OffsetWidth) -> (RelativeAddress, RelativeAddress) {
     match offset_width {
-        OffsetWidth::Two => (StoredAddress::new(0x0120), StoredAddress::new(0x0340)),
+        OffsetWidth::Two => (RelativeAddress::new(0x0120), RelativeAddress::new(0x0340)),
         OffsetWidth::Four => (
-            StoredAddress::new(0x0012_3400),
-            StoredAddress::new(0x0056_7800),
+            RelativeAddress::new(0x0012_3400),
+            RelativeAddress::new(0x0056_7800),
         ),
         OffsetWidth::Eight => (
-            StoredAddress::new(0x0102_0304_0506_0700),
-            StoredAddress::new(0x0807_0605_0403_0200),
+            RelativeAddress::new(0x0102_0304_0506_0700),
+            RelativeAddress::new(0x0807_0605_0403_0200),
         ),
     }
 }
@@ -192,7 +192,7 @@ fn group_node_decodes_prefix_and_frame_across_widths_with_trailing_bytes(
             left_sibling: Some(left),
             right_sibling: Some(right),
             keys,
-            children: children.into_iter().map(StoredAddress::new).collect(),
+            children: children.into_iter().map(RelativeAddress::new).collect(),
         };
 
         let parsed = BTreeV1Node::decode_prefix(&with_trailing, format_widths).unwrap();

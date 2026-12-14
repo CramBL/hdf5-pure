@@ -1,8 +1,8 @@
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
-use crate::address::DecodedStoredAddress;
-use crate::address::StoredAddress;
+use crate::address::DecodedRelativeAddress;
+use crate::address::RelativeAddress;
 use crate::btree::v2::BTreeV2Record;
 use crate::bytes;
 use crate::chunk_record::ChunkElementEncoding;
@@ -144,7 +144,7 @@ impl BTreeV2ChunkRecordContext {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BTreeV2ChunkRecord {
     /// The address of the chunk in the file.
-    pub address: StoredAddress,
+    pub address: RelativeAddress,
     /// The size of the chunk in the file in bytes, after its filters.
     pub stored_size: u64,
     /// The filters skipped for the chunk: bit `i` is set where filter `i` was not applied.
@@ -181,8 +181,8 @@ impl DecodePrefix<'_> for BTreeV2ChunkRecord {
             })?;
         let mut cursor = bytes::ByteCursor::new(record);
         let address = match cursor.decoded_address(context.offset_width)? {
-            DecodedStoredAddress::Defined(address) => address,
-            DecodedStoredAddress::Undefined => {
+            DecodedRelativeAddress::Defined(address) => address,
+            DecodedRelativeAddress::Undefined => {
                 return Err(FormatError::ChunkedReadError(
                     "version 2 B-tree chunk record has an undefined chunk address".into(),
                 ));

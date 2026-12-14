@@ -2,12 +2,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private::FillPattern;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_filter::__private::{FILTER_DEFLATE, FILTER_SHUFFLE};
@@ -120,7 +120,8 @@ fn header_lengths_and_filter_parameters_match_geometry(
         allocation,
     )
     .unwrap();
-    let measured = chunked_write::measure_chunked_at(&chunks, StoredAddress::new(0x1234)).unwrap();
+    let measured =
+        chunked_write::measure_chunked_at(&chunks, RelativeAddress::new(0x1234)).unwrap();
     assert_eq!(
         header.layout.encoded_size(),
         match allocation {
@@ -175,7 +176,7 @@ fn measuring_a_chunked_region_agrees_with_assembling_it() {
         )
         .unwrap();
 
-        for base in [0u64, 0x1000, 0x1234_5678].map(StoredAddress::new) {
+        for base in [0u64, 0x1000, 0x1234_5678].map(RelativeAddress::new) {
             let measured = chunked_write::measure_chunked_at(&set, base).unwrap();
             let assembled = chunked_write::assemble_chunked_at(&set, base).unwrap();
             assert_eq!(
@@ -212,7 +213,7 @@ fn chunks_are_stored_back_to_back() {
         &[21],
         ctx,
         &options,
-        StoredAddress::new(0x1000),
+        RelativeAddress::new(0x1000),
         None,
         FillPattern::ZERO,
     )
@@ -272,7 +273,7 @@ fn chunked_data_len_matches_what_assemble_produces() {
 
                 let planned = chunked_write::chunked_data_len(&set).unwrap();
                 let assembled =
-                    chunked_write::assemble_chunked_at(&set, StoredAddress::new(0x10_0000))
+                    chunked_write::assemble_chunked_at(&set, RelativeAddress::new(0x10_0000))
                         .unwrap();
                 assert_eq!(
                     planned,
@@ -325,7 +326,7 @@ fn direct_emission_uses_retained_chunks_and_matches_assembly(
         allocation,
     )
     .unwrap();
-    let address = StoredAddress::new(address);
+    let address = RelativeAddress::new(address);
     let measured = chunked_write::measure_chunked_at(&set, address).unwrap();
     let plan = chunked_write::plan_chunked_at(&set, address).unwrap();
     let assembled = chunked_write::assemble_chunked_at(&set, address).unwrap();
@@ -365,7 +366,7 @@ fn chunk_planning_rejects_region_address_overflow(#[case] indexed: bool) {
     )
     .unwrap();
     let total = chunked_write::chunked_data_len(&set).unwrap();
-    let address = StoredAddress::new(u64::MAX - total + 1);
+    let address = RelativeAddress::new(u64::MAX - total + 1);
     let expected = FormatError::OffsetOverflow {
         offset: if indexed {
             address.get() + 16
@@ -412,7 +413,7 @@ fn chunk_emission_stops_at_the_writer_error(
         StorageAllocation::Allocated,
     )
     .unwrap();
-    let plan = chunked_write::plan_chunked_at(&set, StoredAddress::new(64)).unwrap();
+    let plan = chunked_write::plan_chunked_at(&set, RelativeAddress::new(64)).unwrap();
     let mut writer = FailingChunkWriter {
         accepted: 0,
         fail_at,
@@ -429,7 +430,7 @@ fn chunk_emission_stops_at_the_writer_error(
             support::nonzero_usize(1),
             ChunkedLayoutFlags::NONE,
             None,
-            StoredAddress::new(64),
+            RelativeAddress::new(64),
             None,
         )
         .unwrap();

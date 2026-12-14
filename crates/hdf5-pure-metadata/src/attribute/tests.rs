@@ -2,9 +2,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::{BaseAddressExt, NonEmptyRange, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, NonEmptyRange, RelativeAddressExt};
 use hdf5_pure_core::{
-    BaseAddress, DecodedStoredAddress, FormatError, MessageType, OffsetWidth, StoredAddress,
+    BaseAddress, DecodedRelativeAddress, FormatError, MessageType, OffsetWidth, RelativeAddress,
 };
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeContext;
@@ -88,8 +88,8 @@ fn place_one_name_record(
     AttributeInfoMessage::new(
         OffsetWidth::Eight,
         creation_index,
-        DecodedStoredAddress::Defined(StoredAddress::new(0)),
-        DecodedStoredAddress::Defined(StoredAddress::new(0x200)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0x200)),
         AttributeCreationOrderIndex::Absent,
     )
     .unwrap()
@@ -113,7 +113,7 @@ fn dense_attribute_name_indexes_require_the_name_client(
             ),
             AccessMode::ReadOnly,
             &info,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             None,
             &mut |body, resolver| decode_attribute(body, AttributeContext::new(widths, resolver)),
         )
@@ -123,7 +123,7 @@ fn dense_attribute_name_indexes_require_the_name_client(
             zero_base_bytes(&image),
             AccessMode::ReadOnly,
             &info,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             widths,
             None,
         )
@@ -158,7 +158,7 @@ fn selected_shared_dense_records_report_shared_storage_errors(
             PhysicalView::with_format(physical.as_slice(), ImageFormat::new(widths, addresses)),
             AccessMode::ReadOnly,
             &info,
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             table.as_ref(),
             &mut |body, resolver| decode_attribute(body, AttributeContext::new(widths, resolver)),
         )
@@ -168,7 +168,7 @@ fn selected_shared_dense_records_report_shared_storage_errors(
             PhysicalBytes::new(&physical, addresses).stored().unwrap(),
             AccessMode::ReadOnly,
             &info,
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             widths,
             table.as_ref(),
         )
@@ -188,7 +188,7 @@ fn dense_attribute_selectors_skip_shared_records_before_heap_access(#[case] base
         &source.physical(widths).stored(),
         AccessMode::ReadWrite,
         &info,
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         widths,
         None,
         |flags| {
@@ -232,8 +232,8 @@ fn dense_visits_preserve_storage_error_precedence(
         info = AttributeInfoMessage::new(
             widths.offsets,
             info.max_creation_index(),
-            DecodedStoredAddress::Defined(info.fractal_heap_address().unwrap()),
-            DecodedStoredAddress::Undefined,
+            DecodedRelativeAddress::Defined(info.fractal_heap_address().unwrap()),
+            DecodedRelativeAddress::Undefined,
             info.creation_order_index(),
         )
         .unwrap();
@@ -249,7 +249,7 @@ fn dense_visits_preserve_storage_error_precedence(
             &stored,
             AccessMode::ReadOnly,
             &info,
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             widths,
             None,
             |_| panic!("invalid storage is rejected before record selection"),
@@ -263,7 +263,7 @@ fn dense_visits_preserve_storage_error_precedence(
             PhysicalBytes::new(&physical, addresses).stored().unwrap(),
             AccessMode::ReadOnly,
             &info,
-            StoredAddress::new(0),
+            RelativeAddress::new(0),
             widths,
             None,
         )
@@ -281,7 +281,7 @@ fn shared_dense_messages_preserve_tracked_creation_order(
 ) {
     let (image, mut info, widths) = shared_dense_record_fixture();
     info.set_max_creation_index(max_creation_index);
-    let table = attribute_shared_table(Some(StoredAddress::new(0)));
+    let table = attribute_shared_table(Some(RelativeAddress::new(0)));
     let mut observed = Vec::new();
     let stored = PhysicalView::with_format(
         image.as_slice(),
@@ -292,7 +292,7 @@ fn shared_dense_messages_preserve_tracked_creation_order(
         &stored,
         AccessMode::ReadOnly,
         &info,
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
         widths,
         Some(&table),
         |_| true,
@@ -337,7 +337,7 @@ fn a_dense_attribute_ends_its_heap_object(
             ),
             AccessMode::ReadOnly,
             &info,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             None,
             &mut |body, resolver| decode_attribute(body, AttributeContext::new(widths, resolver)),
         )
@@ -347,7 +347,7 @@ fn a_dense_attribute_ends_its_heap_object(
             zero_base_bytes(&image),
             AccessMode::ReadOnly,
             &info,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             widths,
             None,
         )
@@ -371,7 +371,7 @@ fn private_dense_record_fixture(object: &[u8]) -> (Vec<u8>, AttributeInfoMessage
     (image, info, FormatWidths::from_sizes(8, 8).unwrap())
 }
 
-fn attribute_shared_table(heap_address: Option<StoredAddress>) -> SohmTable {
+fn attribute_shared_table(heap_address: Option<RelativeAddress>) -> SohmTable {
     SohmTable {
         indexes: vec![SohmIndexHeader {
             message_type_flags: 1 << MessageType::ATTRIBUTE.to_u16(),
@@ -390,7 +390,7 @@ fn place_attribute_name_index(
     file: &mut [u8],
     header_at: usize,
     root_at: usize,
-) -> Vec<NonEmptyRange<StoredAddress>> {
+) -> Vec<NonEmptyRange<RelativeAddress>> {
     let record = vec![0; usize::from(NAME_RECORD_SIZE)];
     let leaf = btree_v2::leaf(BTREE_V2_ATTRIBUTE_NAME, &[record]);
     let header = btree_v2::Header::new(
@@ -404,12 +404,12 @@ fn place_attribute_name_index(
     file[root_at..root_at + leaf.len()].copy_from_slice(&leaf);
     vec![
         NonEmptyRange::new(
-            StoredAddress::new(u64::try_from(header_at).unwrap()),
+            RelativeAddress::new(u64::try_from(header_at).unwrap()),
             NonZeroU64::new(u64::try_from(header.len()).unwrap()).unwrap(),
         )
         .unwrap(),
         NonEmptyRange::new(
-            StoredAddress::new(u64::try_from(root_at).unwrap()),
+            RelativeAddress::new(u64::try_from(root_at).unwrap()),
             NonZeroU64::new(NODE_SIZE).unwrap(),
         )
         .unwrap(),
@@ -432,8 +432,8 @@ fn dense_attribute_storage_walk_uses_only_defined_indexes(
     let info = AttributeInfoMessage::new(
         OffsetWidth::Eight,
         Some(1),
-        DecodedStoredAddress::Defined(StoredAddress::new(0x80)),
-        DecodedStoredAddress::Defined(StoredAddress::new(0x100)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0x80)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0x100)),
         index,
     )
     .unwrap();
@@ -463,8 +463,8 @@ fn attribute_info_storage_inspection_distinguishes_compact_dense_and_malformed()
     let dense = AttributeInfoMessage::new(
         OffsetWidth::Eight,
         None,
-        DecodedStoredAddress::Defined(StoredAddress::new(0x400)),
-        DecodedStoredAddress::Defined(StoredAddress::new(0x500)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0x400)),
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0x500)),
         AttributeCreationOrderIndex::Absent,
     )
     .unwrap();

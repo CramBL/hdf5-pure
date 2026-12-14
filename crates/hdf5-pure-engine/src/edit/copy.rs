@@ -9,7 +9,7 @@ use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
 use hdf5_pure_format::__private as datatype;
@@ -328,7 +328,7 @@ impl WriteEngine {
                         .into());
                     };
                     let data_addr =
-                        address.unwrap_or_else(|| StoredAddress::undefined(widths.offsets));
+                        address.unwrap_or_else(|| RelativeAddress::undefined(widths.offsets));
                     Ok(ObjModel::DatasetContiguous {
                         region: kept,
                         addr_off: lbody + 2,
@@ -423,7 +423,7 @@ pub(super) enum ObjModel {
         region: OhRegion,
         /// The data address field's byte offset within `region`.
         addr_off: usize,
-        data_addr: StoredAddress,
+        data_addr: RelativeAddress,
         data_size: u64,
         dense_attrs: DenseAttrSet,
     },
@@ -436,7 +436,7 @@ pub(super) enum ObjModel {
     Group {
         region: OhRegion,
         /// The hard links in `region`, each with the stored address of its target in the source.
-        links: Vec<CopyLink<StoredAddress>>,
+        links: Vec<CopyLink<RelativeAddress>>,
         dense_attrs: DenseAttrSet,
     },
 }
@@ -574,7 +574,7 @@ impl CopyTree {
     ///
     /// Returns [`FormatError::Internal`] for invalid destination topology, or errors from
     /// [`CopyNode::emit`]. Earlier nodes may have been placed before an error.
-    fn emit(&self, engine: &mut WriteEngine) -> Result<StoredAddress, Error> {
+    fn emit(&self, engine: &mut WriteEngine) -> Result<RelativeAddress, Error> {
         let counts = self.fresh_counts()?;
         let mut written = Vec::with_capacity(self.descendants.len());
         for (node, count) in self.descendants.iter().zip(counts) {
@@ -770,9 +770,9 @@ impl CopyNode {
     fn emit(
         &self,
         engine: &mut WriteEngine,
-        written: &[StoredAddress],
+        written: &[RelativeAddress],
         count: FreshCopyCount,
-    ) -> Result<StoredAddress, Error> {
+    ) -> Result<RelativeAddress, Error> {
         let widths = engine.context.widths();
         require_copy_widths(widths, self.region().widths())?;
         let mut region = match self {
@@ -1264,7 +1264,7 @@ enum CopySource {
         region: OhRegion,
         /// The data address field's byte offset within `region`.
         addr_off: usize,
-        data_addr: StoredAddress,
+        data_addr: RelativeAddress,
         data_size: u64,
         dense_attrs: DenseAttrSet,
     },
@@ -1283,7 +1283,7 @@ enum CopySource {
 impl CopySource {
     /// Splits `model` into the source object and the hard links of a group, each as the byte
     /// offset of its address field and the stored address of its target.
-    fn split(model: ObjModel) -> (Self, Vec<CopyLink<StoredAddress>>) {
+    fn split(model: ObjModel) -> (Self, Vec<CopyLink<RelativeAddress>>) {
         match model {
             ObjModel::DatasetVerbatim {
                 region,

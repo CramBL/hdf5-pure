@@ -8,7 +8,7 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_space::__private::AggregationError;
@@ -31,7 +31,7 @@ use crate::image::EditImage;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct AggregateSpace {
     policy: ClassicAggregators,
-    eoa: StoredAddress,
+    eoa: RelativeAddress,
     /// Whether abandoned aggregate spare requires a persistent manager rewrite.
     manager_dirty: bool,
     /// Whether the cached root and EOA are safe to republish at teardown.
@@ -64,7 +64,7 @@ impl AggregateSpace {
         Self::extend(image, end)
     }
 
-    pub(super) fn new(eoa: StoredAddress) -> Self {
+    pub(super) fn new(eoa: RelativeAddress) -> Self {
         Self {
             policy: ClassicAggregators::new(),
             eoa,
@@ -91,7 +91,7 @@ impl AggregateSpace {
         addresses: AddressMap,
         size: NonZeroByteLength,
         class: AllocationClass,
-        mut release: impl FnMut(StoredAddress, Extent) -> bool,
+        mut release: impl FnMut(RelativeAddress, Extent) -> bool,
     ) -> Result<Placement, Error> {
         let len = size.get();
         let mut next = *self;
@@ -144,7 +144,7 @@ impl AggregateSpace {
         &mut self,
         space: &mut SessionSpace,
         extents: impl IntoIterator<Item = Extent>,
-    ) -> Result<Option<StoredAddress>, FormatError> {
+    ) -> Result<Option<RelativeAddress>, FormatError> {
         let Some((post, eoa)) = space.flat_post_free(self.eoa, extents) else {
             return Ok(None);
         };
@@ -212,7 +212,7 @@ impl AggregateSpace {
             .filter_map(move |class| self.policy.unused(class).map(|extent| (extent, class)))
     }
 
-    pub(super) fn eoa(self) -> StoredAddress {
+    pub(super) fn eoa(self) -> RelativeAddress {
         self.eoa
     }
 
@@ -223,7 +223,7 @@ impl AggregateSpace {
     /// # Errors
     ///
     /// Returns [`FormatError::Internal`] if unused aggregate space extends beyond `eoa`.
-    pub(super) fn reconcile(mut self, eoa: StoredAddress) -> Result<Self, Error> {
+    pub(super) fn reconcile(mut self, eoa: RelativeAddress) -> Result<Self, Error> {
         self.policy.reconcile_eoa(eoa).map_err(|error| {
             FormatError::Internal(format!("published EOA excludes aggregate spare: {error}"))
         })?;

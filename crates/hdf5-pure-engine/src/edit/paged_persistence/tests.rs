@@ -1,10 +1,10 @@
 use std::panic;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::MessageType;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_space::__private::AdmittedFreeSnapshot;
 use hdf5_pure_space::__private::FreeList;
 use hdf5_pure_space::__private::{ManagerKind, ManagerSections, PageType};
@@ -153,7 +153,7 @@ fn paged_plans_retain_one_fully_occupied_reservation(#[case] hole: u64, #[case] 
     space.seed_persisted(Some(ManagerKind::PagedSmallMetadata), extent(4096, hole));
     let plan = plan_persistence(
         &space,
-        StoredAddress::new(12288),
+        RelativeAddress::new(12288),
         &[],
         &[],
         160,
@@ -204,13 +204,13 @@ fn exact_manager_sizes_can_oscillate_while_owned_capacity_terminates() {
         FileSpacePageSize::DEFAULT,
     );
     let freed = [(
-        Extent::new(StoredAddress::new(100), ByteLength::new(3_801)).unwrap(),
+        Extent::new(RelativeAddress::new(100), ByteLength::new(3_801)).unwrap(),
         FreeClass::Page(PageType::Meta),
     )];
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let measure = |capacity| {
         let tail = space
-            .plan_paged_tail(StoredAddress::new(8_192), &freed, &[], capacity, true)
+            .plan_paged_tail(RelativeAddress::new(8_192), &freed, &[], capacity, true)
             .unwrap()
             .unwrap();
         let managers = ManagerSections::paged(&tail.post.sections(), FileSpacePageSize::DEFAULT);
@@ -222,7 +222,7 @@ fn exact_manager_sizes_can_oscillate_while_owned_capacity_terminates() {
     );
     let plan = plan_persistence(
         &space,
-        StoredAddress::new(8_192),
+        RelativeAddress::new(8_192),
         &freed,
         &[],
         160,
@@ -256,13 +256,13 @@ fn assert_tail_reuses_hole_from_470_bytes(hole: u64) {
     );
     space.seed_persisted(
         Some(ManagerKind::PagedSmallMetadata),
-        Extent::new(StoredAddress::new(4_096), ByteLength::new(hole)).unwrap(),
+        Extent::new(RelativeAddress::new(4_096), ByteLength::new(hole)).unwrap(),
     );
     let before = space.paged_sections().unwrap().metadata().to_vec();
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let plan = plan_persistence(
         &space,
-        StoredAddress::new(12_288),
+        RelativeAddress::new(12_288),
         &[],
         &[],
         100,
@@ -274,7 +274,7 @@ fn assert_tail_reuses_hole_from_470_bytes(hole: u64) {
     assert_eq!(plan.is_some(), hole >= 470);
     if let Some(plan) = plan {
         assert!(!plan.tail.appended);
-        assert_eq!(plan.tail.allocation.start(), StoredAddress::new(4_096));
+        assert_eq!(plan.tail.allocation.start(), RelativeAddress::new(4_096));
         assert_complete_capacity(&plan, widths, 100);
         let sections = plan.tail.post.sections();
         assert_eq!(
@@ -309,13 +309,13 @@ fn pure_reuse_planning_keeps_all_capacity_owned(#[case] hole: u64, #[case] fits:
     );
     space.seed_persisted(
         Some(ManagerKind::PagedSmallMetadata),
-        Extent::new(StoredAddress::new(4_096), ByteLength::new(hole)).unwrap(),
+        Extent::new(RelativeAddress::new(4_096), ByteLength::new(hole)).unwrap(),
     );
     let before = space.paged_sections().unwrap().metadata().to_vec();
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let plan = plan_persistence(
         &space,
-        StoredAddress::new(12_288),
+        RelativeAddress::new(12_288),
         &[],
         &[],
         160,
@@ -328,7 +328,7 @@ fn pure_reuse_planning_keeps_all_capacity_owned(#[case] hole: u64, #[case] fits:
     if let Some(plan) = plan {
         assert!(!plan.tail.appended);
         assert_complete_capacity(&plan, widths, 160);
-        assert_eq!(plan.tail.allocation.start(), StoredAddress::new(4_096));
+        assert_eq!(plan.tail.allocation.start(), RelativeAddress::new(4_096));
     }
 }
 
@@ -349,7 +349,7 @@ fn appended_capacity_preserves_even_the_smallest_known_tail(
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let plan = plan_persistence(
         &space,
-        StoredAddress::new(page.get() * 2),
+        RelativeAddress::new(page.get() * 2),
         &[],
         &[],
         extension,
@@ -374,12 +374,12 @@ fn an_exact_extension_reservation_can_publish_without_managers() {
     );
     space.seed_persisted(
         Some(ManagerKind::PagedSmallMetadata),
-        Extent::new(StoredAddress::new(4_096), ByteLength::new(160)).unwrap(),
+        Extent::new(RelativeAddress::new(4_096), ByteLength::new(160)).unwrap(),
     );
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let plan = plan_persistence(
         &space,
-        StoredAddress::new(8_192),
+        RelativeAddress::new(8_192),
         &[],
         &[],
         160,
@@ -404,12 +404,12 @@ fn padded_managers_preserve_unclassified_generic_fragments() {
         ByteLength::new(1),
         FileSpacePageSize::DEFAULT,
     );
-    let fragment = Extent::new(StoredAddress::new(5_694), ByteLength::new(450)).unwrap();
+    let fragment = Extent::new(RelativeAddress::new(5_694), ByteLength::new(450)).unwrap();
     space.seed_persisted(Some(ManagerKind::PagedLargeGeneric), fragment);
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let plan = plan_persistence(
         &space,
-        StoredAddress::new(8_192),
+        RelativeAddress::new(8_192),
         &[],
         &[],
         160,
@@ -443,7 +443,7 @@ fn compact_runs_keep_projection_and_capacity_independent_of_page_count(#[case] p
     .unwrap();
     let before: Vec<_> = space.admitted_snapshot().sections().collect();
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let eoa = StoredAddress::new((pages + 5) * page);
+    let eoa = RelativeAddress::new((pages + 5) * page);
     let admitted = ManagerProjection::new(space.admitted_snapshot(), widths)
         .unwrap()
         .into_plan(eoa)
@@ -610,7 +610,7 @@ fn compact_capacity_contains_size_groups_and_reservation_effects(
         || {
             PagedPersistencePlan::new(
                 &space,
-                StoredAddress::new((2 * count + 24) * page),
+                RelativeAddress::new((2 * count + 24) * page),
                 &freed,
                 &old_blocks,
                 &header,
@@ -655,7 +655,7 @@ fn a_reservation_preserves_a_compact_remaining_run(#[case] pages: u64) {
     assert_eq!(semantic, 1);
     let plan = plan_persistence(
         &space,
-        StoredAddress::new((pages + 2) * page),
+        RelativeAddress::new((pages + 2) * page),
         &[],
         &[],
         160,
@@ -712,7 +712,7 @@ fn legacy_per_page_input_is_persisted_as_a_complete_run() {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let plan = plan_persistence(
         &space,
-        StoredAddress::new(8 * page),
+        RelativeAddress::new(8 * page),
         &[],
         &[],
         160,
@@ -742,7 +742,7 @@ fn legacy_per_page_input_is_persisted_as_a_complete_run() {
     assert_eq!(
         sections,
         [format::FreeSection {
-            addr: StoredAddress::new(4 * page),
+            addr: RelativeAddress::new(4 * page),
             size: 3 * page
         }]
     );
@@ -773,12 +773,12 @@ enum Managers {
 }
 
 fn extent(start: u64, length: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(length)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
 }
 
 fn plan_persistence(
     space: &SessionSpace,
-    eoa: StoredAddress,
+    eoa: RelativeAddress,
     freed: &[(Extent, FreeClass)],
     old_blocks: &[Extent],
     extension: u64,
@@ -957,7 +957,7 @@ fn planning_reuses_an_aligned_block_after_rejecting_a_crossing_reservation(
         })),
     )
     .unwrap();
-    let eoa = StoredAddress::new(200 * page);
+    let eoa = RelativeAddress::new(200 * page);
     let semantic = space.paged_tail_section_limit([]).unwrap();
     let capacity = ManagerCapacity::new(semantic, RESERVATION_SECTION_LIMIT, 140, widths).unwrap();
     assert_eq!(semantic, 111);

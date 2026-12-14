@@ -1,5 +1,5 @@
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAddressExt};
-use hdf5_pure_core::{BaseAddress, FormatError, PhysicalAddress, StoredAddress};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
+use hdf5_pure_core::{BaseAddress, FormatError, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
     ExtensibleArray, ExtensibleArrayHeader, ExtensibleArrayHeaderLocator, ExtensibleArrayStats,
     FormatWidths,
@@ -176,7 +176,7 @@ fn index_resolution_checks_the_base_plus_the_stored_address() {
     let locator = ExtensibleArrayHeaderLocator::new(
         widths,
         BaseAddress::new(base),
-        StoredAddress::new(HEADER_OFFSET as u64),
+        RelativeAddress::new(HEADER_OFFSET as u64),
     );
     let region = FileRegion::new(locator.parse_range().unwrap(), &body).unwrap();
     assert_eq!(
@@ -211,7 +211,7 @@ fn parse_region(image: &[u8], widths: FormatWidths) -> Result<ExtensibleArray, F
     let locator = ExtensibleArrayHeaderLocator::new(
         widths,
         BaseAddress::new(BASE),
-        StoredAddress::new(HEADER_OFFSET as u64),
+        RelativeAddress::new(HEADER_OFFSET as u64),
     );
     locator.parse(region)
 }

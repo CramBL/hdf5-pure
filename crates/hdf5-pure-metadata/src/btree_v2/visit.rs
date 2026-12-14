@@ -3,7 +3,7 @@
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{BTreeV2Node, BTreeV2NodeView, BTreeV2Record};
 
 /// Visited addresses, pending steps, and a work allowance for one full-tree traversal.
@@ -13,7 +13,7 @@ use hdf5_pure_format::__private::{BTreeV2Node, BTreeV2NodeView, BTreeV2Record};
 /// stack and releases each node's bytes before acquiring the next node.
 pub(super) struct V2TreeVisitState<'layout> {
     width: OffsetWidth,
-    visited: BTreeSet<StoredAddress>,
+    visited: BTreeSet<RelativeAddress>,
     pending: Vec<V2VisitStep<'layout>>,
     kind: V2WalkKind,
     work: u64,
@@ -87,7 +87,7 @@ impl<'layout> V2TreeVisitState<'layout> {
         };
         if let V2VisitStep::Node(node) = step {
             let address = node.address();
-            if address.get() > StoredAddress::undefined(self.width).get() {
+            if address.get() > RelativeAddress::undefined(self.width).get() {
                 return Err(FormatError::AddressTooLarge {
                     address: address.get(),
                     offset_size: self.width.get(),

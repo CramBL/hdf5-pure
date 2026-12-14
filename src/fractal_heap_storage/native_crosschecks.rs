@@ -10,8 +10,8 @@ use hdf5_pure_format::__private::{FormatWidths, FractalHeapHeader, FractalHeapId
 use test_util_hdf5::heap_allocations::{AllocationKind, Heap};
 
 use crate::access_mode::AccessMode;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::convert::Narrow;
 use crate::fractal_heap;
 use crate::fractal_heap::HeapObjectReader;
@@ -56,7 +56,7 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
                 kind => panic!("unexpected heap allocation: {kind:?}"),
             };
             (
-                NonEmptyRange::new(StoredAddress::new(at), NonZeroU64::new(length).unwrap())
+                NonEmptyRange::new(RelativeAddress::new(at), NonZeroU64::new(length).unwrap())
                     .unwrap(),
                 kind,
             )
@@ -71,14 +71,14 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
         let stored = physical.stored();
         let storage = fractal_heap_storage::collect_fractal_heap_storage_from_source(
             &stored,
-            StoredAddress::new(address),
+            RelativeAddress::new(address),
             widths,
         )
         .unwrap();
         assert_eq!(storage.allocations(), expected_allocations);
         let (actual, range) = fractal_heap::read_header_and_range_from_source(
             &HeapSource::new(&stored),
-            StoredAddress::new(address),
+            RelativeAddress::new(address),
             widths,
         )
         .unwrap();
@@ -91,7 +91,7 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
             HeapObjectReader::new(
                 HeapSource::new(&stored),
                 &header,
-                StoredAddress::new(address),
+                RelativeAddress::new(address),
                 AccessMode::ReadOnly,
                 widths,
             )
@@ -102,7 +102,7 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
         let resident = opened.physical_view().resident().unwrap().stored().unwrap();
         let storage = fractal_heap_storage::collect_fractal_heap_storage_from_source(
             &resident,
-            StoredAddress::new(address),
+            RelativeAddress::new(address),
             widths,
         )
         .unwrap();
@@ -111,7 +111,7 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
             HeapObjectReader::new(
                 HeapSource::resident(resident),
                 &header,
-                StoredAddress::new(address),
+                RelativeAddress::new(address),
                 AccessMode::ReadOnly,
                 widths,
             )

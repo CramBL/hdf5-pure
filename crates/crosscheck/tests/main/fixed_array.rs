@@ -9,11 +9,11 @@ use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FormatError;
 use hdf5_pure::PhysicalAddress;
-use hdf5_pure::StoredAddress;
+use hdf5_pure::RelativeAddress;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::FixedArrayHeaderLocator;
@@ -164,7 +164,7 @@ fn native_reads_independently_placed_complete_fixed_array_blocks(
         offsets: widths.1,
         lengths: LengthWidth::try_from(widths.1.get()).unwrap(),
     };
-    let base = BaseAddress::new(file.resolve_address(StoredAddress::ZERO).unwrap().get());
+    let base = BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get());
     let source = FileRegion::new(
         FileRange::new(PhysicalAddress::new(0), u64::try_from(image.len()).unwrap()).unwrap(),
         &image,

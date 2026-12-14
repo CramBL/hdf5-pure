@@ -5,15 +5,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpacePageSize;
 #[cfg(test)]
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::HDF5_SIGNATURE;
@@ -495,7 +495,7 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits() {
         .unwrap()
         .len();
     let mut rows = Vec::new();
-    let mut previous_partition: Option<(StoredAddress, Vec<Extent>)> = None;
+    let mut previous_partition: Option<(RelativeAddress, Vec<Extent>)> = None;
     for round in 0..6 {
         let previous = engine.persist.as_ref().unwrap().old_blocks.clone();
         let root = engine
@@ -1037,7 +1037,7 @@ fn fragmented_page_file_with_page(path: &Path, scale: FragmentedSections, page: 
         .bytes
         .resize(usize::try_from(count * 10 + 16_384).unwrap(), 0);
     fixture.manager(ManagerSlot::Metadata, &sections);
-    fixture.info.eoa_pre_fsm = Some(DecodedStoredAddress::Defined(StoredAddress::new(eof)));
+    fixture.info.eoa_pre_fsm = Some(DecodedRelativeAddress::Defined(RelativeAddress::new(eof)));
     let mut image = fixture.write(path);
     superblock.eof_address = eof;
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)

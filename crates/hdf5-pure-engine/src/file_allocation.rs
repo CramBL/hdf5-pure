@@ -7,7 +7,7 @@ use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::Narrow;
@@ -25,7 +25,7 @@ use crate::free_space_manager::EncodedManager;
 pub struct FileAllocation {
     widths: FormatWidths,
     base: BaseAddress,
-    end: StoredAddress,
+    end: RelativeAddress,
     aggregates: Option<ClassicAggregators>,
     space: SessionSpace,
 }
@@ -35,7 +35,7 @@ impl FileAllocation {
     ///
     /// With `threshold` set, tracks abandoned aggregate spare of at least that size for reuse
     /// during construction. Active aggregate spare remains reserved.
-    pub fn new(end: StoredAddress, aggregated: bool, threshold: Option<ByteLength>) -> Self {
+    pub fn new(end: RelativeAddress, aggregated: bool, threshold: Option<ByteLength>) -> Self {
         Self {
             widths: FormatWidths {
                 offsets: OffsetWidth::Eight,
@@ -63,7 +63,7 @@ impl FileAllocation {
     pub fn with_widths(
         widths: FormatWidths,
         base: BaseAddress,
-        end: StoredAddress,
+        end: RelativeAddress,
         aggregated: bool,
         threshold: Option<ByteLength>,
     ) -> Result<Self, FormatError> {
@@ -81,7 +81,7 @@ impl FileAllocation {
     /// Returns [`FormatError::AddressTooLarge`] if either coordinate exceeds the selected width,
     /// [`FormatError::DefinedAddressIsUndefined`] if it equals that width's undefined marker, or
     /// [`FormatError::OffsetOverflow`] if resolving the physical address exceeds [`u64::MAX`].
-    pub fn require_end(&self, end: StoredAddress) -> Result<(), FormatError> {
+    pub fn require_end(&self, end: RelativeAddress) -> Result<(), FormatError> {
         Self::require_address(self.widths, end.get())?;
         Self::require_address(self.widths, self.base.resolve(end)?.get())
     }
@@ -93,7 +93,7 @@ impl FileAllocation {
     /// Returns [`FormatError::AddressTooLarge`] if `address` exceeds `widths.offsets`, or
     /// [`FormatError::DefinedAddressIsUndefined`] if it equals that width's undefined marker.
     fn require_address(widths: FormatWidths, address: u64) -> Result<(), FormatError> {
-        let undefined = StoredAddress::undefined(widths.offsets).get();
+        let undefined = RelativeAddress::undefined(widths.offsets).get();
         if address > undefined {
             return Err(FormatError::AddressTooLarge {
                 address,
@@ -126,7 +126,7 @@ impl FileAllocation {
         &mut self,
         length: ByteLength,
         class: AllocationClass,
-    ) -> Result<StoredAddress, FormatError> {
+    ) -> Result<RelativeAddress, FormatError> {
         let Some(length) = length.nonzero() else {
             return Ok(self.end);
         };
@@ -170,7 +170,7 @@ impl FileAllocation {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if aggregate cleanup exceeds [`u64::MAX`], or
     /// [`FormatError::Internal`] if an active aggregate extends beyond the writer's EOA.
-    pub fn finish(mut self) -> Result<StoredAddress, FormatError> {
+    pub fn finish(mut self) -> Result<RelativeAddress, FormatError> {
         self.settle(false)?;
         Ok(self.end)
     }
@@ -189,7 +189,7 @@ impl FileAllocation {
     /// address errors from [`Self::require_end`], and encoding errors from [`EncodedManager::new`].
     pub fn finish_persisted(
         mut self,
-    ) -> Result<(StoredAddress, Option<EncodedManager>), FormatError> {
+    ) -> Result<(RelativeAddress, Option<EncodedManager>), FormatError> {
         self.settle(true)?;
         let sections = self.space.reusable_sections().map(|extent| FreeSection {
             addr: extent.start(),
@@ -208,7 +208,7 @@ impl FileAllocation {
     }
 
     /// Returns the current exclusive stored-address end of allocation.
-    pub fn end(&self) -> StoredAddress {
+    pub fn end(&self) -> RelativeAddress {
         self.end
     }
 
@@ -240,9 +240,9 @@ impl FileAllocation {
 mod tests {
     use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::BaseAddress;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_format::__private::FreeSection;
     use hdf5_pure_format::__private::FreeSpaceManagerHeader;
@@ -266,7 +266,7 @@ mod tests {
         let mut allocation = FileAllocation::with_widths(
             widths,
             BaseAddress::ZERO,
-            StoredAddress::new(48),
+            RelativeAddress::new(48),
             true,
             Some(ByteLength::new(threshold)),
         )
@@ -309,19 +309,19 @@ mod tests {
             assert_eq!(
                 sections,
                 [FreeSection {
-                    addr: StoredAddress::new(112),
+                    addr: RelativeAddress::new(112),
                     size: 1_984,
                 }]
             );
         } else {
-            assert_eq!(end, StoredAddress::new(2_128));
+            assert_eq!(end, RelativeAddress::new(2_128));
         }
     }
 
     #[test]
     fn persistence_keeps_abandoned_and_settled_spare() {
         let mut allocation =
-            FileAllocation::new(StoredAddress::new(48), true, Some(ByteLength::new(1)));
+            FileAllocation::new(RelativeAddress::new(48), true, Some(ByteLength::new(1)));
         allocation
             .reserve(ByteLength::new(64), AllocationClass::Metadata)
             .unwrap();
@@ -353,11 +353,11 @@ mod tests {
             sections,
             [
                 FreeSection {
-                    addr: StoredAddress::new(144),
+                    addr: RelativeAddress::new(144),
                     size: 1_952
                 },
                 FreeSection {
-                    addr: StoredAddress::new(2_160),
+                    addr: RelativeAddress::new(2_160),
                     size: 1_984
                 },
             ]
@@ -368,7 +368,7 @@ mod tests {
     #[test]
     fn persisted_allocation_matches_eight_byte_manager_fixture() {
         let mut allocation =
-            FileAllocation::new(StoredAddress::new(48), true, Some(ByteLength::new(1)));
+            FileAllocation::new(RelativeAddress::new(48), true, Some(ByteLength::new(1)));
         allocation
             .reserve(ByteLength::new(64), AllocationClass::Metadata)
             .unwrap();
@@ -388,9 +388,9 @@ mod tests {
         assert_eq!(
             manager.blocks(),
             [
-                (StoredAddress::new(header_address), header.as_slice()),
+                (RelativeAddress::new(header_address), header.as_slice()),
                 (
-                    StoredAddress::new(section_list_address),
+                    RelativeAddress::new(section_list_address),
                     section_list.as_slice()
                 ),
             ]
@@ -401,12 +401,12 @@ mod tests {
     #[test]
     fn an_empty_free_list_emits_no_manager() {
         let mut allocation =
-            FileAllocation::new(StoredAddress::new(48), true, Some(ByteLength::new(1)));
+            FileAllocation::new(RelativeAddress::new(48), true, Some(ByteLength::new(1)));
         allocation
             .reserve(ByteLength::new(64), AllocationClass::Metadata)
             .unwrap();
         let (end, manager) = allocation.finish_persisted().unwrap();
-        assert_eq!(end, StoredAddress::new(112));
+        assert_eq!(end, RelativeAddress::new(112));
         assert!(manager.is_none());
     }
 
@@ -415,14 +415,14 @@ mod tests {
     #[case::section_list(u64::MAX - 100, false)]
     fn persistent_manager_placement_checks_its_end(#[case] offset: u64, #[case] header: bool) {
         let mut allocation =
-            FileAllocation::new(StoredAddress::new(48), true, Some(ByteLength::new(1)));
+            FileAllocation::new(RelativeAddress::new(48), true, Some(ByteLength::new(1)));
         allocation
             .reserve(ByteLength::new(64), AllocationClass::Metadata)
             .unwrap();
         allocation
             .reserve(ByteLength::new(32), AllocationClass::Raw)
             .unwrap();
-        allocation.end = StoredAddress::new(offset);
+        allocation.end = RelativeAddress::new(offset);
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
         let error = allocation.finish_persisted().unwrap_err();
         assert_eq!(
@@ -456,7 +456,7 @@ mod tests {
             AllocationClass::Raw => AllocationClass::Metadata,
         };
         let mut allocation = FileAllocation::new(
-            StoredAddress::new(48),
+            RelativeAddress::new(48),
             true,
             Some(ByteLength::new(threshold)),
         );
@@ -488,10 +488,10 @@ mod tests {
                 .get(),
             expected
         );
-        assert_eq!(allocation.end(), StoredAddress::new(6_192));
+        assert_eq!(allocation.end(), RelativeAddress::new(6_192));
         assert_eq!(
             allocation.finish().unwrap(),
-            StoredAddress::new(expected.max(6_112) + 32)
+            RelativeAddress::new(expected.max(6_112) + 32)
         );
     }
 
@@ -503,7 +503,7 @@ mod tests {
         #[case] other: AllocationClass,
     ) {
         let mut allocation =
-            FileAllocation::new(StoredAddress::new(48), true, Some(ByteLength::new(1)));
+            FileAllocation::new(RelativeAddress::new(48), true, Some(ByteLength::new(1)));
         assert_eq!(
             allocation
                 .reserve(ByteLength::new(64), class)
@@ -554,8 +554,8 @@ mod tests {
                 .get(),
             6_144
         );
-        assert_eq!(allocation.end(), StoredAddress::new(10_288));
-        assert_eq!(allocation.finish().unwrap(), StoredAddress::new(10_288));
+        assert_eq!(allocation.end(), RelativeAddress::new(10_288));
+        assert_eq!(allocation.finish().unwrap(), RelativeAddress::new(10_288));
     }
 
     #[rstest]
@@ -566,7 +566,7 @@ mod tests {
         #[case] other: AllocationClass,
         #[values(None, Some(ByteLength::new(1)))] threshold: Option<ByteLength>,
     ) {
-        let mut allocation = FileAllocation::new(StoredAddress::new(48), true, threshold);
+        let mut allocation = FileAllocation::new(RelativeAddress::new(48), true, threshold);
         assert_eq!(
             allocation
                 .reserve(ByteLength::new(64), class)
@@ -595,8 +595,8 @@ mod tests {
                 .get(),
             112
         );
-        assert_eq!(allocation.end(), StoredAddress::new(8_240));
-        assert_eq!(allocation.finish().unwrap(), StoredAddress::new(8_240));
+        assert_eq!(allocation.end(), RelativeAddress::new(8_240));
+        assert_eq!(allocation.finish().unwrap(), RelativeAddress::new(8_240));
     }
 
     #[rstest]
@@ -609,7 +609,7 @@ mod tests {
         #[case] threshold: Option<ByteLength>,
         #[case] expected_end: u64,
     ) {
-        let mut allocation = FileAllocation::new(StoredAddress::new(48), aggregated, threshold);
+        let mut allocation = FileAllocation::new(RelativeAddress::new(48), aggregated, threshold);
         assert_eq!(
             allocation
                 .reserve(ByteLength::new(64), AllocationClass::Metadata)
@@ -626,7 +626,7 @@ mod tests {
         );
         assert_eq!(
             allocation.finish().unwrap(),
-            StoredAddress::new(expected_end + 32)
+            RelativeAddress::new(expected_end + 32)
         );
     }
 
@@ -644,7 +644,7 @@ mod tests {
         #[case] length: u64,
     ) {
         let mut allocation =
-            FileAllocation::new(StoredAddress::new(u64::MAX), aggregated, threshold);
+            FileAllocation::new(RelativeAddress::new(u64::MAX), aggregated, threshold);
         assert_eq!(
             allocation
                 .reserve(ByteLength::new(0), AllocationClass::Raw)
@@ -661,8 +661,8 @@ mod tests {
                 length
             }
         );
-        assert_eq!(allocation.end(), StoredAddress::new(u64::MAX));
-        assert_eq!(allocation.finish().unwrap(), StoredAddress::new(u64::MAX));
+        assert_eq!(allocation.end(), RelativeAddress::new(u64::MAX));
+        assert_eq!(allocation.finish().unwrap(), RelativeAddress::new(u64::MAX));
     }
     #[rstest]
     #[case::two(2)]
@@ -670,12 +670,12 @@ mod tests {
     #[case::eight(8)]
     fn direct_reservations_check_the_complete_range_and_eoa(#[case] width: u8) {
         let widths = FormatWidths::from_sizes(width, 8).unwrap();
-        let undefined = StoredAddress::undefined(widths.offsets).get();
+        let undefined = RelativeAddress::undefined(widths.offsets).get();
         let start = undefined - 128;
         let mut exact = FileAllocation::with_widths(
             widths,
             BaseAddress::ZERO,
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             false,
             None,
         )
@@ -684,13 +684,13 @@ mod tests {
             exact
                 .reserve(ByteLength::new(127), AllocationClass::Raw)
                 .unwrap(),
-            StoredAddress::new(start)
+            RelativeAddress::new(start)
         );
         assert_eq!(exact.end().get(), undefined - 1);
         let mut sentinel = FileAllocation::with_widths(
             widths,
             BaseAddress::ZERO,
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             false,
             None,
         )
@@ -706,7 +706,7 @@ mod tests {
         let mut beyond = FileAllocation::with_widths(
             widths,
             BaseAddress::ZERO,
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             false,
             None,
         )
@@ -736,7 +736,7 @@ mod tests {
         let mut allocation = FileAllocation::with_widths(
             widths,
             BaseAddress::ZERO,
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             true,
             Some(ByteLength::new(1)),
         )

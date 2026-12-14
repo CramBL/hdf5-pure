@@ -3,13 +3,13 @@ use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_space::__private::{ManagerKind, PageType, SessionSpace};
 use rstest::rstest;
@@ -30,7 +30,7 @@ fn preferred_reuse_checks_complete_narrow_capacity_and_retains_ownership(
     #[values(OffsetWidth::Two, OffsetWidth::Four)] offsets: OffsetWidth,
     #[values(0, 512)] base: u64,
 ) {
-    let undefined = StoredAddress::undefined(offsets).get();
+    let undefined = RelativeAddress::undefined(offsets).get();
     let end = undefined - 1 + beyond;
     let stored = end - base - 64;
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
@@ -240,7 +240,7 @@ fn preferred_reuse_preserves_session_eligibility(#[case] fresh: bool) {
     let start = engine.append(&[13; 128]).unwrap();
     engine.space = super::flat(&[(start, 64)]);
     if fresh {
-        engine.fresh_page_boundary = Some(StoredAddress::new(engine.image.len()));
+        engine.fresh_page_boundary = Some(RelativeAddress::new(engine.image.len()));
     } else {
         engine.context.allocations.make_uncertain();
     }

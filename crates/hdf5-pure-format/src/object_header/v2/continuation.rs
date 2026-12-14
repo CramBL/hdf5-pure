@@ -1,4 +1,4 @@
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes::ByteCursor;
 use crate::codec::{DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
@@ -14,7 +14,7 @@ use crate::width::FormatWidths;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ObjectHeaderContinuation {
     /// The address of the continuation block.
-    address: StoredAddress,
+    address: RelativeAddress,
     /// The length of the continuation block in bytes.
     length: u64,
 }
@@ -82,7 +82,7 @@ impl ObjectHeaderContinuation {
     }
 
     /// Returns the address of the continuation block, relative to the base address.
-    pub fn address(&self) -> StoredAddress {
+    pub fn address(&self) -> RelativeAddress {
         self.address
     }
 

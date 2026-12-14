@@ -8,7 +8,7 @@ use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
-use hdf5_pure::StoredAddress;
+use hdf5_pure::RelativeAddress;
 use hdf5_pure::UserblockSize;
 use hdf5_pure_core::__private::FileSpaceInfoFields;
 use hdf5_pure_format::__private::DEFAULT_THRESHOLD;
@@ -88,7 +88,7 @@ fn a_strategy_without_a_free_space_manager_records_neither_persistence_nor_a_thr
                 threshold: DEFAULT_THRESHOLD,
                 page_size: FileSpacePageSize::DEFAULT,
                 page_end_meta_threshold: 0,
-                eoa_pre_fsm: Some(hdf5_pure::DecodedStoredAddress::Undefined),
+                eoa_pre_fsm: Some(hdf5_pure::DecodedRelativeAddress::Undefined),
                 manager_addrs: Vec::new(),
             }
             .build()
@@ -115,7 +115,7 @@ fn no_config_writes_no_extension() {
     assert_eq!(
         f.superblock()
             .superblock_extension_address
-            .map(StoredAddress::get),
+            .map(RelativeAddress::get),
         Some(u64::MAX),
         "no extension is written when file space is unconfigured"
     );
@@ -234,7 +234,7 @@ fn persist_true_records_reusable_spare_on_a_fresh_file() {
     assert!(
         info.manager_addrs
             .iter()
-            .any(|&a| matches!(a, hdf5_pure::DecodedStoredAddress::Defined(_)))
+            .any(|&a| matches!(a, hdf5_pure::DecodedRelativeAddress::Defined(_)))
     );
     let report = f.persisted_free_sections().unwrap().unwrap();
     assert!(report.free_sections().section_count() > 0);

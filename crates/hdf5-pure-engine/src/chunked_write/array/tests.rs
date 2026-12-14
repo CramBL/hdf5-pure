@@ -5,9 +5,9 @@ use core::convert::Infallible;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ExtensibleArrayDataBlock;
 use hdf5_pure_format::__private::ExtensibleArrayHeaderLocator;
@@ -60,7 +60,7 @@ fn contiguous_encoding_preserves_array_bytes(
 ) {
     let records = records(occupied, filtered);
     let slots_view = IndexSlots::new(&records, occupied, slots).unwrap();
-    let address = StoredAddress::new(4096);
+    let address = RelativeAddress::new(4096);
     let expected = kind
         .build_at(
             super::super::DEFAULT_WIDTHS,
@@ -94,7 +94,7 @@ fn writes_complete_blocks_at_disjoint_addresses(
         })
         .unwrap();
     let addresses: Vec<_> = (0..lengths.len())
-        .map(|index| StoredAddress::new(16_384 - u64::try_from(index).unwrap() * 4096))
+        .map(|index| RelativeAddress::new(16_384 - u64::try_from(index).unwrap() * 4096))
         .collect();
     let end = addresses
         .iter()
@@ -128,7 +128,7 @@ fn writes_complete_blocks_at_disjoint_addresses(
         .collect();
     let region = FileRegion::new(
         FileRange::new(
-            base.resolve(StoredAddress::ZERO).unwrap(),
+            base.resolve(RelativeAddress::ZERO).unwrap(),
             u64::try_from(image.len()).unwrap(),
         )
         .unwrap(),
@@ -200,7 +200,7 @@ fn callback_errors_stop_block_emission(
     let records = records(occupied, false);
     let slots = IndexSlots::new(&records, occupied, slots).unwrap();
     let mut addresses = Vec::new();
-    let mut cursor = StoredAddress::new(4096);
+    let mut cursor = RelativeAddress::new(4096);
     measure
         .visit_blocks(|length| {
             addresses.push(cursor);
@@ -241,7 +241,11 @@ fn rejects_invalid_placements_before_emission(
     let measure = measure(kind, occupied, slots, false);
     let records = records(occupied, false);
     let slots = IndexSlots::new(&records, occupied, slots).unwrap();
-    let addresses: Vec<_> = addresses.iter().copied().map(StoredAddress::new).collect();
+    let addresses: Vec<_> = addresses
+        .iter()
+        .copied()
+        .map(RelativeAddress::new)
+        .collect();
     let mut calls = 0;
     let error = measure
         .write_at(&slots, &addresses, |_, _| {
@@ -261,7 +265,7 @@ fn contiguous_encoding_rejects_address_overflow(#[case] kind: ChunkArrayKind, #[
     let error = measure
         .build_at(
             &IndexSlots::new(&[], &[], 1).unwrap(),
-            StoredAddress::new(u64::MAX),
+            RelativeAddress::new(u64::MAX),
         )
         .unwrap_err();
     assert_eq!(
@@ -283,7 +287,7 @@ fn extensible_emission_retains_one_complete_block_buffer() {
     let slots = IndexSlots::new(&records, &occupied, 8192).unwrap();
     let measure = measure(ChunkArrayKind::ExtensibleArray, &occupied, 8192, false);
     let mut addresses = Vec::new();
-    let mut cursor = StoredAddress::new(4096);
+    let mut cursor = RelativeAddress::new(4096);
     let mut largest = 0;
     measure
         .visit_blocks(|length| {
@@ -337,7 +341,7 @@ fn records(occupied: &[u64], filtered: bool) -> Vec<ChunkRecord> {
     occupied
         .iter()
         .map(|&slot| ChunkRecord {
-            address: StoredAddress::new(0x10_0000 + slot * 8),
+            address: RelativeAddress::new(0x10_0000 + slot * 8),
             stored_size: if filtered { 5 } else { 8 },
             filter_mask: u32::from(filtered),
         })

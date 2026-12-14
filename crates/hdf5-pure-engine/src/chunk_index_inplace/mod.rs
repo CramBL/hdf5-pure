@@ -17,7 +17,7 @@ use core::num::NonZeroUsize;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 #[cfg(all(test, feature = "std"))]
@@ -27,7 +27,7 @@ use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private as filters;
 use hdf5_pure_data::__private::AppendExtentVisibility;
 use hdf5_pure_data::__private::AppendTailRequest;
@@ -110,14 +110,14 @@ pub(crate) use single::SingleIndex;
 /// size and mask are ignored for unfiltered arrays (client id 0).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ElemRecord {
-    pub addr: StoredAddress,
+    pub addr: RelativeAddress,
     pub stored_size: u64,
     pub filter_mask: u32,
 }
 
 impl ElemRecord {
     /// A bare-address record (the size/mask are unused for unfiltered arrays).
-    pub(crate) fn addr_only(addr: StoredAddress) -> Self {
+    pub(crate) fn addr_only(addr: RelativeAddress) -> Self {
         Self {
             addr,
             stored_size: 0,
@@ -319,11 +319,11 @@ pub(crate) trait Store: ReadAt<PhysicalAddress> {
     fn sync(&mut self) -> Result<(), Error>;
 
     /// Read an offset-sized address at `offset`.
-    fn read_addr_at(&self, offset: u64) -> Result<StoredAddress, Error> {
+    fn read_addr_at(&self, offset: u64) -> Result<RelativeAddress, Error> {
         let mut buf = [0u8; 8];
         let width = usize::from(self.widths().offsets.get());
         self.read_into(PhysicalAddress::new(offset), &mut buf[..width])?;
-        Ok(StoredAddress::new(u64::from_le_bytes(buf)))
+        Ok(RelativeAddress::new(u64::from_le_bytes(buf)))
     }
 
     /// Writes a changed field and its checksum together, starting at the field's offset.
@@ -662,7 +662,7 @@ pub(crate) struct Located {
     /// filtered (`address + compressed_size + filter_mask` element).
     pub client_id: u8,
     /// Extensible Array header address and derived geometry.
-    pub ea_addr: StoredAddress,
+    pub ea_addr: RelativeAddress,
     pub offset_width: OffsetWidth,
     pub geom: ExtensibleArrayGeometry,
     pub idx_blk_elmts: u64,
@@ -672,7 +672,7 @@ pub(crate) struct Located {
     /// Creation parameters read from the Extensible Array header.
     creation: ExtensibleArrayCreationParameters,
     /// Address of the EA index block (`EAIB`).
-    pub index_block_addr: StoredAddress,
+    pub index_block_addr: RelativeAddress,
     /// Number of chunk positions within the current dataset extent, including unallocated ones.
     pub num_chunks: u64,
     /// Statistics computed from referenced blocks, invalidated before index mutation and
@@ -1123,7 +1123,7 @@ impl Located {
         let addr_w = os;
         let mut a = [0u8; 8];
         a[..addr_w].copy_from_slice(&elem[..addr_w]);
-        let addr = StoredAddress::new(u64::from_le_bytes(a));
+        let addr = RelativeAddress::new(u64::from_le_bytes(a));
         let csz = usize::from(self.ea_elem_size) - os - 4;
         let mut stored_size = 0u64;
         for i in 0..csz {
@@ -1196,7 +1196,7 @@ impl Located {
     /// pointer in the index block or a pointer inside the resolved super block).
     fn dblk_ptr_off(
         &self,
-        sblk_addr: Option<StoredAddress>,
+        sblk_addr: Option<RelativeAddress>,
         region: &DataBlockLoc,
         os: usize,
         blk_off: BlockOffsetWidth,
@@ -1372,7 +1372,11 @@ impl Located {
 
     /// Address of an already-allocated super block (`sblk_j`-th super-block
     /// pointer in the index block); the undefined sentinel when not yet allocated.
-    fn super_block_addr<F: Store>(&self, file: &F, sblk_j: usize) -> Result<StoredAddress, Error> {
+    fn super_block_addr<F: Store>(
+        &self,
+        file: &F,
+        sblk_j: usize,
+    ) -> Result<RelativeAddress, Error> {
         let os = file.widths().offsets.get() as usize;
         let ib_prefix = (4 + 1 + 1 + os) as u64;
         let ndblk_addrs = self.geom.direct_dblk_nelmts().len();
@@ -1398,7 +1402,7 @@ impl Located {
         file: &mut F,
         sblk_j: usize,
         block_bytes: &mut Vec<u8>,
-    ) -> Result<StoredAddress, Error> {
+    ) -> Result<RelativeAddress, Error> {
         let existing = self.super_block_addr(file, sblk_j)?;
         if !existing.is_undefined(file.widths().offsets) {
             return Ok(existing);
@@ -1514,7 +1518,7 @@ impl Located {
     ///
     /// Returns [`FormatError::AddressTooLarge`] if the address exceeds the width, or
     /// [`FormatError::DefinedAddressIsUndefined`] if it equals the undefined marker.
-    fn address_bytes(&self, address: StoredAddress) -> Result<[u8; 8], FormatError> {
+    fn address_bytes(&self, address: RelativeAddress) -> Result<[u8; 8], FormatError> {
         let mut bytes = [0; 8];
         hdf5_pure_format::__private::write_defined_stored_address_at(
             &mut bytes,
@@ -1571,7 +1575,7 @@ impl Located {
     fn publish_super_block<F: Store>(
         &self,
         file: &mut F,
-        sblk_addr: StoredAddress,
+        sblk_addr: RelativeAddress,
         sb: SuperBlockGeometry,
         blk_off: BlockOffsetWidth,
         at: u64,
@@ -1801,7 +1805,7 @@ impl Located {
             for pointer in bytes[..span].chunks_exact(os) {
                 let mut addr = [0u8; 8];
                 addr[..os].copy_from_slice(pointer);
-                let address = StoredAddress::new(u64::from_le_bytes(addr));
+                let address = RelativeAddress::new(u64::from_le_bytes(addr));
                 if address.is_undefined(self.offset_width) {
                     continue;
                 }
@@ -2517,7 +2521,7 @@ struct CapturedChunkReference {
 /// Index, dataspace-field, and base-address coordinates used to bind a captured reference.
 #[derive(Eq, PartialEq)]
 struct ChunkReferenceOwner {
-    index_header: StoredAddress,
+    index_header: RelativeAddress,
     dimension_offset: u64,
     base: BaseAddress,
 }
@@ -2692,7 +2696,7 @@ impl RetiredChunk {
 /// its own.
 fn sb_page_bit<F: Store>(
     file: &F,
-    sblk_addr: StoredAddress,
+    sblk_addr: RelativeAddress,
     blk_off: BlockOffsetWidth,
     global_page: u64,
 ) -> Result<(u64, u8), Error> {
@@ -2708,7 +2712,7 @@ fn sb_page_bit<F: Store>(
 /// block, accounting for the page-init bitmap when the block is paged.
 fn sb_dblk_slot_off(
     os: usize,
-    sblk_addr: StoredAddress,
+    sblk_addr: RelativeAddress,
     dblk_local: usize,
     sb: SuperBlockGeometry,
     blk_off: BlockOffsetWidth,
@@ -4638,7 +4642,7 @@ mod tests {
         let array = hdf5_pure_metadata::__private::extensible_array::read_header(
             &PhysicalView::with_format(&store, store.format()).stored(),
             store.widths,
-            StoredAddress::new(header.to_u64()),
+            RelativeAddress::new(header.to_u64()),
         )
         .unwrap();
         assert_eq!(

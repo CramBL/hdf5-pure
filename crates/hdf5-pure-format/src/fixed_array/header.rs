@@ -12,8 +12,8 @@ use super::geometry;
 use super::geometry::Geometry;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::address::DecodedStoredAddress;
-use crate::address::StoredAddress;
+use crate::address::DecodedRelativeAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::chunk_record::ArrayClient;
@@ -30,12 +30,12 @@ use crate::width::FormatWidths;
 pub struct FixedArrayHeaderLocator {
     widths: FormatWidths,
     base: BaseAddress,
-    address: StoredAddress,
+    address: RelativeAddress,
 }
 
 impl FixedArrayHeaderLocator {
     /// Creates the locator of the header at the base-relative `address`.
-    pub const fn new(widths: FormatWidths, base: BaseAddress, address: StoredAddress) -> Self {
+    pub const fn new(widths: FormatWidths, base: BaseAddress, address: RelativeAddress) -> Self {
         Self {
             widths,
             base,
@@ -129,25 +129,25 @@ impl FixedArrayHeader {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, StoredAddress};
-    /// use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAddressExt};
+    /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, RelativeAddress};
+    /// use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
     /// use hdf5_pure_format::{__private as format, FormatError};
     ///
     /// let widths = format::FormatWidths::from_sizes(2, 4)?;
     /// let placement = format::FixedArrayPlan::new(3, 16, widths, false)?
     ///     .with_page_bits(1)?
-    ///     .place(StoredAddress::new(64), StoredAddress::new(256))?;
+    ///     .place(RelativeAddress::new(64), RelativeAddress::new(256))?;
     /// let bytes = placement.serialize_header()?;
     /// let range = FileRange::new(PhysicalAddress::new(64), bytes.len() as u64)?;
     /// let locator = format::FixedArrayHeaderLocator::new(
-    ///     widths, BaseAddress::ZERO, StoredAddress::new(64),
+    ///     widths, BaseAddress::ZERO, RelativeAddress::new(64),
     /// );
     /// let header = locator.parse(FileRegion::new(range, &bytes)?)?;
     /// assert_eq!(header.entries(), 3);
     /// assert_eq!(header.page_bits(), 1);
     /// let plan = header.initialization_plan()?;
     /// assert_eq!(plan.block_lengths().collect::<Vec<_>>(), [18, 27]);
-    /// let replacement = header.initialization_at(StoredAddress::new(512))?;
+    /// let replacement = header.initialization_at(RelativeAddress::new(512))?;
     /// let bytes = replacement.serialize_header()?;
     /// let updated = locator.parse(FileRegion::new(range, &bytes)?)?;
     /// assert_eq!(updated.entries(), header.entries());
@@ -157,7 +157,7 @@ impl FixedArrayHeader {
     /// ```
     pub fn initialization_at(
         &self,
-        data_block: StoredAddress,
+        data_block: RelativeAddress,
     ) -> Result<FixedArrayPlacement, FormatError> {
         self.initialization_plan()?
             .place(self.base.relative(self.range.start())?, data_block)
@@ -241,8 +241,8 @@ impl DecodePrefix<'_> for FixedArrayHeader {
         let geometry = Geometry::new(encoding, entries, page_bits)?;
         let range = locator.parse_range()?;
         let address = match data_block {
-            DecodedStoredAddress::Defined(address) => Some(base.resolve(address)?),
-            DecodedStoredAddress::Undefined => None,
+            DecodedRelativeAddress::Defined(address) => Some(base.resolve(address)?),
+            DecodedRelativeAddress::Undefined => None,
         };
         Ok(Parsed::from_prefix(
             Self {

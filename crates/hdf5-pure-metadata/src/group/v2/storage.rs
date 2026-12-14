@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
 use hdf5_pure_core::__private::{BaseAddressExt, FileRange, ReadAt, ResidentReadAt};
-use hdf5_pure_core::{BaseAddress, FormatError, MessageType, StoredAddress};
+use hdf5_pure_core::{BaseAddress, FormatError, MessageType, RelativeAddress};
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTREE_V2_LINK_CREATION_ORDER;
@@ -285,10 +285,10 @@ pub fn inspect_group_links<'a>(
 /// Returns a [`DenseLinkInspectionError`] variant if the fractal heap, name index, creation-order
 /// index, or a link message is missing, unsupported, inconsistent, or malformed.
 pub fn read_dense(
-    source: &dyn ReadAt<StoredAddress>,
+    source: &dyn ReadAt<RelativeAddress>,
     widths: FormatWidths,
     info: &LinkInfoMessage,
-    heap_address: StoredAddress,
+    heap_address: RelativeAddress,
 ) -> Result<Vec<OwnedLink>, DenseLinkInspectionError> {
     let heap_source = HeapSource::new(source);
     let (header, _) =
@@ -384,9 +384,9 @@ fn resolve_message_body<'m>(
 }
 
 fn read_creation_index(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     widths: FormatWidths,
-    address: StoredAddress,
+    address: RelativeAddress,
     mut creation: BTreeMap<u64, Vec<u8>>,
 ) -> Result<(), DenseLinkInspectionError> {
     let header = BTreeV2Header::parse_from_source(source, address, widths)?;
@@ -417,7 +417,7 @@ fn read_creation_index(
 }
 
 fn walk_index(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     layout: &BTreeV2Layout,
     mut read_record: impl FnMut(&[u8]) -> Result<(), DenseLinkInspectionError>,
 ) -> Result<(), DenseLinkInspectionError> {
@@ -431,12 +431,12 @@ fn walk_index(
     Ok(())
 }
 
-struct IndexReader<'a, S: ReadAt<StoredAddress> + ?Sized> {
+struct IndexReader<'a, S: ReadAt<RelativeAddress> + ?Sized> {
     source: &'a S,
-    visited: BTreeSet<StoredAddress>,
+    visited: BTreeSet<RelativeAddress>,
 }
 
-impl<S: ReadAt<StoredAddress> + ?Sized> IndexReader<'_, S> {
+impl<S: ReadAt<RelativeAddress> + ?Sized> IndexReader<'_, S> {
     fn walk(
         &mut self,
         node: BTreeV2Node<'_>,
@@ -493,7 +493,7 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::{CharacterSet, OffsetWidth};
     use hdf5_pure_format::__private::DenseLinkPlan;
     use hdf5_pure_format::__private::Encode;
@@ -631,13 +631,13 @@ mod tests {
         );
     }
 
-    fn dense_group_fixture() -> (Vec<u8>, LinkInfoMessage, StoredAddress) {
+    fn dense_group_fixture() -> (Vec<u8>, LinkInfoMessage, RelativeAddress) {
         let links = vec![
             OwnedLink::new(
                 b"alpha".to_vec(),
                 CharacterSet::Utf8,
                 OwnedLinkTarget::Hard {
-                    object_header_address: StoredAddress::new(0x1000),
+                    object_header_address: RelativeAddress::new(0x1000),
                 },
                 Some(0),
             )
@@ -646,7 +646,7 @@ mod tests {
                 b"beta".to_vec(),
                 CharacterSet::Utf8,
                 OwnedLinkTarget::Hard {
-                    object_header_address: StoredAddress::new(0x2000),
+                    object_header_address: RelativeAddress::new(0x2000),
                 },
                 Some(1),
             )
@@ -655,7 +655,7 @@ mod tests {
         let info = LinkInfoMessage::compact(OffsetWidth::Eight, Some(2), true);
         let storage = GroupLinkStorage::new(&info, links).unwrap();
         let plan = DenseLinkPlan::new(storage, widths().lengths).unwrap();
-        let heap_address = StoredAddress::new(0x100);
+        let heap_address = RelativeAddress::new(0x100);
         let image = plan.serialize(heap_address).unwrap();
         let mut bytes = vec![0u8; 0x100];
         bytes.extend_from_slice(&image.bytes);

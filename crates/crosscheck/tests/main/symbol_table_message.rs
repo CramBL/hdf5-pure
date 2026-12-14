@@ -1,10 +1,10 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
 use hdf5_pure::File;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
@@ -77,8 +77,8 @@ fn symbol_table_messages_preserve_native_addresses_and_bytes(
     assert_eq!(
         message,
         SymbolTableMessage {
-            btree_address: StoredAddress::new(bytes::uint_at(body, 0, field_size)),
-            local_heap_address: StoredAddress::new(bytes::uint_at(body, field_size, field_size)),
+            btree_address: RelativeAddress::new(bytes::uint_at(body, 0, field_size)),
+            local_heap_address: RelativeAddress::new(bytes::uint_at(body, field_size, field_size)),
         },
     );
     let mut output = body.to_vec();

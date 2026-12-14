@@ -8,11 +8,11 @@ use std::slice;
 use hdf5_pure::File;
 use hdf5_pure::MessageType;
 use hdf5_pure::PhysicalAddress;
-use hdf5_pure::StoredAddress;
+use hdf5_pure::RelativeAddress;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
@@ -227,7 +227,7 @@ fn replace_index(
         offsets: file.superblock().offset_size,
         lengths: file.superblock().length_size,
     };
-    let base = BaseAddress::new(file.resolve_address(StoredAddress::ZERO).unwrap().get());
+    let base = BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get());
     let mut superblock = file.superblock().clone();
     let mut layout = LayoutRecord::find(&image, widths);
     let DataLayout::Chunked {
@@ -327,7 +327,7 @@ fn replace_index(
         .relative_address(PhysicalAddress::new(file.file_size()))
         .unwrap();
     let lengths: Vec<_> = plan.block_lengths().collect();
-    let mut addresses = vec![StoredAddress::ZERO; lengths.len()];
+    let mut addresses = vec![RelativeAddress::ZERO; lengths.len()];
     for index in (0..lengths.len()).rev() {
         addresses[index] = cursor;
         cursor = cursor.checked_add(lengths[index]).unwrap();

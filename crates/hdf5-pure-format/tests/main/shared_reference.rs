@@ -1,5 +1,5 @@
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{LengthWidth, OffsetWidth, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
     DecodePrefix, Encode, FormatWidths, MessageFlags, MessageRecordLayout, ShareableMessageType,
@@ -35,7 +35,7 @@ fn a_version_1_reference_consumes_its_reserved_bytes_and_both_addresses(
         SharedMessageRef {
             version: 1,
             ref_type: COMMITTED,
-            location: SharedLocation::ObjectHeader(StoredAddress::new(ADDRESS)),
+            location: SharedLocation::ObjectHeader(RelativeAddress::new(ADDRESS)),
         }
     );
 }
@@ -66,7 +66,7 @@ fn an_address_reference_consumes_its_header_and_address(
         SharedMessageRef {
             version,
             ref_type,
-            location: SharedLocation::ObjectHeader(StoredAddress::new(ADDRESS)),
+            location: SharedLocation::ObjectHeader(RelativeAddress::new(ADDRESS)),
         }
     );
 }
@@ -132,7 +132,7 @@ fn version_1_reference_matches_independent_bytes(
     let reference = write::SharedReference::symbol_table_entry(
         widths,
         name_offset,
-        StoredAddress::new(ADDRESS),
+        RelativeAddress::new(ADDRESS),
     )
     .unwrap();
     let expected = Reference::SymbolTableEntry {
@@ -148,7 +148,7 @@ fn version_1_reference_matches_independent_bytes(
         &SharedMessageRef {
             version: 1,
             ref_type: COMMITTED,
-            location: SharedLocation::ObjectHeader(StoredAddress::new(ADDRESS)),
+            location: SharedLocation::ObjectHeader(RelativeAddress::new(ADDRESS)),
         },
     );
 }
@@ -166,7 +166,7 @@ fn version_2_reference_matches_independent_bytes(
         lengths: LengthWidth::Four,
     };
     let reference =
-        write::SharedReference::object_header(offsets, StoredAddress::new(address)).unwrap();
+        write::SharedReference::object_header(offsets, RelativeAddress::new(address)).unwrap();
     let expected = Reference::ObjectHeader {
         version: 2,
         ref_type: COMMITTED,
@@ -180,7 +180,7 @@ fn version_2_reference_matches_independent_bytes(
         &SharedMessageRef {
             version: 2,
             ref_type: COMMITTED,
-            location: SharedLocation::ObjectHeader(StoredAddress::new(address)),
+            location: SharedLocation::ObjectHeader(RelativeAddress::new(address)),
         },
     );
 }
@@ -213,18 +213,18 @@ fn version_3_reference_matches_independent_bytes(
 
 #[rstest]
 #[case::two_byte_address(
-    write::SharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1_0000)),
+    write::SharedReference::object_header(OffsetWidth::Two, RelativeAddress::new(0x1_0000)),
     FormatError::AddressTooLarge { address: 0x1_0000, offset_size: 2 }
 )]
 #[case::four_byte_undefined_address(
-    write::SharedReference::object_header(OffsetWidth::Four, StoredAddress::new(0xffff_ffff)),
+    write::SharedReference::object_header(OffsetWidth::Four, RelativeAddress::new(0xffff_ffff)),
     FormatError::DefinedAddressIsUndefined { address: 0xffff_ffff, offset_size: 4 }
 )]
 #[case::two_byte_name_offset(
     write::SharedReference::symbol_table_entry(
         FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Two },
         0x1_0000,
-        StoredAddress::new(ADDRESS),
+        RelativeAddress::new(ADDRESS),
     ),
     FormatError::LengthTooLarge { length: 0x1_0000, length_size: 2 }
 )]
@@ -232,7 +232,7 @@ fn version_3_reference_matches_independent_bytes(
     write::SharedReference::symbol_table_entry(
         FormatWidths { offsets: OffsetWidth::Two, lengths: LengthWidth::Eight },
         0,
-        StoredAddress::new(0xffff),
+        RelativeAddress::new(0xffff),
     ),
     FormatError::DefinedAddressIsUndefined { address: 0xffff, offset_size: 2 }
 )]
@@ -284,7 +284,8 @@ fn a_placed_reference_keeps_its_message_type_and_shared_flag(
         lengths: LengthWidth::Eight,
     };
     let reference =
-        write::SharedReference::object_header(widths.offsets, StoredAddress::new(ADDRESS)).unwrap();
+        write::SharedReference::object_header(widths.offsets, RelativeAddress::new(ADDRESS))
+            .unwrap();
     let creation_index = 0x0102;
     let record = HeaderMessage::shared(
         MessageRecordLayout::from_header_flags(header_flags.0),

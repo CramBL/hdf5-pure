@@ -1,6 +1,6 @@
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
 use hdf5_pure_space::__private::PageClassEvidence;
 use hdf5_pure_space::__private::{
     AllocationClass, Extent, FreeClass, ManagerKind, ManagerSections, PageTransition, PageType,
@@ -71,18 +71,18 @@ fn admitted_snapshot_excludes_pending_padding_and_seedless_small_returns() {
     );
     let admitted = extent(8256, 128);
     space.record_freed(
-        StoredAddress::new(16384),
+        RelativeAddress::new(16384),
         admitted,
         FreeClass::Page(PageType::Raw),
     );
     space.record_freed(
-        StoredAddress::new(16384),
+        RelativeAddress::new(16384),
         extent(12352, 32),
         FreeClass::Page(PageType::Meta),
     );
     space.record_transition(PageType::Meta, PageTransition::Unchanged);
     let transition = space
-        .plan_transition(StoredAddress::new(16448), PageType::Raw)
+        .plan_transition(RelativeAddress::new(16448), PageType::Raw)
         .unwrap()
         .unwrap();
     space.record_transition(PageType::Raw, transition);
@@ -160,7 +160,7 @@ fn admitted_snapshot_keeps_long_page_runs_compact() {
 }
 
 fn extent(start: u64, length: u64) -> Extent {
-    Extent::new(StoredAddress::new(start), ByteLength::new(length)).unwrap()
+    Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
 }
 
 #[rstest]
@@ -215,7 +215,7 @@ fn proposed_page_snapshot_excludes_owned_metadata_capacity() {
     );
     let tail = space
         .plan_paged_tail(
-            StoredAddress::new(8192),
+            RelativeAddress::new(8192),
             &[(extent(4096, 4096), FreeClass::Page(PageType::Raw))],
             &[],
             ByteLength::new(128),
@@ -224,7 +224,7 @@ fn proposed_page_snapshot_excludes_owned_metadata_capacity() {
         .unwrap()
         .unwrap();
     assert_eq!(tail.allocation, extent(8192, 128));
-    assert_eq!(tail.final_eoa, StoredAddress::new(12288));
+    assert_eq!(tail.final_eoa, RelativeAddress::new(12288));
     let snapshot = tail.post.admitted_snapshot();
     assert_eq!(snapshot.reusable_bytes().unwrap(), ByteLength::new(8064));
     assert_eq!(

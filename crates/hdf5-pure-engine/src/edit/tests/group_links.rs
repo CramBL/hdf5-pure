@@ -4,7 +4,7 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
@@ -12,7 +12,7 @@ use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::DecodePrefix;
@@ -176,7 +176,7 @@ fn inspection_preserves_encoded_names_and_targets(
             vec![0xFE],
             CharacterSet::Ascii,
             OwnedLinkTarget::Hard {
-                object_header_address: StoredAddress::new(42),
+                object_header_address: RelativeAddress::new(42),
             },
             tracked.then_some(2),
         )
@@ -406,7 +406,7 @@ fn dense_inspection_preserves_node_range_errors(#[case] overflow: bool, #[case] 
 #[case::tiny(|header: &mut FractalHeapHeader| header.tiny_objects_count = 1, "a group's fractal heap uses filters, huge objects, or tiny objects")]
 #[case::reserved_flags(|header: &mut FractalHeapHeader| header.flags |= 0x80, "a group's fractal heap uses unsupported flags")]
 #[case::heap_id_width(|header: &mut FractalHeapHeader| header.heap_id_length = 6, "a group's name index uses an unsupported record encoding")]
-#[case::huge_index(|header: &mut FractalHeapHeader| header.btree_huge_objects_address = StoredAddress::new(42), "a group's fractal heap uses filters, huge objects, or tiny objects")]
+#[case::huge_index(|header: &mut FractalHeapHeader| header.btree_huge_objects_address = RelativeAddress::new(42), "a group's fractal heap uses filters, huge objects, or tiny objects")]
 fn dense_inspection_rejects_unsupported_heap_configurations(
     #[case] change: fn(&mut FractalHeapHeader),
     #[case] reason: &str,
@@ -816,7 +816,7 @@ fn fixture(storage: GroupLinkStorage, dense: bool) -> (Vec<u8>, OhRegion) {
     if dense {
         let image = DenseLinkPlan::new(storage, LengthWidth::Eight)
             .unwrap()
-            .serialize(StoredAddress::new(0))
+            .serialize(RelativeAddress::new(0))
             .unwrap();
         source.extend_from_slice(&image.bytes);
         region.push_fixture_message(MessageType::LINK_INFO, &image.info.to_bytes().unwrap());
@@ -1011,7 +1011,7 @@ fn track_dense_root(path: &Path, indexed: bool) {
     let mut bytes = std::fs::read(path).unwrap();
     let plan = DenseLinkPlan::new(storage, LengthWidth::Eight).unwrap();
     let image = plan
-        .serialize(StoredAddress::new(u64::try_from(bytes.len()).unwrap()))
+        .serialize(RelativeAddress::new(u64::try_from(bytes.len()).unwrap()))
         .unwrap();
     bytes.extend_from_slice(&image.bytes);
     let region = inspected.region;
@@ -1021,7 +1021,7 @@ fn track_dense_root(path: &Path, indexed: bool) {
         .unwrap();
     let region = region.with_bytes(splice.replace_typed_body(image.info).unwrap());
     let header = crate::edit::object_header::build_v2_object_header(&region).unwrap();
-    superblock.root_group_address = StoredAddress::new(u64::try_from(bytes.len()).unwrap());
+    superblock.root_group_address = RelativeAddress::new(u64::try_from(bytes.len()).unwrap());
     bytes.extend_from_slice(&header);
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
     let header = hdf5_pure_format::__private::write::Superblock::new(&superblock)

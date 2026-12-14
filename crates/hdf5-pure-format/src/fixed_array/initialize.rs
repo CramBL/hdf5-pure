@@ -32,15 +32,15 @@ impl FixedArrayPlacement {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::StoredAddress;
-    /// use hdf5_pure_core::__private::StoredAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
     /// use hdf5_pure_format::{__private as format, FormatError};
     ///
     /// let plan = format::FixedArrayPlan::new(
     ///     3, 16, format::FormatWidths::from_sizes(2, 4)?, false,
     /// )?;
     /// let expected = plan.block_lengths().nth(1).unwrap();
-    /// let placed = plan.place(StoredAddress::new(64), StoredAddress::new(256))?;
+    /// let placed = plan.place(RelativeAddress::new(64), RelativeAddress::new(256))?;
     /// let mut bytes_written = 0_u64;
     /// placed.emit_empty_data_block::<FormatError>(|bytes| {
     ///     bytes_written += bytes.len() as u64;

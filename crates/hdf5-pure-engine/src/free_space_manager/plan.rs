@@ -5,8 +5,8 @@ use alloc::vec::Vec;
 use core::borrow::Borrow;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
@@ -64,11 +64,11 @@ pub struct ManagerPlan {
     widths: FormatWidths,
     /// Manager address per File Space Info slot, the undefined address at the file's offset width
     /// where inactive.
-    pub(super) slots: [StoredAddress; NUM_FILE_FSM_MANAGERS],
+    pub(super) slots: [RelativeAddress; NUM_FILE_FSM_MANAGERS],
     /// The active managers in ascending File Space Info slot order.
     pub(super) blocks: Vec<ManagerBlock>,
     /// The largest exclusive allocation end, or the supplied start for an empty contiguous plan.
-    pub(super) end_of_managers: StoredAddress,
+    pub(super) end_of_managers: RelativeAddress,
 }
 
 impl ManagerPlan {
@@ -85,9 +85,9 @@ impl ManagerPlan {
     fn new(
         widths: FormatWidths,
         blocks: Vec<ManagerBlock>,
-        empty_end: StoredAddress,
+        empty_end: RelativeAddress,
     ) -> Result<Self, FormatError> {
-        let mut slots = [StoredAddress::undefined(widths.offsets); NUM_FILE_FSM_MANAGERS];
+        let mut slots = [RelativeAddress::undefined(widths.offsets); NUM_FILE_FSM_MANAGERS];
         let mut end_of_managers = empty_end;
         let max_length = u64::MAX >> (u64::BITS - u32::from(widths.lengths.get()) * u8::BITS);
         for (index, block) in blocks.iter().enumerate() {
@@ -117,7 +117,7 @@ impl ManagerPlan {
                         offset_size: widths.offsets.get(),
                     });
                 }
-                if extent.end().get() > StoredAddress::undefined(widths.offsets).get() {
+                if extent.end().get() > RelativeAddress::undefined(widths.offsets).get() {
                     return Err(FormatError::AddressTooLarge {
                         address: extent.end().get(),
                         offset_size: widths.offsets.get(),
@@ -170,7 +170,7 @@ impl ManagerPlan {
     /// [`EncodedManager::new`].
     pub fn encode(
         self,
-        allocation_end: StoredAddress,
+        allocation_end: RelativeAddress,
     ) -> Result<impl Iterator<Item = Result<EncodedManager, FormatError>>, FormatError> {
         let padding = allocation_end
             .checked_distance_from(self.end())
@@ -209,7 +209,7 @@ impl ManagerPlan {
     }
 
     /// Returns header addresses by File Space Info slot, with undefined inactive slots.
-    pub fn slots(&self) -> [StoredAddress; NUM_FILE_FSM_MANAGERS] {
+    pub fn slots(&self) -> [RelativeAddress; NUM_FILE_FSM_MANAGERS] {
         self.slots
     }
 
@@ -232,7 +232,7 @@ impl ManagerPlan {
     ///
     /// For an empty contiguous plan, returns the start passed to [`ManagerProjection::into_plan`].
     /// For an empty plan from [`ManagerProjection::place`], returns zero.
-    pub fn end(&self) -> StoredAddress {
+    pub fn end(&self) -> RelativeAddress {
         self.end_of_managers
     }
 
@@ -268,8 +268,8 @@ impl ManagerPlan {
 /// checksum for its complete planned allocation.
 #[derive(Debug)]
 pub struct EncodedManager {
-    pub header_address: StoredAddress,
-    pub section_list_address: StoredAddress,
+    pub header_address: RelativeAddress,
+    pub section_list_address: RelativeAddress,
     header_len: usize,
     header: [u8; FreeSpaceManagerHeaderEncoding::MAX_ENCODED_SIZE],
     section_list: Vec<u8>,
@@ -287,8 +287,8 @@ impl EncodedManager {
     /// [`FormatError::AllocationFailed`] if the section-list buffer cannot be allocated.
     pub fn new(
         manager: &write::FreeSpaceManager,
-        header_address: StoredAddress,
-        section_list_address: StoredAddress,
+        header_address: RelativeAddress,
+        section_list_address: RelativeAddress,
         section_list_allocation: Option<u64>,
     ) -> Result<Self, FormatError> {
         let encoding = manager.place(
@@ -323,7 +323,7 @@ impl EncodedManager {
     }
 
     /// Returns the stored addresses and bytes, with the header first.
-    pub fn blocks(&self) -> [(StoredAddress, &[u8]); 2] {
+    pub fn blocks(&self) -> [(RelativeAddress, &[u8]); 2] {
         [
             (self.header_address, self.header()),
             (self.section_list_address, self.section_list()),
@@ -445,7 +445,7 @@ impl ManagerProjection {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if a manager's exclusive end exceeds [`u64::MAX`],
     /// or the placement errors described by [`Self::place`].
-    pub fn into_plan(self, start: StoredAddress) -> Result<ManagerPlan, FormatError> {
+    pub fn into_plan(self, start: RelativeAddress) -> Result<ManagerPlan, FormatError> {
         let mut cursor = start;
         let mut plan = self.place(|[header_len, section_list_len]| {
             let header = manager_extent(cursor, header_len)?;
@@ -520,7 +520,7 @@ impl ManagerProjection {
                 })
             })
             .collect::<Result<Vec<_>, FormatError>>()?;
-        ManagerPlan::new(widths, blocks, StoredAddress::ZERO)
+        ManagerPlan::new(widths, blocks, RelativeAddress::ZERO)
     }
 }
 
@@ -529,7 +529,7 @@ impl ManagerProjection {
 /// # Errors
 ///
 /// Returns [`FormatError::OffsetOverflow`] if `length` is zero or the exclusive end overflows.
-fn manager_extent(start: StoredAddress, length: u64) -> Result<Extent, FormatError> {
+fn manager_extent(start: RelativeAddress, length: u64) -> Result<Extent, FormatError> {
     Extent::new(start, ByteLength::new(length)).ok_or(FormatError::OffsetOverflow {
         offset: start.get(),
         length,
@@ -661,7 +661,7 @@ pub fn manager_blocks_len(
 #[cfg(test)]
 pub(crate) fn plan_managers(
     managers: &[ManagerSections],
-    start: StoredAddress,
+    start: RelativeAddress,
     widths: FormatWidths,
 ) -> Result<ManagerPlan, FormatError> {
     ManagerProjection::from_managers(widths, managers)?.into_plan(start)
@@ -670,7 +670,7 @@ pub(crate) fn plan_managers(
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::OffsetWidth;
     use hdf5_pure_format::__private::FreeSpaceManagerHeader;
     use hdf5_pure_format::__private::{SECTION_CLASS_LARGE, SECTION_CLASS_SMALL};
@@ -687,7 +687,7 @@ mod tests {
     fn projected_manager_retains_measured_geometry_through_encoding(#[case] padding: u64) {
         let free =
             FreeList::from_sorted([
-                Extent::new(StoredAddress::new(2848), ByteLength::new(1600)).unwrap()
+                Extent::new(RelativeAddress::new(2848), ByteLength::new(1600)).unwrap(),
             ])
             .unwrap();
         let projection = ManagerProjection::new(
@@ -700,17 +700,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(projection.encoded_len(), expected_length);
-        let plan = projection.into_plan(StoredAddress::new(619)).unwrap();
-        assert_eq!(plan.end_of_managers, StoredAddress::new(736));
-        assert_eq!(plan.slots[2], StoredAddress::new(619));
+        let plan = projection.into_plan(RelativeAddress::new(619)).unwrap();
+        assert_eq!(plan.end_of_managers, RelativeAddress::new(736));
+        assert_eq!(plan.slots[2], RelativeAddress::new(619));
         let encoded = plan
-            .encode(StoredAddress::new(736 + padding))
+            .encode(RelativeAddress::new(736 + padding))
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         assert_eq!(encoded.len(), 1);
-        assert_eq!(encoded[0].header_address, StoredAddress::new(619));
-        assert_eq!(encoded[0].section_list_address, StoredAddress::new(701));
+        assert_eq!(encoded[0].header_address, RelativeAddress::new(619));
+        assert_eq!(encoded[0].section_list_address, RelativeAddress::new(701));
         assert_eq!(encoded[0].header().len(), 82);
         assert_eq!(
             u64::try_from(encoded[0].section_list().len()).unwrap(),
@@ -729,12 +729,12 @@ mod tests {
             hdf5_pure_format::__private::parse_section_info(
                 FormatWidths::from_sizes(8, 8).unwrap(),
                 encoded[0].section_list(),
-                StoredAddress::new(619),
+                RelativeAddress::new(619),
                 &header,
             )
             .unwrap(),
             [FreeSection {
-                addr: StoredAddress::new(2848),
+                addr: RelativeAddress::new(2848),
                 size: 1600,
             }]
         );
@@ -744,7 +744,7 @@ mod tests {
     fn manager_encoding_rejects_capacity_shorter_than_its_projection() {
         let free =
             FreeList::from_sorted([
-                Extent::new(StoredAddress::new(2848), ByteLength::new(1600)).unwrap()
+                Extent::new(RelativeAddress::new(2848), ByteLength::new(1600)).unwrap(),
             ])
             .unwrap();
         let projection = ManagerProjection::new(
@@ -752,8 +752,8 @@ mod tests {
             FormatWidths::from_sizes(8, 8).unwrap(),
         )
         .unwrap();
-        let plan = projection.into_plan(StoredAddress::new(619)).unwrap();
-        let Err(error) = plan.encode(StoredAddress::new(735)) else {
+        let plan = projection.into_plan(RelativeAddress::new(619)).unwrap();
+        let Err(error) = plan.encode(RelativeAddress::new(735)) else {
             panic!("expected insufficient manager capacity");
         };
         assert_eq!(
@@ -772,15 +772,15 @@ mod tests {
         );
         space.seed_persisted(
             Some(ManagerKind::PagedSmallMetadata),
-            Extent::new(StoredAddress::new(100), ByteLength::new(200)).unwrap(),
+            Extent::new(RelativeAddress::new(100), ByteLength::new(200)).unwrap(),
         );
         space.seed_persisted(
             Some(ManagerKind::PagedSmallRaw),
-            Extent::new(StoredAddress::new(5000), ByteLength::new(200)).unwrap(),
+            Extent::new(RelativeAddress::new(5000), ByteLength::new(200)).unwrap(),
         );
         space.seed_persisted(
             Some(ManagerKind::PagedLargeGeneric),
-            Extent::new(StoredAddress::new(8192), ByteLength::new(page_size.get())).unwrap(),
+            Extent::new(RelativeAddress::new(8192), ByteLength::new(page_size.get())).unwrap(),
         );
         let managers = ManagerSections::paged(
             &space.paged_sections().expect("the strategy is PAGE"),
@@ -788,7 +788,7 @@ mod tests {
         );
         let plan = plan_managers(
             &managers,
-            StoredAddress::new(1000),
+            RelativeAddress::new(1000),
             FormatWidths::from_sizes(8, 8).unwrap(),
         )
         .unwrap();
@@ -803,21 +803,21 @@ mod tests {
         assert_eq!(
             plan.blocks[0].manager.sections().collect::<Vec<_>>(),
             [FreeSection {
-                addr: StoredAddress::new(100),
+                addr: RelativeAddress::new(100),
                 size: 200,
             }]
         );
         assert_eq!(
             plan.blocks[1].manager.sections().collect::<Vec<_>>(),
             [FreeSection {
-                addr: StoredAddress::new(5000),
+                addr: RelativeAddress::new(5000),
                 size: 200,
             }]
         );
         assert_eq!(
             plan.blocks[2].manager.sections().collect::<Vec<_>>(),
             [FreeSection {
-                addr: StoredAddress::new(8192),
+                addr: RelativeAddress::new(8192),
                 size: page_size.get(),
             }]
         );
@@ -890,11 +890,11 @@ mod tests {
     ) {
         let managers =
             ManagerSections::flat([
-                Extent::new(StoredAddress::new(16), ByteLength::new(8)).unwrap()
+                Extent::new(RelativeAddress::new(16), ByteLength::new(8)).unwrap()
             ]);
         let error = plan_managers(
             &managers,
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             FormatWidths::from_sizes(8, 8).unwrap(),
         )
         .map(|_| ())
@@ -906,11 +906,11 @@ mod tests {
     fn manager_placement_preserves_the_maximum_exclusive_end() {
         let managers =
             ManagerSections::flat([
-                Extent::new(StoredAddress::new(16), ByteLength::new(8)).unwrap()
+                Extent::new(RelativeAddress::new(16), ByteLength::new(8)).unwrap()
             ]);
         let length =
             manager_blocks_len(&managers, FormatWidths::from_sizes(8, 8).unwrap()).unwrap();
-        let start = StoredAddress::new(u64::MAX - length);
+        let start = RelativeAddress::new(u64::MAX - length);
         let plan =
             plan_managers(&managers, start, FormatWidths::from_sizes(8, 8).unwrap()).unwrap();
         assert_eq!(plan.blocks[0].header.start(), start);
@@ -918,6 +918,6 @@ mod tests {
             plan.blocks[0].section_list.start(),
             start.checked_add(82).unwrap()
         );
-        assert_eq!(plan.end_of_managers, StoredAddress::new(u64::MAX));
+        assert_eq!(plan.end_of_managers, RelativeAddress::new(u64::MAX));
     }
 }

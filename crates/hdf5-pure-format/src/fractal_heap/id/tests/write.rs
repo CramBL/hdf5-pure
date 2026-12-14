@@ -3,7 +3,7 @@ use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 use super::*;
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::codec::DecodeFrame;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
@@ -56,7 +56,7 @@ fn heap_id_header(heap_id_length: u16) -> FractalHeapHeader {
     )
     .unwrap();
     header.heap_id_length = heap_id_length;
-    header.btree_huge_objects_address = StoredAddress::new(1024);
+    header.btree_huge_objects_address = RelativeAddress::new(1024);
     header
 }
 

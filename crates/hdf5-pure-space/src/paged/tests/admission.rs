@@ -2,9 +2,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FileSpacePageSize;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use rstest::rstest;
 
 use super::META;
@@ -191,7 +191,7 @@ fn complete_post_free_preserves_individual_completed_pages_and_original_classes(
     let reference_eoa = normalization::release_reference(
         &mut reference,
         threshold,
-        StoredAddress::new(4 * PAGE),
+        RelativeAddress::new(4 * PAGE),
         freed
             .into_iter()
             .chain(old_blocks.into_iter().map(|extent| (extent, META)))
@@ -205,11 +205,11 @@ fn complete_post_free_preserves_individual_completed_pages_and_original_classes(
     );
     let (post, eoa) = paged.post_free(
         ByteLength::new(threshold),
-        StoredAddress::new(4 * PAGE),
+        RelativeAddress::new(4 * PAGE),
         freed,
         old_blocks,
     );
-    assert_eq!(eoa, StoredAddress::new(expected_eoa));
+    assert_eq!(eoa, RelativeAddress::new(expected_eoa));
     assert_eq!(eoa, reference_eoa);
     assert_eq!(super::paged_sections(&post), expected);
     assert_post(&post, &reference);
@@ -231,7 +231,7 @@ fn allocation_padding_below_the_return_threshold_is_merged_in_bulk(
     if reverse {
         paged.meta_pad.reverse();
     }
-    let eoa = StoredAddress::new((count + 2) * PAGE);
+    let eoa = RelativeAddress::new((count + 2) * PAGE);
     let (post, returned_eoa) = paged.post_free(ByteLength::new(10 * PAGE), eoa, [], []);
     assert_eq!(returned_eoa, eoa);
     assert_eq!(
@@ -250,14 +250,14 @@ fn whole_page_returns_are_kept_as_extents(#[case] pages: u64) {
     let paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
     let (post, eoa) = paged.post_free(
         ByteLength::new(1),
-        StoredAddress::new((pages + 10) * PAGE),
+        RelativeAddress::new((pages + 10) * PAGE),
         [
             (super::extent(PAGE, pages * PAGE), META),
             (super::extent((pages + 3) * PAGE, PAGE), RAW),
         ],
         [],
     );
-    assert_eq!(eoa, StoredAddress::new((pages + 10) * PAGE));
+    assert_eq!(eoa, RelativeAddress::new((pages + 10) * PAGE));
     assert_eq!(
         super::paged_sections(&post),
         [
@@ -340,11 +340,11 @@ fn dropped_tail_preserves_its_original_partial_head_class() {
     ];
     let (post, eoa) = paged.post_free(
         ByteLength::new(3 * PAGE),
-        StoredAddress::new(10 * PAGE),
+        RelativeAddress::new(10 * PAGE),
         returned,
         [],
     );
-    assert_eq!(eoa, StoredAddress::new(8 * PAGE));
+    assert_eq!(eoa, RelativeAddress::new(8 * PAGE));
     assert_eq!(
         super::paged_sections(&post),
         [vec![(7 * PAGE + 100, PAGE - 100)], vec![], vec![]]

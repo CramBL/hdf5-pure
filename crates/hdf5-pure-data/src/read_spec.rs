@@ -8,7 +8,7 @@ use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::ElementSize;
-use hdf5_pure_core::{Datatype, FormatError, OffsetWidth, StoredAddress};
+use hdf5_pure_core::{Datatype, FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     ChunkIndexLayout, ChunkedLayoutFlags, DataLayout, Dataspace, FilterPipeline, Narrow,
 };
@@ -214,7 +214,7 @@ pub enum RawReadStorage<'a> {
         data: &'a [u8],
     },
     Contiguous {
-        address: StoredAddress,
+        address: RelativeAddress,
     },
     ContiguousUnallocated,
     Chunked {
@@ -334,7 +334,7 @@ mod tests {
     use alloc::vec;
     use core::num::NonZeroUsize;
 
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::{DatatypeByteOrder, FillTime, FixedPointType};
 
     use super::*;
@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn contiguous_extent_mismatch_is_rejected_while_parsing_the_read_spec() {
         let layout = DataLayout::Contiguous {
-            address: Some(StoredAddress::new(128)),
+            address: Some(RelativeAddress::new(128)),
             size: 32,
         };
         let Err(err) = RawReadSpec::parse(
@@ -433,7 +433,7 @@ mod tests {
         let dataspace = Dataspace::simple(vec![expected], None).unwrap();
         let datatype = make_u8_type();
         let layout = DataLayout::Contiguous {
-            address: Some(StoredAddress::new(128)),
+            address: Some(RelativeAddress::new(128)),
             size: actual,
         };
         let result = RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO);

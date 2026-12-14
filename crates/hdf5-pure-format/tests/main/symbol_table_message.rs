@@ -1,8 +1,8 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{
     BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, ObjectHeaderVersion, SymbolTableMessage,
 };
@@ -26,8 +26,8 @@ fn symbol_table_messages_preserve_fields_and_unaligned_buffer_suffixes(
     #[case] heap: u64,
 ) {
     let message = SymbolTableMessage {
-        btree_address: StoredAddress::new(btree),
-        local_heap_address: StoredAddress::new(heap),
+        btree_address: RelativeAddress::new(btree),
+        local_heap_address: RelativeAddress::new(heap),
     };
     let mut expected = Vec::new();
     bytes::push_uint(&mut expected, btree, usize::from(width.get()));
@@ -61,8 +61,8 @@ fn symbol_table_messages_preserve_fields_and_unaligned_buffer_suffixes(
 #[case::eight(OffsetWidth::Eight)]
 fn symbol_table_messages_require_complete_input_and_output(#[case] width: OffsetWidth) {
     let message = SymbolTableMessage {
-        btree_address: StoredAddress::new(0x1234),
-        local_heap_address: StoredAddress::new(0x5678),
+        btree_address: RelativeAddress::new(0x1234),
+        local_heap_address: RelativeAddress::new(0x5678),
     };
     let expected = 2 * usize::from(width.get());
     for available in 0..expected {
@@ -104,8 +104,8 @@ fn symbol_table_address_errors_precede_capacity_errors_and_preserve_output(
     #[values(0, 16)] available: usize,
 ) {
     let message = SymbolTableMessage {
-        btree_address: StoredAddress::new(btree),
-        local_heap_address: StoredAddress::new(heap),
+        btree_address: RelativeAddress::new(btree),
+        local_heap_address: RelativeAddress::new(heap),
     };
     let mut output = [0xab; 18];
     assert_eq!(
@@ -130,8 +130,8 @@ fn decode_prefix_reports_exact_consumed_length_with_trailing_bytes(
     #[case] heap: u64,
 ) {
     let expected = SymbolTableMessage {
-        btree_address: StoredAddress::new(btree),
-        local_heap_address: StoredAddress::new(heap),
+        btree_address: RelativeAddress::new(btree),
+        local_heap_address: RelativeAddress::new(heap),
     };
     let encoded = encoded_message(&expected, width);
     let input = [encoded.as_slice(), &[0xaa, 0xbb]].concat();
@@ -152,8 +152,8 @@ fn decode_frame_round_trips_and_rejects_trailing_bytes(
     #[case] heap: u64,
 ) {
     let expected = SymbolTableMessage {
-        btree_address: StoredAddress::new(btree),
-        local_heap_address: StoredAddress::new(heap),
+        btree_address: RelativeAddress::new(btree),
+        local_heap_address: RelativeAddress::new(heap),
     };
     let encoded = encoded_message(&expected, width);
     assert_eq!(
@@ -184,8 +184,8 @@ fn borrowed_body_decode_retains_tail_for_object_header_record(
     #[case] tail: &[u8],
 ) {
     let expected = SymbolTableMessage {
-        btree_address: StoredAddress::new(btree),
-        local_heap_address: StoredAddress::new(heap),
+        btree_address: RelativeAddress::new(btree),
+        local_heap_address: RelativeAddress::new(heap),
     };
     let encoded = encoded_message(&expected, width);
     let allocated = [encoded.as_slice(), tail].concat();
@@ -221,8 +221,8 @@ fn borrowed_body_decode_enforces_exact_framing_for_exact_object(
     #[case] heap: u64,
 ) {
     let expected = SymbolTableMessage {
-        btree_address: StoredAddress::new(btree),
-        local_heap_address: StoredAddress::new(heap),
+        btree_address: RelativeAddress::new(btree),
+        local_heap_address: RelativeAddress::new(heap),
     };
     let encoded = encoded_message(&expected, width);
     let exact = BorrowedBody::exact_object(&encoded)

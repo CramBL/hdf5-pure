@@ -3,9 +3,9 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 
 use hdf5_pure_core::__private::{
-    BaseAddressExt, FileRange, MetadataBytesExt, ReadAt, StoredAddressExt,
+    BaseAddressExt, FileRange, MetadataBytesExt, ReadAt, RelativeAddressExt,
 };
-use hdf5_pure_core::{AddressRange, BaseAddress, FormatError, PhysicalAddress, StoredAddress};
+use hdf5_pure_core::{AddressRange, BaseAddress, FormatError, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::FormatWidths;
 use rstest::rstest;
 
@@ -101,7 +101,7 @@ fn stored_reads_apply_the_effective_base_once(
         ReadAt::metadata_origin(&stored).unwrap(),
         PhysicalAddress::new(effective_base)
     );
-    let address = StoredAddress::new(4);
+    let address = RelativeAddress::new(4);
     let mut buffer = [0; 3];
     stored.read_into(address, &mut buffer).unwrap();
     assert_eq!(buffer, [9, 8, 7]);
@@ -136,7 +136,9 @@ fn metadata_retains_the_original_source_origin(
     let stored =
         PhysicalView::with_format(&reader, ImageFormat::new(FormatWidths::EIGHT, addresses))
             .stored();
-    let metadata = stored.read_metadata(StoredAddress::new(offset), 3).unwrap();
+    let metadata = stored
+        .read_metadata(RelativeAddress::new(offset), 3)
+        .unwrap();
     assert_eq!(metadata.as_ref(), &[42; 3]);
     assert_eq!(metadata.offset(), origin + base + offset);
     assert_eq!(reader.last_read.get(), Some((base + offset, 3)));
@@ -145,7 +147,7 @@ fn metadata_retains_the_original_source_origin(
         PhysicalAddress::new(origin + base)
     );
     assert_eq!(
-        stored.read_bytes(StoredAddress::new(offset), 3).unwrap(),
+        stored.read_bytes(RelativeAddress::new(offset), 3).unwrap(),
         [42; 3]
     );
     assert_eq!(reader.last_read.get(), Some((base + offset, 3)));
@@ -167,7 +169,7 @@ fn exact_reads_check_the_stored_extent(
         ImageFormat::new(FormatWidths::EIGHT, addresses),
     )
     .stored();
-    let result = stored.read_bytes(StoredAddress::new(offset), length);
+    let result = stored.read_bytes(RelativeAddress::new(offset), length);
     if let Some(error) = error {
         assert_eq!(result.unwrap_err(), error);
     } else {
@@ -195,7 +197,7 @@ fn metadata_reads_reject_coordinate_overflow(
     let stored =
         PhysicalView::with_format(&reader, ImageFormat::new(FormatWidths::EIGHT, addresses))
             .stored();
-    let range = AddressRange::new(StoredAddress::new(offset), length).unwrap();
+    let range = AddressRange::new(RelativeAddress::new(offset), length).unwrap();
     assert_eq!(stored.read_range(range).unwrap_err(), error);
 }
 
@@ -238,10 +240,12 @@ fn stored_reads_report_the_backends_physical_bounds(#[case] metadata: bool) {
     )
     .stored();
     let error = if metadata {
-        stored.read_metadata(StoredAddress::new(3), 2).unwrap_err()
+        stored
+            .read_metadata(RelativeAddress::new(3), 2)
+            .unwrap_err()
     } else {
         stored
-            .read_into(StoredAddress::new(3), &mut [0; 2])
+            .read_into(RelativeAddress::new(3), &mut [0; 2])
             .unwrap_err()
     };
     assert_eq!(
@@ -260,7 +264,7 @@ fn physical_readers_do_not_implement_stored_range_reads() {
     }
     struct ImplementsStoredReader;
     impl<T: ?Sized> AmbiguousIfStoredReader<()> for T {}
-    impl<T: RangeReader<AddressRange<StoredAddress>> + ?Sized>
+    impl<T: RangeReader<AddressRange<RelativeAddress>> + ?Sized>
         AmbiguousIfStoredReader<ImplementsStoredReader> for T
     {
     }
@@ -286,17 +290,19 @@ fn resident_views_apply_the_effective_base_and_borrow_the_original_bytes(
         .stored()
         .unwrap();
     let mut buffer = [0; 3];
-    view.read_into(StoredAddress::new(4), &mut buffer).unwrap();
+    view.read_into(RelativeAddress::new(4), &mut buffer)
+        .unwrap();
     assert_eq!(buffer, [4, 5, 6]);
     assert_eq!(
-        view.read_bytes(StoredAddress::new(4), 3).unwrap(),
+        view.read_bytes(RelativeAddress::new(4), 3).unwrap(),
         [4, 5, 6]
     );
     assert_eq!(
-        view.read_metadata_bytes(StoredAddress::new(4), 3).unwrap(),
+        view.read_metadata_bytes(RelativeAddress::new(4), 3)
+            .unwrap(),
         [4, 5, 6]
     );
-    let range = AddressRange::new(StoredAddress::new(4), 3).unwrap();
+    let range = AddressRange::new(RelativeAddress::new(4), 3).unwrap();
     let borrowed = view.borrow_range(range).unwrap();
     let expected = &image[usize::try_from(effective + 4).unwrap()..];
     assert_eq!(borrowed, &[4, 5, 6]);
@@ -327,7 +333,7 @@ fn resident_borrowed_ranges_use_stored_slice_positions(
     .stored()
     .unwrap();
     let borrowed = view
-        .borrow_range(AddressRange::new(StoredAddress::new(start), length).unwrap())
+        .borrow_range(AddressRange::new(RelativeAddress::new(start), length).unwrap())
         .unwrap();
     assert_eq!(borrowed, expected);
     assert_eq!(
@@ -354,7 +360,7 @@ fn resident_borrowed_ranges_report_stored_bounds(
     .stored()
     .unwrap();
     assert_eq!(
-        view.borrow_range(AddressRange::new(StoredAddress::new(start), length).unwrap())
+        view.borrow_range(AddressRange::new(RelativeAddress::new(start), length).unwrap())
             .unwrap_err(),
         FormatError::UnexpectedSourceEof {
             expected,
@@ -403,8 +409,8 @@ fn resident_read_errors_match_reads_of_the_original_source(
         ImageFormat::new(FormatWidths::EIGHT, context),
     )
     .stored();
-    let address = StoredAddress::new(start);
-    let read = |source: &dyn ReadAt<StoredAddress>| match operation {
+    let address = RelativeAddress::new(start);
+    let read = |source: &dyn ReadAt<RelativeAddress>| match operation {
         ResidentRead::Buffer => source.read_into(address, &mut vec![0; length]),
         ResidentRead::Exact => source.read_bytes(address, length).map(drop),
         ResidentRead::Metadata => source.read_metadata(address, length).map(drop),
@@ -437,7 +443,7 @@ fn only_stored_views_implement_typed_payload_reads() {
     }
     struct ImplementsStoredRead;
     impl<T: ?Sized> AmbiguousIfStoredRead<()> for T {}
-    impl<T: ReadAt<StoredAddress> + ?Sized> AmbiguousIfStoredRead<ImplementsStoredRead> for T {}
+    impl<T: ReadAt<RelativeAddress> + ?Sized> AmbiguousIfStoredRead<ImplementsStoredRead> for T {}
     let _ = <[u8] as AmbiguousIfStoredRead<_>>::marker;
     let _ = <PhysicalView<&[u8]> as AmbiguousIfStoredRead<_>>::marker;
 }
@@ -479,12 +485,12 @@ fn portable_non_source_acquisition_matches_resident_views_across_stored_interfac
         .stored()
         .unwrap();
 
-    let address = StoredAddress::new(8);
+    let address = RelativeAddress::new(8);
     let range = AddressRange::new(address, 5).unwrap();
     let expected_bytes = &[8u8, 9, 10, 11, 12];
     let expected_range = context.address_map().to_physical_range(range).unwrap();
 
-    let views: [&dyn ReadAt<StoredAddress>; 3] =
+    let views: [&dyn ReadAt<RelativeAddress>; 3] =
         [&custom_stored, &resident_from_physical, &resident_direct];
     for view in views {
         assert_eq!(view.len(), 64);
@@ -539,14 +545,16 @@ fn portable_acquisition_propagates_typed_errors_and_physical_origin() {
     let stored = physical.stored();
     assert_eq!(stored.metadata_origin().unwrap(), PhysicalAddress::new(36));
     assert_eq!(
-        stored.read_metadata(StoredAddress::new(1), 3).unwrap_err(),
+        stored
+            .read_metadata(RelativeAddress::new(1), 3)
+            .unwrap_err(),
         FormatError::FileRegionLengthMismatch {
             range_length: 3,
             bytes_length: 2,
         }
     );
     assert_eq!(
-        stored.read_bytes(StoredAddress::new(3), 2).unwrap_err(),
+        stored.read_bytes(RelativeAddress::new(3), 2).unwrap_err(),
         FormatError::UnexpectedSourceEof {
             expected: 5,
             available: 4,
@@ -554,7 +562,7 @@ fn portable_acquisition_propagates_typed_errors_and_physical_origin() {
     );
     assert_eq!(
         stored
-            .read_metadata(StoredAddress::new(u64::MAX), 1)
+            .read_metadata(RelativeAddress::new(u64::MAX), 1)
             .unwrap_err(),
         FormatError::OffsetOverflow {
             offset: u64::MAX,

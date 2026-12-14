@@ -4,7 +4,7 @@ use core::cmp::Ordering;
 use core::ops::Range;
 
 use hdf5_pure_core::MessageType;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{DecodePrefix, LinkMessageView, LinkTargetView};
 
 use crate::edit::object_header::OhRegion;
@@ -131,7 +131,7 @@ impl<'a> LinkPatches<'a> {
     /// the borrowed region. Returns [`FormatError::AddressTooLarge`] if `address` exceeds the
     /// region's offset width, or [`FormatError::DefinedAddressIsUndefined`] if it equals the
     /// undefined marker. Preserves the region's bytes on a width error.
-    pub(in crate::edit) fn patch_next(&mut self, address: StoredAddress) -> Result<(), Error> {
+    pub(in crate::edit) fn patch_next(&mut self, address: RelativeAddress) -> Result<(), Error> {
         let Self {
             region,
             fields,

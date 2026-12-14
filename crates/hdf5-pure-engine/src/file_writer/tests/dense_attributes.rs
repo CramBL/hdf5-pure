@@ -131,7 +131,7 @@ fn dense_attribute_preparation_accepts_managed_and_huge_messages() {
             &dense_attribute_write::build_dense_attrs(
                 &past,
                 DenseAttrCreationOrder::Untracked,
-                StoredAddress::new(0)
+                RelativeAddress::new(0)
             )
             .unwrap()
             .blob
@@ -143,7 +143,7 @@ fn dense_attribute_preparation_accepts_managed_and_huge_messages() {
             &dense_attribute_write::build_dense_attrs(
                 &at_limit,
                 DenseAttrCreationOrder::Untracked,
-                StoredAddress::new(0)
+                RelativeAddress::new(0)
             )
             .unwrap()
             .blob
@@ -217,7 +217,7 @@ fn dense_attr_plan_length_matches_what_it_builds() {
         let plan =
             dense_attribute_write::dense_attrs_plan(&attrs, DenseAttrCreationOrder::Untracked)
                 .unwrap();
-        for base in [0u64, 0x1000, 0x8000_0000].map(StoredAddress::new) {
+        for base in [0u64, 0x1000, 0x8000_0000].map(RelativeAddress::new) {
             let built = plan.build(base).unwrap();
             assert_eq!(
                 plan.blob_len(),
@@ -274,7 +274,7 @@ fn the_name_index_order_does_not_depend_on_insertion_order() {
 fn an_indexed_dense_set_emits_a_creation_order_btree() {
     const COUNT: usize = SCRAMBLE.len();
     let (attrs, creation) = scrambled_creation_order();
-    let heap_address = StoredAddress::new(0x4000);
+    let heap_address = RelativeAddress::new(0x4000);
     let built = dense_attribute_write::build_dense_attrs(&attrs, creation, heap_address).unwrap();
 
     let info =
@@ -337,7 +337,7 @@ fn an_untracked_dense_set_emits_no_creation_order_btree() {
     let built = dense_attribute_write::build_dense_attrs(
         &attrs,
         DenseAttrCreationOrder::Untracked,
-        StoredAddress::new(0x4000),
+        RelativeAddress::new(0x4000),
     )
     .unwrap();
     let info =
@@ -370,7 +370,7 @@ fn the_managed_object_limit_is_where_storage_changes_class() {
     let blob = dense_attribute_write::build_dense_attrs(
         &mixed,
         DenseAttrCreationOrder::Untracked,
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
     )
     .unwrap()
     .blob;
@@ -384,7 +384,7 @@ fn the_root_grows_into_an_indirect_block_rather_than_a_bigger_direct_one() {
     let blob = dense_attribute_write::build_dense_attrs(
         &fits,
         DenseAttrCreationOrder::Untracked,
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
     )
     .unwrap()
     .blob;
@@ -398,7 +398,7 @@ fn the_root_grows_into_an_indirect_block_rather_than_a_bigger_direct_one() {
     let blob = dense_attribute_write::build_dense_attrs(
         &spills,
         DenseAttrCreationOrder::Untracked,
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
     )
     .unwrap()
     .blob;
@@ -494,7 +494,7 @@ fn name_index_order(attrs: &[AttributeMessage]) -> Vec<String> {
     let blob = dense_attribute_write::build_dense_attrs(
         attrs,
         DenseAttrCreationOrder::Untracked,
-        StoredAddress::new(0),
+        RelativeAddress::new(0),
     )
     .unwrap()
     .blob;

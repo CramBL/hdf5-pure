@@ -1,8 +1,8 @@
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
 use hdf5_pure_core::{
-    BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, StoredAddress,
+    BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
@@ -25,7 +25,7 @@ fn header_decode_prefix_and_frame_across_widths_and_clients(
     let (header_bytes, _data_block_bytes) = build_array(widths, 5, 2, filtered, &slots);
 
     let base = BaseAddress::new(base);
-    let locator = FixedArrayHeaderLocator::new(widths, base, StoredAddress::new(HEADER_ADDR));
+    let locator = FixedArrayHeaderLocator::new(widths, base, RelativeAddress::new(HEADER_ADDR));
     let expected_len = usize::try_from(locator.parse_range().unwrap().length()).unwrap();
     assert_eq!(header_bytes.len(), expected_len);
 
@@ -41,7 +41,7 @@ fn header_decode_prefix_and_frame_across_widths_and_clients(
     assert_eq!(header.range(), locator.parse_range().unwrap());
     assert_eq!(
         header.data_block().unwrap().range().start(),
-        base.resolve(StoredAddress::new(DATA_BLOCK_ADDR)).unwrap(),
+        base.resolve(RelativeAddress::new(DATA_BLOCK_ADDR)).unwrap(),
     );
 
     assert_eq!(
@@ -75,7 +75,7 @@ fn header_decode_prefix_and_frame_reject_truncated_input(
     let slots = IndexSlots::new(&[], &[], 3).unwrap();
     let (header_bytes, _) = build_array(widths, 3, 2, false, &slots);
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
 
     for available in 0..header_bytes.len() {
         let expected = FormatError::UnexpectedEof {
@@ -115,7 +115,7 @@ fn header_decode_frame_rejects_malformed_fields(
     checksum::restamp(&mut header_bytes, 0, len);
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     assert_eq!(
         FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap_err(),
         expected,
@@ -136,7 +136,7 @@ fn header_decode_frame_rejects_checksum_mismatch() {
     let computed = format::jenkins_lookup3(&header_bytes[..len - 4]);
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     assert_eq!(
         FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap_err(),
         FormatError::ChecksumMismatch { expected, computed },
@@ -152,7 +152,7 @@ fn header_locator_parse_preserves_region_and_overflow_errors() {
     let slots = IndexSlots::new(&[], &[], 3).unwrap();
     let (header_bytes, _) = build_array(widths, 3, 2, false, &slots);
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let range = locator.parse_range().unwrap();
     let short_region = region(range.start(), &header_bytes[..header_bytes.len() - 1]);
     assert_eq!(
@@ -168,7 +168,7 @@ fn header_locator_parse_preserves_region_and_overflow_errors() {
     let overflowing = FixedArrayHeaderLocator::new(
         widths,
         BaseAddress::new(u64::MAX - 4),
-        StoredAddress::new(16),
+        RelativeAddress::new(16),
     );
     assert_eq!(
         overflowing.parse(short_region).unwrap_err(),
@@ -196,7 +196,7 @@ fn unpaged_data_block_decode_frame_reads_elements_across_widths(
     let (header_bytes, data_block_bytes) = build_array(widths, entries, 4, filtered, &slots);
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let header = FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap();
     let block = header.data_block().unwrap();
     assert_eq!(block.range(), block.parse_range().unwrap());
@@ -236,7 +236,7 @@ fn paged_data_block_decode_frame_reads_bitmap_and_distinguishes_range_from_parse
     let (header_bytes, data_block_bytes) = build_array(widths, 10, 2, filtered, &slots);
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let header = FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap();
     let block = header.data_block().unwrap();
     let parse_range = block.parse_range().unwrap();
@@ -288,7 +288,7 @@ fn data_block_decode_frame_rejects_truncated_and_overlong_frames(
     let (header_bytes, data_block_bytes) = build_array(widths, entries, page_bits, false, &slots);
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let header = FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap();
     let block = header.data_block().unwrap();
     let parse_len = usize::try_from(block.parse_range().unwrap().length()).unwrap();
@@ -335,7 +335,7 @@ fn data_block_decode_frame_rejects_malformed_prefix(
     let (header_bytes, data_block_bytes) = build_array(widths, entries, page_bits, false, &slots);
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let block = FixedArrayHeader::decode_frame(&header_bytes, locator)
         .unwrap()
         .data_block()
@@ -366,7 +366,7 @@ fn data_block_decode_frame_verifies_checksum_and_ref_parse_preserves_insufficien
     let (header_bytes, data_block_bytes) = build_array(widths, entries, page_bits, false, &slots);
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let block = FixedArrayHeader::decode_frame(&header_bytes, locator)
         .unwrap()
         .data_block()
@@ -409,7 +409,7 @@ fn page_decode_frame_reads_full_and_partial_pages_across_widths(
     let (header_bytes, data_block_bytes) = build_array(widths, 10, 2, filtered, &slots);
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let block = FixedArrayHeader::decode_frame(&header_bytes, locator)
         .unwrap()
         .data_block()
@@ -461,7 +461,7 @@ fn page_decode_frame_rejects_truncated_and_overlong_frames(#[case] page_index: u
     let (header_bytes, data_block_bytes) = build_array(widths, 10, 2, false, &slots);
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let block = FixedArrayHeader::decode_frame(&header_bytes, locator)
         .unwrap()
         .data_block()
@@ -514,7 +514,7 @@ fn page_decode_frame_verifies_checksum_and_ref_parse_preserves_insufficient_regi
     let (header_bytes, data_block_bytes) = build_array(widths, 10, 2, true, &slots);
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let block = FixedArrayHeader::decode_frame(&header_bytes, locator)
         .unwrap()
         .data_block()
@@ -566,7 +566,7 @@ fn prefix_inspectors_and_entry_window_read_without_block_or_page_checksum() {
     unpaged_bytes[unpaged_len - 1] ^= 0x01;
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let unpaged_block = FixedArrayHeader::decode_frame(&header_bytes, locator)
         .unwrap()
         .data_block()
@@ -659,8 +659,8 @@ fn header_encoding_roundtrips_and_preserves_trailing_bytes(
         .with_page_bits(2)
         .unwrap()
         .place(
-            StoredAddress::new(HEADER_ADDR),
-            StoredAddress::new(DATA_BLOCK_ADDR),
+            RelativeAddress::new(HEADER_ADDR),
+            RelativeAddress::new(DATA_BLOCK_ADDR),
         )
         .unwrap();
     let encoding = placement.header_encoding();
@@ -674,7 +674,7 @@ fn header_encoding_roundtrips_and_preserves_trailing_bytes(
     assert_eq!(&buffer[written..], &[0xcc; 3]);
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let header = FixedArrayHeader::decode_frame(&buffer[..written], locator).unwrap();
     assert_eq!(header.entries(), 9);
     assert_eq!(header.page_bits(), 2);
@@ -720,8 +720,8 @@ fn data_block_encoding_roundtrips_unpaged_and_paged_and_preserves_trailing_bytes
         .with_page_bits(2)
         .unwrap()
         .place(
-            StoredAddress::new(HEADER_ADDR),
-            StoredAddress::new(DATA_BLOCK_ADDR),
+            RelativeAddress::new(HEADER_ADDR),
+            RelativeAddress::new(DATA_BLOCK_ADDR),
         )
         .unwrap();
 
@@ -744,7 +744,7 @@ fn data_block_encoding_roundtrips_unpaged_and_paged_and_preserves_trailing_bytes
     assert_eq!(&block_buf[written..], &[0xaa; 4]);
 
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let header = FixedArrayHeader::decode_frame(&header_buf, locator).unwrap();
     let block_ref = header.data_block().unwrap();
     let parse_len = usize::try_from(block_ref.parse_range().unwrap().length()).unwrap();
@@ -802,8 +802,8 @@ fn data_block_encoding_rejects_invalid_slot_count_and_records() {
     let placement = FixedArrayPlan::new(2, CHUNK_BYTES, widths, true)
         .unwrap()
         .place(
-            StoredAddress::new(HEADER_ADDR),
-            StoredAddress::new(DATA_BLOCK_ADDR),
+            RelativeAddress::new(HEADER_ADDR),
+            RelativeAddress::new(DATA_BLOCK_ADDR),
         )
         .unwrap();
 
@@ -817,7 +817,7 @@ fn data_block_encoding_rejects_invalid_slot_count_and_records() {
     );
 
     let undefined_record = [ChunkRecord {
-        address: StoredAddress::new(0xffff),
+        address: RelativeAddress::new(0xffff),
         stored_size: 8,
         filter_mask: 0,
     }];
@@ -831,7 +831,7 @@ fn data_block_encoding_rejects_invalid_slot_count_and_records() {
     );
 
     let wide_record = [ChunkRecord {
-        address: StoredAddress::new(0x1_0000),
+        address: RelativeAddress::new(0x1_0000),
         stored_size: 8,
         filter_mask: 0,
     }];
@@ -845,7 +845,7 @@ fn data_block_encoding_rejects_invalid_slot_count_and_records() {
     );
 
     let oversized_chunk = [ChunkRecord {
-        address: StoredAddress::new(0x1000),
+        address: RelativeAddress::new(0x1000),
         stored_size: 0x1_0000,
         filter_mask: 0,
     }];
@@ -874,13 +874,13 @@ fn page_empty_and_records_encodings_roundtrip_and_preserve_trailing_bytes(
         .with_page_bits(2)
         .unwrap()
         .place(
-            StoredAddress::new(HEADER_ADDR),
-            StoredAddress::new(DATA_BLOCK_ADDR),
+            RelativeAddress::new(HEADER_ADDR),
+            RelativeAddress::new(DATA_BLOCK_ADDR),
         )
         .unwrap();
     let header_bytes = placement.serialize_header().unwrap();
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let header = FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap();
     let block = header.data_block().unwrap();
     let page = block.page_for_slot(slot).unwrap().unwrap();
@@ -955,13 +955,13 @@ fn page_records_encoding_rejects_invalid_count_and_records() {
         .with_page_bits(2)
         .unwrap()
         .place(
-            StoredAddress::new(HEADER_ADDR),
-            StoredAddress::new(DATA_BLOCK_ADDR),
+            RelativeAddress::new(HEADER_ADDR),
+            RelativeAddress::new(DATA_BLOCK_ADDR),
         )
         .unwrap();
     let header_bytes = placement.serialize_header().unwrap();
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let header = FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap();
     let page = header
         .data_block()
@@ -981,7 +981,7 @@ fn page_records_encoding_rejects_invalid_count_and_records() {
         page.records_encoding(&[
             None,
             Some(ChunkRecord {
-                address: StoredAddress::new(0xffff),
+                address: RelativeAddress::new(0xffff),
                 stored_size: 8,
                 filter_mask: 0,
             }),
@@ -995,7 +995,7 @@ fn page_records_encoding_rejects_invalid_count_and_records() {
     assert_eq!(
         page.records_encoding(&[
             Some(ChunkRecord {
-                address: StoredAddress::new(0x1_0000),
+                address: RelativeAddress::new(0x1_0000),
                 stored_size: 8,
                 filter_mask: 0,
             }),
@@ -1011,7 +1011,7 @@ fn page_records_encoding_rejects_invalid_count_and_records() {
         page.records_encoding(&[
             None,
             Some(ChunkRecord {
-                address: StoredAddress::new(0x1000),
+                address: RelativeAddress::new(0x1000),
                 stored_size: 0x1_0000,
                 filter_mask: 0,
             }),
@@ -1038,7 +1038,7 @@ fn entry_window_encoding_roundtrips_without_checksum_and_preserves_trailing_byte
     let empty_slots = IndexSlots::new(&[], &[], entries).unwrap();
     let (header_bytes, block_bytes) = build_array(widths, entries, 2, filtered, &empty_slots);
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let header = FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap();
     let block = header.data_block().unwrap();
 
@@ -1113,13 +1113,13 @@ fn entry_window_encoding_rejects_invalid_count_and_records() {
         .with_page_bits(2)
         .unwrap()
         .place(
-            StoredAddress::new(HEADER_ADDR),
-            StoredAddress::new(DATA_BLOCK_ADDR),
+            RelativeAddress::new(HEADER_ADDR),
+            RelativeAddress::new(DATA_BLOCK_ADDR),
         )
         .unwrap();
     let header_bytes = placement.serialize_header().unwrap();
     let locator =
-        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
     let header = FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap();
     let window = header
         .data_block()
@@ -1143,7 +1143,7 @@ fn entry_window_encoding_rejects_invalid_count_and_records() {
             .records_encoding(&[
                 None,
                 Some(ChunkRecord {
-                    address: StoredAddress::new(0xffff),
+                    address: RelativeAddress::new(0xffff),
                     stored_size: 8,
                     filter_mask: 0,
                 }),
@@ -1158,7 +1158,7 @@ fn entry_window_encoding_rejects_invalid_count_and_records() {
         window
             .records_encoding(&[
                 Some(ChunkRecord {
-                    address: StoredAddress::new(0x1_0000),
+                    address: RelativeAddress::new(0x1_0000),
                     stored_size: 8,
                     filter_mask: 0,
                 }),
@@ -1175,7 +1175,7 @@ fn entry_window_encoding_rejects_invalid_count_and_records() {
             .records_encoding(&[
                 None,
                 Some(ChunkRecord {
-                    address: StoredAddress::new(0x1000),
+                    address: RelativeAddress::new(0x1000),
                     stored_size: 0x1_0000,
                     filter_mask: 0,
                 }),
@@ -1191,7 +1191,7 @@ fn entry_window_encoding_rejects_invalid_count_and_records() {
 fn sample_records(count: usize, filtered: bool) -> Vec<ChunkRecord> {
     (0..count)
         .map(|index| ChunkRecord {
-            address: StoredAddress::new(0x1000 + (index as u64) * 0x20),
+            address: RelativeAddress::new(0x1000 + (index as u64) * 0x20),
             stored_size: if filtered {
                 CHUNK_BYTES - (index as u64 % 5)
             } else {
@@ -1214,8 +1214,8 @@ fn build_array(
         .with_page_bits(page_bits)
         .unwrap()
         .place(
-            StoredAddress::new(HEADER_ADDR),
-            StoredAddress::new(DATA_BLOCK_ADDR),
+            RelativeAddress::new(HEADER_ADDR),
+            RelativeAddress::new(DATA_BLOCK_ADDR),
         )
         .unwrap();
     let [(_, header), (_, data_block)] = placement.serialize_blocks(slots).unwrap();

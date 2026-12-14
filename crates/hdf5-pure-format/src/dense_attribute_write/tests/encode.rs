@@ -3,7 +3,7 @@ use alloc::vec;
 
 use rstest::rstest;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::codec::Encode;
 use crate::dense_attribute_write::{DenseAttrCreationOrder, DenseAttrs, test_support};
 
@@ -58,7 +58,7 @@ fn dense_output_matches_baseline_bytes(
             |attribute| panic!("unexpected payload {attribute}"),
         )
         .unwrap();
-    let built = ready.build(StoredAddress::new(0x8000)).unwrap();
+    let built = ready.build(RelativeAddress::new(0x8000)).unwrap();
     assert_eq!(
         ready.geometry().huge_count(),
         usize::from(matches!(shape, CanonicalShape::Mixed))

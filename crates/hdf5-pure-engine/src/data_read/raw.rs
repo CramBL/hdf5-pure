@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 #[cfg(test)]
 use hdf5_pure_core::{Datatype, LengthWidth, OffsetWidth};
 use hdf5_pure_data::__private as read_execution;
@@ -87,7 +87,7 @@ pub(crate) fn read_raw_data_cached(
 /// and errors from [`RawReadSpec::byte_len`], [`ReadAt::read_bytes`],
 /// [`hdf5_pure_data::__private::FillPattern::buffer`], or [`chunked_read::read_chunked_data_from_source`].
 pub fn read_raw_data_full_from_source(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
@@ -106,7 +106,7 @@ pub fn read_raw_data_full_from_source(
 /// Returns the errors of [`read_raw_data_full_from_source`] and
 /// [`chunked_read::read_chunked_data_cached_from_source`].
 pub(crate) fn read_raw_data_cached_from_source(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,

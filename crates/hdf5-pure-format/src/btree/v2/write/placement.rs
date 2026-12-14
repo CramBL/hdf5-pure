@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::error::FormatError;
 
 use super::checked::CheckedNodeEncoding;
@@ -28,15 +28,15 @@ impl BTreeV2Plan {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
     /// use hdf5_pure_format::__private::{
     ///     BTreeV2Header, BTreeV2Plan, BTREE_V2_LINK_NAME, DecodeFrame, FormatWidths,
     /// };
     ///
     /// let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, 50, 11, 512, OffsetWidth::Two).unwrap();
     /// assert_eq!(plan.block_lengths().collect::<Vec<_>>(), [512; 3]);
-    /// let addresses = [4096, 1024, 8192].map(StoredAddress::new);
+    /// let addresses = [4096, 1024, 8192].map(RelativeAddress::new);
     /// let placement = plan.place(&addresses)?;
     /// let header = placement.serialize_header(LengthWidth::Eight)?;
     /// let header = BTreeV2Header::decode_frame(
@@ -55,7 +55,10 @@ impl BTreeV2Plan {
     /// }
     /// # Ok::<(), FormatError>(())
     /// ```
-    pub fn place(&self, addresses: &[StoredAddress]) -> Result<BTreeV2Placement<'_>, FormatError> {
+    pub fn place(
+        &self,
+        addresses: &[RelativeAddress],
+    ) -> Result<BTreeV2Placement<'_>, FormatError> {
         if addresses.len() != self.nodes().len() {
             return Err(FormatError::BTreeV2NodeCount {
                 expected: self.nodes().len(),
@@ -94,10 +97,10 @@ impl BTreeV2Plan {
     /// [`FormatError::OffsetOverflow`] if adding the length overflows.
     pub(super) fn block_end(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
         length: u64,
     ) -> Result<u64, FormatError> {
-        let maximum = StoredAddress::undefined(self.offset_width()).get();
+        let maximum = RelativeAddress::undefined(self.offset_width()).get();
         if address.get() == maximum {
             return Err(FormatError::DefinedAddressIsUndefined {
                 address: address.get(),
@@ -127,7 +130,7 @@ impl BTreeV2Plan {
 /// writes the header separately. Node placement excludes the header's allocation. Node geometry
 /// and count-field widths are checked before placement is returned.
 pub struct BTreeV2Placement<'a> {
-    addresses: Vec<StoredAddress>,
+    addresses: Vec<RelativeAddress>,
     encoding: CheckedNodeEncoding<'a>,
 }
 
@@ -135,14 +138,14 @@ impl BTreeV2Placement<'_> {
     /// Returns each node's stored address and complete serialized length in placement order.
     ///
     /// The order is the same as [`BTreeV2Plan::block_lengths`].
-    pub fn blocks(&self) -> impl ExactSizeIterator<Item = (StoredAddress, u64)> + '_ {
+    pub fn blocks(&self) -> impl ExactSizeIterator<Item = (RelativeAddress, u64)> + '_ {
         self.addresses
             .iter()
             .copied()
             .zip(self.encoding.plan().block_lengths())
     }
 
-    pub(super) fn addresses(&self) -> &[StoredAddress] {
+    pub(super) fn addresses(&self) -> &[RelativeAddress] {
         &self.addresses
     }
 

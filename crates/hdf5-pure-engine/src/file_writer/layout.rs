@@ -5,8 +5,8 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_core::DecodedStoredAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::Narrow;
@@ -28,7 +28,7 @@ use crate::free_space_manager::{self, EncodedManager};
 /// A stored file address and the byte length reserved there.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Allocation {
-    pub(super) address: StoredAddress,
+    pub(super) address: RelativeAddress,
     pub(super) length: ByteLength,
 }
 
@@ -201,8 +201,8 @@ impl DataMeasure {
     /// Returns [`FormatError::OffsetOverflow`] if the payload end exceeds [`u64::MAX`].
     pub(super) fn array_address(
         &self,
-        payload: StoredAddress,
-    ) -> Result<Option<StoredAddress>, FormatError> {
+        payload: RelativeAddress,
+    ) -> Result<Option<RelativeAddress>, FormatError> {
         let Self {
             raw_length,
             kind: _,
@@ -257,7 +257,7 @@ pub(super) enum DataKind {
 /// The superblock extension, final allocation end, and optional manager for a classic strategy.
 pub(super) struct ClassicLayout {
     pub(super) extension: Option<Allocation>,
-    pub(super) end: StoredAddress,
+    pub(super) end: RelativeAddress,
     pub(super) manager: Option<EncodedManager>,
 }
 
@@ -303,7 +303,7 @@ pub(super) struct CollectionSections {
 pub(super) struct PagedCollections {
     page: FileSpacePageSize,
     /// The first stored address available for following object metadata.
-    pub(super) end: StoredAddress,
+    pub(super) end: RelativeAddress,
     pub(super) sections: CollectionSections,
 }
 
@@ -311,7 +311,7 @@ impl PagedCollections {
     /// Creates an empty collection layout with its cursor at `start`.
     ///
     /// The first reservation is aligned to `page`.
-    pub(super) fn new(start: StoredAddress, page: FileSpacePageSize) -> Self {
+    pub(super) fn new(start: RelativeAddress, page: FileSpacePageSize) -> Self {
         Self {
             page,
             end: start,
@@ -382,17 +382,17 @@ pub(super) struct PagedLayout<T> {
     /// Dataset indices with separate page-aligned runs.
     pub(super) large: Vec<usize>,
     /// Manager header addresses in File Space Info slot order, undefined for inactive slots.
-    pub(super) slots: [DecodedStoredAddress; NUM_FILE_FSM_MANAGERS],
+    pub(super) slots: [DecodedRelativeAddress; NUM_FILE_FSM_MANAGERS],
     /// Metadata, small-raw, and generic-large managers in emission order.
     pub(super) managers: [Option<EncodedManager>; 3],
     /// The stored address after the extension and manager blocks, before page padding.
-    pub(super) metadata_end: StoredAddress,
+    pub(super) metadata_end: RelativeAddress,
     /// The first stored address of the raw-data region.
-    pub(super) raw_start: StoredAddress,
+    pub(super) raw_start: RelativeAddress,
     /// The stored address after the small raw regions, before page padding.
-    pub(super) small_end: StoredAddress,
+    pub(super) small_end: RelativeAddress,
     /// The page-aligned end of allocation.
-    pub(super) end: StoredAddress,
+    pub(super) end: RelativeAddress,
 }
 
 impl<T> PagedLayout<T> {
@@ -427,7 +427,7 @@ impl<T> PagedLayout<T> {
         widths: FormatWidths,
         page: FileSpacePageSize,
         persist: bool,
-        metadata_end: StoredAddress,
+        metadata_end: RelativeAddress,
         extension_length: ByteLength,
         measurements: impl ExactSizeIterator<Item = &'a DataMeasure> + Clone,
         sections: CollectionSections,
@@ -522,10 +522,10 @@ impl<T> PagedLayout<T> {
         } = arena;
         meta_sections.extend(metadata);
         large_sections.extend(padding);
-        let mut slots = [DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS];
+        let mut slots = [DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS];
         for location in locations.iter().flatten() {
             let (slot, _) = free_space_manager::manager_wire(location.kind);
-            slots[slot] = DecodedStoredAddress::Defined(location.header);
+            slots[slot] = DecodedRelativeAddress::Defined(location.header);
         }
         let small_end = raw_start.checked_add(small_total.get())?;
         let mut small_cursor = raw_start;
@@ -601,7 +601,7 @@ impl<T> PagedLayout<T> {
 /// classified by the metadata arena. The output range includes those gaps between blocks.
 pub(super) struct ArrayAllocation {
     /// Stored block addresses in [`ArrayMeasure::visit_blocks`] order.
-    pub(super) addresses: Vec<StoredAddress>,
+    pub(super) addresses: Vec<RelativeAddress>,
     /// The exclusive end of the last complete block, before any trailing page padding.
     #[cfg_attr(
         not(any(feature = "std", test)),
@@ -610,7 +610,7 @@ pub(super) struct ArrayAllocation {
             reason = "read by `ArrayAllocation::reservation` for `repack_into`, `repack::fs`, and portable tests"
         )
     )]
-    end: StoredAddress,
+    end: RelativeAddress,
 }
 
 impl ArrayAllocation {
@@ -646,7 +646,7 @@ impl ArrayAllocation {
     /// # Errors
     ///
     /// Returns [`FormatError::Internal`] if the array has no block placements.
-    pub(super) fn address(&self) -> Result<StoredAddress, FormatError> {
+    pub(super) fn address(&self) -> Result<RelativeAddress, FormatError> {
         self.addresses
             .first()
             .copied()
@@ -707,7 +707,7 @@ impl TailLayout {
         widths: FormatWidths,
         page: FileSpacePageSize,
         persist: bool,
-        start: StoredAddress,
+        start: RelativeAddress,
         extension_length: ByteLength,
         metadata: &[FreeSection],
         raw_sizes: &[ByteLength],
@@ -827,15 +827,15 @@ impl TailLayout {
 #[derive(Clone)]
 struct MetadataArena {
     page: FileSpacePageSize,
-    cursor: StoredAddress,
-    occupied_end: StoredAddress,
+    cursor: RelativeAddress,
+    occupied_end: RelativeAddress,
     metadata: Vec<FreeSection>,
     large: Vec<FreeSection>,
 }
 
 impl MetadataArena {
     /// Starts placement at `start` with no allocations or gaps.
-    fn new(page: FileSpacePageSize, start: StoredAddress) -> Self {
+    fn new(page: FileSpacePageSize, start: RelativeAddress) -> Self {
         Self {
             page,
             cursor: start,
@@ -927,7 +927,7 @@ impl MetadataArena {
     /// # Errors
     ///
     /// Returns [`FormatError::Internal`] if `end` precedes the cursor.
-    fn gap_to(&mut self, end: StoredAddress) -> Result<(), FormatError> {
+    fn gap_to(&mut self, end: RelativeAddress) -> Result<(), FormatError> {
         let length = end.checked_distance_from(self.cursor).ok_or_else(|| {
             FormatError::Internal("PAGE metadata padding ends before its cursor".into())
         })?;
@@ -1037,8 +1037,8 @@ const TAIL_GAP_LIMIT: u64 = TAIL_BLOCK_LIMIT + 1;
 
 /// Stored reservations for a manager's header and section list.
 struct ManagerLocation {
-    header: StoredAddress,
-    section_list: StoredAddress,
+    header: RelativeAddress,
+    section_list: RelativeAddress,
     length: ByteLength,
     kind: ManagerKind,
 }
@@ -1084,7 +1084,7 @@ fn checked_count(count: u64, additional: u64) -> Result<u64, FormatError> {
         })
 }
 
-fn align(offset: StoredAddress, page: FileSpacePageSize) -> Result<StoredAddress, FormatError> {
+fn align(offset: RelativeAddress, page: FileSpacePageSize) -> Result<RelativeAddress, FormatError> {
     offset.checked_add((page.get() - offset.get() % page.get()) % page.get())
 }
 
@@ -1093,9 +1093,9 @@ mod tests {
     use alloc::borrow::Cow;
 
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::DecodedStoredAddress;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::DecodedRelativeAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private as format;
     use hdf5_pure_format::__private::FreeSection;
     use hdf5_pure_format::__private::FreeSpaceManagerHeader;
@@ -1150,7 +1150,7 @@ mod tests {
         );
         assert!(measurement.is_chunked());
         assert!(measurement.empty_index().is_none());
-        let mut allocation = FileAllocation::new(StoredAddress::new(48), false, None);
+        let mut allocation = FileAllocation::new(RelativeAddress::new(48), false, None);
         assert_eq!(
             measurement.reserve(&mut allocation).unwrap(),
             Some(span(48, 16 + expected.iter().sum::<u64>()))
@@ -1222,7 +1222,7 @@ mod tests {
             WIDTHS,
             FileSpacePageSize::try_from(512).unwrap(),
             true,
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             ByteLength::new(20),
             core::iter::once(&measured),
             CollectionSections::default(),
@@ -1241,7 +1241,7 @@ mod tests {
     #[case::direct(false)]
     #[case::aggregated(true)]
     fn object_metadata_reservations_keep_header_attribute_and_link_order(#[case] aggregated: bool) {
-        let mut allocation = FileAllocation::new(StoredAddress::new(48), aggregated, None);
+        let mut allocation = FileAllocation::new(RelativeAddress::new(48), aggregated, None);
         let placed = ObjectMeasure {
             header: ByteLength::new(80),
             attributes: Some(ByteLength::new(24)),
@@ -1270,7 +1270,7 @@ mod tests {
         #[case] expected: Option<(u64, u64)>,
         #[case] end: u64,
     ) {
-        let mut allocation = FileAllocation::new(StoredAddress::new(48), false, None);
+        let mut allocation = FileAllocation::new(RelativeAddress::new(48), false, None);
         let placed = DataMeasure::new(ByteLength::new(length), kind)
             .reserve(&mut allocation)
             .unwrap();
@@ -1278,7 +1278,7 @@ mod tests {
             placed,
             expected.map(|(address, length)| span(address, length))
         );
-        assert_eq!(allocation.end(), StoredAddress::new(end));
+        assert_eq!(allocation.end(), RelativeAddress::new(end));
     }
 
     #[rstest]
@@ -1296,7 +1296,7 @@ mod tests {
             WIDTHS,
             FileSpacePageSize::try_from(page).unwrap(),
             false,
-            StoredAddress::new(offset + 200),
+            RelativeAddress::new(offset + 200),
             ByteLength::new(20),
             measurements.iter(),
             CollectionSections::default(),
@@ -1317,10 +1317,10 @@ mod tests {
             end,
         } = plan;
         assert_eq!(extension, span(offset + 200, 20));
-        assert_eq!(metadata_end, StoredAddress::new(offset + 220));
-        assert_eq!(raw_start, StoredAddress::new(offset + page));
-        assert_eq!(small_end, StoredAddress::new(offset + page + 7));
-        assert_eq!(end, StoredAddress::new(offset + 4 * page));
+        assert_eq!(metadata_end, RelativeAddress::new(offset + 220));
+        assert_eq!(raw_start, RelativeAddress::new(offset + page));
+        assert_eq!(small_end, RelativeAddress::new(offset + page + 7));
+        assert_eq!(end, RelativeAddress::new(offset + 4 * page));
         assert_eq!(small, [1, 2]);
         assert_eq!(large, [3]);
         assert_eq!(
@@ -1334,7 +1334,7 @@ mod tests {
         );
         assert_eq!(
             slots,
-            [DecodedStoredAddress::Undefined; super::NUM_FILE_FSM_MANAGERS]
+            [DecodedRelativeAddress::Undefined; super::NUM_FILE_FSM_MANAGERS]
         );
         assert_eq!(managers.map(|manager| manager.is_some()), [false; 3]);
     }
@@ -1353,7 +1353,7 @@ mod tests {
             WIDTHS,
             page,
             true,
-            StoredAddress::new(200),
+            RelativeAddress::new(200),
             ByteLength::new(20),
             [
                 DataMeasure::new(ByteLength::new(7), DataKind::Contiguous),
@@ -1380,7 +1380,7 @@ mod tests {
         let manager = managers[manager_index].as_ref().unwrap();
         assert_eq!(
             slots[slot],
-            DecodedStoredAddress::Defined(manager.header_address)
+            DecodedRelativeAddress::Defined(manager.header_address)
         );
         let header = FreeSpaceManagerHeader::parse(WIDTHS, manager.header()).unwrap();
         let sections = format::parse_section_info(
@@ -1409,7 +1409,7 @@ mod tests {
                 sections,
                 [
                     FreeSection {
-                        addr: StoredAddress::new(472),
+                        addr: RelativeAddress::new(472),
                         size: 40
                     },
                     expected
@@ -1424,10 +1424,10 @@ mod tests {
     #[test]
     fn paged_collections_keep_metadata_and_raw_page_tails_separate() {
         let mut collections = PagedCollections::new(
-            StoredAddress::new(48),
+            RelativeAddress::new(48),
             FileSpacePageSize::try_from(512).unwrap(),
         );
-        assert_eq!(collections.end, StoredAddress::new(48));
+        assert_eq!(collections.end, RelativeAddress::new(48));
         assert_eq!(
             collections.reserve(ByteLength::new(3)).unwrap(),
             span(512, 3)
@@ -1450,25 +1450,25 @@ mod tests {
                 },
             page: _,
         } = collections;
-        assert_eq!(end, StoredAddress::new(2560));
+        assert_eq!(end, RelativeAddress::new(2560));
         assert_eq!(
             metadata,
             [FreeSection {
-                addr: StoredAddress::new(48),
+                addr: RelativeAddress::new(48),
                 size: 464
             }]
         );
         assert_eq!(
             raw,
             [FreeSection {
-                addr: StoredAddress::new(515),
+                addr: RelativeAddress::new(515),
                 size: 509
             }]
         );
         assert_eq!(
             large,
             [FreeSection {
-                addr: StoredAddress::new(1724),
+                addr: RelativeAddress::new(1724),
                 size: 324
             }]
         );
@@ -1498,13 +1498,13 @@ mod tests {
     ) {
         let metadata: Vec<_> = (0..metadata_count)
             .map(|index| FreeSection {
-                addr: StoredAddress::new(u64::try_from(index).unwrap() * 512 + 48),
+                addr: RelativeAddress::new(u64::try_from(index).unwrap() * 512 + 48),
                 size: u64::try_from(index % 127 + 1).unwrap(),
             })
             .collect();
         let raw: Vec<_> = (0..raw_count)
             .map(|index| FreeSection {
-                addr: StoredAddress::new(u64::try_from(index).unwrap() * 512 + 256),
+                addr: RelativeAddress::new(u64::try_from(index).unwrap() * 512 + 256),
                 size: 1,
             })
             .collect();
@@ -1529,7 +1529,7 @@ mod tests {
             WIDTHS,
             FileSpacePageSize::try_from(512).unwrap(),
             true,
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             ByteLength::new(extension),
             measurements.iter(),
             CollectionSections {
@@ -1595,7 +1595,7 @@ mod tests {
         }
         occupied.sort_by_key(|block| block.address);
         let mut expected = [metadata, raw, Vec::new()];
-        let mut cursor = StoredAddress::new(start);
+        let mut cursor = RelativeAddress::new(start);
         let mut previous_large = false;
         for block in occupied
             .iter()
@@ -1681,7 +1681,7 @@ mod tests {
             WIDTHS,
             page,
             true,
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             ByteLength::new(length),
             measurements.iter(),
             CollectionSections::default(),
@@ -1719,11 +1719,11 @@ mod tests {
                 sections,
                 [
                     FreeSection {
-                        addr: StoredAddress::new(477),
+                        addr: RelativeAddress::new(477),
                         size: 35
                     },
                     FreeSection {
-                        addr: StoredAddress::new(565),
+                        addr: RelativeAddress::new(565),
                         size: 459
                     }
                 ]
@@ -1746,7 +1746,7 @@ mod tests {
             WIDTHS,
             FileSpacePageSize::try_from(512).unwrap(),
             true,
-            StoredAddress::new(start),
+            RelativeAddress::new(start),
             ByteLength::new(extension),
             core::iter::once(&DataMeasure::new(ByteLength::new(7), DataKind::Contiguous)),
             CollectionSections::default(),
@@ -1776,7 +1776,7 @@ mod tests {
             WIDTHS,
             FileSpacePageSize::try_from(512).unwrap(),
             false,
-            StoredAddress::new(metadata_end),
+            RelativeAddress::new(metadata_end),
             ByteLength::new(extension),
             measurements.iter(),
             CollectionSections::default(),
@@ -1841,7 +1841,7 @@ mod tests {
                 WIDTHS,
                 FileSpacePageSize::try_from(512).unwrap(),
                 true,
-                StoredAddress::new(500),
+                RelativeAddress::new(500),
                 ByteLength::new(20),
                 core::iter::once(&measurement),
                 CollectionSections::default(),
@@ -1866,7 +1866,7 @@ mod tests {
             + arrays.capacity() * mem::size_of_val(arrays.first().unwrap())
             + arrays
                 .iter()
-                .map(|(_, array)| array.addresses.capacity() * mem::size_of::<StoredAddress>())
+                .map(|(_, array)| array.addresses.capacity() * mem::size_of::<RelativeAddress>())
                 .sum::<usize>()
             + (small.capacity() + large.capacity()) * mem::size_of::<usize>()
             + managers
@@ -1886,7 +1886,7 @@ mod tests {
         assert_eq!(end.checked_distance_from(raw_start), Some(512));
         assert_eq!(measured.live_bytes, retained as u64, "{measured}");
         assert!(
-            measured.live_bytes >= (blocks * mem::size_of::<StoredAddress>()) as u64,
+            measured.live_bytes >= (blocks * mem::size_of::<RelativeAddress>()) as u64,
             "{measured}"
         );
         assert!(
@@ -1945,7 +1945,7 @@ mod tests {
                 WIDTHS,
                 FileSpacePageSize::try_from(page).unwrap(),
                 persistent,
-                StoredAddress::new(200),
+                RelativeAddress::new(200),
                 ByteLength::new(20),
                 measurements.iter(),
                 CollectionSections::default(),
@@ -2004,7 +2004,7 @@ mod tests {
 
     fn span(address: u64, length: u64) -> Allocation {
         Allocation {
-            address: StoredAddress::new(address),
+            address: RelativeAddress::new(address),
             length: ByteLength::new(length),
         }
     }

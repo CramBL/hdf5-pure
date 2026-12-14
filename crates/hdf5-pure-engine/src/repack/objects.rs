@@ -15,7 +15,7 @@ use core::cell::RefCell;
 use core::ops::Range;
 
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::TraversalLimit;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkCreationPolicy;
@@ -345,7 +345,7 @@ impl SourceObjects {
     /// Returns [`Error::Format`] if `header` and the base address of the source sum past
     /// [`u64::MAX`]. Returns [`Error::Format`] with [`FormatError::Internal`] if a dropped object
     /// on the path to the object has no last step.
-    pub(super) fn placement(&self, header: StoredAddress) -> Result<Option<Placement>, Error> {
+    pub(super) fn placement(&self, header: RelativeAddress) -> Result<Option<Placement>, Error> {
         let id = ObjectId::resolve(self.addresses, header)?;
         if let Ok(position) = self.kept.binary_search_by_key(&id, |&(id, _)| id) {
             return Ok(Some(Placement::Kept(self.kept[position].1)));
@@ -665,7 +665,7 @@ pub(super) const MAX_DEPTH: usize = 128;
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::UserblockSize;
     use rstest::rstest;
     use test_util::group_info::HeaderVersion;
@@ -942,7 +942,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(objects.len(), 1);
-        let placement = objects.placement(StoredAddress::new(child as u64)).unwrap();
+        let placement = objects
+            .placement(RelativeAddress::new(child as u64))
+            .unwrap();
         let Some(Placement::Dropped(actual)) = placement else {
             panic!("expected the group to be dropped");
         };

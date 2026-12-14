@@ -1,5 +1,5 @@
 use hdf5_pure_core::AttrValue;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::PhysicalAddress;
 use rstest::rstest;
 use test_util::userblock::Userblock;
@@ -47,7 +47,7 @@ fn created_page_metadata_tail_is_owned(
         let file = File::open(&path).unwrap();
         assert_eq!(
             file.file_space_info().unwrap().unwrap().manager_addrs[0],
-            DecodedStoredAddress::Undefined
+            DecodedRelativeAddress::Undefined
         );
         let pages = if raw_len == 511 { 2 } else { 3 };
         assert_eq!(file.file_size(), base + pages * page);

@@ -9,8 +9,8 @@ use test_util::widths::Widths;
 
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::chunk_record;
 use crate::chunk_record::ChunkRecord;
 use crate::chunk_record::IndexSlots;
@@ -59,7 +59,7 @@ impl Fixture {
             widths.offsets,
             widths.lengths,
             has_filters,
-            StoredAddress::new(ARRAY_AT),
+            RelativeAddress::new(ARRAY_AT),
         )
         .unwrap();
         let mut bytes = vec![0; usize::try_from(ARRAY_AT).unwrap()];
@@ -75,7 +75,7 @@ impl Fixture {
         FixedArrayHeaderLocator::new(
             self.widths,
             BaseAddress::new(self.base),
-            StoredAddress::new(ARRAY_AT),
+            RelativeAddress::new(ARRAY_AT),
         )
     }
 
@@ -169,9 +169,15 @@ pub(super) fn region(start: PhysicalAddress, bytes: &[u8]) -> Result<FileRegion<
 
 pub(super) fn parse_header(widths: FormatWidths, base: u64, bytes: &[u8]) -> FixedArrayHeader {
     let base = BaseAddress::new(base);
-    let locator = FixedArrayHeaderLocator::new(widths, base, StoredAddress::new(HEADER_AT));
+    let locator = FixedArrayHeaderLocator::new(widths, base, RelativeAddress::new(HEADER_AT));
     locator
-        .parse(region(base.resolve(StoredAddress::new(HEADER_AT)).unwrap(), bytes).unwrap())
+        .parse(
+            region(
+                base.resolve(RelativeAddress::new(HEADER_AT)).unwrap(),
+                bytes,
+            )
+            .unwrap(),
+        )
         .unwrap()
 }
 

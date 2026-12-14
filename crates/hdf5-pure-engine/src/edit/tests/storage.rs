@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -372,8 +372,8 @@ fn in_memory_storage_rejects_corrupt_persisted_managers_under_strict_and_ignores
         .iter()
         .enumerate()
         .find_map(|(slot, addr)| match addr {
-            DecodedStoredAddress::Defined(defined) => Some((slot, defined.get())),
-            DecodedStoredAddress::Undefined => None,
+            DecodedRelativeAddress::Defined(defined) => Some((slot, defined.get())),
+            DecodedRelativeAddress::Undefined => None,
         })
         .unwrap();
     let offset = usize::try_from(manager_addr).unwrap();

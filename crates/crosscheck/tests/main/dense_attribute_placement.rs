@@ -1,8 +1,8 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
 use hdf5_pure::{Datatype, DatatypeByteOrder, File, FixedPointType};
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{
     AttributeMessage, Dataspace, DatatypeLocation, DenseAttrCreationOrder, Encode, GroupInfo,
     LinkInfoMessage, MessageFlags, ObjectHeaderWriter, ParsedObjectHeaderPrefix, write,
@@ -99,13 +99,13 @@ fn libhdf5_reads_independently_placed_dense_attributes(
     let mut bytes = std::fs::read(&path).unwrap();
     let mut cursor = bytes.len() as u64;
     let lengths: Vec<_> = plan.block_lengths().collect();
-    let mut addresses = vec![StoredAddress::ZERO; lengths.len()];
+    let mut addresses = vec![RelativeAddress::ZERO; lengths.len()];
     for index in (0..lengths.len()).rev() {
         let length = lengths[index];
         if length >= 512 || cursor % 512 + length > 512 {
             cursor = cursor.div_ceil(512) * 512;
         }
-        addresses[index] = StoredAddress::new(cursor - userblock);
+        addresses[index] = RelativeAddress::new(cursor - userblock);
         cursor += length;
     }
     let placement = plan.place(&addresses).unwrap();
@@ -146,7 +146,7 @@ fn libhdf5_reads_independently_placed_dense_attributes(
     header
         .append_message(placement.attribute_info(), MessageFlags::NONE, 0)
         .unwrap();
-    superblock.root_group_address = StoredAddress::new(bytes.len() as u64 - userblock);
+    superblock.root_group_address = RelativeAddress::new(bytes.len() as u64 - userblock);
     bytes.extend(header.serialize().unwrap());
     superblock.eof_address = bytes.len() as u64;
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)

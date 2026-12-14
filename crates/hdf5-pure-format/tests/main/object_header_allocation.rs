@@ -1,5 +1,5 @@
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{AddressRange, FormatError, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{AddressRange, FormatError, RelativeAddress};
 use hdf5_pure_format::__private::{
     self, AttributePhaseChange, DecodeFrame, DecodePrefix, Encode, FormatWidths, MessageFlags,
     MessageRecordEntry, MessageRecordLayout, ObjectHeaderAllocation,
@@ -48,15 +48,19 @@ fn chosen_page_chunks_preserve_prefix_properties(#[case] layout: MessageRecordLa
     )
     .unwrap();
     let plan = geometry
-        .into_chunked_allocation(StoredAddress::new(128), 12_288, &[3_968, 4_096, 4_096, 128])
+        .into_chunked_allocation(
+            RelativeAddress::new(128),
+            12_288,
+            &[3_968, 4_096, 4_096, 128],
+        )
         .unwrap();
     assert_eq!(
         plan.chunks().collect::<Vec<_>>(),
         [
-            (StoredAddress::new(128), 3_968),
-            (StoredAddress::new(4_096), 4_096),
-            (StoredAddress::new(8_192), 4_096),
-            (StoredAddress::new(12_288), 128),
+            (RelativeAddress::new(128), 3_968),
+            (RelativeAddress::new(4_096), 4_096),
+            (RelativeAddress::new(8_192), 4_096),
+            (RelativeAddress::new(12_288), 128),
         ]
     );
     let bytes = plan.encode().unwrap();
@@ -116,9 +120,9 @@ fn chunk_encodings_write_root_and_continuation_frames_with_gap_and_nil_layouts(
     let mid_len = (8 + continuation_len + padding) as u64;
     let tail_len = (8 + layout.prefix_len() + 2) as u64;
     let allocations = [
-        AddressRange::new(StoredAddress::new(128), root_len).unwrap(),
-        AddressRange::new(StoredAddress::new(4_096), mid_len).unwrap(),
-        AddressRange::new(StoredAddress::new(1_024), tail_len).unwrap(),
+        AddressRange::new(RelativeAddress::new(128), root_len).unwrap(),
+        AddressRange::new(RelativeAddress::new(4_096), mid_len).unwrap(),
+        AddressRange::new(RelativeAddress::new(1_024), tail_len).unwrap(),
     ];
     let plan = ObjectHeaderAllocationGeometry::new(prefix, widths, &records)
         .unwrap()
@@ -201,7 +205,7 @@ fn single_chunk_allocation_distinguishes_terminal_gap_from_nil_record(
     let plan = ObjectHeaderAllocation::new(
         prefix,
         FormatWidths::from_sizes(8, 8).unwrap(),
-        StoredAddress::new(128),
+        RelativeAddress::new(128),
         base_len + extra as u64,
         &records,
     )
@@ -211,7 +215,7 @@ fn single_chunk_allocation_distinguishes_terminal_gap_from_nil_record(
         .collect::<Vec<_>>()
         .try_into()
         .unwrap();
-    assert_eq!(address, StoredAddress::new(128));
+    assert_eq!(address, RelativeAddress::new(128));
     let len = encoding.encoded_len();
     let mut output = vec![0x5a; len + 3];
     assert_eq!(encoding.encode_into(&mut output).unwrap(), len);

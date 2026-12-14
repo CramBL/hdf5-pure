@@ -8,7 +8,9 @@ use hdf5_pure_format::__private::FractalHeapHeader;
 use test_util::fractal_heap;
 use test_util_hdf5::heap_allocations::{AllocationKind, Heap};
 
-use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
+use crate::address::{
+    AddressMap, BaseAddress, BaseAddressExt, RelativeAddress, RelativeAddressExt,
+};
 use crate::fractal_heap_storage::{self, FractalHeapAllocation};
 use crate::source::{self, BytesSource};
 use crate::width::{LengthWidth, OffsetWidth};
@@ -23,9 +25,9 @@ fn allocation(
     start: u64,
     len: u64,
     kind: FractalHeapAllocation,
-) -> (NonEmptyRange<StoredAddress>, FractalHeapAllocation) {
+) -> (NonEmptyRange<RelativeAddress>, FractalHeapAllocation) {
     (
-        NonEmptyRange::new(StoredAddress::new(start), NonZeroU64::new(len).unwrap()).unwrap(),
+        NonEmptyRange::new(RelativeAddress::new(start), NonZeroU64::new(len).unwrap()).unwrap(),
         kind,
     )
 }
@@ -95,7 +97,7 @@ fn pure_written_managed_heaps_have_exact_allocations(#[case] nested: bool) {
             &BytesSource::new(&file),
             AddressMap::from_effective_base(BaseAddress::ZERO),
         ),
-        StoredAddress::new(address),
+        RelativeAddress::new(address),
         FORMAT_WIDTHS,
     )
     .unwrap();

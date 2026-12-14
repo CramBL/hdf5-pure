@@ -1,8 +1,8 @@
 use alloc::format;
 
-use hdf5_pure_core::__private::DecodedStoredAddress;
+use hdf5_pure_core::__private::DecodedRelativeAddress;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::error::FormatError;
 use crate::width::{FormatWidths, LengthWidth};
 
@@ -25,7 +25,7 @@ pub struct FreeSpaceManagerHeader {
     /// The section size limit in bytes recorded in the header.
     max_section_size: u64,
     /// The address of the section list.
-    section_list_addr: StoredAddress,
+    section_list_addr: RelativeAddress,
     /// The length of the section list in bytes, the "Size of Serialized Section List Used" field.
     section_list_used: u64,
     /// The allocation length in bytes, the "Allocated Size of Serialized Section List" field.
@@ -79,8 +79,8 @@ impl FreeSpaceManagerHeader {
             addr_space_bits: frame.address_space(),
             max_section_size: frame.max_section_size(),
             section_list_addr: match section_list_addr {
-                DecodedStoredAddress::Defined(addr) => addr,
-                DecodedStoredAddress::Undefined => StoredAddress::undefined(offsets),
+                DecodedRelativeAddress::Defined(addr) => addr,
+                DecodedRelativeAddress::Undefined => RelativeAddress::undefined(offsets),
             },
             section_list_used,
             section_list_allocated: frame.section_list_allocated(),
@@ -93,7 +93,7 @@ impl FreeSpaceManagerHeader {
             }
             return Ok(header);
         }
-        if section_list_addr == DecodedStoredAddress::Undefined {
+        if section_list_addr == DecodedRelativeAddress::Undefined {
             return Err(FormatError::InvalidFreeSpaceManager(format!(
                 "the header's section count is {total_sections}, and it stores no section list"
             )));
@@ -159,7 +159,7 @@ impl FreeSpaceManagerHeader {
     }
 
     /// Returns the address of the section list, the "Address of Serialized Section List" field.
-    pub fn section_list_addr(&self) -> StoredAddress {
+    pub fn section_list_addr(&self) -> RelativeAddress {
         self.section_list_addr
     }
 

@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes::UnexpectedEof;
 use crate::checksum;
 use crate::codec::{Encode, Sealed};
@@ -167,8 +167,8 @@ impl ObjectHeaderWriter {
     /// Writes a compact group header with one hard link.
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::__private::{
     ///     DecodePrefix, GroupInfo, LinkInfoMessage, ObjectHeaderPrefix, ObjectHeaderRootChunk,
@@ -180,7 +180,7 @@ impl ObjectHeaderWriter {
     /// let link = write::Link::hard(
     ///     OffsetWidth::Two,
     ///     "alias",
-    ///     StoredAddress::new(0x1234),
+    ///     RelativeAddress::new(0x1234),
     ///     None,
     ///     CharacterSet::Ascii,
     /// )?;
@@ -363,7 +363,7 @@ impl ObjectHeaderWriter {
     fn append_link(
         &mut self,
         group_width: OffsetWidth,
-        heap_address: Option<StoredAddress>,
+        heap_address: Option<RelativeAddress>,
         link: &link::write::Link<'_>,
     ) -> Result<(), FormatError> {
         let record = HeaderMessage::new(self.prefix.layout, MessageFlags::NONE, 0, link)?;

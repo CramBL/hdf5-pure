@@ -3,7 +3,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::frame::FractalHeapIdType;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
@@ -22,7 +22,7 @@ pub enum HugeObjectReference {
     /// The heap ID holds the address and the length of the object.
     Inline {
         /// The address of the object.
-        addr: StoredAddress,
+        addr: RelativeAddress,
         /// The length of the object in bytes.
         len: u64,
     },
@@ -154,7 +154,7 @@ impl HugeHeapIdEncoding {
     pub fn direct(
         header: &FractalHeapHeader,
         widths: FormatWidths,
-        address: StoredAddress,
+        address: RelativeAddress,
         length: u64,
     ) -> Result<Self, FormatError> {
         if header.filtering.is_filtered() {
@@ -293,7 +293,7 @@ pub(super) struct HugeIdLayout {
     direct: bool,
     offsets: OffsetWidth,
     lengths: LengthWidth,
-    tracker: StoredAddress,
+    tracker: RelativeAddress,
     filter_count: Option<usize>,
     encoding: HugeIndirectKeyEncoding,
     key_width: usize,
@@ -337,7 +337,7 @@ impl HugeIdLayout {
             encoding,
             key_width,
         } = self;
-        if tracker.get() >= StoredAddress::undefined(offsets).get() {
+        if tracker.get() >= RelativeAddress::undefined(offsets).get() {
             return Err(FormatError::InvalidFractalHeapGeometry);
         }
         Ok(if direct {

@@ -4,11 +4,11 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use hdf5_pure_core::__private::{
-    BaseAddressExt, FileRange, FileRegion, PipelineFilterMask, ReadAt, StoredAddressExt,
+    BaseAddressExt, FileRange, FileRegion, PipelineFilterMask, ReadAt, RelativeAddressExt,
 };
 use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
-    StoredAddress,
+    RelativeAddress,
 };
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_filter::__private::FILTER_FLETCHER32;
@@ -176,7 +176,7 @@ fn source_header_reads_use_the_effective_physical_base(
     };
     let (actual, range) = read_header_and_range_from_source(
         &source_view,
-        StoredAddress::new(header_address),
+        RelativeAddress::new(header_address),
         FORMAT_WIDTHS,
     )
     .unwrap();
@@ -213,7 +213,7 @@ fn a_source_short_read_remains_a_source_error(#[case] available: usize, #[case] 
     assert_eq!(
         read_header_and_range_from_source(
             &HeapSource::new(&stored),
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             FORMAT_WIDTHS,
         )
         .unwrap_err(),
@@ -246,7 +246,7 @@ fn tiny_objects_do_not_require_a_representable_physical_origin() {
         HeapObjectReader::new(
             HeapSource::new(&stored),
             &header,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
@@ -280,7 +280,7 @@ fn a_missing_managed_block_precedes_physical_origin_overflow() {
         HeapObjectReader::new(
             HeapSource::new(&stored),
             &header,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
@@ -359,7 +359,7 @@ fn checksummed_object_reads_follow_the_access_mode(
     let mut reader = HeapObjectReader::new(
         source_view,
         &header,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         mode,
         FORMAT_WIDTHS,
     );
@@ -386,7 +386,7 @@ fn short_source_reads_and_short_supplied_object_prefixes_are_distinct() {
         &header,
         OffsetWidth::Eight,
         LengthWidth::Eight,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
     )
     .unwrap();
     let FractalHeapBlock::Direct(block) = blocks.root().unwrap().unwrap() else {
@@ -418,7 +418,7 @@ fn short_source_reads_and_short_supplied_object_prefixes_are_distinct() {
         HeapObjectReader::new(
             HeapSource::new(&stored),
             &header,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS
         )
@@ -450,7 +450,7 @@ fn a_parsed_inline_id_resolves_its_object(
     )
     .unwrap();
     header.heap_id_length = u16::try_from(bytes.len()).unwrap();
-    header.btree_huge_objects_address = StoredAddress::new(0x800);
+    header.btree_huge_objects_address = RelativeAddress::new(0x800);
     if filtered {
         header.filtering = FractalHeapFiltering::Filtered {
             root_direct_block_size: 91,
@@ -478,7 +478,7 @@ fn a_parsed_inline_id_resolves_its_object(
         HeapObjectReader::new(
             HeapSource::new(&stored),
             &header,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
@@ -487,7 +487,7 @@ fn a_parsed_inline_id_resolves_its_object(
         HeapObjectReader::new(
             HeapSource::resident(resident),
             &header,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
@@ -520,7 +520,7 @@ fn read_managed_object_from_direct_block() {
     let obj = HeapObjectReader::new(
         HeapSource::resident(zero_base_bytes(&file_data)),
         &hdr,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
@@ -542,7 +542,7 @@ fn a_managed_object_without_a_block_reports_its_heap_coordinates(
         |_block| {},
     );
     if !indirect {
-        heap.header.root_block_address = StoredAddress::undefined(OffsetWidth::Eight);
+        heap.header.root_block_address = RelativeAddress::undefined(OffsetWidth::Eight);
         heap.header.current_rows_in_root_indirect_block = 0;
     }
     let source = bytes_reader(&heap.image);
@@ -556,7 +556,7 @@ fn a_managed_object_without_a_block_reports_its_heap_coordinates(
     let error = HeapObjectReader::new(
         source,
         &heap.header,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
@@ -607,7 +607,7 @@ fn filtered_managed_objects_are_read_from_their_decoded_block(
     let mut reader = HeapObjectReader::new(
         HeapSource::new(&stored),
         &heap.header,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         mode,
         FORMAT_WIDTHS,
     );
@@ -629,7 +629,7 @@ fn filtered_managed_objects_are_read_from_their_decoded_block(
         HeapObjectReader::new(
             HeapSource::resident(PhysicalBytes::new(&relocated, addresses).stored().unwrap()),
             &heap.header,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             mode,
             FORMAT_WIDTHS,
         )
@@ -812,7 +812,7 @@ impl FilteredHeap {
         }
         let header = FractalHeapHeader {
             flags: hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,
-            root_block_address: StoredAddress::new(if indirect {
+            root_block_address: RelativeAddress::new(if indirect {
                 FILTERED_ROOT_AT
             } else {
                 FILTERED_BLOCK_AT
@@ -858,7 +858,7 @@ impl FilteredHeap {
         HeapObjectReader::new(
             HeapSource::resident(zero_base_bytes(&self.image)),
             &self.header,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             mode,
             FORMAT_WIDTHS,
         )
@@ -1132,7 +1132,7 @@ fn huge_object_budgets_apply_before_payload_reads(
     let result = HeapObjectReader::with_huge_limits(
         input,
         &heap.header,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
         limits,
@@ -1240,7 +1240,7 @@ fn huge_index_is_cached_and_payload_reads_use_encoded_extents(#[values(0, 512)] 
     let mut reader = HeapObjectReader::new(
         HeapSource::new(&stored),
         &heap.header,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     );
@@ -1363,14 +1363,14 @@ fn huge_index_caches_belong_to_the_bound_sources(#[case] filtered: bool, #[case]
     let mut first_reader = HeapObjectReader::new(
         input(zero_base_bytes(&first.image), &first_stored),
         &first.header,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     );
     let mut second_reader = HeapObjectReader::new(
         input(zero_base_bytes(&second.image), &second_stored),
         &second.header,
-        StoredAddress::ZERO,
+        RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     );
@@ -1402,7 +1402,7 @@ fn resident_huge_lookups_reuse_the_index_allocation() {
         HeapObjectReader::new(
             HeapSource::resident(zero_base_bytes(&heap.image)),
             &heap.header,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
@@ -1603,7 +1603,7 @@ fn huge_object_reads_use_relocated_physical_positions(
         HeapObjectReader::new(
             HeapSource::new(&stored),
             &heap.header,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
@@ -1613,7 +1613,7 @@ fn huge_object_reads_use_relocated_physical_positions(
         HeapObjectReader::new(
             HeapSource::resident(resident),
             &heap.header,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
@@ -1681,7 +1681,7 @@ impl HugeHeap {
         } else {
             8
         };
-        header.btree_huge_objects_address = StoredAddress::new(HUGE_TRACKER_AT);
+        header.btree_huge_objects_address = RelativeAddress::new(HUGE_TRACKER_AT);
         header.huge_objects_count = 1;
         header.huge_objects_size = decoded.len().to_u64();
         let (encoded, mask) = if let Some(HugeFilters { pipeline, mask }) = filters {
@@ -1779,7 +1779,7 @@ impl HugeHeap {
             return HeapObjectReader::with_huge_limits(
                 HeapSource::resident(resident),
                 &self.header,
-                StoredAddress::ZERO,
+                RelativeAddress::ZERO,
                 AccessMode::ReadOnly,
                 FORMAT_WIDTHS,
                 limits,
@@ -1789,7 +1789,7 @@ impl HugeHeap {
         HeapObjectReader::with_huge_limits(
             source,
             &self.header,
-            StoredAddress::ZERO,
+            RelativeAddress::ZERO,
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,
             limits,

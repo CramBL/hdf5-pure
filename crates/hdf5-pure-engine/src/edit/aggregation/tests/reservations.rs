@@ -1,13 +1,13 @@
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_space::__private::Extent;
@@ -38,9 +38,9 @@ fn narrow_aggregate_capacity_failure_preserves_state_and_free_space(
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
     let start = undefined - base - 1024;
     let (mut aggregation, size) = match windows {
-        AggregateWindows::Empty => (AggregateSpace::new(StoredAddress::new(start)), 1),
+        AggregateWindows::Empty => (AggregateSpace::new(RelativeAddress::new(start)), 1),
         AggregateWindows::Occupied => {
-            let mut aggregation = AggregateSpace::new(StoredAddress::new(start - 4096));
+            let mut aggregation = AggregateSpace::new(RelativeAddress::new(start - 4096));
             aggregation
                 .reserve_with(
                     offsets,
@@ -63,8 +63,8 @@ fn narrow_aggregate_capacity_failure_preserves_state_and_free_space(
             assert_eq!(
                 aggregation.unused().collect::<Vec<_>>(),
                 [
-                    Extent::new(StoredAddress::new(start - 2096), ByteLength::new(48)).unwrap(),
-                    Extent::new(StoredAddress::new(start - 1984), ByteLength::new(1984)).unwrap(),
+                    Extent::new(RelativeAddress::new(start - 2096), ByteLength::new(48)).unwrap(),
+                    Extent::new(RelativeAddress::new(start - 1984), ByteLength::new(1984)).unwrap(),
                 ]
             );
             (aggregation, 64)
@@ -93,8 +93,8 @@ fn narrow_aggregate_capacity_failure_preserves_state_and_free_space(
         match windows {
             AggregateWindows::Empty => Vec::new(),
             AggregateWindows::Occupied => vec![(
-                StoredAddress::new(start + 2048),
-                Extent::new(StoredAddress::new(start - 2096), ByteLength::new(48)).unwrap()
+                RelativeAddress::new(start + 2048),
+                Extent::new(RelativeAddress::new(start - 2096), ByteLength::new(48)).unwrap()
             )],
         }
     );
@@ -162,7 +162,7 @@ fn staged_reservations_use_classic_windows(
     let state = engine.aggregation.unwrap();
     assert_eq!(
         state.eoa(),
-        StoredAddress::new(start + reserved - userblock)
+        RelativeAddress::new(start + reserved - userblock)
     );
     assert_eq!(
         engine.reusable_space_stats().unwrap().reusable_free_bytes(),
@@ -195,7 +195,7 @@ fn aggregate_tail_release_preserves_committed_data() {
         .aggregation
         .unwrap()
         .unused()
-        .find(|extent| extent.end() == StoredAddress::new(before))
+        .find(|extent| extent.end() == RelativeAddress::new(before))
         .unwrap();
     disk_log::start_write_ranges(1);
     engine.finalize_persist().unwrap();

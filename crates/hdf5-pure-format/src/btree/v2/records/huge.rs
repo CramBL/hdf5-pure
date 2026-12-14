@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::btree::v2::BTreeV2Header;
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
@@ -19,7 +19,7 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HugeObjectRecord {
     /// The address of the object.
-    pub address: StoredAddress,
+    pub address: RelativeAddress,
     /// The length of the object in bytes.
     pub length: u64,
     /// The key of the object, which its heap ID stores.
@@ -30,7 +30,7 @@ pub struct HugeObjectRecord {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HugeObjectDirectRecord {
     /// The address of the object.
-    pub address: StoredAddress,
+    pub address: RelativeAddress,
     /// The length of the object in bytes.
     pub length: u64,
 }
@@ -133,12 +133,12 @@ impl HugeObjectRecord {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
     /// use hdf5_pure_format::__private::HugeObjectRecord;
     ///
     /// let record = HugeObjectRecord {
-    ///     address: StoredAddress::new(1024),
+    ///     address: RelativeAddress::new(1024),
     ///     length: 17,
     ///     id: 65_536,
     /// };
@@ -379,8 +379,8 @@ impl Sealed for HugeObjectTrackerRecord {}
 /// # Examples
 ///
 /// ```
-/// # use hdf5_pure_core::StoredAddress;
-/// # use hdf5_pure_core::__private::StoredAddressExt;
+/// # use hdf5_pure_core::RelativeAddress;
+/// # use hdf5_pure_core::__private::RelativeAddressExt;
 /// # use hdf5_pure_format::__private::{
 /// #     BTreeV2Header, DecodeFrame, FilterPipeline, FILTER_PIPELINE_VERSION_TWO, FormatWidths,
 /// #     FractalHeapFiltering, FractalHeapHeader, HugeObjectRecordContext,
@@ -392,7 +392,7 @@ impl Sealed for HugeObjectTrackerRecord {}
 /// #     &fractal_heap::Header::new(256).build(Widths::EIGHT),
 /// #     FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight },
 /// # )?;
-/// # heap.btree_huge_objects_address = StoredAddress::new(512);
+/// # heap.btree_huge_objects_address = RelativeAddress::new(512);
 /// # heap.filtering = FractalHeapFiltering::Filtered {
 /// #     root_direct_block_size: 0,
 /// #     root_filter_mask: 0,
@@ -402,7 +402,7 @@ impl Sealed for HugeObjectTrackerRecord {}
 /// # let tracker = BTreeV2Header {
 /// #     tree_type: hdf5_pure_format::__private::BTREE_V2_FILTERED_HUGE_OBJECT,
 /// #     node_size: 512, record_size: 14, depth: 0,
-/// #     root_node_address: StoredAddress::new(1024), num_records_in_root: 1, total_records: 1,
+/// #     root_node_address: RelativeAddress::new(1024), num_records_in_root: 1, total_records: 1,
 /// # };
 /// let context = HugeObjectRecordContext::new(&heap, widths)?;
 /// let decoder = context.resolve(&tracker)?;
@@ -411,7 +411,7 @@ impl Sealed for HugeObjectTrackerRecord {}
 ///     unreachable!();
 /// };
 /// assert_eq!(record.id(), 5);
-/// assert_eq!(record.location().address(), StoredAddress::new(4096));
+/// assert_eq!(record.location().address(), RelativeAddress::new(4096));
 /// assert_eq!(record.location().encoded_size(), 17);
 /// assert_eq!(record.location().decoded_size(), 17);
 /// # Ok::<(), FormatError>(())
@@ -430,7 +430,8 @@ impl HugeObjectRecordContext {
     /// Returns [`FormatError::InvalidFractalHeapGeometry`] if the tracker address is undefined
     /// or exceeds the address width.
     pub fn new(header: &FractalHeapHeader, widths: FormatWidths) -> Result<Self, FormatError> {
-        if header.btree_huge_objects_address.get() >= StoredAddress::undefined(widths.offsets).get()
+        if header.btree_huge_objects_address.get()
+            >= RelativeAddress::undefined(widths.offsets).get()
         {
             return Err(FormatError::InvalidFractalHeapGeometry);
         }

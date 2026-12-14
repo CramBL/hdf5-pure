@@ -11,8 +11,8 @@ use super::super::FixedArrayHeaderLocator;
 use super::super::FixedArrayPlan;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::chunk_record::ChunkRecord;
 use crate::chunk_record::IndexSlots;
 use crate::error::FormatError;
@@ -41,7 +41,7 @@ fn independent_allocations_preserve_complete_data_blocks(
     let chunks: Vec<_> = occupied_slots
         .iter()
         .map(|&slot| ChunkRecord {
-            address: StoredAddress::new(0x200 + slot % 16),
+            address: RelativeAddress::new(0x200 + slot % 16),
             stored_size: 8,
             filter_mask: u32::from(filtered),
         })
@@ -53,7 +53,7 @@ fn independent_allocations_preserve_complete_data_blocks(
     } else {
         [0x40, 0x4000]
     }
-    .map(StoredAddress::new);
+    .map(RelativeAddress::new);
     let placement = plan.place(addresses[0], addresses[1]).unwrap();
     let lengths: Vec<_> = plan.block_lengths().collect();
     assert_eq!(lengths.iter().sum::<u64>(), plan.total_len());
@@ -194,7 +194,7 @@ fn placement_rejects_invalid_complete_ranges(
     )
     .unwrap();
     assert_eq!(
-        plan.place(StoredAddress::new(header), StoredAddress::new(data))
+        plan.place(RelativeAddress::new(header), RelativeAddress::new(data))
             .unwrap_err(),
         expected
     );
@@ -212,8 +212,11 @@ fn placement_checks_u64_exclusive_ends(#[case] header: bool) {
         (64, start, 18)
     };
     assert_eq!(
-        plan.place(StoredAddress::new(header_at), StoredAddress::new(data_at))
-            .unwrap_err(),
+        plan.place(
+            RelativeAddress::new(header_at),
+            RelativeAddress::new(data_at)
+        )
+        .unwrap_err(),
         FormatError::OffsetOverflow {
             offset: start,
             length
@@ -229,13 +232,13 @@ fn placement_accepts_adjacent_blocks_and_the_maximum_exclusive_end() {
     };
     let plan = FixedArrayPlan::new(0, 8, widths, false).unwrap();
     assert_eq!(
-        plan.place(StoredAddress::new(65_507), StoredAddress::new(65_523))
+        plan.place(RelativeAddress::new(65_507), RelativeAddress::new(65_523))
             .unwrap()
             .blocks()
             .collect::<Vec<_>>(),
         [
-            (StoredAddress::new(65_507), 16),
-            (StoredAddress::new(65_523), 12)
+            (RelativeAddress::new(65_507), 16),
+            (RelativeAddress::new(65_523), 12)
         ]
     );
 }
@@ -248,7 +251,7 @@ fn emission_rejects_unencodable_chunk_addresses(
     #[case] expected: FormatError,
 ) {
     let chunks = [ChunkRecord {
-        address: StoredAddress::new(address),
+        address: RelativeAddress::new(address),
         stored_size: 8,
         filter_mask: 0,
     }];
@@ -264,7 +267,7 @@ fn emission_rejects_unencodable_chunk_addresses(
     )
     .unwrap();
     let placement = plan
-        .place(StoredAddress::new(32), StoredAddress::new(64))
+        .place(RelativeAddress::new(32), RelativeAddress::new(64))
         .unwrap();
     assert_eq!(placement.serialize_blocks(&slots).unwrap_err(), expected);
 }
@@ -273,7 +276,7 @@ fn emission_rejects_unencodable_chunk_addresses(
 fn emission_requires_the_measured_slot_count() {
     let placement = FixedArrayPlan::new(1, 8, WIDTHS, false)
         .unwrap()
-        .place(StoredAddress::new(32), StoredAddress::new(64))
+        .place(RelativeAddress::new(32), RelativeAddress::new(64))
         .unwrap();
     assert_eq!(
         placement
@@ -293,7 +296,7 @@ fn emission_reports_a_local_capacity_overflow() {
     let plan = FixedArrayPlan::new(entries, 8, WIDTHS, false).unwrap();
     let length = plan.block_lengths().nth(1).unwrap();
     let placement = plan
-        .place(StoredAddress::new(0), StoredAddress::new(28))
+        .place(RelativeAddress::new(0), RelativeAddress::new(28))
         .unwrap();
     let error = placement.serialize_blocks(&slots).unwrap_err();
     let FormatError::AllocationFailed { values, .. } = error else {
@@ -305,14 +308,14 @@ fn emission_reports_a_local_capacity_overflow() {
 #[test]
 fn emission_preserves_filtered_size_errors() {
     let chunks = [ChunkRecord {
-        address: StoredAddress::new(512),
+        address: RelativeAddress::new(512),
         stored_size: 65_536,
         filter_mask: 0,
     }];
     let slots = IndexSlots::dense(&chunks);
     let placement = FixedArrayPlan::new(1, 8, WIDTHS, true)
         .unwrap()
-        .place(StoredAddress::new(32), StoredAddress::new(64))
+        .place(RelativeAddress::new(32), RelativeAddress::new(64))
         .unwrap();
     assert_eq!(
         placement.serialize_blocks(&slots).unwrap_err(),

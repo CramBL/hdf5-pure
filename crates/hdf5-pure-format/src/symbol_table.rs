@@ -18,8 +18,8 @@ use hdf5_pure_core::__private::FileRegion;
 
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::bytes;
 use crate::bytes::UnexpectedEof;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
@@ -37,9 +37,9 @@ use crate::width::{FormatWidths, OffsetWidth};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SymbolTableMessage {
     /// The address of the group's version 1 B-tree, of node type 0.
-    pub btree_address: StoredAddress,
+    pub btree_address: RelativeAddress,
     /// The address of the local heap that holds the group's link names.
-    pub local_heap_address: StoredAddress,
+    pub local_heap_address: RelativeAddress,
 }
 
 impl SymbolTableMessage {
@@ -59,14 +59,14 @@ impl SymbolTableMessage {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::RelativeAddressExt;
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_format::__private::SymbolTableMessage;
     /// use hdf5_pure_format::{FormatError, OffsetWidth};
     ///
     /// let message = SymbolTableMessage {
-    ///     btree_address: StoredAddress::new(0x1234),
-    ///     local_heap_address: StoredAddress::undefined(OffsetWidth::Two),
+    ///     btree_address: RelativeAddress::new(0x1234),
+    ///     local_heap_address: RelativeAddress::undefined(OffsetWidth::Two),
     /// };
     /// let mut output = [0xaa; 6];
     /// assert_eq!(message.write_into(&mut output, OffsetWidth::Two)?, 4);
@@ -91,24 +91,24 @@ impl SymbolTableMessage {
         let mut cursor = bytes::ByteCursor::new(record);
         Ok(match offsets {
             OffsetWidth::Two => Self {
-                btree_address: StoredAddress::new(u64::from(u16::from_le_bytes(
+                btree_address: RelativeAddress::new(u64::from(u16::from_le_bytes(
                     *cursor.take_array()?,
                 ))),
-                local_heap_address: StoredAddress::new(u64::from(u16::from_le_bytes(
+                local_heap_address: RelativeAddress::new(u64::from(u16::from_le_bytes(
                     *cursor.take_array()?,
                 ))),
             },
             OffsetWidth::Four => Self {
-                btree_address: StoredAddress::new(u64::from(u32::from_le_bytes(
+                btree_address: RelativeAddress::new(u64::from(u32::from_le_bytes(
                     *cursor.take_array()?,
                 ))),
-                local_heap_address: StoredAddress::new(u64::from(u32::from_le_bytes(
+                local_heap_address: RelativeAddress::new(u64::from(u32::from_le_bytes(
                     *cursor.take_array()?,
                 ))),
             },
             OffsetWidth::Eight => Self {
-                btree_address: StoredAddress::new(u64::from_le_bytes(*cursor.take_array()?)),
-                local_heap_address: StoredAddress::new(u64::from_le_bytes(*cursor.take_array()?)),
+                btree_address: RelativeAddress::new(u64::from_le_bytes(*cursor.take_array()?)),
+                local_heap_address: RelativeAddress::new(u64::from_le_bytes(*cursor.take_array()?)),
             },
         })
     }
@@ -175,7 +175,7 @@ impl<'a> SymbolTableEncoder<'a> {
             btree_address,
             local_heap_address,
         } = message;
-        let undefined = StoredAddress::undefined(offsets);
+        let undefined = RelativeAddress::undefined(offsets);
         for address in [*btree_address, *local_heap_address] {
             if address > undefined {
                 return Err(FormatError::AddressTooLarge {
@@ -261,8 +261,8 @@ impl Sealed for SymbolTableEncoder<'_> {}
 /// # use core::num::NonZeroU16;
 /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 /// # use hdf5_pure_core::PhysicalAddress;
-/// # use hdf5_pure_core::__private::StoredAddressExt;
-/// # use hdf5_pure_core::{BaseAddress, StoredAddress};
+/// # use hdf5_pure_core::__private::RelativeAddressExt;
+/// # use hdf5_pure_core::{BaseAddress, RelativeAddress};
 /// # use hdf5_pure_format::__private::{FormatWidths, SymbolTableNodeLocator};
 /// # use hdf5_pure_format::FormatError;
 /// # use test_util::symbol_table::{self, Entry};
@@ -273,7 +273,7 @@ impl Sealed for SymbolTableEncoder<'_> {}
 /// let widths = FormatWidths::from_sizes(8, 8)?;
 /// let k = NonZeroU16::new(4);
 /// let locator =
-///     SymbolTableNodeLocator::new(widths, BaseAddress::new(512), StoredAddress::new(0x400), k);
+///     SymbolTableNodeLocator::new(widths, BaseAddress::new(512), RelativeAddress::new(0x400), k);
 /// let entries = locator.parse(file.subregion(locator.parse_range()?)?)?;
 /// let node = entries.parse(file.subregion(entries.parse_range())?)?;
 ///
@@ -287,7 +287,7 @@ impl Sealed for SymbolTableEncoder<'_> {}
 pub struct SymbolTableNodeLocator {
     widths: FormatWidths,
     base: BaseAddress,
-    address: StoredAddress,
+    address: RelativeAddress,
     group_leaf_node_k: Option<NonZeroU16>,
 }
 
@@ -300,7 +300,7 @@ impl SymbolTableNodeLocator {
     pub const fn new(
         widths: FormatWidths,
         base: BaseAddress,
-        address: StoredAddress,
+        address: RelativeAddress,
         group_leaf_node_k: Option<NonZeroU16>,
     ) -> Self {
         Self {
@@ -588,7 +588,7 @@ pub struct SymbolTableEntry {
     pub link_name_offset: u64,
     /// The address of the object header of the object the link points to, and the undefined
     /// address in the entry of a symbolic link.
-    pub object_header_address: StoredAddress,
+    pub object_header_address: RelativeAddress,
     /// What the scratch pad caches: 0 for nothing, 1 for the B-tree and local heap addresses of a
     /// group, and 2 for the local heap offset of a symbolic link's value.
     pub cache_type: u32,
@@ -675,7 +675,7 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
-    use crate::address::StoredAddressExt;
+    use crate::address::RelativeAddressExt;
     use crate::fixture;
 
     #[rstest]
@@ -687,8 +687,8 @@ mod tests {
         #[case] expected: &[u8],
     ) {
         let message = SymbolTableMessage {
-            btree_address: StoredAddress::new(0x1234),
-            local_heap_address: StoredAddress::undefined(offsets),
+            btree_address: RelativeAddress::new(0x1234),
+            local_heap_address: RelativeAddress::undefined(offsets),
         };
         let encoder = SymbolTableEncoder::new(&message, offsets).unwrap();
         let length = encoder.encoded_len();
@@ -723,7 +723,7 @@ mod tests {
         SymbolTableNodeLocator::new(
             fixture::format_widths(widths),
             BaseAddress::new(base),
-            StoredAddress::new(address),
+            RelativeAddress::new(address),
             k.map(|k| NonZeroU16::new(k).unwrap()),
         )
     }
@@ -743,7 +743,7 @@ mod tests {
             entries: (0..n)
                 .map(|i| SymbolTableEntry {
                     link_name_offset: 8 * i,
-                    object_header_address: StoredAddress::new(0x100 + 0x40 * i),
+                    object_header_address: RelativeAddress::new(0x100 + 0x40 * i),
                     cache_type: u32::try_from(i % 3).unwrap(),
                     scratch_pad: [u8::try_from(i).unwrap(); 16],
                 })

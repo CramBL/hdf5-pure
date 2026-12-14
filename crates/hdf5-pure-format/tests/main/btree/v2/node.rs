@@ -1,5 +1,5 @@
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     BTREE_V2_LINK_NAME, BTreeV2CollectionRoot, BTreeV2Header, BTreeV2Layout, BTreeV2NodeView,
     DecodeFrame, FormatWidths,
@@ -77,10 +77,10 @@ fn decode_frame_reads_internal_node_records_and_children(
     assert_eq!(view.record(0).unwrap().as_ptr(), bytes[6..].as_ptr());
 
     let first = view.child(0).unwrap().unwrap();
-    assert_eq!(first.address(), StoredAddress::new(0x400));
+    assert_eq!(first.address(), RelativeAddress::new(0x400));
     assert_eq!(first.total_records(), 3);
     let second = view.child(1).unwrap().unwrap();
-    assert_eq!(second.address(), StoredAddress::new(0x800));
+    assert_eq!(second.address(), RelativeAddress::new(0x800));
     assert_eq!(second.total_records(), 3);
     assert_eq!(
         view.child(2).unwrap_err(),

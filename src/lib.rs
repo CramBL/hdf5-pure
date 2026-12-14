@@ -576,6 +576,12 @@ pub use hdf5_pure_core::AddressRange;
 #[doc(inline)]
 pub use hdf5_pure_core::BaseAddress;
 #[doc(inline)]
+pub use hdf5_pure_core::DecodedRelativeAddress;
+#[doc(inline)]
+#[expect(
+    deprecated,
+    reason = "re-exports the deprecated DecodedStoredAddress alias for compatibility"
+)]
 pub use hdf5_pure_core::DecodedStoredAddress;
 #[doc(inline)]
 pub use hdf5_pure_core::LengthWidth;
@@ -584,6 +590,12 @@ pub use hdf5_pure_core::OffsetWidth;
 #[doc(inline)]
 pub use hdf5_pure_core::PhysicalAddress;
 #[doc(inline)]
+pub use hdf5_pure_core::RelativeAddress;
+#[doc(inline)]
+#[expect(
+    deprecated,
+    reason = "re-exports the deprecated StoredAddress alias for compatibility"
+)]
 pub use hdf5_pure_core::StoredAddress;
 
 #[doc(inline)]

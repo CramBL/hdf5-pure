@@ -6,13 +6,13 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::{NonZeroU32, NonZeroUsize};
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 #[cfg(test)]
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 #[cfg(test)]
 use hdf5_pure_data::__private::ChunkTraversal;
 use hdf5_pure_data::__private::EncodedChunk;
@@ -140,7 +140,7 @@ impl ChunkArrayKind {
         slots: &IndexSlots<'_>,
         chunk_bytes: u64,
         has_filters: bool,
-        address: StoredAddress,
+        address: RelativeAddress,
     ) -> Result<Vec<u8>, FormatError> {
         match self {
             Self::ExtensibleArray => hdf5_pure_format::__private::build_extensible_array_at(
@@ -192,7 +192,7 @@ impl ChunkIndexKind {
         chunk_dims: &'a [u32],
         element_size: NonZeroUsize,
         chunks: &[ChunkRecord],
-        index_address: Option<StoredAddress>,
+        index_address: Option<RelativeAddress>,
         has_filters: bool,
     ) -> Result<write::DataLayout<'a>, FormatError> {
         let index = self.chunk_index_v4(widths, chunks, index_address, has_filters)?;
@@ -215,7 +215,7 @@ impl ChunkIndexKind {
         chunk_dims: Cow<'a, [u32]>,
         element_size: NonZeroUsize,
         chunks: &[ChunkRecord],
-        index_address: Option<StoredAddress>,
+        index_address: Option<RelativeAddress>,
         has_filters: bool,
     ) -> Result<ChunkedLayout<'a>, FormatError> {
         let index = self.chunk_index_v4(widths, chunks, index_address, has_filters)?;
@@ -227,7 +227,7 @@ impl ChunkIndexKind {
         self,
         widths: FormatWidths,
         chunks: &[ChunkRecord],
-        index_address: Option<StoredAddress>,
+        index_address: Option<RelativeAddress>,
         has_filters: bool,
     ) -> Result<ChunkIndexV4, FormatError> {
         let address = index_address.filter(|address| !address.is_undefined(widths.offsets));
@@ -553,8 +553,8 @@ impl CompressedChunkSet {
     /// Returns [`FormatError::OffsetOverflow`] if a chunk's exclusive end exceeds [`u64::MAX`].
     pub fn records_at(
         &self,
-        address: StoredAddress,
-    ) -> Result<(Vec<ChunkRecord>, StoredAddress), FormatError> {
+        address: RelativeAddress,
+    ) -> Result<(Vec<ChunkRecord>, RelativeAddress), FormatError> {
         plan_chunk_slots(self, address)
     }
 
@@ -569,7 +569,7 @@ impl CompressedChunkSet {
     /// or [`FormatError::Internal`] if the payload end precedes `address`.
     pub fn array_payload_at(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
     ) -> Result<Option<VerbatimPayload>, FormatError> {
         if self.kind.array_kind().is_none() || self.chunks.is_empty() {
             return Ok(None);
@@ -593,7 +593,7 @@ impl CompressedChunkSet {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if a chunk's exclusive end exceeds [`u64::MAX`].
-    pub fn payload_end_at(&self, address: StoredAddress) -> Result<StoredAddress, FormatError> {
+    pub fn payload_end_at(&self, address: RelativeAddress) -> Result<RelativeAddress, FormatError> {
         self.chunks.iter().try_fold(address, |cursor, chunk| {
             cursor.checked_add(chunk.stored_size())
         })
@@ -609,8 +609,8 @@ impl CompressedChunkSet {
     /// Returns the layout errors of [`Self::header`].
     pub fn header_at(
         &self,
-        address: StoredAddress,
-        index: StoredAddress,
+        address: RelativeAddress,
+        index: RelativeAddress,
     ) -> Result<ChunkedHeader<'_>, FormatError> {
         let record = match self.kind {
             ChunkIndexKind::SingleChunk => self.chunks.first().map(|chunk| {
@@ -697,7 +697,7 @@ impl CompressedChunkSet {
     pub fn header(
         &self,
         records: &[ChunkRecord],
-        index: Option<StoredAddress>,
+        index: Option<RelativeAddress>,
     ) -> Result<ChunkedHeader<'_>, FormatError> {
         Ok(ChunkedHeader {
             layout: chunk_index_layout(self, records, index)?,
@@ -717,7 +717,7 @@ impl CompressedChunkSet {
     /// [`Self::header_at`].
     pub fn measure_payload_at(
         &self,
-        address: StoredAddress,
+        address: RelativeAddress,
     ) -> Result<(u64, ChunkedHeader<'_>), FormatError> {
         let index = self.payload_end_at(address)?;
         let length = index.checked_distance_from(address).ok_or_else(|| {
@@ -890,7 +890,7 @@ impl EmptyChunkIndex {
     /// # Errors
     ///
     /// Propagates chunk-index slot and array serialization errors.
-    pub fn build_at(self, address: StoredAddress) -> Result<Vec<u8>, FormatError> {
+    pub fn build_at(self, address: RelativeAddress) -> Result<Vec<u8>, FormatError> {
         ArrayMeasure::Empty(self).build_at(&IndexSlots::new(&[], &[], self.slots)?, address)
     }
 
@@ -912,8 +912,8 @@ impl EmptyChunkIndex {
     )]
     pub fn write_at<E>(
         self,
-        address: StoredAddress,
-        emit: impl FnMut(StoredAddress, &[u8]) -> Result<(), E>,
+        address: RelativeAddress,
+        emit: impl FnMut(RelativeAddress, &[u8]) -> Result<(), E>,
     ) -> Result<(), EmissionError<E>> {
         ArrayMeasure::Empty(self).write_consecutive(
             &IndexSlots::new(&[], &[], self.slots)?,
@@ -940,8 +940,8 @@ impl EmptyChunkIndex {
     )]
     pub fn write_blocks_at<E>(
         self,
-        addresses: &[StoredAddress],
-        emit: impl FnMut(StoredAddress, &[u8]) -> Result<(), E>,
+        addresses: &[RelativeAddress],
+        emit: impl FnMut(RelativeAddress, &[u8]) -> Result<(), E>,
     ) -> Result<(), EmissionError<E>> {
         ArrayMeasure::Empty(self).write_at(&IndexSlots::new(&[], &[], self.slots)?, addresses, emit)
     }
@@ -996,11 +996,11 @@ pub fn measure_chunked_header(
             Cow::Owned(chunk_dims),
             element_size,
             &[ChunkRecord {
-                address: StoredAddress::new(0),
+                address: RelativeAddress::new(0),
                 stored_size: 0,
                 filter_mask: 0,
             }],
-            Some(StoredAddress::new(0)),
+            Some(RelativeAddress::new(0)),
             pipeline.is_some(),
         )?,
         pipeline_message: pipeline.as_ref().map(FilterPipeline::to_bytes),
@@ -1260,8 +1260,8 @@ fn index_grid(
 /// Returns [`FormatError::OffsetOverflow`] if a chunk extends past [`u64::MAX`].
 fn plan_chunk_slots(
     set: &CompressedChunkSet,
-    data_address: StoredAddress,
-) -> Result<(Vec<ChunkRecord>, StoredAddress), FormatError> {
+    data_address: RelativeAddress,
+) -> Result<(Vec<ChunkRecord>, RelativeAddress), FormatError> {
     let mut cursor = data_address;
     let mut written_chunks = Vec::with_capacity(set.chunks.len());
     for chunk in &set.chunks {
@@ -1270,7 +1270,7 @@ fn plan_chunk_slots(
             stored_size: chunk.stored_size(),
             filter_mask: chunk.filter_mask(),
         });
-        cursor = StoredAddress::new(cursor.get().checked_add(chunk.stored_size()).ok_or(
+        cursor = RelativeAddress::new(cursor.get().checked_add(chunk.stored_size()).ok_or(
             FormatError::OffsetOverflow {
                 offset: cursor.get(),
                 length: chunk.stored_size(),
@@ -1297,7 +1297,7 @@ fn plan_chunk_slots(
 fn chunk_index_bytes<'a>(
     set: &'a CompressedChunkSet,
     written_chunks: &[ChunkRecord],
-    index_address: StoredAddress,
+    index_address: RelativeAddress,
 ) -> Result<(Vec<u8>, ChunkedLayout<'a>), FormatError> {
     let index = match set.empty_index() {
         Some(index) => index.build_at(index_address)?,
@@ -1327,7 +1327,7 @@ fn chunk_index_bytes<'a>(
 fn chunk_index_layout<'a>(
     set: &'a CompressedChunkSet,
     written_chunks: &[ChunkRecord],
-    index_address: Option<StoredAddress>,
+    index_address: Option<RelativeAddress>,
 ) -> Result<ChunkedLayout<'a>, FormatError> {
     set.kind.build_layout(
         set.widths,
@@ -1347,7 +1347,7 @@ fn chunk_index_layout<'a>(
 /// Returns [`FormatError::OffsetOverflow`] if the region length exceeds [`u64::MAX`]. Propagates
 /// chunk-index slot errors.
 pub fn chunked_data_len(set: &CompressedChunkSet) -> Result<u64, FormatError> {
-    let data_address = StoredAddress::new(0);
+    let data_address = RelativeAddress::new(0);
     let (written_chunks, index_address) = plan_chunk_slots(set, data_address)?;
     chunked_region_len(set, &written_chunks, data_address, index_address)
 }
@@ -1413,7 +1413,7 @@ impl<'a> ChunkedPlan<'a> {
 /// Propagates chunk-index and layout serialization errors.
 pub fn plan_chunked_at(
     set: &CompressedChunkSet,
-    data_address: StoredAddress,
+    data_address: RelativeAddress,
 ) -> Result<ChunkedPlan<'_>, FormatError> {
     let (written_chunks, index_address) = plan_chunk_slots(set, data_address)?;
     let data_len = chunked_region_len(set, &written_chunks, data_address, index_address)?;
@@ -1453,8 +1453,8 @@ pub fn emit_chunked_data<W: ByteWriter>(
 fn chunked_region_len(
     set: &CompressedChunkSet,
     written_chunks: &[ChunkRecord],
-    data_address: StoredAddress,
-    index_address: StoredAddress,
+    data_address: RelativeAddress,
+    index_address: RelativeAddress,
 ) -> Result<u64, FormatError> {
     let index_len = match set.kind.array_kind() {
         Some(array) => chunk_index_len(
@@ -1487,7 +1487,7 @@ fn chunked_region_len(
 /// Propagates chunk-index slot and layout serialization errors.
 pub fn measure_chunked_at(
     set: &CompressedChunkSet,
-    data_address: StoredAddress,
+    data_address: RelativeAddress,
 ) -> Result<ChunkedMeasure<'_>, FormatError> {
     let (written_chunks, index_address) = plan_chunk_slots(set, data_address)?;
     let data_len = chunked_region_len(set, &written_chunks, data_address, index_address)?;
@@ -1527,7 +1527,7 @@ pub struct ChunkedHeader<'a> {
 #[cfg(test)]
 pub fn assemble_chunked_at(
     set: &CompressedChunkSet,
-    data_address: StoredAddress,
+    data_address: RelativeAddress,
 ) -> Result<ChunkedDataResult, FormatError> {
     let plan = plan_chunked_at(set, data_address)?;
     let mut data_buf = Vec::with_capacity(plan.data_len.to_usize()?);
@@ -1563,7 +1563,7 @@ pub(crate) fn build_chunked_data_at_ext(
     shape: &[u64],
     ctx: ChunkContext<'_>,
     options: &ChunkOptions,
-    data_address: StoredAddress,
+    data_address: RelativeAddress,
     maxshape: Option<&[MaxExtent]>,
     fill: FillPattern<'_>,
 ) -> Result<ChunkedDataResult, FormatError> {

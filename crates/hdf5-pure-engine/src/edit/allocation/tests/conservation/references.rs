@@ -10,11 +10,11 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkIndexLayout;
@@ -562,7 +562,7 @@ impl Roles {
         let ea = extensible_array::read_header(
             &source::zero_base_source(&BytesSource::new(&workload.final_bytes)),
             located.widths,
-            StoredAddress::new(header.range.start()),
+            RelativeAddress::new(header.range.start()),
         )
         .unwrap();
         let ea_index = ea.index_block().unwrap();

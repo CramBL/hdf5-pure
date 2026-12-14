@@ -1,7 +1,7 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::{
     CharacterSet, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy, LengthWidth,
-    MessageType, OffsetWidth, StoredAddress, UserblockSize,
+    MessageType, OffsetWidth, RelativeAddress, UserblockSize,
 };
 use hdf5_pure_format::__private::{
     AccessMode, BTreeV2Header, FormatWidths, FractalHeapHeader, GroupInfo, LinkInfoMessage,
@@ -27,7 +27,7 @@ fn compact_group_writer_emits_prepared_links_in_record_order() {
         offsets: OffsetWidth::Two,
         lengths: LengthWidth::Eight,
     };
-    let hard = make_link("child", StoredAddress::new(0x1234));
+    let hard = make_link("child", RelativeAddress::new(0x1234));
     let soft = LinkMessage {
         name: "ref".into(),
         link_target: LinkTarget::soft("/child".into()),

@@ -44,7 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Array header with zero statistics and an undefined index-block address ([#1321](https://github.com/CramBL/hdf5-pure/pull/1321)).
 - `BTreeKValues` in `hdf5-pure-format` parses and encodes the version 0 B-tree K Values message
   in the superblock extension, preserving all three positive K values ([#1319](https://github.com/CramBL/hdf5-pure/pull/1319)).
-- `DecodedStoredAddress::to_stored` in `hdf5-pure-core` converts decoded addresses to stored bits at a selected address width, rejecting oversized defined addresses and collisions with the undefined marker ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
+- `DecodedRelativeAddress::to_relative` in `hdf5-pure-core` converts decoded addresses to relative address bits at a selected address width, rejecting oversized defined addresses and collisions with the undefined marker ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
 - `SymbolTableMessage::write_into` in `hdf5-pure-format` encodes group symbol-table addresses at each supported width, preserving stored address bits and leaving the destination unchanged on error ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
 - `write::GlobalHeapCollection` in `hdf5-pure-format` encodes version 1 collections at a checked capacity and length width, preserving supplied member indices, reference counts, physical order, and payloads. It supports explicit free-space records, implied free tails, and full collections ([#1233](https://github.com/CramBL/hdf5-pure/pull/1233)).
 - `VariableLengthDescriptor` in `hdf5-pure-format` parses and encodes variable-length value records at each supported address width, preserving the element count, stored collection address, and full object index ([#1232](https://github.com/CramBL/hdf5-pure/pull/1232)).
@@ -110,6 +110,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Deprecated
 
+- `StoredAddress` and `DecodedStoredAddress` are deprecated aliases for `RelativeAddress` and
+  `DecodedRelativeAddress` ([#1565](https://github.com/CramBL/hdf5-pure/pull/1565)).
 - `File::open_streaming` and its options constructor are deprecated aliases for `File::open`
   ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 

@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::ExtensibleArrayPlan;
 use hdf5_pure_format::__private::FixedArrayPlan;
@@ -87,7 +87,7 @@ impl ArrayIndexPlan {
         &self,
         slots: &IndexSlots<'_>,
         reservations: &mut ReservationPlan<'_>,
-    ) -> Result<StoredAddress, Error> {
+    ) -> Result<RelativeAddress, Error> {
         self.as_ref().write(slots, reservations)
     }
 
@@ -152,7 +152,7 @@ impl ArrayIndexPlanRef<'_> {
         &self,
         slots: &IndexSlots<'_>,
         reservations: &mut ReservationPlan<'_>,
-    ) -> Result<StoredAddress, Error> {
+    ) -> Result<RelativeAddress, Error> {
         let addresses = reservations.address_map();
         let count = match self {
             Self::Extensible(plan) => plan.block_lengths().len(),

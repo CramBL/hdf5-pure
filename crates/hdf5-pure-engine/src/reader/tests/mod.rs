@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use ::test_util;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::DatatypeByteOrder;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::SuperblockVersion;
@@ -777,7 +777,7 @@ fn version_zero_file_space_eoa_is_invariant_under_relocation(
     assert!(
         info.manager_addrs
             .iter()
-            .all(|&a| a == DecodedStoredAddress::Undefined)
+            .all(|&a| a == DecodedRelativeAddress::Undefined)
     );
     assert_eq!(file.dataset("data").unwrap().read_i32().unwrap(), [1, 2, 3]);
 }
@@ -2245,14 +2245,14 @@ fn a_typed_read_windows_in_whole_chunk_bands() {
     const BUDGET: u64 = TYPED_READ_WINDOW_BYTES;
     let ds1 = |dims: &[u64]| Dataspace::simple(dims.to_vec(), None).unwrap();
     let contiguous = DataLayout::Contiguous {
-        address: Some(StoredAddress::new(0)),
+        address: Some(RelativeAddress::new(0)),
         size: 0,
     };
     let chunked = |band: u32| DataLayout::Chunked {
         flags: ChunkedLayoutFlags::NONE,
         chunk_dimensions: vec![u64::from(band), 8],
         index: ChunkIndexLayout::BTreeV1 {
-            address: Some(StoredAddress::new(0)),
+            address: Some(RelativeAddress::new(0)),
         },
     };
     let elem = NonZeroUsize::new(8).unwrap();

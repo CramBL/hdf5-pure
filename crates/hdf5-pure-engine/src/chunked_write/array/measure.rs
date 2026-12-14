@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::convert::Infallible;
 
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::ExtensibleArrayPlan;
 use hdf5_pure_format::__private::FixedArrayPlan;
@@ -101,8 +101,8 @@ impl ArrayMeasure {
     pub fn write_consecutive<E>(
         &self,
         slots: &IndexSlots<'_>,
-        address: StoredAddress,
-        emit: impl FnMut(StoredAddress, &[u8]) -> Result<(), E>,
+        address: RelativeAddress,
+        emit: impl FnMut(RelativeAddress, &[u8]) -> Result<(), E>,
     ) -> Result<(), EmissionError<E>> {
         if let Self::Empty(index) = self {
             return Self::plan(index.geometry())?.write_consecutive(slots, address, emit);
@@ -126,8 +126,8 @@ impl ArrayMeasure {
     pub fn write_at<E>(
         &self,
         slots: &IndexSlots<'_>,
-        addresses: &[StoredAddress],
-        mut emit: impl FnMut(StoredAddress, &[u8]) -> Result<(), E>,
+        addresses: &[RelativeAddress],
+        mut emit: impl FnMut(RelativeAddress, &[u8]) -> Result<(), E>,
     ) -> Result<(), EmissionError<E>> {
         match self {
             Self::Empty(index) => Self::plan(index.geometry())?.write_at(slots, addresses, emit),
@@ -169,7 +169,7 @@ impl ArrayMeasure {
     pub fn build_at(
         &self,
         slots: &IndexSlots<'_>,
-        address: StoredAddress,
+        address: RelativeAddress,
     ) -> Result<Vec<u8>, FormatError> {
         if let Self::Empty(index) = self {
             return Self::plan(index.geometry())?.build_at(slots, address);
@@ -216,7 +216,7 @@ impl ArrayMeasure {
     /// Returns [`FormatError::OffsetOverflow`] if a block's exclusive end exceeds [`u64::MAX`],
     /// or [`FormatError::AllocationFailed`] if reserving the address vector fails. Propagates
     /// planning errors from [`Self::visit_blocks`].
-    fn addresses_at(&self, address: StoredAddress) -> Result<Vec<StoredAddress>, FormatError> {
+    fn addresses_at(&self, address: RelativeAddress) -> Result<Vec<RelativeAddress>, FormatError> {
         let mut addresses = Vec::new();
         let mut cursor = address;
         self.visit_blocks(|length| {

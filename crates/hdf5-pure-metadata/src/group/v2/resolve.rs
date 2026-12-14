@@ -5,7 +5,7 @@ use core::num::NonZeroU16;
 
 use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
 use hdf5_pure_core::{
-    FormatError, MessageType, OffsetWidth, PhysicalAddress, StoredAddress, Superblock,
+    FormatError, MessageType, OffsetWidth, PhysicalAddress, RelativeAddress, Superblock,
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
@@ -227,10 +227,10 @@ const SOFT_LINK_TRAVERSAL_LIMIT: u32 = 64;
 /// index allocation contains the fractal-heap header address. Returns errors from address
 /// resolution and source metadata reads.
 pub fn collect_dense_group_index_storage_extents(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
     link_info: &LinkInfoMessage,
     widths: FormatWidths,
-) -> Result<Vec<NonEmptyRange<StoredAddress>>, FormatError> {
+) -> Result<Vec<NonEmptyRange<RelativeAddress>>, FormatError> {
     let Some(fractal_heap_address) = link_info.fractal_heap_address() else {
         return Ok(Vec::new());
     };
@@ -715,7 +715,7 @@ pub(super) fn find_noncompact_link(
 ///
 /// Returns the [`FormatError`] from index traversal, heap access, name parsing, or target parsing.
 pub(super) fn find_indexed_dense_link(
-    reader: &(impl ReadAt<StoredAddress> + ?Sized),
+    reader: &(impl ReadAt<RelativeAddress> + ?Sized),
     index: &BTreeV2LinkNameIndex,
     offset_width: OffsetWidth,
     name: LinkName<'_>,
@@ -759,7 +759,7 @@ pub(super) fn resolve_dense_entries(
     source: StoredBytes<'_>,
     access_mode: AccessMode,
     link_info: &LinkInfoMessage,
-    fh_addr: StoredAddress,
+    fh_addr: RelativeAddress,
     widths: FormatWidths,
     projection: GroupEntryProjection,
 ) -> Result<Vec<GroupEntry>, FormatError> {
@@ -1008,10 +1008,10 @@ fn resolve_v2_group_entries(
 /// Returns the errors of `resolve_dense_entries`, and the error `source` reports for
 /// a dense-storage structure it cannot read.
 pub fn resolve_dense_entries_from_source(
-    source: &dyn ReadAt<StoredAddress>,
+    source: &dyn ReadAt<RelativeAddress>,
     access_mode: AccessMode,
     link_info: &LinkInfoMessage,
-    fh_addr: StoredAddress,
+    fh_addr: RelativeAddress,
     widths: FormatWidths,
     projection: GroupEntryProjection,
 ) -> Result<Vec<GroupEntry>, FormatError> {

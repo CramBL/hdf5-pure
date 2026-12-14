@@ -2,14 +2,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::BodyOrigin;
@@ -78,7 +78,7 @@ fn opened_resolvers_preserve_exact_reference_errors(
         .message(Message::new(RecordType::DATASPACE, &[1, 2, 3]))
         .build();
     let mut reference =
-        write::SharedReference::object_header(widths.offsets, StoredAddress::new(64))
+        write::SharedReference::object_header(widths.offsets, RelativeAddress::new(64))
             .unwrap()
             .to_bytes()
             .unwrap();
@@ -230,7 +230,7 @@ fn a_target_from_an_object_header_keeps_the_header_version_and_its_record_tail(
     let allocated = [description.as_slice(), &RECORD_TAIL].concat();
     let image = image_with_target(version, RecordType::DATASPACE, &allocated);
     let reference =
-        write::SharedReference::object_header(WIDTHS.offsets, StoredAddress::new(TARGET_ADDRESS))
+        write::SharedReference::object_header(WIDTHS.offsets, RelativeAddress::new(TARGET_ADDRESS))
             .unwrap()
             .to_bytes()
             .unwrap();
@@ -311,7 +311,7 @@ fn a_resolved_body_owns_its_bytes_after_the_image_is_dropped() {
         let image = image_with_target(ObjectHeaderVersion::Two, RecordType::DATASPACE, &allocated);
         let reference = write::SharedReference::object_header(
             WIDTHS.offsets,
-            StoredAddress::new(TARGET_ADDRESS),
+            RelativeAddress::new(TARGET_ADDRESS),
         )
         .unwrap()
         .to_bytes()
@@ -384,7 +384,7 @@ fn sohm_table(message_type: MessageType) -> SohmTable {
             message_count: 0,
             kind: SohmIndexKind::List,
             index_address: None,
-            heap_address: Some(StoredAddress::new(0)),
+            heap_address: Some(RelativeAddress::new(0)),
         }],
     }
 }

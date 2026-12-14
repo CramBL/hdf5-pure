@@ -3,12 +3,12 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU16;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_engine::File;
 use hdf5_pure_format::__private::{
     AccessMode, BTreeV1Node, DecodePrefix, FormatWidths, LocalHeapDataSegment, LocalHeapLocator,
@@ -41,7 +41,7 @@ impl<'a> Fixture<'a> {
                 bytes,
             )
             .unwrap(),
-            base: BaseAddress::new(file.resolve_address(StoredAddress::ZERO).unwrap().get()),
+            base: BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get()),
             widths: FormatWidths {
                 offsets: superblock.offset_size,
                 lengths: superblock.length_size,
@@ -55,7 +55,7 @@ impl<'a> Fixture<'a> {
     /// Returns the group's link names and encoded object-header addresses in link-name order.
     ///
     /// Decodes the group at `address` through its Symbol Table message, version 1 B-tree,
-    /// symbol-table nodes, and local heap. The returned [`StoredAddress`] values remain relative
+    /// symbol-table nodes, and local heap. The returned [`RelativeAddress`] values remain relative
     /// to the file base.
     ///
     /// # Panics
@@ -63,7 +63,7 @@ impl<'a> Fixture<'a> {
     /// Panics if metadata cannot be parsed or fails the fixture's structural assertions, including
     /// invalid addresses, repeated nodes, or invalid or duplicate link names. Soft links and other
     /// unsupported entry cache types cause a panic.
-    pub fn links(&self, address: StoredAddress) -> Vec<(String, StoredAddress)> {
+    pub fn links(&self, address: RelativeAddress) -> Vec<(String, RelativeAddress)> {
         let table = self.table(address);
         let names = self.names(self.address(table.local_heap_address));
         let mut pending = vec![(table.btree_address, None)];
@@ -122,7 +122,7 @@ impl<'a> Fixture<'a> {
         links
     }
 
-    fn table(&self, address: StoredAddress) -> SymbolTableMessage {
+    fn table(&self, address: RelativeAddress) -> SymbolTableMessage {
         let address = self.address(address);
         let header = hdf5_pure_metadata::__private::object_header::parse_with_base(
             self.region.bytes(),
@@ -175,9 +175,9 @@ impl<'a> Fixture<'a> {
             .unwrap()
     }
 
-    fn address(&self, encoded: StoredAddress) -> Address {
+    fn address(&self, encoded: RelativeAddress) -> Address {
         assert!(
-            encoded.get() <= StoredAddress::undefined(self.widths.offsets).get(),
+            encoded.get() <= RelativeAddress::undefined(self.widths.offsets).get(),
             "fixture address exceeds its encoded width"
         );
         assert!(
@@ -194,7 +194,7 @@ impl<'a> Fixture<'a> {
 
 /// A defined address within the file, in encoded and physical coordinates.
 struct Address {
-    encoded: StoredAddress,
+    encoded: RelativeAddress,
     physical: PhysicalAddress,
 }
 
@@ -214,7 +214,7 @@ const CACHE_GROUP: u32 = 1;
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::OffsetWidth;
     use hdf5_pure_engine::FileBuilder;
 
@@ -226,7 +226,7 @@ mod tests {
         let bytes = FileBuilder::new().finish().unwrap();
         let file = File::from_bytes(bytes.clone()).unwrap();
         let fixture = Fixture::new(&file, &bytes);
-        fixture.address(StoredAddress::undefined(fixture.widths.offsets));
+        fixture.address(RelativeAddress::undefined(fixture.widths.offsets));
     }
 
     #[test]
@@ -236,7 +236,7 @@ mod tests {
         let file = File::from_bytes(bytes.clone()).unwrap();
         let mut fixture = Fixture::new(&file, &bytes);
         fixture.widths.offsets = OffsetWidth::Two;
-        fixture.address(StoredAddress::new(0x1_0000));
+        fixture.address(RelativeAddress::new(0x1_0000));
     }
 
     #[test]
@@ -245,7 +245,7 @@ mod tests {
         let bytes = FileBuilder::new().finish().unwrap();
         let file = File::from_bytes(bytes.clone()).unwrap();
         let fixture = Fixture::new(&file, &bytes);
-        fixture.address(StoredAddress::new(u64::try_from(bytes.len()).unwrap()));
+        fixture.address(RelativeAddress::new(u64::try_from(bytes.len()).unwrap()));
     }
 
     #[test]
@@ -255,6 +255,6 @@ mod tests {
         let file = File::from_bytes(bytes.clone()).unwrap();
         let mut fixture = Fixture::new(&file, &bytes);
         fixture.base = BaseAddress::new(u64::MAX);
-        fixture.address(StoredAddress::new(1));
+        fixture.address(RelativeAddress::new(1));
     }
 }

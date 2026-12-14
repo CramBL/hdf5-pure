@@ -1,8 +1,8 @@
 use core::cmp::Ordering;
 
-use hdf5_pure_core::__private::DecodedStoredAddress;
+use hdf5_pure_core::__private::DecodedRelativeAddress;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -65,8 +65,8 @@ use super::indirect::FractalHeapIndirectBlock;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FractalHeapBlockLayout {
     layout: FractalHeapLayout,
-    owner: StoredAddress,
-    root: DecodedStoredAddress,
+    owner: RelativeAddress,
+    root: DecodedRelativeAddress,
     root_rows: u16,
     starting_block_size: u64,
     heap_limit: Option<u64>,
@@ -92,10 +92,10 @@ impl FractalHeapBlockLayout {
         header: &FractalHeapHeader,
         offsets: OffsetWidth,
         lengths: LengthWidth,
-        owner: StoredAddress,
+        owner: RelativeAddress,
     ) -> Result<Self, FormatError> {
-        if owner.get() >= StoredAddress::undefined(offsets).get()
-            || header.root_block_address.get() > StoredAddress::undefined(offsets).get()
+        if owner.get() >= RelativeAddress::undefined(offsets).get()
+            || header.root_block_address.get() > RelativeAddress::undefined(offsets).get()
         {
             return Err(FormatError::InvalidFractalHeapGeometry);
         }
@@ -108,9 +108,9 @@ impl FractalHeapBlockLayout {
             layout,
             owner,
             root: if header.root_block_address.is_undefined(offsets) {
-                DecodedStoredAddress::Undefined
+                DecodedRelativeAddress::Undefined
             } else {
-                DecodedStoredAddress::Defined(header.root_block_address)
+                DecodedRelativeAddress::Defined(header.root_block_address)
             },
             root_rows: header.current_rows_in_root_indirect_block,
             starting_block_size: header.starting_block_size,
@@ -132,7 +132,7 @@ impl FractalHeapBlockLayout {
     /// Returns [`FormatError::InvalidFractalHeapGeometry`] if the root block's geometry or
     /// filter metadata is invalid.
     pub fn root(&self) -> Result<Option<FractalHeapBlock<'_>>, FormatError> {
-        let DecodedStoredAddress::Defined(root) = self.root else {
+        let DecodedRelativeAddress::Defined(root) = self.root else {
             return Ok(None);
         };
         Ok(Some(if self.root_rows == 0 {
@@ -161,7 +161,7 @@ impl FractalHeapBlockLayout {
         &self.layout
     }
 
-    pub(super) const fn owner(&self) -> StoredAddress {
+    pub(super) const fn owner(&self) -> RelativeAddress {
         self.owner
     }
 
@@ -207,7 +207,7 @@ impl FractalHeapBlockLayout {
 pub(super) fn parse_block_prefix(
     block: &[u8],
     signature: &[u8; 4],
-    owner: StoredAddress,
+    owner: RelativeAddress,
     offset_width: OffsetWidth,
     block_offset_width: usize,
     heap_offset: u64,

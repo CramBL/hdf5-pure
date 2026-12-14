@@ -1,7 +1,7 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{DecodeFrame, DecodePrefix, VariableLengthDescriptor};
 use rstest::rstest;
 use test_util::variable_length_descriptor::Address;
@@ -35,7 +35,7 @@ fn variable_length_descriptor_construction_rejects_unrepresentable_addresses(
     #[case] address: u64,
 ) {
     assert_eq!(
-        VariableLengthDescriptor::new(offsets, 0, StoredAddress::new(address), 0).unwrap_err(),
+        VariableLengthDescriptor::new(offsets, 0, RelativeAddress::new(address), 0).unwrap_err(),
         FormatError::AddressTooLarge {
             address,
             offset_size: offsets.get(),
@@ -51,7 +51,7 @@ fn variable_length_descriptor_requires_complete_input_and_output(#[case] address
     let offsets = OffsetWidth::try_from(address.width()).unwrap();
     let expected = address.descriptor(3, u32::MAX);
     let descriptor =
-        VariableLengthDescriptor::new(offsets, 3, StoredAddress::new(address.get()), u32::MAX)
+        VariableLengthDescriptor::new(offsets, 3, RelativeAddress::new(address.get()), u32::MAX)
             .unwrap();
     for available in 0..expected.len() {
         let error = FormatError::UnexpectedEof {
@@ -80,12 +80,12 @@ fn assert_descriptor(count: u32, address: Address, index: u32) {
     let offsets = OffsetWidth::try_from(address.width()).unwrap();
     let expected = address.descriptor(count, index);
     let descriptor =
-        VariableLengthDescriptor::new(offsets, count, StoredAddress::new(address.get()), index)
+        VariableLengthDescriptor::new(offsets, count, RelativeAddress::new(address.get()), index)
             .unwrap();
     assert_eq!(descriptor.element_count(), count);
     assert_eq!(
         descriptor.collection_address(),
-        StoredAddress::new(address.get())
+        RelativeAddress::new(address.get())
     );
     assert_eq!(descriptor.object_index(), index);
     assert_eq!(descriptor.offset_width(), offsets);
@@ -138,7 +138,7 @@ fn variable_length_descriptors_read_and_write_unaligned_buffers(#[case] address:
     assert_eq!(descriptor.element_count(), 0x1234_5678);
     assert_eq!(
         descriptor.collection_address(),
-        StoredAddress::new(address.get())
+        RelativeAddress::new(address.get())
     );
     assert_eq!(descriptor.object_index(), 0x90ab_cdef);
     assert_eq!(descriptor.offset_width(), offsets);

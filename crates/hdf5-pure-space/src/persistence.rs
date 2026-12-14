@@ -63,13 +63,13 @@ impl ManagerSections {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::{
     ///     AdmittedFreeSnapshot, Extent, FreeList, ManagerKind, ManagerSections,
     /// };
     ///
-    /// let extent = Extent::new(StoredAddress::new(100), ByteLength::new(32)).unwrap();
+    /// let extent = Extent::new(RelativeAddress::new(100), ByteLength::new(32)).unwrap();
     /// let free = FreeList::from_sorted([extent])?;
     /// let managers = ManagerSections::from_snapshot(AdmittedFreeSnapshot::flat(&free));
     /// assert_eq!(managers.len(), 1);
@@ -199,8 +199,8 @@ pub const TRAILING_RESERVE_TAILS: u64 = 4;
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::RelativeAddress;
 
     use rstest::rstest;
 
@@ -208,7 +208,7 @@ mod tests {
     use crate::paged::{PageType, PagedEdit};
 
     fn extent(addr: u64, len: u64) -> Extent {
-        Extent::new(StoredAddress::new(addr), ByteLength::new(len)).unwrap()
+        Extent::new(RelativeAddress::new(addr), ByteLength::new(len)).unwrap()
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     self as format, BTREE_V2_LINK_NAME, BTreeV2Header, BTreeV2Layout, BTreeV2NodeView, BTreeV2Plan,
     BTreeV2WriteDialect, DecodeFrame, Encode, FormatWidths,
@@ -14,7 +14,7 @@ fn header_encoding_writes_bounded_checksummed_frame_and_roundtrips(
     #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
 ) {
     let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, 3, 11, 512, offsets).unwrap();
-    let root_address = StoredAddress::new(0x0400);
+    let root_address = RelativeAddress::new(0x0400);
     let placement = plan.place(&[root_address]).unwrap();
     let header_encoding = placement.header_encoding(lengths).unwrap();
     let expected_len = format::btree_v2_header_size(offsets, lengths);
@@ -88,7 +88,10 @@ fn empty_tree_header_encoding_writes_undefined_root_address(
         },
     )
     .unwrap();
-    assert_eq!(decoded.root_node_address, StoredAddress::undefined(offsets));
+    assert_eq!(
+        decoded.root_node_address,
+        RelativeAddress::undefined(offsets)
+    );
     assert_eq!(decoded.num_records_in_root, 0);
     assert_eq!(decoded.total_records, 0);
 }
@@ -113,15 +116,15 @@ fn node_encoding_writes_bounded_checksummed_zero_filled_nodes_and_roundtrips(
         offsets,
     )
     .unwrap();
-    let addresses: Vec<StoredAddress> = (0..plan.block_lengths().len())
-        .map(|index| StoredAddress::new(0x0400 + (index as u64 + 1) * u64::from(NODE_SIZE)))
+    let addresses: Vec<RelativeAddress> = (0..plan.block_lengths().len())
+        .map(|index| RelativeAddress::new(0x0400 + (index as u64 + 1) * u64::from(NODE_SIZE)))
         .collect();
     let placement = plan.place(&addresses).unwrap();
     let records: Vec<u8> = (0..record_count * usize::from(RECORD_SIZE))
         .map(|index| (index % 251) as u8)
         .collect();
 
-    let serialized: Vec<(StoredAddress, Vec<u8>)> = placement
+    let serialized: Vec<(RelativeAddress, Vec<u8>)> = placement
         .serialize_nodes(&records)
         .unwrap()
         .collect::<Result<_, _>>()

@@ -4,14 +4,14 @@ use std::io::Error as IoError;
 use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::__private::{FileRange, FileSpaceInfoFields};
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_io::__private::{self as image_io, InMemoryBackend};
 use hdf5_pure_metadata::__private::AddressMap;
@@ -124,7 +124,7 @@ fn completed_manager_acquisition_preserves_context_and_io(#[case] read: ManagerR
         page_size: FileSpacePageSize::default(),
         page_end_meta_threshold: 0,
         eoa_pre_fsm: None,
-        manager_addrs: vec![DecodedStoredAddress::Defined(StoredAddress::new(64))],
+        manager_addrs: vec![DecodedRelativeAddress::Defined(RelativeAddress::new(64))],
     }
     .build();
     let error = PersistedManagerSet::read(
@@ -155,8 +155,8 @@ fn completed_manager_acquisition_preserves_context_and_io(#[case] read: ManagerR
         ),
         (
             0,
-            StoredAddress::new(64),
-            list.map(StoredAddress::new),
+            RelativeAddress::new(64),
+            list.map(RelativeAddress::new),
             None
         )
     );
@@ -276,7 +276,7 @@ fn persisted_handle_over_in_memory_backend_reads_and_reports_short_reads_as_form
         page_size: FileSpacePageSize::default(),
         page_end_meta_threshold: 0,
         eoa_pre_fsm: None,
-        manager_addrs: vec![DecodedStoredAddress::Defined(StoredAddress::new(64))],
+        manager_addrs: vec![DecodedRelativeAddress::Defined(RelativeAddress::new(64))],
     }
     .build();
     let image_format = ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO));
@@ -295,7 +295,7 @@ fn persisted_handle_over_in_memory_backend_reads_and_reports_short_reads_as_form
     assert_eq!(report.managers()[0].free_sections().sections().len(), 1);
     assert_eq!(
         report.managers()[0].free_sections().sections()[0].address(),
-        StoredAddress::new(256)
+        RelativeAddress::new(256)
     );
     assert_eq!(
         report.managers()[0].free_sections().sections()[0]
@@ -326,7 +326,7 @@ fn persisted_handle_over_in_memory_backend_reads_and_reports_short_reads_as_form
     };
     assert_eq!(
         (manager_slot, header_address, section_list_address),
-        (0, StoredAddress::new(64), Some(StoredAddress::new(146)))
+        (0, RelativeAddress::new(64), Some(RelativeAddress::new(146)))
     );
     assert!(
         matches!(

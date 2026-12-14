@@ -6,13 +6,13 @@
 use std::collections::BTreeSet;
 
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_engine::Error;
 use hdf5_pure_engine::File;
 use hdf5_pure_format::__private as format;
@@ -45,7 +45,7 @@ pub fn file_metadata_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<Phys
     let mut extents = manager_extents(file, bytes);
     extents.push(
         AddressRange::new(
-            file.resolve_address(StoredAddress::ZERO).unwrap(),
+            file.resolve_address(RelativeAddress::ZERO).unwrap(),
             u64::try_from(format::write::Superblock::new(sb).unwrap().encoded_size()).unwrap(),
         )
         .unwrap(),
@@ -111,8 +111,8 @@ pub fn manager_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<PhysicalAd
     info.manager_addrs
         .iter()
         .filter_map(|address| match address {
-            DecodedStoredAddress::Defined(address) => Some(*address),
-            DecodedStoredAddress::Undefined => None,
+            DecodedRelativeAddress::Defined(address) => Some(*address),
+            DecodedRelativeAddress::Undefined => None,
         })
         .flat_map(|address| {
             let at = file.resolve_address(address).unwrap();
@@ -123,7 +123,7 @@ pub fn manager_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<PhysicalAd
             .unwrap();
             let mut extents =
                 vec![AddressRange::new(at, format::free_space_manager_header_len(widths)).unwrap()];
-            if let DecodedStoredAddress::Defined(address) = header.section_list_addr() {
+            if let DecodedRelativeAddress::Defined(address) = header.section_list_addr() {
                 extents.push(
                     AddressRange::new(
                         file.resolve_address(address).unwrap(),
@@ -218,7 +218,7 @@ pub fn root_object_address(file: &File, bytes: &[u8], link_name: &str) -> Physic
             offsets: sb.offset_size,
             lengths: sb.length_size,
         },
-        BaseAddress::new(file.resolve_address(StoredAddress::ZERO).unwrap().get()),
+        BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get()),
     )
     .unwrap();
     root.messages
@@ -255,7 +255,7 @@ pub fn empty_extensible_array_extents(
         offsets: sb.offset_size,
         lengths: sb.length_size,
     };
-    let base = BaseAddress::new(file.resolve_address(StoredAddress::ZERO).unwrap().get());
+    let base = BaseAddress::new(file.resolve_address(RelativeAddress::ZERO).unwrap().get());
     let addresses: Vec<_> = bytes::signature_offsets(bytes, object_header::v2::SIGNATURE)
         .into_iter()
         .flat_map(|at| {
@@ -361,7 +361,7 @@ pub fn assert_unavailable(file: &File, extents: &[AddressRange<PhysicalAddress>]
     };
     let mut sorted = extents.to_vec();
     sorted.sort_unstable();
-    let mut end = file.resolve_address(StoredAddress::ZERO).unwrap();
+    let mut end = file.resolve_address(RelativeAddress::ZERO).unwrap();
     for range in sorted {
         assert!(!range.is_empty());
         assert!(
@@ -392,7 +392,7 @@ pub fn assert_no_managers(file: &File) {
         assert!(
             info.manager_addrs
                 .iter()
-                .all(|address| *address == DecodedStoredAddress::Undefined)
+                .all(|address| *address == DecodedRelativeAddress::Undefined)
         );
     }
     match file.reusable_space_stats() {

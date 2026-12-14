@@ -9,12 +9,12 @@ use core::mem;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
@@ -47,7 +47,7 @@ fn allocation_only_recovery_preserves_reads_and_complete_ranges(
                 AddressMap::from_effective_base(BaseAddress::new(base)),
             ),
         ),
-        &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
+        &[DecodedRelativeAddress::Defined(RelativeAddress::new(619))],
     )
     .unwrap();
     assert_eq!(
@@ -74,7 +74,7 @@ fn allocation_only_recovery_retains_the_full_allocation_source_policy() {
                 AddressMap::from_effective_base(BaseAddress::ZERO),
             ),
         ),
-        &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
+        &[DecodedRelativeAddress::Defined(RelativeAddress::new(619))],
     )
     .unwrap_err();
     assert_eq!(
@@ -104,7 +104,7 @@ fn collecting_and_visiting_source_sections_report_incomplete_record_groups() {
         reads: RefCell::new(Vec::new()),
     };
     let widths = FormatWidths::from_sizes(2, 2).unwrap();
-    let managers = [DecodedStoredAddress::Defined(StoredAddress::new(619))];
+    let managers = [DecodedRelativeAddress::Defined(RelativeAddress::new(619))];
     let expected = FormatError::UnexpectedEof {
         expected: 22,
         available: 21,
@@ -143,7 +143,7 @@ fn semantic_visiting_avoids_owned_records_and_preserves_sparse_addresses(#[case]
         hdf5_pure_format::__private::parse_section_info(
             FormatWidths::from_sizes(8, 8).unwrap(),
             &list,
-            StoredAddress::new(619),
+            RelativeAddress::new(619),
             &header,
         )
         .unwrap()
@@ -156,13 +156,13 @@ fn semantic_visiting_avoids_owned_records_and_preserves_sparse_addresses(#[case]
         hdf5_pure_format::__private::visit_section_info(
             FormatWidths::from_sizes(8, 8).unwrap(),
             &list,
-            StoredAddress::new(619),
+            RelativeAddress::new(619),
             &header,
             |section| {
                 assert_eq!(
                     section,
                     FreeSection {
-                        addr: StoredAddress::new(records[visited].0),
+                        addr: RelativeAddress::new(records[visited].0),
                         size: 7,
                     }
                 );
@@ -179,7 +179,7 @@ fn semantic_visiting_avoids_owned_records_and_preserves_sparse_addresses(#[case]
         records
             .iter()
             .map(|&(address, size)| FreeSection {
-                addr: StoredAddress::new(address),
+                addr: RelativeAddress::new(address),
                 size,
             })
             .collect::<Vec<_>>()
@@ -191,7 +191,7 @@ fn semantic_visiting_avoids_owned_records_and_preserves_sparse_addresses(#[case]
         sections: list,
         reads: RefCell::new(Vec::with_capacity(2)),
     };
-    let managers = [DecodedStoredAddress::Defined(StoredAddress::new(619))];
+    let managers = [DecodedRelativeAddress::Defined(RelativeAddress::new(619))];
     let (ranges, source_cost) = allocation::measure(&format!("manager_source_{count}"), || {
         free_space_manager::read_persisted_allocations(
             PhysicalView::with_format(
@@ -243,7 +243,7 @@ fn absent_manager_allocations_need_no_source_reads_or_record_storage() {
                     AddressMap::from_effective_base(BaseAddress::ZERO),
                 ),
             ),
-            &[DecodedStoredAddress::Undefined],
+            &[DecodedRelativeAddress::Undefined],
         )
         .unwrap()
     });
@@ -299,7 +299,7 @@ fn visiting_preserves_native_field_geometry(
     hdf5_pure_format::__private::visit_section_info(
         widths,
         &list,
-        StoredAddress::new(address),
+        RelativeAddress::new(address),
         &header,
         |section| visited.push(section),
     )
@@ -307,7 +307,7 @@ fn visiting_preserves_native_field_geometry(
     assert_eq!(
         visited,
         vec![FreeSection {
-            addr: StoredAddress::new(section_address),
+            addr: RelativeAddress::new(section_address),
             size: 1600,
         }]
     );
@@ -315,7 +315,7 @@ fn visiting_preserves_native_field_geometry(
         hdf5_pure_format::__private::parse_section_info(
             widths,
             &list,
-            StoredAddress::new(address),
+            RelativeAddress::new(address),
             &header,
         )
         .unwrap(),
@@ -368,7 +368,7 @@ fn owned_records_are_allocated_after_the_prefix_and_dropped_on_late_failure(
             hdf5_pure_format::__private::parse_section_info(
                 FormatWidths::from_sizes(8, 8).unwrap(),
                 &list,
-                StoredAddress::new(619),
+                RelativeAddress::new(619),
                 &header,
             )
             .unwrap_err()
@@ -380,7 +380,7 @@ fn owned_records_are_allocated_after_the_prefix_and_dropped_on_late_failure(
             hdf5_pure_format::__private::visit_section_info(
                 FormatWidths::from_sizes(8, 8).unwrap(),
                 &list,
-                StoredAddress::new(619),
+                RelativeAddress::new(619),
                 &header,
                 |_| visited += 1,
             )

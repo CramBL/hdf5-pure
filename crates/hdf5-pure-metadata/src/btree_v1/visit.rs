@@ -3,7 +3,7 @@
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 
 /// State for a depth-first traversal with unique metadata-node admission and a work limit.
 ///
@@ -11,7 +11,7 @@ use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
 /// addresses are outside this stack.
 pub struct V1TreeVisitState {
     width: OffsetWidth,
-    visited: BTreeSet<StoredAddress>,
+    visited: BTreeSet<RelativeAddress>,
     pending: Vec<PendingV1Node>,
     work: u64,
     limit: u64,
@@ -19,12 +19,12 @@ pub struct V1TreeVisitState {
 
 impl V1TreeVisitState {
     /// Starts a traversal with `DEFAULT_WORK_LIMIT` units of work.
-    pub fn new(root: StoredAddress, width: OffsetWidth) -> Self {
+    pub fn new(root: RelativeAddress, width: OffsetWidth) -> Self {
         Self::with_limit(root, width, DEFAULT_WORK_LIMIT)
     }
 
     /// Starts a traversal with a caller-selected work limit.
-    pub fn with_limit(root: StoredAddress, width: OffsetWidth, limit: u64) -> Self {
+    pub fn with_limit(root: RelativeAddress, width: OffsetWidth, limit: u64) -> Self {
         Self {
             width,
             visited: BTreeSet::new(),
@@ -54,7 +54,7 @@ impl V1TreeVisitState {
         let Some(node) = self.pending.pop() else {
             return Ok(None);
         };
-        let max = StoredAddress::undefined(self.width).get();
+        let max = RelativeAddress::undefined(self.width).get();
         if node.address.get() > max {
             return Err(FormatError::AddressTooLarge {
                 address: node.address.get(),
@@ -82,7 +82,7 @@ impl V1TreeVisitState {
     pub fn push_children(
         &mut self,
         parent: V1InternalNode,
-        children: impl Iterator<Item = Result<StoredAddress, FormatError>>,
+        children: impl Iterator<Item = Result<RelativeAddress, FormatError>>,
     ) -> Result<(), FormatError> {
         let start = self.pending.len();
         for address in children {
@@ -110,7 +110,7 @@ impl V1TreeVisitState {
 }
 
 struct PendingV1Node {
-    address: StoredAddress,
+    address: RelativeAddress,
     expected_level: Option<u8>,
 }
 
@@ -119,13 +119,13 @@ struct PendingV1Node {
 /// Holds the expected child level when the node has a parent.
 #[derive(Debug)]
 pub struct AdmittedV1Node {
-    address: StoredAddress,
+    address: RelativeAddress,
     expected_level: Option<u8>,
 }
 
 impl AdmittedV1Node {
     /// Returns the stored address to read.
-    pub fn address(&self) -> StoredAddress {
+    pub fn address(&self) -> RelativeAddress {
         self.address
     }
 
@@ -166,7 +166,7 @@ const DEFAULT_WORK_LIMIT: u64 = 16_777_216;
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use rstest::rstest;
 
     use super::*;
@@ -177,13 +177,13 @@ mod tests {
     #[case::child(2, 3)]
     fn visit_work_exhaustion_returns_resource_limit(#[case] limit: u64, #[case] required: u64) {
         let mut visits =
-            V1TreeVisitState::with_limit(StoredAddress::ZERO, OffsetWidth::Eight, limit);
+            V1TreeVisitState::with_limit(RelativeAddress::ZERO, OffsetWidth::Eight, limit);
         let result = (|| {
             let root = visits.next()?.unwrap();
             let V1NodeLevel::Internal(parent) = root.parse_level(1)? else {
                 panic!("expected internal root");
             };
-            visits.push_children(parent, core::iter::once(Ok(StoredAddress::new(64))))?;
+            visits.push_children(parent, core::iter::once(Ok(RelativeAddress::new(64))))?;
             visits.next()?;
             Ok::<(), FormatError>(())
         })();
@@ -195,10 +195,10 @@ mod tests {
 
     #[test]
     fn completed_work_at_limit_succeeds() {
-        let mut visits = V1TreeVisitState::with_limit(StoredAddress::ZERO, OffsetWidth::Eight, 1);
+        let mut visits = V1TreeVisitState::with_limit(RelativeAddress::ZERO, OffsetWidth::Eight, 1);
         assert_eq!(
             visits.next().unwrap().unwrap().address(),
-            StoredAddress::ZERO
+            RelativeAddress::ZERO
         );
         assert!(visits.next().unwrap().is_none());
     }
@@ -208,7 +208,7 @@ mod tests {
     #[case::four(OffsetWidth::Four)]
     #[case::eight(OffsetWidth::Eight)]
     fn undefined_root_returns_invalid_btree_signature(#[case] width: OffsetWidth) {
-        let mut visits = V1TreeVisitState::new(StoredAddress::undefined(width), width);
+        let mut visits = V1TreeVisitState::new(RelativeAddress::undefined(width), width);
         let error = visits.next().unwrap_err();
         assert_eq!(error, FormatError::InvalidBTreeSignature);
     }
@@ -217,8 +217,8 @@ mod tests {
     #[case::two(OffsetWidth::Two)]
     #[case::four(OffsetWidth::Four)]
     fn unrepresentable_root_returns_address_too_large(#[case] width: OffsetWidth) {
-        let address = StoredAddress::undefined(width).get() + 1;
-        let mut visits = V1TreeVisitState::new(StoredAddress::new(address), width);
+        let address = RelativeAddress::undefined(width).get() + 1;
+        let mut visits = V1TreeVisitState::new(RelativeAddress::new(address), width);
         let error = visits.next().unwrap_err();
         assert_eq!(
             error,

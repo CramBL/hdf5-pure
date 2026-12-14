@@ -2,7 +2,7 @@ use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
-use hdf5_pure_core::{BaseAddress, FormatError, MetadataBytes, StoredAddress};
+use hdf5_pure_core::{BaseAddress, FormatError, MetadataBytes, RelativeAddress};
 use hdf5_pure_filter::__private::Error as FilterError;
 use hdf5_pure_filter::__private::{FILTER_DEFLATE, FILTER_LZF, MetadataFilterContext};
 use hdf5_pure_format::__private::{
@@ -189,9 +189,9 @@ pub(super) struct HeapObjectState<'h> {
     origin: Result<BaseAddress, FormatError>,
     access_mode: AccessMode,
     /// Direct blocks whose complete checksums were validated against this reader's image.
-    validated_direct: BTreeSet<StoredAddress>,
+    validated_direct: BTreeSet<RelativeAddress>,
     /// The stored address and the decoded bytes of the filtered direct block read last.
-    decoded_direct: Option<(StoredAddress, Vec<u8>)>,
+    decoded_direct: Option<(RelativeAddress, Vec<u8>)>,
     layout: Result<FractalHeapBlockLayout, FormatError>,
     /// Parsed on demand, since most heaps do not contain huge objects.
     huge: Option<HugeObjectIndex>,
@@ -203,7 +203,7 @@ impl<'h> HeapObjectState<'h> {
     pub(super) fn with_origin(
         header: &'h FractalHeapHeader,
         origin: Result<BaseAddress, FormatError>,
-        owner: StoredAddress,
+        owner: RelativeAddress,
         access_mode: AccessMode,
         widths: FormatWidths,
         huge_limits: HugeObjectReadLimits,

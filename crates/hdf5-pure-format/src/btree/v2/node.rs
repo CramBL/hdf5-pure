@@ -2,8 +2,8 @@ use core::cmp::Ordering;
 use core::num::NonZeroU16;
 
 use super::geometry::{self, BTreeV2CollectionInfo, BTreeV2Geometry};
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2NodeInfo;
 use crate::btree::v2::integer;
@@ -219,7 +219,7 @@ impl BTreeV2Layout {
                 .ok_or(FormatError::InvalidBTreeV2Signature)?;
             if records == 0
                 || total_records == 0
-                || address.get() >= StoredAddress::undefined(*offset_width).get()
+                || address.get() >= RelativeAddress::undefined(*offset_width).get()
                 || u64::from(records) > capacity
                 || total_records < minimum
                 || total_records > subtree_capacity
@@ -335,7 +335,7 @@ impl<'a> BTreeV2Node<'a> {
     }
 
     /// Returns the base-relative address for the caller to resolve before reading the node.
-    pub fn address(self) -> StoredAddress {
+    pub fn address(self) -> RelativeAddress {
         self.frame.address
     }
 
@@ -427,7 +427,7 @@ impl<'a, 'b> BTreeV2NodeView<'a, 'b> {
         let start = index
             .checked_mul(width)
             .ok_or(FormatError::InvalidBTreeV2Signature)?;
-        let address = StoredAddress::new(bytes::read_offset_width(
+        let address = RelativeAddress::new(bytes::read_offset_width(
             children,
             start,
             layout.offset_width,
@@ -551,7 +551,7 @@ impl BTreeV2RootState {
             num_records_in_root,
             total_records,
         } = *header;
-        let maximum = StoredAddress::undefined(offset_width).get();
+        let maximum = RelativeAddress::undefined(offset_width).get();
         if root_node_address.get() > maximum {
             return Err(FormatError::InvalidBTreeV2Signature);
         }
@@ -589,7 +589,7 @@ enum LegacyEmptyRoot {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct BTreeV2NodeFrame {
-    address: StoredAddress,
+    address: RelativeAddress,
     kind: BTreeV2NodeKind,
     records: u16,
     total_records: u64,

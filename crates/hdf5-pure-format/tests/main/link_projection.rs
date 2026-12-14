@@ -1,8 +1,8 @@
 use core::error::Error;
 use core::str::Utf8Error;
 
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{CharacterSet, FormatError, OffsetWidth, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{CharacterSet, FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     LinkMessage, LinkMessageV1, LinkProjectionError, LinkStorageError, LinkTarget, OwnedLink,
     OwnedLinkTarget, UserLinkKind,
@@ -148,7 +148,7 @@ fn owned_prefix_parsing_preserves_original_consumed_extent(
 #[rstest]
 #[case::hard(
     b"\x01\x19\x00\x00\x01\x00\xff\x34\x12",
-    LinkTarget::Hard { object_header_address: StoredAddress::new(0x1234) },
+    LinkTarget::Hard { object_header_address: RelativeAddress::new(0x1234) },
     CharacterSet::Ascii
 )]
 #[case::soft(b"\x01\x19\x01\x00\x01\x00\xff\x01\x00x", LinkTarget::soft("x".into()), CharacterSet::Ascii)]
@@ -219,7 +219,7 @@ fn replacing_a_hard_target_preserves_framing() {
     let bytes = b"\x01\x19\x00\x00\x01\x00x\x34\x12";
     let mut owned = OwnedLink::parse(bytes, OffsetWidth::Two).unwrap();
     owned
-        .set_hard_target(StoredAddress::new(0x2345), OffsetWidth::Two)
+        .set_hard_target(RelativeAddress::new(0x2345), OffsetWidth::Two)
         .unwrap();
     assert_eq!(
         owned.serialize(OffsetWidth::Two).unwrap(),
@@ -229,7 +229,7 @@ fn replacing_a_hard_target_preserves_framing() {
 
 fn hard() -> OwnedLinkTarget {
     OwnedLinkTarget::Hard {
-        object_header_address: StoredAddress::new(0x1234),
+        object_header_address: RelativeAddress::new(0x1234),
     }
 }
 

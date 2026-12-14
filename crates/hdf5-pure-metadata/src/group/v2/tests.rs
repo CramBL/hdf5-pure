@@ -4,10 +4,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::{BaseAddressExt, NonEmptyRange, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, NonEmptyRange, RelativeAddressExt};
 use hdf5_pure_core::{
     BaseAddress, CharacterSet, FormatError, LengthWidth, MessageType, OffsetWidth, PhysicalAddress,
-    StoredAddress, Superblock,
+    RelativeAddress, Superblock,
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
@@ -67,7 +67,7 @@ fn indexed_hash_collisions_compare_names_before_link_targets(#[case] present: bo
     let hard = LinkMessage {
         name: names[0].into(),
         link_target: LinkTarget::Hard {
-            object_header_address: StoredAddress::new(42),
+            object_header_address: RelativeAddress::new(42),
         },
         creation_order: None,
         charset: CharacterSet::Ascii,
@@ -130,7 +130,7 @@ fn indexed_hash_collisions_compare_names_before_link_targets(#[case] present: bo
     assert_eq!(
         target,
         present.then_some(LinkTarget::Hard {
-            object_header_address: StoredAddress::new(42)
+            object_header_address: RelativeAddress::new(42)
         })
     );
     assert_eq!(reads, if present { vec![1, 0] } else { vec![1] });
@@ -248,7 +248,7 @@ fn place_link_name_index(
     file: &mut [u8],
     header_at: usize,
     root_at: usize,
-) -> Vec<NonEmptyRange<StoredAddress>> {
+) -> Vec<NonEmptyRange<RelativeAddress>> {
     let record = vec![0; usize::from(RECORD_SIZE)];
     let leaf = btree_v2::leaf(BTREE_V2_LINK_NAME, &[record]);
     let header = btree_v2::Header::new(
@@ -262,12 +262,12 @@ fn place_link_name_index(
     file[root_at..root_at + leaf.len()].copy_from_slice(&leaf);
     vec![
         NonEmptyRange::new(
-            StoredAddress::new(u64::try_from(header_at).unwrap()),
+            RelativeAddress::new(u64::try_from(header_at).unwrap()),
             NonZeroU64::new(u64::try_from(header.len()).unwrap()).unwrap(),
         )
         .unwrap(),
         NonEmptyRange::new(
-            StoredAddress::new(u64::try_from(root_at).unwrap()),
+            RelativeAddress::new(u64::try_from(root_at).unwrap()),
             NonZeroU64::new(NODE_SIZE).unwrap(),
         )
         .unwrap(),
@@ -281,8 +281,8 @@ fn dense_group_storage_walk_does_not_infer_an_index_from_tracking() {
     let info = LinkInfoMessage::new(
         OffsetWidth::Eight,
         Some(2),
-        Some(StoredAddress::new(0x80)),
-        Some(StoredAddress::new(0x100)),
+        Some(RelativeAddress::new(0x80)),
+        Some(RelativeAddress::new(0x100)),
         LinkCreationOrderIndex::Absent,
     )
     .unwrap();
@@ -308,8 +308,8 @@ fn dense_group_storage_walk_omits_an_undefined_indexed_creation_order_tree() {
     let info = LinkInfoMessage::new(
         OffsetWidth::Eight,
         Some(2),
-        Some(StoredAddress::new(0x80)),
-        Some(StoredAddress::new(0x100)),
+        Some(RelativeAddress::new(0x80)),
+        Some(RelativeAddress::new(0x100)),
         LinkCreationOrderIndex::Undefined,
     )
     .unwrap();
@@ -384,7 +384,10 @@ fn compact_storage_link_messages() {
     .unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].name, "test");
-    assert_eq!(entries[0].object_header_address, StoredAddress::new(0x1000));
+    assert_eq!(
+        entries[0].object_header_address,
+        RelativeAddress::new(0x1000)
+    );
 }
 
 fn header_of(messages: Vec<(MessageType, Vec<u8>)>) -> ObjectHeader {
@@ -475,7 +478,7 @@ fn scanning_compact_links_distinguishes_hard_soft_and_absent_names() {
         resolve::scan_compact_links(&header, OffsetWidth::Eight, LinkName::new("data").unwrap())
             .unwrap(),
         Some(LinkTarget::Hard {
-            object_header_address: StoredAddress::new(0x4000)
+            object_header_address: RelativeAddress::new(0x4000)
         })
     );
     assert_eq!(
@@ -680,7 +683,7 @@ fn dense_group_heap_bounds_preserve_reader_errors(
 ) {
     let (image, _, info, widths) = dense_image();
     let image_len = image.len().to_u64();
-    let heap_address = StoredAddress::new(image_len + after_eof);
+    let heap_address = RelativeAddress::new(image_len + after_eof);
     let info = LinkInfoMessage::new(
         widths.offsets,
         info.max_creation_order(),

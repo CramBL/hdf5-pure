@@ -1,7 +1,7 @@
 use super::header::FractalHeapFiltering;
 use super::header::FractalHeapHeader;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::filter_pipeline::FilterDescription;
 use crate::filter_pipeline::FilterPipeline;
 
@@ -17,9 +17,9 @@ pub(super) fn dtable_header(
         flags: 0,
         max_managed_object_size: 0,
         next_huge_object_id: 0,
-        btree_huge_objects_address: StoredAddress::new(u64::MAX),
+        btree_huge_objects_address: RelativeAddress::new(u64::MAX),
         free_space_in_managed_blocks: 0,
-        managed_block_free_space_manager_address: StoredAddress::new(u64::MAX),
+        managed_block_free_space_manager_address: RelativeAddress::new(u64::MAX),
         managed_space: 0,
         allocated_managed_space: 0,
         direct_block_allocation_iterator_offset: 0,
@@ -33,7 +33,7 @@ pub(super) fn dtable_header(
         max_direct_block_size,
         max_heap_size: 40,
         start_root_rows: 1,
-        root_block_address: StoredAddress::new(0),
+        root_block_address: RelativeAddress::new(0),
         current_rows_in_root_indirect_block: 0,
     }
 }
@@ -66,7 +66,7 @@ pub(super) fn attribute_heap_header() -> FractalHeapHeader {
         heap_id_length: 8,
         max_heap_size: 40,
         max_managed_object_size: 65_535,
-        btree_huge_objects_address: StoredAddress::new(0x800),
+        btree_huge_objects_address: RelativeAddress::new(0x800),
         ..dtable_header(1024, 65536, 4)
     }
 }

@@ -2,7 +2,7 @@ use alloc::vec;
 
 use rstest::rstest;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::AttributeMessage;
 use crate::codec::{DecodeFrame, Encode};
@@ -34,7 +34,7 @@ fn dense_attribute_plan_rejects_invalid_extent(
             |attribute| panic!("unexpected payload {attribute}"),
         )
         .unwrap();
-    let maximum = StoredAddress::undefined(offsets).get();
+    let maximum = RelativeAddress::undefined(offsets).get();
     let base = if undefined {
         maximum
     } else {
@@ -57,12 +57,12 @@ fn dense_attribute_plan_rejects_invalid_extent(
         }
     };
     assert_eq!(
-        plan.attribute_info_for_heap(StoredAddress::new(base))
+        plan.attribute_info_for_heap(RelativeAddress::new(base))
             .unwrap_err(),
         expected
     );
     assert_eq!(
-        plan.build(StoredAddress::new(base)).err().unwrap(),
+        plan.build(RelativeAddress::new(base)).err().unwrap(),
         expected
     );
 }
@@ -108,8 +108,8 @@ fn assert_valid_extent(widths: FormatWidths, attrs: &[AttributeMessage]) {
             |attribute| panic!("unexpected payload {attribute}"),
         )
         .unwrap();
-    let maximum = StoredAddress::undefined(widths.offsets).get();
-    let base = StoredAddress::new(maximum - plan.blob_len());
+    let maximum = RelativeAddress::undefined(widths.offsets).get();
+    let base = RelativeAddress::new(maximum - plan.blob_len());
     let built = plan.build(base).unwrap();
     assert_eq!(built.blob.len() as u64, plan.blob_len());
     assert_eq!(

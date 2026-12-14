@@ -3,7 +3,7 @@ use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 use super::*;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddressExt;
 use crate::codec::DecodeFrame;
 use crate::fractal_heap::{
     FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView, test_support,
@@ -25,7 +25,7 @@ fn huge_ids_require_a_defined_tracker(
         } else {
             FractalHeapFiltering::Unfiltered
         },
-        btree_huge_objects_address: StoredAddress::new(u64::MAX),
+        btree_huge_objects_address: RelativeAddress::new(u64::MAX),
         ..test_support::attribute_heap_header()
     };
     let mut id = vec![0; usize::from(heap_id_length)];
@@ -49,7 +49,7 @@ fn filtered_direct_huge_ids_decode_at_the_exact_capacity(
     let header = FractalHeapHeader {
         heap_id_length: capacity + padding,
         filtering: test_support::filtered_heap(),
-        root_block_address: StoredAddress::undefined(offsets),
+        root_block_address: RelativeAddress::undefined(offsets),
         ..test_support::attribute_heap_header()
     };
     let mut id = vec![FractalHeapIdType::Huge.first_byte()];
@@ -64,7 +64,7 @@ fn filtered_direct_huge_ids_decode_at_the_exact_capacity(
     let FractalHeapIdKind::Huge(HugeObjectReference::FilteredInline(location)) = parsed else {
         panic!("expected filtered direct huge ID, got {parsed:?}")
     };
-    assert_eq!(location.address(), StoredAddress::new(0x1234));
+    assert_eq!(location.address(), RelativeAddress::new(0x1234));
     assert_eq!(location.encoded_size(), 17);
     assert_eq!(location.filter_mask(), 0);
     assert_eq!(location.decoded_size(), 1024);
@@ -200,7 +200,7 @@ fn filtered_huge_locations_reject_undefined_addresses_at_the_encoded_width(
     let data = filtered_huge_location(
         offsets,
         LengthWidth::Eight,
-        StoredAddress::undefined(offsets).get(),
+        RelativeAddress::undefined(offsets).get(),
         17,
         0,
         1024,
@@ -242,7 +242,7 @@ fn filtered_huge_ids_accept_an_empty_pipeline(#[values(false, true)] direct: boo
     )
     .unwrap();
     header.heap_id_length = if direct { 29 } else { 8 };
-    header.btree_huge_objects_address = StoredAddress::new(0x800);
+    header.btree_huge_objects_address = RelativeAddress::new(0x800);
     let id = if direct {
         let mut id = vec![FractalHeapIdType::Huge.first_byte()];
         id.extend(filtered_huge_location(
@@ -263,7 +263,7 @@ fn filtered_huge_ids_accept_an_empty_pipeline(#[values(false, true)] direct: boo
         .kind();
     match (direct, parsed) {
         (true, FractalHeapIdKind::Huge(HugeObjectReference::FilteredInline(location))) => {
-            assert_eq!(location.address(), StoredAddress::new(0x1234));
+            assert_eq!(location.address(), RelativeAddress::new(0x1234));
             assert_eq!(location.encoded_size(), 17);
             assert_eq!(location.filter_mask(), 0);
             assert_eq!(location.decoded_size(), 17);
@@ -312,12 +312,12 @@ fn a_direct_huge_id_requires_room_for_the_full_location() {
 #[test]
 fn a_huge_id_decodes_to_an_index_key_or_an_inline_location() {
     let indexed = FractalHeapHeader {
-        btree_huge_objects_address: StoredAddress::new(0x800),
+        btree_huge_objects_address: RelativeAddress::new(0x800),
         ..test_support::dtable_header(512, 65536, 4)
     };
     let wide = FractalHeapHeader {
         heap_id_length: 17,
-        btree_huge_objects_address: StoredAddress::new(0x800),
+        btree_huge_objects_address: RelativeAddress::new(0x800),
         ..test_support::dtable_header(512, 65536, 4)
     };
     let mut inline_huge = vec![0x10];
@@ -340,7 +340,7 @@ fn a_huge_id_decodes_to_an_index_key_or_an_inline_location() {
             .parse(&inline_huge)
             .map(FractalHeapIdView::kind),
         Ok(FractalHeapIdKind::Huge(HugeObjectReference::Inline {
-            addr: StoredAddress::new(0x900),
+            addr: RelativeAddress::new(0x900),
             len: 40,
         }))
     );

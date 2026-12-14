@@ -1,6 +1,6 @@
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
 use hdf5_pure_core::{
-    BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, StoredAddress,
+    BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
@@ -28,7 +28,7 @@ fn header_decode_prefix_and_frame_across_widths_and_clients(
     let image = build_array(widths, &slots, filtered);
 
     let base = BaseAddress::new(base);
-    let locator = ExtensibleArrayHeaderLocator::new(widths, base, StoredAddress::new(ARRAY_ADDR));
+    let locator = ExtensibleArrayHeaderLocator::new(widths, base, RelativeAddress::new(ARRAY_ADDR));
     let expected_len = ExtensibleArrayHeader::serialized_size(widths);
     assert_eq!(locator.parse_range().unwrap().length(), expected_len as u64);
 
@@ -180,7 +180,7 @@ fn header_locator_parse_preserves_physical_range_errors() {
     let locator = ExtensibleArrayHeaderLocator::new(
         widths,
         BaseAddress::ZERO,
-        StoredAddress::new(ARRAY_ADDR),
+        RelativeAddress::new(ARRAY_ADDR),
     );
     let range = locator.parse_range().unwrap();
     let short_region = region(range.start(), &header_bytes[..expected_len - 1]);
@@ -197,7 +197,7 @@ fn header_locator_parse_preserves_physical_range_errors() {
     let overflow_locator = ExtensibleArrayHeaderLocator::new(
         widths,
         BaseAddress::new(u64::MAX - 8),
-        StoredAddress::new(16),
+        RelativeAddress::new(16),
     );
     let expected_header_overflow = FormatError::OffsetOverflow {
         offset: 16,
@@ -222,7 +222,7 @@ fn header_locator_parse_preserves_physical_range_errors() {
     let base_locator = ExtensibleArrayHeaderLocator::new(
         widths,
         BaseAddress::new(32),
-        StoredAddress::new(ARRAY_ADDR),
+        RelativeAddress::new(ARRAY_ADDR),
     );
     let base_range = base_locator.parse_range().unwrap();
     assert_eq!(
@@ -251,7 +251,7 @@ fn index_block_decode_frame_reads_elements_and_children_and_checks_framing(
     let image = build_compact_array(widths, &slots, 26, filtered);
 
     let base = BaseAddress::new(base);
-    let locator = ExtensibleArrayHeaderLocator::new(widths, base, StoredAddress::new(ARRAY_ADDR));
+    let locator = ExtensibleArrayHeaderLocator::new(widths, base, RelativeAddress::new(ARRAY_ADDR));
     let header_range = locator.parse_range().unwrap();
     let array = locator
         .parse(region(
@@ -334,7 +334,7 @@ fn index_block_decode_frame_rejects_malformed_prefix(
     let locator = ExtensibleArrayHeaderLocator::new(
         widths,
         BaseAddress::ZERO,
-        StoredAddress::new(ARRAY_ADDR),
+        RelativeAddress::new(ARRAY_ADDR),
     );
     let array = locator
         .parse(region(
@@ -367,7 +367,7 @@ fn index_block_decode_frame_rejects_checksum_mismatch() {
     let locator = ExtensibleArrayHeaderLocator::new(
         widths,
         BaseAddress::ZERO,
-        StoredAddress::new(ARRAY_ADDR),
+        RelativeAddress::new(ARRAY_ADDR),
     );
     let array = locator
         .parse(region(
@@ -407,7 +407,7 @@ fn super_block_decode_frame_reads_data_blocks_and_checks_framing(
     let locator = ExtensibleArrayHeaderLocator::new(
         widths,
         BaseAddress::ZERO,
-        StoredAddress::new(ARRAY_ADDR),
+        RelativeAddress::new(ARRAY_ADDR),
     );
     let array = locator
         .parse(region(
@@ -522,7 +522,7 @@ fn direct_data_block_decode_frame_accepts_alternate_offset_and_checks_framing(
     let locator = ExtensibleArrayHeaderLocator::new(
         widths,
         BaseAddress::ZERO,
-        StoredAddress::new(ARRAY_ADDR),
+        RelativeAddress::new(ARRAY_ADDR),
     );
     let array = locator
         .parse(region(
@@ -630,7 +630,7 @@ fn paged_data_block_decode_frame_reborrows_parent_bitmap_and_frames_prefix_only(
     let locator = ExtensibleArrayHeaderLocator::new(
         widths,
         BaseAddress::ZERO,
-        StoredAddress::new(ARRAY_ADDR),
+        RelativeAddress::new(ARRAY_ADDR),
     );
     let array = locator
         .parse(region(
@@ -731,7 +731,7 @@ fn page_decode_frame_frames_all_physical_slots_and_trims_beyond_max_index_set(
     let locator = ExtensibleArrayHeaderLocator::new(
         widths,
         BaseAddress::ZERO,
-        StoredAddress::new(ARRAY_ADDR),
+        RelativeAddress::new(ARRAY_ADDR),
     );
     let array = locator
         .parse(region(
@@ -856,7 +856,7 @@ fn build_compact_array(
     let mut addresses = Vec::new();
     let mut cursor = ARRAY_ADDR;
     for length in plan.block_lengths() {
-        addresses.push(StoredAddress::new(cursor));
+        addresses.push(RelativeAddress::new(cursor));
         cursor += length;
     }
     let placement = plan.place(&addresses).unwrap();
@@ -884,7 +884,7 @@ fn build_array(widths: FormatWidths, slots: &IndexSlots<'_>, filtered: bool) -> 
         widths.offsets,
         widths.lengths,
         filtered,
-        StoredAddress::new(ARRAY_ADDR),
+        RelativeAddress::new(ARRAY_ADDR),
     )
     .unwrap()
 }
@@ -892,7 +892,7 @@ fn build_array(widths: FormatWidths, slots: &IndexSlots<'_>, filtered: bool) -> 
 fn sample_records(count: usize, filtered: bool) -> Vec<ChunkRecord> {
     (0..count)
         .map(|index| ChunkRecord {
-            address: StoredAddress::new(0x1000 + (index as u64) * 0x20),
+            address: RelativeAddress::new(0x1000 + (index as u64) * 0x20),
             stored_size: if filtered {
                 CHUNK_BYTE_SIZE - 4 + (index as u64)
             } else {

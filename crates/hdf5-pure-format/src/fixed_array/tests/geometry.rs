@@ -9,8 +9,8 @@ use rstest::rstest;
 use super::support::Fixture;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::chunk_record;
 use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
@@ -101,7 +101,7 @@ fn unpaged_window_parsing_preserves_large_slots() {
         vec![(
             1 << 32,
             ChunkRecord {
-                address: StoredAddress::new(123),
+                address: RelativeAddress::new(123),
                 stored_size: 8,
                 filter_mask: 0
             }

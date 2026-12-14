@@ -228,7 +228,7 @@ mod tests {
 
     use super::*;
     use crate::VariableLengthType;
-    use crate::address::{StoredAddress, StoredAddressExt};
+    use crate::address::{RelativeAddress, RelativeAddressExt};
     use crate::codec::{DecodeFrame, Encode};
     use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags, LayoutVersion, write};
     use crate::width::{FormatWidths, LengthWidth};
@@ -517,7 +517,7 @@ mod tests {
     #[case::contiguous(
         write::DataLayout::contiguous(
             LayoutVersion::Four,
-            Some(StoredAddress::new(0x1000)),
+            Some(RelativeAddress::new(0x1000)),
             64,
             FormatWidths {
                 offsets: OffsetWidth::Eight,

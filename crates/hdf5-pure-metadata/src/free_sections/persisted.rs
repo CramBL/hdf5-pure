@@ -7,13 +7,13 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{self as format, FreeSpaceManagerHeaderRef, Narrow};
 
 use crate::address::ImageFormat;
@@ -39,7 +39,7 @@ pub struct PersistedManager<S> {
     /// Zero-based index in the File Space Info manager-address array.
     pub slot: usize,
     /// Manager header address relative to the HDF5 base address.
-    pub address: StoredAddress,
+    pub address: RelativeAddress,
     /// Manager category recognized from the file strategy and slot.
     pub role: PersistedManagerRole,
     /// Checked free sections in ascending address order.
@@ -79,10 +79,10 @@ impl<M, S> PersistedManagers<M, S> {
         stored_eof: u64,
         info: &FileSpaceInfo,
         map_manager: impl Fn(PersistedManager<S>) -> M,
-        map_section: impl Fn(NonEmptyRange<StoredAddress>) -> S,
-        range_of: impl Fn(&S) -> NonEmptyRange<StoredAddress>,
+        map_section: impl Fn(NonEmptyRange<RelativeAddress>) -> S,
+        range_of: impl Fn(&S) -> NonEmptyRange<RelativeAddress>,
     ) -> Result<Self, Src::Error> {
-        let logical_eof = context.to_physical(StoredAddress::new(stored_eof))?;
+        let logical_eof = context.to_physical(RelativeAddress::new(stored_eof))?;
         let reader = PersistedManagerReader {
             source,
             context,
@@ -94,7 +94,7 @@ impl<M, S> PersistedManagers<M, S> {
         let mut allocations = Vec::new();
         let mut tagged = Vec::new();
         for (slot, &address) in info.manager_addrs.iter().enumerate() {
-            let DecodedStoredAddress::Defined(address) = address else {
+            let DecodedRelativeAddress::Defined(address) = address else {
                 continue;
             };
             let mut location = ManagerLocation {
@@ -107,7 +107,7 @@ impl<M, S> PersistedManagers<M, S> {
                 .manager_addrs
                 .iter()
                 .take(slot)
-                .position(|&other| other == DecodedStoredAddress::Defined(address))
+                .position(|&other| other == DecodedRelativeAddress::Defined(address))
             {
                 return Err(Src::contextual_error(
                     location,
@@ -213,10 +213,10 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
         &self,
         context: &mut ManagerLocation,
         allocations: &mut Vec<FileRange>,
-        tagged: &mut Vec<(NonEmptyRange<StoredAddress>, ManagerLocation)>,
+        tagged: &mut Vec<(NonEmptyRange<RelativeAddress>, ManagerLocation)>,
         info: &FileSpaceInfo,
-        map_section: &impl Fn(NonEmptyRange<StoredAddress>) -> T,
-        range_of: &impl Fn(&T) -> NonEmptyRange<StoredAddress>,
+        map_section: &impl Fn(NonEmptyRange<RelativeAddress>) -> T,
+        range_of: &impl Fn(&T) -> NonEmptyRange<RelativeAddress>,
     ) -> Result<PersistedManager<T>, S::Error> {
         let Self {
             source,
@@ -233,8 +233,8 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
         let bytes = source.read(header_ref.parse_range())?;
         let frame = header_ref.parse(FileRegion::new(header_ref.parse_range(), &bytes)?)?;
         context.section_list_address = match frame.section_list_addr() {
-            DecodedStoredAddress::Defined(address) => Some(address),
-            DecodedStoredAddress::Undefined => None,
+            DecodedRelativeAddress::Defined(address) => Some(address),
+            DecodedRelativeAddress::Undefined => None,
         };
         let header = format::FreeSpaceManagerHeader::from_frame(&frame)?;
         let mut metadata_bytes = header_ref.range().length();
@@ -294,7 +294,7 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
                 address, length, ..
             } = error
             {
-                context.section = Some((StoredAddress::new(address), length));
+                context.section = Some((RelativeAddress::new(address), length));
             }
             error
         })?;
@@ -382,11 +382,11 @@ pub struct ManagerLocation {
     /// Zero-based index in the File Space Info manager-address array.
     pub slot: usize,
     /// Manager header address relative to the HDF5 base address.
-    pub header_address: StoredAddress,
+    pub header_address: RelativeAddress,
     /// Section-list address once decoded from the manager header.
-    pub section_list_address: Option<StoredAddress>,
+    pub section_list_address: Option<RelativeAddress>,
     /// Stored address and length of the free section being checked, if any.
-    pub section: Option<(StoredAddress, u64)>,
+    pub section: Option<(RelativeAddress, u64)>,
 }
 
 /// A source of physical manager bytes with an error type chosen by the caller.

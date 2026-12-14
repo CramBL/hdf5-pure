@@ -12,7 +12,9 @@ use hdf5_pure_format::__private::{
 use test_util::fractal_heap;
 use test_util::free_space;
 
-use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
+use crate::address::{
+    AddressMap, BaseAddress, BaseAddressExt, RelativeAddress, RelativeAddressExt,
+};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::fractal_heap_storage::{self, FractalHeapAllocation};
@@ -37,9 +39,9 @@ fn allocation(
     start: u64,
     len: u64,
     kind: FractalHeapAllocation,
-) -> (NonEmptyRange<StoredAddress>, FractalHeapAllocation) {
+) -> (NonEmptyRange<RelativeAddress>, FractalHeapAllocation) {
     (
-        NonEmptyRange::new(StoredAddress::new(start), NonZeroU64::new(len).unwrap()).unwrap(),
+        NonEmptyRange::new(RelativeAddress::new(start), NonZeroU64::new(len).unwrap()).unwrap(),
         kind,
     )
 }
@@ -50,9 +52,9 @@ fn storage_header() -> FractalHeapHeader {
         flags: 0,
         max_managed_object_size: 64,
         next_huge_object_id: 0,
-        btree_huge_objects_address: StoredAddress::new(u64::MAX),
+        btree_huge_objects_address: RelativeAddress::new(u64::MAX),
         free_space_in_managed_blocks: 0,
-        managed_block_free_space_manager_address: StoredAddress::new(u64::MAX),
+        managed_block_free_space_manager_address: RelativeAddress::new(u64::MAX),
         managed_space: 0,
         allocated_managed_space: 0,
         direct_block_allocation_iterator_offset: 0,
@@ -66,7 +68,7 @@ fn storage_header() -> FractalHeapHeader {
         max_direct_block_size: 1024,
         max_heap_size: 16,
         start_root_rows: 2,
-        root_block_address: StoredAddress::new(u64::MAX),
+        root_block_address: RelativeAddress::new(u64::MAX),
         current_rows_in_root_indirect_block: 0,
         filtering: FractalHeapFiltering::Unfiltered,
     }
@@ -121,8 +123,8 @@ fn indirect_block(
 
 fn managed_fsm_image(spare: u64) -> (Vec<u8>, u64) {
     let header = FractalHeapHeader {
-        managed_block_free_space_manager_address: StoredAddress::new(MANAGED_FSM_AT),
-        root_block_address: StoredAddress::new(STORAGE_ROOT_AT),
+        managed_block_free_space_manager_address: RelativeAddress::new(MANAGED_FSM_AT),
+        root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
         managed_space: 128,
         allocated_managed_space: 128,
         free_space_in_managed_blocks: 16,
@@ -269,7 +271,7 @@ fn storage_reads_preserve_metadata_ownership_and_cache_admission(
         );
         let first = fractal_heap_storage::collect_fractal_heap_storage_from_source(
             &stored,
-            StoredAddress::new(STORAGE_HEAP_AT),
+            RelativeAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         )
         .unwrap();
@@ -287,7 +289,7 @@ fn storage_reads_preserve_metadata_ownership_and_cache_admission(
         let before = cached.metadata_cache_stats().unwrap();
         let second = fractal_heap_storage::collect_fractal_heap_storage_from_source(
             &stored,
-            StoredAddress::new(STORAGE_HEAP_AT),
+            RelativeAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         )
         .unwrap();
@@ -302,7 +304,7 @@ fn storage_reads_preserve_metadata_ownership_and_cache_admission(
             assert_eq!((after.entries(), after.bytes(), after.hits()), (0, 0, 0));
         }
         let metadata = stored
-            .read_metadata(StoredAddress::new(STORAGE_HEAP_AT), header_length)
+            .read_metadata(RelativeAddress::new(STORAGE_HEAP_AT), header_length)
             .unwrap();
         let expected_bytes =
             &physical[(base + STORAGE_HEAP_AT).to_usize().unwrap()..][..header_length];

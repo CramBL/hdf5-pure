@@ -1,8 +1,8 @@
 //! Stored counts and global heap IDs for variable-length strings and sequences.
 
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddressExt;
 use crate::bytes;
 use crate::bytes::ByteCursor;
 use crate::bytes::UnexpectedEof;
@@ -27,13 +27,13 @@ use crate::width::OffsetWidth;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::__private::StoredAddressExt;
-/// use hdf5_pure_core::StoredAddress;
+/// use hdf5_pure_core::__private::RelativeAddressExt;
+/// use hdf5_pure_core::RelativeAddress;
 /// use hdf5_pure_format::__private::VariableLengthDescriptor;
 /// use hdf5_pure_format::{FormatError, OffsetWidth};
 ///
 /// let descriptor = VariableLengthDescriptor::new(
-///     OffsetWidth::Two, 2, StoredAddress::new(0x1234), 7,
+///     OffsetWidth::Two, 2, RelativeAddress::new(0x1234), 7,
 /// )?;
 /// let mut output = [0; 12];
 /// assert_eq!(descriptor.write_into(&mut output)?, 10);
@@ -48,7 +48,7 @@ use crate::width::OffsetWidth;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct VariableLengthDescriptor {
     element_count: u32,
-    collection_address: StoredAddress,
+    collection_address: RelativeAddress,
     object_index: u32,
     offsets: OffsetWidth,
 }
@@ -94,7 +94,7 @@ impl VariableLengthDescriptor {
         let mut cursor = ByteCursor::new(record);
         Ok(Self {
             element_count: u32::from_le_bytes(*cursor.take_array()?),
-            collection_address: StoredAddress::new(match offsets {
+            collection_address: RelativeAddress::new(match offsets {
                 OffsetWidth::Two => u64::from(u16::from_le_bytes(*cursor.take_array()?)),
                 OffsetWidth::Four => u64::from(u32::from_le_bytes(*cursor.take_array()?)),
                 OffsetWidth::Eight => u64::from_le_bytes(*cursor.take_array()?),
@@ -126,16 +126,16 @@ impl VariableLengthDescriptor {
     /// ```
     /// use hdf5_pure_format::__private::VariableLengthDescriptor;
     /// use hdf5_pure_format::{FormatError, OffsetWidth};
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::RelativeAddress;
     ///
     /// let descriptor = VariableLengthDescriptor::new(
-    ///     OffsetWidth::Two, 0, StoredAddress::undefined(OffsetWidth::Two), u32::MAX,
+    ///     OffsetWidth::Two, 0, RelativeAddress::undefined(OffsetWidth::Two), u32::MAX,
     /// )?;
     /// assert_eq!(descriptor.collection_address().get(), 0xFFFF);
     /// assert_eq!(descriptor.object_index(), u32::MAX);
     /// assert_eq!(
     ///     VariableLengthDescriptor::new(
-    ///         OffsetWidth::Two, 0, StoredAddress::undefined(OffsetWidth::Eight), 0,
+    ///         OffsetWidth::Two, 0, RelativeAddress::undefined(OffsetWidth::Eight), 0,
     ///     ),
     ///     Err(FormatError::AddressTooLarge { address: u64::MAX, offset_size: 2 }),
     /// );
@@ -145,10 +145,10 @@ impl VariableLengthDescriptor {
     pub fn new(
         offsets: OffsetWidth,
         element_count: u32,
-        collection_address: StoredAddress,
+        collection_address: RelativeAddress,
         object_index: u32,
     ) -> Result<Self, FormatError> {
-        if collection_address > StoredAddress::undefined(offsets) {
+        if collection_address > RelativeAddress::undefined(offsets) {
             return Err(FormatError::AddressTooLarge {
                 address: collection_address.get(),
                 offset_size: offsets.get(),
@@ -181,7 +181,7 @@ impl VariableLengthDescriptor {
     }
 
     /// Returns the stored base-relative collection address, including zero or undefined values.
-    pub const fn collection_address(&self) -> StoredAddress {
+    pub const fn collection_address(&self) -> RelativeAddress {
         self.collection_address
     }
 
@@ -401,10 +401,10 @@ mod tests {
             let (value, consumed) = VariableLengthDescriptor::parse(offsets, &input[prefix.len()..]).unwrap();
             prop_assert_eq!(consumed, expected.len());
             prop_assert_eq!(value.element_count(), count);
-            prop_assert_eq!(value.collection_address(), StoredAddress::new(address.get()));
+            prop_assert_eq!(value.collection_address(), RelativeAddress::new(address.get()));
             prop_assert_eq!(value.object_index(), index);
             prop_assert_eq!(value.offset_width(), offsets);
-            prop_assert_eq!(value, VariableLengthDescriptor::new(offsets, count, StoredAddress::new(address.get()), index).unwrap());
+            prop_assert_eq!(value, VariableLengthDescriptor::new(offsets, count, RelativeAddress::new(address.get()), index).unwrap());
             let mut output = [prefix.as_slice(), vec![fill; available].as_slice(), suffix.as_slice()].concat();
             let original = output.clone();
             prop_assert_eq!(value.encoded_len(), expected.len());

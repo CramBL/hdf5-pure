@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::DecodedRelativeAddress;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::Encode;
@@ -611,7 +611,7 @@ impl Fixture {
                 .unwrap(),
         );
         let end = pieces.last().map(|(at, bytes)| at + bytes.len()).unwrap();
-        info.eoa_pre_fsm = Some(DecodedStoredAddress::Defined(StoredAddress::new(
+        info.eoa_pre_fsm = Some(DecodedRelativeAddress::Defined(RelativeAddress::new(
             u64::try_from(end).unwrap(),
         )));
         let pieces = Self::pieces(
@@ -627,7 +627,7 @@ impl Fixture {
         for (at, piece) in pieces {
             bytes[at..at + piece.len()].copy_from_slice(&piece);
         }
-        block.superblock_extension_address = Some(StoredAddress::new(8_192));
+        block.superblock_extension_address = Some(RelativeAddress::new(8_192));
         block.eof_address = u64::try_from(end).unwrap();
         let header = hdf5_pure_format::__private::write::Superblock::new(&block)
             .unwrap()

@@ -1,6 +1,6 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AddressRange;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ExtensibleArrayBlock;
@@ -72,7 +72,7 @@ fn contiguous_encoding_retains_only_its_output_and_bounded_plan_scratch(
 ) {
     let chunks: Vec<_> = (0..count)
         .map(|index| ChunkRecord {
-            address: StoredAddress::new(4_096 + u64::try_from(index).unwrap() * 8),
+            address: RelativeAddress::new(4_096 + u64::try_from(index).unwrap() * 8),
             stored_size: 8,
             filter_mask: 0,
         })
@@ -89,7 +89,7 @@ fn contiguous_encoding_retains_only_its_output_and_bounded_plan_scratch(
                 OffsetWidth::Eight,
                 LengthWidth::Eight,
                 filtered,
-                StoredAddress::new(512),
+                RelativeAddress::new(512),
             )
             .unwrap()
         });
@@ -127,7 +127,11 @@ fn retained_empty_initialization_reuses_its_plan_across_output_addresses(
     .unwrap();
     let (encoded, measured) = allocation::measure(
         &format!("ea_initialization_{offset_size}_{filtered}"),
-        || initialization.encode_at(StoredAddress::new(1_024)).unwrap(),
+        || {
+            initialization
+                .encode_at(RelativeAddress::new(1_024))
+                .unwrap()
+        },
     );
     let Measured {
         blocks,
@@ -148,10 +152,12 @@ fn retained_empty_initialization_reuses_its_plan_across_output_addresses(
     assert!(blocks <= 2, "{measured:?}");
     assert!(
         peak_bytes
-            <= live_bytes + 2 * u64::try_from(size_of::<AddressRange<StoredAddress>>()).unwrap(),
+            <= live_bytes + 2 * u64::try_from(size_of::<AddressRange<RelativeAddress>>()).unwrap(),
         "{measured:?}"
     );
-    let other = initialization.encode_at(StoredAddress::new(4_096)).unwrap();
+    let other = initialization
+        .encode_at(RelativeAddress::new(4_096))
+        .unwrap();
     assert_eq!(other.len(), encoded.len());
     assert_ne!(other, encoded);
 }

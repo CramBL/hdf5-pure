@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use hdf5_pure::{AttrValue, File};
-use hdf5_pure_core::__private::DecodedStoredAddress;
+use hdf5_pure_core::__private::DecodedRelativeAddress;
 use hdf5_pure_core::{LengthWidth, OffsetWidth};
 use hdf5_pure_format::__private::{FormatWidths, FractalHeapHeader};
 
@@ -267,7 +267,7 @@ fn c_written_internal_heap_manager_storage_stays_unavailable() {
 
     let inspected = Heap::new(&bytes, u64::try_from(heap_at).unwrap(), &heap);
     let manager = inspected.manager.as_ref().unwrap();
-    let DecodedStoredAddress::Defined(list_address) = manager.section_list_addr() else {
+    let DecodedRelativeAddress::Defined(list_address) = manager.section_list_addr() else {
         panic!("expected an allocated section list")
     };
     assert!(manager.section_list_allocated() > 0);

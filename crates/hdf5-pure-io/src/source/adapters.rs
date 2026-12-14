@@ -4,11 +4,11 @@ use alloc::format;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{
-    BaseAddressExt, FileRange, MetadataBytesExt, ReadAt, ResidentReadAt, StoredAddressExt,
+    BaseAddressExt, FileRange, MetadataBytesExt, ReadAt, RelativeAddressExt, ResidentReadAt,
 };
 use hdf5_pure_core::{
     AddressRange, BaseAddress, FormatError, MetadataBytes, MetadataCacheStats, PhysicalAddress,
-    Source, StoredAddress,
+    RelativeAddress, Source,
 };
 
 /// Checks the byte count and physical range returned by a caller-supplied [`Source`].
@@ -96,12 +96,14 @@ impl<S: Source + ?Sized> Source for BaseOffsetSource<'_, S> {
     }
 
     fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.inner
-            .read_at(self.base.resolve(StoredAddress::new(offset))?.get(), buffer)
+        self.inner.read_at(
+            self.base.resolve(RelativeAddress::new(offset))?.get(),
+            buffer,
+        )
     }
 
     fn read_exact_at(&self, offset: u64, length: usize) -> Result<Vec<u8>, FormatError> {
-        let range = AddressRange::new(StoredAddress::new(offset), length as u64)?;
+        let range = AddressRange::new(RelativeAddress::new(offset), length as u64)?;
         if range.end().get() > self.len() {
             return Err(FormatError::UnexpectedSourceEof {
                 expected: range.end().get(),
@@ -113,8 +115,10 @@ impl<S: Source + ?Sized> Source for BaseOffsetSource<'_, S> {
     }
 
     fn read_metadata_at(&self, offset: u64, length: usize) -> Result<Vec<u8>, FormatError> {
-        self.inner
-            .read_metadata_at(self.base.resolve(StoredAddress::new(offset))?.get(), length)
+        self.inner.read_metadata_at(
+            self.base.resolve(RelativeAddress::new(offset))?.get(),
+            length,
+        )
     }
 
     fn metadata_origin(&self) -> Result<u64, FormatError> {
@@ -124,8 +128,10 @@ impl<S: Source + ?Sized> Source for BaseOffsetSource<'_, S> {
     }
 
     fn read_metadata(&self, offset: u64, length: usize) -> Result<MetadataBytes<'_>, FormatError> {
-        self.inner
-            .read_metadata(self.base.resolve(StoredAddress::new(offset))?.get(), length)
+        self.inner.read_metadata(
+            self.base.resolve(RelativeAddress::new(offset))?.get(),
+            length,
+        )
     }
 
     fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {

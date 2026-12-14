@@ -7,8 +7,8 @@ use test_util::btree::v2 as btree_v2;
 use test_util::widths::Widths;
 
 use super::*;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
+use crate::address::RelativeAddress;
+use crate::address::RelativeAddressExt;
 use crate::btree::v2::BTREE_V2_FILTERED_CHUNK;
 use crate::btree::v2::BTREE_V2_LINK_NAME;
 use crate::btree::v2::BTreeV2Header;
@@ -27,7 +27,7 @@ fn layouts_reject_roots_outside_the_address_width(
         EIGHT_BYTE_WIDTHS,
     )
     .unwrap();
-    header.root_node_address = StoredAddress::new(address);
+    header.root_node_address = RelativeAddress::new(address);
     let Err(error) = BTreeV2Layout::new(&header, width) else {
         panic!("expected out-of-width root");
     };
@@ -127,7 +127,7 @@ fn indexed_node_uses_the_layout_count_and_address_widths(
         BTreeV2Node {
             layout: &layout,
             frame: BTreeV2NodeFrame {
-                address: StoredAddress::new(1024),
+                address: RelativeAddress::new(1024),
                 kind: BTreeV2NodeKind::Internal(NonZeroU16::new(1).unwrap()),
                 records: 1,
                 total_records: 3,
@@ -154,9 +154,9 @@ fn collection_layout_classifies_root_compatibility(
         record_size: 11,
         depth: 0,
         root_node_address: if defined {
-            StoredAddress::new(256)
+            RelativeAddress::new(256)
         } else {
-            StoredAddress::undefined(width)
+            RelativeAddress::undefined(width)
         },
         num_records_in_root: records,
         total_records: total,
@@ -204,9 +204,9 @@ fn collection_layout_rejects_inconsistent_root_fields(
         record_size: 11,
         depth,
         root_node_address: if defined {
-            StoredAddress::new(256)
+            RelativeAddress::new(256)
         } else {
-            StoredAddress::undefined(width)
+            RelativeAddress::undefined(width)
         },
         num_records_in_root: records,
         total_records: total,
@@ -231,7 +231,7 @@ fn collection_layout_rejects_invalid_record_geometry(
         node_size,
         record_size,
         depth: 0,
-        root_node_address: StoredAddress::new(256),
+        root_node_address: RelativeAddress::new(256),
         num_records_in_root: records,
         total_records: 1,
     };
@@ -248,7 +248,7 @@ fn collection_layout_accepts_maximum_declared_depth_with_bounded_geometry() {
         node_size: 512,
         record_size: 11,
         depth: u16::MAX,
-        root_node_address: StoredAddress::new(256),
+        root_node_address: RelativeAddress::new(256),
         num_records_in_root: 1,
         total_records: 1,
     };
@@ -273,7 +273,7 @@ fn collection_layout_accepts_maximum_declared_depth_with_bounded_geometry() {
     assert_eq!(view.record(0).unwrap(), &[7; 11]);
     assert_eq!(
         view.child(0).unwrap().unwrap().address(),
-        StoredAddress::new(512)
+        RelativeAddress::new(512)
     );
 }
 
@@ -284,7 +284,7 @@ fn collection_layout_accepts_maximum_declared_depth_with_bounded_geometry() {
 #[case::excessive_depth(|header: &mut BTreeV2Header| header.depth = 64)]
 #[case::excessive_root_count(|header: &mut BTreeV2Header| header.num_records_in_root = 600)]
 #[case::leaf_total_disagrees(|header: &mut BTreeV2Header| header.total_records = 2)]
-#[case::undefined_root(|header: &mut BTreeV2Header| header.root_node_address = StoredAddress::new(u64::MAX))]
+#[case::undefined_root(|header: &mut BTreeV2Header| header.root_node_address = RelativeAddress::new(u64::MAX))]
 fn indexed_layout_rejects_invalid_header_geometry(#[case] change: fn(&mut BTreeV2Header)) {
     let bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, 256, 1).build(Widths::EIGHT);
     let mut header = BTreeV2Header::decode_frame(&bytes, EIGHT_BYTE_WIDTHS).unwrap();
@@ -424,7 +424,7 @@ fn indexed_nodes_exclude_unused_allocation_padding(#[case] fixture: NodeFixture)
     match fixture {
         NodeFixture::Internal => {
             let child = view.child(1).unwrap().unwrap();
-            assert_eq!(child.address(), StoredAddress::new(1024));
+            assert_eq!(child.address(), RelativeAddress::new(1024));
             assert_eq!(child.total_records(), 1);
         }
         NodeFixture::Leaf => assert_eq!(view.child(0).unwrap(), None),
@@ -511,7 +511,7 @@ fn nodes_with_4_byte_addresses_parse_to_their_fields() {
         node_size: 512,
         record_size: 11,
         depth: 1,
-        root_node_address: StoredAddress::new(0x200),
+        root_node_address: RelativeAddress::new(0x200),
         num_records_in_root: 1,
         total_records: 3,
     };
@@ -537,10 +537,10 @@ fn nodes_with_4_byte_addresses_parse_to_their_fields() {
     assert_eq!(root.record_count(), 1);
     assert_eq!(root.record(0).unwrap(), &[3; 11]);
     let first = root.child(0).unwrap().unwrap();
-    assert_eq!(first.address(), StoredAddress::new(0x300));
+    assert_eq!(first.address(), RelativeAddress::new(0x300));
     assert_eq!(first.total_records(), 1);
     let second = root.child(1).unwrap().unwrap();
-    assert_eq!(second.address(), StoredAddress::new(0x400));
+    assert_eq!(second.address(), RelativeAddress::new(0x400));
     assert_eq!(second.total_records(), 1);
     let header = BTreeV2Header {
         depth: 0,

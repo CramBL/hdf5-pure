@@ -3,9 +3,9 @@
 use std::fs;
 use std::path::Path;
 
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceStrategy;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FreeSections;
 use hdf5_pure_engine::FreeSpaceManagerRole;
@@ -160,12 +160,12 @@ pub fn assert_persisted_sections(path: &Path) {
 }
 
 /// Checks stored coordinates and returns address-length pairs for comparison.
-pub(super) fn section_pairs(sections: &FreeSections<StoredAddress>) -> Vec<(u64, u64)> {
+pub(super) fn section_pairs(sections: &FreeSections<RelativeAddress>) -> Vec<(u64, u64)> {
     sections
         .sections()
         .iter()
         .map(|section| {
-            let _: StoredAddress = section.address();
+            let _: RelativeAddress = section.address();
             (section.address().get(), section.length().get())
         })
         .collect()
@@ -211,8 +211,8 @@ fn assert_manager_sections(file: &File, report: &PersistedFreeSections, bytes: &
         .iter()
         .enumerate()
         .filter_map(|(slot, &address)| match address {
-            DecodedStoredAddress::Defined(address) => Some((slot, address)),
-            DecodedStoredAddress::Undefined => None,
+            DecodedRelativeAddress::Defined(address) => Some((slot, address)),
+            DecodedRelativeAddress::Undefined => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(

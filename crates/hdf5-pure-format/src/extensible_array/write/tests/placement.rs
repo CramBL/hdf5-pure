@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
 use hdf5_pure_core::BaseAddress;
 use rstest::rstest;
 
@@ -18,7 +18,7 @@ fn placement_preserves_independent_complete_ranges(
     #[case] base: u64,
 ) {
     let planned = test_support::plan(&[32, 4, 4, 16, 10], &[4], 5, width);
-    let addresses: Vec<_> = starts.iter().copied().map(StoredAddress::new).collect();
+    let addresses: Vec<_> = starts.iter().copied().map(RelativeAddress::new).collect();
     let placed = planned.place(&addresses).unwrap();
     assert!(core::ptr::eq(placed.plan(), &planned));
     let actual: Vec<_> = placed
@@ -39,7 +39,7 @@ fn placement_preserves_independent_complete_ranges(
         assert_eq!(physical.get(), base.get() + stored.get());
         assert_eq!(base.relative(physical).unwrap(), stored);
         assert_eq!(
-            base.resolve(StoredAddress::new(stored.get() + length))
+            base.resolve(RelativeAddress::new(stored.get() + length))
                 .unwrap()
                 .get(),
             physical.get() + length
@@ -58,7 +58,7 @@ fn placement_rejects_unencodable_addresses(
     #[case] undefined: bool,
 ) {
     let planned = test_support::plan(&[32, 4, 4, 16, 10], &[4], 5, width);
-    let addresses: Vec<_> = starts.iter().copied().map(StoredAddress::new).collect();
+    let addresses: Vec<_> = starts.iter().copied().map(RelativeAddress::new).collect();
     let error = planned.place(&addresses).unwrap_err();
     if undefined {
         assert!(
@@ -89,9 +89,9 @@ fn placement_rejects_count_overlap_and_overflow() {
     );
     let error = planned
         .place(&[
-            StoredAddress::new(1_000),
-            StoredAddress::new(0),
-            StoredAddress::new(1_001),
+            RelativeAddress::new(1_000),
+            RelativeAddress::new(0),
+            RelativeAddress::new(1_001),
         ])
         .unwrap_err();
     assert!(
@@ -106,9 +106,9 @@ fn placement_rejects_count_overlap_and_overflow() {
     );
     let error = planned
         .place(&[
-            StoredAddress::new(u64::MAX - 1),
-            StoredAddress::new(0),
-            StoredAddress::new(1_000),
+            RelativeAddress::new(u64::MAX - 1),
+            RelativeAddress::new(0),
+            RelativeAddress::new(1_000),
         ])
         .unwrap_err();
     assert!(

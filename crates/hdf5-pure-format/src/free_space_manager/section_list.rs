@@ -1,10 +1,10 @@
 use alloc::format;
 use core::cmp::Ordering;
 
-use hdf5_pure_core::__private::{DecodedStoredAddress, FileRange, FileRegion};
+use hdf5_pure_core::__private::{DecodedRelativeAddress, FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::codec::{DecodeFrame, Sealed};
@@ -24,16 +24,16 @@ pub struct FreeSpaceManagerSectionListRef {
     range: FileRange,
     parse_range: FileRange,
     widths: FormatWidths,
-    owner: StoredAddress,
+    owner: RelativeAddress,
 }
 
 impl FreeSpaceManagerSectionListRef {
     pub(super) fn new(
         frame: &FreeSpaceManagerHeaderFrame,
-        header_addr: StoredAddress,
+        header_addr: RelativeAddress,
         address: PhysicalAddress,
     ) -> Result<Self, FormatError> {
-        if frame.section_list_addr() == DecodedStoredAddress::Undefined {
+        if frame.section_list_addr() == DecodedRelativeAddress::Undefined {
             return Err(FormatError::InvalidFreeSpaceManager(
                 "the header stores no section list address".into(),
             ));
@@ -177,8 +177,8 @@ impl<'a> DecodeFrame<'a> for FreeSpaceManagerSectionListView<'a> {
         }
         let owner_addr =
             match crate::width::decode_stored_address(offsets, frame, cursor.position())? {
-                DecodedStoredAddress::Defined(addr) => addr,
-                DecodedStoredAddress::Undefined => StoredAddress::undefined(offsets),
+                DecodedRelativeAddress::Defined(addr) => addr,
+                DecodedRelativeAddress::Undefined => RelativeAddress::undefined(offsets),
             };
         if owner_addr != owner {
             return Err(FormatError::InvalidFreeSpaceManager(format!(
@@ -210,7 +210,7 @@ impl Sealed for FreeSpaceManagerSectionListView<'_> {}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FreeSpaceManagerSectionListContext {
     widths: FormatWidths,
-    owner: StoredAddress,
+    owner: RelativeAddress,
     used_len: u64,
 }
 
@@ -227,10 +227,10 @@ impl FreeSpaceManagerSectionListContext {
     /// `used_len` is shorter than the prefix and trailing checksum.
     pub fn new(
         widths: FormatWidths,
-        owner: StoredAddress,
+        owner: RelativeAddress,
         used_len: u64,
     ) -> Result<Self, FormatError> {
-        if owner.get() > StoredAddress::undefined(widths.offsets).get() {
+        if owner.get() > RelativeAddress::undefined(widths.offsets).get() {
             return Err(FormatError::AddressTooLarge {
                 address: owner.get(),
                 offset_size: widths.offsets.get(),
@@ -260,7 +260,7 @@ impl FreeSpaceManagerSectionListContext {
     }
 
     /// Returns the owning manager header's base-relative address.
-    pub const fn owner(&self) -> StoredAddress {
+    pub const fn owner(&self) -> RelativeAddress {
         self.owner
     }
 

@@ -3,14 +3,14 @@
 use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::SuperblockStatusFlags;
 use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_core::UserblockSize;
@@ -179,7 +179,7 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
     let original_heaps = engine.vl_overwrite_heaps.clone();
     if !published {
         let mut superblock = engine.context.superblock().clone();
-        superblock.superblock_extension_address = Some(StoredAddress::ZERO);
+        superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
         let proposed = engine.context.propose(superblock).unwrap();
         engine.context.adopt(proposed).unwrap();
     }
@@ -473,7 +473,7 @@ fn failed_commit_restores_heap_collection_ownership_records() {
     assert!(!recorded.is_empty(), "the good round recorded nothing");
     let good_ext = s.context.superblock().superblock_extension_address;
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(StoredAddress::ZERO);
+    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
@@ -547,7 +547,7 @@ fn a_failed_commit_that_reused_free_space_leaves_the_file_intact() {
         "the deleted chunked dataset left a hole worth reusing: {free_before:?}"
     );
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(StoredAddress::ZERO);
+    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     let mut db = crate::type_builders::DatasetBuilder::new("fresh");
@@ -605,7 +605,7 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
 
     let good_ext = s.context.superblock().superblock_extension_address;
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(StoredAddress::ZERO);
+    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
@@ -1987,7 +1987,7 @@ fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(StoredAddress::ZERO);
+    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/grid"), {
@@ -2046,7 +2046,7 @@ fn a_commit_does_not_replay_a_journal_it_did_not_write() {
     s.inplace_undo
         .push((PhysicalAddress::new(nums_block), stale));
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(StoredAddress::ZERO);
+    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
@@ -2096,7 +2096,7 @@ fn a_rollback_orders_the_values_it_puts_back(
     let mut s =
         WriteEngine::open_sync_counting(&path, SyncPolicy::Always, Arc::clone(&syncs)).unwrap();
     let mut superblock = s.context.superblock().clone();
-    superblock.superblock_extension_address = Some(StoredAddress::ZERO);
+    superblock.superblock_extension_address = Some(RelativeAddress::ZERO);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     if with_overwrite {

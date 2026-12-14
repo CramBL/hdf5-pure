@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
@@ -8,7 +8,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_core::VariableLengthType;
 use hdf5_pure_format::__private::{self as format, Encode};
@@ -314,7 +314,7 @@ fn a_chunk_that_cannot_be_read_or_decoded_is_incomplete(
                 filtered_size,
                 filter_mask: 0,
             }),
-            address: Some(StoredAddress::new(chunk)),
+            address: Some(RelativeAddress::new(chunk)),
         },
         format::FormatWidths {
             offsets: format::OffsetWidth::Eight,

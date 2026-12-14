@@ -4,7 +4,7 @@ use super::block::{self, Owner};
 use super::data_block::ExtensibleArrayDataBlockRef;
 use super::elements::ExtensibleArrayElements;
 use super::secondary_block::ExtensibleArraySuperBlockRef;
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::checksum;
 use crate::codec::{DecodeFrame, Sealed};
 use crate::convert::Narrow;
@@ -22,7 +22,7 @@ pub struct ExtensibleArrayIndexBlockRef {
 }
 
 impl ExtensibleArrayIndexBlockRef {
-    pub(super) fn new(owner: Owner, address: StoredAddress) -> Result<Self, FormatError> {
+    pub(super) fn new(owner: Owner, address: RelativeAddress) -> Result<Self, FormatError> {
         Ok(Self {
             owner,
             range: FileRange::new(owner.resolve(address)?, owner.layout().index_block_len()?)?,

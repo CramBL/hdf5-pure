@@ -287,11 +287,11 @@ use core::ops::Index;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::Datatype;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_core::SuperblockStatusFlags;
 use hdf5_pure_core::SuperblockVersion;
@@ -577,7 +577,7 @@ pub struct WriteEngine {
     ///
     /// Set at open at or beyond both the recorded EOA and the physical extent. Such a session
     /// appends every allocation, retains freed extents, and publishes only through the superblock.
-    fresh_page_boundary: Option<StoredAddress>,
+    fresh_page_boundary: Option<RelativeAddress>,
     /// Per-dataset geometry cache for the immediate O(1) in-place append
     /// ([`append_inplace_gathered`](Self::append_inplace_gathered)), keyed by the dataset's resolved
     /// **object-header address** (not its path, so two hard links to one dataset
@@ -1706,20 +1706,20 @@ impl WriteEngine {
         };
         let managers: Vec<(
             Option<ManagerKind>,
-            StoredAddress,
+            RelativeAddress,
             Result<PersistedSections, FormatError>,
         )> = info
             .manager_addrs
             .iter()
             .enumerate()
             .filter_map(|(slot, &m)| match m {
-                DecodedStoredAddress::Defined(addr) => Some((slot, addr)),
-                DecodedStoredAddress::Undefined => None,
+                DecodedRelativeAddress::Defined(addr) => Some((slot, addr)),
+                DecodedRelativeAddress::Undefined => None,
             })
             .map(|(slot, addr)| {
                 let read = free_space_manager::read_persisted_sections(
                     self.opened_source().physical_view(),
-                    &[DecodedStoredAddress::Defined(addr)],
+                    &[DecodedRelativeAddress::Defined(addr)],
                 );
                 (
                     free_space_manager::manager_kind(info.strategy, slot),
@@ -1750,7 +1750,7 @@ impl WriteEngine {
                     }
                 }
                 tagged.sort_unstable_by_key(|&(_, extent)| extent.start());
-                let mut prev_end = StoredAddress::ZERO;
+                let mut prev_end = RelativeAddress::ZERO;
                 let admitted = tagged.into_iter().filter(|&(_, extent)| {
                     if extent.end() > eoa || extent.start() < prev_end {
                         return false;
@@ -1768,7 +1768,7 @@ impl WriteEngine {
             },
         ) {
             sections.sort_unstable_by_key(|section| section.addr);
-            let mut prev_end = StoredAddress::ZERO;
+            let mut prev_end = RelativeAddress::ZERO;
             let admitted = sections.into_iter().filter_map(|section| {
                 let extent = FreeExtent::new(section.addr, ByteLength::new(section.size))?;
                 if extent.end() > eoa || extent.start() < prev_end {
@@ -1896,7 +1896,7 @@ impl WriteEngine {
     fn manager_header_block(
         &self,
         widths: FormatWidths,
-        addr: StoredAddress,
+        addr: RelativeAddress,
     ) -> Option<FreeExtent> {
         let len = hdf5_pure_format::__private::free_space_manager_header_len(widths);
         let at = self.context.address_map().to_physical(addr).ok()?;
@@ -1930,10 +1930,10 @@ impl WriteEngine {
     /// [`u64::MAX`].
     fn fresh_page_boundary(
         addresses: AddressMap,
-        eoa: StoredAddress,
+        eoa: RelativeAddress,
         physical_len: u64,
         page_size: FileSpacePageSize,
-    ) -> Result<StoredAddress, FormatError> {
+    ) -> Result<RelativeAddress, FormatError> {
         let start = addresses
             .to_stored(PhysicalAddress::new(physical_len))?
             .get()
@@ -1945,7 +1945,7 @@ impl WriteEngine {
                     offset: start,
                     length: page_size.get(),
                 })?;
-        let boundary = StoredAddress::new(boundary);
+        let boundary = RelativeAddress::new(boundary);
         addresses.to_physical(boundary)?;
         Ok(boundary)
     }
@@ -1955,7 +1955,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`FormatError::AddressBelowBase`] if the image ends below the base address.
-    fn end_of_allocation(&self) -> Result<StoredAddress, FormatError> {
+    fn end_of_allocation(&self) -> Result<RelativeAddress, FormatError> {
         self.context
             .address_map()
             .to_stored(PhysicalAddress::new(self.image.len()))
@@ -2509,7 +2509,7 @@ impl WriteEngine {
     fn write_tail_block(
         &mut self,
         region: FreeExtent,
-        addr: StoredAddress,
+        addr: RelativeAddress,
         bytes: &[u8],
     ) -> Result<(), Error> {
         let size = region
@@ -2765,7 +2765,7 @@ impl WriteEngine {
         &mut self,
         len: u64,
         class: AllocationClass,
-        build: impl FnOnce(StoredAddress) -> Result<(Vec<u8>, T), Error>,
+        build: impl FnOnce(RelativeAddress) -> Result<(Vec<u8>, T), Error>,
     ) -> Result<(u64, T), Error> {
         let at = self.reserve(len, class)?;
         let (bytes, extra) = build(
@@ -2977,7 +2977,7 @@ fn screen_resolved_references(
     // address, so the element size is at least 8.
     for reference in slots.stored_references(raw) {
         let (_, stored) = reference?;
-        if let Some(refusal) = invalidated.refusal(StoredAddress::new(stored)) {
+        if let Some(refusal) = invalidated.refusal(RelativeAddress::new(stored)) {
             return Err(Error::EditUnsupported(refusal));
         }
     }

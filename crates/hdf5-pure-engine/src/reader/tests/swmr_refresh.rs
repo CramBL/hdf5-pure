@@ -791,8 +791,9 @@ fn write_v3_file_with_sohm_table(path: &Path) -> u64 {
         .build();
     bytes.extend_from_slice(&extension);
 
-    block.superblock_extension_address =
-        Some(StoredAddress::new(u64::try_from(extension_offset).unwrap()));
+    block.superblock_extension_address = Some(RelativeAddress::new(
+        u64::try_from(extension_offset).unwrap(),
+    ));
     block.eof_address = u64::try_from(bytes.len()).unwrap();
     let header = write::Superblock::new(&block).unwrap().to_bytes().unwrap();
     bytes[..header.len()].copy_from_slice(&header);

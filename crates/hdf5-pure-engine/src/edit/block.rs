@@ -6,7 +6,7 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::AddressRange;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_space::__private::{Extent, ReservationPlacement, ReservationRequest};
 
@@ -80,7 +80,7 @@ impl PlannedBlock {
     pub(super) fn within(
         addresses: AddressMap,
         allocation: Extent,
-        address: StoredAddress,
+        address: RelativeAddress,
         request: BlockRequest,
     ) -> Result<Self, FormatError> {
         let encoding = AddressRange::new(address, request.encoded_length().get())?;

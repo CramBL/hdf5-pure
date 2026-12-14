@@ -7,7 +7,7 @@ use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DataspaceType;
 use hdf5_pure_format::__private::FormatWidths;
@@ -565,7 +565,7 @@ impl PreparedStorage {
     /// references are already resolved, or propagates the first error from `resolve`.
     pub(crate) fn resolve_object_references<E: From<FormatError>>(
         &mut self,
-        resolve: impl FnMut(&ObjectRefTarget) -> Result<StoredAddress, E>,
+        resolve: impl FnMut(&ObjectRefTarget) -> Result<RelativeAddress, E>,
     ) -> Result<(), E> {
         self.elements_mut()?
             .bytes_mut()?
@@ -863,7 +863,7 @@ impl PreparedBytes {
 
     fn resolve_object_references<E: From<FormatError>>(
         &mut self,
-        mut resolve: impl FnMut(&ObjectRefTarget) -> Result<StoredAddress, E>,
+        mut resolve: impl FnMut(&ObjectRefTarget) -> Result<RelativeAddress, E>,
     ) -> Result<(), E> {
         let Some(patches) = self.reference_targets.as_deref() else {
             return Err(
@@ -933,11 +933,11 @@ mod tests {
     use core::num::NonZeroUsize;
     use core::panic::AssertUnwindSafe;
 
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     use hdf5_pure_core::FillTime;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::ChunkedLayoutFlags;
     use rstest::rstest;
 
@@ -1022,7 +1022,7 @@ mod tests {
             object.then(|| {
                 vec![ObjectRefPatch {
                     byte_offset: 0,
-                    target: ObjectRefTarget::Raw(StoredAddress::new(0x1234)),
+                    target: ObjectRefTarget::Raw(RelativeAddress::new(0x1234)),
                 }]
             }),
             (!object).then(|| VlStringStaging {
@@ -1092,7 +1092,7 @@ mod tests {
             false,
             Some(vec![ObjectRefPatch {
                 byte_offset: 16,
-                target: ObjectRefTarget::Raw(StoredAddress::new(0x1111)),
+                target: ObjectRefTarget::Raw(RelativeAddress::new(0x1111)),
             }]),
             Some(VlStringStaging {
                 collections: vec![vec![9, 8]],

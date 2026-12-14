@@ -1,5 +1,5 @@
 use hdf5_pure::{
-    File, FileBuilder, FormatError, OffsetWidth, PhysicalAddress, StoredAddress, UserblockSize,
+    File, FileBuilder, FormatError, OffsetWidth, PhysicalAddress, RelativeAddress, UserblockSize,
 };
 use rstest::rstest;
 
@@ -60,7 +60,7 @@ fn file_address_conversions_use_the_opened_signature(
     let last = PhysicalAddress::new(u64::MAX - 1);
     let stored_last = file.relative_address(last).unwrap();
     assert_eq!(file.resolve_address(stored_last).unwrap(), last);
-    let undefined = StoredAddress::undefined(file.superblock().offset_size);
+    let undefined = RelativeAddress::undefined(file.superblock().offset_size);
     assert_eq!(
         file.resolve_address(undefined).unwrap_err(),
         FormatError::DefinedAddressIsUndefined {
@@ -68,7 +68,7 @@ fn file_address_conversions_use_the_opened_signature(
             offset_size: file.superblock().offset_size.get(),
         }
     );
-    let narrow_marker = StoredAddress::undefined(OffsetWidth::Two);
+    let narrow_marker = RelativeAddress::undefined(OffsetWidth::Two);
     assert_eq!(
         file.resolve_address(narrow_marker).unwrap(),
         PhysicalAddress::new(u64::try_from(signature).unwrap() + 0xffff)

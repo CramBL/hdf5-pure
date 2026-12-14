@@ -8,8 +8,8 @@ mod tests {
     #[cfg(feature = "std")]
     use std::io::Cursor;
 
-    use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, StoredAddressExt};
-    use hdf5_pure_core::{BaseAddress, StoredAddress};
+    use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, RelativeAddressExt};
+    use hdf5_pure_core::{BaseAddress, RelativeAddress};
     use hdf5_pure_metadata::__private::{AddressMap, ImageBounds};
     use rstest::rstest;
 
@@ -46,19 +46,21 @@ mod tests {
         }
     }
 
-    fn assert_span_bytes(source: &impl ReadAt<StoredAddress>) {
-        let mut reader =
-            ChunkSpanReader::new([(StoredAddress::new(0), 4u32), (StoredAddress::new(4), 4)])
-                .unwrap();
+    fn assert_span_bytes(source: &impl ReadAt<RelativeAddress>) {
+        let mut reader = ChunkSpanReader::new([
+            (RelativeAddress::new(0), 4u32),
+            (RelativeAddress::new(4), 4),
+        ])
+        .unwrap();
         assert_eq!(
             reader
-                .chunk_bytes(source, StoredAddress::new(0), 4)
+                .chunk_bytes(source, RelativeAddress::new(0), 4)
                 .unwrap(),
             &[9, 8, 7, 6]
         );
         assert_eq!(
             reader
-                .chunk_bytes(source, StoredAddress::new(4), 4)
+                .chunk_bytes(source, RelativeAddress::new(4), 4)
                 .unwrap(),
             &[5, 4, 3, 2]
         );

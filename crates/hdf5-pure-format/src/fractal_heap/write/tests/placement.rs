@@ -1,6 +1,6 @@
 use rstest::rstest;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{RelativeAddress, RelativeAddressExt};
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapGeometry;
 use crate::fractal_heap::write::ManagedHeapPlan;
@@ -18,7 +18,11 @@ fn invalid_relocation_addresses_are_rejected(
 ) {
     let plan = ManagedHeapPlan::attributes(&[1], width).unwrap();
     let error = plan
-        .serialize(&[&[0]], StoredAddress::new(base), StoredAddress::new(owner))
+        .serialize(
+            &[&[0]],
+            RelativeAddress::new(base),
+            RelativeAddress::new(owner),
+        )
         .unwrap_err();
     match (width, base, owner) {
         (OffsetWidth::Two, 0, _) => assert!(
@@ -64,7 +68,7 @@ fn invalid_relocation_addresses_are_rejected(
 #[case::eight(OffsetWidth::Eight)]
 fn undefined_roots_are_rejected_at_the_encoding_width(#[case] width: OffsetWidth) {
     let plan = ManagedHeapPlan::attributes(&[1], width).unwrap();
-    let address = StoredAddress::undefined(width);
+    let address = RelativeAddress::undefined(width);
     let error = plan.root_address(address).unwrap_err();
     assert!(
         matches!(error, FormatError::DefinedAddressIsUndefined { address: value, offset_size } if value == address.get() && offset_size == width.get()),
@@ -79,7 +83,7 @@ fn root_address_addition_is_checked_for_nested_indirect_blocks() {
     let root_offset = plan.indirects.last().unwrap().region_offset;
     assert!(root_offset > 1);
     let error = plan
-        .root_address(StoredAddress::new(u64::MAX - 1))
+        .root_address(RelativeAddress::new(u64::MAX - 1))
         .unwrap_err();
     assert!(
         matches!(error, FormatError::OffsetOverflow { offset, length } if offset == u64::MAX - 1 && length == root_offset),

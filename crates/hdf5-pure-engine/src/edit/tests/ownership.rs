@@ -1,13 +1,13 @@
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
-use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::OffsetWidth;
 use hdf5_pure_format::__private::{self as format, Encode};
@@ -330,8 +330,8 @@ fn inconsistent_heap_ownership_is_returned_as_a_typed_error() {
     let info = AttributeInfoMessage::new(
         OffsetWidth::Eight,
         None,
-        DecodedStoredAddress::Defined(StoredAddress::new(heap_address)),
-        DecodedStoredAddress::Undefined,
+        DecodedRelativeAddress::Defined(RelativeAddress::new(heap_address)),
+        DecodedRelativeAddress::Undefined,
         AttributeCreationOrderIndex::Absent,
     )
     .unwrap();
@@ -492,8 +492,8 @@ fn attribute_heap_at_superblock() -> Vec<u8> {
     AttributeInfoMessage::new(
         OffsetWidth::Eight,
         None,
-        DecodedStoredAddress::Defined(StoredAddress::new(0)),
-        DecodedStoredAddress::Undefined,
+        DecodedRelativeAddress::Defined(RelativeAddress::new(0)),
+        DecodedRelativeAddress::Undefined,
         AttributeCreationOrderIndex::Absent,
     )
     .unwrap()

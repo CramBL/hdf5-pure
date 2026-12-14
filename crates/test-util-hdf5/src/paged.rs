@@ -2,13 +2,13 @@
 
 use std::path::Path;
 
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileBuilder;
@@ -72,7 +72,7 @@ pub fn write_small_large_i32(path: &Path, page_size: u64) {
 ///
 /// ```
 /// use hdf5_pure_engine::File;
-/// use hdf5_pure_core::StoredAddress;
+/// use hdf5_pure_core::RelativeAddress;
 /// use test_util_hdf5::paged;
 ///
 /// # let dir = tempfile::tempdir()?;
@@ -84,7 +84,7 @@ pub fn write_small_large_i32(path: &Path, page_size: u64) {
 /// test_util_hdf5::assert_free_sections!(
 ///     report.free_sections(),
 ///     &[(477, 35), (565, 459)],
-///     StoredAddress,
+///     RelativeAddress,
 /// );
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -184,8 +184,8 @@ pub fn assert_consistent(path: &Path, page_size: u64) {
     assert_eq!(info.page_size.get(), page_size);
     assert_eq!(
         info.eoa_pre_fsm,
-        Some(hdf5_pure_core::DecodedStoredAddress::Defined(
-            StoredAddress::new(eoa)
+        Some(hdf5_pure_core::DecodedRelativeAddress::Defined(
+            RelativeAddress::new(eoa)
         )),
         "EOA == file size less the userblock"
     );
@@ -193,7 +193,7 @@ pub fn assert_consistent(path: &Path, page_size: u64) {
     let free = file.persisted_free_sections().unwrap().unwrap();
     let mut previous_end = 0u64;
     for section in free.free_sections().sections() {
-        let _: StoredAddress = section.address();
+        let _: RelativeAddress = section.address();
         assert!(
             section.address().get() >= previous_end,
             "sections do not overlap"

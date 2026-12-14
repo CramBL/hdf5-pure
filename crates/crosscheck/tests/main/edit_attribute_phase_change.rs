@@ -5,7 +5,7 @@ use std::path::Path;
 use std::str::FromStr;
 
 use hdf5_pure::{AttrValue, Error, File, FormatError, MessageType, PhysicalAddress};
-use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
+use hdf5_pure_core::__private::{BaseAddressExt, RelativeAddressExt};
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::{
@@ -847,7 +847,7 @@ fn repack_preserves_vlen_committed_types_and_nonlexical_creation_order(
         settings = file.file_space_settings().unwrap();
         if session.userblock() {
             assert_eq!(
-                file.resolve_address(hdf5_pure::StoredAddress::ZERO)
+                file.resolve_address(hdf5_pure::RelativeAddress::ZERO)
                     .unwrap()
                     .get(),
                 USERBLOCK_BYTES
@@ -1491,7 +1491,7 @@ fn assert_lifecycle_with_indices(
             .into_value();
         if let Some(heap) = info.fractal_heap_address() {
             let base = usize::try_from(
-                file.resolve_address(hdf5_pure::StoredAddress::ZERO)
+                file.resolve_address(hdf5_pure::RelativeAddress::ZERO)
                     .unwrap()
                     .get(),
             )
@@ -1753,7 +1753,7 @@ fn read_named_header(
             lengths: superblock.length_size,
         },
         BaseAddress::new(
-            file.resolve_address(hdf5_pure::StoredAddress::ZERO)
+            file.resolve_address(hdf5_pure::RelativeAddress::ZERO)
                 .unwrap()
                 .get(),
         ),

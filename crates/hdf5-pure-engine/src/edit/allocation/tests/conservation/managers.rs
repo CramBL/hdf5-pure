@@ -6,7 +6,7 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::FreeSpaceManagerHeaderRef;
@@ -161,7 +161,7 @@ fn supplied_manager_bytes_and_physical_truncation_have_distinct_errors(
     let frame = reference.parse(region(&bytes, header_range)).unwrap();
     let list = frame
         .section_list_ref(
-            hdf5_pure_core::StoredAddress::new(u64::try_from(manager.header).unwrap()),
+            hdf5_pure_core::RelativeAddress::new(u64::try_from(manager.header).unwrap()),
             PhysicalAddress::new(u64::try_from(manager.list).unwrap()),
         )
         .unwrap();

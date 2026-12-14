@@ -1,7 +1,7 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::MessageType;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
@@ -32,7 +32,7 @@ fn reader_converts_the_links_libhdf5_writes_in_a_symbol_table_group() {
         .map(|(name, link)| {
             let target = match link {
                 NativeLink::Hard { address } => OwnedLinkTarget::Hard {
-                    object_header_address: StoredAddress::new(address),
+                    object_header_address: RelativeAddress::new(address),
                 },
                 NativeLink::Soft { target } => OwnedLinkTarget::soft(target.into_bytes()),
                 NativeLink::External {

@@ -16,7 +16,7 @@ use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 #[cfg(doc)]
 use hdf5_pure_core::Superblock;
 use hdf5_pure_metadata::__private::ImageFormat;
@@ -128,7 +128,7 @@ impl ReusableSpaceStatsExt for ReusableSpaceStats {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PersistedFreeSections {
     managers: Vec<FreeSpaceManagerSections>,
-    free_sections: FreeSections<StoredAddress>,
+    free_sections: FreeSections<RelativeAddress>,
     manager_metadata_bytes: u64,
 }
 
@@ -143,7 +143,7 @@ impl PersistedFreeSections {
     /// Returns the combined sections of every defined manager.
     ///
     /// The count and byte total equal the sums of the per-manager counts and byte totals.
-    pub const fn free_sections(&self) -> &FreeSections<StoredAddress> {
+    pub const fn free_sections(&self) -> &FreeSections<RelativeAddress> {
         &self.free_sections
     }
 
@@ -287,9 +287,9 @@ impl PersistedManagerSet {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FreeSpaceManagerSections {
     slot: usize,
-    address: StoredAddress,
+    address: RelativeAddress,
     role: FreeSpaceManagerRole,
-    free_sections: FreeSections<StoredAddress>,
+    free_sections: FreeSections<RelativeAddress>,
     metadata_bytes: u64,
 }
 
@@ -305,7 +305,7 @@ impl FreeSpaceManagerSections {
     }
 
     /// Returns the manager header address relative to the HDF5 base address.
-    pub const fn address(&self) -> StoredAddress {
+    pub const fn address(&self) -> RelativeAddress {
         self.address
     }
 
@@ -314,8 +314,8 @@ impl FreeSpaceManagerSections {
         self.role
     }
 
-    /// Returns this manager's sections in stored, base-relative coordinates.
-    pub const fn free_sections(&self) -> &FreeSections<StoredAddress> {
+    /// Returns this manager's sections in base-relative coordinates.
+    pub const fn free_sections(&self) -> &FreeSections<RelativeAddress> {
         &self.free_sections
     }
 
@@ -373,7 +373,7 @@ impl From<PersistedManagerRole> for FreeSpaceManagerRole {
 ///
 /// `File::reusable_free_sections` returns sections with
 /// [`PhysicalAddress`] offsets for an editing session. [`PersistedFreeSections`] contains
-/// base-relative [`StoredAddress`] sections read from storage.
+/// base-relative [`RelativeAddress`] sections read from storage.
 /// Sections are disjoint, and adjacent sections are permitted. The byte total is the checked
 /// sum of the section lengths.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -436,21 +436,21 @@ impl<A: Address> FreeSectionsExt<A> for FreeSections<A> {
 
 /// A free byte range with a positive length and a representable exclusive end address.
 ///
-/// Persisted sections use [`StoredAddress`], relative to the opened image's effective base.
+/// Persisted sections use [`RelativeAddress`], relative to the opened image's effective base.
 /// Session-reusable sections use [`PhysicalAddress`], measured from the beginning of the source.
 /// Both ends retain the address type of the section.
 ///
 /// # Examples
 ///
-/// Passing a stored address as a physical address is a type error:
+/// Passing a relative address as a physical address is a type error:
 ///
 /// ```compile_fail,E0308
-/// use hdf5_pure_core::{PhysicalAddress, StoredAddress};
+/// use hdf5_pure_core::{PhysicalAddress, RelativeAddress};
 /// use hdf5_pure_engine::FreeSection;
 ///
 /// fn expects_physical(_: PhysicalAddress) {}
 ///
-/// fn invalid(section: &FreeSection<StoredAddress>) {
+/// fn invalid(section: &FreeSection<RelativeAddress>) {
 ///     expects_physical(section.address());
 /// }
 /// ```
@@ -526,9 +526,9 @@ impl<A: Address> FreeSectionExt<A> for FreeSection<A> {
 }
 
 const _: () = {
-    assert!(mem::size_of::<FreeSection<StoredAddress>>() == 16);
+    assert!(mem::size_of::<FreeSection<RelativeAddress>>() == 16);
     assert!(mem::size_of::<FreeSection<PhysicalAddress>>() == 16);
-    assert!(mem::size_of::<Option<FreeSection<StoredAddress>>>() == 16);
+    assert!(mem::size_of::<Option<FreeSection<RelativeAddress>>>() == 16);
     assert!(mem::size_of::<Option<FreeSection<PhysicalAddress>>>() == 16);
 };
 
@@ -542,11 +542,11 @@ mod tests {
     use hdf5_pure_core::__private::BaseAddressExt;
     #[cfg(feature = "std")]
     use hdf5_pure_core::__private::FileSpaceInfoFields;
-    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::__private::RelativeAddressExt;
     #[cfg(feature = "std")]
     use hdf5_pure_core::BaseAddress;
     #[cfg(feature = "std")]
-    use hdf5_pure_core::DecodedStoredAddress;
+    use hdf5_pure_core::DecodedRelativeAddress;
     #[cfg(feature = "std")]
     use hdf5_pure_core::FileSpacePageSize;
     #[cfg(feature = "std")]
@@ -592,7 +592,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::stored(StoredAddress::new)]
+    #[case::stored(RelativeAddress::new)]
     #[case::physical(PhysicalAddress::new)]
     fn section_lengths_and_ends_are_checked<A: Address + Debug>(#[case] address: fn(u64) -> A) {
         assert_eq!(
@@ -612,7 +612,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::stored(StoredAddress::new)]
+    #[case::stored(RelativeAddress::new)]
     #[case::physical(PhysicalAddress::new)]
     fn collection_totals_are_checked_before_overlaps<A: Address + Debug>(
         #[case] address: fn(u64) -> A,
@@ -631,7 +631,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::stored(StoredAddress::new)]
+    #[case::stored(RelativeAddress::new)]
     #[case::physical(PhysicalAddress::new)]
     fn collections_sort_sections_and_permit_adjacency<A: Address + Debug>(
         #[case] address: fn(u64) -> A,
@@ -650,8 +650,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::stored_overlap(StoredAddress::new, 20, 5)]
-    #[case::stored_duplicate(StoredAddress::new, 10, 20)]
+    #[case::stored_overlap(RelativeAddress::new, 20, 5)]
+    #[case::stored_duplicate(RelativeAddress::new, 10, 20)]
     #[case::physical_overlap(PhysicalAddress::new, 20, 5)]
     #[case::physical_duplicate(PhysicalAddress::new, 10, 20)]
     fn collections_reject_overlaps<A: Address + Debug>(
@@ -674,12 +674,12 @@ mod tests {
 
     #[test]
     fn section_accessors_preserve_address_types() {
-        let stored = FreeSection::new(StoredAddress::new(10), 20).unwrap();
-        let stored_start: StoredAddress = stored.address();
-        let stored_end: StoredAddress = stored.end_address();
+        let stored = FreeSection::new(RelativeAddress::new(10), 20).unwrap();
+        let stored_start: RelativeAddress = stored.address();
+        let stored_end: RelativeAddress = stored.end_address();
         assert_eq!(
             (stored_start, stored.length().get(), stored_end),
-            (StoredAddress::new(10), 20, StoredAddress::new(30))
+            (RelativeAddress::new(10), 20, RelativeAddress::new(30))
         );
         let physical = FreeSection::new(PhysicalAddress::new(u64::MAX - 20), 20).unwrap();
         let physical_start: PhysicalAddress = physical.address();
@@ -732,10 +732,10 @@ mod tests {
         assert_eq!((*manager_slot, header_address.get()), (0, 64));
         assert_eq!(
             *section_list_address,
-            (fail_at != Some(64)).then_some(StoredAddress::new(146))
+            (fail_at != Some(64)).then_some(RelativeAddress::new(146))
         );
         if matches!(failure, AcquisitionFailure::Extent) {
-            assert_eq!(*section, Some((StoredAddress::new(1000), 32)));
+            assert_eq!(*section, Some((RelativeAddress::new(1000), 32)));
             let Error::Format(FormatError::InvalidFreeSpaceManager(reason)) = &**source else {
                 panic!("{source:?}");
             };
@@ -808,17 +808,17 @@ mod tests {
         let (header, list) = format::serialize_free_space_manager(
             widths,
             &[StoredSection {
-                addr: StoredAddress::new(1000),
+                addr: RelativeAddress::new(1000),
                 size: 32,
             }],
-            StoredAddress::new(512),
-            StoredAddress::new(594),
+            RelativeAddress::new(512),
+            RelativeAddress::new(594),
             format::SECTION_CLASS_SIMPLE,
         )
         .unwrap();
         bytes[512..594].copy_from_slice(&header);
         bytes[594..594 + list.len()].copy_from_slice(&list);
-        info.manager_addrs[7] = DecodedStoredAddress::Defined(StoredAddress::new(512));
+        info.manager_addrs[7] = DecodedRelativeAddress::Defined(RelativeAddress::new(512));
         let error = PersistedManagerSet::read(
             &Acquisition {
                 bytes,
@@ -849,8 +849,8 @@ mod tests {
             (
                 7,
                 512,
-                Some(StoredAddress::new(594)),
-                Some((StoredAddress::new(1000), 32))
+                Some(RelativeAddress::new(594)),
+                Some((RelativeAddress::new(1000), 32))
             )
         );
         let crate::error::Error::Format(FormatError::InvalidFreeSpaceManager(reason)) = *source
@@ -870,8 +870,8 @@ mod tests {
         address: u64,
         length: u64,
     ) -> (Vec<u8>, FileSpaceInfo) {
-        let header_address = StoredAddress::new(64);
-        let list_address = StoredAddress::new(64 + format::free_space_manager_header_len(widths));
+        let header_address = RelativeAddress::new(64);
+        let list_address = RelativeAddress::new(64 + format::free_space_manager_header_len(widths));
         let (header, list) = if widths.offsets.get() == 8 && widths.lengths.get() == 8 {
             test_util::free_space::raw_manager_eight(
                 header_address.get(),
@@ -882,7 +882,7 @@ mod tests {
             format::serialize_free_space_manager(
                 widths,
                 &[StoredSection {
-                    addr: StoredAddress::new(address),
+                    addr: RelativeAddress::new(address),
                     size: length,
                 }],
                 header_address,
@@ -896,8 +896,8 @@ mod tests {
         bytes[at..at + header.len()].copy_from_slice(&header);
         bytes[at + header.len()..at + header.len() + list.len()].copy_from_slice(&list);
         let mut manager_addrs =
-            vec![DecodedStoredAddress::Undefined; format::NUM_FILE_FSM_MANAGERS];
-        manager_addrs[0] = DecodedStoredAddress::Defined(header_address);
+            vec![DecodedRelativeAddress::Undefined; format::NUM_FILE_FSM_MANAGERS];
+        manager_addrs[0] = DecodedRelativeAddress::Defined(header_address);
         let info = FileSpaceInfoFields {
             strategy: FileSpaceStrategy::FsmAggr,
             persist: true,

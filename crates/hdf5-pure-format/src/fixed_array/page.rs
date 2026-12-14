@@ -150,16 +150,16 @@ impl FixedArrayPageRef {
     ///
     /// ```
     /// use core::num::NonZeroUsize;
-    /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, StoredAddress};
-    /// use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAddressExt};
+    /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, RelativeAddress};
+    /// use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, RelativeAddressExt};
     /// use hdf5_pure_format::{__private as format, FormatError};
     ///
     /// let widths = format::FormatWidths::from_sizes(2, 4)?;
     /// let placed = format::FixedArrayPlan::new(10, 16, widths, false)?.with_page_bits(2)?
-    ///     .place(StoredAddress::new(64), StoredAddress::new(256))?;
+    ///     .place(RelativeAddress::new(64), RelativeAddress::new(256))?;
     /// let bytes = placed.serialize_header()?;
     /// let locator = format::FixedArrayHeaderLocator::new(
-    ///     widths, BaseAddress::ZERO, StoredAddress::new(64),
+    ///     widths, BaseAddress::ZERO, RelativeAddress::new(64),
     /// );
     /// let header = locator.parse(FileRegion::new(
     ///     FileRange::new(PhysicalAddress::new(64), bytes.len() as u64)?, &bytes,
@@ -177,7 +177,7 @@ impl FixedArrayPageRef {
     /// let page = block.page_for_slot(9)?.unwrap();
     /// let window = page.window(9, NonZeroUsize::MIN)?.unwrap();
     /// let record = format::ChunkRecord {
-    ///     address: StoredAddress::new(0x1234), stored_size: 16, filter_mask: 0,
+    ///     address: RelativeAddress::new(0x1234), stored_size: 16, filter_mask: 0,
     /// };
     /// let mut output = Vec::new();
     /// page.emit_records::<FormatError>(&window, &[Some(record)], |bytes| {

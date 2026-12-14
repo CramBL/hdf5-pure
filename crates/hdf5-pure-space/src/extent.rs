@@ -3,17 +3,17 @@ use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonEmptyRange;
-use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{AddressRange, FileSpacePageSize, StoredAddress};
+use hdf5_pure_core::__private::RelativeAddressExt;
+use hdf5_pure_core::{AddressRange, FileSpacePageSize, RelativeAddress};
 
-/// A nonempty interval of stored HDF5 addresses.
+/// A nonempty interval of relative HDF5 addresses.
 ///
-/// The start is inclusive and the end is exclusive. Both endpoints are [`StoredAddress`] values
+/// The start is inclusive and the end is exclusive. Both endpoints are [`RelativeAddress`] values
 /// relative to the file's address base. Construction rejects empty intervals and exclusive ends
 /// beyond [`u64::MAX`].
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Extent {
-    range: NonEmptyRange<StoredAddress>,
+    range: NonEmptyRange<RelativeAddress>,
 }
 
 impl Extent {
@@ -22,11 +22,11 @@ impl Extent {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::__private::{ByteLength, StoredAddressExt};
-    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_core::__private::{ByteLength, RelativeAddressExt};
+    /// use hdf5_pure_core::RelativeAddress;
     /// use hdf5_pure_space::__private::Extent;
     ///
-    /// let start = StoredAddress::new(512);
+    /// let start = RelativeAddress::new(512);
     /// let extent = Extent::new(start, ByteLength::new(32)).unwrap();
     /// assert_eq!(extent.start(), start);
     /// assert_eq!(extent.end(), start.checked_add(32).unwrap());
@@ -34,7 +34,7 @@ impl Extent {
     /// assert_eq!(Extent::new(start, ByteLength::new(0)), None);
     /// ```
     ///
-    /// A physical position cannot be used as a stored address:
+    /// A physical position cannot be used as a relative address:
     ///
     /// ```compile_fail,E0308
     /// use hdf5_pure_core::__private::ByteLength;
@@ -43,7 +43,7 @@ impl Extent {
     ///
     /// let _ = Extent::new(PhysicalAddress::new(512), ByteLength::new(32));
     /// ```
-    pub fn new(start: StoredAddress, len: ByteLength) -> Option<Self> {
+    pub fn new(start: RelativeAddress, len: ByteLength) -> Option<Self> {
         Some(Self {
             range: NonEmptyRange::new(start, NonZeroU64::new(len.get())?).ok()?,
         })
@@ -51,17 +51,17 @@ impl Extent {
 
     /// Returns the nonempty interval from `start` to `end`, or `None` if `end` is at or before
     /// `start`.
-    pub fn between(start: StoredAddress, end: StoredAddress) -> Option<Self> {
+    pub fn between(start: RelativeAddress, end: RelativeAddress) -> Option<Self> {
         Self::new(start, ByteLength::new(end.checked_distance_from(start)?))
     }
 
     /// Returns the first byte of the extent.
-    pub const fn start(self) -> StoredAddress {
+    pub const fn start(self) -> RelativeAddress {
         self.range.start()
     }
 
     /// Returns one past the last byte of the extent.
-    pub fn end(self) -> StoredAddress {
+    pub fn end(self) -> RelativeAddress {
         self.range.end()
     }
 
@@ -104,7 +104,7 @@ impl Extent {
     }
 
     /// Returns the checked interval with the same stored endpoints and positive length.
-    pub fn range(self) -> AddressRange<StoredAddress> {
+    pub fn range(self) -> AddressRange<RelativeAddress> {
         self.range.range()
     }
 
@@ -140,8 +140,8 @@ impl Extent {
         if align.is_zero() {
             return None;
         }
-        let start = StoredAddress::new(self.start().get().checked_next_multiple_of(align.get())?);
-        let end = StoredAddress::new((self.end().get() / align.get()) * align.get());
+        let start = RelativeAddress::new(self.start().get().checked_next_multiple_of(align.get())?);
+        let end = RelativeAddress::new((self.end().get() / align.get()) * align.get());
         Self::between(start, end)
     }
 }
@@ -154,8 +154,8 @@ const _: () = {
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::{AddressRange, StoredAddress};
+    use hdf5_pure_core::__private::RelativeAddressExt;
+    use hdf5_pure_core::{AddressRange, RelativeAddress};
     use rstest::rstest;
 
     use super::Extent;
@@ -163,7 +163,7 @@ mod tests {
     #[test]
     fn extent_rejects_zero_length() {
         assert_eq!(
-            Extent::new(StoredAddress::new(100), ByteLength::new(0)),
+            Extent::new(RelativeAddress::new(100), ByteLength::new(0)),
             None
         );
     }
@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn extent_rejects_a_range_crossing_u64_max() {
         assert_eq!(
-            Extent::new(StoredAddress::new(u64::MAX - 4), ByteLength::new(5)),
+            Extent::new(RelativeAddress::new(u64::MAX - 4), ByteLength::new(5)),
             None
         );
     }
@@ -185,10 +185,10 @@ mod tests {
         #[case] length: u64,
         #[case] end: u64,
     ) {
-        let start = StoredAddress::new(start);
-        let end = StoredAddress::new(end);
+        let start = RelativeAddress::new(start);
+        let end = RelativeAddress::new(end);
         let extent = Extent::new(start, ByteLength::new(length)).unwrap();
-        let range: AddressRange<StoredAddress> = extent.range();
+        let range: AddressRange<RelativeAddress> = extent.range();
         assert_eq!(extent.start(), start);
         assert_eq!(extent.end(), end);
         assert_eq!(extent.len(), ByteLength::new(length));
@@ -204,7 +204,7 @@ mod tests {
     #[case::reversed_maximum(u64::MAX, 0)]
     fn extent_endpoints_reject_empty_and_reversed_intervals(#[case] start: u64, #[case] end: u64) {
         assert_eq!(
-            Extent::between(StoredAddress::new(start), StoredAddress::new(end)),
+            Extent::between(RelativeAddress::new(start), RelativeAddress::new(end)),
             None
         );
     }
@@ -212,18 +212,18 @@ mod tests {
     #[test]
     fn extents_adjoin_at_an_exact_boundary() {
         assert!(
-            Extent::new(StoredAddress::new(100), ByteLength::new(50))
+            Extent::new(RelativeAddress::new(100), ByteLength::new(50))
                 .unwrap()
-                .adjoins(Extent::new(StoredAddress::new(150), ByteLength::new(25)).unwrap())
+                .adjoins(Extent::new(RelativeAddress::new(150), ByteLength::new(25)).unwrap())
         );
     }
 
     #[test]
     fn extents_with_a_one_byte_gap_do_not_adjoin() {
         assert!(
-            !Extent::new(StoredAddress::new(100), ByteLength::new(50))
+            !Extent::new(RelativeAddress::new(100), ByteLength::new(50))
                 .unwrap()
-                .adjoins(Extent::new(StoredAddress::new(151), ByteLength::new(25)).unwrap())
+                .adjoins(Extent::new(RelativeAddress::new(151), ByteLength::new(25)).unwrap())
         );
     }
 }

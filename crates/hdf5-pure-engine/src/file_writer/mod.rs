@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileSpaceSettingsExt;
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::RelativeAddressExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
@@ -21,7 +21,7 @@ use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::SuperblockStatus;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::AttributeInfoMessage;
@@ -208,7 +208,7 @@ pub fn build_dataset_oh(
     dt: &Datatype,
     dt_location: &DatatypeLocation,
     ds: &Dataspace,
-    data_addr: StoredAddress,
+    data_addr: RelativeAddress,
     data_size: u64,
     attrs: &[AttributeMessage],
     attr_info: Option<&AttributeInfoMessage>,
@@ -453,7 +453,7 @@ fn group_header<'a>(
 fn dense_links_image(
     widths: FormatWidths,
     links: &[LinkMessage],
-    (address, reserved): (StoredAddress, ByteLength),
+    (address, reserved): (RelativeAddress, ByteLength),
     phase_change: GroupPhaseChange,
 ) -> Result<DenseLinkImage, FormatError> {
     let plan = dense_links_plan(widths, links, phase_change)?
@@ -622,7 +622,7 @@ fn link_name(name: String) -> Result<LinkNameBuf, FormatError> {
 
 /// Returns a hard Link message that binds `name` to the object header at `addr`, with no creation
 /// index.
-pub fn make_link(name: &str, addr: StoredAddress) -> LinkMessage {
+pub fn make_link(name: &str, addr: RelativeAddress) -> LinkMessage {
     LinkMessage {
         name: name.to_string(),
         link_target: LinkTarget::Hard {
@@ -728,7 +728,7 @@ fn select_attribute_storage(
 ///
 /// The writer sizes headers with [`write::DenseAttrs::attribute_info_for_heap`] before reserving
 /// their space. The message length is independent of the chosen heap address.
-const DUMMY_DENSE_BASE: StoredAddress = StoredAddress::ZERO;
+const DUMMY_DENSE_BASE: RelativeAddress = RelativeAddress::ZERO;
 
 /// Constructs compact Attribute Info with the supplied creation-order metadata.
 ///
@@ -756,7 +756,7 @@ fn compact_attribute_info(
 /// specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#sec_fmt4_appendixa
-pub(crate) const UNDEF_ADDRESS: StoredAddress = StoredAddress::undefined(OffsetWidth::Eight);
+pub(crate) const UNDEF_ADDRESS: RelativeAddress = RelativeAddress::undefined(OffsetWidth::Eight);
 
 // ---- FileWriter ----
 
@@ -1049,7 +1049,7 @@ impl FileWriter {
         let mut allocation = FileAllocation::with_widths(
             widths,
             BaseAddress::new(self.userblock_size.get()),
-            StoredAddress::new(superblock_size as u64),
+            RelativeAddress::new(superblock_size as u64),
             aggregated,
             reuse_threshold,
         )?;
@@ -1299,7 +1299,7 @@ impl FileWriter {
         fn place_collections(
             collections: &[Vec<u8>],
             allocation: &mut FileAllocation,
-            retained: &mut Vec<StoredAddress>,
+            retained: &mut Vec<RelativeAddress>,
             retain: bool,
         ) -> Result<Vec<u64>, FormatError> {
             let mut addresses = Vec::with_capacity(collections.len());
@@ -1484,9 +1484,9 @@ impl FileWriter {
             all_ds: &'a [PreparedDataset],
             committed: &'a [CtFlat],
             groups: &'a [GrpFlat],
-            ds_addrs: &'a [StoredAddress],
-            committed_addrs: &'a [StoredAddress],
-            group_addrs: &'a [StoredAddress],
+            ds_addrs: &'a [RelativeAddress],
+            committed_addrs: &'a [RelativeAddress],
+            group_addrs: &'a [RelativeAddress],
         }
 
         impl LinkTables<'_> {
@@ -1528,9 +1528,9 @@ impl FileWriter {
 
         // Addresses the sizing pass uses. A link's byte length does not depend on
         // the address it carries, so zeros give the real header size.
-        let dummy_ds_addrs = vec![StoredAddress::new(0); all_ds.len()];
-        let dummy_ct_addrs = vec![StoredAddress::new(0); committed.len()];
-        let dummy_grp_addrs = vec![StoredAddress::new(0); groups.len()];
+        let dummy_ds_addrs = vec![RelativeAddress::new(0); all_ds.len()];
+        let dummy_ct_addrs = vec![RelativeAddress::new(0); committed.len()];
+        let dummy_grp_addrs = vec![RelativeAddress::new(0); groups.len()];
 
         let root_dense = needs_dense_attrs_with_widths(widths, &root_attrs)?;
         let group_dense: Vec<bool> = groups
@@ -1618,7 +1618,7 @@ impl FileWriter {
         let mut collection_sections = layout::CollectionSections::default();
         let early_gcol_size = if let Some((page_size, _, _)) = paged {
             let mut placements = layout::PagedCollections::new(
-                StoredAddress::new(superblock_size as u64),
+                RelativeAddress::new(superblock_size as u64),
                 page_size,
             );
             let mut place = |collections: &[Vec<u8>]| -> Result<Vec<u64>, FormatError> {
@@ -1656,7 +1656,7 @@ impl FileWriter {
             collection_sections = placements.sections;
             placements
                 .end
-                .checked_distance_from(StoredAddress::new(superblock_size as u64))
+                .checked_distance_from(RelativeAddress::new(superblock_size as u64))
                 .ok_or_else(|| {
                     FormatError::Internal("collection placement precedes the superblock".into())
                 })?
@@ -1681,7 +1681,7 @@ impl FileWriter {
             }
             allocation
                 .end()
-                .checked_distance_from(StoredAddress::new(superblock_size as u64))
+                .checked_distance_from(RelativeAddress::new(superblock_size as u64))
                 .ok_or_else(|| {
                     FormatError::Internal("collection allocation precedes the superblock".into())
                 })?
@@ -1710,16 +1710,16 @@ impl FileWriter {
 
         /// Prepared dense storage paired with its reserved file address for each object.
         struct DenseReservations {
-            root: Option<(StoredAddress, write::DenseAttrs)>,
-            groups: Vec<Option<(StoredAddress, write::DenseAttrs)>>,
-            datasets: Vec<Option<(StoredAddress, write::DenseAttrs)>>,
+            root: Option<(RelativeAddress, write::DenseAttrs)>,
+            groups: Vec<Option<(RelativeAddress, write::DenseAttrs)>>,
+            datasets: Vec<Option<(RelativeAddress, write::DenseAttrs)>>,
         }
 
         /// File addresses of the emitted dense heaps, in object order.
         struct DenseSpans {
-            root: Option<StoredAddress>,
-            groups: Vec<Option<StoredAddress>>,
-            datasets: Vec<Option<StoredAddress>>,
+            root: Option<RelativeAddress>,
+            groups: Vec<Option<RelativeAddress>>,
+            datasets: Vec<Option<RelativeAddress>>,
         }
 
         /// Serialized dense heaps and Attribute Info messages, in object order.
@@ -1762,7 +1762,7 @@ impl FileWriter {
                 }
                 fn one(
                     attrs: &[AttributeMessage],
-                    span: Option<(StoredAddress, write::DenseAttrs)>,
+                    span: Option<(RelativeAddress, write::DenseAttrs)>,
                 ) -> Result<Option<DenseEmission>, FormatError> {
                     match span {
                         Some((address, prepared)) => {
@@ -1807,7 +1807,7 @@ impl FileWriter {
         }
 
         struct DenseEmission {
-            address: StoredAddress,
+            address: RelativeAddress,
             blob: DenseAttrBlob,
         }
 
@@ -1902,7 +1902,7 @@ impl FileWriter {
         // chunks have a zero placeholder until their target addresses are resolved and their
         // encoded sizes are known.
         let mut ds_data_measures: Vec<layout::DataMeasure> = Vec::with_capacity(all_ds.len());
-        let mut dummy_cursor = StoredAddress::ZERO;
+        let mut dummy_cursor = RelativeAddress::ZERO;
         for (i, d) in all_ds.iter().enumerate() {
             let dense_plan = ds_dense_plans[i].as_ref();
             let dense_attr_info = dense_plan
@@ -1929,7 +1929,7 @@ impl FileWriter {
         // Under direct placement, reserve the root after the early collections and PAGE padding.
         // Under aggregation, reserve the root header through the metadata aggregate.
         let advance =
-            |cursor: &mut StoredAddress, len: u64| -> Result<StoredAddress, FormatError> {
+            |cursor: &mut RelativeAddress, len: u64| -> Result<RelativeAddress, FormatError> {
                 let addr = *cursor;
                 *cursor = cursor.checked_add(len)?;
                 Ok(addr)
@@ -1938,7 +1938,7 @@ impl FileWriter {
             allocation = FileAllocation::with_widths(
                 widths,
                 BaseAddress::new(self.userblock_size.get()),
-                StoredAddress::new(superblock_size as u64 + early_gcol_size),
+                RelativeAddress::new(superblock_size as u64 + early_gcol_size),
                 false,
                 None,
             )?;
@@ -1979,7 +1979,7 @@ impl FileWriter {
         )?;
         let mut group_link_spans = Vec::with_capacity(groups.len());
         let mut group_dense_spans = Vec::with_capacity(groups.len());
-        let group_addrs2: Vec<StoredAddress> = group_oh_sizes
+        let group_addrs2: Vec<RelativeAddress> = group_oh_sizes
             .iter()
             .zip(group_dense_plans)
             .enumerate()
@@ -1998,7 +1998,7 @@ impl FileWriter {
                     Ok::<_, FormatError>(addrs)
                 },
             )?;
-        let committed_addrs: Vec<StoredAddress> = committed_oh.iter().try_fold(
+        let committed_addrs: Vec<RelativeAddress> = committed_oh.iter().try_fold(
             Vec::with_capacity(committed_oh.len()),
             |mut addrs, header| {
                 let placed = layout::ObjectMeasure {
@@ -2012,7 +2012,7 @@ impl FileWriter {
             },
         )?;
         let mut ds_dense_spans = Vec::with_capacity(all_ds.len());
-        let ds_oh_addrs2: Vec<StoredAddress> =
+        let ds_oh_addrs2: Vec<RelativeAddress> =
             actual_ds_oh_sizes.iter().zip(ds_dense_plans).try_fold(
                 Vec::with_capacity(actual_ds_oh_sizes.len()),
                 |mut addrs, (&size, dense)| {
@@ -2039,7 +2039,7 @@ impl FileWriter {
             // Root-level datasets: dataset name
             // Group-level datasets: group/dataset (recursive)
             // Groups: group (recursive)
-            let mut path_map = BTreeMap::<ObjectPathBuf, StoredAddress>::new();
+            let mut path_map = BTreeMap::<ObjectPathBuf, RelativeAddress>::new();
             let root = ObjectPathBuf::root();
             // An object reference can point at the root group, which the map holds
             // under its own path, the one with no components (repack resolves a
@@ -2058,10 +2058,10 @@ impl FileWriter {
                     prefix: &ObjectPathBuf,
                     gi: usize,
                     groups: &[GrpFlat],
-                    ds_addrs: &[StoredAddress],
-                    grp_addrs: &[StoredAddress],
+                    ds_addrs: &[RelativeAddress],
+                    grp_addrs: &[RelativeAddress],
                     all_ds: &[PreparedDataset],
-                    map: &mut BTreeMap<ObjectPathBuf, StoredAddress>,
+                    map: &mut BTreeMap<ObjectPathBuf, RelativeAddress>,
                 ) {
                     map.insert(prefix.clone(), grp_addrs[gi]);
                     for &di in &groups[gi].ds_indices {
@@ -2117,7 +2117,7 @@ impl FileWriter {
                 if is_chunked[i] {
                     let set = d.compress_chunks()?;
                     ds_data_measures[i] = d
-                        .measure_chunked_storage(StoredAddress::ZERO, Some(&set))?
+                        .measure_chunked_storage(RelativeAddress::ZERO, Some(&set))?
                         .1;
                     chunk_sets[i] = Some(set);
                 }
@@ -2160,7 +2160,7 @@ impl FileWriter {
 
         struct DsLayout<'a> {
             data: DsData<'a>,
-            data_addr: StoredAddress,
+            data_addr: RelativeAddress,
             chunked_msgs: Option<(ChunkedLayout<'a>, Option<Vec<u8>>)>,
         }
 
@@ -2371,7 +2371,7 @@ impl FileWriter {
                 )
                 .flatten();
             for (address, collection) in paged_collection_addresses.iter().zip(collections) {
-                let physical = base.resolve(StoredAddress::new(*address))?;
+                let physical = base.resolve(RelativeAddress::new(*address))?;
                 writer
                     .put_zeros(writer.remaining_to(physical)?.to_usize()?)
                     .map_err(EmissionError::Writer)?;
@@ -2686,7 +2686,7 @@ impl FileWriter {
                     .iter()
             })
             .scan(
-                StoredAddress::new(superblock_size as u64),
+                RelativeAddress::new(superblock_size as u64),
                 |cursor, collection| {
                     Some(
                         (if aggregated {

@@ -10,7 +10,7 @@ use test_util::widths::Widths;
 
 use super::parse::{FIRST_CANDIDATE, SECOND_CANDIDATE, V1_FIELDS_LEN};
 use super::*;
-use crate::address::{BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
+use crate::address::{BaseAddress, BaseAddressExt, RelativeAddress, RelativeAddressExt};
 use crate::bytes;
 use crate::codec::Encode;
 use crate::convert::Narrow;
@@ -312,17 +312,17 @@ fn legacy_address_fields_reencode_in_stored_coordinates(
     assert_eq!(
         parsed.free_space_address,
         Some(if defined {
-            StoredAddress::new(64)
+            RelativeAddress::new(64)
         } else {
-            StoredAddress::undefined(width)
+            RelativeAddress::undefined(width)
         })
     );
     assert_eq!(
         parsed.driver_info_address,
         Some(if defined {
-            StoredAddress::new(128)
+            RelativeAddress::new(128)
         } else {
-            StoredAddress::undefined(width)
+            RelativeAddress::undefined(width)
         })
     );
     assert_eq!(parsed.superblock_extension_address, None);

@@ -1,9 +1,9 @@
 use alloc::format;
 
-use hdf5_pure_core::__private::{DecodedStoredAddress, FileRange, FileRegion};
+use hdf5_pure_core::__private::{DecodedRelativeAddress, FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 
-use crate::address::StoredAddress;
+use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
@@ -25,19 +25,19 @@ use super::section_list::FreeSpaceManagerSectionListRef;
 /// section-list bytes. The borrowed record bytes require client-specific validation.
 ///
 /// ```
-/// use hdf5_pure_core::{BaseAddress, StoredAddress};
-/// use hdf5_pure_core::__private::{BaseAddressExt, DecodedStoredAddress, FileRegion,
-///     StoredAddressExt};
+/// use hdf5_pure_core::{BaseAddress, RelativeAddress};
+/// use hdf5_pure_core::__private::{BaseAddressExt, DecodedRelativeAddress, FileRegion,
+///     RelativeAddressExt};
 /// use hdf5_pure_format::__private as format;
 /// use hdf5_pure_format::__private::FormatWidths;
 /// use hdf5_pure_format::__private::FreeSection;
 /// use hdf5_pure_format::__private::{FreeSpaceManagerHeader, FreeSpaceManagerHeaderRef};
 ///
 /// let widths = FormatWidths::from_sizes(8, 8)?;
-/// let header_addr = StoredAddress::new(64);
-/// # let list_addr = StoredAddress::new(146);
+/// let header_addr = RelativeAddress::new(64);
+/// # let list_addr = RelativeAddress::new(146);
 /// # let (header_bytes, list_bytes) = format::serialize_free_space_manager(
-/// #     widths, &[FreeSection { addr: StoredAddress::new(256), size: 32 }],
+/// #     widths, &[FreeSection { addr: RelativeAddress::new(256), size: 32 }],
 /// #     header_addr, list_addr, format::SECTION_CLASS_SIMPLE,
 /// # )?;
 /// let base = BaseAddress::new(512);
@@ -45,7 +45,7 @@ use super::section_list::FreeSpaceManagerSectionListRef;
 /// let header_region = FileRegion::new(header_ref.parse_range(), &header_bytes)?;
 /// let frame = header_ref.parse(header_region)?;
 /// let header = FreeSpaceManagerHeader::from_frame(&frame)?;
-/// let DecodedStoredAddress::Defined(list_addr) = frame.section_list_addr() else {
+/// let DecodedRelativeAddress::Defined(list_addr) = frame.section_list_addr() else {
 ///     panic!("expected a defined section list address")
 /// };
 /// let list_ref = frame.section_list_ref(header_addr, base.resolve(list_addr)?)?;
@@ -122,7 +122,7 @@ pub struct FreeSpaceManagerHeaderFrame {
     expand_percent: u16,
     addr_space_bits: AddressSpaceBits,
     max_section_size: u64,
-    section_list_addr: DecodedStoredAddress,
+    section_list_addr: DecodedRelativeAddress,
     section_list_used: u64,
     section_list_allocated: u64,
     widths: FormatWidths,
@@ -160,7 +160,7 @@ impl FreeSpaceManagerHeaderFrame {
     /// [`FormatError::OffsetOverflow`] if either physical range ends past [`u64::MAX`].
     pub fn section_list_ref(
         &self,
-        header_addr: StoredAddress,
+        header_addr: RelativeAddress,
         address: PhysicalAddress,
     ) -> Result<FreeSpaceManagerSectionListRef, FormatError> {
         FreeSpaceManagerSectionListRef::new(self, header_addr, address)
@@ -225,7 +225,7 @@ impl FreeSpaceManagerHeaderFrame {
     }
 
     /// Returns the stored section-list address with its undefined value classified.
-    pub fn section_list_addr(&self) -> DecodedStoredAddress {
+    pub fn section_list_addr(&self) -> DecodedRelativeAddress {
         self.section_list_addr
     }
 
