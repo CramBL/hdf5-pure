@@ -10,6 +10,7 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
@@ -18,7 +19,6 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::ExtensibleArrayHeader;

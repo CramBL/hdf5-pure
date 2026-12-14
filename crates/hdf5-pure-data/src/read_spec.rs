@@ -6,11 +6,12 @@ use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::__private::ElementSize;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{Datatype, FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
-    ChunkIndexLayout, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceExt, FilterPipeline,
-    Narrow,
+    ChunkIndexLayout, ChunkedLayoutFlags, DataLayout, FilterPipeline, Narrow,
 };
 
 use crate::fill_value::FillPattern;

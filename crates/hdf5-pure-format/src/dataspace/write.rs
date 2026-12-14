@@ -3,7 +3,9 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use super::shape::{self, DataspaceTypeExt};
+use hdf5_pure_core::__private::DataspaceTypeExt;
+use hdf5_pure_core::Dataspace as CoreDataspace;
+
 use super::stored::{MAX_DIMENSIONS_FLAG, V2_HEADER_SIZE, VERSION_TWO};
 use crate::bytes;
 use crate::codec::{Encode, Sealed};
@@ -16,7 +18,7 @@ use crate::width::LengthWidth;
 /// width. The writer can write the same body to multiple destinations.
 #[derive(Debug)]
 pub struct Dataspace<'a> {
-    dataspace: &'a shape::Dataspace,
+    dataspace: &'a CoreDataspace,
     length_width: LengthWidth,
 }
 
@@ -33,7 +35,7 @@ impl<'a> Dataspace<'a> {
     /// Returns [`FormatError::LengthTooLarge`] for the first dimension or maximum that
     /// exceeds `length_width`. Checks current dimensions first, then maximum dimensions.
     pub fn new(
-        dataspace: &'a shape::Dataspace,
+        dataspace: &'a CoreDataspace,
         length_width: LengthWidth,
     ) -> Result<Self, FormatError> {
         for length in Self::dataspace_lengths(dataspace) {
@@ -62,9 +64,9 @@ impl<'a> Dataspace<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_format::{__private as format, FormatError, LengthWidth, MaxExtent};
+    /// use hdf5_pure_format::{__private as format, Dataspace, FormatError, LengthWidth, MaxExtent};
     ///
-    /// let dataspace = format::Dataspace::simple(vec![258], Some(vec![MaxExtent::fixed(513)?]))?;
+    /// let dataspace = Dataspace::simple(vec![258], Some(vec![MaxExtent::fixed(513)?]))?;
     /// let encoded = format::write::Dataspace::new(&dataspace, LengthWidth::Two)?;
     /// let mut output = [0xff; 9];
     /// let written = encoded.write_into(&mut output)?;
@@ -111,7 +113,7 @@ impl<'a> Dataspace<'a> {
         }
     }
 
-    fn dataspace_lengths(dataspace: &shape::Dataspace) -> impl Iterator<Item = u64> + '_ {
+    fn dataspace_lengths(dataspace: &CoreDataspace) -> impl Iterator<Item = u64> + '_ {
         dataspace.dimensions().iter().copied().chain(
             dataspace
                 .max_dimensions()

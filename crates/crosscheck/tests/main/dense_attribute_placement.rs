@@ -2,10 +2,11 @@
 
 use hdf5_pure::{Datatype, DatatypeByteOrder, File, FixedPointType};
 use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{EofAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
-    AttributeMessage, Dataspace, DatatypeLocation, DenseAttrCreationOrder, Encode, GroupInfo,
-    LinkInfoMessage, MessageFlags, ObjectHeaderWriter, ParsedObjectHeaderPrefix, write,
+    AttributeMessage, DatatypeLocation, DenseAttrCreationOrder, Encode, GroupInfo, LinkInfoMessage,
+    MessageFlags, ObjectHeaderWriter, ParsedObjectHeaderPrefix, write,
 };
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::group_create::AttrCreationOrder;

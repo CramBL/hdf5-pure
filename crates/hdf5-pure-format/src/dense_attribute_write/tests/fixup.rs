@@ -1,12 +1,11 @@
 use alloc::vec;
 
-use hdf5_pure_core::{CharacterSet, ReferenceType, StringPadding, VariableLengthType};
+use hdf5_pure_core::{CharacterSet, Dataspace, ReferenceType, StringPadding, VariableLengthType};
 use rstest::rstest;
 use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
 use test_util::{dataspace, datatype};
 
 use crate::attribute_message::write::AttributeBody;
-use crate::dataspace::Dataspace;
 use crate::datatype::Datatype;
 use crate::shared_message::DatatypeLocation;
 

@@ -3,13 +3,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{
     AttrValue, CharacterSet, Datatype, FormatError, LengthWidth, MessageType, OffsetWidth,
     VariableLengthType,
 };
 use hdf5_pure_data::__private::{self as data, FillPattern, RawReadSpec, WholeReadPlan};
 use hdf5_pure_format::__private::{
-    AccessMode, DataLayout, Dataspace, DataspaceFormatExt, DecodeFrame, FormatWidths,
+    AccessMode, DataLayout, DataspaceFormatExt, DecodeFrame, FormatWidths,
     VariableLengthDescriptor, read,
 };
 use hdf5_pure_metadata::__private::{

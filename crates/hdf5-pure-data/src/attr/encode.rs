@@ -6,11 +6,12 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private as core_private;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{
     AttrValue, CharacterSet, Datatype, DatatypeByteOrder, FixedPointType, FloatingPointType,
     FormatError, StringPadding, VariableLengthType,
 };
-use hdf5_pure_format::__private::{Dataspace, Narrow};
+use hdf5_pure_format::__private::Narrow;
 
 use crate::fixed_string;
 use crate::primitive_bytes::PrimitiveBytes;

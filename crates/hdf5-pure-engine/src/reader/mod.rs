@@ -11,6 +11,7 @@ use core::fmt;
 use core::num::{NonZeroU64, NonZeroUsize};
 use core::ops::Range;
 
+use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataBytesExt;
@@ -18,6 +19,7 @@ use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CompoundType;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 #[cfg(test)]
 use hdf5_pure_core::FileSpacePageSize;
@@ -52,8 +54,6 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DataLayoutBody;
-use hdf5_pure_format::__private::Dataspace;
-use hdf5_pure_format::__private::DataspaceExt;
 use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FillValueMessage;

@@ -2,13 +2,13 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{AddressRange, FormatError, RelativeAddress};
 use hdf5_pure_format::__private::BTreeV1ChunkNode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::Narrow;
 
 use crate::chunk_grid::ChunkGrid;

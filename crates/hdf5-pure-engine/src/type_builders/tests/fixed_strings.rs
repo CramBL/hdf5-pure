@@ -3,7 +3,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::AttrValue;
-use hdf5_pure_format::__private::DataspaceType;
+use hdf5_pure_core::DataspaceType;
 
 use super::super::{
     CharacterSet, DatasetBuilder, DatasetBuilderExt, Datatype, FormatError, StringPadding,

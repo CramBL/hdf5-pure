@@ -1,9 +1,8 @@
 use alloc::vec;
 
-use hdf5_pure_core::{CharacterSet, DatatypeByteOrder, FixedPointType, StringPadding};
+use hdf5_pure_core::{CharacterSet, Dataspace, DatatypeByteOrder, FixedPointType, StringPadding};
 
 use crate::attribute_message::AttributeMessage;
-use crate::dataspace::Dataspace;
 use crate::datatype::Datatype;
 use crate::shared_message::DatatypeLocation;
 

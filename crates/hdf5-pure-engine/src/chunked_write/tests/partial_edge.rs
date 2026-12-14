@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 #[cfg(feature = "fs")]
 use std::path::Path;
 
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DeflateLevel;
@@ -21,7 +22,6 @@ use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FilterPipeline;

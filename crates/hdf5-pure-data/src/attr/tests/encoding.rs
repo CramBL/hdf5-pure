@@ -4,8 +4,9 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private as core_private;
+use hdf5_pure_core::DataspaceType;
 use hdf5_pure_core::{AttrValue, CharacterSet, Datatype, FormatError, OffsetWidth, StringPadding};
-use hdf5_pure_format::__private::{DataspaceType, VariableLengthDescriptor};
+use hdf5_pure_format::__private::VariableLengthDescriptor;
 use rstest::rstest;
 
 use crate::attr::decode::{self, DecodedAttrValue};

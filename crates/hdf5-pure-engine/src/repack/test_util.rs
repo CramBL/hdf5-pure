@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure_core::CharacterSet;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_format::__private::AttributeMessage;
-use hdf5_pure_format::__private::Dataspace;
 
 use crate::File;
 use crate::FileBuilder;

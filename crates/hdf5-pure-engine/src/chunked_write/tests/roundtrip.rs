@@ -1,6 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::Dataspace;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::MaxExtent;
@@ -9,7 +10,6 @@ use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_data::__private::RawReadSpec;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::FilterPipeline;
 

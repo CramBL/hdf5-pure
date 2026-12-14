@@ -183,10 +183,9 @@ impl DenseAttrs {
     ///
     /// ```
     /// use hdf5_pure_core::RelativeAddress;
-    /// use hdf5_pure_format::{CharacterSet, Datatype, FormatError, StringPadding};
+    /// use hdf5_pure_format::{CharacterSet, Dataspace, Datatype, FormatError, StringPadding};
     /// use hdf5_pure_format::__private::{
-    ///     AttributeMessage, Dataspace, DataspaceType, DatatypeLocation,
-    ///     DenseAttrCreationOrder, DenseAttrFixup, write,
+    ///     AttributeMessage, DatatypeLocation, DenseAttrCreationOrder, DenseAttrFixup, write,
     /// };
     ///
     /// let attribute = AttributeMessage {

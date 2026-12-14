@@ -5,10 +5,10 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 use core::num::NonZeroUsize;
 
+#[cfg(test)]
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_filter::__private::ChunkContext;
-#[cfg(test)]
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::{ChunkIndexLayout, ChunkedLayoutFlags, Narrow};
 use hdf5_pure_metadata::__private::chunk_index::{
     ChunkDimensions, ChunkFiltering, ChunkInfo, ChunkedExtent,

@@ -1,4 +1,5 @@
 use hdf5_pure_core::CompoundMember;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::{
     CharacterSet, DatatypeByteOrder, FloatingPointType, FormatError, LengthWidth, MaxExtent,
@@ -6,9 +7,8 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
-    AttributeContext, AttributeMessage, Dataspace, DatatypeLocation, DecodePrefix, Encode,
-    FormatWidths, MessageFlags, MessageRecordLayout, OwnedBody, SharedMessageRef, SharedResolver,
-    read, write,
+    AttributeContext, AttributeMessage, DatatypeLocation, DecodePrefix, Encode, FormatWidths,
+    MessageFlags, MessageRecordLayout, OwnedBody, SharedMessageRef, SharedResolver, read, write,
 };
 use hdf5_pure_format::{Datatype, MessageType};
 use rstest::rstest;

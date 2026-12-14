@@ -1,15 +1,17 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::{Dataspace, DataspaceType, MaxExtent};
 
 use crate::bytes::{self, ByteCursor, UnexpectedEof};
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::width::{self, LengthWidth};
 
-use super::shape::{Dataspace, DataspaceType};
-
+/// Dataspace message parsing for [`Dataspace`].
+///
+/// Workspace crates import this trait from the hidden `__private` module, outside the supported
+/// public API.
 pub trait DataspaceFormatExt: Sized {
     /// Parses one complete dataspace using the file's length width.
     ///

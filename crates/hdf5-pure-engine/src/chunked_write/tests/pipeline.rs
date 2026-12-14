@@ -2,6 +2,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::MaxExtent;
@@ -9,9 +10,7 @@ use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_filter::__private::{
     FILTER_DEFLATE, FILTER_FLETCHER32, FILTER_LZF, FILTER_SCALEOFFSET, FILTER_SHUFFLE,
 };
-use hdf5_pure_format::__private::{
-    ChunkedLayoutFlags, DONT_FILTER_PARTIAL_BOUND_CHUNKS, Dataspace,
-};
+use hdf5_pure_format::__private::{ChunkedLayoutFlags, DONT_FILTER_PARTIAL_BOUND_CHUNKS};
 use rstest::rstest;
 
 use super::super::ChunkOptions;

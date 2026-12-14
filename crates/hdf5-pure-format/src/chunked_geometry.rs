@@ -7,9 +7,11 @@
 
 use core::num::{NonZeroU32, NonZeroUsize};
 
+use hdf5_pure_core::__private::DataspaceExt;
+use hdf5_pure_core::{Dataspace, DataspaceType};
+
 use crate::convert::Narrow;
 use crate::data_layout::{DataLayout, read};
-use crate::dataspace::{Dataspace, DataspaceExt, DataspaceType};
 use crate::datatype::{self, read as datatype_read};
 use crate::width::OffsetWidth;
 use crate::{Datatype, FormatError, MaxExtent};
@@ -65,14 +67,14 @@ impl<'a> ChunkedGeometry<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_format::{__private as format, Datatype, FormatError, OffsetWidth,
+    /// use hdf5_pure_format::{__private as format, Dataspace, Datatype, FormatError, OffsetWidth,
     ///     VariableLengthType};
     ///
     /// let datatype = Datatype::VariableLength(VariableLengthType::sequence(Datatype::Opaque {
     ///     size: 1,
     ///     tag: vec![],
     /// }));
-    /// let dataspace = format::Dataspace::simple(vec![8], None)?;
+    /// let dataspace = Dataspace::simple(vec![8], None)?;
     /// let layout = format::DataLayout::Chunked {
     ///     flags: format::ChunkedLayoutFlags::NONE,
     ///     chunk_dimensions: vec![4, 10],

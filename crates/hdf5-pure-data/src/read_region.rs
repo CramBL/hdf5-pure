@@ -4,8 +4,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
+use hdf5_pure_core::DataspaceType;
 use hdf5_pure_core::FormatError;
-use hdf5_pure_format::__private::{DataspaceType, Narrow};
+use hdf5_pure_format::__private::Narrow;
 
 use crate::data_geometry;
 use crate::read_spec::RawReadSpec;
@@ -433,8 +434,9 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
+    use hdf5_pure_core::Dataspace;
     use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, FormatError};
-    use hdf5_pure_format::__private::{DataLayout, Dataspace};
+    use hdf5_pure_format::__private::DataLayout;
     use rstest::rstest;
 
     use super::ReadRegion;

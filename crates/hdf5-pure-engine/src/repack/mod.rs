@@ -127,8 +127,10 @@ use alloc::vec::Vec;
 #[cfg(feature = "std")]
 use std::io::Write;
 
+use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
@@ -148,8 +150,6 @@ use hdf5_pure_format::__private as datatype;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::Dataspace;
-use hdf5_pure_format::__private::DataspaceExt;
 use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::ObjectClass;

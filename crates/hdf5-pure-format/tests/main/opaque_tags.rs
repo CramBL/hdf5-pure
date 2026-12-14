@@ -1,5 +1,6 @@
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::CompoundMember;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::FormatError;
@@ -263,7 +264,7 @@ fn inline_opaque_attributes_propagate_encoding_errors(#[case] version_three: boo
             size: 4,
             tag: vec![b'x'; 248],
         },
-        dataspace: format::Dataspace::scalar(),
+        dataspace: Dataspace::scalar(),
         raw_data: vec![1, 2, 3, 4],
         datatype_location: format::DatatypeLocation::Inline,
     };

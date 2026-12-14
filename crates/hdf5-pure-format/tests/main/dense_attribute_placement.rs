@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
@@ -13,8 +14,8 @@ use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::HugeObjectRecordContext;
 use hdf5_pure_format::__private::HugeObjectTrackerRecord;
 use hdf5_pure_format::__private::{
-    AttributeMessage, Dataspace, DatatypeLocation, DenseAttrBlockKind, DenseAttrCreationOrder,
-    DenseAttrFixup, DenseAttrPlan, FormatWidths, write,
+    AttributeMessage, DatatypeLocation, DenseAttrBlockKind, DenseAttrCreationOrder, DenseAttrFixup,
+    DenseAttrPlan, FormatWidths, write,
 };
 use hdf5_pure_format::{CharacterSet, Datatype, StringPadding};
 use rstest::rstest;

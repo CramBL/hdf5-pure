@@ -1,6 +1,8 @@
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ReadAt;
+#[cfg(test)]
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::RelativeAddress;
 #[cfg(test)]
 use hdf5_pure_core::{Datatype, LengthWidth, OffsetWidth};
@@ -8,9 +10,9 @@ use hdf5_pure_data::__private as read_execution;
 #[cfg(test)]
 use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_data::__private::{RawReadSpec, RawReadStorage, WholeReadPlan};
-use hdf5_pure_format::__private::FormatWidths;
 #[cfg(test)]
-use hdf5_pure_format::__private::{DataLayout, Dataspace};
+use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::FormatWidths;
 
 use crate::chunk_cache::ChunkCache;
 use crate::chunked_read;

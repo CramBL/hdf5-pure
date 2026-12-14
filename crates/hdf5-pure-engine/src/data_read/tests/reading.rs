@@ -2,6 +2,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{
     CharacterSet, Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember, EnumerationType,
     FillTime, FixedPointType, FloatingPointLayout, FloatingPointType, FormatError, RelativeAddress,
@@ -10,7 +11,6 @@ use hdf5_pure_core::{
 use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_data::__private::RawReadSpec;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::Dataspace;
 
 use super::super::{self as data_read, TEST_WIDTHS};
 use crate::source;

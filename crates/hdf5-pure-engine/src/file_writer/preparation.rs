@@ -6,6 +6,7 @@ use core::num::{NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::MaxExtent;
@@ -15,7 +16,6 @@ use hdf5_pure_data::__private as filters;
 use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::AttributeMessage;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::IndexSlots;
@@ -1357,6 +1357,7 @@ mod tests {
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_core::AttrValue;
     use hdf5_pure_core::BaseAddress;
+    use hdf5_pure_core::Dataspace;
     use hdf5_pure_core::Datatype;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::MaxExtent;
@@ -1370,7 +1371,6 @@ mod tests {
     use hdf5_pure_format::__private::ChunkRecord;
     use hdf5_pure_format::__private::ChunkedLayoutFlags;
     use hdf5_pure_format::__private::DataLayout;
-    use hdf5_pure_format::__private::Dataspace;
     use hdf5_pure_format::__private::DatatypeLocation;
     use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::FormatWidths;

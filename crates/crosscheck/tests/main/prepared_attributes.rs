@@ -1,11 +1,12 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{
     DatatypeByteOrder, FloatingPointType, FormatError, LengthWidth, MaxExtent, OffsetWidth,
     RelativeAddress,
 };
 use hdf5_pure_format::__private::{
-    AttributeMessage, Dataspace, DatatypeLocation, Encode, FormatWidths, write,
+    AttributeMessage, DatatypeLocation, Encode, FormatWidths, write,
 };
 use hdf5_pure_format::Datatype;
 use libhdf5::types::{FloatSize, TypeDescriptor};

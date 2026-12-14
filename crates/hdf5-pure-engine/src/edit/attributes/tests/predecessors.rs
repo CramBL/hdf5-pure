@@ -1,10 +1,10 @@
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use rstest::rstest;
 use test_util::global_heap;

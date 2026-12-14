@@ -3,12 +3,13 @@ use alloc::vec::Vec;
 use core::num::NonZeroU64;
 use core::ops::Range;
 
-use hdf5_pure_core::__private::ElementSize;
+use hdf5_pure_core::__private::{DataspaceExt, ElementSize};
+use hdf5_pure_core::Dataspace;
 
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::DecodeFrame;
 use crate::convert::Narrow;
-use crate::dataspace::{Dataspace, DataspaceExt, DataspaceFormatExt, DataspaceRecord};
+use crate::dataspace::{DataspaceFormatExt, DataspaceRecord};
 use crate::datatype::{self, CharacterSet, Datatype};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
@@ -144,7 +145,7 @@ impl AttributeMessage {
     /// end of the datatype field:
     ///
     /// ```
-    /// use hdf5_pure_format::{__private as format, Datatype, FormatError, LengthWidth,
+    /// use hdf5_pure_format::{__private as format, Dataspace, Datatype, FormatError, LengthWidth,
     ///     MessageType, OffsetWidth, ReferenceType};
     /// use format::Encode;
     ///
@@ -161,7 +162,7 @@ impl AttributeMessage {
     /// let attribute = format::AttributeMessage {
     ///     name: "target".into(),
     ///     datatype: datatype.clone(),
-    ///     dataspace: format::Dataspace::scalar(),
+    ///     dataspace: Dataspace::scalar(),
     ///     raw_data: vec![0; 8],
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };
@@ -315,7 +316,8 @@ impl<'a> AttributeContext<'a> {
     ///
     /// ```
     /// use hdf5_pure_format::{
-    ///     __private as format, Datatype, FormatError, LengthWidth, OffsetWidth, ReferenceType,
+    ///     __private as format, Dataspace, Datatype, FormatError, LengthWidth, OffsetWidth,
+    ///     ReferenceType,
     /// };
     /// use format::{AttributeContext, DecodePrefix, Encode, read};
     ///
@@ -323,7 +325,7 @@ impl<'a> AttributeContext<'a> {
     /// let attribute = format::AttributeMessage {
     ///     name: "target".into(),
     ///     datatype: Datatype::Reference { size: 8, ref_type: ReferenceType::Object },
-    ///     dataspace: format::Dataspace::scalar(),
+    ///     dataspace: Dataspace::scalar(),
     ///     raw_data: vec![0; 8],
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };
@@ -372,13 +374,15 @@ impl<'a> AttributeContext<'a> {
 /// be absent:
 ///
 /// ```
-/// use hdf5_pure_format::{__private as format, Datatype, FormatError, LengthWidth, OffsetWidth};
+/// use hdf5_pure_format::{
+///     __private as format, Dataspace, Datatype, FormatError, LengthWidth, OffsetWidth,
+/// };
 /// use format::Encode;
 ///
 /// let message = format::AttributeMessage {
 ///     name: "abc".into(),
 ///     datatype: Datatype::Opaque { size: 1, tag: vec![] },
-///     dataspace: format::Dataspace::scalar(),
+///     dataspace: Dataspace::scalar(),
 ///     raw_data: vec![7],
 ///     datatype_location: format::DatatypeLocation::Inline,
 /// };
