@@ -584,6 +584,8 @@ pub use hdf5_pure_core::DecodedRelativeAddress;
 )]
 pub use hdf5_pure_core::DecodedStoredAddress;
 #[doc(inline)]
+pub use hdf5_pure_core::EofAddress;
+#[doc(inline)]
 pub use hdf5_pure_core::LengthWidth;
 #[doc(inline)]
 pub use hdf5_pure_core::OffsetWidth;

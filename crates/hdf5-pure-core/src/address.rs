@@ -245,6 +245,33 @@ impl BaseAddressExt for BaseAddress {
     }
 }
 
+/// The absolute file address of the first byte past the HDF5 data.
+///
+/// A superblock stores this value in its End of File Address field. For a relocated image, the
+/// reader shifts the encoded value by the displacement from the encoded base address to the
+/// physical signature position to obtain the effective end-of-file position.
+///
+/// The End of File Address is defined in "Format Signature and Superblock" of the [format
+/// specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct EofAddress(u64);
+
+impl EofAddress {
+    /// Creates an end-of-file address from an absolute byte offset.
+    #[must_use]
+    pub const fn new(address: u64) -> Self {
+        Self(address)
+    }
+
+    /// Returns the absolute byte offset.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// An HDF5 metadata address relative to the file's address base.
 ///
 /// The numeric value returned by [`get`](Self::get) is the encoded address. The reader adds the
@@ -499,6 +526,7 @@ const _: () = {
     assert!(mem::size_of::<RelativeAddress>() == 8);
     assert!(mem::size_of::<PhysicalAddress>() == 8);
     assert!(mem::size_of::<BaseAddress>() == 8);
+    assert!(mem::size_of::<EofAddress>() == 8);
 };
 
 #[cfg(test)]
