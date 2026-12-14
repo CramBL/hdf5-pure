@@ -1,6 +1,7 @@
 use alloc::collections::BTreeSet;
 use std::sync::Arc;
 
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MetadataCacheConfig;
@@ -9,7 +10,6 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_core::VariableLengthType;
 use hdf5_pure_format::__private::AttributeMessage;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::{self as format, Encode};
 use rstest::rstest;

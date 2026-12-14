@@ -1,6 +1,6 @@
 use core::cell::Cell;
 
-use hdf5_pure_core::{FixedPointType, StringPadding};
+use hdf5_pure_core::{Dataspace, FixedPointType, StringPadding};
 use rstest::rstest;
 use test_util::attribute;
 use test_util::dataspace;
@@ -11,7 +11,6 @@ use super::message::*;
 use super::read;
 use crate::address::RelativeAddress;
 use crate::codec::{DecodePrefix, Encode};
-use crate::dataspace::Dataspace;
 use crate::datatype::byte_order::DatatypeByteOrder;
 use crate::datatype::{CharacterSet, Datatype};
 use crate::error::FormatError;

@@ -2,6 +2,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::Dataspace;
+use hdf5_pure_core::DataspaceType;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
@@ -12,9 +14,7 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::BodyOrigin;
 use hdf5_pure_format::__private::BorrowedBody;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DataspaceRecord;
-use hdf5_pure_format::__private::DataspaceType;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FHEAP_ID_LEN;
 use hdf5_pure_format::__private::FormatWidths;

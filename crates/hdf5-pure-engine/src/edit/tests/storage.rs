@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpacePageSize;
@@ -19,7 +20,6 @@ use hdf5_pure_core::SuperblockStatusFlags;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;

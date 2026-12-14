@@ -1,12 +1,14 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use hdf5_pure_core::__private::DataspaceExt;
+use hdf5_pure_core::Dataspace;
+
 use crate::bytes;
 use crate::error::FormatError;
 use crate::object_header::{BorrowedBody, TypedBody};
 use crate::width::LengthWidth;
 
-use super::shape::{Dataspace, DataspaceExt};
 use super::stored::StoredDataspace;
 
 /// A checked dataspace and the message body that contains it.
@@ -37,11 +39,11 @@ impl<'a> DataspaceRecord<'a> {
     ///
     /// ```
     /// use hdf5_pure_format::{
-    ///     __private as format, FormatError, LengthWidth, MaxExtent, MessageType,
+    ///     __private as format, Dataspace, FormatError, LengthWidth, MaxExtent, MessageType,
     /// };
     /// use format::Encode;
     ///
-    /// let dataspace = format::Dataspace::simple(vec![3], Some(vec![MaxExtent::fixed(7)?]))?;
+    /// let dataspace = Dataspace::simple(vec![3], Some(vec![MaxExtent::fixed(7)?]))?;
     /// let mut body = format::write::Dataspace::new(&dataspace, LengthWidth::Two)?.to_bytes();
     /// body.push(0xaa);
     /// let layout = format::MessageRecordLayout::CREATION_ORDER_UNTRACKED;
@@ -64,9 +66,9 @@ impl<'a> DataspaceRecord<'a> {
     /// A standalone object ends with its dataspace:
     ///
     /// ```
-    /// use hdf5_pure_format::{__private as format, FormatError, LengthWidth, MaxExtent};
+    /// use hdf5_pure_format::{__private as format, Dataspace, FormatError, LengthWidth, MaxExtent};
     ///
-    /// let dataspace = format::Dataspace::simple(vec![3], Some(vec![MaxExtent::fixed(7)?]))?;
+    /// let dataspace = Dataspace::simple(vec![3], Some(vec![MaxExtent::fixed(7)?]))?;
     /// let mut body = format::write::Dataspace::new(&dataspace, LengthWidth::Two)?.to_bytes();
     /// let exact = format::BorrowedBody::exact_object(&body);
     /// let record = format::DataspaceRecord::decode(exact, LengthWidth::Two)?;

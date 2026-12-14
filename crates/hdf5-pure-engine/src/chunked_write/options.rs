@@ -5,6 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::MaxExtent;
@@ -23,7 +24,6 @@ use hdf5_pure_filter::__private::FilterScratch;
 use hdf5_pure_filter::__private::H5Z_FLAG_OPTIONAL;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::FILTER_PIPELINE_VERSION_TWO;
 use hdf5_pure_format::__private::FilterDescription;
 use hdf5_pure_format::__private::FilterPipeline;

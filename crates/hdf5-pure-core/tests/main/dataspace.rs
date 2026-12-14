@@ -2,7 +2,7 @@ use core::cmp::Ordering;
 use core::hash::{Hash, Hasher};
 use std::hash::DefaultHasher;
 
-use hdf5_pure_core::{FormatError, MaxExtent};
+use hdf5_pure_core::{Dataspace, DataspaceType, FormatError, MaxExtent};
 use rstest::rstest;
 
 #[test]
@@ -97,6 +97,155 @@ fn max_extent_hash_matches_equality() {
     assert_eq!(
         hash_of(MaxExtent::unlimited()),
         hash_of(MaxExtent::unlimited())
+    );
+}
+
+#[test]
+fn dataspace_scalar_and_null_distinguish_cardinality_and_emptiness() {
+    const fn space_type_of(space: &Dataspace) -> DataspaceType {
+        space.space_type()
+    }
+
+    const SCALAR: Dataspace = Dataspace::scalar();
+    const NULL: Dataspace = Dataspace::null();
+
+    assert_eq!(space_type_of(&SCALAR), DataspaceType::Scalar);
+    assert_eq!(SCALAR.rank(), 0);
+    assert!(SCALAR.dimensions().is_empty());
+    assert_eq!(SCALAR.max_dimensions(), None);
+    assert_eq!(SCALAR.unlimited_dimensions(), 0);
+    assert!(!SCALAR.is_empty());
+    assert_eq!(SCALAR.num_elements(), Ok(1));
+
+    assert_eq!(space_type_of(&NULL), DataspaceType::Null);
+    assert_eq!(NULL.rank(), 0);
+    assert!(NULL.dimensions().is_empty());
+    assert_eq!(NULL.max_dimensions(), None);
+    assert_eq!(NULL.unlimited_dimensions(), 0);
+    assert!(NULL.is_empty());
+    assert_eq!(NULL.num_elements(), Ok(0));
+}
+
+#[test]
+fn dataspace_type_hashes_consistently_with_equality() {
+    for kind in [
+        DataspaceType::Scalar,
+        DataspaceType::Simple,
+        DataspaceType::Null,
+    ] {
+        assert_eq!(kind, kind);
+        assert_eq!(hash_of(kind), hash_of(kind));
+    }
+}
+
+#[rstest]
+#[case::scalar_with_rank(DataspaceType::Scalar, vec![1], FormatError::InvalidDataspaceRank { space_type: 0, rank: 1 })]
+#[case::null_with_rank(DataspaceType::Null, vec![2, 3], FormatError::InvalidDataspaceRank { space_type: 2, rank: 2 })]
+#[case::simple_rank_zero(DataspaceType::Simple, vec![], FormatError::InvalidDataspaceRank { space_type: 1, rank: 0 })]
+fn dataspace_new_rejects_mismatched_space_type_and_rank(
+    #[case] space_type: DataspaceType,
+    #[case] dimensions: Vec<u64>,
+    #[case] expected: FormatError,
+) {
+    assert_eq!(Dataspace::new(space_type, dimensions, None), Err(expected));
+}
+
+#[rstest]
+#[case::scalar_with_maxima(DataspaceType::Scalar)]
+#[case::null_with_maxima(DataspaceType::Null)]
+fn dataspace_new_rejects_nonempty_max_dimensions_for_rank_zero(#[case] space_type: DataspaceType) {
+    assert_eq!(
+        Dataspace::new(space_type, vec![], Some(vec![MaxExtent::unlimited()])),
+        Err(FormatError::InvalidDataspaceDimensionCount {
+            rank: 0,
+            dimensions: 0,
+            maximum_dimensions: Some(1),
+        })
+    );
+}
+
+#[test]
+fn dataspace_simple_validates_maxima_length_and_bounds() {
+    assert_eq!(
+        Dataspace::simple(vec![3, 5], Some(vec![MaxExtent::unlimited()])),
+        Err(FormatError::InvalidDataspaceDimensionCount {
+            rank: 2,
+            dimensions: 2,
+            maximum_dimensions: Some(1),
+        })
+    );
+    assert_eq!(
+        Dataspace::simple(vec![3, u64::MAX], None),
+        Err(FormatError::DatasetDimensionUnlimited { dimension: 1 })
+    );
+    assert_eq!(
+        Dataspace::simple(
+            vec![3, 5],
+            Some(vec![
+                MaxExtent::fixed(4).unwrap(),
+                MaxExtent::fixed(2).unwrap(),
+            ]),
+        ),
+        Err(FormatError::DataspaceMaximumTooSmall {
+            dimension: 1,
+            current: 5,
+            maximum: 2,
+        })
+    );
+
+    let space = Dataspace::simple(
+        vec![3, 5],
+        Some(vec![MaxExtent::unlimited(), MaxExtent::fixed(5).unwrap()]),
+    )
+    .unwrap();
+    assert_eq!(space.space_type(), DataspaceType::Simple);
+    assert_eq!(space.rank(), 2);
+    assert_eq!(space.dimensions(), &[3, 5]);
+    assert_eq!(
+        space.max_dimensions(),
+        Some(&[MaxExtent::unlimited(), MaxExtent::fixed(5).unwrap()][..])
+    );
+    assert_eq!(space.unlimited_dimensions(), 1);
+    assert!(!space.is_empty());
+    assert_eq!(space.num_elements(), Ok(15));
+}
+
+#[test]
+fn dataspace_simple_accepts_rank_255_and_rejects_rank_256() {
+    assert_eq!(Dataspace::simple(vec![1; 255], None).unwrap().rank(), 255);
+    assert_eq!(
+        Dataspace::simple(vec![1; 256], None).unwrap_err(),
+        FormatError::DatasetRankUnsupported {
+            rank: 256,
+            maximum: 255,
+        }
+    );
+}
+
+#[rstest]
+#[case::zero(&[0], 0)]
+#[case::finite(&[3, 5], 15)]
+#[case::exact_limit(&[u64::MAX / 3, 3], u64::MAX)]
+#[case::zero_after_overflow(&[u64::MAX - 1, 2, 0], 0)]
+#[case::zero_before_overflow(&[0, u64::MAX - 1, 2], 0)]
+fn dataspace_num_elements_preserves_zero_and_exact_products(
+    #[case] dimensions: &[u64],
+    #[case] expected: u64,
+) {
+    let space = Dataspace::simple(dimensions.to_vec(), None).unwrap();
+    assert_eq!(space.is_empty(), expected == 0);
+    assert_eq!(space.num_elements(), Ok(expected));
+}
+
+#[test]
+fn dataspace_num_elements_reports_first_overflow() {
+    let space = Dataspace::simple(vec![1 << 40, 1 << 40, 1 << 40], None).unwrap();
+    assert_eq!(
+        space.num_elements(),
+        Err(FormatError::DataspaceElementCountOverflow {
+            count: 1 << 40,
+            dimension: 1 << 40,
+        })
     );
 }
 

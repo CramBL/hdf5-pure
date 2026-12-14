@@ -9,6 +9,8 @@ use hdf5_pure::DType;
 use hdf5_pure::Dataset;
 use hdf5_pure::DatasetBlock;
 use hdf5_pure::DatasetDataProducer;
+use hdf5_pure::Dataspace;
+use hdf5_pure::DataspaceType;
 use hdf5_pure::Datatype;
 use hdf5_pure::DatatypeMemberName;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -101,7 +103,12 @@ fn core_types_keep_their_original_paths() {
     let _: Option<hdf5_pure::ReferenceType> = None::<hdf5_pure_core::ReferenceType>;
     let _: Option<hdf5_pure::CharacterSet> = None::<hdf5_pure_core::CharacterSet>;
     let _: Option<hdf5_pure::StringPadding> = None::<hdf5_pure_core::StringPadding>;
+    let _: Option<Dataspace> = None::<hdf5_pure_core::Dataspace>;
+    let _: Option<Dataspace> = None::<hdf5_pure_format::Dataspace>;
+    let _: Option<DataspaceType> = None::<hdf5_pure_core::DataspaceType>;
+    let _: Option<DataspaceType> = None::<hdf5_pure_format::DataspaceType>;
     let _: Option<MaxExtent> = None::<hdf5_pure_core::MaxExtent>;
+    let _: Option<MaxExtent> = None::<hdf5_pure_format::MaxExtent>;
     let _: Option<hdf5_pure::FileSpaceInfo> = None::<hdf5_pure_core::FileSpaceInfo>;
     let _: Option<hdf5_pure::FileSpaceInfo> = None::<hdf5_pure_format::FileSpaceInfo>;
     let _: Option<hdf5_pure::FileSpaceStrategy> = None::<hdf5_pure_core::FileSpaceStrategy>;

@@ -60,7 +60,8 @@ impl<'a> AttributeBody<'a> {
     /// Returns [`FormatError::OffsetOverflow`] if the complete body exceeds [`isize::MAX`] bytes.
     ///
     /// Then checks the values. Propagates the errors of [`stored_element_size`] and of
-    /// [`dataspace::Dataspace::byte_length`], and returns [`FormatError::ValueTooLargeForPlatform`]
+    /// [`DataspaceExt::byte_length`](hdf5_pure_core::__private::DataspaceExt::byte_length), and
+    /// returns [`FormatError::ValueTooLargeForPlatform`]
     /// if the expected length of the values exceeds [`usize::MAX`]. Returns
     /// [`FormatError::DataSizeMismatch`] if [`AttributeMessage::raw_data`] does not hold one
     /// stored element per dataspace element.
@@ -71,7 +72,8 @@ impl<'a> AttributeBody<'a> {
     ///
     /// ```
     /// use hdf5_pure_format::{
-    ///     __private as format, Datatype, FormatError, LengthWidth, OffsetWidth, VariableLengthType,
+    ///     __private as format, Dataspace, Datatype, FormatError, LengthWidth, OffsetWidth,
+    ///     VariableLengthType,
     /// };
     /// use format::{DecodePrefix, Encode};
     ///
@@ -85,7 +87,7 @@ impl<'a> AttributeBody<'a> {
     ///         size: 1,
     ///         tag: vec![],
     ///     })),
-    ///     dataspace: format::Dataspace::scalar(),
+    ///     dataspace: Dataspace::scalar(),
     ///     raw_data: vec![0; 10],
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };
@@ -228,12 +230,14 @@ impl<'a> AttributeBody<'a> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_format::{__private as format, Datatype, FormatError, LengthWidth, OffsetWidth};
+    /// use hdf5_pure_format::{
+    ///     __private as format, Dataspace, Datatype, FormatError, LengthWidth, OffsetWidth,
+    /// };
     ///
     /// let message = format::AttributeMessage {
     ///     name: "é".into(),
     ///     datatype: Datatype::Opaque { size: 1, tag: vec![] },
-    ///     dataspace: format::Dataspace::scalar(),
+    ///     dataspace: Dataspace::scalar(),
     ///     raw_data: vec![7],
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };

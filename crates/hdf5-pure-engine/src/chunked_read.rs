@@ -23,6 +23,7 @@ use hdf5_pure_core::__private::MetadataFrame;
 use hdf5_pure_core::__private::ReadAt;
 #[cfg(test)]
 use hdf5_pure_core::AddressRange;
+use hdf5_pure_core::Dataspace;
 #[cfg(test)]
 use hdf5_pure_core::FixedPointType;
 #[cfg(test)]
@@ -59,7 +60,6 @@ use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 #[cfg(test)]
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::Dataspace;
 #[cfg(test)]
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::FilterPipeline;

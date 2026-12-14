@@ -13,6 +13,7 @@ use hdf5_pure_core::__private::SuperblockStatus;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FillTime;
@@ -27,7 +28,6 @@ use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::AttributeMessage;
 #[cfg(test)]
 use hdf5_pure_format::__private::DENSE_ATTR_MAX_MANAGED_OBJECT;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::DenseAttrBlob;
 pub use hdf5_pure_format::__private::DenseAttrCreationOrder;

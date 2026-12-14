@@ -5,10 +5,10 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::mem;
 
+use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_format::__private::AccessMode;
-use hdf5_pure_format::__private::DataspaceExt;
 
 use super::attributes::AttrOp;
 use super::copy::CopyTree;

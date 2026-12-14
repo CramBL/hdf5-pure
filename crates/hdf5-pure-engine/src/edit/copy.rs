@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
@@ -18,7 +19,6 @@ use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::DataLayoutInspection;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LinkInfoMessage;

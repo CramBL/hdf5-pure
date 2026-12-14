@@ -2,7 +2,7 @@
 
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::ElementSize;
+use hdf5_pure_core::__private::{DataspaceExt, ElementSize};
 
 use super::message::{
     self, Acquisition, AttributeContext, AttributeFieldRanges, AttributeMessage, DecodedFields,
@@ -10,7 +10,6 @@ use super::message::{
 };
 use crate::bytes::ByteCursor;
 use crate::codec::{DecodePrefix, Parsed, Sealed};
-use crate::dataspace::DataspaceExt;
 use crate::error::FormatError;
 
 /// An Attribute message decoded with the ranges of its fields.
@@ -33,14 +32,16 @@ use crate::error::FormatError;
 /// decoder leaves the byte after the values unread:
 ///
 /// ```
-/// use hdf5_pure_format::{__private as format, Datatype, FormatError, LengthWidth, OffsetWidth};
+/// use hdf5_pure_format::{
+///     __private as format, Dataspace, Datatype, FormatError, LengthWidth, OffsetWidth,
+/// };
 /// use format::{AttributeContext, DecodePrefix, Encode, read};
 ///
 /// let widths = format::FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
 /// let message = format::AttributeMessage {
 ///     name: "abc".into(),
 ///     datatype: Datatype::Opaque { size: 2, tag: vec![] },
-///     dataspace: format::Dataspace::scalar(),
+///     dataspace: Dataspace::scalar(),
 ///     raw_data: vec![7, 9],
 ///     datatype_location: format::DatatypeLocation::Inline,
 /// };

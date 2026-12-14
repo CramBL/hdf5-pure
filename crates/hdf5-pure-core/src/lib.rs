@@ -98,6 +98,8 @@ pub use address_range::AddressRange;
 pub use attr_value::AttrValue;
 pub use compound::CompoundField;
 pub use compound::CompoundType;
+pub use dataspace::Dataspace;
+pub use dataspace::DataspaceType;
 pub use dataspace::MaxExtent;
 pub use datatype::byte_order::DatatypeByteOrder;
 pub use datatype::complex::ComplexType;

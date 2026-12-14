@@ -2477,8 +2477,9 @@ fn prepared_attribute_body_allocates_only_for_owned_output(
     #[case] address: Option<u64>,
     #[case] region: &str,
 ) {
+    use hdf5_pure_core::Dataspace;
     use hdf5_pure_core::RelativeAddress;
-    use hdf5_pure_format::__private::{AttributeMessage, Dataspace, DatatypeLocation};
+    use hdf5_pure_format::__private::{AttributeMessage, DatatypeLocation};
     use hdf5_pure_format::LengthWidth;
     use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
     use test_util::datatype::leaf::{Leaf, Version};
@@ -2788,7 +2789,7 @@ fn named_filter_pipeline() -> (
 
 #[test]
 fn prepared_dataspace_uses_only_the_destination_allocation() {
-    use hdf5_pure_format::__private::Dataspace;
+    use hdf5_pure_core::Dataspace;
     use hdf5_pure_format::{LengthWidth, MaxExtent};
     use test_util::dataspace;
     use test_util::widths::Widths;

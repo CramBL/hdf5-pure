@@ -739,6 +739,10 @@ pub use hdf5_pure_core::CompoundMember;
 #[doc(inline)]
 pub use hdf5_pure_core::CompoundType;
 #[doc(inline)]
+pub use hdf5_pure_core::Dataspace;
+#[doc(inline)]
+pub use hdf5_pure_core::DataspaceType;
+#[doc(inline)]
 pub use hdf5_pure_core::Datatype;
 #[doc(inline)]
 pub use hdf5_pure_core::DatatypeByteOrder;

@@ -114,6 +114,8 @@ pub use hdf5_pure_core::BitFieldType;
 pub use hdf5_pure_core::CharacterSet;
 pub use hdf5_pure_core::ComplexType;
 pub use hdf5_pure_core::CompoundMember;
+pub use hdf5_pure_core::Dataspace;
+pub use hdf5_pure_core::DataspaceType;
 pub use hdf5_pure_core::Datatype;
 pub use hdf5_pure_core::DatatypeByteOrder;
 pub use hdf5_pure_core::DatatypeMemberName;

@@ -1,12 +1,13 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::Dataspace;
+use hdf5_pure_core::DataspaceType;
 use hdf5_pure_core::{
     AttrValue, CharacterSet, Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember,
     EnumerationType, FixedPointType, FloatingPointLayout, FloatingPointType, FormatError,
     OffsetWidth, StringPadding, VariableLengthStringType, VariableLengthType,
 };
-use hdf5_pure_format::__private::{Dataspace, DataspaceType};
 use rstest::rstest;
 
 use crate::attr::decode::{self, DecodedAttrValue, VlenStringShape};

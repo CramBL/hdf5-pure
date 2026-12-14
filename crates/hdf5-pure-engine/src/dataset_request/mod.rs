@@ -3,13 +3,13 @@
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
+use hdf5_pure_core::Dataspace;
+use hdf5_pure_core::DataspaceType;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::Dataspace;
-use hdf5_pure_format::__private::DataspaceType;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::write;

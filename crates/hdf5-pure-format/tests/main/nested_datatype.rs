@@ -1,4 +1,5 @@
 use hdf5_pure_core::CompoundMember;
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DatatypeMemberName;
@@ -215,7 +216,7 @@ fn nested_datatype_retains_attribute_field_length_checks(#[case] count: usize) {
             .collect(),
     };
     let mut attribute = attribute(datatype);
-    attribute.dataspace = format::Dataspace::null();
+    attribute.dataspace = Dataspace::null();
     attribute.raw_data.clear();
     let length = 8 + count * (6 + 2 + 13 + 12);
     let result = serialize(&attribute, 2);
@@ -251,7 +252,7 @@ fn attribute(datatype: Datatype) -> format::AttributeMessage {
     format::AttributeMessage {
         name: "a".into(),
         datatype,
-        dataspace: format::Dataspace::scalar(),
+        dataspace: Dataspace::scalar(),
         raw_data: vec![7, 9],
         datatype_location: format::DatatypeLocation::Inline,
     }

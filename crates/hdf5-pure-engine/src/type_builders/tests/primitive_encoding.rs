@@ -2,7 +2,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::AttrValue;
-use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_core::Dataspace;
 use rstest::rstest;
 
 use crate::EnumTypeBuilder;

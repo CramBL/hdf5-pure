@@ -1,14 +1,14 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
 use hdf5_pure::File;
+use hdf5_pure_core::Dataspace;
+use hdf5_pure_core::DataspaceType;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::AccessMode;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DataspaceRecord;
-use hdf5_pure_format::__private::DataspaceType;
 use hdf5_pure_format::__private::FormatWidths;
 use libhdf5::Extents;
 use libhdf5::file::LibraryVersion;

@@ -5,6 +5,7 @@ use core::cmp::Ordering;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{AddressRange, FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::BTreeV1ChunkKey;
 use hdf5_pure_format::__private::BTreeV1ChunkNode;
@@ -13,7 +14,6 @@ use hdf5_pure_format::__private::BTreeV2ChunkRecordContext;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::FilteredSingleChunk;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LayoutVersion;

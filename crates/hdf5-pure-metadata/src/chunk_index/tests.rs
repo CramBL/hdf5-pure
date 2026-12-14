@@ -4,13 +4,14 @@ use core::cell::RefCell;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::{FileRange, ReadAt};
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{
     AddressRange, BaseAddress, FormatError, LengthWidth, MaxExtent, OffsetWidth, PhysicalAddress,
     RelativeAddress,
 };
 use hdf5_pure_format::__private::{
     BTREE_V2_CHUNK, BTREE_V2_FILTERED_CHUNK, BTreeV2ChunkRecordContext, ChunkIndexLayout,
-    ChunkRecord, ChunkedLayoutFlags, DONT_FILTER_PARTIAL_BOUND_CHUNKS, DataLayout, Dataspace,
+    ChunkRecord, ChunkedLayoutFlags, DONT_FILTER_PARTIAL_BOUND_CHUNKS, DataLayout,
     ExtensibleArrayCreationParameters, FilteredSingleChunk, FormatWidths, IndexSlots,
     LayoutVersion, Narrow,
 };

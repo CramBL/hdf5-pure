@@ -38,8 +38,9 @@ pub fn from_region(
 mod tests {
     use core::num::NonZeroUsize;
 
+    use hdf5_pure_core::Dataspace;
     use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, FormatError};
-    use hdf5_pure_format::__private::{DataLayout, Dataspace};
+    use hdf5_pure_format::__private::DataLayout;
 
     use super::ChunkWindow;
     use crate::data_geometry::ChunkedExtentGeometry;

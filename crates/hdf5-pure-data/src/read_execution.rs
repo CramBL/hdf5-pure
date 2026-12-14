@@ -1373,11 +1373,11 @@ fn multiply_offset(offset: usize, length: usize) -> Result<usize, FormatError> {
 mod tests {
     use core::num::NonZeroU32;
 
+    use hdf5_pure_core::Dataspace;
     use hdf5_pure_core::{Datatype, DatatypeByteOrder, FillTime, FixedPointType};
     use hdf5_pure_filter::__private::FILTER_SHUFFLE;
     use hdf5_pure_format::__private::{
-        ChunkIndexLayout, DONT_FILTER_PARTIAL_BOUND_CHUNKS, DataLayout, Dataspace,
-        FilterDescription,
+        ChunkIndexLayout, DONT_FILTER_PARTIAL_BOUND_CHUNKS, DataLayout, FilterDescription,
     };
     use hdf5_pure_metadata::__private::chunk_grid::{ChunkGrid, GridOrder};
     use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;
