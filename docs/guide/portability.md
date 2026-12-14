@@ -219,7 +219,7 @@ that does not fit a 32-bit `usize` produces an error where a cast would
 truncate. [`File::open`](crate::File::open) reads files on demand with positioned I/O, so
 a file larger than the 32-bit address space can be read without buffering it in
 memory, as [Streaming large files](crate::_guide::streaming) covers. CI
-exercises the suite on `i686` under QEMU.
+runs the suite as `i686` binaries on an x86_64 host.
 
 ### Memory safety
 

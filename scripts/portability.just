@@ -50,14 +50,17 @@ cast-gate:
     cargo clippy --locked {{ PORTABLE }} --target i686-unknown-linux-gnu --lib {{ FULL_PUBLIC_WITHOUT_ZLIB_NG }} -- -D clippy::cast_possible_truncation -D clippy::cast_possible_wrap -D unfulfilled_lint_expectations
 
 QEMU_PROFILE := env("QEMU_CARGO_PROFILE", "test-qemu")
+# The cargo profile of the i686 tests, which the x86_64 host executes natively.
+I686_PROFILE := env("I686_CARGO_PROFILE", "test-optimized")
 
+# The portable crates' tests on i686, executed natively on an x86_64 host.
 test-32bit FEATURES=PORTABILITY_FEATURES:
     cross test {{ CROSS_VERBOSE }} \
         --config 'build.rustc-wrapper=""' \
         --config 'target."i686-unknown-linux-gnu".linker="i686-linux-gnu-gcc"' \
         --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
         --locked \
-        --profile {{ QEMU_PROFILE }} \
+        --profile {{ I686_PROFILE }} \
         {{ PORTABLE }} \
         --target i686-unknown-linux-gnu \
         --no-default-features \
@@ -82,7 +85,7 @@ test-32bit-hdf5 FEATURES="serde,ndarray,provenance":
         --config 'target."i686-unknown-linux-gnu".linker="i686-linux-gnu-gcc"' \
         --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
         --locked \
-        --profile {{ QEMU_PROFILE }} \
+        --profile {{ I686_PROFILE }} \
         --target i686-unknown-linux-gnu \
         -p {{ CROSSCHECK }} \
         --no-default-features \
@@ -93,7 +96,7 @@ test-32bit-hdf5 FEATURES="serde,ndarray,provenance":
         --config 'target."i686-unknown-linux-gnu".linker="i686-linux-gnu-gcc"' \
         --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
         --locked \
-        --profile {{ QEMU_PROFILE }} \
+        --profile {{ I686_PROFILE }} \
         --target i686-unknown-linux-gnu \
         -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --lib native_crosschecks \
         --no-default-features \

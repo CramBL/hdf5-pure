@@ -2,7 +2,7 @@ set lazy
 
 import "scripts/constants.just"
 
-# Test on 32-bit and big-endian via QEMU
+# Test on 32-bit natively and on big-endian via QEMU
 mod portability "scripts/portability.just"
 # Check unsafe with miri, and allocations with heapscope
 mod soundness "scripts/soundness.just"
