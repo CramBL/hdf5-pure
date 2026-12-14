@@ -175,7 +175,7 @@ jobs:
 
       - name: Cache the HDF5 build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: &hdf5-build-cache
+        with:
           path: tmp/hdf5/${{ matrix.version }}
           # On Windows the HDF5 DLL imports the zlib DLL from the installed package.
           key: hdf5-${{ matrix.version }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/python/src/hdf5_pure_scripts/build_hdf5.py', 'scripts/hdf5-releases.toml') }}${{ runner.os == 'Windows' && format('-zlib-{0}', steps.zlib.outputs.abi) || '' }}
@@ -222,12 +222,16 @@ jobs:
           hdf5_env="$(just interop::hdf5-env "$HDF5_VERSION")"
           eval "$hdf5_env"
           cargo nextest archive --locked --cargo-profile "$HDF5_CARGO_PROFILE" -p hdf5-pure-crosscheck -p hdf5-pure -p hdf5-pure-engine --features "libhdf5,$CROSSCHECK_FEATURES${release_feature:+,$release_feature}" --archive-file "${{ runner.temp }}/interop-archive.tar.zst" --zstd-long
+          tar -cf - -C tmp/hdf5 "$HDF5_VERSION" > "${{ runner.temp }}/hdf5-build.tar"
 
+      # The extended job takes libhdf5 from this artifact: a cache entry can be evicted before it runs.
       - name: Upload interop archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: interop-archive-${{ matrix.version }}-${{ matrix.os }}
-          path: ${{ runner.temp }}/interop-archive.tar.zst
+          path: |
+            ${{ runner.temp }}/interop-archive.tar.zst
+            ${{ runner.temp }}/hdf5-build.tar
           retention-days: 1
 
       # Checks the paired snapshots against the pinned bundled library.
@@ -269,19 +273,19 @@ jobs:
       - *hdf5-uv
 
       - name: Setup Windows zlib
-        id: zlib
         if: runner.os == 'Windows'
         uses: $/.github/actions/setup-windows-zlib
-
-      - name: Restore the HDF5 build
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: *hdf5-build-cache
 
       - name: Download interop archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: interop-archive-${{ matrix.version }}-${{ matrix.os }}
           path: ${{ runner.temp }}
+
+      - name: Unpack the HDF5 build
+        run: |
+          mkdir -p tmp/hdf5
+          tar -xf - -C tmp/hdf5 < "${{ runner.temp }}/hdf5-build.tar"
 
       - name: Download bundled interop archive
         if: matrix.os == 'ubuntu-latest' && matrix.version == needs.releases.outputs.latest
