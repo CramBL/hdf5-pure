@@ -219,7 +219,8 @@ jobs:
         shell: bash
         run: |
           release_feature="$(just interop::hdf5-release-feature "$HDF5_VERSION")"
-          eval "$(just interop::hdf5-env "$HDF5_VERSION")"
+          hdf5_env="$(just interop::hdf5-env "$HDF5_VERSION")"
+          eval "$hdf5_env"
           cargo nextest archive --locked --cargo-profile "$HDF5_CARGO_PROFILE" -p hdf5-pure-crosscheck -p hdf5-pure -p hdf5-pure-engine --features "libhdf5,$CROSSCHECK_FEATURES${release_feature:+,$release_feature}" --archive-file "${{ runner.temp }}/interop-archive.tar.zst" --zstd-long
 
       - name: Upload interop archive
@@ -293,7 +294,8 @@ jobs:
         shell: bash
         run: |
           release_feature="$(just interop::hdf5-release-feature "$HDF5_VERSION")"
-          eval "$(just interop::hdf5-env "$HDF5_VERSION")"
+          hdf5_env="$(just interop::hdf5-env "$HDF5_VERSION")"
+          eval "$hdf5_env"
           if [ -z "$release_feature" ]; then export NEXTEST_NO_TESTS=pass; fi
           cargo nextest run --archive-file "${{ runner.temp }}/interop-archive.tar.zst" --workspace-remap=. --profile extended-interop
 
