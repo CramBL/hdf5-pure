@@ -69,22 +69,20 @@ fn parses_retained_header_fields_with_unequal_widths(
 }
 
 #[rstest]
-fn compares_the_complete_checksum_only_when_enabled(
+fn rejects_a_mismatched_header_checksum(
     #[values(Parser::Buffered, Parser::Source)] parser: Parser,
 ) {
     let mut file = file_with_header();
     let computed = checksum::lookup3(HEADER_BODY);
     let stored = !computed;
     file[PREFIX_LEN + HEADER_BODY.len()..].copy_from_slice(&stored.to_le_bytes());
-    let result = if cfg!(feature = "checksum") {
+    assert_eq!(
+        parser.parse(&file, PREFIX_LEN),
         Err(FormatError::ChecksumMismatch {
             expected: stored,
             computed,
         })
-    } else {
-        Ok(expected_header())
-    };
-    assert_eq!(parser.parse(&file, PREFIX_LEN), result);
+    );
 }
 
 #[test]
@@ -224,7 +222,7 @@ fn decode_prefix_and_frame_reject_invalid_signature_or_version(
 }
 
 #[test]
-fn decode_prefix_and_frame_check_header_checksum_only_when_enabled() {
+fn decode_prefix_and_frame_reject_a_mismatched_header_checksum() {
     let mut bytes = header_bytes();
     let computed = checksum::lookup3(HEADER_BODY);
     let stored = !computed;
@@ -233,24 +231,17 @@ fn decode_prefix_and_frame_check_header_checksum_only_when_enabled() {
     let mut with_trailing = bytes.clone();
     with_trailing.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
 
-    let expected_result = if cfg!(feature = "checksum") {
-        Err(FormatError::ChecksumMismatch {
-            expected: stored,
-            computed,
-        })
-    } else {
-        Ok(expected_header())
+    let expected = FormatError::ChecksumMismatch {
+        expected: stored,
+        computed,
     };
     assert_eq!(
-        BTreeV2Header::decode_prefix(&with_trailing, widths()).map(|parsed| {
-            assert_eq!(parsed.consumed(), HEADER_LEN);
-            parsed.into_value()
-        }),
-        expected_result
+        BTreeV2Header::decode_prefix(&with_trailing, widths()).unwrap_err(),
+        expected
     );
     assert_eq!(
-        BTreeV2Header::decode_frame(&bytes, widths()),
-        expected_result
+        BTreeV2Header::decode_frame(&bytes, widths()).unwrap_err(),
+        expected
     );
 }
 

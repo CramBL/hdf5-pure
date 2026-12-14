@@ -59,8 +59,8 @@ impl BTreeV2Header {
     /// Parses a version 2 B-tree header at `offset` in `file_data`.
     ///
     /// Checks that the complete header, including its four-byte checksum field, fits in
-    /// `file_data` before decoding its fields with [`DecodeFrame::decode_frame`]. With the
-    /// `checksum` feature, verifies the checksum after checking the signature and version.
+    /// `file_data` before decoding its fields with [`DecodeFrame::decode_frame`]. Verifies the
+    /// checksum after checking the signature and version.
     ///
     /// # Errors
     ///
@@ -68,8 +68,8 @@ impl BTreeV2Header {
     /// the exclusive end of the header, capped at [`usize::MAX`], and the length of `file_data`.
     ///
     /// Returns [`FormatError::InvalidBTreeV2Signature`] for a signature other than `BTHD`,
-    /// or [`FormatError::InvalidBTreeV2Version`] for a header version other than 0. With the
-    /// `checksum` feature, returns [`FormatError::ChecksumMismatch`] if verification fails.
+    /// [`FormatError::InvalidBTreeV2Version`] for a header version other than 0, or
+    /// [`FormatError::ChecksumMismatch`] if checksum verification fails.
     pub fn parse_at(
         file_data: &[u8],
         offset: usize,
@@ -143,16 +143,15 @@ impl DecodePrefix<'_> for BTreeV2Header {
     /// Decodes a version 2 B-tree header at the start of `input`.
     ///
     /// Reads the version 0 `BTHD` header at `widths`, including its four-byte trailing checksum,
-    /// skips the split and merge percentages, and ignores trailing bytes. With the `checksum`
-    /// feature, verifies the checksum after checking the signature and version.
+    /// skips the split and merge percentages, and ignores trailing bytes. Verifies the checksum
+    /// after checking the signature and version.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than
     /// [`btree_v2_header_size`], [`FormatError::InvalidBTreeV2Signature`] if the bytes do not
-    /// start with `BTHD`, or [`FormatError::InvalidBTreeV2Version`] if the header version is not
-    /// 0. With the `checksum` feature, returns [`FormatError::ChecksumMismatch`] if verification
-    /// fails.
+    /// start with `BTHD`, [`FormatError::InvalidBTreeV2Version`] if the header version is not 0,
+    /// or [`FormatError::ChecksumMismatch`] if checksum verification fails.
     fn decode_prefix(input: &[u8], widths: FormatWidths) -> Result<Parsed<Self>, FormatError> {
         let size = btree_v2_header_size(widths.offsets, widths.lengths);
         let header = input.get(..size).ok_or(FormatError::UnexpectedEof {

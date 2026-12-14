@@ -1,7 +1,7 @@
 //! Fixed Array traversal through checked stored-coordinate range reads.
 //!
-//! [`read_chunks`] reads unpaged entry windows or initialized pages. With the `checksum` feature,
-//! the reader verifies the entire unpaged block in bounded reads before visiting any records.
+//! [`read_chunks`] reads unpaged entry windows or initialized pages. For an unpaged block, the
+//! reader verifies the entire block in bounded reads before visiting any records.
 
 use alloc::vec::Vec;
 use core::iter;
@@ -16,7 +16,6 @@ use hdf5_pure_format::__private::FixedArrayHeader;
 use hdf5_pure_format::__private::FixedArrayHeaderLocator;
 use hdf5_pure_format::__private::FixedArrayUnpaged;
 use hdf5_pure_format::__private::FormatWidths;
-#[cfg(feature = "checksum")]
 use hdf5_pure_format::__private::JenkinsLookup3;
 use hdf5_pure_format::__private::Narrow;
 
@@ -27,16 +26,16 @@ use crate::address::AddressMap;
 ///
 /// A record of an unfiltered chunk has `chunk_byte_size` as its stored size. An array whose header
 /// stores the undefined data block address has no chunks, and this function reads only its
-/// header. With the `checksum` feature, the reader verifies the entire unpaged block before
-/// calling `visit`, then reads its entries in bounded windows.
+/// header. For an unpaged block, the reader verifies the entire block's checksum before calling
+/// `visit`, then reads its entries in bounded windows.
 ///
 /// # Errors
 ///
 /// Returns [`FormatError::OffsetOverflow`] if resolving a stored position exceeds [`u64::MAX`],
 /// [`FormatError::UnexpectedSourceEof`] if the file ends inside the header, the data block, or a
 /// page, [`FormatError::ValueTooLargeForPlatform`] if a read length does not fit in a `usize`,
-/// and, with the `checksum` feature, [`FormatError::ChecksumMismatch`] if the unpaged block's
-/// checksum does not match. Returns read errors from [`ReadAt`], the errors
+/// and [`FormatError::ChecksumMismatch`] if the unpaged block's checksum does not match. Returns
+/// read errors from [`ReadAt`], the errors
 /// [`FixedArrayHeaderLocator::parse`],
 /// [`FixedArrayDataBlockRef::parse`](hdf5_pure_format::__private::FixedArrayDataBlockRef::parse),
 /// [`FixedArrayDataBlockRef::parse_unpaged_prefix`][unpaged],
@@ -129,41 +128,35 @@ pub fn read_header(
     locator.parse(FileRegion::new(range, &read_stored_range(file, range)?)?)
 }
 
-/// Reads the trailing checksum and, with the `checksum` feature, verifies the prefix and entries.
+/// Reads the trailing checksum and verifies it against the prefix and entries.
 ///
 /// # Errors
 ///
 /// Returns [`FormatError::OffsetOverflow`] if resolving a stored position exceeds [`u64::MAX`],
 /// [`FormatError::UnexpectedSourceEof`] if the file ends inside the block,
 /// [`FormatError::ValueTooLargeForPlatform`] if a read length does not fit in a `usize`, read
-/// errors from [`ReadAt`], and, with the `checksum` feature, [`FormatError::ChecksumMismatch`] if
-/// the checksum does not match.
+/// errors from [`ReadAt`], and [`FormatError::ChecksumMismatch`] if the checksum does not match.
 fn verify_unpaged(
     file: &(impl ReadAt<StoredAddress> + ?Sized),
     unpaged: FixedArrayUnpaged,
 ) -> Result<(), FormatError> {
     let range = unpaged.checksum_range()?;
     let bytes = read_stored_range(file, range)?;
-    #[cfg(feature = "checksum")]
-    {
-        let expected = u32::from_le_bytes(bytes.as_ref().try_into().map_err(|_error| {
-            FormatError::Internal("a Fixed Array checksum does not have four bytes".into())
-        })?);
-        let range = unpaged.checksummed_range()?;
-        let mut checksum = JenkinsLookup3::new(range.length());
-        let mut start = range.start();
-        while let Some(remaining) = range.end().checked_distance_from(start).filter(|&n| n > 0) {
-            let window = FileRange::new(start, remaining.min(CHECKSUM_WINDOW_BYTES))?;
-            checksum.update(&read_stored_range(file, window)?)?;
-            start = window.end();
-        }
-        let computed = checksum.finish()?;
-        if computed != expected {
-            return Err(FormatError::ChecksumMismatch { expected, computed });
-        }
+    let expected = u32::from_le_bytes(bytes.as_ref().try_into().map_err(|_error| {
+        FormatError::Internal("a Fixed Array checksum does not have four bytes".into())
+    })?);
+    let range = unpaged.checksummed_range()?;
+    let mut checksum = JenkinsLookup3::new(range.length());
+    let mut start = range.start();
+    while let Some(remaining) = range.end().checked_distance_from(start).filter(|&n| n > 0) {
+        let window = FileRange::new(start, remaining.min(CHECKSUM_WINDOW_BYTES))?;
+        checksum.update(&read_stored_range(file, window)?)?;
+        start = window.end();
     }
-    #[cfg(not(feature = "checksum"))]
-    drop(bytes);
+    let computed = checksum.finish()?;
+    if computed != expected {
+        return Err(FormatError::ChecksumMismatch { expected, computed });
+    }
     Ok(())
 }
 
@@ -181,5 +174,4 @@ fn stored_range(range: FileRange) -> Result<AddressRange<StoredAddress>, FormatE
 
 // The entry count is a nonzero constant.
 pub(super) const ENTRY_WINDOW_ENTRIES: NonZeroUsize = NonZeroUsize::new(256).unwrap();
-#[cfg(feature = "checksum")]
 const CHECKSUM_WINDOW_BYTES: u64 = 4_096;

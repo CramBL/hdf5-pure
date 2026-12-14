@@ -789,8 +789,8 @@ pub enum SyncPolicy {
 pub enum PersistedFreeSpacePolicy {
     /// Rejects persisted managers whose metadata cannot be read or parsed.
     ///
-    /// Parses every defined manager before recovering reusable sections. Header and section-list
-    /// checksums are verified regardless of the `checksum` feature. Overlapping free sections,
+    /// Parses every defined manager and verifies header and section-list checksums before
+    /// recovering reusable sections. Overlapping free sections,
     /// overlapping manager allocations, and extents beyond the logical end of file are rejected.
     Strict,
     /// Continues opening when persisted managers cannot be read or parsed.

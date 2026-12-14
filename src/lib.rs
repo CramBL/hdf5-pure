@@ -208,7 +208,6 @@
 //! | Feature | Default | Pulls in | Implies | Description |
 //! |---|---|---|---|---|
 //! | `std` | yes | nothing | nothing | filesystem and `std::io` APIs, in-place editing, [`repack`](fn@repack), and the [`mat`] module |
-//! | `checksum` | yes | nothing | nothing | the Jenkins hash that validates checksummed metadata |
 //! | `deflate` | yes | `flate2` (pure Rust) | nothing | deflate (zlib) compression, pure-Rust backend |
 //! | `serde` | no | `serde` | `std` | serialization of MATLAB v7.3 `.mat` files through serde |
 //! | `fast-deflate` | no | `zlib-ng` | `deflate` | the zlib-ng backend for deflate |
@@ -217,7 +216,7 @@
 //! | `provenance` | no | `sha2` | nothing | SHA-256 data provenance tracking |
 //! | `zfp` | no | nothing | nothing | ZFP fixed-rate compression (HDF5 filter 32013), `f32`, `f64`, `i32` and `i64` in ranks 1 to 4 |
 //!
-//! The default feature set is `std`, `checksum`, and `deflate`. `serde` and `ndarray` both imply
+//! The default feature set is `std` and `deflate`. `serde` and `ndarray` both imply
 //! `std`, so enabling either one enables `std`.
 //!
 //! ## `std`
@@ -233,14 +232,6 @@
 //! [`DatasetDataProducer`], [`Source`], [`H5Element`], [`is_hdf5_bytes`], [`File::from_bytes`],
 //! [`File::from_source`], and [`FileBuilder::finish`]. `std` is available on
 //! `wasm32-unknown-unknown`, as [Platform support](#platform-support) covers.
-//!
-//! ## `checksum`
-//!
-//! Enables the Jenkins lookup3 hash used to validate and emit the checksums HDF5 puts on its
-//! metadata: version 2 and later object headers, the superblock, version 2 B-tree nodes, fractal
-//! heaps, and the Extensible-Array and Fixed-Array chunk indexes. It has no extra dependency. Keep
-//! it enabled for broad compatibility with the files the reference HDF5 C library and h5py
-//! produce. Keep it on a WASM target too, beside `std`.
 //!
 //! ## `deflate`
 //!
@@ -358,11 +349,11 @@
 //! which returns a `Vec<u8>`, [`File::from_bytes`], and [`File::from_source`]. With `std` enabled,
 //! the path-based entry points also compile, though a browser provides no filesystem at runtime.
 //!
-//! For `no_std`, disable the default features and keep `checksum`:
+//! For `no_std`, disable the default features:
 //!
 //! ```toml
 //! [dependencies]
-//! hdf5-pure = { version = "0.47.0", default-features = false, features = ["checksum"] }
+//! hdf5-pure = { version = "0.47.0", default-features = false }
 //! ```
 //!
 //! The crate then compiles as `#![no_std]` with `alloc` alone and exposes the portable reader and

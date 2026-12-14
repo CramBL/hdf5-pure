@@ -71,10 +71,9 @@ pub struct FractalHeapIndirectBlockRef<'a> {
 impl<'heap> FractalHeapIndirectBlockRef<'heap> {
     /// Parses the block prefix and borrows the encoded child entries.
     ///
-    /// Validates the signature, version, owner, and heap offset. With the `checksum` feature,
-    /// validates the trailing checksum. Child geometry is validated by
-    /// [`FractalHeapIndirectBlockView::child`] or while iterating
-    /// [`FractalHeapIndirectBlockView::children`].
+    /// Validates the signature, version, owner, and heap offset, and verifies the trailing
+    /// checksum. Child geometry is validated by [`FractalHeapIndirectBlockView::child`] or while
+    /// iterating [`FractalHeapIndirectBlockView::children`].
     ///
     /// # Errors
     ///
@@ -106,7 +105,7 @@ impl<'heap> FractalHeapIndirectBlockRef<'heap> {
     }
 }
 
-/// Borrows an indirect block after prefix and enabled checksum validation.
+/// Borrows an indirect block after prefix validation and checksum verification.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FractalHeapIndirectBlockView<'heap, 'bytes> {
     block: FractalHeapIndirectBlock<'heap>,
@@ -225,8 +224,8 @@ impl<'heap, 'bytes> DecodeFrame<'bytes> for FractalHeapIndirectBlockView<'heap, 
     /// `frame` must cover the block prefix, all child-entry slots for
     /// [`FractalHeapIndirectBlock::rows`], and the four-byte trailing checksum. Checks the `FHIB`
     /// signature, version 0, heap header address, and block offset, then verifies the trailing
-    /// checksum when the `checksum` feature is enabled. Child entries are decoded and validated by
-    /// [`Self::child`] or while iterating [`Self::children`].
+    /// checksum. Child entries are decoded and validated by [`Self::child`] or while iterating
+    /// [`Self::children`].
     ///
     /// # Errors
     ///
@@ -237,9 +236,9 @@ impl<'heap, 'bytes> DecodeFrame<'bytes> for FractalHeapIndirectBlockView<'heap, 
     /// [`FormatError::InvalidFractalHeapSignature`] if `frame` does not start with `FHIB`,
     /// [`FormatError::InvalidFractalHeapVersion`] if the version is not 0,
     /// [`FormatError::InvalidFractalHeapBlockOwner`] if the stored heap header address differs
-    /// from the heap's, or [`FormatError::InvalidFractalHeapBlockOffset`] if the stored block
-    /// offset differs from `block.heap_offset()`. With the `checksum` feature, returns
-    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    /// from the heap's, [`FormatError::InvalidFractalHeapBlockOffset`] if the stored block
+    /// offset differs from `block.heap_offset()`, or [`FormatError::ChecksumMismatch`] if checksum
+    /// verification fails.
     fn decode_frame(
         frame: &'bytes [u8],
         block: FractalHeapIndirectBlock<'heap>,

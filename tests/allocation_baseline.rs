@@ -21,7 +21,6 @@
 #![cfg(all(
     // Require the feature set used to record the allocation baseline.
     feature = "std",
-    feature = "checksum",
     feature = "deflate",
     not(any(
         feature = "fast-deflate",

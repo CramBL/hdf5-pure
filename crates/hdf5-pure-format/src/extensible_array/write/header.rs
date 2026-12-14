@@ -18,8 +18,8 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 ///
 /// Callers encode it through [`Encode`] or [`Self::write_into`]. The writer preserves the supplied
 /// creation fields and writes six zero statistics, an all-ones index-block address, and the
-/// trailing Jenkins checksum regardless of the `checksum` feature, even when the creation
-/// parameters reserve inline entries for an index block. "The Extensible Array Index" of the
+/// trailing Jenkins checksum, even when the creation parameters reserve inline entries for an
+/// index block. "The Extensible Array Index" of the
 /// [format specification, version 4.0][spec] defines the header fields.
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_extarr

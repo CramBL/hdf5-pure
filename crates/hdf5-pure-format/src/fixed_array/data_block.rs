@@ -59,8 +59,8 @@ impl FixedArrayDataBlockRef {
     /// not 0, [`FormatError::InvalidFixedArrayBlockClient`] if the client ID differs from the
     /// header's, and [`FormatError::InvalidFixedArrayBlockOwner`] if the header address differs
     /// from the header's own. Returns [`FormatError::OffsetOverflow`] if the base address plus the
-    /// header address is past [`u64::MAX`], and, under the `checksum` feature,
-    /// [`FormatError::ChecksumMismatch`] if the checksum does not match the bytes of the range.
+    /// header address is past [`u64::MAX`], and [`FormatError::ChecksumMismatch`] if the checksum
+    /// does not match the bytes of the range.
     pub fn parse<'a>(
         &self,
         region: FileRegion<'a>,
@@ -593,8 +593,8 @@ impl<'a> DecodeFrame<'a> for FixedArrayDataBlock<'a> {
     /// elements or page-init bitmap. Individual chunk records are decoded by
     /// [`FixedArrayElements::records`], and pages of a paged block are decoded separately through
     /// [`FixedArrayPage::decode_frame`](super::FixedArrayPage::decode_frame) or
-    /// [`FixedArrayPageRef::parse`]. With the `checksum` feature, verifies the trailing checksum
-    /// after checking the prefix fields.
+    /// [`FixedArrayPageRef::parse`]. Verifies the trailing checksum after checking the prefix
+    /// fields.
     ///
     /// # Errors
     ///
@@ -607,8 +607,8 @@ impl<'a> DecodeFrame<'a> for FixedArrayDataBlock<'a> {
     /// version is not 0, [`FormatError::InvalidFixedArrayBlockClient`] if the client ID differs
     /// from the header's, or [`FormatError::InvalidFixedArrayBlockOwner`] if the header address
     /// differs from the header's own. Returns [`FormatError::OffsetOverflow`] if the base address
-    /// plus the header address is past [`u64::MAX`], and, with the `checksum` feature,
-    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    /// plus the header address is past [`u64::MAX`], and [`FormatError::ChecksumMismatch`] if
+    /// checksum verification fails.
     fn decode_frame(frame: &'a [u8], block: FixedArrayDataBlockRef) -> Result<Self, FormatError> {
         let geometry = block.geometry;
         let expected_len = block.parse_len()?.to_usize()?;

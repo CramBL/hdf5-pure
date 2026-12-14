@@ -114,13 +114,12 @@ impl FractalHeapHeader {
     /// Decodes the header body at the field widths used to frame it.
     ///
     /// The caller supplies exactly the header bytes from the signature through the checksum.
-    /// With the `checksum` feature, verifies the checksum before reading the body.
+    /// Verifies the checksum before reading the body.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::ChecksumMismatch`] if the `checksum` feature is enabled and the
-    /// checksum differs from the computed one. Propagates the errors of
-    /// [`FractalHeapFiltering::parse`].
+    /// Returns [`FormatError::ChecksumMismatch`] if the stored checksum differs from the computed
+    /// one. Propagates the errors of [`FractalHeapFiltering::parse`].
     fn parse_framed(data: &[u8], prefix: FractalHeapHeaderPrefix) -> Result<Self, FormatError> {
         let FractalHeapHeaderPrefix {
             heap_id_length,
@@ -230,9 +229,9 @@ impl DecodePrefix<'_> for FractalHeapHeader {
     /// Decodes a version 0 fractal heap header at the start of `input`.
     ///
     /// Reads the fixed prefix at `context` before checking the signature and version, derives the
-    /// complete header length from the prefix, and ignores bytes after the checksum. With the
-    /// `checksum` feature, verifies the checksum over all preceding header bytes before decoding
-    /// the body, including the optional root filter fields and filter pipeline.
+    /// complete header length from the prefix, and ignores bytes after the checksum. Verifies the
+    /// checksum over all preceding header bytes before decoding the body, including the optional
+    /// root filter fields and filter pipeline.
     ///
     /// # Errors
     ///
@@ -240,8 +239,8 @@ impl DecodePrefix<'_> for FractalHeapHeader {
     /// [`FractalHeapHeaderFrame::PREFIX_LEN`] or the complete header length derived from the
     /// prefix, and propagates the other errors of [`FractalHeapHeaderFrame::parse`].
     ///
-    /// With the `checksum` feature, returns [`FormatError::ChecksumMismatch`] if the stored
-    /// checksum differs from the computed one.
+    /// Returns [`FormatError::ChecksumMismatch`] if the stored checksum differs from the computed
+    /// one.
     ///
     /// For a filtered header, propagates the errors of [`FilterPipeline::decode_frame`] converted
     /// to [`FormatError`], including [`FormatError::TrailingMetadataBytes`] if bytes follow the
@@ -660,8 +659,8 @@ impl FractalHeapHeaderRef {
     /// Parses the complete header in the reference's physical range.
     ///
     /// The parser acquires the fixed prefix first, checks the signature and version, and derives
-    /// the header length from the prefix. It ignores bytes after the checksum. With the
-    /// `checksum` feature, it verifies the checksum before decoding the body.
+    /// the header length from the prefix. It ignores bytes after the checksum and verifies the
+    /// checksum before decoding the body.
     ///
     /// # Errors
     ///

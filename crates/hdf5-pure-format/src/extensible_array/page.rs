@@ -93,8 +93,8 @@ impl ExtensibleArrayPageRef {
     /// # Errors
     ///
     /// Returns [`FormatError::InsufficientRegion`] if `region` does not contain
-    /// [`parse_range`](Self::parse_range), and, under the `checksum` feature,
-    /// [`FormatError::ChecksumMismatch`] if the checksum does not match the page's bytes.
+    /// [`parse_range`](Self::parse_range), and [`FormatError::ChecksumMismatch`] if the checksum
+    /// does not match the page's bytes.
     pub fn parse<'a>(
         &self,
         region: FileRegion<'a>,
@@ -158,8 +158,8 @@ impl<'a> DecodeFrame<'a> for ExtensibleArrayPage<'a> {
     /// Decodes an Extensible Array page from an exact-length `frame`.
     ///
     /// `frame` must match [`ExtensibleArrayPageRef::parse_range`], covering all physical element
-    /// slots of the page and its four-byte trailing checksum. With the `checksum` feature,
-    /// verifies the trailing checksum over the entire page before borrowing the element slice
+    /// slots of the page and its four-byte trailing checksum. Verifies the trailing checksum over
+    /// the entire page before borrowing the element slice
     /// trimmed to slots below the header's "Max Index Set". Individual chunk records are decoded
     /// by [`Self::records`] or [`ExtensibleArrayElements::records`].
     ///
@@ -167,9 +167,9 @@ impl<'a> DecodeFrame<'a> for ExtensibleArrayPage<'a> {
     ///
     /// Returns [`FormatError::ValueTooLargeForPlatform`] if the page length exceeds
     /// [`usize::MAX`], [`FormatError::UnexpectedEof`] if `frame` is shorter than
-    /// [`ExtensibleArrayPageRef::parse_range`], or [`FormatError::TrailingMetadataBytes`] if
-    /// bytes follow the four-byte checksum in `frame`. With the `checksum` feature, returns
-    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    /// [`ExtensibleArrayPageRef::parse_range`], [`FormatError::TrailingMetadataBytes`] if bytes
+    /// follow the four-byte checksum in `frame`, or [`FormatError::ChecksumMismatch`] if checksum
+    /// verification fails.
     fn decode_frame(frame: &'a [u8], page: ExtensibleArrayPageRef) -> Result<Self, FormatError> {
         let ExtensibleArrayPageRef {
             owner,

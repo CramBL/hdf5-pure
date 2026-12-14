@@ -129,7 +129,6 @@ fn a_malformed_superblock_at_the_first_signature_fails_the_read(
     assert_eq!(reader.read(&image).err(), Some(expected));
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 fn a_checksum_mismatch_at_the_first_signature_fails_the_read(
     #[values(Reader::Slice, Reader::Bytes, Reader::ReadSeek)] reader: Reader,

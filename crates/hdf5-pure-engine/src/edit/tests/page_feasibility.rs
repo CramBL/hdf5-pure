@@ -789,24 +789,21 @@ fn publication_write_errors_require_verified_session_bytes(
         engine.assert_page_publication_rejected();
         drop(engine);
         assert_eq!(fs::read(&path).unwrap(), replay);
-        #[cfg(feature = "checksum")]
-        {
-            let error = File::open(&path).unwrap_err();
-            let Error::Format(FormatError::ChecksumMismatch {
-                expected: stored,
-                computed,
-            }) = error
-            else {
-                panic!("expected mixed-superblock checksum error, got {error:?}");
-            };
-            let end = expected.len() - CHECKSUM;
-            assert_eq!(stored, u32::from_le_bytes(mixed[end..].try_into().unwrap()));
-            assert_eq!(
-                computed,
-                hdf5_pure_format::__private::jenkins_lookup3(&mixed[..end])
-            );
-            assert_ne!(stored, computed);
-        }
+        let error = File::open(&path).unwrap_err();
+        let Error::Format(FormatError::ChecksumMismatch {
+            expected: stored,
+            computed,
+        }) = error
+        else {
+            panic!("expected mixed-superblock checksum error, got {error:?}");
+        };
+        let end = expected.len() - CHECKSUM;
+        assert_eq!(stored, u32::from_le_bytes(mixed[end..].try_into().unwrap()));
+        assert_eq!(
+            computed,
+            hdf5_pure_format::__private::jenkins_lookup3(&mixed[..end])
+        );
+        assert_ne!(stored, computed);
         return;
     }
     let published = gathered || changes_addresses;

@@ -1318,7 +1318,6 @@ fn huge_index_checks_type_and_exact_record_size(
 }
 
 #[rstest]
-#[cfg(feature = "checksum")]
 fn huge_index_metadata_checksums_remain_required(
     #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
@@ -1831,7 +1830,6 @@ fn huge_unknown() -> FilterDescription {
 /// of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
-#[cfg(feature = "checksum")]
 const HUGE_NODE_PREFIX_LEN: usize = 6;
 const HUGE_TRACKER_AT: u64 = 64;
 const HUGE_NODE_AT: u64 = 128;

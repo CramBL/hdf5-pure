@@ -439,9 +439,9 @@ impl Default for ObjectHeaderWriter {
 /// A finalized single-chunk version 2 object header prepared for bounded encoding.
 ///
 /// Created by [`ObjectHeaderWriter::finish`]. Its [`Encode`] implementation writes the `OHDR`
-/// prefix, the appended message records, and the trailing Jenkins lookup3 checksum regardless of
-/// the `checksum` feature. Call [`Self::into_bytes`] to finish the header into an owned buffer,
-/// reusing the writer's backing storage when possible.
+/// prefix, the appended message records, and the trailing Jenkins lookup3 checksum. Call
+/// [`Self::into_bytes`] to finish the header into an owned buffer, reusing the writer's backing
+/// storage when possible.
 ///
 /// The header layout is defined in "Version 2 Data Object Header Prefix" of the
 /// [format specification, version 4.0][spec].

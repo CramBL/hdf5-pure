@@ -7,7 +7,6 @@ use hdf5_pure_format::__private::{
     SohmTableContext,
 };
 use rstest::rstest;
-#[cfg(feature = "checksum")]
 use test_util::checksum::CHECKSUM;
 use test_util::sohm;
 use test_util::widths::Widths;
@@ -251,7 +250,6 @@ fn table_codec_rejects_bad_signature_version_kind_and_truncation() {
     );
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn table_codec_rejects_checksum_mismatch() {
     let (raw_indexes, _) = sample_indexes(OffsetWidth::Eight);
@@ -519,7 +517,6 @@ fn list_codec_rejects_bad_signature_truncation_and_invalid_record() {
     );
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn list_codec_rejects_checksum_mismatch() {
     let record = sohm::heap_record(0xDEAD_BEEF, 1, [0; FHEAP_ID_LEN], Widths::EIGHT);

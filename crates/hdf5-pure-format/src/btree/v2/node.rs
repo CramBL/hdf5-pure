@@ -274,8 +274,8 @@ impl<'a> BTreeV2Node<'a> {
     /// Parses the node using its owner's geometry and inherited record counts.
     ///
     /// `bytes` starts at the node's signature and includes its checksum field. Unused allocation
-    /// bytes may follow it. With the `checksum` feature, verifies the checksum over the prefix,
-    /// records, and child-pointer fields after checking the signature, version, and owner type.
+    /// bytes may follow it. Verifies the checksum over the prefix, records, and child-pointer
+    /// fields after checking the signature, version, and owner type.
     ///
     /// # Examples
     ///
@@ -309,9 +309,9 @@ impl<'a> BTreeV2Node<'a> {
     ///
     /// Returns [`FormatError::InvalidBTreeV2Signature`] for an invalid signature or node geometry,
     /// [`FormatError::InvalidBTreeV2Version`] for a version other than 0,
-    /// [`FormatError::InvalidBTreeNodeType`] for a type that differs from the header, and
-    /// [`FormatError::UnexpectedEof`] for truncated node contents. With the `checksum` feature,
-    /// returns [`FormatError::ChecksumMismatch`] if verification fails.
+    /// [`FormatError::InvalidBTreeNodeType`] for a type that differs from the header,
+    /// [`FormatError::UnexpectedEof`] for truncated node contents, and
+    /// [`FormatError::ChecksumMismatch`] if checksum verification fails.
     pub fn parse<'b>(self, bytes: &'b [u8]) -> Result<BTreeV2NodeView<'a, 'b>, FormatError> {
         let encoded_len = self.encoded_len()?;
         let frame = bytes.get(..encoded_len).ok_or(FormatError::UnexpectedEof {
@@ -467,8 +467,8 @@ impl<'layout, 'input> DecodeFrame<'input> for BTreeV2NodeView<'layout, 'input> {
     /// child-pointer fields, and four-byte checksum, without trailing unused allocation bytes.
     /// Checks the node geometry, `BTLF` or `BTIN` signature, version 0, and tree type, then
     /// borrows the record and child-pointer slices. Individual child pointers are decoded and
-    /// validated by [`Self::child`]. With the `checksum` feature, verifies the trailing checksum
-    /// after checking the prefix fields.
+    /// validated by [`Self::child`]. Verifies the trailing checksum after checking the prefix
+    /// fields.
     ///
     /// # Errors
     ///
@@ -476,9 +476,9 @@ impl<'layout, 'input> DecodeFrame<'input> for BTreeV2NodeView<'layout, 'input> {
     /// the layout or the signature does not match the node kind, [`FormatError::UnexpectedEof`]
     /// if `frame` is shorter than [`BTreeV2Node::encoded_len`],
     /// [`FormatError::TrailingMetadataBytes`] if bytes follow the checksum in `frame`,
-    /// [`FormatError::InvalidBTreeV2Version`] if the node version is not 0, or
-    /// [`FormatError::InvalidBTreeNodeType`] if the tree type differs from the header. With the
-    /// `checksum` feature, returns [`FormatError::ChecksumMismatch`] if verification fails.
+    /// [`FormatError::InvalidBTreeV2Version`] if the node version is not 0,
+    /// [`FormatError::InvalidBTreeNodeType`] if the tree type differs from the header, or
+    /// [`FormatError::ChecksumMismatch`] if checksum verification fails.
     fn decode_frame(frame: &'input [u8], node: BTreeV2Node<'layout>) -> Result<Self, FormatError> {
         let (records_end, children_end) = node.layout.node_geometry(node.frame)?;
         let encoded_len = children_end

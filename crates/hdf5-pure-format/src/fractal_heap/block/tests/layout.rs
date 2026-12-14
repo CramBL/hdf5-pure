@@ -8,7 +8,6 @@ use test_util::widths::Widths;
 use super::support;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
-#[cfg(feature = "checksum")]
 use crate::checksum;
 use crate::codec::DecodeFrame;
 use crate::error::FormatError;
@@ -124,7 +123,6 @@ fn physical_range_overflow_is_distinct_from_block_geometry() {
     );
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::direct(false)]
 #[case::indirect(true)]

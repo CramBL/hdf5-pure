@@ -234,34 +234,21 @@ fn writer_preserves_every_short_destination_and_guards_on_retry(#[case] offsets:
 }
 
 #[rstest]
-#[case::version_two(VERSION_2, SuperblockStatus::Two(FLAGS))]
-#[case::version_three(VERSION_3, SuperblockStatus::Three(FLAGS))]
-fn parser_applies_the_configured_checksum_verification(
-    #[case] version: u8,
-    #[case] status: SuperblockStatus,
-) {
+#[case::version_two(VERSION_2)]
+#[case::version_three(VERSION_3)]
+fn parser_rejects_checksum_mismatch(#[case] version: u8) {
     let mut fixture = ADDRESSES.fixture(4, 2, version, FLAGS).build();
     let computed = stored_checksum(&fixture);
     *fixture.last_mut().unwrap() ^= 0xff;
     let stored = computed ^ 0xff00_0000;
 
-    #[cfg(feature = "checksum")]
-    {
-        let _ = status;
-        assert_eq!(
-            parse(&fixture),
-            Err(FormatError::ChecksumMismatch {
-                expected: stored,
-                computed
-            })
-        );
-    }
-    #[cfg(not(feature = "checksum"))]
-    {
-        let mut expected = ADDRESSES.superblock(FormatWidths::from_sizes(4, 2).unwrap(), status);
-        expected.checksum = Some(stored);
-        assert_eq!(parse(&fixture).unwrap(), expected);
-    }
+    assert_eq!(
+        parse(&fixture),
+        Err(FormatError::ChecksumMismatch {
+            expected: stored,
+            computed
+        })
+    );
 }
 
 #[rstest]
@@ -485,36 +472,24 @@ fn decode_prefix_and_frame_reject_zero_group_leaf_node_k(#[case] version: Superb
 #[rstest]
 #[case::version_2(SuperblockVersion::Two)]
 #[case::version_3(SuperblockVersion::Three)]
-fn decode_prefix_and_frame_apply_configured_checksum_handling(#[case] version: SuperblockVersion) {
+fn decode_prefix_and_frame_reject_checksum_mismatch(#[case] version: SuperblockVersion) {
     let widths = FormatWidths {
         offsets: OffsetWidth::Four,
         lengths: LengthWidth::Two,
     };
-    let (mut encoded, mut expected) = encoded_superblock(version, widths);
+    let (mut encoded, _) = encoded_superblock(version, widths);
     let computed = stored_checksum(&encoded);
     *encoded.last_mut().unwrap() ^= 0xff;
     let stored = computed ^ 0xff00_0000;
     let with_tail = [encoded.as_slice(), &[0x55, 0xaa]].concat();
 
-    #[cfg(feature = "checksum")]
-    {
-        let _ = &mut expected;
-        let err = FormatError::ChecksumMismatch {
-            expected: stored,
-            computed,
-        };
-        assert_eq!(Superblock::decode_prefix(&encoded, ()), Err(err.clone()));
-        assert_eq!(Superblock::decode_prefix(&with_tail, ()), Err(err.clone()));
-        assert_eq!(Superblock::decode_frame(&encoded, ()), Err(err));
-    }
-    #[cfg(not(feature = "checksum"))]
-    {
-        expected.checksum = Some(stored);
-        let parsed = Superblock::decode_prefix(&with_tail, ()).unwrap();
-        assert_eq!(parsed.consumed(), encoded.len());
-        assert_eq!(parsed.into_value(), expected);
-        assert_eq!(Superblock::decode_frame(&encoded, ()), Ok(expected));
-    }
+    let err = FormatError::ChecksumMismatch {
+        expected: stored,
+        computed,
+    };
+    assert_eq!(Superblock::decode_prefix(&encoded, ()), Err(err.clone()));
+    assert_eq!(Superblock::decode_prefix(&with_tail, ()), Err(err.clone()));
+    assert_eq!(Superblock::decode_frame(&encoded, ()), Err(err));
 }
 
 #[test]

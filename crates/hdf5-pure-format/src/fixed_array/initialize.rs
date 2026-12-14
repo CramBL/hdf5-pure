@@ -17,8 +17,7 @@ impl FixedArrayPlacement {
     ///
     /// Writes undefined entries for an unpaged block. For a paged block, writes a zero
     /// initialization bitmap and zero bytes across the reserved page ranges. The caller initializes
-    /// a page before setting its bitmap bit. Computes the prefix or whole-block checksum
-    /// regardless of the `checksum` feature.
+    /// a page before setting its bitmap bit. Writes the prefix or whole-block checksum.
     ///
     /// Uses a 4 KiB stack buffer and a bounded prefix allocation, independently of the entry
     /// count. The caller controls retention of the emitted bytes and publication of references.

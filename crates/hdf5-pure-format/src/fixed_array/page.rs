@@ -97,8 +97,8 @@ impl FixedArrayPageRef {
     /// # Errors
     ///
     /// Returns [`FormatError::InsufficientRegion`] if `region` does not contain
-    /// [`parse_range`](Self::parse_range), and, under the `checksum` feature,
-    /// [`FormatError::ChecksumMismatch`] if the checksum does not match the page's bytes.
+    /// [`parse_range`](Self::parse_range), and [`FormatError::ChecksumMismatch`] if the checksum
+    /// does not match the page's bytes.
     pub fn parse<'a>(&self, region: FileRegion<'a>) -> Result<FixedArrayElements<'a>, FormatError> {
         Ok(FixedArrayPage::decode_frame(region.subregion(self.range)?.bytes(), *self)?.elements())
     }
@@ -135,8 +135,8 @@ impl FixedArrayPageRef {
     /// Emits a complete initialized page with `records` in `window` and empty entries elsewhere.
     ///
     /// Checks the window and every record before the first sink call. Writes the checksum after
-    /// the entries, independently of the `checksum` feature. Uses a 4 KiB scratch buffer and
-    /// returns sink errors unchanged. The caller publishes the page before its initialization bit.
+    /// the entries. Uses a 4 KiB scratch buffer and returns sink errors unchanged. The caller
+    /// publishes the page before its initialization bit.
     ///
     /// # Errors
     ///
@@ -361,8 +361,7 @@ impl FixedArrayPageRef {
 /// A parsed page of a paged Fixed Array data block.
 ///
 /// Decoded through [`DecodeFrame::decode_frame`] with a [`FixedArrayPageRef`] context. Borrows
-/// the page's element bytes after verifying its trailing checksum when the `checksum` feature is
-/// enabled.
+/// the page's element bytes after verifying its trailing checksum.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FixedArrayPage<'a> {
     elements: FixedArrayElements<'a>,
@@ -392,17 +391,17 @@ impl<'a> DecodeFrame<'a> for FixedArrayPage<'a> {
     /// Decodes a Fixed Array page from an exact-length `frame`.
     ///
     /// `frame` must match [`FixedArrayPageRef::parse_range`], covering the page's elements and
-    /// four-byte trailing checksum. With the `checksum` feature, verifies the trailing checksum
-    /// before borrowing the element slice. Individual chunk records are decoded by
-    /// [`Self::records`] or [`FixedArrayElements::records`].
+    /// four-byte trailing checksum. Verifies the trailing checksum before borrowing the element
+    /// slice. Individual chunk records are decoded by [`Self::records`] or
+    /// [`FixedArrayElements::records`].
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::ValueTooLargeForPlatform`] if the page length exceeds
     /// [`usize::MAX`], [`FormatError::UnexpectedEof`] if `frame` is shorter than
-    /// [`FixedArrayPageRef::parse_range`], or [`FormatError::TrailingMetadataBytes`] if bytes
-    /// follow the four-byte checksum in `frame`. With the `checksum` feature, returns
-    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    /// [`FixedArrayPageRef::parse_range`], [`FormatError::TrailingMetadataBytes`] if bytes follow
+    /// the four-byte checksum in `frame`, or [`FormatError::ChecksumMismatch`] if checksum
+    /// verification fails.
     fn decode_frame(frame: &'a [u8], page: FixedArrayPageRef) -> Result<Self, FormatError> {
         let FixedArrayPageRef {
             range,
@@ -442,7 +441,7 @@ impl Sealed for FixedArrayPage<'_> {}
 ///
 /// Created by [`FixedArrayPageRef::empty_encoding`] or [`FixedArrayPageRef::records_encoding`].
 /// Its [`Encode`] implementation writes the page's elements and its trailing Jenkins lookup3
-/// checksum regardless of the `checksum` feature.
+/// checksum.
 ///
 /// The page layout of a version 0 array is defined in "The Fixed Array Index" of the [format
 /// specification, version 4.0][spec].

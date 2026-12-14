@@ -103,7 +103,7 @@ fn continuation_reconstruction_retains_both_widths(
 #[rstest]
 #[case::root(0)]
 #[case::continuation(1)]
-fn gathering_honors_checksum_verification_for_each_chunk(
+fn gathering_verifies_the_checksum_of_each_chunk(
     #[case] damaged: usize,
     #[values(HeaderFlags::default(), HeaderFlags::TRACKS_CREATION_ORDER | HeaderFlags::INDEXES_CREATION_ORDER)]
     flags: HeaderFlags,
@@ -118,32 +118,26 @@ fn gathering_honors_checksum_verification_for_each_chunk(
     );
     fixture.bytes[checksum_at] ^= 1;
     let source = CountedSource::new(&fixture.bytes);
-    let result = WriteEngine::gather_oh_messages(
+    let error = WriteEngine::gather_oh_messages(
         &source,
         PhysicalAddress::new(fixture.root),
         fixture.addresses,
         crate::file_writer::WIDTHS,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, Error::Format(FormatError::ChecksumMismatch {
+        expected, computed: actual,
+    }) if expected == computed ^ 1 && actual == computed),
+        "{error:?}"
     );
-    if cfg!(feature = "checksum") {
-        let error = result.unwrap_err();
-        assert!(
-            matches!(error, Error::Format(FormatError::ChecksumMismatch {
-            expected, computed: actual,
-        }) if expected == computed ^ 1 && actual == computed),
-            "{error:?}"
-        );
-        assert_eq!(source.calls.get(), u64::try_from(damaged + 2).unwrap());
-        let expected_bytes = OBJECT_HEADER_PREFIX_MAX_LEN
-            + fixture.chunks[..=damaged]
-                .iter()
-                .map(core::ops::Range::len)
-                .sum::<usize>();
-        assert_eq!(source.bytes.get(), u64::try_from(expected_bytes).unwrap());
-    } else {
-        assert_eq!(&result.unwrap().without_nil().unwrap()[..], fixture.records);
-        assert_eq!(source.calls.get(), 3);
-        assert_eq!(source.bytes.get(), fixture.read_bytes);
-    }
+    assert_eq!(source.calls.get(), u64::try_from(damaged + 2).unwrap());
+    let expected_bytes = OBJECT_HEADER_PREFIX_MAX_LEN
+        + fixture.chunks[..=damaged]
+            .iter()
+            .map(core::ops::Range::len)
+            .sum::<usize>();
+    assert_eq!(source.bytes.get(), u64::try_from(expected_bytes).unwrap());
 }
 
 #[rstest]

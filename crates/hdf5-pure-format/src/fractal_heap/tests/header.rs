@@ -536,7 +536,7 @@ fn header_accepts_exact_zero_filter_embedded_pipeline(
 #[rstest]
 #[case::two_eight(Widths { offset: 2, length: 8 }, OffsetWidth::Two, LengthWidth::Eight, 142)]
 #[case::eight_two(Widths { offset: 8, length: 2 }, OffsetWidth::Eight, LengthWidth::Two, 82)]
-fn header_parsers_apply_checksum_policy_before_decoding_the_filter_pipeline(
+fn header_parsers_verify_checksum_before_decoding_the_filter_pipeline(
     #[case] widths: Widths,
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
@@ -551,11 +551,7 @@ fn header_parsers_apply_checksum_policy_before_decoding_the_filter_pipeline(
     let expected = computed ^ 1;
     bytes[checksum_pos..].copy_from_slice(&expected.to_le_bytes());
     let invalid_pipeline = FormatError::InvalidFilterPipelineVersion(0xFF);
-    let error = if cfg!(feature = "checksum") {
-        FormatError::ChecksumMismatch { expected, computed }
-    } else {
-        invalid_pipeline.clone()
-    };
+    let error = FormatError::ChecksumMismatch { expected, computed };
     assert_eq!(
         FractalHeapHeader::decode_frame(&bytes, FormatWidths { offsets, lengths }),
         Err(error.clone())
@@ -573,7 +569,6 @@ fn header_parsers_apply_checksum_policy_before_decoding_the_filter_pipeline(
     );
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::unfiltered(false)]
 #[case::filtered(true)]

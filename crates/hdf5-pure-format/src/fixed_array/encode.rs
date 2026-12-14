@@ -23,8 +23,7 @@ use crate::width::OffsetWidth;
 /// A version 0 Fixed Array header (`FAHD`) prepared for bounded encoding.
 ///
 /// Created by [`FixedArrayPlacement::header_encoding`]. Its [`Encode`] implementation writes the
-/// header fields, the placed data-block address, and the trailing Jenkins lookup3 checksum
-/// regardless of the `checksum` feature.
+/// header fields, the placed data-block address, and the trailing Jenkins lookup3 checksum.
 ///
 /// The header layout is defined in "The Fixed Array Index" of the [format specification, version
 /// 4.0][spec].
@@ -88,8 +87,7 @@ impl Sealed for FixedArrayHeaderEncoding {}
 ///
 /// Created by [`FixedArrayPlacement::data_block_encoding`]. Its [`Encode`] implementation writes
 /// the prefix and either the unpaged elements with a trailing checksum or the page-init bitmap,
-/// head checksum, and initialized pages with their checksums. Every checksum is written
-/// regardless of the `checksum` feature.
+/// head checksum, and initialized pages with their checksums.
 ///
 /// The data block layout is defined in "The Fixed Array Index" of the [format specification,
 /// version 4.0][spec].
@@ -264,7 +262,7 @@ impl FixedArrayPlacement {
     ///
     /// The returned buffers follow header, then data block order. Unallocated slots contain the
     /// undefined address. All pages are initialized, and the last page holds only its remaining
-    /// entries. The writer computes all checksums regardless of the `checksum` feature.
+    /// entries. The writer computes all checksums.
     ///
     /// # Errors
     ///

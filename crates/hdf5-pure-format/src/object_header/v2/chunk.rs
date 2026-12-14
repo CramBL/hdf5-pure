@@ -43,8 +43,8 @@ impl<'a> ObjectHeaderRootChunk<'a> {
     /// Parses chunk 0 at the start of `data`, from the `OHDR` signature to the end of the checksum,
     /// and returns it with its length.
     ///
-    /// Ignores any bytes after the checksum, and verifies the checksum where the `checksum` feature
-    /// is enabled. The iterator of [`frame`](Self::frame) reads the message records.
+    /// Verifies the checksum and ignores any bytes after it. The iterator of
+    /// [`frame`](Self::frame) reads the message records.
     ///
     /// # Errors
     ///
@@ -52,8 +52,7 @@ impl<'a> ObjectHeaderRootChunk<'a> {
     /// [`FormatError::OffsetOverflow`] if the length of chunk 0 exceeds `u64`,
     /// [`FormatError::ValueTooLargeForPlatform`] if it exceeds `usize` on this host,
     /// [`FormatError::UnexpectedEof`] if `data` ends before the end of the checksum, and
-    /// [`FormatError::ChecksumMismatch`] if the `checksum` feature is enabled and the checksum does
-    /// not match the bytes before it.
+    /// [`FormatError::ChecksumMismatch`] if the checksum does not match the bytes before it.
     ///
     /// # Examples
     ///
@@ -95,8 +94,7 @@ impl<'a> ObjectHeaderRootChunk<'a> {
     /// [`FormatError::UnexpectedEof`] if `chunk` is shorter than the declared chunk length,
     /// [`FormatError::TrailingMetadataBytes`] if bytes follow the declared chunk length,
     /// [`FormatError::InvalidObjectHeaderSignature`] if `chunk` does not begin with `OHDR`, and
-    /// [`FormatError::ChecksumMismatch`] if the `checksum` feature is enabled and the checksum does
-    /// not match the bytes before it.
+    /// [`FormatError::ChecksumMismatch`] if the checksum does not match the bytes before it.
     pub fn with_prefix(
         prefix: ParsedObjectHeaderPrefix,
         chunk: &'a [u8],
@@ -154,10 +152,9 @@ impl Sealed for ObjectHeaderRootChunk<'_> {}
 /// the end of its checksum.
 ///
 /// The frame accounts for every byte of the chunk: the prefix or the `OCHK` signature, the message
-/// records and any gap after them, and the stored checksum. A parse reads the checksum whether or
-/// not the `checksum` feature is enabled, and verifies it only where the feature is enabled. The
-/// frame does not check its records: [`records`](Self::records) reads them and reports a malformed
-/// one.
+/// records and any gap after them, and the stored checksum. A parse reads and verifies the
+/// checksum. The frame does not check its records: [`records`](Self::records) reads them and
+/// reports a malformed one.
 ///
 /// A continuation block is defined in "The Object Header Continuation Message" of the [format
 /// specification, version 4.0][spec].
@@ -176,15 +173,13 @@ impl<'a> ObjectHeaderChunkFrame<'a> {
     /// Parses the continuation block `block`, from its `OCHK` signature to the end of its checksum,
     /// whose records are in `layout`.
     ///
-    /// Checks the signature before the checksum, and verifies the checksum where the `checksum`
-    /// feature is enabled.
+    /// Checks the signature before verifying the checksum.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if `block` is shorter than the signature and the
     /// checksum, [`FormatError::InvalidObjectHeaderSignature`] if it does not begin with `OCHK`,
-    /// and [`FormatError::ChecksumMismatch`] if the `checksum` feature is enabled and the checksum
-    /// does not match the bytes before it.
+    /// and [`FormatError::ChecksumMismatch`] if the checksum does not match the bytes before it.
     pub fn parse_continuation(
         block: &'a [u8],
         layout: MessageRecordLayout,
@@ -195,14 +190,14 @@ impl<'a> ObjectHeaderChunkFrame<'a> {
     /// Computes the trailing checksum for `current` with `replacement` in place of `patch`, and
     /// returns the checksum's physical range and little-endian bytes.
     ///
-    /// Verifies the stored checksum of `current` when the `checksum` feature is enabled.
+    /// Verifies the stored checksum of `current`.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if `current` is shorter than four bytes,
     /// [`FormatError::InsufficientRegion`] if `patch` lies outside the bytes before the checksum,
-    /// [`FormatError::ChecksumMismatch`] if the `checksum` feature is enabled and the stored
-    /// checksum does not match, or [`FormatError::Internal`] if `replacement` has a length
+    /// [`FormatError::ChecksumMismatch`] if the stored checksum does not match, or
+    /// [`FormatError::Internal`] if `replacement` has a length
     /// different from `patch`. Propagates range errors from [`FileRange::new`] and
     /// [`FileRegion::new`].
     pub(in crate::object_header) fn repair_checksum(

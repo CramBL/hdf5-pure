@@ -98,7 +98,7 @@ impl<'a> ObjectHeaderAllocation<'a> {
     /// to write chunks at their independently assigned addresses.
     ///
     /// Each chunk contains at most one NIL record. Nonempty padding shorter than a record prefix
-    /// is a trailing gap. Checksums are emitted regardless of the reader's checksum feature.
+    /// is a trailing gap.
     ///
     /// # Errors
     ///

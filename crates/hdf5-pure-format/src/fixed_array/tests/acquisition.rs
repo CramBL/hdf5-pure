@@ -91,7 +91,6 @@ enum Truncated {
     Page,
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::header(Corrupted::Header)]
 #[case::unpaged_data_block(Corrupted::DataBlock)]
@@ -128,7 +127,6 @@ fn a_corrupted_checksum_is_rejected(
     );
 }
 
-#[cfg(feature = "checksum")]
 #[derive(Clone, Copy, Debug)]
 enum Corrupted {
     Header,

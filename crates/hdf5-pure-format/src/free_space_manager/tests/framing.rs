@@ -363,7 +363,6 @@ fn section_list_region_rejects_invalid_framing(
     );
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::header(true)]
 #[case::section_list(false)]

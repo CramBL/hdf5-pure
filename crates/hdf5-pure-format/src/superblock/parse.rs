@@ -206,8 +206,8 @@ impl SuperblockRef {
     /// longer superblock than that range. Returns the errors [`SuperblockSignature::parse`]
     /// returns for the signature, the version and the widths,
     /// [`FormatError::InvalidGroupLeafNodeK`] if a version 0 or 1 superblock stores 0 in its "Group
-    /// Leaf Node K" field, and, under the `checksum` feature, [`FormatError::ChecksumMismatch`] if
-    /// the checksum of a version 2 or 3 superblock does not match its bytes.
+    /// Leaf Node K" field, and [`FormatError::ChecksumMismatch`] if the checksum of a version 2 or
+    /// 3 superblock does not match its bytes.
     pub fn parse(&self, region: FileRegion<'_>) -> Result<(Superblock, FormatWidths), FormatError> {
         let Self { range } = *self;
         let held = region.subregion(range)?;
@@ -246,8 +246,7 @@ impl DecodePrefix<'_> for Superblock {
     /// encoded length, then parses every field of that version and returns the superblock with
     /// its consumed byte count, ignoring trailing bytes. For versions 2 and 3, the decoder
     /// includes the trailing four-byte checksum in the consumed length and reads it into
-    /// [`Superblock::checksum`]. Under the `checksum` feature, it verifies that checksum against
-    /// the preceding bytes.
+    /// [`Superblock::checksum`], verifying that checksum against the preceding bytes.
     ///
     /// # Errors
     ///
@@ -257,9 +256,8 @@ impl DecodePrefix<'_> for Superblock {
     /// [`FormatError::UnsupportedVersion`] if the version is above 3,
     /// [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a width is not
     /// 2, 4, or 8, [`FormatError::InvalidGroupLeafNodeK`] if a version 0 or 1 superblock stores 0
-    /// in its "Group Leaf Node K" field, and, under the `checksum` feature,
-    /// [`FormatError::ChecksumMismatch`] if the checksum of a version 2 or 3 superblock does not
-    /// match its preceding bytes.
+    /// in its "Group Leaf Node K" field, and [`FormatError::ChecksumMismatch`] if the checksum of
+    /// a version 2 or 3 superblock does not match its preceding bytes.
     fn decode_prefix(input: &[u8], (): ()) -> Result<Parsed<Self>, Self::Error> {
         let mut cursor = bytes::ByteCursor::new(input);
         let candidate = SuperblockCandidateFields::read(&mut cursor)?;
@@ -295,9 +293,8 @@ impl DecodeFrame<'_> for Superblock {
 
     /// Decodes a version 0, 1, 2, or 3 superblock that occupies all of `frame`.
     ///
-    /// For versions 2 and 3, the decoder includes the trailing four-byte checksum in the frame
-    /// and reads it into [`Superblock::checksum`]. Under the `checksum` feature, it verifies that
-    /// checksum against the preceding bytes.
+    /// For versions 2 and 3, the decoder includes the trailing four-byte checksum in the frame,
+    /// reads it into [`Superblock::checksum`], and verifies it against the preceding bytes.
     ///
     /// # Errors
     ///

@@ -5,9 +5,9 @@ import "constants.just"
 set working-directory := ".."
 
 # The full-public features but `fast-deflate`, whose zlib-ng C build the i686 lints have no toolchain for.
-FULL_PUBLIC_WITHOUT_ZLIB_NG := "--features checksum,ndarray,num-complex,provenance,serde,zfp"
+FULL_PUBLIC_WITHOUT_ZLIB_NG := "--features ndarray,num-complex,provenance,serde,zfp"
 # The features the 32-bit and big-endian tests build the portable crates with, in place of their defaults.
-PORTABILITY_FEATURES := "checksum,fast-deflate,ndarray,num-complex,provenance,serde,zfp"
+PORTABILITY_FEATURES := "fast-deflate,ndarray,num-complex,provenance,serde,zfp"
 CROSS_VERBOSE := if env("CI_CROSS_CANDIDATE", "false") == "true" { "-vv" } else { "" }
 # The package whose tests run the in-memory API on wasm32.
 WASM_TEST := "hdf5-pure-wasm-test"
@@ -33,10 +33,9 @@ test-wasm:
 wasm-bindgen-version:
     @cargo pkgid --locked wasm-bindgen | sed 's/.*@//'
 
-# The portable crates without their default features, then the facade with `checksum` alone, without `std`.
+# The portable crates without their default features on bare metal.
 check-bare-metal:
     cargo build --locked {{ PORTABLE }} --no-default-features --target thumbv7em-none-eabi
-    cargo build --locked -p hdf5-pure --no-default-features --features checksum --target thumbv7em-none-eabi
 
 # Clippy over the portable crates on i686, with the default and the full-public features.
 clippy-32bit:

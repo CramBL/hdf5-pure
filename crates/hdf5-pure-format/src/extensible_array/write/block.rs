@@ -392,7 +392,7 @@ impl<'a> ExtensibleArrayBlockEncoding<'a> {
 
     /// Writes the complete block at the start of `output` and returns its length in bytes.
     ///
-    /// Writes checksums regardless of the `checksum` feature and preserves any output suffix.
+    /// Writes the block checksums and preserves any output suffix.
     ///
     /// # Errors
     ///
@@ -504,7 +504,7 @@ impl Encode for ExtensibleArrayBlockEncoding<'_> {
     /// Writes the complete block and its checksums at the start of `output`, returning the
     /// byte count.
     ///
-    /// Writes checksums regardless of the `checksum` feature and preserves any output suffix.
+    /// Preserves any output suffix.
     ///
     /// # Errors
     ///
@@ -533,7 +533,7 @@ impl ExtensibleArrayPageEncoding<'_> {
 
     /// Writes the page and its checksum at the start of `output` and returns the byte count.
     ///
-    /// Writes the checksum regardless of the `checksum` feature and preserves any output suffix.
+    /// Preserves any output suffix.
     ///
     /// # Errors
     ///

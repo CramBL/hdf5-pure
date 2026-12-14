@@ -11,8 +11,7 @@ description = "Pure-Rust HDF5 on-disk structures and codecs"
 include = ["/src/**", "/LICENSE-*", "/README.md"]
 
 [features]
-default = ["checksum"]
-checksum = []
+default = []
 
 [dependencies]
 hdf5-pure-core.workspace = true

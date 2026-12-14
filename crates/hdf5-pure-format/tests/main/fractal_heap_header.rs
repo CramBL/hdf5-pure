@@ -6,7 +6,6 @@ use hdf5_pure_format::__private::{
     FractalHeapHeaderLocator,
 };
 use rstest::rstest;
-#[cfg(feature = "checksum")]
 use test_util::checksum;
 use test_util::fractal_heap;
 use test_util::widths::Widths;
@@ -119,7 +118,6 @@ fn header_codecs_reject_invalid_signature_and_version(
     );
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::unfiltered(false)]
 #[case::filtered(true)]

@@ -291,15 +291,14 @@ impl DecodePrefix<'_> for SohmTable {
     ///
     /// Reads the `SMTB` signature, `context.index_count()` index headers, and the trailing
     /// checksum, returning the table with a consumed count of [`SohmTableContext::encoded_len`]
-    /// and ignoring trailing bytes. With the `checksum` feature, verifies the checksum before
-    /// decoding the index headers.
+    /// and ignoring trailing bytes. Verifies the checksum before decoding the index headers.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than the table,
     /// [`FormatError::InvalidSohmTableSignature`] if the bytes do not start with `SMTB`,
-    /// [`FormatError::ChecksumMismatch`] with the `checksum` feature if the stored checksum
-    /// differs from the computed one, [`FormatError::InvalidSohmTableVersion`] if the version of
+    /// [`FormatError::ChecksumMismatch`] if the stored checksum differs from the computed one,
+    /// [`FormatError::InvalidSohmTableVersion`] if the version of
     /// an index is not 0, or [`FormatError::InvalidSohmIndexKind`] if an index type is not 0 or 1.
     fn decode_prefix(input: &[u8], context: SohmTableContext) -> Result<Parsed<Self>, FormatError> {
         let expected = context.encoded_len();
@@ -563,15 +562,15 @@ impl DecodePrefix<'_> for SohmList {
     ///
     /// Reads the `SMLI` signature, `context.message_count()` fixed-size records, and the trailing
     /// checksum, returning the list with a consumed count of [`SohmListContext::encoded_len`] and
-    /// ignoring any unused capacity or trailing bytes. With the `checksum` feature, verifies the
-    /// checksum before decoding the records.
+    /// ignoring any unused capacity or trailing bytes. Verifies the checksum before decoding the
+    /// records.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than the list,
     /// [`FormatError::InvalidSohmListSignature`] if the bytes do not start with `SMLI`,
-    /// [`FormatError::ChecksumMismatch`] with the `checksum` feature if the stored checksum
-    /// differs from the computed one, or [`FormatError::InvalidSohmRecordLocation`] if a record
+    /// [`FormatError::ChecksumMismatch`] if the stored checksum differs from the computed one, or
+    /// [`FormatError::InvalidSohmRecordLocation`] if a record
     /// has a location byte other than 0 or 1.
     fn decode_prefix(input: &[u8], context: SohmListContext) -> Result<Parsed<Self>, FormatError> {
         let expected = context.encoded_len();
@@ -656,7 +655,6 @@ pub const fn sohm_list_len(message_count: u16, offset_width: OffsetWidth) -> usi
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
-    #[cfg(feature = "checksum")]
     use test_util::checksum::CHECKSUM;
     use test_util::image::Image;
     use test_util::sohm;
@@ -803,7 +801,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "checksum")]
     #[test]
     fn a_table_whose_checksum_disagrees_is_a_checksum_mismatch() {
         let mut image = table_image(&[sample_index()]);
@@ -1016,7 +1013,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "checksum")]
     #[test]
     fn a_list_whose_checksum_disagrees_is_a_checksum_mismatch() {
         let mut image = sohm::list(&[sohm::heap_record(0xDEAD_BEEF, 1, [0; 8], Widths::EIGHT)]);

@@ -67,7 +67,6 @@ fn dense_attribute_nodes_reject_structural_corruption_at_attribute_loading(
     assert_node_error(&image, expected);
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn dense_attribute_nodes_report_the_complete_checksum_mismatch() {
     let image = NodeCorruption::Checksum.build();

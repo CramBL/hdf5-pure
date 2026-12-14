@@ -432,7 +432,6 @@ fn header_of(list: &[u8], total_sections: u64) -> FreeSpaceManagerHeader {
     }
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn a_header_whose_checksum_does_not_match_fails_to_parse() {
     let mut fshd = free_space::single_section_header();

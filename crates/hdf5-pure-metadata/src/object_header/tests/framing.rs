@@ -158,7 +158,7 @@ fn parse_v2_creation_order() {
 }
 
 #[test]
-fn parse_v2_verifies_checksums_only_with_the_checksum_feature() {
+fn parse_v2_rejects_a_mismatched_checksum() {
     let mut data = v2_bytes::Header::new()
         .message(Message::new(RecordType::DATASPACE, &[1, 2, 3]))
         .build();
@@ -174,18 +174,14 @@ fn parse_v2_verifies_checksums_only_with_the_checksum_feature() {
     assert_eq!(message.data, [1, 2, 3]);
 
     *data.last_mut().unwrap() ^= 0xFF;
-    if cfg!(feature = "checksum") {
-        let (body, stored) = data.split_last_chunk::<CHECKSUM>().unwrap();
-        assert_eq!(
-            support::parse(&data).unwrap_err(),
-            FormatError::ChecksumMismatch {
-                expected: u32::from_le_bytes(*stored),
-                computed: test_util::checksum::lookup3(body),
-            }
-        );
-    } else {
-        support::assert_same_header(&support::parse(&data).unwrap(), &header);
-    }
+    let (body, stored) = data.split_last_chunk::<CHECKSUM>().unwrap();
+    assert_eq!(
+        support::parse(&data).unwrap_err(),
+        FormatError::ChecksumMismatch {
+            expected: u32::from_le_bytes(*stored),
+            computed: test_util::checksum::lookup3(body),
+        }
+    );
 }
 
 #[rstest]

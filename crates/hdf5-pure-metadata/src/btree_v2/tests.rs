@@ -1094,7 +1094,6 @@ fn storage_walk_rejects_a_truncated_node() {
     );
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn storage_walk_rejects_a_leaf_with_a_bad_checksum() {
     let (mut file, root) = single_leaf_tree(WIDTHS);
@@ -1146,7 +1145,6 @@ fn storage_walk_rejects_a_node_with_a_different_tree_type() {
     assert_eq!(err, FormatError::InvalidBTreeNodeType(6));
 }
 
-#[cfg(feature = "checksum")]
 #[test]
 fn storage_walk_rejects_an_internal_node_with_a_bad_checksum() {
     let mut image = Image::new();

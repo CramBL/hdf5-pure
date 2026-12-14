@@ -187,7 +187,6 @@ fn a_candidate_of_an_unknown_version_returns_unsupported_version(#[case] version
     );
 }
 
-#[cfg(feature = "checksum")]
 #[rstest]
 #[case::version_2(SuperblockVersion::Two)]
 #[case::version_3(SuperblockVersion::Three)]

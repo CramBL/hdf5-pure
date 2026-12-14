@@ -12,8 +12,8 @@ impl ObjectReferenceCountField {
     /// Prepares count and checksum writes for the complete associated chunk in `current`.
     ///
     /// Checks the exact chunk range and original count bytes. For a version 2 header, verifies
-    /// the input checksum when the `checksum` feature is enabled and always computes a new
-    /// checksum over the current chunk with the replacement count. Leaves `current` unchanged.
+    /// the input checksum and computes a new checksum over the current chunk with the replacement
+    /// count. Leaves `current` unchanged.
     ///
     /// The caller keeps the observed framing and field association valid while acquiring
     /// `current`. Source freshness, object identity, allocation ownership, count authority, and
