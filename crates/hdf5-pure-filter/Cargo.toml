@@ -13,13 +13,14 @@ include = ["/src/**", "/LICENSE-*", "/README.md"]
 [features]
 default = []
 std = []
-deflate = ["std", "dep:flate2"]
-fast-deflate = ["deflate", "flate2/zlib-ng"]
+deflate = ["dep:miniz_oxide"]
+fast-deflate = ["std", "dep:flate2"]
 zfp = []
 
 [dependencies]
 hdf5-pure-core.workspace = true
-flate2 = { version = "1", optional = true, default-features = false, features = ["rust_backend"] }
+flate2 = { version = "1", optional = true, default-features = false, features = ["zlib-ng"] }
+miniz_oxide = { version = "0.8", optional = true, default-features = false, features = ["with-alloc"] }
 
 [dev-dependencies]
 heapscope.workspace = true

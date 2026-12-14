@@ -254,7 +254,7 @@ impl OutputWindow {
     ///
     /// Panics if `end` exceeds [`isize::MAX`].
     #[inline]
-    #[cfg(any(feature = "deflate", test))]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate", test))]
     pub(super) fn resize_exact(&mut self, end: usize) {
         if end > self.bytes.0.capacity() {
             self.bytes.0.reserve_exact(end - self.bytes.0.len());
@@ -271,7 +271,7 @@ impl OutputWindow {
 
     /// Returns the writable bound for this operation.
     #[inline]
-    #[cfg(any(feature = "deflate", test))]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate", test))]
     pub(super) fn len(&self) -> usize {
         self.end
     }

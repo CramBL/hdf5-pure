@@ -1,24 +1,20 @@
-#[cfg(feature = "deflate")]
-use alloc::format;
 #[cfg(test)]
 use alloc::vec;
 use alloc::vec::Vec;
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use core::mem;
 use core::num::NonZeroU32;
-#[cfg(feature = "deflate")]
-use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::PipelineFilterMask;
 use hdf5_pure_core::DeflateLevel;
-#[cfg(any(feature = "deflate", test))]
+#[cfg(test)]
 use hdf5_pure_core::FormatError;
 
 use crate::error::Error;
 use crate::lzf;
-#[cfg(feature = "deflate")]
-use crate::pipeline::buffer::OutputWindow;
 use crate::pipeline::buffer::{FilterBuffer, InitializedBuffer};
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use crate::pipeline::deflate::{ZlibDecoder, ZlibEncoder};
 use crate::scaleoffset;
 use crate::scaleoffset::ScaleOffset;
 use crate::scaleoffset::ScaleOffsetType;
@@ -26,6 +22,8 @@ use crate::scaleoffset::ScaleOffsetType;
 use crate::zfp::ZfpElementType;
 
 pub(crate) mod buffer;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+mod deflate;
 mod zfp;
 
 /// Supplies the identifier, flags, and parameters for one pipeline filter.
@@ -273,10 +271,10 @@ pub struct FilterScratch {
     zfp: Vec<zfp::CachedZfpFilter>,
     #[cfg(all(feature = "zfp", test))]
     zfp_preparations: usize,
-    #[cfg(feature = "deflate")]
-    encoder: Option<(DeflateLevel, flate2::write::ZlibEncoder<Vec<u8>>)>,
-    #[cfg(feature = "deflate")]
-    decoder: Option<flate2::Decompress>,
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+    encoder: Option<ZlibEncoder>,
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+    decoder: Option<ZlibDecoder>,
 }
 
 impl FilterScratch {
@@ -285,7 +283,7 @@ impl FilterScratch {
         Self::default()
     }
 
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn deflate_decompress<'a>(
         &mut self,
         current: FilterBuffer<'a>,
@@ -294,13 +292,13 @@ impl FilterScratch {
         let mut spare = mem::take(&mut self.spare);
         let decoder = self.zlib_decoder();
         let result = current.overwrite(&mut spare, |input, output| {
-            deflate_decompress_into(decoder, input, max_output, output)
+            deflate::decompress_into(decoder, input, max_output, output)
         });
         self.spare = spare;
         result
     }
 
-    #[cfg(not(feature = "deflate"))]
+    #[cfg(not(any(feature = "deflate", feature = "fast-deflate")))]
     fn deflate_decompress<'a>(
         &mut self,
         _current: FilterBuffer<'a>,
@@ -309,26 +307,11 @@ impl FilterScratch {
         Err(Error::UnsupportedFilter(FILTER_DEFLATE))
     }
 
-    #[cfg(feature = "deflate")]
-    fn zlib_encoder(&mut self, level: DeflateLevel) -> &mut flate2::write::ZlibEncoder<Vec<u8>> {
-        let stale = self.encoder.as_ref().is_none_or(|(have, _)| *have != level);
-        if stale {
-            self.encoder = Some((
-                level,
-                flate2::write::ZlibEncoder::new(
-                    Vec::new(),
-                    flate2::Compression::new(u32::from(level.get())),
-                ),
-            ));
-        }
-        &mut self.encoder.as_mut().expect("built directly above").1
-    }
-
-    #[cfg(feature = "deflate")]
-    fn zlib_decoder(&mut self) -> &mut flate2::Decompress {
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+    fn zlib_decoder(&mut self) -> &mut ZlibDecoder {
         match &mut self.decoder {
-            Some(d) => d.reset(true),
-            slot => *slot = Some(flate2::Decompress::new(true)),
+            Some(d) => d.reset(),
+            slot => *slot = Some(ZlibDecoder::new()),
         }
         self.decoder.as_mut().expect("built directly above")
     }
@@ -661,9 +644,6 @@ impl<'a, F: FilterSteps + ?Sized> MaskedFilters<'a, F> {
     }
 }
 
-#[cfg(feature = "deflate")]
-const MAX_DEFLATE_EXPANSION: usize = 1032;
-
 #[cfg(test)]
 fn compress_chunk(
     data: &[u8],
@@ -741,243 +721,16 @@ pub fn compress_chunk_with(
     Ok(current.into_owned())
 }
 
-#[cfg(feature = "deflate")]
-fn deflate_corrupt(reason: &str) -> Error {
-    Error::FilterError(format!("deflate: {reason}"))
-}
-
-#[cfg(feature = "deflate")]
-const DEFLATE_GROWTH_FLOOR: usize = 4096;
-
-/// Decodes a complete zlib stream into reusable output storage.
-///
-/// The caller resets `decoder` before each stream. When bounded, the writable output includes at
-/// most one byte beyond `max_output` for over-limit detection, independently of retained capacity.
-/// The caller uses the returned length as the live prefix.
-///
-/// # Errors
-///
-/// Returns [`Error::DeflateSizeExceeded`] if the decoded bytes exceed `max_output`.
-/// Returns [`Error::FilterError`] if the stream is malformed or incomplete.
-/// Returns [`Error::Pipeline`] if the decoder's output count exceeds the platform index width or
-/// writable range.
-#[cfg(feature = "deflate")]
-fn deflate_decompress_into(
-    decoder: &mut flate2::Decompress,
-    data: &[u8],
-    max_output: Option<usize>,
-    out: &mut OutputWindow,
-) -> Result<usize, Error> {
-    match DeflateMode::parse(max_output, data.len()) {
-        DeflateMode::Complete(window) => window.decompress(decoder, data, out),
-        DeflateMode::Streaming { reservation, limit } => {
-            deflate_decompress_streaming(decoder, data, limit, reservation, out)
-        }
-    }
-}
-
-/// A decode strategy selected from the output limit and input-derived reservation.
-#[cfg(feature = "deflate")]
-enum DeflateMode {
-    /// Uses one complete call with a detection byte beyond the decoded limit.
-    Complete(CompleteOutputWindow),
-    /// Grows output from the initial reservation as decoding progresses.
-    Streaming {
-        reservation: usize,
-        limit: Option<usize>,
-    },
-}
-
-#[cfg(feature = "deflate")]
-impl DeflateMode {
-    /// Selects a decode mode from the reservation and backend call limits.
-    ///
-    /// A complete call requires a bounded decoded limit covered by the initial reservation, plus
-    /// one detection byte. The input and complete window must fit one C backend call.
-    // `Inflate::decompress_inner` caps C backend slices at `c_uint::MAX`
-    // (`src/ffi/c.rs`, flate2 1.1.9). Cargo feature unification can select that backend.
-    fn parse(max_output: Option<usize>, input_len: usize) -> Self {
-        let reservation = crate::decode_reservation(max_output, input_len, MAX_DEFLATE_EXPANSION);
-        if let Some(limit) = max_output
-            && reservation == limit
-            && let Some(length) = limit.checked_add(1).and_then(NonZeroUsize::new)
-        {
-            #[cfg(target_pointer_width = "64")]
-            if core::ffi::c_uint::try_from(length.get()).is_err()
-                || core::ffi::c_uint::try_from(input_len).is_err()
-            {
-                return Self::Streaming {
-                    reservation,
-                    limit: max_output,
-                };
-            }
-            return Self::Complete(CompleteOutputWindow(length));
-        }
-        Self::Streaming {
-            reservation,
-            limit: max_output,
-        }
-    }
-}
-
-/// A nonzero output-window length for one complete Deflate call.
-///
-/// Includes one byte beyond a decoded limit covered by the input-derived reservation.
-/// [`DeflateMode::parse`] checks the input length and backend call bounds before construction.
-// `inflate` writes directly into the caller's output on the first `MZFlush::Finish` call
-// (`src/inflate/stream.rs`, `miniz_oxide` 0.8.9).
-#[cfg(feature = "deflate")]
-struct CompleteOutputWindow(NonZeroUsize);
-
-#[cfg(feature = "deflate")]
-impl CompleteOutputWindow {
-    /// Decodes one complete stream with [`flate2::FlushDecompress::Finish`].
-    ///
-    /// The caller supplies a freshly reset `decoder`. Output beyond the decoded limit is reported
-    /// before a codec error.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DeflateSizeExceeded`] if the decoded length exceeds the limit.
-    /// Returns [`Error::FilterError`] if the stream is malformed or incomplete.
-    /// Returns [`Error::Pipeline`] if the output count exceeds the platform index width.
-    fn decompress(
-        self,
-        decoder: &mut flate2::Decompress,
-        data: &[u8],
-        out: &mut OutputWindow,
-    ) -> Result<usize, Error> {
-        use flate2::{FlushDecompress, Status};
-
-        let length = self.0.get();
-        let limit = length - 1;
-        out.resize_exact(length);
-        let status = decoder.decompress(data, out.as_mut_slice(), FlushDecompress::Finish);
-        let produced = match usize::try_from(decoder.total_out()) {
-            Ok(produced) => produced,
-            Err(_error) => {
-                status.ok();
-                return Err(Error::Pipeline(FormatError::Internal(
-                    "deflate output count exceeds the platform index width".into(),
-                )));
-            }
-        };
-        if produced > limit {
-            status.ok();
-            return Err(Error::DeflateSizeExceeded {
-                limit,
-                required: length,
-            });
-        }
-        let status = status.map_err(|e| deflate_corrupt(&e.to_string()))?;
-        if status != Status::StreamEnd {
-            return Err(deflate_corrupt(
-                "stream ended before the chunk was complete",
-            ));
-        }
-        Ok(produced)
-    }
-}
-
-/// Decodes with incremental writable-window growth.
-///
-/// The caller resets `decoder` and supplies the input-derived `reservation`.
-///
-/// # Errors
-///
-/// Returns the errors described by [`deflate_decompress_into`].
-#[cfg(feature = "deflate")]
-fn deflate_decompress_streaming(
-    decoder: &mut flate2::Decompress,
-    data: &[u8],
-    max_output: Option<usize>,
-    reservation: usize,
-    out: &mut OutputWindow,
-) -> Result<usize, Error> {
-    use flate2::{FlushDecompress, Status};
-
-    let bomb = || Error::DeflateSizeExceeded {
-        limit: max_output.unwrap_or(usize::MAX),
-        required: max_output.unwrap_or(usize::MAX).saturating_add(1),
-    };
-    let truncated = || deflate_corrupt("stream ended before the chunk was complete");
-
-    // One past the limit lets the decoder detect an overlong stream.
-    let ceiling = max_output.map(|limit| limit.saturating_add(1));
-
-    out.resize(reservation);
-    let mut produced = 0;
-
-    loop {
-        let consumed = usize::try_from(decoder.total_in()).unwrap_or(usize::MAX);
-        let input = data.get(consumed..).unwrap_or(&[]);
-        let before_in = decoder.total_in();
-        let before_out = produced;
-        let output = out.as_mut_slice().get_mut(produced..).ok_or_else(|| {
-            Error::Pipeline(FormatError::Internal(
-                "deflate output count exceeds its writable range".into(),
-            ))
-        })?;
-        let status = decoder
-            .decompress(input, output, FlushDecompress::None)
-            .map_err(|e| deflate_corrupt(&e.to_string()))?;
-        produced = usize::try_from(decoder.total_out()).map_err(|_error| {
-            Error::Pipeline(FormatError::Internal(
-                "deflate output count exceeds the platform index width".into(),
-            ))
-        })?;
-
-        if status == Status::StreamEnd {
-            break;
-        }
-
-        if produced == out.len() {
-            if ceiling.is_some_and(|cap| produced >= cap) {
-                return Err(bomb());
-            }
-            let want = out.len().max(DEFLATE_GROWTH_FLOOR);
-            let growth = match ceiling {
-                Some(cap) => want.min(cap - out.len()),
-                None => want,
-            };
-            out.resize(out.len().saturating_add(growth));
-        } else if decoder.total_in() == before_in && produced == before_out {
-            return Err(truncated());
-        }
-    }
-
-    if max_output.is_some_and(|limit| produced > limit) {
-        return Err(bomb());
-    }
-    Ok(produced)
-}
-
-#[cfg(feature = "deflate")]
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 fn deflate_compress(
     scratch: &mut FilterScratch,
     data: &[u8],
     level: DeflateLevel,
 ) -> Result<Vec<u8>, Error> {
-    use std::io::Write;
-    let encoder = scratch.zlib_encoder(level);
-    let finished = encoder
-        .write_all(data)
-        .and_then(|()| encoder.reset(Vec::new()))
-        .map_err(|e| Error::FilterError(format!("deflate: {e}")));
-    if finished.is_err() {
-        // Either step failing leaves the encoder mid-stream, and the next chunk
-        // would append to this one's unfinished output. The decoder avoids the
-        // same trap by resetting on acquisition. The encoder cannot, since its
-        // reset is what produces the bytes, so it is discarded instead.
-        //
-        // Unreachable while the sink is a `Vec`, whose writes do not fail. It is
-        // handled as an error because only the current sink type rules it out.
-        scratch.encoder = None;
-    }
-    finished
+    deflate::compress(&mut scratch.encoder, data, level)
 }
 
-#[cfg(not(feature = "deflate"))]
+#[cfg(not(any(feature = "deflate", feature = "fast-deflate")))]
 fn deflate_compress(
     _scratch: &mut FilterScratch,
     _data: &[u8],
@@ -1156,14 +909,19 @@ pub const H5Z_FLAG_OPTIONAL: u16 = 1;
 
 #[cfg(test)]
 mod tests {
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+    use alloc::collections::BTreeSet;
+
     use rstest::rstest;
 
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+    use super::deflate::{DecompressFlush, DecompressStatus, DeflateMode, MAX_DEFLATE_EXPANSION};
     use super::*;
     use crate::scaleoffset::ScaleOffsetByteOrder;
     use crate::scaleoffset::ScaleOffsetFill;
 
     #[cfg(all(
-        feature = "deflate",
+        any(feature = "deflate", feature = "fast-deflate"),
         any(target_arch = "x86_64", target_arch = "aarch64")
     ))]
     mod allocation;
@@ -1609,7 +1367,7 @@ mod tests {
         assert_eq!(encoded, [1, 3, 2, 4, 7, 3, 10, 4]);
     }
 
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn deflate_decompress(
         scratch: &mut FilterScratch,
         data: &[u8],
@@ -1664,7 +1422,7 @@ mod tests {
     }
 
     #[rstest::rstest]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[case::all_byte_values((0..256).map(|i| (i % 256) as u8).collect())]
     #[case::ten_byte_ramp((0..10).collect())]
     fn deflate_compress_decompress_roundtrip(#[case] data: Vec<u8>) {
@@ -1721,7 +1479,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn deflate_decompress_python_zlib() {
         let compressed: Vec<u8> = vec![
             120, 156, 99, 96, 100, 98, 102, 97, 101, 99, 231, 224, 4, 0, 0, 175, 0, 46,
@@ -1909,7 +1667,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn pipeline_deflate_only() {
         let pipeline = FilterPipeline {
             filters: vec![FilterDescription {
@@ -1927,7 +1685,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn pipeline_shuffle_deflate() {
         let pipeline = FilterPipeline {
             filters: vec![
@@ -1952,7 +1710,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn pipeline_compress_decompress_roundtrip() {
         let pipeline = FilterPipeline {
             filters: vec![
@@ -1982,7 +1740,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn pipeline_shuffle_deflate_fletcher32() {
         let pipeline = FilterPipeline {
             filters: vec![
@@ -2012,7 +1770,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn pipeline_partial_mask_reverses_surviving_filter() {
         let pipeline = FilterPipeline {
             filters: vec![
@@ -2047,7 +1805,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn pipeline_partial_mask_skips_low_filter() {
         let pipeline = FilterPipeline {
             filters: vec![
@@ -2076,7 +1834,7 @@ mod tests {
     }
 
     #[rstest]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[case::unbounded(None, 10, None)]
     #[case::empty_limit_and_input(Some(0), 0, Some(1))]
     #[case::empty_input(Some(1), 0, None)]
@@ -2111,7 +1869,10 @@ mod tests {
     }
 
     #[rstest]
-    #[cfg(all(feature = "deflate", target_pointer_width = "64"))]
+    #[cfg(all(
+        any(feature = "deflate", feature = "fast-deflate"),
+        target_pointer_width = "64"
+    ))]
     #[case::largest_call(usize::try_from(u32::MAX - 1).unwrap(), usize::try_from(u32::MAX).unwrap(), Some(usize::try_from(u32::MAX).unwrap()))]
     #[case::output_window(usize::try_from(u32::MAX).unwrap(), usize::try_from(u32::MAX).unwrap(), None)]
     #[case::input_window(0, usize::MAX, None)]
@@ -2128,7 +1889,7 @@ mod tests {
     }
 
     #[rstest]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[case::no_trailing_bytes(&[])]
     #[case::trailing_bytes(&[0xff, 0, 33])]
     #[case::another_stream(&ZLIB_TEN_BYTES)]
@@ -2153,7 +1914,7 @@ mod tests {
     }
 
     #[rstest]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[case::zero_limit(Some(0))]
     #[case::bounded(Some(10))]
     #[case::unbounded(None)]
@@ -2176,7 +1937,7 @@ mod tests {
     }
 
     #[rstest]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[case::excess_before_checksum(9)]
     #[case::checksum_within_limit(10)]
     fn complete_decode_reports_excess_output_before_a_codec_error(
@@ -2185,10 +1946,10 @@ mod tests {
     ) {
         let mut stored = ZLIB_TEN_BYTES;
         *stored.last_mut().unwrap() ^= 0xff;
-        let mut decoder = flate2::Decompress::new(true);
+        let mut decoder = ZlibDecoder::new();
         let mut output = vec![0; limit + 1];
         let codec_error = decoder
-            .decompress(&stored, &mut output, flate2::FlushDecompress::Finish)
+            .decompress(&stored, &mut output, DecompressFlush::Finish)
             .unwrap_err();
         assert_eq!(decoder.total_out(), 10);
         let expected = if limit == 9 {
@@ -2197,7 +1958,7 @@ mod tests {
                 required: 10,
             }
         } else {
-            Error::FilterError(format!("deflate: {codec_error}"))
+            codec_error
         };
         let mut scratch = FilterScratch::new();
         if retained {
@@ -2219,7 +1980,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn streaming_fallback_retains_the_input_bound_and_the_final_size_check() {
         let filters = [FilterDescription {
             filter_id: FILTER_DEFLATE,
@@ -2251,13 +2012,13 @@ mod tests {
         assert_eq!(retained, output);
     }
 
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     const ZLIB_TEN_BYTES: [u8; 18] = [
         120, 156, 99, 96, 100, 98, 102, 97, 101, 99, 231, 224, 4, 0, 0, 175, 0, 46,
     ];
 
     #[rstest]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[case::zero_limit(0)]
     #[case::one_byte_limit(1)]
     #[case::small_limit(16)]
@@ -2304,7 +2065,7 @@ mod tests {
     }
 
     #[rstest]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[case::missing_checksum(4)]
     #[case::partial_checksum(2)]
     #[case::missing_last_byte(1)]
@@ -2334,7 +2095,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn deflate_reuses_rejected_output_without_changing_retained_chunks() {
         let filters = [FilterDescription {
             filter_id: FILTER_DEFLATE,
@@ -2386,7 +2147,7 @@ mod tests {
     }
 
     #[rstest]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[case::checksum_active(0)]
     #[case::checksum_skipped(1)]
     #[case::outside_bits_ignored(0xffff_fffc)]
@@ -2424,7 +2185,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn deflate_decompress_rejects_bomb() {
         let huge = vec![0u8; 100_000];
         let compressed =
@@ -2448,7 +2209,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn deflate_decompress_within_cap_ok() {
         let data = vec![7u8; 500];
         let compressed =
@@ -2460,7 +2221,8 @@ mod tests {
     }
 
     #[rstest::rstest]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+    #[case::level_zero(DeflateLevel::Zero)]
     #[case::level_one(DeflateLevel::One)]
     #[case::level_six(DeflateLevel::Six)]
     #[case::level_nine(DeflateLevel::Nine)]
@@ -2496,7 +2258,7 @@ mod tests {
             fresh[0], fresh[3],
             "chunks 0 and 3 are the same bytes, so their encodings must be too"
         );
-        let distinct: std::collections::BTreeSet<_> = fresh.iter().collect();
+        let distinct: BTreeSet<_> = fresh.iter().collect();
         assert!(
             distinct.len() >= chunks.len() - 1,
             "this fixture compresses to {} distinct outputs, too few to tell a \
@@ -2506,7 +2268,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn a_reused_decoder_recovers_from_a_stream_it_refused() {
         let good = deflate_compress(
             &mut FilterScratch::new(),
@@ -2547,27 +2309,30 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
-    fn unterminated_stream_is_rejected_after_read_decoder_returns_data() {
-        use std::io::Read;
-
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+    fn unterminated_stream_is_rejected_in_complete_and_streaming_modes() {
         let data = vec![7u8; 500];
         let complete =
             deflate_compress(&mut FilterScratch::new(), &data, DeflateLevel::Six).unwrap();
         let unterminated = &complete[..complete.len() - 4];
 
-        let mut accepted = Vec::new();
-        flate2::read::ZlibDecoder::new(unterminated)
-            .read_to_end(&mut accepted)
+        let mut decoder = ZlibDecoder::new();
+        let mut accepted = vec![0u8; data.len()];
+        let status = decoder
+            .decompress(unterminated, &mut accepted, DecompressFlush::None)
             .unwrap();
+        assert_eq!(status, DecompressStatus::Ok);
+        assert_eq!(decoder.total_out(), u64::try_from(data.len()).unwrap());
         assert_eq!(accepted, data, "fixture is not a full-length truncation");
 
-        let err = deflate_decompress(&mut FilterScratch::new(), unterminated, Some(500))
-            .expect_err("an unterminated stream must not decode");
-        assert_eq!(
-            err,
-            Error::FilterError("deflate: stream ended before the chunk was complete".into())
-        );
+        for limit in [Some(500), None] {
+            let err = deflate_decompress(&mut FilterScratch::new(), unterminated, limit)
+                .expect_err("an unterminated stream must not decode");
+            assert_eq!(
+                err,
+                Error::FilterError("deflate: stream ended before the chunk was complete".into())
+            );
+        }
 
         assert_eq!(
             deflate_decompress(&mut FilterScratch::new(), &complete, Some(500)).unwrap(),
@@ -2576,7 +2341,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn a_reused_encoder_follows_a_level_change() {
         let data: Vec<u8> = (0..8192).map(|i| (i % 97) as u8).collect();
         let mut scratch = FilterScratch::new();
@@ -2594,10 +2359,33 @@ mod tests {
             "levels 9 and 1 produced identical bytes, so this fixture cannot see a \
              level change at all"
         );
+
+        let all_levels = [
+            DeflateLevel::Zero,
+            DeflateLevel::One,
+            DeflateLevel::Two,
+            DeflateLevel::Three,
+            DeflateLevel::Four,
+            DeflateLevel::Five,
+            DeflateLevel::Six,
+            DeflateLevel::Seven,
+            DeflateLevel::Eight,
+            DeflateLevel::Nine,
+            DeflateLevel::Zero,
+        ];
+        for level in all_levels {
+            let reused = deflate_compress(&mut scratch, &data, level).unwrap();
+            let fresh = deflate_compress(&mut FilterScratch::new(), &data, level).unwrap();
+            assert_eq!(reused, fresh, "level {level:?} diverged on reused encoder");
+            assert_eq!(
+                deflate_decompress(&mut scratch, &reused, Some(data.len())).unwrap(),
+                data
+            );
+        }
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn decompress_chunk_rejects_wrong_decoded_size() {
         let pipeline = FilterPipeline {
             filters: vec![FilterDescription {
@@ -2621,7 +2409,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn pipeline_fletcher32_inner_deflate_outer_roundtrips() {
         let pipeline = FilterPipeline {
             filters: vec![
@@ -2645,7 +2433,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn lzf_inner_deflate_outer_roundtrips() {
         let pipeline = FilterPipeline {
             filters: vec![
@@ -2694,7 +2482,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn deflate_reserves_against_the_stream_not_the_declared_chunk_size() {
         let stored = deflate_compress(&mut FilterScratch::new(), &[], DeflateLevel::Six).unwrap();
         let out = deflate_decompress(&mut FilterScratch::new(), &stored, Some(u32::MAX as usize))
@@ -2726,21 +2514,20 @@ mod tests {
         let lzf = lzf::decompress(&[0x1f], None).unwrap_err();
         assert_eq!(lzf, Error::InvalidLzfStream("truncated literal run"));
 
-        #[cfg(feature = "deflate")]
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         {
             let deflate =
                 deflate_decompress(&mut FilterScratch::new(), &[0xff; 8], None).unwrap_err();
             let Error::FilterError(reason) = deflate else {
                 panic!("expected FilterError, got {deflate:?}");
             };
-            assert!(
-                matches!(
-                    reason.as_str(),
-                    "deflate: deflate decompression error"
-                        | "deflate: deflate decompression error: incorrect header check"
-                ),
-                "{reason:?}"
+            #[cfg(feature = "fast-deflate")]
+            assert_eq!(
+                reason,
+                "deflate: deflate decompression error: incorrect header check"
             );
+            #[cfg(all(feature = "deflate", not(feature = "fast-deflate")))]
+            assert_eq!(reason, "deflate: deflate decompression error");
         }
     }
 
@@ -2927,15 +2714,12 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[test]
     fn decompress_metadata_decodes_deflate_with_shuffle_one_and_fletcher32() {
-        use std::io::Write;
-
         let payload = b"fractal heap direct block bytes repeated repeated repeated";
-        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
-        encoder.write_all(payload).unwrap();
-        let deflated = encoder.finish().unwrap();
+        let deflated =
+            deflate_compress(&mut FilterScratch::new(), payload, DeflateLevel::Six).unwrap();
         let checksum = fletcher32_compute(&deflated);
         let mut encoded = deflated;
         encoded.extend_from_slice(&checksum.to_le_bytes());
@@ -3058,14 +2842,9 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "deflate")]
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[test]
     fn decompress_metadata_rejects_overlong_deflate() {
-        use std::io::Write;
-
-        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
-        encoder.write_all(b"abcdef").unwrap();
-        let encoded = encoder.finish().unwrap();
         let steps = [Step {
             id: FILTER_DEFLATE,
             flags: 0,
@@ -3073,7 +2852,7 @@ mod tests {
         }];
         assert_eq!(
             decompress_metadata(
-                &encoded,
+                &ZLIB_TEN_BYTES,
                 &steps,
                 MetadataFilterContext { decoded_size: 5 },
                 0

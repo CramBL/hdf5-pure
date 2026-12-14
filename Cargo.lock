@@ -586,6 +586,7 @@ dependencies = [
  "flate2",
  "hdf5-pure-core",
  "heapscope",
+ "miniz_oxide",
  "proptest",
  "rstest",
  "test-util",
