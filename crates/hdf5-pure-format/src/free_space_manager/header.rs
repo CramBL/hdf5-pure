@@ -80,43 +80,15 @@ impl FreeSpaceManagerHeaderRef {
     ///
     /// Returns [`FormatError::InsufficientRegion`] if `region` does not contain
     /// [`parse_range`](Self::parse_range). Other failures are the errors of
-    /// [`FreeSpaceManagerHeaderFrame::decode_frame`] with
-    /// [`FreeSpaceManagerChecksumPolicy::FeatureControlled`].
+    /// [`FreeSpaceManagerHeaderFrame::decode_frame`].
     pub fn parse(
         &self,
         region: FileRegion<'_>,
     ) -> Result<FreeSpaceManagerHeaderFrame, FormatError> {
         FreeSpaceManagerHeaderFrame::decode_frame(
             region.subregion(self.range)?.bytes(),
-            self.context(FreeSpaceManagerChecksumPolicy::FeatureControlled),
+            self.widths,
         )
-    }
-
-    /// Parses common header framing and verifies the checksum regardless of the `checksum` feature.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ChecksumMismatch`] if the stored checksum differs from the
-    /// computed one. Other failures are the errors of [`parse`](Self::parse).
-    pub fn parse_checked(
-        &self,
-        region: FileRegion<'_>,
-    ) -> Result<FreeSpaceManagerHeaderFrame, FormatError> {
-        FreeSpaceManagerHeaderFrame::decode_frame(
-            region.subregion(self.range)?.bytes(),
-            self.context(FreeSpaceManagerChecksumPolicy::Required),
-        )
-    }
-
-    /// Builds the decoding context for this header with `checksum_policy`.
-    ///
-    /// Pass the returned context to [`FreeSpaceManagerHeaderFrame::decode_frame`] or
-    /// [`FreeSpaceManagerHeaderFrame::decode_prefix`] to decode the header's bytes.
-    pub const fn context(
-        &self,
-        checksum_policy: FreeSpaceManagerChecksumPolicy,
-    ) -> FreeSpaceManagerHeaderContext {
-        FreeSpaceManagerHeaderContext::new(self.widths, checksum_policy)
     }
 
     /// Returns the complete physical header allocation.
@@ -134,8 +106,8 @@ impl FreeSpaceManagerHeaderRef {
 
 /// The common fields of a version 0 free-space manager header.
 ///
-/// Parsing checks the signature, version, address-space width, and section-list lengths. With
-/// the `checksum` feature, parsing also verifies the header checksum. Client-specific section
+/// Parsing checks the signature, version, address-space width, and section-list lengths, and
+/// verifies the header checksum. Client-specific section
 /// counts, classes, and records require separate validation. The stored section-list address
 /// is classified as defined or undefined at the file's offset width.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -165,19 +137,12 @@ impl FreeSpaceManagerHeaderFrame {
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if `data` is shorter than the header,
-    /// [`FormatError::ChecksumMismatch`] if the checksum differs with the `checksum` feature
-    /// enabled, [`FormatError::UnsupportedVersion`] if the version is not 0, or
+    /// [`FormatError::ChecksumMismatch`] if checksum verification fails,
+    /// [`FormatError::UnsupportedVersion`] if the version is not 0, or
     /// [`FormatError::InvalidFreeSpaceManager`] if the signature is invalid, the address space
     /// is outside 1 to 64 bits, or the used section-list length exceeds its allocated length.
     pub fn parse(widths: FormatWidths, data: &[u8]) -> Result<Self, FormatError> {
-        Ok(Self::decode_prefix(
-            data,
-            FreeSpaceManagerHeaderContext::new(
-                widths,
-                FreeSpaceManagerChecksumPolicy::FeatureControlled,
-            ),
-        )?
-        .into_value())
+        Ok(Self::decode_prefix(data, widths)?.into_value())
     }
 
     /// Creates a section-list reference at the resolved physical address.
@@ -276,32 +241,25 @@ impl FreeSpaceManagerHeaderFrame {
 }
 
 impl DecodePrefix<'_> for FreeSpaceManagerHeaderFrame {
-    type Context = FreeSpaceManagerHeaderContext;
+    type Context = FormatWidths;
     type Error = FormatError;
 
     /// Decodes a version 0 free-space manager header at the start of `input`.
     ///
     /// Consumes the complete header, including its trailing four-byte checksum, and ignores
-    /// trailing bytes. Verifies the signature, version 0, checksum according to
-    /// `context.checksum_policy()`, address-space width, and section-list lengths. The client ID
-    /// and section counts are retained for client-specific validation.
+    /// trailing bytes. Verifies the signature, version 0, trailing checksum, address-space width,
+    /// and section-list lengths. The client ID and section counts are retained for
+    /// client-specific validation.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than the header,
-    /// [`FormatError::ChecksumMismatch`] if checksum verification fails under
-    /// `context.checksum_policy()`, [`FormatError::UnsupportedVersion`] if the version is not 0,
-    /// or [`FormatError::InvalidFreeSpaceManager`] if the signature is not `FSHD`, the address
+    /// [`FormatError::ChecksumMismatch`] if checksum verification fails,
+    /// [`FormatError::UnsupportedVersion`] if the version is not 0, or
+    /// [`FormatError::InvalidFreeSpaceManager`] if the signature is not `FSHD`, the address
     /// space is outside 1 to 64 bits, or the used section-list length exceeds its allocated
     /// length.
-    fn decode_prefix(
-        input: &[u8],
-        context: FreeSpaceManagerHeaderContext,
-    ) -> Result<Parsed<Self>, FormatError> {
-        let FreeSpaceManagerHeaderContext {
-            widths,
-            checksum_policy,
-        } = context;
+    fn decode_prefix(input: &[u8], widths: FormatWidths) -> Result<Parsed<Self>, FormatError> {
         let FormatWidths { offsets, lengths } = widths;
         let block = input
             .get(..header_len(widths))
@@ -318,7 +276,7 @@ impl DecodePrefix<'_> for FreeSpaceManagerHeaderFrame {
                 FSHD_SIGNATURE.escape_ascii()
             )));
         }
-        checksum_policy.verify_trailing(block)?;
+        checksum::verify_trailing(block)?;
         let version = cursor.u8()?;
         if version != FSHD_VERSION {
             return Err(FormatError::UnsupportedVersion(version));
@@ -371,7 +329,7 @@ impl DecodePrefix<'_> for FreeSpaceManagerHeaderFrame {
 }
 
 impl DecodeFrame<'_> for FreeSpaceManagerHeaderFrame {
-    type Context = FreeSpaceManagerHeaderContext;
+    type Context = FormatWidths;
     type Error = FormatError;
 
     /// Decodes a version 0 free-space manager header from an exact-length `frame`.
@@ -383,80 +341,12 @@ impl DecodeFrame<'_> for FreeSpaceManagerHeaderFrame {
     ///
     /// Returns [`FormatError::TrailingMetadataBytes`] if bytes follow the header in `frame`.
     /// Other failures are the errors of [`Self::decode_prefix`].
-    fn decode_frame(
-        frame: &[u8],
-        context: FreeSpaceManagerHeaderContext,
-    ) -> Result<Self, FormatError> {
-        Ok(codec::decode_exact::<Self>(frame, context)?)
+    fn decode_frame(frame: &[u8], widths: FormatWidths) -> Result<Self, FormatError> {
+        Ok(codec::decode_exact::<Self>(frame, widths)?)
     }
 }
 
 impl Sealed for FreeSpaceManagerHeaderFrame {}
-
-/// Structural parameters for decoding a version 0 free-space manager header.
-///
-/// Constructed by [`FreeSpaceManagerHeaderRef::context`] or
-/// [`FreeSpaceManagerHeaderContext::new`], and passed to
-/// [`FreeSpaceManagerHeaderFrame::decode_prefix`] or
-/// [`FreeSpaceManagerHeaderFrame::decode_frame`]. The header fields are defined in "Free-space
-/// Index" of the [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_freespaceindex
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct FreeSpaceManagerHeaderContext {
-    widths: FormatWidths,
-    checksum_policy: FreeSpaceManagerChecksumPolicy,
-}
-
-impl FreeSpaceManagerHeaderContext {
-    /// Constructs a decoding context for headers at `widths` with `checksum_policy`.
-    pub const fn new(
-        widths: FormatWidths,
-        checksum_policy: FreeSpaceManagerChecksumPolicy,
-    ) -> Self {
-        Self {
-            widths,
-            checksum_policy,
-        }
-    }
-
-    /// Returns a copy of this context with `checksum_policy`.
-    pub const fn with_checksum_policy(
-        mut self,
-        checksum_policy: FreeSpaceManagerChecksumPolicy,
-    ) -> Self {
-        self.checksum_policy = checksum_policy;
-        self
-    }
-
-    /// Returns the file's offset and length widths.
-    pub const fn widths(&self) -> FormatWidths {
-        self.widths
-    }
-
-    /// Returns the checksum verification policy applied to the header's trailing checksum.
-    pub const fn checksum_policy(&self) -> FreeSpaceManagerChecksumPolicy {
-        self.checksum_policy
-    }
-}
-
-/// Controls checksum verification when decoding a free-space manager header or section list.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FreeSpaceManagerChecksumPolicy {
-    /// Verifies the trailing checksum when the `checksum` feature is enabled.
-    FeatureControlled,
-    /// Verifies the trailing checksum regardless of the `checksum` feature.
-    Required,
-}
-
-impl FreeSpaceManagerChecksumPolicy {
-    pub(super) fn verify_trailing(self, block: &[u8]) -> Result<(), FormatError> {
-        match self {
-            Self::FeatureControlled => checksum::verify_trailing(block),
-            Self::Required => checksum::verify_trailing_required(block),
-        }
-    }
-}
 
 /// Returns the length in bytes of a header at `widths`, 82 for 8-byte addresses and lengths.
 pub fn free_space_manager_header_len(widths: FormatWidths) -> u64 {

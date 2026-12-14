@@ -130,8 +130,8 @@ pub struct FractalHeapDirectBlockRef<'a> {
 impl FractalHeapDirectBlockRef<'_> {
     /// Parses an unfiltered block and borrows its complete bytes and object-data area.
     ///
-    /// Validates the signature, version, owner, and heap offset. With the `checksum` feature,
-    /// validates the embedded checksum when the heap header requires one.
+    /// Validates the signature, version, owner, and heap offset, and verifies the embedded
+    /// checksum when the heap header requires one.
     ///
     /// # Errors
     ///
@@ -150,28 +150,14 @@ impl FractalHeapDirectBlockRef<'_> {
         &self,
         region: FileRegion<'bytes>,
     ) -> Result<FractalHeapDirectBlockView<'bytes>, FormatError> {
-        self.parse_unfiltered(region, FractalHeapChecksumPolicy::FeatureControlled)
-    }
-
-    /// Parses a complete unfiltered block with mandatory checksum validation.
-    ///
-    /// Validates the signature, version, owner, and heap offset. If the heap header requires a
-    /// checksum, validates it regardless of the `checksum` feature. Ownership and edit callers
-    /// use this operation before accepting a checksummed block.
-    ///
-    /// # Errors
-    ///
-    /// Returns the structural errors of [`Self::parse`] and [`FormatError::ChecksumMismatch`]
-    /// if the complete block's checksum differs from its stored value.
-    ///
-    /// # Examples
-    ///
-    /// See the bounded object example on [`Self::parse_object`].
-    pub fn parse_checked<'bytes>(
-        &self,
-        region: FileRegion<'bytes>,
-    ) -> Result<FractalHeapDirectBlockView<'bytes>, FormatError> {
-        self.parse_unfiltered(region, FractalHeapChecksumPolicy::Required)
+        if self.block.filter_mask.is_some() {
+            return Err(FormatError::UnsupportedFilteredHeapObject);
+        }
+        let bytes = region.subregion(self.range)?.bytes();
+        FractalHeapDirectBlockView::decode_frame(
+            bytes,
+            self.block.context(FractalHeapChecksumPolicy::Required),
+        )
     }
 
     /// Validates a managed object's bounds from an unfiltered block prefix.
@@ -180,7 +166,7 @@ impl FractalHeapDirectBlockRef<'_> {
     /// [`Self::object_prefix_range`], including the checksum field when present. Validates the
     /// signature, version, owner, and block offset, then checks that the object lies within the
     /// block's data area. The stored checksum is available through
-    /// [`FractalHeapObjectRef::stored_checksum`]. Use [`Self::parse_checked`] with the complete
+    /// [`FractalHeapObjectRef::stored_checksum`]. Use [`Self::parse`] with the complete
     /// region to validate that checksum.
     ///
     /// # Errors
@@ -242,14 +228,14 @@ impl FractalHeapDirectBlockRef<'_> {
     /// assert_eq!(object.stored_checksum(), Some(stored_checksum));
     /// assert_eq!(object.parse(image.subregion(object.range())?)?, b"abc");
     ///
-    /// let checked = reference.parse_checked(image.subregion(reference.parse_range())?)?;
+    /// let checked = reference.parse(image.subregion(reference.parse_range())?)?;
     /// assert_eq!(checked.data().get(..3), Some(&b"abc"[..]));
     /// # let mut damaged = bytes.clone();
     /// # *damaged.last_mut().unwrap() ^= 1;
     /// # let damaged = FileRegion::new(reference.range(), &damaged)?;
     /// let object = reference.parse_object(damaged.subregion(reference.object_prefix_range()?)?, heap_offset, 3)?;
     /// assert_eq!(object.stored_checksum(), Some(stored_checksum));
-    /// let error = reference.parse_checked(damaged).unwrap_err();
+    /// let error = reference.parse(damaged).unwrap_err();
     /// let FormatError::ChecksumMismatch { expected, computed } = error else { panic!("expected checksum mismatch, got {error:?}") };
     /// assert_eq!(expected, stored_checksum);
     /// assert_ne!(computed, stored_checksum);
@@ -282,8 +268,8 @@ impl FractalHeapDirectBlockRef<'_> {
     /// Parses a block from its decoded bytes and borrows its complete bytes and object-data area.
     ///
     /// `decoded` holds the block with its filters reversed, or the stored block of an unfiltered
-    /// heap. Validates its length, signature, version, owner, and heap offset. If the heap header
-    /// requires a checksum, validates it regardless of the `checksum` feature.
+    /// heap. Validates its length, signature, version, owner, and heap offset, and verifies the
+    /// embedded checksum when the heap header requires one.
     ///
     /// # Errors
     ///
@@ -361,7 +347,7 @@ impl FractalHeapDirectBlockRef<'_> {
     /// Validates the unfiltered block's signature, version, owner, and heap offset.
     ///
     /// A region containing [`Self::prefix_range`] is sufficient. Checksum validation requires
-    /// [`Self::parse_checked`] with the complete block.
+    /// [`Self::parse`] with the complete block.
     ///
     /// # Errors
     ///
@@ -413,18 +399,6 @@ impl FractalHeapDirectBlockRef<'_> {
         checksum_policy: FractalHeapChecksumPolicy,
     ) -> FractalHeapDirectBlockContext {
         self.block.context(checksum_policy)
-    }
-
-    fn parse_unfiltered<'bytes>(
-        &self,
-        region: FileRegion<'bytes>,
-        checksum_policy: FractalHeapChecksumPolicy,
-    ) -> Result<FractalHeapDirectBlockView<'bytes>, FormatError> {
-        if self.block.filter_mask.is_some() {
-            return Err(FormatError::UnsupportedFilteredHeapObject);
-        }
-        let bytes = region.subregion(self.range)?.bytes();
-        FractalHeapDirectBlockView::decode_frame(bytes, self.block.context(checksum_policy))
     }
 
     fn check_decoded_len(&self, decoded: &[u8]) -> Result<(), FormatError> {
@@ -495,7 +469,7 @@ impl FractalHeapObjectRef {
     }
     /// Returns the owning block's stored checksum, or [`None`] if absent.
     ///
-    /// Call [`FractalHeapDirectBlockRef::parse_checked`] for full-block checksum validation.
+    /// Call [`FractalHeapDirectBlockRef::parse`] for full-block checksum validation.
     pub const fn stored_checksum(&self) -> Option<u32> {
         self.stored_checksum
     }
@@ -562,11 +536,8 @@ impl<'a> DecodeFrame<'a> for FractalHeapDirectBlockView<'a> {
         let prefix_len = context.prefix_len();
         let data_at = if context.checksummed {
             match context.checksum_policy {
-                FractalHeapChecksumPolicy::FeatureControlled => {
-                    checksum::verify_zeroed(frame, prefix_len)?;
-                }
                 FractalHeapChecksumPolicy::Required => {
-                    checksum::verify_zeroed_required(frame, prefix_len)?;
+                    checksum::verify_zeroed(frame, prefix_len)?;
                 }
                 FractalHeapChecksumPolicy::Skip => {}
             }
@@ -588,9 +559,7 @@ impl Sealed for FractalHeapDirectBlockView<'_> {}
 /// Has no effect when [`FractalHeapDirectBlockContext::checksummed`] is `false`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FractalHeapChecksumPolicy {
-    /// Verifies the checksum when the `checksum` feature is enabled.
-    FeatureControlled,
-    /// Verifies the checksum regardless of the `checksum` feature.
+    /// Verifies the checksum.
     Required,
     /// Skips checksum verification while still advancing past the four-byte checksum field.
     Skip,

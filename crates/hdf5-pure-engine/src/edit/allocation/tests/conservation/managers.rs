@@ -158,9 +158,7 @@ fn supplied_manager_bytes_and_physical_truncation_have_distinct_errors(
     )
     .unwrap();
     let header_range = reference.parse_range();
-    let frame = reference
-        .parse_checked(region(&bytes, header_range))
-        .unwrap();
+    let frame = reference.parse(region(&bytes, header_range)).unwrap();
     let list = frame
         .section_list_ref(
             hdf5_pure_core::StoredAddress::new(u64::try_from(manager.header).unwrap()),
@@ -173,10 +171,8 @@ fn supplied_manager_bytes_and_physical_truncation_have_distinct_errors(
     };
     let supplied = FileRange::new(range.start(), range.length() - 1).unwrap();
     let error = match target {
-        ManagerPart::Header => reference
-            .parse_checked(region(&bytes, supplied))
-            .unwrap_err(),
-        ManagerPart::SectionList => list.parse_checked(region(&bytes, supplied)).unwrap_err(),
+        ManagerPart::Header => reference.parse(region(&bytes, supplied)).unwrap_err(),
+        ManagerPart::SectionList => list.parse(region(&bytes, supplied)).unwrap_err(),
     };
     assert_eq!(
         error,

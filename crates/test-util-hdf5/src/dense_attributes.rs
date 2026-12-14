@@ -229,7 +229,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
                 let reference = block
                     .at(PhysicalAddress::new(block.address().get()))
                     .unwrap();
-                let checked = reference.parse_checked(region).unwrap();
+                let checked = reference.parse(region).unwrap();
                 direct.push((block.heap_offset(), checked.bytes()));
             }
             FractalHeapBlock::Indirect(block) => {

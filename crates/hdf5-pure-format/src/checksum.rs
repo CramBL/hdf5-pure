@@ -144,34 +144,17 @@ pub fn jenkins_lookup3(data: &[u8]) -> u32 {
     hashlittle(data, 0)
 }
 
-/// Verify the four-byte Jenkins checksum HDF5 stores at the end of a metadata
-/// structure: `block` is the whole structure, checksum included, and the
-/// checksum covers everything before it.
+/// Verifies the four-byte Jenkins checksum at the end of a metadata structure.
 ///
-/// This is a no-op unless the `checksum` feature is enabled, so a caller needs
-/// no `cfg` of its own  -  it passes the bytes it already holds and the
-/// validation compiles away.
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnexpectedEof`](crate::FormatError::UnexpectedEof) if `block` is
-/// shorter than four bytes, or [`FormatError::ChecksumMismatch`](crate::FormatError::ChecksumMismatch)
-/// if the stored checksum differs from the computed one. Neither error occurs when the
-/// `checksum` feature is disabled.
-pub(crate) fn verify_trailing(block: &[u8]) -> Result<(), crate::error::FormatError> {
-    verify_trailing_required(block)
-}
-
-/// Validates a trailing checksum regardless of the `checksum` feature.
-///
-/// Hashes every byte before the four-byte checksum field.
+/// `block` contains the complete structure, checksum included, and the checksum covers every
+/// preceding byte.
 ///
 /// # Errors
 ///
 /// Returns [`FormatError::UnexpectedEof`](crate::FormatError::UnexpectedEof) if `block` is
 /// shorter than four bytes, or [`FormatError::ChecksumMismatch`](crate::FormatError::ChecksumMismatch)
 /// if the stored checksum differs from the computed one.
-pub(crate) fn verify_trailing_required(block: &[u8]) -> Result<(), crate::error::FormatError> {
+pub(crate) fn verify_trailing(block: &[u8]) -> Result<(), crate::error::FormatError> {
     let Some((body, stored)) = block.split_last_chunk::<4>() else {
         return Err(crate::error::FormatError::UnexpectedEof {
             expected: 4,
@@ -189,35 +172,17 @@ pub(crate) fn verify_trailing_required(block: &[u8]) -> Result<(), crate::error:
     Ok(())
 }
 
-/// Checks an embedded checksum field.
+/// Verifies an embedded four-byte Jenkins checksum field.
 ///
-/// With the `checksum` feature, hashes the whole block with the checksum bytes zeroed and
-/// compares the result with the stored checksum.
-///
-/// The stored checksum field is required even when the `checksum` feature is disabled.
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnexpectedEof`](crate::FormatError::UnexpectedEof) if the checksum
-/// field is incomplete, or [`FormatError::ChecksumMismatch`](crate::FormatError::ChecksumMismatch)
-/// if checksum validation is enabled and the stored checksum differs from the computed one.
-pub(crate) fn verify_zeroed(
-    block: &[u8],
-    checksum_at: usize,
-) -> Result<(), crate::error::FormatError> {
-    verify_zeroed_required(block, checksum_at)
-}
-
-/// Validates an embedded checksum regardless of the `checksum` feature.
-///
-/// Hashes the complete block with the checksum field zeroed.
+/// Hashes `block` with the four checksum bytes at `checksum_at` zeroed and compares the result
+/// with the stored checksum.
 ///
 /// # Errors
 ///
 /// Returns [`FormatError::UnexpectedEof`](crate::FormatError::UnexpectedEof) if the checksum
 /// field is incomplete, or [`FormatError::ChecksumMismatch`](crate::FormatError::ChecksumMismatch)
 /// if the stored checksum differs from the computed one.
-pub(crate) fn verify_zeroed_required(
+pub(crate) fn verify_zeroed(
     block: &[u8],
     checksum_at: usize,
 ) -> Result<(), crate::error::FormatError> {

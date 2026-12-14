@@ -496,7 +496,7 @@ fn parse(
                 let reference = block
                     .at(PhysicalAddress::new(physical_base + block.address().get()))
                     .unwrap();
-                reference.parse_checked(region).unwrap();
+                reference.parse(region).unwrap();
                 direct.push(block);
             }
             FractalHeapBlock::Indirect(block) => {

@@ -597,7 +597,7 @@ fn dense_links(
                 block
                     .at(PhysicalAddress::new(block.address().get()))
                     .unwrap()
-                    .parse_checked(region)
+                    .parse(region)
                     .unwrap();
                 direct.push(block);
             }

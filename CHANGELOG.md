@@ -98,6 +98,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- **Breaking:** The `checksum` Cargo feature is removed across the workspace. The library
+  verifies metadata checksums in every configuration
+  ([#1560](https://github.com/CramBL/hdf5-pure/pull/1560)).
 - **Breaking:** `MemoryStrategy` is removed, with its access property and the type and `File`
   method that reported a session's backing
   ([#1516](https://github.com/CramBL/hdf5-pure/pull/1516)).
@@ -125,7 +128,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fixed `File::dataset` and related reads ignoring a partial message prefix at the end of the
   first chunk of a version 1 object header before its declared message count is reached ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
 - Fixed `Dataset::append` ignoring a damaged checksum in the first chunk or a continuation
-  block of an object header when the `checksum` feature is enabled ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
+  block of an object header ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
 - Fixed `Dataset::append` replacing a version 1 dataspace with version 2 and dropping trailing
   record bytes when relocating a chunked dataset ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432)).
 - Fixed `Dataset::shape` and related reads accepting a rank inconsistent with the dataspace
@@ -158,7 +161,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fixed `File::commit` accepting undersized shared-message B-tree records in files with two- or
   four-byte addresses ([#1365](https://github.com/CramBL/hdf5-pure/pull/1365)).
 - Fixed `Group::datasets` and related metadata reads returning a filter pipeline error for a
-  fractal heap header with a checksum mismatch when checksum verification is enabled ([#1364](https://github.com/CramBL/hdf5-pure/pull/1364)).
+  fractal heap header with a checksum mismatch ([#1364](https://github.com/CramBL/hdf5-pure/pull/1364)).
 - Fixed `Group::datasets` and related metadata reads accepting unsupported fractal heap ID
   versions or set reserved bits in managed and unfiltered huge IDs ([#1364](https://github.com/CramBL/hdf5-pure/pull/1364)).
 - Fixed `Dataset::datatype` reserving memory for a compound's declared member count before

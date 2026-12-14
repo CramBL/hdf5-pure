@@ -111,7 +111,7 @@ fn planned_blocks_and_objects_conform_to_the_format_parser(
                 let reference = block
                     .at(PhysicalAddress::new(block.address().get()))
                     .unwrap();
-                reference.parse_checked(image).unwrap();
+                reference.parse(image).unwrap();
                 for (index, object) in objects.iter().enumerate() {
                     let offset = plan.heap_offset(index);
                     if offset < block.heap_offset()
@@ -228,7 +228,7 @@ fn block_addresses_above_32_bits_use_local_buffers() {
     };
     let reference = block.at(PhysicalAddress::new(base.get())).unwrap();
     let image = FileRegion::new(reference.range(), &data).unwrap();
-    reference.parse_checked(image).unwrap();
+    reference.parse(image).unwrap();
     let object = reference
         .parse_object(image, plan.heap_offset(0), 1)
         .unwrap();
@@ -258,7 +258,7 @@ fn direct_blocks_include_a_checksum_over_the_zeroed_checksum_field() {
     let last = data.last_mut().unwrap();
     *last ^= 1;
     let image = FileRegion::new(reference.range(), &data).unwrap();
-    let error = reference.parse_checked(image).unwrap_err();
+    let error = reference.parse(image).unwrap_err();
     data[checksum_at..checksum_at + CHECKSUM_LEN].fill(0);
     let computed = crate::checksum::jenkins_lookup3(&data);
     assert!(

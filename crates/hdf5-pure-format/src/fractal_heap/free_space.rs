@@ -728,8 +728,7 @@ impl FractalHeapFreeSpaceSectionListRef<'_, '_> {
     ///
     /// Normal-row sections and indirect children can be reconstructed through
     /// [`FractalHeapFreeSpaceManager::row_section`] and
-    /// [`FractalHeapFreeSpaceManager::child_section`]. Checksum verification follows the
-    /// `checksum` feature.
+    /// [`FractalHeapFreeSpaceManager::child_section`]. Verifies the section-list checksum.
     ///
     /// # Errors
     ///
@@ -743,23 +742,6 @@ impl FractalHeapFreeSpaceSectionListRef<'_, '_> {
     pub fn parse(&self, region: FileRegion<'_>) -> Result<FractalHeapFreeSpace, FormatError> {
         self.manager
             .decode_section_list(self.reference.parse(region)?)
-    }
-
-    /// Parses sections with reconstructed geometry and mandatory checksum validation.
-    ///
-    /// Verifies the trailing checksum within [`parse_range`](Self::parse_range), regardless of the
-    /// `checksum` feature. Reserved allocation capacity is excluded from parsing.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ChecksumMismatch`] if the stored checksum differs from the
-    /// computed one. Other failures are the errors of [`parse`](Self::parse).
-    pub fn parse_checked(
-        &self,
-        region: FileRegion<'_>,
-    ) -> Result<FractalHeapFreeSpace, FormatError> {
-        self.manager
-            .decode_section_list(self.reference.parse_checked(region)?)
     }
 
     /// Returns the complete physical allocation, including reserved capacity.
