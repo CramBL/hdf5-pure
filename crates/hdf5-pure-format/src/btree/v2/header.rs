@@ -1,5 +1,5 @@
-use hdf5_pure_core::__private::{Address, AddressRangeExt, ReadAt};
-use hdf5_pure_core::AddressRange;
+use hdf5_pure_core::__private::{AddressRangeExt, ReadAt};
+use hdf5_pure_core::{Address, AddressRange};
 
 use crate::address::RelativeAddress;
 use crate::bytes;

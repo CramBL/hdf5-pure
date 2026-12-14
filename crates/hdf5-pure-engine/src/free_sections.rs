@@ -5,11 +5,11 @@ use core::fmt;
 use core::mem;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::Address;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::Address;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::FileSpaceInfo;
 #[cfg(doc)]
