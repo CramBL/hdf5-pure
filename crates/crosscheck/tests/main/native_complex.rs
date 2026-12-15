@@ -78,7 +78,6 @@ fn native_complex_editing_applies_ceilings_to_native_datatypes(
             }
         );
         assert_eq!(std::fs::read(&path).unwrap(), original);
-        file.root().delete("added").unwrap();
         file.root()
             .create_dataset("plain", |builder| {
                 builder.with_i32_data(&[7]);

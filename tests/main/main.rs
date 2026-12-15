@@ -33,6 +33,7 @@ mod dense_attr_limits;
 mod dense_attr_vlen;
 mod dense_attributes;
 mod dense_links;
+mod discard_staged_edits;
 mod edit_append_inplace;
 mod edit_dataset_attr;
 mod edit_file_space_strategy;

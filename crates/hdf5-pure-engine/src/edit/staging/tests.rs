@@ -89,7 +89,7 @@ fn failed_batch_restores_every_staged_operation() {
 }
 
 #[test]
-fn rejected_commit_restores_every_staged_operation_for_retry() {
+fn rejected_commit_discards_every_staged_operation() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edits.h5");
     let source_path = dir.path().join("source.h5");
@@ -99,8 +99,6 @@ fn rejected_commit_restores_every_staged_operation_for_retry() {
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("missing/pending"), dataset(&[9]))
         .unwrap();
-    let mark = engine.staged.mark();
-    let generation = engine.staged_generation();
     let before = engine.page_publication_snapshot().unwrap();
 
     let err = engine.commit().unwrap_err();
@@ -113,34 +111,20 @@ fn rejected_commit_restores_every_staged_operation_for_retry() {
         fs::metadata(&path).unwrap().len(),
         u64::try_from(before.len()).unwrap()
     );
-    assert_eq!(engine.staged.mark(), mark);
-    assert_eq!(engine.staged_generation(), generation);
-    assert_eq!(
+    assert!(engine.staged.is_empty());
+    assert!(
         engine
             .staged_dataset_meta(&ObjectPathBuf::parse("created"))
-            .unwrap()
-            .dimensions,
-        vec![1]
+            .is_none()
     );
-    assert_eq!(
+    assert!(
         engine
             .staged_object(&ObjectPathBuf::parse("group"))
-            .unwrap()
-            .kind,
-        StagedKind::Group
+            .is_none()
     );
-    assert_eq!(
-        engine
-            .staged_children(&ObjectPathBuf::root())
-            .into_iter()
-            .map(|child| child.name)
-            .collect::<Vec<_>>(),
-        vec!["group", "created"]
-    );
+    assert!(engine.staged_children(&ObjectPathBuf::root()).is_empty());
 
-    engine
-        .delete(&ObjectPathBuf::parse("missing/pending"))
-        .unwrap();
+    engine.stage_operations(&source).unwrap();
     engine.commit().unwrap();
     assert!(engine.staged.is_empty());
     drop(engine);

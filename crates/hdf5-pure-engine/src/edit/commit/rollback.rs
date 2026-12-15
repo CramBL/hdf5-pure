@@ -10,7 +10,6 @@ use hdf5_pure_space::__private::SessionSpaceSnapshot;
 
 use crate::edit::WriteEngine;
 use crate::edit::aggregation::AggregateSpace;
-use crate::edit::staging::StagedEdits;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::object_path::ObjectPathBuf;
@@ -23,27 +22,24 @@ pub(in crate::edit) struct FreeSnapshot {
     aggregation: Option<AggregateSpace>,
     /// Pending manager publication for previously confirmed immediate retirements.
     fsm_dirty: bool,
+    /// Whether the session had committed. A rollback restores it, so a handle dereferenced after
+    /// the rolled-back commit can append unless the session committed earlier.
+    committed: bool,
     /// Heap collections recorded for variable-length value replacements in this session.
     vl_overwrite_heaps: BTreeMap<ObjectPathBuf, Vec<FileRange>>,
 }
 
 impl WriteEngine {
-    /// Restores prior values, allocation state, and the unconsumed staged inputs.
+    /// Restores prior values and allocation state, and discards the staged edits.
     ///
-    /// The caller must establish that publication has not been attempted. An application failure
-    /// passes an empty staged set because application consumed those inputs.
+    /// The caller must establish that publication has not been attempted.
     ///
     /// Returns `error` after successful restoration, or [`Error::CommitPartiallyApplied`] with
     /// both failures if restoring prior values fails.
-    pub(super) fn rollback_commit(
-        &mut self,
-        snapshot: FreeSnapshot,
-        staged: StagedEdits,
-        error: Error,
-    ) -> Error {
+    pub(super) fn rollback_commit(&mut self, snapshot: FreeSnapshot, error: Error) -> Error {
         let restored = self.undo_inplace_writes();
         self.restore_free(snapshot);
-        self.staged = staged;
+        self.discard_staged_edits();
         match restored {
             Ok(()) => error,
             Err(restore) => Error::CommitPartiallyApplied {
@@ -53,17 +49,19 @@ impl WriteEngine {
         }
     }
 
-    /// Captures allocator state and heap allocation records at the current placement boundary.
+    /// Captures allocator state, heap allocation records, and the committed flag at the current
+    /// placement boundary.
     pub(in crate::edit) fn snapshot_free(&self) -> FreeSnapshot {
         FreeSnapshot {
             space: self.space.allocation_snapshot(),
             aggregation: self.aggregation,
             fsm_dirty: self.fsm_dirty,
+            committed: self.committed,
             vl_overwrite_heaps: self.vl_overwrite_heaps.clone(),
         }
     }
 
-    /// Restores allocator reservations and recorded heap ownership.
+    /// Restores allocator reservations, recorded heap ownership, and the committed flag.
     ///
     /// For rollback, the caller restores values from the undo journal first and establishes that
     /// publication has not been attempted. After uncertain publication, the caller uses a snapshot
@@ -73,6 +71,7 @@ impl WriteEngine {
         self.space.restore_allocation(snapshot.space);
         self.aggregation = snapshot.aggregation;
         self.fsm_dirty = snapshot.fsm_dirty;
+        self.committed = snapshot.committed;
     }
 
     /// Records prior values before overwriting an existing dataset range.

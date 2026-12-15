@@ -91,7 +91,7 @@ fn public_commits_retire_only_zero_count_allocations(
 #[rstest]
 #[case::zero(0)]
 #[case::undercount(1)]
-fn public_count_contradictions_preserve_bytes_and_staged_retry(#[case] original: u32) {
+fn public_count_contradictions_preserve_bytes_and_discard_the_batch(#[case] original: u32) {
     let path = test_util::temp::temp_path("public-count-contradiction.h5");
     let (_, header, _) = aliases(&path, original, false);
     let before = std::fs::read(&path).unwrap();
@@ -105,7 +105,7 @@ fn public_count_contradictions_preserve_bytes_and_staged_retry(#[case] original:
             if (address, observed, minimum) == (header, original, 2)),
         "{error:?}"
     );
-    assert!(file.has_staged_edits());
+    assert!(!file.has_staged_edits());
     assert_eq!(file.reusable_free_sections().unwrap(), free);
     assert_eq!(file.dataset("a").unwrap().read_i32().unwrap(), [7; 1_024]);
     assert_eq!(file.dataset("b").unwrap().read_i32().unwrap(), [7; 1_024]);
@@ -193,27 +193,25 @@ fn committed_type_copies_check_original_links_before_final_net_counts(
         }));
         file.close().unwrap();
     } else {
-        for _ in 0..2 {
-            let error = file.commit().unwrap_err();
-            match (boundary, &error) {
-                (CopyCountBoundary::Overflow, Error::EditUnsupported(reason)) => assert_eq!(
-                    *reason,
-                    "the planned reference count does not fit its stored field"
-                ),
-                (
-                    CopyCountBoundary::Contradiction,
-                    Error::InconsistentReferenceCount {
-                        address,
-                        observed,
-                        minimum,
-                    },
-                ) => assert_eq!((*address, *observed, *minimum), (target, 1, 2)),
-                _ => panic!("unexpected copy count error: {error:?}"),
-            }
-            assert!(file.has_staged_edits());
-            assert_eq!(std::fs::read(&path).unwrap(), before);
-            assert_eq!(file.reusable_free_sections().unwrap(), free);
+        let error = file.commit().unwrap_err();
+        match (boundary, &error) {
+            (CopyCountBoundary::Overflow, Error::EditUnsupported(reason)) => assert_eq!(
+                *reason,
+                "the planned reference count does not fit its stored field"
+            ),
+            (
+                CopyCountBoundary::Contradiction,
+                Error::InconsistentReferenceCount {
+                    address,
+                    observed,
+                    minimum,
+                },
+            ) => assert_eq!((*address, *observed, *minimum), (target, 1, 2)),
+            _ => panic!("unexpected copy count error: {error:?}"),
         }
+        assert!(!file.has_staged_edits());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(file.reusable_free_sections().unwrap(), free);
         drop(file);
     }
 
@@ -440,7 +438,7 @@ fn retained_object_count_contradictions_preserve_the_original_file(
             if (address, actual, bound) == (header, observed, minimum)),
         "{error:?}"
     );
-    assert!(file.has_staged_edits());
+    assert!(!file.has_staged_edits());
     assert_eq!(file.reusable_free_sections().unwrap(), free);
     assert_eq!(
         file.root().named_datatype_references("type").unwrap(),

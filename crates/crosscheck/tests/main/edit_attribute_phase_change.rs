@@ -1187,12 +1187,7 @@ fn compact_reversion_preserves_references_and_rejects_dense_promotion(
         matches!(error, Error::EditUnsupported(reason) if reason == REFERENCE_PROMOTION_ERROR),
         "{error:?}"
     );
-    assert!(file.has_staged_edits());
-    let error = file.commit().unwrap_err();
-    assert!(
-        matches!(error, Error::EditUnsupported(reason) if reason == REFERENCE_PROMOTION_ERROR),
-        "{error:?}"
-    );
+    assert!(!file.has_staged_edits());
     drop(file);
     assert_eq!(std::fs::read(path).unwrap(), before);
 }
@@ -1251,7 +1246,7 @@ fn shared_attributes_reject_edits_without_changing_file_bytes(#[case] dense: boo
             "{error:?}"
         );
     }
-    assert!(file.has_staged_edits());
+    assert!(!file.has_staged_edits());
     drop(file);
     assert_eq!(std::fs::read(&path).unwrap(), before);
     let native = libhdf5::File::open(&path).unwrap();

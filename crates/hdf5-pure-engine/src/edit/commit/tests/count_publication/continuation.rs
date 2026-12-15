@@ -131,29 +131,27 @@ fn overlapping_count_continuations_are_rejected_without_writes() {
     let free = file.reusable_free_sections().unwrap();
 
     stage_count_decreases(&file);
-    for _ in 0..2 {
-        disk_log::start();
-        let error = file.commit().unwrap_err();
-        let recording = disk_log::finish();
-        let Error::EditUnsupported(reason) = error else {
-            panic!("unexpected count conflict: {error:?}");
-        };
-        assert_eq!(
-            reason,
-            "the original reference-count updates cannot be protected"
-        );
-        assert!(
-            recording
-                .events
-                .iter()
-                .all(|event| !matches!(event, IoEvent::Write { .. }))
-        );
-        assert!(recording.operations.is_empty());
-        assert!(file.has_staged_edits());
-        assert_eq!(file.reusable_free_sections().unwrap(), free);
-        assert_eq!(file.disk_bytes().unwrap(), fixture.before);
-        assert_values(&file, fixture.targets, true);
-    }
+    disk_log::start();
+    let error = file.commit().unwrap_err();
+    let recording = disk_log::finish();
+    let Error::EditUnsupported(reason) = error else {
+        panic!("unexpected count conflict: {error:?}");
+    };
+    assert_eq!(
+        reason,
+        "the original reference-count updates cannot be protected"
+    );
+    assert!(
+        recording
+            .events
+            .iter()
+            .all(|event| !matches!(event, IoEvent::Write { .. }))
+    );
+    assert!(recording.operations.is_empty());
+    assert!(!file.has_staged_edits());
+    assert_eq!(file.reusable_free_sections().unwrap(), free);
+    assert_eq!(file.disk_bytes().unwrap(), fixture.before);
+    assert_values(&file, fixture.targets, true);
     drop(file);
 
     let after = fs::read(&path).unwrap();

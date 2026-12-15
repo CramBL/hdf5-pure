@@ -4417,8 +4417,7 @@ fn an_added_reference_address_into_deleted_space_is_refused() {
             err,
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
-        // A refusal returns the whole batch to the caller (issue #316).
-        assert!(session.has_staged_edits());
+        assert!(!session.has_staged_edits());
     }
 
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -6170,16 +6169,14 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
     drop(file);
 }
 
-/// A commit refused partway through its preflight must leave the staged set
-/// exactly as it found it (issue #316).
+/// A commit rejected for one pair of edits discards the valid edits staged
+/// beside it.
 ///
-/// Three of the four edits staged here are ones the commit never objects to;
-/// the deletion/addition pair is the one it refuses. The refusal fires in the
-/// delete-staging loop, which runs after the other pending vectors have been
-/// drained, so before the fix `commit()` returned `Err` having destroyed three
-/// valid edits and left `has_staged_edits()` answering `false`.
+/// Three of the five edits staged here are valid, and the deletion/addition
+/// pair is rejected. A second `commit()` applies none of the three, so the
+/// file keeps the bytes it started with.
 #[test]
-fn a_refused_commit_leaves_its_other_staged_edits_alone() {
+fn a_rejected_commit_discards_its_other_staged_edits() {
     let path = temp::temp_path("hdf5_pure_refused_keeps_staged.h5");
     {
         let mut b = FileBuilder::new();
@@ -6219,15 +6216,8 @@ fn a_refused_commit_leaves_its_other_staged_edits_alone() {
         actual,
         "a deletion overlaps an addition in the same commit; replace the path instead, or use separate commits"
     );
-    assert!(
-        session.has_staged_edits(),
-        "the refusal discarded the staged set"
-    );
-
-    // The batch is still whole, so committing it again refuses identically
-    // rather than applying the three edits the refusal was not about.
-    let again = session.commit().unwrap_err();
-    assert_eq!(format!("{err:?}"), format!("{again:?}"));
+    assert!(!session.has_staged_edits());
+    session.commit().unwrap();
 
     drop(session);
     assert_eq!(
@@ -6237,16 +6227,14 @@ fn a_refused_commit_leaves_its_other_staged_edits_alone() {
     );
 }
 
-/// A commit refused in its *first* preflight loop must not leave the rest of
+/// A commit rejected in its *first* preflight loop must not leave the rest of
 /// the batch staged for a later `commit()` to apply on its own (issue #316).
 ///
-/// The overwrite below is refused by the write preflight, which runs before
-/// anything else. Before the fix only `pending_writes` had been drained, so the
-/// caller was told the commit failed atomically and a later `commit()` — for
-/// unrelated work, perhaps much later — silently applied the surviving half of
-/// the batch it had been told was rejected.
+/// The overwrite below is rejected by the write preflight, which runs before
+/// anything else. The later `commit()` has nothing staged, so the addition
+/// beside the overwrite never reaches the file.
 #[test]
-fn a_refused_commit_does_not_apply_its_survivors_later() {
+fn a_commit_after_a_rejection_leaves_the_file_unchanged() {
     let path = temp::temp_path("hdf5_pure_refused_no_partial_apply.h5");
     {
         let mut b = FileBuilder::new();
@@ -6271,18 +6259,11 @@ fn a_refused_commit_does_not_apply_its_survivors_later() {
         })
         .unwrap();
 
-    let err = session.commit().unwrap_err();
-    let first = format!("{err:?}");
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        session.commit().unwrap_err(),
         "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)",
     );
-    let again = session.commit().unwrap_err();
-    assert_eq!(
-        first,
-        format!("{again:?}"),
-        "the second commit applied the refused batch's survivors"
-    );
+    session.commit().unwrap();
 
     drop(session);
     assert_eq!(
@@ -6294,14 +6275,13 @@ fn a_refused_commit_does_not_apply_its_survivors_later() {
     test_util_hdf5::assertion::path_not_found(file.dataset("added_a").unwrap_err(), "added_a");
 }
 
-/// The restore a refused commit performs covers *every* kind of staged edit,
-/// not the ones that happen to be drained late (issue #316).
+/// A rejected commit discards *every* kind of staged edit.
 ///
 /// Each case below stages exactly one edit of one kind, plus the deletion it
-/// conflicts with, so the commit's refusal depends on that edit still being
-/// there. A second `commit()` therefore discriminates: with the staged set put
-/// back whole it refuses identically, and with that one kind dropped it would
-/// see a lone deletion and *succeed*, taking `g` with it.
+/// conflicts with, so the commit's rejection depends on that edit being
+/// there. The second `commit()` leaves the file's bytes unchanged only if the
+/// edit and the deletion were both discarded, since either one alone would
+/// change the file.
 #[rstest::rstest]
 #[case::dataset_addition("dataset addition", |s: &File, _: &File| {
             s.root()
@@ -6350,7 +6330,7 @@ fn a_refused_commit_does_not_apply_its_survivors_later() {
 #[case::second_deletion("second deletion", |s: &File, _: &File| {
             s.root().delete("g/inner").unwrap();
         }, "overlapping deletions in one commit; delete the common parent only")]
-fn a_refused_commit_restores_every_kind_of_staged_edit(
+fn a_rejected_commit_discards_every_kind_of_staged_edit(
     #[case] what: &str,
     #[case] stage: fn(&File, &File),
     #[case] reason: &str,
@@ -6382,25 +6362,15 @@ fn a_refused_commit_restores_every_kind_of_staged_edit(
         session.root().delete("g").unwrap();
         stage(&session, &donor);
 
-        let Err(first) = session.commit() else {
-            panic!("[{what}] the commit was expected to refuse");
-        };
-        let diagnostic = format!("{first:?}");
-        test_util_hdf5::assertion::edit_unsupported(first, reason);
-        let Err(second) = session.commit() else {
-            panic!("[{what}] the second commit applied the batch the first refused");
-        };
-        assert_eq!(
-            diagnostic,
-            format!("{second:?}"),
-            "[{what}] the refusal did not put this edit back"
-        );
+        test_util_hdf5::assertion::edit_unsupported(session.commit().unwrap_err(), reason);
+        assert!(!session.has_staged_edits());
+        session.commit().unwrap();
     }
 
     assert_eq!(
         std::fs::read(&path).unwrap(),
         before,
-        "[{what}] a refused commit wrote to the file"
+        "[{what}] a rejected commit wrote to the file"
     );
 }
 
@@ -6707,13 +6677,12 @@ fn overwriting_a_chunked_vlen_string_dataset_replaces_its_strings() {
     );
 }
 
-/// A commit that refuses must not have placed the global heap collection a
+/// A rejected commit must not have placed the global heap collection a
 /// staged variable-length overwrite stages (issue #321).
 ///
-/// Resolving those references allocates, and `commit`'s preflight only reads —
-/// that is what lets a refused commit restore the staged set whole (issue #316)
-/// and cost the session nothing. So the plan carries the bytes unresolved and
-/// the resolving happens in the apply phase. Staging a *second* overwrite that
+/// Resolving those references allocates, and `commit`'s preflight only reads, so
+/// a rejected commit has nothing to undo (issue #316). The plan carries the
+/// bytes unresolved and the resolving happens in the apply phase. Staging a *second* overwrite that
 /// only the preflight can refuse — a shape the on-disk dataset does not have —
 /// is what puts a valid variable-length overwrite in front of a refusal.
 ///
@@ -6721,7 +6690,7 @@ fn overwriting_a_chunked_vlen_string_dataset_replaces_its_strings() {
 /// would append it and grow the file, leaving the strings of an overwrite that
 /// never happened behind on every attempt.
 #[test]
-fn a_refused_commit_places_no_collection_for_a_staged_vlen_overwrite() {
+fn a_rejected_commit_places_no_collection_for_a_staged_vlen_overwrite() {
     let path = temp::temp_path("hdf5_pure_edit_refused_vlen_overwrite.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("labels").with_vlen_strings(&["a", "b"]);
@@ -6752,16 +6721,13 @@ fn a_refused_commit_places_no_collection_for_a_staged_vlen_overwrite() {
             err,
             "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)",
         );
-        assert!(
-            session.has_staged_edits(),
-            "a refused commit must give the staged set back (issue #316)"
-        );
+        assert!(!session.has_staged_edits());
     }
 
     assert_eq!(
         std::fs::read(&path).unwrap(),
         before,
-        "a refused commit must not have placed the overwrite's heap collection"
+        "a rejected commit must not have placed the overwrite's heap collection"
     );
     let file = File::open(&path).unwrap();
     assert_eq!(
@@ -7497,7 +7463,7 @@ fn listings_merge_staged_children_without_duplicating_them() {
 }
 
 #[test]
-fn a_refused_commit_leaves_the_staged_handle_pending() {
+fn a_rejected_commit_withdraws_the_staged_handle() {
     let path = temp::temp_path("hdf5_pure_staged_visible_refused.h5");
     write_starter(&path);
 
@@ -7508,21 +7474,25 @@ fn a_refused_commit_leaves_the_staged_handle_pending() {
             b.with_i32_data(&[1, 2]);
         })
         .unwrap();
-    // A deletion of a path that does not exist refuses the whole commit, so the
-    // addition beside it stays staged (issue #316).
     session.root().delete("no_such_object").unwrap();
     test_util_hdf5::assertion::path_not_found(session.commit().unwrap_err(), "no_such_object");
+    let error = ds.read_i32().unwrap_err();
     assert!(
-        matches!(ds.read_i32(), Err(Error::NotCommitted(p)) if p == "added"),
-        "a refused commit leaves the object staged"
+        matches!(&error, Error::StagingWithdrawn(p) if p == "added"),
+        "{error:?}"
     );
-    assert_eq!(ds.shape().unwrap(), vec![2]);
+    let error = ds.shape().unwrap_err();
+    assert!(
+        matches!(&error, Error::StagingWithdrawn(p) if p == "added"),
+        "{error:?}"
+    );
 
-    // Dropping the `File` does not end the session while a handle onto it is
-    // alive, so the object stays staged and the handle keeps saying so. The
-    // file itself never received it.
     drop(session);
-    assert!(matches!(ds.read_i32(), Err(Error::NotCommitted(p)) if p == "added"));
+    let error = ds.read_i32().unwrap_err();
+    assert!(
+        matches!(&error, Error::StagingWithdrawn(p) if p == "added"),
+        "{error:?}"
+    );
     drop(ds);
     let reopened = File::open(&path).unwrap();
     assert!(matches!(

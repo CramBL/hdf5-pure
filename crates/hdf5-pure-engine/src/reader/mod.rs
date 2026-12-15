@@ -450,7 +450,8 @@ enum Standing {
     /// it: [`Error::NotCommitted`] for anything needing its bytes.
     Pending,
     /// This handle was made onto a staged creation that has since been
-    /// withdrawn: [`Error::StagingWithdrawn`].
+    /// withdrawn, by a deletion or by a discard of the staged set:
+    /// [`Error::StagingWithdrawn`].
     Withdrawn,
 }
 
@@ -1481,11 +1482,11 @@ impl FileInner {
     /// `birth` is the session's [staged generation](WriteEngine::staged_generation)
     /// as of the moment the handle was made onto a staged creation, and `None`
     /// for every handle opened onto an object in the file. It is what separates
-    /// the two ways a staged path can stop being staged — the commit published
-    /// it, or a [`Group::delete`] withdrew it — which otherwise look identical
-    /// from here, and which a handle must not confuse: a withdrawn creation
-    /// leaves the file's own object at that path, and it is the object the
-    /// session is *deleting*.
+    /// the two ways a staged path can stop being staged, which otherwise look
+    /// identical from here and which a handle must not confuse: the commit
+    /// published it, or a [`Group::delete`] or a discard of the staged set
+    /// withdrew it. A withdrawn creation can leave the file's own object at that
+    /// path, and the handle must not resolve to it.
     ///
     /// Both halves come from one lock, so a commit cannot land between them and
     /// pair a generation with a staged set from the other side of it.
@@ -1495,12 +1496,17 @@ impl FileInner {
     /// produce: a handle holds its [`FileInner`] alive and a backend never
     /// changes under one, so the case is unreachable rather than merely unlikely.
     fn staged_standing(&self, path: &ObjectPathBuf, birth: Option<u64>) -> Standing {
-        let Some((generation, staged)) =
-            self.query_engine(|e| (e.staged_generation(), e.staged_object(path).is_some()))
-        else {
+        let Some((generation, discarded, staged)) = self.query_engine(|e| {
+            (
+                e.staged_generation(),
+                birth.is_some_and(|birth| e.generation_discarded(birth)),
+                e.staged_object(path).is_some(),
+            )
+        }) else {
             return Standing::Live;
         };
         match birth {
+            Some(_) if discarded => Standing::Withdrawn,
             // A commit has taken this session's staged set since the handle was
             // made, so what it names is in the file (or was deleted from it
             // afterwards, which resolving the path reports).
@@ -1525,12 +1531,17 @@ impl FileInner {
         path: &ObjectPathBuf,
         birth: Option<u64>,
     ) -> Result<Option<StagedMeta>, Error> {
-        let Some((generation, meta)) =
-            self.query_engine(|e| (e.staged_generation(), e.staged_dataset_meta(path)))
-        else {
+        let Some((generation, discarded, meta)) = self.query_engine(|e| {
+            (
+                e.staged_generation(),
+                birth.is_some_and(|birth| e.generation_discarded(birth)),
+                e.staged_dataset_meta(path),
+            )
+        }) else {
             return Ok(None);
         };
         match birth {
+            Some(_) if discarded => Err(Error::StagingWithdrawn(path.to_string())),
             Some(birth) if birth != generation => Ok(None),
             Some(_) if meta.is_none() => Err(Error::StagingWithdrawn(path.to_string())),
             _ => Ok(meta),
@@ -2603,27 +2614,33 @@ impl File {
     /// [`Group::create_dataset`] handed back, or a lookup of a staged name found
     /// — starts reading its object here. Until then it answers
     /// [`Error::NotCommitted`] for anything needing
-    /// bytes, and a refused commit leaves it doing so.
+    /// bytes. A commit that fails before it publishes discards the staged edits,
+    /// and the handle then reports [`Error::StagingWithdrawn`].
     ///
     /// The commit is durable when it returns, under the default
     /// [`SyncPolicy::Always`]; under
     /// [`SyncPolicy::OnClose`] it has reached the operating system and waits for
     /// a [`sync`](Self::sync).
     ///
-    /// **A commit refused before it publishes leaves every dataset reading what
-    /// it read before.** Almost everything such a commit writes lands where
+    /// **A commit that fails before it publishes leaves every dataset reading
+    /// what it read before.** Almost everything such a commit writes lands where
     /// nothing reaches it until the commit's linearization point; the one edit
     /// that does not is a same-length [`Dataset::write`], which overwrites the
-    /// dataset's existing block, and the refusal writes those bytes back on its
-    /// way out. A refusal raised before the first write keeps the staged batch
-    /// too, so it can be corrected and committed again (issue #316).
+    /// dataset's existing block, and the editor restores those bytes before the
+    /// commit returns.
+    ///
+    /// A commit that returns an error clears the staged edits, so
+    /// [`has_staged_edits`](Self::has_staged_edits) returns `false` afterwards and
+    /// a later commit applies none of them. After an error past publication, the
+    /// batch's values are already in the file.
+    ///
     /// Non-persistent PAGE sessions relocate value replacements and retain the original
     /// allocations, using only the superblock for publication.
     ///
     /// # Errors
     ///
     /// Returns [`Error::InconsistentReferenceCount`] before applying staged edits if an original
-    /// declared count is below its known reference minimum. The staged batch remains available.
+    /// declared count is below its known reference minimum.
     /// Returns [`Error::AllocationPublicationUncertain`] if an earlier editing outcome
     /// is uncertain.
     /// Close and reopen the file before editing again.
@@ -2636,9 +2653,9 @@ impl File {
     /// while recovery is pending are insufficient to determine the publication outcome.
     /// Successful recovery during [`sync`](Self::sync) or a subsequent commit verifies and
     /// adopts the issued state. Reopening a valid file also establishes its stored state.
-    /// An interrupted file can fail to reopen. Recovery failures leave later staged edits
-    /// pending, and recovery that changes the root refreshes handles as described by
-    /// [`sync`](Self::sync).
+    /// An interrupted file can fail to reopen. A recovery failure in a commit discards the
+    /// staged edits, and one in [`sync`](Self::sync) leaves them pending. Recovery that changes
+    /// the root refreshes handles as described by [`sync`](Self::sync).
     ///
     /// Two failures do not carry that promise, and both call for **re-reading**
     /// the datasets the batch named rather than for a retry:
@@ -2729,9 +2746,8 @@ impl File {
     /// [`copy_from`](Self::copy_from). Immediate [`Dataset::append`]s are never
     /// staged and do not count. Always `false` for a read-only file.
     ///
-    /// A `commit` that refuses puts the staged set back untouched, so this still
-    /// answers `true` afterwards and the same batch can be committed again — to
-    /// the same refusal, until the session is dropped.
+    /// A `commit` that returns an error discards the staged set, so this answers
+    /// `false` afterwards.
     pub fn has_staged_edits(&self) -> bool {
         match &self.inner.backend {
             Backend::Edit(m) => m.with(WriteEngine::has_staged_edits),
@@ -4892,7 +4908,7 @@ impl Group {
     /// staging calls resolve nothing — they address the file by path — so this
     /// is where they ask the same question, and without it an edit staged
     /// through a withdrawn group would land under whatever the file holds at its
-    /// path, which is the object the session is deleting.
+    /// path.
     ///
     /// Costs nothing for a handle opened onto an object in the file: those carry
     /// no birth generation, so the session is never locked to answer.
@@ -5313,7 +5329,8 @@ impl Dataset {
     /// is committed (or when it never was staged), and
     /// [`Error::StagingWithdrawn`] when the creation this handle was made onto
     /// has been withdrawn — the one answer that is neither the staged record nor
-    /// the file, because the object at that path is one the session is deleting.
+    /// the file, because the object the file holds at that path is not the one
+    /// this handle was made onto.
     ///
     /// Only a handle with no memo can be pending: one that has resolved a header
     /// names an object the file already holds, so this costs a lock read rather

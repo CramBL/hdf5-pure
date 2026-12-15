@@ -160,3 +160,27 @@ fn appending_by_reference_with_staged_edits_pending_is_refused() {
         "unexpected error: {err:?}"
     );
 }
+
+#[test]
+fn a_handle_dereferenced_after_a_rejected_commit_can_append() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("byref_rejected.h5");
+    build(&p);
+    let file = File::open_rw(&p).unwrap();
+    file.root().delete("missing").unwrap();
+    test_util_hdf5::assertion::path_not_found(file.commit().unwrap_err(), "missing");
+
+    let mut by_ref = deref_dataset(&file);
+    by_ref.append(&[8i32, 9]).unwrap();
+    drop(by_ref);
+    file.close().unwrap();
+    assert_eq!(
+        File::open(&p)
+            .unwrap()
+            .dataset("d")
+            .unwrap()
+            .read_i32()
+            .unwrap(),
+        (0..10).collect::<Vec<_>>()
+    );
+}

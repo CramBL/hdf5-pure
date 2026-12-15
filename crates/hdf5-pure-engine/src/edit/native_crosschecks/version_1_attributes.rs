@@ -4,6 +4,7 @@ use std::path::Path;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::FormatError;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
@@ -32,7 +33,7 @@ use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 #[case::ancestor_dense(Storage::Dense, Destination::Descendant)]
 #[case::direct_empty(Storage::Empty, Destination::Direct)]
 #[case::ancestor_empty(Storage::Empty, Destination::Descendant)]
-fn conversion_rejection_preserves_bytes_values_and_staged_inputs(
+fn conversion_rejection_preserves_bytes_and_values_and_discards_the_batch(
     #[case] storage: Storage,
     #[case] destination: Destination,
 ) {
@@ -63,10 +64,6 @@ fn conversion_rejection_preserves_bytes_values_and_staged_inputs(
     engine
         .stage_dataset_write(&ObjectPathBuf::parse("original"), i32_dataset(&[53, 59]))
         .unwrap();
-    let staged = engine.staged.snapshot();
-    let datasets = engine.staged.datasets().as_ptr();
-    let groups = engine.staged.groups().as_ptr();
-    let writes = engine.staged.writes().as_ptr();
     let free = engine
         .space
         .admitted_snapshot()
@@ -90,10 +87,7 @@ fn conversion_rejection_preserves_bytes_values_and_staged_inputs(
             .collect::<Vec<_>>(),
         free
     );
-    assert!(engine.staged.snapshot() == staged);
-    assert_eq!(engine.staged.datasets().as_ptr(), datasets);
-    assert_eq!(engine.staged.groups().as_ptr(), groups);
-    assert_eq!(engine.staged.writes().as_ptr(), writes);
+    assert!(!engine.has_staged_edits());
     drop(engine);
     assert_eq!(std::fs::read(&path).unwrap(), before);
     assert_eq!(
@@ -123,7 +117,7 @@ fn conversion_rejection_preserves_bytes_values_and_staged_inputs(
 }
 
 #[test]
-fn public_commit_rejection_retains_both_staged_datasets() {
+fn public_commit_rejection_discards_both_staged_datasets() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("public-rejection.h5");
     write_fixture(&path, Storage::Dense);
@@ -143,25 +137,28 @@ fn public_commit_rejection_retains_both_staged_datasets() {
         })
         .unwrap();
     assert_conversion_error(session.commit().unwrap_err());
-    assert!(session.has_staged_edits());
-    let error = session.dataset("g/d").unwrap().read_i32().unwrap_err();
-    let Error::NotCommitted(pending) = error else {
-        panic!("expected NotCommitted, got {error:?}")
+    assert!(!session.has_staged_edits());
+    let error = session.dataset("g/d").unwrap_err();
+    let Error::Format(FormatError::PathNotFound(missing)) = error else {
+        panic!("expected PathNotFound, got {error:?}")
     };
-    assert_eq!(pending, "g/d");
-    let error = session.dataset("valid").unwrap().read_i32().unwrap_err();
-    let Error::NotCommitted(pending) = error else {
-        panic!("expected NotCommitted, got {error:?}")
+    assert_eq!(missing, "g/d");
+    let error = session.dataset("valid").unwrap_err();
+    let Error::Format(FormatError::PathNotFound(missing)) = error else {
+        panic!("expected PathNotFound, got {error:?}")
     };
-    assert_eq!(pending, "valid");
+    assert_eq!(missing, "valid");
     assert_eq!(
         session.group("g").unwrap().attrs().unwrap(),
         Storage::Dense.attrs()
     );
     assert_eq!(session.disk_bytes().unwrap(), before);
-    assert_conversion_error(session.commit().unwrap_err());
-    assert_eq!(session.disk_bytes().unwrap(), before);
-    session.group("g").unwrap().delete("d").unwrap();
+    session
+        .root()
+        .create_dataset("valid", |builder| {
+            builder.with_i32_data(&[23]);
+        })
+        .unwrap();
     session.commit().unwrap();
     assert!(!session.has_staged_edits());
     drop(session);

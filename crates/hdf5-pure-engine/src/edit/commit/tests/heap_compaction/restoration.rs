@@ -242,7 +242,7 @@ impl RestorationSource {
         assert!(self.file.has_staged_edits());
         assert_uncertain(self.file.commit());
         assert_uncertain(self.file.sync());
-        assert!(self.file.has_staged_edits());
+        assert!(!self.file.has_staged_edits());
         assert_uncertain(self.file.close());
         assert!(disk_log::finish().events.is_empty());
         assert_eq!(fs::read(&self.path).unwrap(), expected);

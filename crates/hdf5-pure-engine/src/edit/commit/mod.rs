@@ -1,5 +1,6 @@
 //! Staged transaction planning, application, publication, and recovery.
 //!
+//! A commit takes the staged edits from the session, so a failed commit leaves none staged.
 //! Planning borrows the staged edits. Application consumes them after preparation succeeds.
 //! Rollback restores values recorded in the undo journal and allocator state only before
 //! publication is attempted.
@@ -62,18 +63,12 @@ impl PublicationState {
     }
 }
 
-/// Distinguishes a rejected plan's staged inputs from consumed application inputs.
-#[allow(
-    clippy::large_enum_variant,
-    reason = "the rejected staged set returns to the engine without a heap allocation"
-)]
+/// Distinguishes a completed tree publication from other commit results.
 enum CommitOutcome {
-    /// Application consumed the staged inputs, or the staged set was empty.
+    /// Planning failed, application consumed the staged inputs, or the staged set was empty.
     Applied(Result<(), Error>),
     /// A completed tree publication and its independent collection-completion result.
     Published(Result<(), HeapMutationFailure>),
-    /// Planning failed while the staged inputs remained available for retry.
-    Rejected { staged: StagedEdits, error: Error },
 }
 
 impl WriteEngine {
@@ -144,9 +139,9 @@ impl WriteEngine {
     /// Hard-link deletions and same-file copies use checked count planning. The editor writes
     /// source reference count increases before publication and decreases after publication.
     ///
-    /// Rejection during preflight preserves the staged set for retry. Once application
-    /// consumes the staged set, a failed attempt discards that work. Writes into reusable
-    /// or newly allocated space may remain unreferenced after a failure.
+    /// A failed attempt clears the staged edits, whether planning rejected them or application
+    /// consumed them. Writes into reusable or newly allocated space may remain unreferenced after
+    /// a failure.
     ///
     /// On failure before root publication is attempted, the editor restores allocator state and
     /// attempts to restore prior values from the undo journal. Rollback is disabled once
@@ -173,12 +168,8 @@ impl WriteEngine {
     /// is uncertain.
     /// Returns [`hdf5_pure_core::FormatError::Internal`] if an allocation batch remains provisional.
     pub fn commit(&mut self) -> Result<(), Error> {
-        self.context.allocations.before_reference()?;
-        if self.fresh_page_boundary.is_some() && self.publication.attempted() {
-            self.barrier()?;
-            self.complete_page_publication()?;
-        }
-        self.synchronize_aggregates()?;
+        self.complete_previous_attempt()
+            .inspect_err(|_| self.discard_staged_edits())?;
         let snapshot = self.snapshot_free();
         self.publication = PublicationState::Ready;
         self.page_publication_superblocks = None;
@@ -188,10 +179,30 @@ impl WriteEngine {
         self.finish_commit(snapshot, outcome)
     }
 
+    /// Completes the publication of an earlier attempt before a commit begins.
+    ///
+    /// Checks that allocation is permitted, completes the publication barrier and PAGE recovery of
+    /// an attempted publication, and synchronizes the aggregate state. [`commit`](Self::commit)
+    /// discards the staged edits if this fails.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::AllocationPublicationUncertain`] if an earlier editing outcome is
+    /// uncertain, or the error from the barrier, the publication recovery, or the aggregate
+    /// synchronization. Returns [`hdf5_pure_core::FormatError::Internal`] if an allocation batch
+    /// remains provisional.
+    fn complete_previous_attempt(&mut self) -> Result<(), Error> {
+        self.context.allocations.before_reference()?;
+        if self.fresh_page_boundary.is_some() && self.publication.attempted() {
+            self.barrier()?;
+            self.complete_page_publication()?;
+        }
+        self.synchronize_aggregates()
+    }
+
     /// Finalizes an attempt according to its publication outcome and current allocation state.
     ///
-    /// Stores rejected staging in the engine and rolls back consumed failures before publication.
-    /// Consumed staged inputs remain unavailable for retry after confirmed publication. Preserves
+    /// Rolls back failures before publication, which discards the staged edits. Preserves
     /// published values after a collection failure. Keeps aggregate and PAGE publication confirmed
     /// for a checked [`CommitOutcome::Published`] with successful or restored compaction
     /// and available allocation publication. Marks allocation state uncertain for other failures
@@ -217,11 +228,8 @@ impl WriteEngine {
                 }))
         ) && self.context.allocations.available().is_ok();
         let result = match outcome {
-            CommitOutcome::Rejected { staged, error } => {
-                Err(self.rollback_commit(snapshot, staged, error))
-            }
             CommitOutcome::Applied(Err(error)) if !self.publication.attempted() => {
-                Err(self.rollback_commit(snapshot, StagedEdits::default(), error))
+                Err(self.rollback_commit(snapshot, error))
             }
             CommitOutcome::Applied(result) => {
                 self.staged_generation += 1;
@@ -309,13 +317,11 @@ impl WriteEngine {
         }
         self.begin_commit(&staged);
         match PreparedEditInventory::prepare(self, staged) {
-            InventoryPreparation::Rejected { staged, error } => {
-                CommitOutcome::Rejected { staged, error }
-            }
-            InventoryPreparation::Direct(prepared) => {
+            Err(error) => CommitOutcome::Applied(Err(error)),
+            Ok(InventoryPreparation::Direct(prepared)) => {
                 CommitOutcome::Applied(self.apply_commit(prepared))
             }
-            InventoryPreparation::Tree(prepared) => match prepared.apply_excluding(self) {
+            Ok(InventoryPreparation::Tree(prepared)) => match prepared.apply_excluding(self) {
                 Ok(pending) => match pending.publish_compacting_members() {
                     Ok(mutation) => CommitOutcome::Published(mutation),
                     Err(error) => CommitOutcome::Applied(Err(error)),

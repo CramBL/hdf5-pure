@@ -92,9 +92,19 @@ impl WriteEngine {
         Ok(())
     }
 
+    /// Drops every staged operation without applying it.
+    ///
+    /// Records the current staged generation as discarded and advances it, so a handle born onto
+    /// a staged creation reports [`Error::StagingWithdrawn`]. Immediate appends are unaffected.
+    pub(crate) fn discard_staged_edits(&mut self) {
+        self.staged = StagedEdits::default();
+        self.discarded_generations.insert(self.staged_generation);
+        self.staged_generation += 1;
+    }
+
     /// Returns whether any operation is pending for [`commit`](Self::commit).
     ///
-    /// Immediate appends are excluded. A rejected commit preflight preserves the pending set.
+    /// Immediate appends are excluded.
     pub fn has_staged_edits(&self) -> bool {
         !self.staged.is_empty()
     }
@@ -152,6 +162,12 @@ impl WriteEngine {
     /// A handle uses this counter to detect that its creation is no longer staged.
     pub(crate) fn staged_generation(&self) -> u64 {
         self.staged_generation
+    }
+
+    /// Returns whether a commit that failed before its publish, or a discard, dropped the
+    /// staged set of `generation`.
+    pub(crate) fn generation_discarded(&self, generation: u64) -> bool {
+        self.discarded_generations.contains(&generation)
     }
 
     /// Returns metadata from the prepared dataset creation visible at `path`.
@@ -311,7 +327,7 @@ impl WriteEngine {
 
 /// Pending operations and indexes derived from their creation paths.
 ///
-/// During commit preflight, the engine borrows this set and restores it on rejection.
+/// During commit planning, the engine borrows this set, and application consumes it afterwards.
 /// Batch marks record all operation counts, while creation indexes are updated with the vectors.
 #[derive(Default)]
 pub(super) struct StagedEdits {

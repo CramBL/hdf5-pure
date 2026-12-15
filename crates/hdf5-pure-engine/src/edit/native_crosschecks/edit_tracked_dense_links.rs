@@ -86,7 +86,7 @@ fn tracked_storage_transitions_preserve_indexes_and_the_next_counter(
     "a new hard link message exceeds the object-header message size limit"
 )]
 #[case::dense_limit(usize::try_from(GROUP_HEAP_MAX_MANAGED_OBJECT).unwrap(), "a group's resulting links cannot be encoded in dense storage")]
-fn staged_link_limits_preserve_native_tracking_and_allow_retry(
+fn oversized_link_rejection_preserves_native_tracking_for_the_next_commit(
     #[case] name_len: usize,
     #[case] reason: &str,
     #[values(4, 9)] count: usize,
@@ -100,13 +100,16 @@ fn staged_link_limits_preserve_native_tracking_and_allow_retry(
     let original = group_inspection::inspect_group_links(&path, group_path).unwrap();
     let file = group_inspection::open_group_inspection(&path).unwrap();
     let group = file.group(group_path).unwrap();
-    group
-        .create_group("retained")
-        .unwrap()
-        .create_dataset("payload", |dataset| {
-            dataset.with_i32_data(&[61]);
-        })
-        .unwrap();
+    let stage_retained = || {
+        group
+            .create_group("retained")
+            .unwrap()
+            .create_dataset("payload", |dataset| {
+                dataset.with_i32_data(&[61]);
+            })
+            .unwrap();
+    };
+    stage_retained();
     let name = "x".repeat(name_len);
     group
         .create_group(&name)
@@ -122,7 +125,7 @@ fn staged_link_limits_preserve_native_tracking_and_allow_retry(
     );
     assert_eq!(file.group_inspection_snapshot().unwrap(), before);
     assert_eq!(file.page_publication_snapshot().unwrap(), before);
-    group.delete(&name).unwrap();
+    stage_retained();
     file.commit().unwrap();
     drop(group);
     drop(file);
