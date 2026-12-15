@@ -90,7 +90,7 @@ fn interprets_parameters_without_losing_wire_metadata(
     assert_eq!(filter.parameters(), &parameters);
     assert_eq!(filter.flags(), flags);
     assert_eq!(filter.is_optional(), flags & H5Z_FLAG_OPTIONAL != 0);
-    assert_eq!(filter.name(), name);
+    assert_eq!(filter.recorded_name(), name);
     assert_eq!(filter.client_data(), values);
 }
 
@@ -104,7 +104,7 @@ fn pending_filters_preserve_configuration(
 ) {
     let filter = Filter::pending(id, optional);
     assert_eq!(filter.id(), id);
-    assert_eq!(filter.name(), None);
+    assert_eq!(filter.recorded_name(), None);
     assert_eq!(filter.parameters(), &FilterParameters::Pending);
     assert!(filter.client_data().is_empty());
     assert_eq!(filter.is_optional(), optional);

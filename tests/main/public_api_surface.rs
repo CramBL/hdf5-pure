@@ -276,7 +276,7 @@ fn empty_status_flags_support_public_const_queries() {
 #[test]
 fn filter_metadata_types_are_public() {
     let _: fn(&hdf5_pure::Filter) -> FilterId = hdf5_pure::Filter::id;
-    let _: fn(&hdf5_pure::Filter) -> Option<&str> = hdf5_pure::Filter::name;
+    let _: fn(&hdf5_pure::Filter) -> Option<&str> = hdf5_pure::Filter::recorded_name;
     let _: fn(&hdf5_pure::Filter) -> bool = hdf5_pure::Filter::is_optional;
     let _: fn(&hdf5_pure::Filter) -> &FilterParameters = hdf5_pure::Filter::parameters;
     let _: fn(&hdf5_pure::Filter) -> u16 = hdf5_pure::Filter::flags;

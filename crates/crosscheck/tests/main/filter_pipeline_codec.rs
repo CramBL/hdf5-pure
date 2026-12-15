@@ -83,7 +83,7 @@ fn pipeline_decoding_preserves_native_filter_definition_flags(
         panic!("expected one filter, got {filters:?}");
     };
     assert_eq!(filter.id(), FilterId::Deflate);
-    assert_eq!(filter.name(), name);
+    assert_eq!(filter.recorded_name(), name);
     assert_eq!(filter.flags(), u16::from(OPAQUE_DEFINITION_FLAGS));
     assert!(!filter.is_optional());
     assert_eq!(filter.client_data(), level);
@@ -112,7 +112,7 @@ fn native_version_two_custom_filter_names_are_unpadded() {
         panic!("expected one filter, got {filters:?}");
     };
     assert_eq!(filter.id(), FilterId::Lzf);
-    assert_eq!(filter.name(), Some("lzf"));
+    assert_eq!(filter.recorded_name(), Some("lzf"));
     assert_eq!(dataset.read_u32().unwrap(), [VALUE]);
     drop(dataset);
     pure.close().unwrap();

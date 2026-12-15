@@ -100,7 +100,7 @@ fn lzf_records_h5py_cd_values() {
     let pipeline = file.dataset("v").unwrap().filter_pipeline().unwrap();
     assert_eq!(pipeline.len(), 1);
     assert_eq!(pipeline[0].id(), FilterId::Lzf);
-    assert_eq!(pipeline[0].name(), Some("lzf"));
+    assert_eq!(pipeline[0].recorded_name(), Some("lzf"));
     assert_eq!(pipeline[0].client_data(), vec![4, 0x0105, 64 * 4]);
     // Optional, as h5py records it. LZF is the one filter this crate writes
     // whose compressor can decline a chunk; a later writer needs the flag to

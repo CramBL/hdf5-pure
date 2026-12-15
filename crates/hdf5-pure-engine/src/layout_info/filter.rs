@@ -30,7 +30,7 @@ pub struct Filter {
     /// The filter identifier encoded in the pipeline message.
     id: FilterId,
     /// The recorded filter name, if present.
-    name: Option<String>,
+    recorded_name: Option<String>,
     /// The interpreted parameters, or their opaque or pending classification.
     parameters: FilterParameters,
     flags: u16,
@@ -41,7 +41,8 @@ impl Filter {
     /// Returns the filter identifier recorded in the pipeline.
     ///
     /// Returns the configured identifier for a staged dataset.
-    pub fn id(&self) -> FilterId {
+    #[must_use]
+    pub const fn id(&self) -> FilterId {
         self.id
     }
 
@@ -49,27 +50,31 @@ impl Filter {
     ///
     /// The recorded name is independent of the identifier. A built-in filter's recorded name may
     /// be absent.
-    pub fn name(&self) -> Option<&str> {
-        self.name.as_deref()
+    #[must_use]
+    pub fn recorded_name(&self) -> Option<&str> {
+        self.recorded_name.as_deref()
     }
 
     /// Returns whether bit 0 (`H5Z_FLAG_OPTIONAL`) of the recorded flags is set.
     ///
     /// The writer may omit an optional filter if it fails during output. Inspect each chunk's
     /// disposition through [`Chunk::filters`].
-    pub fn is_optional(&self) -> bool {
+    #[must_use]
+    pub const fn is_optional(&self) -> bool {
         self.flags & H5Z_FLAG_OPTIONAL != 0
     }
 
     /// Returns an interpretation of the recorded client data for this filter's identifier.
     ///
     /// Use [`Self::client_data`] for the complete encoded parameter vector.
-    pub fn parameters(&self) -> &FilterParameters {
+    #[must_use]
+    pub const fn parameters(&self) -> &FilterParameters {
         &self.parameters
     }
 
     /// Returns the complete recorded flag word, including reserved bits.
-    pub fn flags(&self) -> u16 {
+    #[must_use]
+    pub const fn flags(&self) -> u16 {
         self.flags
     }
 
@@ -77,6 +82,7 @@ impl Filter {
     ///
     /// Includes values that are not represented by [`FilterParameters`].
     /// Returns an empty slice for [`FilterParameters::Pending`].
+    #[must_use]
     pub fn client_data(&self) -> &[u32] {
         &self.client_data
     }
@@ -102,7 +108,7 @@ impl FilterExt for Filter {
     fn pending(id: FilterId, is_optional: bool) -> Self {
         Self {
             id,
-            name: None,
+            recorded_name: None,
             parameters: FilterParameters::Pending,
             flags: if is_optional { H5Z_FLAG_OPTIONAL } else { 0 },
             client_data: Vec::new(),
@@ -121,7 +127,7 @@ impl FilterExt for Filter {
         let parameters = FilterParameters::parse(id, &client_data)?;
         Ok(Self {
             id,
-            name,
+            recorded_name: name,
             parameters,
             flags,
             client_data,
@@ -228,7 +234,11 @@ impl fmt::Display for Filter {
             Some(name) => f.write_str(name)?,
             // Recorded by the file, so escaped for the same reason a compound's
             // member name is.
-            None => write!(f, "{}", EscapedName(self.name().unwrap_or("filter")))?,
+            None => write!(
+                f,
+                "{}",
+                EscapedName(self.recorded_name().unwrap_or("filter"))
+            )?,
         }
 
         // An unnamed identifier is a parameter of its own, and comes first.
