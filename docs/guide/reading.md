@@ -175,18 +175,24 @@ through [`Filter::id`](crate::Filter::id) and the pipeline message's recorded na
 [`Filter::recorded_name`](crate::Filter::recorded_name). [`FilterId::name`](crate::FilterId::name)
 returns the canonical name of a named variant. [`Filter::is_optional`](crate::Filter::is_optional)
 reflects bit 0 of the recorded flags, and [`Filter::parameters`](crate::Filter::parameters)
-borrows an interpretation of the recorded client data.
-[`Dataset::filter_pipeline`](crate::Dataset::filter_pipeline) validates known filter parameters
-and returns parameter errors during introspection, whereas
+returns an interpretation of the recorded client data as a
+[`FilterParameters`](crate::FilterParameters) value. Empty Deflate client data parses as
+[`DeflateLevel::Six`](crate::DeflateLevel::Six). LZF entries report
+[`FilterParameters::Lzf`](crate::FilterParameters::Lzf), fixed-rate ZFP entries report
+[`FilterParameters::Zfp`](crate::FilterParameters::Zfp), and interpreted Scale-Offset entries
+report [`FilterParameters::ScaleOffset`](crate::FilterParameters::ScaleOffset).
+[`Dataset::filter_pipeline`](crate::Dataset::filter_pipeline) validates Deflate, Shuffle,
+Fletcher32, and Scale-Offset client data during introspection.
 [`Dataset::filters`](crate::Dataset::filters) reads only the filter identifiers.
 
 [`Filter::flags`](crate::Filter::flags) preserves every recorded bit, and
 [`Filter::client_data`](crate::Filter::client_data) preserves the complete encoded parameter vector,
 including values outside the interpretation. For
-[`FilterParameters::Opaque`](crate::FilterParameters::Opaque) filters, inspect that vector directly.
-Staged datasets report [`FilterParameters::Pending`](crate::FilterParameters::Pending)
-with empty client data until serialization. Inspect the pipeline again after
-[`File::commit`](crate::File::commit) for the encoded parameters. Configure filters for writing
+[`FilterParameters::Opaque`](crate::FilterParameters::Opaque) filters, such as custom filters or
+non-rate ZFP modes, inspect that vector directly.
+Staged datasets report their configured [`FilterParameters`](crate::FilterParameters)
+with no recorded name and empty client data until serialization. Inspect the pipeline again after
+[`File::commit`](crate::File::commit) for the encoded client data. Configure filters for writing
 through [`DatasetBuilder`](crate::DatasetBuilder).
 
 ```rust

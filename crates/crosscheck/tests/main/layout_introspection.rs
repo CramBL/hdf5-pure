@@ -491,11 +491,11 @@ fn c_shuffle_then_deflate_pipeline() {
         .unwrap();
     assert_eq!(
         deflate.parameters(),
-        &FilterParameters::Deflate(DeflateLevel::Six)
+        FilterParameters::Deflate(DeflateLevel::Six)
     );
     assert_eq!(
         shuffle.parameters(),
-        &FilterParameters::Shuffle(NonZeroU32::new(4).unwrap())
+        FilterParameters::Shuffle(NonZeroU32::new(4).unwrap())
     );
     assert_eq!(deflate.client_data(), vec![6], "deflate level");
     assert_eq!(shuffle.client_data(), vec![4], "shuffle element size (i32)");

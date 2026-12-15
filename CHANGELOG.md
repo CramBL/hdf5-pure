@@ -10,11 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `FilterId::name` returns the canonical lowercase name of a named filter variant in `const`
   contexts, `FilterId` implements `Display`, and the filter identifier types implement lossless
-  `From` conversions.
+  `From` conversions ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - `ZfpRate` is exported unconditionally without the `zfp` feature, and `ZfpRate` and the Deflate
-  compression level type implement ordering, `Display`, and lossless numeric `From` conversions.
+  compression level type implement ordering, `Display`, and lossless numeric `From` conversions
+  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - `ScaleOffset` implements `Display`, formatting integer modes as `integer(<minbits>)` and
-  floating-point decimal-scaling modes as `float-dscale(<decimals>)`.
+  floating-point decimal-scaling modes as `float-dscale(<decimals>)`
+  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - `H5CompoundField` is implemented for `FixedAscii<N>` and fixed-size arrays `[T; N]` of
   compound fields, allowing fixed-width ASCII strings and fixed-size arrays as tuple and compound
   fields ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).
@@ -109,9 +111,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- **Breaking:** `Filter::name` is renamed to `Filter::recorded_name`.
+- **Breaking:** `Filter::parameters` replaces its borrowed return type with a value and is `const`
+  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
+- **Breaking:** `FilterParameters` implements `Copy`, replaces its scale-offset wrapper payload
+  with `ScaleOffset`, removes `Pending`, and adds LZF and fixed-rate ZFP variants. Staged datasets
+  report their configured filter parameters before commit, and empty Deflate client data parses as
+  level 6 ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
+- **Breaking:** `Filter::name` is renamed to `Filter::recorded_name`
+  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - **Breaking:** `FormatError::UnsupportedFilter` replaces its raw `u16` filter identifier with a
-  typed `FilterId` and optional recorded filter name.
+  typed `FilterId` and optional recorded filter name
+  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - **Breaking:** `H5Compound` and its field-level trait replace per-element datatype decoding with
   an associated `Decoder` type and decoder constructor, write encoded bytes into `&mut [u8]`
   slices, and return `CompoundType` from `H5Compound::datatype`
@@ -182,11 +192,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
 - `Dataset::filters` reads filter identifiers directly from the filter pipeline message without
-  validating filter client data.
+  validating filter client data ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - Scale-offset integer encoding (`ScaleOffset::Integer`) honors explicit positive minimum bit
   widths below the datatype's bit width, truncating offsets that exceed that width, and rejects
   widths larger than the datatype's bit width. Repacking and lossless-filter checks treat only
-  automatic (`0`) and full-width integer scale-offset modes as lossless.
+  automatic (`0`) and full-width integer scale-offset modes as lossless
+  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - Pure constructors, builder setters, and accessors on `FixedPointType` and the related numeric,
   complex, and variable-length datatype types are marked `#[must_use]`
   ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
@@ -221,6 +232,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- **Breaking:** `ScaleOffsetParameters` is removed from the public API
+  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - **Breaking:** `EnumTypeBuilder::with_base` and `EnumTypeBuilder::value` are removed
   ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).
 - **Breaking:** `Datatype::type_size` and `Datatype::element_size` are removed

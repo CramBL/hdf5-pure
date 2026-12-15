@@ -7,13 +7,13 @@ use core::mem;
 
 use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::Datatype;
-use hdf5_pure_core::FilterId;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_format::__private::AccessMode;
 
 use super::attributes::AttrOp;
 use super::copy::CopyTree;
 use super::{AppendBuilder, FlatDataset, WriteEngine};
+use crate::chunked_write::FilterSpec;
 use crate::dataset_request::ValueOverwrite;
 use crate::error::Error;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
@@ -167,12 +167,7 @@ impl WriteEngine {
             dimensions: fd.ds.dimensions().to_vec(),
             maxshape: fd.ds.extensible_max_dimensions().map(<[MaxExtent]>::to_vec),
             chunked: fd.chunk_options.is_chunked() || fd.maxshape.is_some(),
-            filters: fd
-                .chunk_options
-                .filters
-                .iter()
-                .map(|f| (f.kind.filter_id(), f.optional))
-                .collect(),
+            filters: fd.chunk_options.filters.clone(),
         })
     }
 
@@ -718,8 +713,8 @@ pub(crate) struct StagedMeta {
     pub(crate) maxshape: Option<Vec<MaxExtent>>,
     /// Whether the prepared options select chunked storage.
     pub(crate) chunked: bool,
-    /// Filter identifiers and optional flags in pipeline order.
-    pub(crate) filters: Vec<(FilterId, bool)>,
+    /// Configured filters and optional flags in pipeline order.
+    pub(crate) filters: Vec<FilterSpec>,
 }
 
 /// An operation accepted by the staged-set mutation interface.

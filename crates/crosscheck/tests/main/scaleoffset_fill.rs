@@ -54,13 +54,13 @@ fn the_c_library_records_a_defined_fill_value_even_without_one() {
             .into_iter()
             .find(|f| f.id() == FilterId::ScaleOffset)
             .expect("a scale-offset filter");
-        let FilterParameters::ScaleOffset(parameters) = so.parameters() else {
+        let FilterParameters::ScaleOffset(mode) = so.parameters() else {
             panic!(
                 "expected scale-offset parameters, got {:?}",
                 so.parameters()
             );
         };
-        assert_eq!(parameters.mode(), ScaleOffset::Integer(0));
+        assert_eq!(mode, ScaleOffset::Integer(0));
         // cd_values[7] is FILAVAIL (1 = defined); cd_values[8..] carry the fill
         // value, least-significant 4 bytes per entry.
         (so.client_data()[7], so.client_data()[8])

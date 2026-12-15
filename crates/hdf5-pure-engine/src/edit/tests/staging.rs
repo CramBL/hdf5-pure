@@ -5,13 +5,13 @@ use std::path::Path;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
-use hdf5_pure_core::FilterId;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_format::__private::AccessMode;
 use rstest::rstest;
 
 use super::common;
 use crate::PersistedFreeSpacePolicy;
+use crate::chunked_write::{FilterKind, FilterSpec};
 use crate::edit::AppendBuilder;
 use crate::edit::WriteEngine;
 use crate::edit::staging::StagedKind;
@@ -108,11 +108,11 @@ fn staged_queries_report_only_explicit_creations() {
 }
 
 #[rstest]
-#[case::shuffle(MetadataFilter::Shuffle, FilterId::Shuffle)]
-#[case::deflate(MetadataFilter::Deflate, FilterId::Deflate)]
+#[case::shuffle(MetadataFilter::Shuffle, FilterKind::Shuffle)]
+#[case::deflate(MetadataFilter::Deflate, FilterKind::Deflate(DeflateLevel::Four))]
 fn staged_dataset_metadata_respects_filter_availability(
     #[case] filter: MetadataFilter,
-    #[case] expected: FilterId,
+    #[case] expected: FilterKind,
 ) {
     let path = test_util::temp::temp_path("q.h5");
     let mut e = open_session(&path);
@@ -148,7 +148,13 @@ fn staged_dataset_metadata_respects_filter_availability(
         assert_eq!(meta.maxshape, Some(vec![MaxExtent::unlimited()]));
         assert_eq!(meta.datatype.fixed_size().unwrap().get(), 4);
         assert!(meta.chunked);
-        assert_eq!(meta.filters, vec![(expected, false)]);
+        assert_eq!(
+            meta.filters,
+            vec![FilterSpec {
+                kind: expected,
+                optional: false,
+            }]
+        );
     }
     e.stage_created_dataset(&ObjectPathBuf::parse("plain"), i32_dataset(&[5]))
         .unwrap();

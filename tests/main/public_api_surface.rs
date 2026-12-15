@@ -278,20 +278,25 @@ fn filter_metadata_types_are_public() {
     let _: fn(&hdf5_pure::Filter) -> FilterId = hdf5_pure::Filter::id;
     let _: fn(&hdf5_pure::Filter) -> Option<&str> = hdf5_pure::Filter::recorded_name;
     let _: fn(&hdf5_pure::Filter) -> bool = hdf5_pure::Filter::is_optional;
-    let _: fn(&hdf5_pure::Filter) -> &FilterParameters = hdf5_pure::Filter::parameters;
+    let _: fn(&hdf5_pure::Filter) -> FilterParameters = hdf5_pure::Filter::parameters;
     let _: fn(&hdf5_pure::Filter) -> u16 = hdf5_pure::Filter::flags;
     let _: fn(&hdf5_pure::Filter) -> &[u32] = hdf5_pure::Filter::client_data;
     let _: fn(&hdf5_pure::Dataset) -> Result<Vec<hdf5_pure::FilterId>, Error> =
         hdf5_pure::Dataset::filters;
     let _: fn(&hdf5_pure::Dataset) -> Result<Vec<hdf5_pure::Filter>, Error> =
         hdf5_pure::Dataset::filter_pipeline;
-    let _: fn(&hdf5_pure::ScaleOffsetParameters) -> hdf5_pure::ScaleOffset =
-        hdf5_pure::ScaleOffsetParameters::mode;
     let id: hdf5_pure::CustomFilterId = 40000_u16.try_into().unwrap();
     let id: hdf5_pure::FilterId = hdf5_pure::FilterId::Custom(id);
     assert_eq!(id.get(), 40000);
+    fn assert_copy<T: Copy>() {}
+    assert_copy::<FilterParameters>();
     let _: hdf5_pure::FilterParameters =
         hdf5_pure::FilterParameters::Deflate(hdf5_pure::DeflateLevel::Six);
+    let _: hdf5_pure::FilterParameters =
+        hdf5_pure::FilterParameters::ScaleOffset(hdf5_pure::ScaleOffset::Integer(0));
+    let _: hdf5_pure::FilterParameters = hdf5_pure::FilterParameters::Lzf;
+    let _: hdf5_pure::FilterParameters =
+        hdf5_pure::FilterParameters::Zfp(hdf5_pure::ZfpRate::try_from(16.0).unwrap());
 }
 
 #[test]
@@ -436,8 +441,9 @@ fn filter_parameter_matches_require_a_consumer_fallback() {
         | FilterParameters::Shuffle(_)
         | FilterParameters::Fletcher32
         | FilterParameters::ScaleOffset(_)
-        | FilterParameters::Opaque
-        | FilterParameters::Pending => assert_eq!(parameters, FilterParameters::Opaque),
+        | FilterParameters::Lzf
+        | FilterParameters::Zfp(_)
+        | FilterParameters::Opaque => assert_eq!(parameters, FilterParameters::Opaque),
         _ => panic!("unexpected filter parameters: {parameters:?}"),
     }
 }
