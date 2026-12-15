@@ -299,7 +299,7 @@ fn numeric_datatype_payloads_and_accessors_are_public() {
     use core::num::{NonZeroU16, NonZeroU32};
 
     use hdf5_pure::{
-        BitFieldType, Datatype, DatatypeByteOrder, FixedPointLayout, FixedPointType,
+        BitFieldType, ComplexType, Datatype, DatatypeByteOrder, FixedPointLayout, FixedPointType,
         FloatingPointLayout, FloatingPointType, TimeType,
     };
 
@@ -332,6 +332,26 @@ fn numeric_datatype_payloads_and_accessors_are_public() {
         panic!("expected FloatingPoint");
     };
     assert_eq!(float.layout(), FloatingPointLayout::IEEE754_BINARY64);
+    assert_eq!(
+        FloatingPointType::f32(),
+        FloatingPointType::ieee754_binary32(DatatypeByteOrder::LittleEndian)
+    );
+    assert_eq!(
+        FloatingPointType::f64(),
+        FloatingPointType::ieee754_binary64(DatatypeByteOrder::LittleEndian)
+    );
+    assert_eq!(
+        FloatingPointType::ieee754_binary16(DatatypeByteOrder::LittleEndian).layout(),
+        FloatingPointLayout::IEEE754_BINARY16
+    );
+    assert_eq!(
+        ComplexType::f32(),
+        ComplexType::new(FloatingPointType::f32()).unwrap()
+    );
+    assert_eq!(
+        ComplexType::f64(),
+        ComplexType::new(FloatingPointType::f64()).unwrap()
+    );
     let bit_field = BitFieldType::new(1, DatatypeByteOrder::LittleEndian, 4, 4).unwrap();
     let bit_field_precision: NonZeroU16 = bit_field.bit_precision();
     assert_eq!(bit_field_precision.get(), 4);

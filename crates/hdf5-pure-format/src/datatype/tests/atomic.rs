@@ -155,20 +155,20 @@ fn preserves_floating_point_class_fields(
         _ => (32, 256, 8, 0, 23),
     };
     let datatype = Datatype::FloatingPoint(
-        FloatingPointType::new(
-            size,
-            byte_order,
-            normalization,
-            sign_location,
-            0,
-            precision,
-            23,
-            exponent_size,
-            mantissa_location,
-            mantissa_size,
-            127,
-        )
-        .unwrap(),
+        FloatingPointType::builder()
+            .size(size)
+            .byte_order(byte_order)
+            .mantissa_normalization(normalization)
+            .sign_location(sign_location)
+            .bit_offset(0)
+            .bit_precision(precision)
+            .exponent_location(23)
+            .exponent_size(exponent_size)
+            .mantissa_location(mantissa_location)
+            .mantissa_size(mantissa_size)
+            .exponent_bias(127)
+            .build()
+            .unwrap(),
     );
     let bytes = semantic::serialize_datatype(&datatype).unwrap();
     assert_eq!(

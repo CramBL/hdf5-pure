@@ -547,9 +547,23 @@ fn floating_properties(
     padding: [bool; 3],
 ) -> DatatypeProperties {
     DatatypeProperties::FloatingPoint(
-        FloatingPointType::new(8, order, normalization, 63, 3, 61, 52, 11, 3, 49, 1023)
-            .unwrap()
-            .with_padding(padding[0], padding[1], padding[2]),
+        FloatingPointType::builder()
+            .size(8)
+            .byte_order(order)
+            .mantissa_normalization(normalization)
+            .sign_location(63)
+            .bit_offset(3)
+            .bit_precision(61)
+            .exponent_location(52)
+            .exponent_size(11)
+            .mantissa_location(3)
+            .mantissa_size(49)
+            .exponent_bias(1023)
+            .low_padding(padding[0])
+            .high_padding(padding[1])
+            .internal_padding(padding[2])
+            .build()
+            .unwrap(),
     )
 }
 

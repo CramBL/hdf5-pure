@@ -396,20 +396,20 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_floating_point_layout() {
-        let numeric = FloatingPointType::new(
-            4,
-            DatatypeByteOrder::LittleEndian,
-            MantissaNormalization::Unnormalized,
-            31,
-            0,
-            32,
-            23,
-            8,
-            0,
-            23,
-            127,
-        )
-        .unwrap();
+        let numeric = FloatingPointType::builder()
+            .size(4)
+            .byte_order(DatatypeByteOrder::LittleEndian)
+            .mantissa_normalization(MantissaNormalization::Unnormalized)
+            .sign_location(31)
+            .bit_offset(0)
+            .bit_precision(32)
+            .exponent_location(23)
+            .exponent_size(8)
+            .mantissa_location(0)
+            .mantissa_size(23)
+            .exponent_bias(127)
+            .build()
+            .unwrap();
         let datatype = Datatype::FloatingPoint(numeric);
         assert_eq!(
             NumericDecodePlan::try_from(&datatype).unwrap_err(),

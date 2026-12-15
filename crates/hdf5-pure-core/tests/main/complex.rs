@@ -54,3 +54,23 @@ fn native_complex_accepts_largest_component_size() {
     assert_eq!(complex.component(), component);
     assert_eq!(complex.size().get(), u32::MAX - 1);
 }
+
+#[test]
+fn complex_f32_and_f64_constructors_evaluate_in_const_context() {
+    const COMPLEX_F32: ComplexType = ComplexType::f32();
+    const COMPLEX_F64: ComplexType = ComplexType::f64();
+
+    assert_eq!(
+        COMPLEX_F32,
+        ComplexType::new(FloatingPointType::f32()).unwrap()
+    );
+    assert_eq!(COMPLEX_F32.component(), FloatingPointType::f32());
+    assert_eq!(COMPLEX_F32.size().get(), 8);
+
+    assert_eq!(
+        COMPLEX_F64,
+        ComplexType::new(FloatingPointType::f64()).unwrap()
+    );
+    assert_eq!(COMPLEX_F64.component(), FloatingPointType::f64());
+    assert_eq!(COMPLEX_F64.size().get(), 16);
+}

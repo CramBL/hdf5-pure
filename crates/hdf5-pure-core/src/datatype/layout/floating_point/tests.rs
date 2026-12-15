@@ -78,6 +78,7 @@ fn rejects_overlapping_floating_point_fields(
 }
 
 #[rstest]
+#[case::binary16(2, FloatingFields::BINARY16)]
 #[case::binary32(4, FloatingFields::BINARY32)]
 #[case::binary64(8, FloatingFields::BINARY64)]
 #[case::binary64_in_sixteen_bytes(16, FloatingFields::BINARY64)]
@@ -119,11 +120,68 @@ fn rejects_floating_point_layout_with_bit_range_past_element() {
 
 #[test]
 fn floating_point_bit_precision_returns_non_zero_in_const_context() {
+    const BINARY16_PRECISION: NonZeroU16 = FloatingPointLayout::IEEE754_BINARY16.bit_precision();
     const BINARY32_PRECISION: NonZeroU16 = FloatingPointLayout::IEEE754_BINARY32.bit_precision();
     const BINARY64_PRECISION: NonZeroU16 = FloatingPointLayout::IEEE754_BINARY64.bit_precision();
 
+    assert_eq!(BINARY16_PRECISION.get(), 16);
     assert_eq!(BINARY32_PRECISION.get(), 32);
     assert_eq!(BINARY64_PRECISION.get(), 64);
+}
+
+#[test]
+fn ieee754_constructors_evaluate_in_const_context() {
+    const F32: FloatingPointType = FloatingPointType::f32();
+    const F64: FloatingPointType = FloatingPointType::f64();
+    const F16_LE: FloatingPointType =
+        FloatingPointType::ieee754_binary16(DatatypeByteOrder::LittleEndian);
+    const F16_BE: FloatingPointType =
+        FloatingPointType::ieee754_binary16(DatatypeByteOrder::BigEndian);
+
+    assert_eq!(
+        F32,
+        FloatingPointType::ieee754_binary32(DatatypeByteOrder::LittleEndian)
+    );
+    assert_eq!(
+        F64,
+        FloatingPointType::ieee754_binary64(DatatypeByteOrder::LittleEndian)
+    );
+    assert_eq!(F16_LE.size().get(), 2);
+    assert_eq!(F16_LE.byte_order(), DatatypeByteOrder::LittleEndian);
+    assert_eq!(F16_BE.size().get(), 2);
+    assert_eq!(F16_BE.byte_order(), DatatypeByteOrder::BigEndian);
+    assert_eq!(F16_LE.layout(), FloatingPointLayout::IEEE754_BINARY16);
+    assert_eq!(F16_BE.layout(), FloatingPointLayout::IEEE754_BINARY16);
+    assert_eq!(
+        (
+            F16_LE.layout().low_padding(),
+            F16_LE.layout().high_padding(),
+            F16_LE.layout().internal_padding(),
+            F16_LE.layout().mantissa_normalization(),
+            F16_LE.layout().sign_location(),
+            F16_LE.layout().bit_offset(),
+            F16_LE.layout().bit_precision().get(),
+            F16_LE.layout().exponent_location(),
+            F16_LE.layout().exponent_size(),
+            F16_LE.layout().mantissa_location(),
+            F16_LE.layout().mantissa_size(),
+            F16_LE.layout().exponent_bias(),
+        ),
+        (
+            false,
+            false,
+            false,
+            MantissaNormalization::ImpliedLeadingOne,
+            15,
+            0,
+            16,
+            10,
+            5,
+            0,
+            10,
+            15,
+        ),
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -180,19 +238,19 @@ impl FloatingFields {
             mantissa_size,
             exponent_bias,
         } = self;
-        FloatingPointType::new(
-            size,
-            order,
-            mantissa_normalization,
-            sign_location,
-            bit_offset,
-            bit_precision,
-            exponent_location,
-            exponent_size,
-            mantissa_location,
-            mantissa_size,
-            exponent_bias,
-        )
+        FloatingPointType::builder()
+            .size(size)
+            .byte_order(order)
+            .mantissa_normalization(mantissa_normalization)
+            .sign_location(sign_location)
+            .bit_offset(bit_offset)
+            .bit_precision(bit_precision)
+            .exponent_location(exponent_location)
+            .exponent_size(exponent_size)
+            .mantissa_location(mantissa_location)
+            .mantissa_size(mantissa_size)
+            .exponent_bias(exponent_bias)
+            .build()
     }
 
     fn assert_layout(self, layout: FloatingPointLayout) {
@@ -233,6 +291,7 @@ impl FloatingFields {
         );
     }
 
+    const BINARY16: Self = Self::from_layout(FloatingPointLayout::IEEE754_BINARY16);
     const BINARY32: Self = Self::from_layout(FloatingPointLayout::IEEE754_BINARY32);
     const BINARY64: Self = Self::from_layout(FloatingPointLayout::IEEE754_BINARY64);
 }

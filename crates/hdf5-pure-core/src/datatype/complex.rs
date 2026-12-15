@@ -21,6 +21,24 @@ pub struct ComplexType {
 }
 
 impl ComplexType {
+    /// Constructs a complex datatype with little-endian IEEE 754 binary32 components.
+    #[must_use]
+    pub const fn f32() -> Self {
+        Self {
+            component: FloatingPointType::f32(),
+            size: COMPLEX_F32_SIZE,
+        }
+    }
+
+    /// Constructs a complex datatype with little-endian IEEE 754 binary64 components.
+    #[must_use]
+    pub const fn f64() -> Self {
+        Self {
+            component: FloatingPointType::f64(),
+            size: COMPLEX_F64_SIZE,
+        }
+    }
+
     /// Constructs a complex datatype whose two components have the supplied floating-point type.
     ///
     /// # Errors
@@ -53,12 +71,17 @@ impl ComplexType {
     }
 
     /// Returns the floating-point datatype shared by both components.
+    #[must_use]
     pub const fn component(self) -> FloatingPointType {
         self.component
     }
 
     /// Returns the combined byte size of both components.
+    #[must_use]
     pub const fn size(self) -> NonZeroU32 {
         self.size
     }
 }
+
+const COMPLEX_F32_SIZE: NonZeroU32 = NonZeroU32::new(8).unwrap();
+const COMPLEX_F64_SIZE: NonZeroU32 = NonZeroU32::new(16).unwrap();

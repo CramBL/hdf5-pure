@@ -311,20 +311,20 @@ impl Leaf {
                 DatatypeByteOrder::BigEndian,
             )),
             Self::Vax => DatatypeProperties::FloatingPoint(
-                FloatingPointType::new(
-                    8,
-                    DatatypeByteOrder::Vax,
-                    MantissaNormalization::ImpliedLeadingOne,
-                    63,
-                    0,
-                    64,
-                    52,
-                    11,
-                    0,
-                    52,
-                    VAX_BIAS,
-                )
-                .unwrap(),
+                FloatingPointType::builder()
+                    .size(8)
+                    .byte_order(DatatypeByteOrder::Vax)
+                    .mantissa_normalization(MantissaNormalization::ImpliedLeadingOne)
+                    .sign_location(63)
+                    .bit_offset(0)
+                    .bit_precision(64)
+                    .exponent_location(52)
+                    .exponent_size(11)
+                    .mantissa_location(0)
+                    .mantissa_size(52)
+                    .exponent_bias(VAX_BIAS)
+                    .build()
+                    .unwrap(),
             ),
             Self::Time => DatatypeProperties::Time(
                 TimeType::new(4, DatatypeByteOrder::BigEndian, 32).unwrap(),

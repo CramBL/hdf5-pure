@@ -226,24 +226,22 @@ pub(in crate::datatype) fn decode_floating_point(
         FLOAT_NORMALIZATION_IMPLIED_LEADING_ONE => MantissaNormalization::ImpliedLeadingOne,
         value => return Err(FormatError::InvalidMantissaNormalization(value)),
     };
-    Ok(FloatingPointType::new(
-        size,
-        order.order(),
-        normalization,
-        sign_at,
-        u16::from_le_bytes([offset_low, offset_high]),
-        u16::from_le_bytes([precision_low, precision_high]),
-        exponent_at,
-        exponent_size,
-        mantissa_at,
-        mantissa_size,
-        u32::from_le_bytes([bias0, bias1, bias2, bias3]),
-    )?
-    .with_padding(
-        flags & LOW_PADDING_BIT != 0,
-        flags & HIGH_PADDING_BIT != 0,
-        flags & FLOAT_INTERNAL_PADDING_BIT != 0,
-    ))
+    FloatingPointType::builder()
+        .size(size)
+        .byte_order(order.order())
+        .mantissa_normalization(normalization)
+        .sign_location(sign_at)
+        .bit_offset(u16::from_le_bytes([offset_low, offset_high]))
+        .bit_precision(u16::from_le_bytes([precision_low, precision_high]))
+        .exponent_location(exponent_at)
+        .exponent_size(exponent_size)
+        .mantissa_location(mantissa_at)
+        .mantissa_size(mantissa_size)
+        .exponent_bias(u32::from_le_bytes([bias0, bias1, bias2, bias3]))
+        .low_padding(flags & LOW_PADDING_BIT != 0)
+        .high_padding(flags & HIGH_PADDING_BIT != 0)
+        .internal_padding(flags & FLOAT_INTERNAL_PADDING_BIT != 0)
+        .build()
 }
 
 /// Reads the bit offset and precision as one four-byte block.
