@@ -9,6 +9,7 @@
 
 use core::mem;
 
+use hdf5_pure_core::FilterId;
 use rstest::rstest;
 use test_util::allocation;
 use test_util::allocation::Measured;
@@ -507,7 +508,13 @@ fn assert_encoded_sequence(observed: &EncodedSequence, fixtures: &[Fixture]) {
         assert_eq!(output, &fixture.encoded);
     }
     assert_eq!(observed.outputs.last().unwrap(), &fixtures[0].encoded);
-    assert_eq!(observed.error, Error::UnsupportedFilter(40_000));
+    assert_eq!(
+        observed.error,
+        Error::UnsupportedFilter {
+            id: FilterId::try_from(40_000).unwrap(),
+            name: None,
+        }
+    );
 }
 
 fn sequence(

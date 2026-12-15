@@ -9,6 +9,7 @@ use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::FilterId;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::BTreeV2Header;
@@ -42,7 +43,7 @@ pub enum FractalHeapStorageError {
     Layout(FractalHeapLayoutError),
     /// A direct block's filter pipeline has an active filter, identified by its filter ID, that
     /// this crate does not decode.
-    UnsupportedFilter(u16),
+    UnsupportedFilter(FilterId),
 }
 
 impl From<FormatError> for FractalHeapStorageError {
@@ -322,8 +323,8 @@ impl<'a, 'e> ManagedStorageWalk<'a, 'e> {
                         reason = "FormatError is non_exhaustive and only UnsupportedFilter maps to a dedicated variant"
                     )]
                     match error {
-                        FormatError::UnsupportedFilter(filter_id) => {
-                            FractalHeapStorageError::UnsupportedFilter(filter_id)
+                        FormatError::UnsupportedFilter { id, .. } => {
+                            FractalHeapStorageError::UnsupportedFilter(id)
                         }
                         error => FractalHeapStorageError::Format(error),
                     }

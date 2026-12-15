@@ -221,6 +221,54 @@ fn opaque_filter_metadata_is_lossless(
 }
 
 #[rstest]
+#[case::known_szip(4, None, FilterId::Szip, None, "unsupported filter: szip (id 4)")]
+#[case::custom_with_recorded_name(
+    32001,
+    Some("blosc"),
+    FilterId::Custom(CustomFilterId::try_from(32001).unwrap()),
+    Some("blosc"),
+    "unsupported filter: \"blosc\" (id 32001)"
+)]
+#[case::custom_without_recorded_name(
+    40000,
+    None,
+    FilterId::Custom(CustomFilterId::try_from(40000).unwrap()),
+    None,
+    "unsupported filter: 40000"
+)]
+fn reading_unsupported_filter_reports_id_recorded_name_and_display(
+    #[case] raw_id: u16,
+    #[case] recorded_name: Option<&str>,
+    #[case] expected_id: FilterId,
+    #[case] expected_name: Option<&str>,
+    #[case] expected_display: &str,
+) {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("data")
+        .with_i32_data(&[1, 2, 3, 4])
+        .with_lzf();
+    let mut bytes = builder.finish().unwrap();
+    let mut fixture = Pipeline::new(Version::Two);
+    fixture.push(raw_id, recorded_name, 0, &[]).unwrap();
+    replace_pipeline(&mut bytes, &fixture.build());
+    let dataset = File::from_bytes(bytes).unwrap().dataset("data").unwrap();
+
+    let err = dataset.read_i32().unwrap_err();
+    let Error::Format(format_err) = &err else {
+        panic!("expected Format error, got {err:?}");
+    };
+    assert_eq!(
+        format_err,
+        &FormatError::UnsupportedFilter {
+            id: expected_id,
+            name: expected_name.map(str::to_owned),
+        }
+    );
+    assert_eq!(format_err.to_string(), expected_display);
+}
+
+#[rstest]
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[case::mandatory(false)]
 #[case::optional(true)]

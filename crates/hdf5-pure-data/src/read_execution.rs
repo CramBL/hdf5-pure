@@ -1374,7 +1374,7 @@ mod tests {
     use core::num::NonZeroU32;
 
     use hdf5_pure_core::Dataspace;
-    use hdf5_pure_core::{Datatype, DatatypeByteOrder, FillTime, FixedPointType};
+    use hdf5_pure_core::{Datatype, DatatypeByteOrder, FillTime, FilterId, FixedPointType};
     use hdf5_pure_filter::__private::FILTER_SHUFFLE;
     use hdf5_pure_format::__private::{
         ChunkIndexLayout, DONT_FILTER_PARTIAL_BOUND_CHUNKS, DataLayout, FilterDescription,
@@ -1959,7 +1959,13 @@ mod tests {
                 .unwrap_err()
         };
         if filter_failure {
-            assert_eq!(err, FormatError::UnsupportedFilter(999));
+            assert_eq!(
+                err,
+                FormatError::UnsupportedFilter {
+                    id: FilterId::try_from(999).unwrap(),
+                    name: None,
+                }
+            );
         } else {
             assert_eq!(
                 err,
@@ -2033,7 +2039,13 @@ mod tests {
                 .unwrap_err()
         };
         if filter_failure {
-            assert_eq!(err, FormatError::UnsupportedFilter(999));
+            assert_eq!(
+                err,
+                FormatError::UnsupportedFilter {
+                    id: FilterId::try_from(999).unwrap(),
+                    name: None,
+                }
+            );
         } else {
             assert_eq!(
                 err,

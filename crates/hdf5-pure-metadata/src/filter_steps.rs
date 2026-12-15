@@ -28,4 +28,8 @@ impl hdf5_pure_filter::__private::FilterSteps for FilterStepsRef<'_> {
     fn client_data(&self, index: usize) -> &[u32] {
         &self.0[index].client_data
     }
+
+    fn name(&self, index: usize) -> Option<&str> {
+        self.0[index].name.as_deref()
+    }
 }

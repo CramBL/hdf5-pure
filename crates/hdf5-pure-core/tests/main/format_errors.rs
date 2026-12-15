@@ -6,10 +6,12 @@ use core::str::Utf8Error;
 
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::CompoundMember;
+use hdf5_pure_core::CustomFilterId;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::EditStorageConflict;
 use hdf5_pure_core::EnumMember;
+use hdf5_pure_core::FilterId;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
@@ -197,6 +199,49 @@ fn compound_member_accessors_return_the_stored_fields() {
 #[case::minimum_capacity(FormatError::GlobalHeapCapacityTooSmall { capacity: HEAP_MINIMUM - HEAP_ALIGNMENT, minimum: HEAP_MINIMUM }, "global heap capacity 4088 is below the minimum 4096")]
 #[case::alignment(FormatError::UnalignedGlobalHeapCapacity { capacity: HEAP_MINIMUM + 1, alignment: HEAP_ALIGNMENT }, "global heap capacity 4097 is not aligned to 8 bytes")]
 fn global_heap_validation_errors_report_unplaced_inputs(
+    #[case] error: FormatError,
+    #[case] expected: &str,
+) {
+    assert_eq!(error.to_string(), expected);
+}
+
+#[rstest::rstest]
+#[case::known_without_recorded_name(
+    FormatError::UnsupportedFilter {
+        id: FilterId::Szip,
+        name: None,
+    },
+    "unsupported filter: szip (id 4)"
+)]
+#[case::known_ignores_recorded_name_in_display(
+    FormatError::UnsupportedFilter {
+        id: FilterId::Szip,
+        name: Some("custom-szip".into()),
+    },
+    "unsupported filter: szip (id 4)"
+)]
+#[case::custom_with_recorded_name(
+    FormatError::UnsupportedFilter {
+        id: FilterId::Custom(CustomFilterId::try_from(32001).unwrap()),
+        name: Some("blosc".into()),
+    },
+    "unsupported filter: \"blosc\" (id 32001)"
+)]
+#[case::custom_without_recorded_name(
+    FormatError::UnsupportedFilter {
+        id: FilterId::Custom(CustomFilterId::try_from(40000).unwrap()),
+        name: None,
+    },
+    "unsupported filter: 40000"
+)]
+#[case::custom_with_empty_recorded_name(
+    FormatError::UnsupportedFilter {
+        id: FilterId::Custom(CustomFilterId::try_from(40000).unwrap()),
+        name: Some(String::new()),
+    },
+    "unsupported filter: 40000"
+)]
+fn unsupported_filter_display_formats_known_recorded_and_numeric_ids(
     #[case] error: FormatError,
     #[case] expected: &str,
 ) {

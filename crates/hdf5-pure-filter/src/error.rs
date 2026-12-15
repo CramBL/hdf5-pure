@@ -1,7 +1,8 @@
 use alloc::format;
+use alloc::string::String;
 use core::fmt;
 
-use hdf5_pure_core::FormatError;
+use hdf5_pure_core::{FilterId, FormatError};
 
 /// Reports an invalid filter stream or codec configuration.
 #[non_exhaustive]
@@ -63,8 +64,13 @@ pub enum Error {
         /// Number of encoded bytes present.
         actual: usize,
     },
-    /// Reports a filter identifier without an available encoder or decoder.
-    UnsupportedFilter(u16),
+    /// Reports a filter without an available encoder or decoder.
+    UnsupportedFilter {
+        /// Identifier of the unsupported filter.
+        id: FilterId,
+        /// Filter name recorded in the pipeline message, if present.
+        name: Option<String>,
+    },
     /// Reports a ZFP configuration the codec cannot encode.
     #[cfg(feature = "zfp")]
     UnsupportedZfp(alloc::string::String),
@@ -125,7 +131,15 @@ impl fmt::Display for Error {
             Self::TruncatedZfpStream { expected, actual } => {
                 write!(f, "ZFP: encoded chunk needs {expected} bytes, got {actual}")
             }
-            Self::UnsupportedFilter(id) => write!(f, "unsupported filter {id}"),
+            Self::UnsupportedFilter { id, name } => match id.name() {
+                Some(known) => write!(f, "unsupported filter: {known} (id {})", id.get()),
+                None => match name.as_deref().filter(|s| !s.is_empty()) {
+                    Some(recorded) => {
+                        write!(f, "unsupported filter: {recorded:?} (id {})", id.get())
+                    }
+                    None => write!(f, "unsupported filter: {}", id.get()),
+                },
+            },
             #[cfg(feature = "zfp")]
             Self::UnsupportedZfp(reason) => write!(f, "unsupported ZFP configuration: {reason}"),
             #[cfg(feature = "zfp")]
@@ -167,7 +181,7 @@ impl From<Error> for FormatError {
             Error::InvalidLzfStream(reason) => Self::FilterError(format!("lzf: {reason}")),
             Error::ScaleOffset(reason) => Self::FilterError(reason),
             Error::FilterError(reason) => Self::FilterError(reason),
-            Error::UnsupportedFilter(id) => Self::UnsupportedFilter(id),
+            Error::UnsupportedFilter { id, name } => Self::UnsupportedFilter { id, name },
             Error::DataSizeMismatch { expected, actual } => {
                 Self::DataSizeMismatch { expected, actual }
             }

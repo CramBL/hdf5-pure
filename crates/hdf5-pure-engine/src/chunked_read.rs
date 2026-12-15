@@ -889,6 +889,7 @@ mod tests {
     use hdf5_pure_core::Datatype;
     use hdf5_pure_core::DatatypeByteOrder;
     use hdf5_pure_core::FillTime;
+    use hdf5_pure_core::FilterId;
     use hdf5_pure_core::FloatingPointLayout;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::MaxExtent;
@@ -1457,7 +1458,13 @@ mod tests {
         #[values(ReadFailure::Io, ReadFailure::Decoding)] failure: ReadFailure,
     ) {
         let (decoding, expected) = match failure {
-            ReadFailure::Decoding => (true, FormatError::UnsupportedFilter(999)),
+            ReadFailure::Decoding => (
+                true,
+                FormatError::UnsupportedFilter {
+                    id: FilterId::try_from(999).unwrap(),
+                    name: None,
+                },
+            ),
             ReadFailure::Io => (
                 false,
                 FormatError::UnexpectedSourceEof {
