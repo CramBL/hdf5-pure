@@ -9,6 +9,7 @@ use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::ScaleOffset;
 #[cfg(feature = "zfp")]
 use hdf5_pure_core::ZfpRate;
 use hdf5_pure_data::__private::EncodedChunkPayload;
@@ -35,7 +36,7 @@ use super::zfp;
 use crate::error::FormatError;
 use crate::filter_pipeline::RetainedFilterPipeline;
 use crate::layout_info::FilterId;
-use crate::scaleoffset::{self, FillAvailability, ScaleOffset};
+use crate::scaleoffset::{self, FillAvailability};
 
 /// A filter and its caller-selected parameters.
 ///

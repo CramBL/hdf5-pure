@@ -6,12 +6,12 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::ScaleOffset;
 use hdf5_pure_engine::ChunkIndex;
 use hdf5_pure_engine::Error;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FilterId;
 use hdf5_pure_engine::Layout;
-use hdf5_pure_engine::ScaleOffset;
 
 use crate::dataset::{self, Filter};
 

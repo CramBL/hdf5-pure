@@ -858,7 +858,7 @@ fn finite_chunk_lossy_completion_preserves_raw_prefix_until_extent_publication(
         .with_create_properties(
             crate::DatasetCreateProperties::new()
                 .with_chunks(&[4])
-                .with_scale_offset(crate::ScaleOffset::FloatDScale(2))
+                .with_scale_offset(hdf5_pure_core::ScaleOffset::FloatDScale(2))
                 .with_partial_edge_filtering(crate::PartialEdgeFiltering::Skip),
         );
     builder.write(&path).unwrap();

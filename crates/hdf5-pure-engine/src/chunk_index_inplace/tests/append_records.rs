@@ -9,13 +9,14 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::ScaleOffset;
 use hdf5_pure_format::__private::{ExtensibleArrayHeader, ExtensibleArrayStats, FormatWidths};
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp, FailurePoint, IoEvent, IoOutcome};
 
 use crate::{
     AppendOptions, DatasetCreateProperties, Error, File, FileAccessProperties, FileBuilder,
-    FileLocking, FreeSections, LossyTailReencoding, PartialEdgeFiltering, ScaleOffset, SyncPolicy,
+    FileLocking, FreeSections, LossyTailReencoding, PartialEdgeFiltering, SyncPolicy,
 };
 
 pub(super) fn open(path: &Path) -> File {

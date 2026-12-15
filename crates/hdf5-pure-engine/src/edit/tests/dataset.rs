@@ -721,8 +721,9 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
 
 #[test]
 fn a_lossy_scale_offset_mode_is_rejected_and_a_lossless_one_is_not() {
+    use hdf5_pure_core::ScaleOffset;
+
     use crate::reader::File as PureFile;
-    use crate::scaleoffset::ScaleOffset;
     use crate::writer::FileBuilder;
 
     let dir = tempfile::tempdir().unwrap();

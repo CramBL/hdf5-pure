@@ -693,7 +693,7 @@ pub use hdf5_pure_core::H5CompoundField;
 pub use hdf5_pure_engine::H5Element;
 
 #[doc(inline)]
-pub use hdf5_pure_engine::ScaleOffset;
+pub use hdf5_pure_core::ScaleOffset;
 
 #[doc(inline)]
 pub use hdf5_pure_core::DeflateLevel;

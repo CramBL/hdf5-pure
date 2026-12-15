@@ -26,6 +26,7 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_core::RelativeAddress;
+use hdf5_pure_core::ScaleOffset;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::VariableLengthType;
 use hdf5_pure_data::__private::{self as data, ComplexComponent, PrimitiveBytes};
@@ -50,7 +51,6 @@ use crate::object_path::LinkName;
 use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectPathBuf;
 use crate::object_path::ObjectTarget;
-use crate::scaleoffset::ScaleOffset;
 
 #[cfg(feature = "ndarray")]
 mod ndarray;

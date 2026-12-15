@@ -136,7 +136,6 @@ pub use repack::repack;
 pub use repack::repack_into;
 #[cfg(feature = "fs")]
 pub use repack::repack_to_path;
-pub use scaleoffset::ScaleOffset;
 #[cfg(feature = "std")]
 pub use source::ReadSeekSource;
 pub use type_builders::DatasetBlock;

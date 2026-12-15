@@ -6,6 +6,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
+use hdf5_pure_core::ScaleOffset;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
@@ -17,7 +18,6 @@ use crate::Dataset;
 use crate::Error;
 use crate::File;
 use crate::FileBuilder;
-use crate::ScaleOffset;
 
 #[rstest]
 #[case::plain(false)]

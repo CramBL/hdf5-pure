@@ -2996,6 +2996,7 @@ mod tests {
     use hdf5_pure_core::__private::SuperblockExt;
     use hdf5_pure_core::EofAddress;
     use hdf5_pure_core::PhysicalAddress;
+    use hdf5_pure_core::ScaleOffset;
     use hdf5_pure_core::Superblock;
     use hdf5_pure_format::__private::AccessMode;
     use hdf5_pure_format::__private::DecodeFrame;
@@ -3016,7 +3017,6 @@ mod tests {
     use super::*;
     use crate::DatasetCreateProperties;
     use crate::PartialEdgeFiltering;
-    use crate::ScaleOffset;
     use crate::edit::LocatedState;
     use crate::edit::allocation::PublicationAction;
     use crate::object_path::ObjectPath;
