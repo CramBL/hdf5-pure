@@ -9,6 +9,7 @@ use test_util_hdf5::reader::ReadBackend;
 pub(in crate::reader) use test_util_hdf5::file_space::assert_eof_matches_physical_size;
 pub(in crate::reader) use test_util_hdf5::file_space::serialized_manager_padding;
 
+use crate::ContiguousStorage;
 use crate::Layout;
 use crate::ReadSeekSource;
 use crate::edit::SpaceOwnership;
@@ -48,13 +49,13 @@ pub(crate) fn ownership(file: &File) -> Result<SpaceOwnership, Error> {
 pub(in crate::reader) fn contiguous_extent(file: &File, path: &str) -> Range<u64> {
     let layout = file.dataset(path).unwrap().layout().unwrap();
     let Layout::Contiguous {
-        address: Some(address),
+        storage: ContiguousStorage::Allocated(address),
         size,
     } = layout
     else {
         panic!("expected allocated contiguous storage, got {layout:?}");
     };
-    address..address + size
+    address.get()..address.get() + size
 }
 
 /// Returns contiguous or stored chunk payload ranges for the dataset at `path`.
@@ -68,9 +69,9 @@ pub(in crate::reader) fn raw_extents(file: &File, path: &str) -> Vec<Range<u64>>
     let dataset = file.dataset(path).unwrap();
     match dataset.layout().unwrap() {
         Layout::Contiguous {
-            address: Some(address),
+            storage: ContiguousStorage::Allocated(address),
             size,
-        } => std::iter::once(address..address + size).collect(),
+        } => std::iter::once(address.get()..address.get() + size).collect(),
         Layout::Chunked { .. } => dataset
             .chunks()
             .unwrap()

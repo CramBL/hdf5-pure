@@ -1,7 +1,9 @@
 use std::path::Path;
 
 use hdf5_pure::Datatype;
-use hdf5_pure::{AttrValue, File, FileAccessProperties, FileBuilder, Layout, SyncPolicy};
+use hdf5_pure::{
+    AttrValue, ContiguousStorage, File, FileAccessProperties, FileBuilder, Layout, SyncPolicy,
+};
 use rstest::rstest;
 use test_util::allocation;
 
@@ -95,8 +97,11 @@ fn staged_overwrite_commits_avoid_copying_large_replacement_buffers(
     builder.write(&path).unwrap();
 
     let file = open_editor(&path);
-    let (address, size) = contiguous_layout(&file);
-    assert_eq!(address.is_some(), matches!(storage, Storage::Allocated));
+    let (storage_before, size) = contiguous_layout(&file);
+    assert_eq!(
+        matches!(storage_before, ContiguousStorage::Allocated(_)),
+        matches!(storage, Storage::Allocated)
+    );
     assert_eq!(size, payload_bytes);
     let fill = if matches!(storage, Storage::Allocated) {
         7
@@ -124,7 +129,11 @@ fn staged_overwrite_commits_avoid_copying_large_replacement_buffers(
     assert!(measured.blocks > 0 && measured.bytes > 0, "{measured}");
     // In-place overwrite journals one complete old payload. Unallocated storage has no old
     // payload to journal. The remaining allowance covers commit metadata.
-    let journal = if address.is_some() { payload_bytes } else { 0 };
+    let journal = if matches!(storage_before, ContiguousStorage::Allocated(_)) {
+        payload_bytes
+    } else {
+        0
+    };
     assert!(
         measured.bytes >= journal,
         "{measured}; undo journal: {journal}"
@@ -139,10 +148,10 @@ fn staged_overwrite_commits_avoid_copying_large_replacement_buffers(
     );
     assert!(!file.has_staged_edits());
 
-    let (committed_address, committed_size) = contiguous_layout(&file);
-    assert!(committed_address.is_some());
-    if let Some(address) = address {
-        assert_eq!(committed_address, Some(address));
+    let (committed_storage, committed_size) = contiguous_layout(&file);
+    assert!(matches!(committed_storage, ContiguousStorage::Allocated(_)));
+    if let ContiguousStorage::Allocated(address) = storage_before {
+        assert_eq!(committed_storage, ContiguousStorage::Allocated(address));
     }
     assert_eq!(committed_size, payload_bytes);
     assert_overwritten(&file, shape, &replacement);
@@ -151,7 +160,7 @@ fn staged_overwrite_commits_avoid_copying_large_replacement_buffers(
     let reopened = File::open(&path).unwrap();
     assert_eq!(
         contiguous_layout(&reopened),
-        (committed_address, payload_bytes)
+        (committed_storage, payload_bytes)
     );
     assert_overwritten(&reopened, shape, &replacement);
     reopened.close().unwrap();
@@ -182,12 +191,12 @@ fn stage_overwrite(file: &File, values: &[i32]) {
         .unwrap();
 }
 
-fn contiguous_layout(file: &File) -> (Option<u64>, u64) {
-    let Layout::Contiguous { address, size } = file.dataset("value").unwrap().layout().unwrap()
+fn contiguous_layout(file: &File) -> (ContiguousStorage, u64) {
+    let Layout::Contiguous { storage, size } = file.dataset("value").unwrap().layout().unwrap()
     else {
         panic!("expected contiguous value storage");
     };
-    (address, size)
+    (storage, size)
 }
 
 fn assert_overwritten(file: &File, shape: [u64; 1], values: &[i32]) {

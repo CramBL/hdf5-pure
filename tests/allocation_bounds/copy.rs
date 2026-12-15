@@ -249,7 +249,8 @@ fn assert_values(file: &File, name: &str, attribute: &str) {
         dataset.layout().unwrap(),
         Layout::Chunked {
             chunk_shape: vec![1],
-            index: ChunkIndex::FixedArray
+            index: ChunkIndex::FixedArray,
+            partial_edge_filtering: hdf5_pure::PartialEdgeFiltering::Apply,
         }
     );
     assert_eq!(dataset.read_u32().unwrap(), [1, 2]);

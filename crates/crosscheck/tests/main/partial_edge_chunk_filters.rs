@@ -333,6 +333,7 @@ fn a_dataset_inside_one_partial_chunk_stores_it_raw_under_the_flag_and_a_single_
         Layout::Chunked {
             chunk_shape: vec![4],
             index: ChunkIndex::SingleChunk,
+            partial_edge_filtering: hdf5_pure::PartialEdgeFiltering::Skip,
         }
     );
     assert_eq!(

@@ -2,10 +2,14 @@ use alloc::sync::Arc;
 
 #[cfg(feature = "zfp")]
 use hdf5_pure_core::FilterId;
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_filter::__private::H5Z_FLAG_OPTIONAL;
 use hdf5_pure_format::__private::FilterDescription;
 
-use super::super::{Chunk, ChunkExt, ChunkIndex, Filter, FilterDisposition, FilterExt, Layout};
+use super::super::{
+    Chunk, ChunkExt, ChunkIndex, ContiguousStorage, Filter, FilterDisposition, FilterExt, Layout,
+};
+use crate::PartialEdgeFiltering;
 
 #[test]
 fn a_layout_reads_as_one_line() {
@@ -15,16 +19,25 @@ fn a_layout_reads_as_one_line() {
     );
     assert_eq!(
         Layout::Contiguous {
-            address: Some(0x2a0),
+            storage: ContiguousStorage::Allocated(PhysicalAddress::new(0x2a0)),
             size: 128,
         }
         .to_string(),
         "contiguous (128 bytes at 0x2a0)"
     );
     assert_eq!(
+        Layout::Contiguous {
+            storage: ContiguousStorage::External,
+            size: 64,
+        }
+        .to_string(),
+        "contiguous (64 bytes, external)"
+    );
+    assert_eq!(
         Layout::Chunked {
             chunk_shape: vec![4, 8],
             index: ChunkIndex::ExtensibleArray,
+            partial_edge_filtering: PartialEdgeFiltering::Apply,
         }
         .to_string(),
         "chunked (4x8, extensible array index)"
@@ -34,7 +47,7 @@ fn a_layout_reads_as_one_line() {
 #[test]
 fn an_unallocated_contiguous_dataset_says_so() {
     let layout = Layout::Contiguous {
-        address: None,
+        storage: ContiguousStorage::Unallocated,
         size: 64,
     };
     let shown = layout.to_string();

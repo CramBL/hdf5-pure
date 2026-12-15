@@ -414,6 +414,28 @@ fn chunk_filter_metadata_types_are_public() {
     assert_eq!(hdf5_pure::FilterMask::NONE.raw_bits(), 0);
 }
 
+#[rstest::rstest]
+#[case::allocated(
+    hdf5_pure::ContiguousStorage::Allocated(hdf5_pure::PhysicalAddress::new(64)),
+    Some(64)
+)]
+#[case::external(hdf5_pure::ContiguousStorage::External, None)]
+#[case::unallocated(hdf5_pure::ContiguousStorage::Unallocated, None)]
+fn contiguous_storage_can_be_matched_exhaustively(
+    #[case] storage: hdf5_pure::ContiguousStorage,
+    #[case] expected: Option<u64>,
+) {
+    assert_eq!(
+        match storage {
+            hdf5_pure::ContiguousStorage::Allocated(address) => Some(address.get()),
+            hdf5_pure::ContiguousStorage::External | hdf5_pure::ContiguousStorage::Unallocated => {
+                None
+            }
+        },
+        expected
+    );
+}
+
 #[test]
 #[deny(unreachable_patterns)]
 fn filter_identifier_matches_require_a_consumer_fallback() {

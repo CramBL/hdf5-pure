@@ -16,6 +16,7 @@ use test_util::global_heap;
 use test_util::temp::TempPath;
 use test_util::widths::Widths;
 
+use crate::ContiguousStorage;
 use crate::File;
 use crate::Layout;
 use crate::edit::SyncPolicy;
@@ -429,13 +430,13 @@ fn fixture(session: bool) -> (TempPath, WriteEngine, PhysicalAddress, Vec<u8>) {
     let start = {
         let file = File::open(&path).unwrap();
         let Layout::Contiguous {
-            address: Some(start),
+            storage: ContiguousStorage::Allocated(start),
             ..
         } = file.dataset("bytes").unwrap().layout().unwrap()
         else {
             panic!("expected contiguous bytes")
         };
-        PhysicalAddress::new(start)
+        start
     };
     let mut engine =
         WriteEngine::open_sync_counting(&path, SyncPolicy::OnClose, Arc::new(AtomicU64::new(0)))

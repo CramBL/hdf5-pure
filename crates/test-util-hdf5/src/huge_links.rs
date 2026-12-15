@@ -23,6 +23,7 @@ use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::MessageType;
+use hdf5_pure_engine::ContiguousStorage;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private as format;
@@ -78,7 +79,7 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
         assert!(dataset.filter_pipeline().unwrap().is_empty());
         assert_eq!(dataset.chunk_shape().unwrap(), None);
         let Layout::Contiguous {
-            address: Some(_),
+            storage: ContiguousStorage::Allocated(_),
             size: 4,
         } = dataset.layout().unwrap()
         else {

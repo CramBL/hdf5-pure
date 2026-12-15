@@ -37,7 +37,7 @@ use libhdf5::datatype::ByteOrder;
 use hdf5_pure_core::{
     Datatype, DatatypeByteOrder, FixedPointType, FloatingPointType, SuperblockVersion,
 };
-use hdf5_pure_engine::{File, Layout};
+use hdf5_pure_engine::{ContiguousStorage, File, Layout};
 use test_util::legacy::Fixture;
 use test_util::object_header::{MessageType, v1};
 use test_util::widths::Widths;
@@ -279,7 +279,7 @@ fn assert_f64(file: &File, path: &str, expected: &[f64], byte_order: DatatypeByt
 
 fn assert_contiguous(layout: &Layout, expected: u64) {
     let Layout::Contiguous {
-        address: Some(_),
+        storage: ContiguousStorage::Allocated(_),
         size,
     } = layout
     else {

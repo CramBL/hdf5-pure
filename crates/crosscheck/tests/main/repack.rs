@@ -1993,10 +1993,10 @@ fn repack_preserves_c_written_unallocated_storage_in_every_layout() {
         // undefined address is the extent the dataset would occupy, and writing
         // zero there would contradict `Layout::Contiguous`'s own promise.
         match ds.layout().unwrap() {
-            hdf5_pure::Layout::Contiguous { address, size } => {
+            hdf5_pure::Layout::Contiguous { storage, size } => {
                 assert_eq!(
-                    (address, size),
-                    (None, MATERIALIZED),
+                    (storage, size),
+                    (hdf5_pure::ContiguousStorage::Unallocated, MATERIALIZED),
                     "[{layout}] the destination must match the source's undefined \
                      address and declared extent"
                 );

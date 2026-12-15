@@ -8,13 +8,15 @@
 //! `Compact` and legacy `BTreeV1` variants are exercised against
 //! reference-C-library files in `crates/crosscheck/tests/main/layout_introspection.rs`.
 
+use hdf5_pure::DatasetCreateProperties;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::Error;
 use hdf5_pure::FilterDisposition;
 use hdf5_pure::FilterId;
 use hdf5_pure::FormatError;
+use hdf5_pure::PartialEdgeFiltering;
 use hdf5_pure::UserblockSize;
-use hdf5_pure::{ChunkIndex, Dataset, File, FileBuilder, Layout, MaxExtent};
+use hdf5_pure::{ChunkIndex, ContiguousStorage, Dataset, File, FileBuilder, Layout, MaxExtent};
 
 #[rstest::rstest]
 #[case::btree_v1(ChunkIndex::BTreeV1, false)]
@@ -132,9 +134,12 @@ fn contiguous_fixed_dataset() {
     let ds = open(&f, "d");
 
     match ds.layout().unwrap() {
-        Layout::Contiguous { address, size } => {
+        Layout::Contiguous { storage, size } => {
             assert_eq!(size, 12 * 4, "12 i32 elements");
-            assert!(matches!(address, Some(a) if a != 0), "allocated address");
+            assert!(
+                matches!(storage, ContiguousStorage::Allocated(a) if a.get() != 0),
+                "allocated address"
+            );
         }
         other => panic!("expected contiguous, got {other:?}"),
     }
@@ -172,6 +177,7 @@ fn chunked_single_chunk() {
         Layout::Chunked {
             chunk_shape: vec![8],
             index: ChunkIndex::SingleChunk,
+            partial_edge_filtering: PartialEdgeFiltering::Apply,
         }
     );
     assert_eq!(ds.chunk_index().unwrap(), Some(ChunkIndex::SingleChunk));
@@ -209,6 +215,7 @@ fn chunked_fixed_array() {
         Layout::Chunked {
             chunk_shape: vec![4],
             index: ChunkIndex::FixedArray,
+            partial_edge_filtering: PartialEdgeFiltering::Apply,
         }
     );
     assert!(ChunkIndex::FixedArray.supports_inplace_append());
@@ -486,4 +493,288 @@ fn chunks_retain_their_own_pipeline_after_the_dataset_is_dropped() {
             .all(|(_, state)| state == FilterDisposition::Applied)
     );
     assert_eq!(first_view.filter(2), None);
+}
+
+#[test]
+fn contiguous_unallocated_dataset_reports_unallocated_storage() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("d")
+        .with_unallocated_storage_for::<i32>(&[6]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let dataset = file.dataset("d").unwrap();
+    assert_eq!(
+        dataset.layout().unwrap(),
+        Layout::Contiguous {
+            storage: ContiguousStorage::Unallocated,
+            size: 24,
+        }
+    );
+    assert!(!dataset.is_chunked());
+    assert_eq!(dataset.chunk_shape().unwrap(), None);
+    assert_eq!(dataset.chunk_index().unwrap(), None);
+}
+
+#[test]
+fn contiguous_external_storage_dataset_reports_external_storage() {
+    use test_util::data_layout;
+    use test_util::dataspace;
+    use test_util::datatype;
+    use test_util::image::Image;
+    use test_util::link_message::HardLink;
+    use test_util::object_header::v2::Header;
+    use test_util::object_header::{Message, MessageType};
+    use test_util::superblock::v2::Superblock;
+    use test_util::widths::Widths;
+
+    let mut image = Image::starting_with(&[0; 64]);
+    let shape = dataspace::v2(
+        1,
+        dataspace::Flags::NONE,
+        dataspace::Kind::SIMPLE,
+        &[4],
+        None,
+    );
+    let mut external_body = vec![1, 0, 0, 0];
+    external_body.extend_from_slice(&0_u16.to_le_bytes());
+    external_body.extend_from_slice(&0_u16.to_le_bytes());
+    external_body.extend_from_slice(&u64::MAX.to_le_bytes());
+    let dataset = image.append(
+        &Header::new()
+            .messages([
+                Message::new(MessageType::DATASPACE, &shape),
+                Message::new(MessageType::DATATYPE, &datatype::f64_le()),
+                Message::new(
+                    MessageType::DATA_LAYOUT,
+                    &data_layout::contiguous(u64::MAX, 32),
+                ),
+                Message::new(MessageType::EXTERNAL_DATA_FILES, &external_body),
+            ])
+            .build(),
+    );
+    let root = image.append(
+        &Header::new()
+            .message(Message::new(
+                MessageType::LINK,
+                &HardLink::new("d", dataset as u64).build(Widths::EIGHT),
+            ))
+            .build(),
+    );
+    image.place(
+        0,
+        &Superblock::new(Widths::EIGHT)
+            .root_header_address(root as u64)
+            .eof_address(image.as_bytes().len() as u64)
+            .build(),
+    );
+
+    let file = File::from_bytes(image.build()).unwrap();
+    let dataset = file.dataset("d").unwrap();
+    assert_eq!(
+        dataset.layout().unwrap(),
+        Layout::Contiguous {
+            storage: ContiguousStorage::External,
+            size: 32,
+        }
+    );
+    assert_eq!(dataset.chunk_shape().unwrap(), None);
+    assert_eq!(dataset.chunk_index().unwrap(), None);
+}
+
+#[rstest::rstest]
+#[case::apply(PartialEdgeFiltering::Apply)]
+#[case::skip(PartialEdgeFiltering::Skip)]
+fn chunked_layout_reports_partial_edge_filtering(#[case] filtering: PartialEdgeFiltering) {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("d")
+        .with_i32_data(&[1, 2, 3, 4, 5])
+        .with_create_properties(
+            DatasetCreateProperties::new()
+                .with_chunks(&[4])
+                .with_deflate(DeflateLevel::Six)
+                .with_partial_edge_filtering(filtering),
+        );
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let dataset = file.dataset("d").unwrap();
+    assert_eq!(
+        dataset.layout().unwrap(),
+        Layout::Chunked {
+            chunk_shape: vec![4],
+            index: ChunkIndex::FixedArray,
+            partial_edge_filtering: filtering,
+        }
+    );
+}
+
+#[test]
+fn staged_datasets_report_consistent_layout_chunk_shape_and_chunk_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("staged_layout.h5");
+    FileBuilder::new().write(&path).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    file.root()
+        .create_dataset("contiguous", |b| {
+            b.with_i32_data(&[1, 2, 3]);
+        })
+        .unwrap();
+    file.root()
+        .create_dataset("single", |b| {
+            b.with_i32_data(&[1, 2, 3]).with_chunks(&[4]);
+        })
+        .unwrap();
+    file.root()
+        .create_dataset("fixed_skip", |b| {
+            b.with_i32_data(&[1, 2, 3, 4, 5]).with_create_properties(
+                DatasetCreateProperties::new()
+                    .with_chunks(&[4])
+                    .with_deflate(DeflateLevel::Six)
+                    .with_partial_edge_filtering(PartialEdgeFiltering::Skip),
+            );
+        })
+        .unwrap();
+    file.root()
+        .create_dataset("extensible", |b| {
+            b.with_i32_data(&[1, 2])
+                .with_chunks(&[4])
+                .with_maxshape(&[MaxExtent::unlimited()]);
+        })
+        .unwrap();
+    file.root()
+        .create_dataset("unallocated_chunked", |b| {
+            b.with_unallocated_storage_for::<i32>(&[4])
+                .with_chunks(&[4]);
+        })
+        .unwrap();
+
+    let contiguous = file.dataset("contiguous").unwrap();
+    assert!(!contiguous.is_chunked());
+    assert_eq!(contiguous.chunk_shape().unwrap(), None);
+    assert_eq!(contiguous.chunk_index().unwrap(), None);
+    assert_eq!(
+        contiguous.layout().unwrap(),
+        Layout::Contiguous {
+            storage: ContiguousStorage::Unallocated,
+            size: 12,
+        }
+    );
+
+    let single = file.dataset("single").unwrap();
+    assert!(single.is_chunked());
+    assert_eq!(single.chunk_shape().unwrap(), Some(vec![4]));
+    assert_eq!(single.chunk_index().unwrap(), Some(ChunkIndex::SingleChunk));
+    assert_eq!(
+        single.layout().unwrap(),
+        Layout::Chunked {
+            chunk_shape: vec![4],
+            index: ChunkIndex::SingleChunk,
+            partial_edge_filtering: PartialEdgeFiltering::Apply,
+        }
+    );
+
+    let fixed_skip = file.dataset("fixed_skip").unwrap();
+    assert!(fixed_skip.is_chunked());
+    assert_eq!(fixed_skip.chunk_shape().unwrap(), Some(vec![4]));
+    assert_eq!(
+        fixed_skip.chunk_index().unwrap(),
+        Some(ChunkIndex::FixedArray)
+    );
+    assert_eq!(
+        fixed_skip.layout().unwrap(),
+        Layout::Chunked {
+            chunk_shape: vec![4],
+            index: ChunkIndex::FixedArray,
+            partial_edge_filtering: PartialEdgeFiltering::Skip,
+        }
+    );
+
+    let extensible = file.dataset("extensible").unwrap();
+    assert!(extensible.is_chunked());
+    assert_eq!(extensible.chunk_shape().unwrap(), Some(vec![4]));
+    assert_eq!(
+        extensible.chunk_index().unwrap(),
+        Some(ChunkIndex::ExtensibleArray)
+    );
+    assert_eq!(
+        extensible.layout().unwrap(),
+        Layout::Chunked {
+            chunk_shape: vec![4],
+            index: ChunkIndex::ExtensibleArray,
+            partial_edge_filtering: PartialEdgeFiltering::Apply,
+        }
+    );
+
+    let unallocated_chunked = file.dataset("unallocated_chunked").unwrap();
+    assert!(unallocated_chunked.is_chunked());
+    assert_eq!(unallocated_chunked.chunk_shape().unwrap(), Some(vec![4]));
+    assert_eq!(
+        unallocated_chunked.chunk_index().unwrap(),
+        Some(ChunkIndex::FixedArray)
+    );
+    assert_eq!(
+        unallocated_chunked.layout().unwrap(),
+        Layout::Chunked {
+            chunk_shape: vec![4],
+            index: ChunkIndex::FixedArray,
+            partial_edge_filtering: PartialEdgeFiltering::Apply,
+        }
+    );
+
+    drop((
+        contiguous,
+        single,
+        fixed_skip,
+        extensible,
+        unallocated_chunked,
+    ));
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    assert!(matches!(
+        reopened.dataset("contiguous").unwrap().layout().unwrap(),
+        Layout::Contiguous {
+            storage: ContiguousStorage::Allocated(_),
+            size: 12,
+        }
+    ));
+    assert_eq!(
+        reopened.dataset("single").unwrap().layout().unwrap(),
+        Layout::Chunked {
+            chunk_shape: vec![4],
+            index: ChunkIndex::SingleChunk,
+            partial_edge_filtering: PartialEdgeFiltering::Apply,
+        }
+    );
+    assert_eq!(
+        reopened.dataset("fixed_skip").unwrap().layout().unwrap(),
+        Layout::Chunked {
+            chunk_shape: vec![4],
+            index: ChunkIndex::FixedArray,
+            partial_edge_filtering: PartialEdgeFiltering::Skip,
+        }
+    );
+    assert_eq!(
+        reopened.dataset("extensible").unwrap().layout().unwrap(),
+        Layout::Chunked {
+            chunk_shape: vec![4],
+            index: ChunkIndex::ExtensibleArray,
+            partial_edge_filtering: PartialEdgeFiltering::Apply,
+        }
+    );
+    assert_eq!(
+        reopened
+            .dataset("unallocated_chunked")
+            .unwrap()
+            .layout()
+            .unwrap(),
+        Layout::Chunked {
+            chunk_shape: vec![4],
+            index: ChunkIndex::FixedArray,
+            partial_edge_filtering: PartialEdgeFiltering::Apply,
+        }
+    );
+    reopened.close().unwrap();
+    dir.close().unwrap();
 }

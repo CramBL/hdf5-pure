@@ -41,6 +41,7 @@ use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FloatingPointType;
 use hdf5_pure_core::MessageType;
+use hdf5_pure_engine::ContiguousStorage;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AccessMode;
@@ -310,7 +311,7 @@ fn assert_f64(file: &File, path: &str, expected: &[f64], byte_order: DatatypeByt
 
 fn assert_contiguous(layout: &Layout, expected: u64) {
     let Layout::Contiguous {
-        address: Some(_),
+        storage: ContiguousStorage::Allocated(_),
         size,
     } = layout
     else {

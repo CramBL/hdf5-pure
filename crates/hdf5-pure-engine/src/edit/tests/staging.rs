@@ -66,7 +66,7 @@ fn staging_unallocated_storage_into_an_existing_file_preserves_the_schema() {
     assert_eq!(meta.datatype, Datatype::i32());
     assert_eq!(meta.dimensions, [1000]);
     assert_eq!(meta.maxshape, None);
-    assert!(meta.chunked);
+    assert!(meta.chunked.is_some());
     assert!(s.has_staged_edits());
 }
 
@@ -147,7 +147,7 @@ fn staged_dataset_metadata_respects_filter_availability(
         assert_eq!(meta.dimensions, vec![4]);
         assert_eq!(meta.maxshape, Some(vec![MaxExtent::unlimited()]));
         assert_eq!(meta.datatype.fixed_size().unwrap().get(), 4);
-        assert!(meta.chunked);
+        assert!(meta.chunked.is_some());
         assert_eq!(
             meta.filters,
             vec![FilterSpec {
@@ -163,7 +163,7 @@ fn staged_dataset_metadata_respects_filter_availability(
         .unwrap();
     assert_eq!(plain.dimensions, vec![1]);
     assert_eq!(plain.maxshape, None);
-    assert!(!plain.chunked);
+    assert!(plain.chunked.is_none());
     assert!(plain.filters.is_empty());
     e.create_group(&ObjectPathBuf::parse("g")).unwrap();
     assert!(e.staged_dataset_meta(&ObjectPathBuf::parse("g")).is_none());

@@ -39,6 +39,7 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_core::VariableLengthType;
+use hdf5_pure_engine::ContiguousStorage;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AccessMode;
@@ -318,9 +319,13 @@ impl<'a> Observation<'a> {
 
     fn contiguous(&self, path: &str, expected: u64) {
         let dataset = self.file.dataset(path).unwrap();
-        assert!(
-            matches!(dataset.layout().unwrap(), Layout::Contiguous {address: Some(_), size} if size == expected)
-        );
+        assert!(matches!(
+            dataset.layout().unwrap(),
+            Layout::Contiguous {
+                storage: ContiguousStorage::Allocated(_),
+                size,
+            } if size == expected
+        ));
         assert!(dataset.filter_pipeline().unwrap().is_empty());
         assert_eq!(dataset.chunk_shape().unwrap(), None);
     }

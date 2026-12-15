@@ -120,6 +120,20 @@ pub enum ChunkIndexKind {
     Unallocated(ChunkArrayKind),
 }
 
+impl ChunkIndexKind {
+    pub(crate) const fn public_index(self) -> crate::ChunkIndex {
+        match self {
+            Self::ExtensibleArray | Self::Unallocated(ChunkArrayKind::ExtensibleArray) => {
+                crate::ChunkIndex::ExtensibleArray
+            }
+            Self::FixedArray | Self::Unallocated(ChunkArrayKind::FixedArray) => {
+                crate::ChunkIndex::FixedArray
+            }
+            Self::SingleChunk => crate::ChunkIndex::SingleChunk,
+        }
+    }
+}
+
 /// The array indexing types that have a separate on-disk structure when allocated.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChunkArrayKind {
@@ -338,6 +352,29 @@ pub(crate) fn chunk_index_kind(grid: &ChunkGrid, num_chunks: usize) -> ChunkInde
         _ if num_chunks == 0 => ChunkIndexKind::Unallocated(ChunkArrayKind::FixedArray),
         Some(1) => ChunkIndexKind::SingleChunk,
         Some(_) => ChunkIndexKind::FixedArray,
+    }
+}
+
+pub(crate) fn planned_chunk_index(
+    shape: &[u64],
+    chunk_dims: &[u64],
+    maxshape: Option<&[MaxExtent]>,
+    allocation: StorageAllocation,
+) -> Result<crate::ChunkIndex, FormatError> {
+    let grid = index_grid(shape, chunk_dims, maxshape)?;
+    Ok(select_index_kind(&grid, allocation, shape.contains(&0)).public_index())
+}
+
+fn select_index_kind(
+    grid: &ChunkGrid,
+    allocation: StorageAllocation,
+    has_zero_dim: bool,
+) -> ChunkIndexKind {
+    if allocation == StorageAllocation::Unallocated && has_zero_dim && grid.slots().is_none() {
+        ChunkIndexKind::Unallocated(ChunkArrayKind::ExtensibleArray)
+    } else {
+        let has_chunks = allocation == StorageAllocation::Allocated && !has_zero_dim;
+        chunk_index_kind(grid, usize::from(has_chunks))
     }
 }
 
@@ -1089,14 +1126,7 @@ pub fn plan_index_slots(
         StorageAllocation::Allocated => counts.iter().product::<u64>().to_usize()?,
         StorageAllocation::Unallocated => 0,
     };
-    let kind = if allocation == StorageAllocation::Unallocated
-        && shape.contains(&0)
-        && grid.slots().is_none()
-    {
-        ChunkIndexKind::Unallocated(ChunkArrayKind::ExtensibleArray)
-    } else {
-        chunk_index_kind(&grid, num_chunks)
-    };
+    let kind = select_index_kind(&grid, allocation, shape.contains(&0));
 
     let mut slot_of_chunk = Vec::with_capacity(num_chunks);
     let mut coords = vec![0u64; shape.len()];

@@ -46,6 +46,7 @@ use hdf5_pure_core::FloatingPointType;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
+use hdf5_pure_engine::ContiguousStorage;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FreeSpaceManagerRole;
 use hdf5_pure_engine::Layout;
@@ -145,8 +146,8 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder, state: State) {
     assert!(matches!(
         dataset.layout().unwrap(),
         Layout::Contiguous {
-            address: Some(_),
-            size: 512
+            storage: ContiguousStorage::Allocated(_),
+            size: 512,
         }
     ));
     assert_eq!(

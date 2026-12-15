@@ -169,6 +169,21 @@ Four accessors describe a dataset's storage layout without reading any data. The
 | [`Dataset::chunk_shape()`](crate::Dataset::chunk_shape) | `Option<Vec<u64>>`, the chunk dimensions, one per rank. `None` for a dataset that is not chunked |
 | [`Dataset::filters()`](crate::Dataset::filters) | `Result<Vec<FilterId>, Error>`, the typed filter identifiers in pipeline order. Empty for an unfiltered dataset |
 
+[`Dataset::layout`](crate::Dataset::layout) classifies storage as compact, contiguous, chunked, or
+virtual through [`Layout`](crate::Layout). [`Layout::Contiguous`](crate::Layout::Contiguous)
+reports backing storage through [`ContiguousStorage`](crate::ContiguousStorage):
+[`ContiguousStorage::Allocated`](crate::ContiguousStorage::Allocated) with a
+[`PhysicalAddress`](crate::PhysicalAddress),
+[`ContiguousStorage::External`](crate::ContiguousStorage::External) for external data files, or
+[`ContiguousStorage::Unallocated`](crate::ContiguousStorage::Unallocated).
+[`Layout::Chunked`](crate::Layout::Chunked) reports the chunk shape, the
+[`ChunkIndex`](crate::ChunkIndex) (also available through
+[`Dataset::chunk_index`](crate::Dataset::chunk_index)), and the
+[`PartialEdgeFiltering`](crate::PartialEdgeFiltering) policy. Staged datasets report their planned
+layout, chunk shape, and chunk index before [`File::commit`](crate::File::commit), with
+[`ContiguousStorage::Unallocated`](crate::ContiguousStorage::Unallocated) for staged contiguous
+datasets.
+
 [`Dataset::filter_pipeline`](crate::Dataset::filter_pipeline) returns immutable
 [`Filter`](crate::Filter) inspection results in pipeline order. Read the recorded identifier
 through [`Filter::id`](crate::Filter::id) and the pipeline message's recorded name through

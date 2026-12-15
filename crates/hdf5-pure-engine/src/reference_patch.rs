@@ -1583,7 +1583,7 @@ mod tests {
         // userblock, so the stored base-relative address is the absolute one.
         let references = file.dataset("refs").unwrap();
         let crate::Layout::Contiguous {
-            address: Some(address),
+            storage: crate::ContiguousStorage::Allocated(address),
             size: 8,
         } = references.layout().unwrap()
         else {
@@ -1615,9 +1615,9 @@ mod tests {
         let reached = super::plan(&opened, &superblock, widths, &moved, 1 << 20).unwrap();
         let mut target = Recording::new(original.clone());
         reached.apply(&mut target).unwrap();
-        assert_eq!(target.writes, [(PhysicalAddress::new(address), 8)]);
+        assert_eq!(target.writes, [(address, 8)]);
         let mut expected = original.clone();
-        let site = usize::try_from(address).unwrap();
+        let site = usize::try_from(address.get()).unwrap();
         expected[site..site + 8].copy_from_slice(&(stored + 4096).to_le_bytes());
         assert_eq!(target.bytes, expected);
 

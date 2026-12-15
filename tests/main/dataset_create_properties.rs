@@ -366,6 +366,7 @@ fn skipping_partial_edge_filters_is_accepted_on_a_dataset_chunked_without_chunk_
         Layout::Chunked {
             chunk_shape: vec![8],
             index,
+            partial_edge_filtering: PartialEdgeFiltering::Skip,
         }
     );
     assert_eq!(dataset.read_i32().unwrap(), VALUES);

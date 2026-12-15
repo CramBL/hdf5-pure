@@ -1,4 +1,5 @@
 use hdf5_pure::CompoundTypeBuilder;
+use hdf5_pure::ContiguousStorage;
 use hdf5_pure::Datatype;
 use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::File;
@@ -536,7 +537,7 @@ fn repack_reference_planning_is_bounded_without_payload(
     let (layout, shape, layout_body) = match storage {
         Storage::Unallocated => (
             Layout::Contiguous {
-                address: None,
+                storage: ContiguousStorage::Unallocated,
                 size: u64::from(count * stride),
             },
             [1],

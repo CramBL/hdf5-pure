@@ -11,6 +11,7 @@ use test_util::filtered_chunks::PipelinePattern;
 use test_util::superblock::v2 as superblock_bytes;
 
 use super::*;
+use crate::ContiguousStorage;
 use crate::File;
 use crate::Layout;
 use crate::edit::LocatedState;
@@ -385,7 +386,7 @@ fn hidden_fixed_array_records_require_exclusive_ownership(#[case] overlap: Hidde
             let file = File::from_bytes(store.data.clone()).unwrap();
             let dataset = file.dataset("other").unwrap();
             let Layout::Contiguous {
-                address: Some(address),
+                storage: ContiguousStorage::Allocated(address),
                 size,
             } = dataset.layout().unwrap()
             else {
@@ -394,7 +395,7 @@ fn hidden_fixed_array_records_require_exclusive_ownership(#[case] overlap: Hidde
             assert_eq!(size, 16);
             drop(dataset);
             file.close().unwrap();
-            (address, address + 16)
+            (address.get(), address.get() + 16)
         }
     };
     let records = [

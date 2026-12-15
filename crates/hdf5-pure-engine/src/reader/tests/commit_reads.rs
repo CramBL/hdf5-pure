@@ -18,7 +18,7 @@ use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
 
 use super::{File, FileAccessProperties};
 use crate::edit::open_observed_engine;
-use crate::{FileBuilder, Layout, SyncPolicy};
+use crate::{ContiguousStorage, FileBuilder, Layout, SyncPolicy};
 
 #[rstest]
 #[case::group(Edit::Group)]
@@ -618,13 +618,13 @@ fn fixture(path: &Path) -> FileRange {
 
 fn extent(file: &File, name: &str) -> FileRange {
     let Layout::Contiguous {
-        address: Some(address),
+        storage: ContiguousStorage::Allocated(address),
         size,
     } = file.dataset(name).unwrap().layout().unwrap()
     else {
         panic!("{name} lacks allocated contiguous storage");
     };
-    FileRange::new(PhysicalAddress::new(address), size).unwrap()
+    FileRange::new(address, size).unwrap()
 }
 
 const LARGE: usize = 1 << 20;

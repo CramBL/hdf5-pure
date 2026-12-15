@@ -266,7 +266,7 @@ fn assert_pure_schema<T: H5Element + Debug + PartialEq>(
         assert_eq!(
             dataset.layout().unwrap(),
             Layout::Contiguous {
-                address: None,
+                storage: hdf5_pure::ContiguousStorage::Unallocated,
                 size: u64::try_from(schema.elements()).unwrap()
                     * u64::from(T::datatype().unwrap().fixed_size().unwrap().get()),
             }

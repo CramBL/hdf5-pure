@@ -104,6 +104,7 @@ pub use free_sections::ReusableSpaceStats;
 pub use layout_info::Chunk;
 pub use layout_info::ChunkFilterView;
 pub use layout_info::ChunkIndex;
+pub use layout_info::ContiguousStorage;
 pub use layout_info::Filter;
 pub use layout_info::FilterDisposition;
 pub use layout_info::FilterParameters;

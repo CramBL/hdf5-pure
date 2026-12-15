@@ -41,6 +41,7 @@ use test_util::object_header::v2;
 use test_util::object_header::v2::HeaderFlags;
 use test_util::object_header::{Message, MessageFlags as FixtureFlags, MessageType as FixtureType};
 
+use crate::ContiguousStorage;
 use crate::FileBuilder;
 use crate::FileLocking;
 use crate::Layout;
@@ -409,7 +410,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
         .iter()
         .map(|link_name| {
             let crate::Layout::Contiguous {
-                address: Some(data_addr),
+                storage: ContiguousStorage::Allocated(data_addr),
                 size,
             } = reader
                 .dataset(&format!("g/{link_name}"))
@@ -420,7 +421,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
                 panic!("the child {link_name:?} stores its data contiguously");
             };
             (
-                FileRange::new(PhysicalAddress::new(data_addr), size).unwrap(),
+                FileRange::new(data_addr, size).unwrap(),
                 FreeClass::Page(PageType::Raw),
             )
         })
@@ -634,7 +635,7 @@ impl WriteEngine {
 pub(in crate::edit) fn assert_hard_link_undo(path: &Path, buffering: WriteBuffering) {
     let opened = File::open(path).unwrap();
     let Layout::Contiguous {
-        address: Some(data_address),
+        storage: ContiguousStorage::Allocated(data_address),
         size: 12,
     } = opened.dataset("aa").unwrap().layout().unwrap()
     else {
@@ -672,7 +673,7 @@ pub(in crate::edit) fn assert_hard_link_undo(path: &Path, buffering: WriteBuffer
         let writes = operations
             .into_iter()
             .filter_map(|operation| match operation {
-                DiskOp::Write { offset, bytes } if offset == data_address => Some(bytes),
+                DiskOp::Write { offset, bytes } if offset == data_address.get() => Some(bytes),
                 _ => None,
             })
             .collect::<Vec<_>>();
@@ -860,12 +861,13 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
     let f = crate::reader::File::open(path).unwrap();
     let added = f.dataset("added").unwrap();
     let crate::Layout::Contiguous {
-        address: Some(addr),
+        storage: ContiguousStorage::Allocated(addr),
         size,
     } = added.layout().unwrap()
     else {
         panic!("a small f64 dataset is stored contiguously");
     };
+    let addr = addr.get();
     for p in (addr / PAGE)..=((addr + size - 1) / PAGE) {
         assert!(
             !meta_pages.contains(&p),
@@ -941,7 +943,7 @@ impl File {
             assert!(dataset.filter_pipeline().unwrap().is_empty());
             assert_eq!(dataset.chunk_shape().unwrap(), None);
             let Layout::Contiguous {
-                address: Some(_),
+                storage: ContiguousStorage::Allocated(_),
                 size,
             } = dataset.layout().unwrap()
             else {

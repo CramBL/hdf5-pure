@@ -1,6 +1,7 @@
 use std::fmt::Debug;
 
 use hdf5_pure::AttrValue;
+use hdf5_pure::ContiguousStorage;
 use hdf5_pure::DatasetBuilder;
 use hdf5_pure::Datatype;
 use hdf5_pure::Error;
@@ -285,7 +286,7 @@ fn typed_unallocated_storage_preserves_supported_file_versions<T>(
     assert_eq!(
         schema.layout().unwrap(),
         Layout::Contiguous {
-            address: None,
+            storage: ContiguousStorage::Unallocated,
             size: 3 * u64::from(T::datatype().unwrap().fixed_size().unwrap().get()),
         }
     );

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::CompoundMember;
+use hdf5_pure::ContiguousStorage;
 use hdf5_pure::Dataset;
 use hdf5_pure::DatasetBlock;
 use hdf5_pure::DatasetDataProducer;
@@ -134,6 +135,8 @@ fn core_types_keep_their_original_paths() {
     let _: Option<hdf5_pure::LengthWidth> = None::<hdf5_pure_format::LengthWidth>;
     let _: Option<hdf5_pure::MetadataCacheConfig> = None::<hdf5_pure_core::MetadataCacheConfig>;
     let _: Option<hdf5_pure::MetadataCacheStats> = None::<hdf5_pure_core::MetadataCacheStats>;
+    let _: Option<ContiguousStorage> = None::<hdf5_pure_engine::ContiguousStorage>;
+    let _: Option<hdf5_pure::PartialEdgeFiltering> = None::<hdf5_pure_engine::PartialEdgeFiltering>;
     fn require_core_source<T: hdf5_pure_core::Source + ?Sized>() {}
     fn require_facade_source<T: hdf5_pure::Source + ?Sized>() {
         require_core_source::<T>();
@@ -637,7 +640,7 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
         assert!(matches!(
             speeds.layout().unwrap(),
             Layout::Contiguous {
-                address: Some(_),
+                storage: ContiguousStorage::Allocated(_),
                 size: 12,
             }
         ));

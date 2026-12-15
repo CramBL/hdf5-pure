@@ -60,6 +60,7 @@ use test_util::object_header::v2::HeaderFlags;
 use test_util::widths::Widths;
 
 use super::common;
+use crate::ContiguousStorage;
 use crate::Layout;
 use crate::edit;
 use crate::edit::InvalidatedAddresses;
@@ -1987,8 +1988,8 @@ fn copied_subtrees_use_the_opened_signature(#[case] encoded_base: usize, #[case]
     assert!(matches!(
         file.dataset("copied/contiguous").unwrap().layout().unwrap(),
         Layout::Contiguous {
-            address: Some(_),
-            size: 16
+            storage: ContiguousStorage::Allocated(_),
+            size: 16,
         }
     ));
     assert_eq!(

@@ -77,13 +77,13 @@ fn repack_refuses_external_data_storage() {
     // The contiguous layout has an undefined data address.
     {
         let f = File::open(&src).unwrap();
-        assert!(matches!(
+        assert_eq!(
             f.dataset("d").unwrap().layout().unwrap(),
             hdf5_pure::Layout::Contiguous {
-                address: None,
-                size: 64
+                storage: hdf5_pure::ContiguousStorage::External,
+                size: 64,
             }
-        ));
+        );
     }
 
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap_err();
@@ -141,13 +141,13 @@ fn external_data_storage_still_reports_its_metadata() {
     let f = File::open(&src).unwrap();
     let d = f.dataset("d").unwrap();
     assert_eq!(d.shape().unwrap(), vec![N as u64]);
-    assert!(matches!(
+    assert_eq!(
         d.layout().unwrap(),
         hdf5_pure::Layout::Contiguous {
-            address: None,
-            size: 64
+            storage: hdf5_pure::ContiguousStorage::External,
+            size: 64,
         }
-    ));
+    );
     assert_eq!(d.datatype().unwrap().fixed_size().unwrap().get(), 4);
 }
 
@@ -207,10 +207,13 @@ fn no_write_reaches_an_external_dataset() {
             d.attrs().unwrap().get("tag"),
             Some(&hdf5_pure::AttrValue::I64(1))
         );
-        assert!(matches!(
+        assert_eq!(
             d.layout().unwrap(),
-            hdf5_pure::Layout::Contiguous { address: None, .. }
-        ));
+            hdf5_pure::Layout::Contiguous {
+                storage: hdf5_pure::ContiguousStorage::External,
+                size: 64,
+            }
+        );
     }
     let c = libhdf5::File::open(&src).unwrap();
     assert_eq!(

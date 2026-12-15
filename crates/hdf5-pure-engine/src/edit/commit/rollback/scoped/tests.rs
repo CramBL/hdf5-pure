@@ -15,6 +15,7 @@ use test_util::disk_log::IoOutcome;
 use test_util::disk_log::Synchronization;
 use test_util::temp::TempPath;
 
+use crate::ContiguousStorage;
 use crate::File;
 use crate::Layout;
 use crate::edit::SyncPolicy;
@@ -286,13 +287,13 @@ fn fixture(syncs: Arc<AtomicU64>, policy: SyncPolicy) -> (TempPath, WriteEngine,
     let address = {
         let file = File::open(&path).unwrap();
         let Layout::Contiguous {
-            address: Some(address),
+            storage: ContiguousStorage::Allocated(address),
             size: 12,
         } = file.dataset("data").unwrap().layout().unwrap()
         else {
             panic!("expected twelve contiguous value bytes")
         };
-        PhysicalAddress::new(address)
+        address
     };
     let mut engine = WriteEngine::open_sync_counting(&path, policy, syncs).unwrap();
     engine

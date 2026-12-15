@@ -62,8 +62,8 @@ fn repack_rejects_an_unallocated_contiguous_filter(#[case] optional: bool) {
     assert_eq!(
         source.dataset("d").unwrap().layout().unwrap(),
         crate::Layout::Contiguous {
-            address: None,
-            size: 136
+            storage: crate::ContiguousStorage::Unallocated,
+            size: 136,
         },
     );
     let dataset = source.dataset("d").unwrap();

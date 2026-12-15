@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::{
     AttrValue, DeflateLevel, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy, FormatError,
-    MaxExtent, UserblockSize, VlenStringReadOptions,
+    MaxExtent, PhysicalAddress, UserblockSize, VlenStringReadOptions,
 };
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_io::__private::{EmissionError, IoWriter};
@@ -16,7 +16,7 @@ use test_util::superblock;
 use super::super::*;
 use crate::Error;
 use crate::chunked_write::{ChunkMeta, ChunkProvider};
-use crate::layout_info::Layout;
+use crate::layout_info::{ContiguousStorage, Layout};
 use crate::test_data as convert;
 use crate::type_builders::{DatasetBlock, DatasetBuilderExt, DatasetDataProducer};
 
@@ -274,22 +274,22 @@ fn aggregated_creation_streams_final_addresses(
             assert_eq!(
                 file.dataset("first").unwrap().layout().unwrap(),
                 Layout::Contiguous {
-                    address: Some(first),
-                    size: 17
+                    storage: ContiguousStorage::Allocated(PhysicalAddress::new(first)),
+                    size: 17,
                 }
             );
             assert_eq!(
                 file.dataset("large").unwrap().layout().unwrap(),
                 Layout::Contiguous {
-                    address: Some(first + 17),
-                    size: 4_097
+                    storage: ContiguousStorage::Allocated(PhysicalAddress::new(first + 17)),
+                    size: 4_097,
                 }
             );
             assert_eq!(
                 file.dataset("last").unwrap().layout().unwrap(),
                 Layout::Contiguous {
-                    address: Some(first + 4_114),
-                    size: 19
+                    storage: ContiguousStorage::Allocated(PhysicalAddress::new(first + 4_114)),
+                    size: 19,
                 }
             );
             if persistent {

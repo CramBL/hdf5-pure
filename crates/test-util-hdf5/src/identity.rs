@@ -26,6 +26,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::RelativeAddress;
+use hdf5_pure_engine::ContiguousStorage;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private as format;
@@ -76,9 +77,13 @@ pub fn assert_contents(file: &File, fixture: Fixture, order: DatatypeByteOrder) 
             Fixture::CommittedDatatypeV1 => 8,
             Fixture::HardLinkUndo => 12,
         };
-        assert!(
-            matches!(dataset.layout().unwrap(), Layout::Contiguous { address: Some(_), size } if size == expected_size)
-        );
+        assert!(matches!(
+            dataset.layout().unwrap(),
+            Layout::Contiguous {
+                storage: ContiguousStorage::Allocated(_),
+                size,
+            } if size == expected_size
+        ));
     }
     if matches!(fixture, Fixture::HardLinkUndo) {
         let info = file.file_space_info().unwrap().unwrap();

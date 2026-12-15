@@ -32,6 +32,7 @@ use test_util::temp;
 use test_util::widths::Widths;
 use test_util_hdf5::global_heap_fixture;
 
+use crate::ContiguousStorage;
 use crate::Error;
 use crate::File;
 use crate::FileBuilder;
@@ -426,13 +427,13 @@ fn contiguous_extent(path: &Path, dataset: &str) -> Range<u64> {
     let file = File::from_bytes(std::fs::read(path).unwrap()).unwrap();
     let layout = file.dataset(dataset).unwrap().layout().unwrap();
     let Layout::Contiguous {
-        address: Some(address),
+        storage: ContiguousStorage::Allocated(address),
         size,
     } = layout
     else {
         panic!("expected allocated contiguous storage, got {layout:?}");
     };
-    address..address + size
+    address.get()..address.get() + size
 }
 
 fn ownership_chain(depth: usize, leaf: &[Message]) -> Vec<u8> {

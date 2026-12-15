@@ -2106,7 +2106,7 @@ pub(super) struct FlatDataset {
     pub(super) ds: Dataspace,
     pub(super) storage: PreparedElements,
     /// The logical byte length of all elements, including unwritten values.
-    extent: u64,
+    pub(super) extent: u64,
     pub(super) attrs: Vec<hdf5_pure_format::__private::AttributeMessage>,
     /// Storage options used by the shared chunk writer.
     pub(super) chunk_options: ChunkOptions,

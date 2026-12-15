@@ -5,6 +5,7 @@ use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_engine::ContiguousStorage;
 use hdf5_pure_engine::Error;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileBuilder;
@@ -219,9 +220,9 @@ fn lifecycle(case: Case) {
                 .unwrap()
             {
                 Layout::Contiguous {
-                    address: Some(address),
+                    storage: ContiguousStorage::Allocated(address),
                     size,
-                } => address..address + size,
+                } => address.get()..address.get() + size,
                 layout => panic!("unexpected scratch layout: {layout:?}"),
             }
         })
@@ -258,7 +259,7 @@ fn lifecycle(case: Case) {
     file.commit().unwrap();
     case.verify(&file, Phase::Reuse);
     let Layout::Contiguous {
-        address: Some(address),
+        storage: ContiguousStorage::Allocated(address),
         size,
     } = file.dataset("holes/replacement").unwrap().layout().unwrap()
     else {
@@ -266,7 +267,8 @@ fn lifecycle(case: Case) {
     };
     assert_eq!(size, 128);
     assert!(sections.sections().iter().any(|section| {
-        section.address().get() <= address && address + size <= section.end_address().get()
+        section.address().get() <= address.get()
+            && address.get() + size <= section.end_address().get()
     }));
     file.close().unwrap();
     let file = case.open_read(&path, 65_536).unwrap();

@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::FileSpaceStrategy;
-use hdf5_pure_engine::{File, Layout};
+use hdf5_pure_engine::{ContiguousStorage, File, Layout};
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
@@ -103,9 +103,9 @@ pub fn raw_extents(file: &File, dataset: &str) -> Vec<Range<u64>> {
     let dataset = file.dataset(dataset).unwrap();
     match dataset.layout().unwrap() {
         Layout::Contiguous {
-            address: Some(address),
+            storage: ContiguousStorage::Allocated(address),
             size,
-        } => std::iter::once(address..address + size).collect(),
+        } => std::iter::once(address.get()..address.get() + size).collect(),
         Layout::Chunked { .. } => dataset
             .chunks()
             .unwrap()
@@ -125,13 +125,13 @@ pub fn raw_extents(file: &File, dataset: &str) -> Vec<Range<u64>> {
 pub fn contiguous_extent(file: &File, path: &str) -> Range<u64> {
     let layout = file.dataset(path).unwrap().layout().unwrap();
     let Layout::Contiguous {
-        address: Some(address),
+        storage: ContiguousStorage::Allocated(address),
         size,
     } = layout
     else {
         panic!("expected allocated contiguous storage, got {layout:?}");
     };
-    address..address + size
+    address.get()..address.get() + size
 }
 
 /// Returns the allocated byte range of a contiguous dataset opened by the C library.

@@ -894,6 +894,7 @@ fn numeric_lifecycle(
                     Index::Finite(FiniteChunkIndex::Single) => ChunkIndex::SingleChunk,
                     Index::Finite(FiniteChunkIndex::Fixed) => ChunkIndex::FixedArray,
                 },
+                partial_edge_filtering: crate::PartialEdgeFiltering::Apply,
             }
         );
         assert_eq!(series.maxshape().unwrap(), Some(vec![index.maximum()]));

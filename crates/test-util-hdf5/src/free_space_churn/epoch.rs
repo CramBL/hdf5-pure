@@ -498,7 +498,9 @@ fn validate_dataset(
         (
             Some(expected_chunk_shape),
             Some(expected_index),
-            Layout::Chunked { chunk_shape, index },
+            Layout::Chunked {
+                chunk_shape, index, ..
+            },
         ) => {
             assert_eq!(chunk_shape, expected_chunk_shape);
             assert_eq!(index, expected_index);
