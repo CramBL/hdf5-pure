@@ -216,9 +216,9 @@ impl Object {
     ///
     /// # Errors
     ///
-    /// Propagates errors from [`Datatype::element_size`].
+    /// Propagates errors from [`Datatype::stored_size`].
     pub fn committed(datatype: Datatype) -> Result<Self, FormatError> {
-        datatype.element_size()?;
+        let _ = datatype.stored_size(OffsetWidth::Eight)?;
         Ok(Self::new(Kind::Committed(datatype), Vec::new(), Vec::new()))
     }
 

@@ -224,7 +224,7 @@ fn test_variable_length_string_utf8() {
         Datatype::VariableLength(VariableLengthType::String(string)) => {
             assert_eq!(string.padding(), StringPadding::NullTerminate);
             assert_eq!(string.charset(), CharacterSet::Utf8);
-            assert_eq!(string.base_type().type_size(), 1);
+            assert_eq!(string.base_type().fixed_size().unwrap().get(), 1);
         }
         _ => panic!("expected VariableLength"),
     }
@@ -238,7 +238,7 @@ fn test_variable_length_sequence_f32() {
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
     match dt {
         Datatype::VariableLength(VariableLengthType::Sequence(sequence)) => {
-            assert_eq!(sequence.element_type().type_size(), 4);
+            assert_eq!(sequence.element_type().fixed_size().unwrap().get(), 4);
         }
         _ => panic!("expected VariableLength"),
     }

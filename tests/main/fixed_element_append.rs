@@ -106,7 +106,7 @@ fn incompatible_fixed_appends_preserve_file<T: H5Element>(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("mismatch.h5");
     let mut builder = FileBuilder::new();
-    let raw = vec![0; datatype.type_size() as usize * 2];
+    let raw = vec![0; datatype.fixed_size().unwrap().get() as usize * 2];
     builder
         .create_dataset("values")
         .with_raw_data(datatype.clone(), raw.clone(), 2)

@@ -41,10 +41,8 @@ impl<'a> ChunkedGeometry<'a> {
     /// dataspace is not simple with a consistent nonzero rank, the chunk dimensions have the
     /// wrong rank or include zero, the layout's element size differs from the datatype's,
     /// the maximum dimensions are invalid, or the chunk byte count exceeds [`u64::MAX`].
-    /// Returns [`FormatError::ZeroSizedDatatype`] if the datatype occupies zero bytes per
-    /// element, or [`FormatError::ValueTooLargeForPlatform`] if its element size exceeds
-    /// [`usize::MAX`]. Propagates stored-element-size errors from
-    /// [`datatype::stored_element_size`].
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the element size exceeds
+    /// [`usize::MAX`], and propagates errors from [`datatype::stored_element_size`].
     pub fn new(
         datatype: &Datatype,
         dataspace: &'a Dataspace,
@@ -83,7 +81,8 @@ impl<'a> ChunkedGeometry<'a> {
     /// let geometry = format::ChunkedGeometry::with_offset_width(
     ///     OffsetWidth::Two, &datatype, &dataspace, &layout,
     /// )?;
-    /// assert_eq!(datatype.type_size(), 16);
+    /// assert_eq!(datatype.fixed_size(), None);
+    /// assert_eq!(datatype.stored_size(OffsetWidth::Eight)?.get(), 16);
     /// assert_eq!(geometry.element_size.get(), 10);
     /// assert_eq!(geometry.raw_size, 40);
     /// # Ok::<(), FormatError>(())
@@ -361,7 +360,8 @@ mod tests {
             ChunkedGeometry::with_offset_width(offsets, &datatype, &dataspace, &layout).unwrap();
         assert_eq!(geometry.element_size.get() as u64, stored_size);
         assert_eq!(geometry.raw_size, 8 * stored_size);
-        assert_eq!(datatype.type_size(), 16);
+        assert_eq!(datatype.fixed_size(), None);
+        assert_eq!(datatype.stored_size(OffsetWidth::Eight).unwrap().get(), 16);
     }
 
     #[rstest]

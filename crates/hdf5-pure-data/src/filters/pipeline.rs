@@ -1,26 +1,27 @@
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
-use hdf5_pure_core::{Datatype, FormatError};
+use hdf5_pure_core::{Datatype, FormatError, OffsetWidth};
 use hdf5_pure_filter::__private::{ChunkContext, FilterScratch};
 use hdf5_pure_format::__private::FilterPipeline;
 use hdf5_pure_metadata::__private::FilterStepsRef;
 
 use crate::scaleoffset;
 
-/// Derives a [`ChunkContext`] from `datatype` and `chunk_dims`.
+/// Derives a [`ChunkContext`] from `datatype`, `chunk_dims`, and `offset_width`.
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::ZeroSizedDatatype`] if `datatype` occupies zero bytes per element.
+/// Propagates errors from [`Datatype::stored_size`].
 pub fn chunk_context_from_datatype<'a>(
     chunk_dims: &'a [u64],
     datatype: &Datatype,
+    offset_width: OffsetWidth,
 ) -> Result<ChunkContext<'a>, FormatError> {
     Ok(chunk_context_from_stored_datatype(
         chunk_dims,
         datatype,
-        datatype.element_size()?,
+        datatype.stored_size(offset_width)?,
     ))
 }
 

@@ -630,7 +630,7 @@ fn datatype_inspection_resolves_shared_fields_once(#[case] reject: bool) {
     let inspected = Cell::new(0);
     let mut inspect = |datatype: &Datatype| {
         inspected.set(inspected.get() + 1);
-        assert_eq!(datatype.type_size(), 4);
+        assert_eq!(datatype.fixed_size().unwrap().get(), 4);
         if reject {
             Err(FormatError::ResourceLimit {
                 limit: 0,

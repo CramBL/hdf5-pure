@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Datatype::stored_size` and the offset-independent fixed-size query return the nonzero element
+  size of a `Datatype` in bytes, using the supplied `OffsetWidth` for variable-length descriptors
+  and arrays of them.
 - `Datatype` implements `From` for each of its twelve variant payload types, and `Datatype` and
   the related compound, enumeration, and variable-length types implement `Eq`.
 - `EnumMember::from_bytes` constructs an enumeration member from a byte slice, storing values up
@@ -168,6 +171,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- **Breaking:** `Datatype::type_size` and `Datatype::element_size` are removed.
 - **Breaking:** `FixedPointLayout::precision` is removed
   ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - **Breaking:** `FloatingPointType::new` is removed

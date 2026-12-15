@@ -6,7 +6,7 @@ use core::ops::Range;
 
 use hdf5_pure_core::{__private, Datatype, ReferenceKind, VariableLengthType};
 
-use super::{references, stored_size};
+use super::references;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::variable_length_descriptor::VariableLengthDescriptor;
@@ -259,13 +259,15 @@ impl DatatypeSlots {
                 (8, Some(SlotGroup::field(8, 1)))
             }
             Datatype::VariableLength(variable) if matches!(kind, SlotKind::VariableLength) => {
-                let size = stored_size::stored_type_size(datatype, offset_width)?;
+                let size = datatype.stored_size(offset_width)?.get();
                 let multiplier = match variable {
                     VariableLengthType::String(_) => 1,
                     VariableLengthType::Sequence(sequence) => {
-                        let size: usize =
-                            stored_size::stored_type_size(sequence.element_type(), offset_width)?
-                                .narrow()?;
+                        let size: usize = sequence
+                            .element_type()
+                            .stored_size(offset_width)?
+                            .get()
+                            .narrow()?;
                         size.max(1)
                     }
                 };
@@ -366,7 +368,7 @@ impl DatatypeSlots {
                 {
                     return Ok(None);
                 }
-                (datatype.type_size(), None)
+                (datatype.stored_size(offset_width)?.get(), None)
             }
         };
         Ok(Some(Self { size, slots }))

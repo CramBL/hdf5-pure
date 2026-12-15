@@ -7,7 +7,7 @@ use std::path::Path;
 use hdf5_pure::{
     ArrayType, AttrValue, ComplexType, CompoundTypeBuilder, DType, Datatype, DatatypeByteOrder,
     Error, File, FileAccessProperties, FileBuilder, FileLocking, FloatingPointType, FormatError,
-    LibVer, RepackOptions, VariableLengthType,
+    LibVer, OffsetWidth, RepackOptions, VariableLengthType,
 };
 use libhdf5::Datatype as NativeDatatype;
 use libhdf5::file::LibraryVersion;
@@ -304,7 +304,7 @@ fn native_complex_preserves_native_dataset_and_attribute_values(
         assert_eq!(dataset.read_raw().unwrap(), component.values());
         assert_eq!(
             dataset.element_size().unwrap(),
-            u64::from(expected.type_size())
+            u64::from(expected.fixed_size().unwrap().get())
         );
         assert_eq!(
             dataset.attr_datatypes().unwrap(),
@@ -814,7 +814,7 @@ fn pure_array(base: Datatype, count: u32) -> Datatype {
 }
 
 fn pure_compound(base: Datatype) -> Datatype {
-    CompoundTypeBuilder::with_size(base.type_size())
+    CompoundTypeBuilder::with_size(base.stored_size(OffsetWidth::Eight).unwrap().get())
         .field("value", 0, base)
         .build()
         .unwrap()

@@ -55,7 +55,7 @@ fn typed_byte_arrays_reject_incompatible_datatypes(
     let mut builder = FileBuilder::new();
     builder.create_dataset("values").with_raw_data(
         datatype.clone(),
-        vec![0; datatype.type_size() as usize * count],
+        vec![0; datatype.fixed_size().unwrap().get() as usize * count],
         count as u64,
     );
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();

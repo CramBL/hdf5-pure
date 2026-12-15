@@ -396,7 +396,7 @@ fn observe_pure(
     );
     assert_eq!(
         dataset.element_size().unwrap(),
-        u64::from(expected.type_size())
+        u64::from(expected.fixed_size().unwrap().get())
     );
     assert_eq!(dataset.read_raw().unwrap(), shape.values());
     if attribute {

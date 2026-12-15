@@ -6668,7 +6668,7 @@ the same commit to replace it",
 
         let n0 = ds.dimensions().first().copied().unwrap_or(1);
         let rows = typed_window_rows(&dl, &ds, elem_size)?.get();
-        if n0 <= rows || decoded_width != dt.type_size() {
+        if n0 <= rows || decoded_width != spec.element_size()?.get() {
             // No reservation here: the decoder sizes the output from the bytes it
             // was handed, which is exact.
             let mut out = Vec::new();
@@ -6941,12 +6941,10 @@ the same commit to replace it",
             }
             .into());
         }
-        let element_size = base_type.type_size() as usize;
-        if element_size == 0 {
-            return Err(
-                FormatError::VlDataError("non-string VL base type has zero size".into()).into(),
-            );
-        }
+        let element_size = base_type
+            .stored_size(self.file.widths.offsets)?
+            .get()
+            .to_usize()?;
         let count = self.dataspace()?.element_count()?;
         data::check_vlen_element_limit(options, count)?;
         let raw = self.read_raw()?;
@@ -7658,10 +7656,14 @@ the same commit to replace it",
     ///   undefined reference, or does not point at a group or dataset.
     pub fn dereference(&self) -> Result<Vec<Object>, Error> {
         let dt = self.datatype()?;
-        if !matches!(
-            dt,
-            Datatype::Reference(reference) if reference.kind() == ReferenceKind::Object
-        ) {
+        let Datatype::Reference(reference) = dt else {
+            return Err(FormatError::TypeMismatch {
+                expected: "object reference",
+                actual: "non-reference datatype",
+            }
+            .into());
+        };
+        if reference.kind() != ReferenceKind::Object {
             return Err(FormatError::TypeMismatch {
                 expected: "object reference",
                 actual: "non-reference datatype",
@@ -7670,7 +7672,7 @@ the same commit to replace it",
         }
         // An object reference stores an 8-byte object-header address. Refuse a
         // sub-address-width element rather than read a truncated address.
-        let elem_size = dt.type_size().to_usize()?;
+        let elem_size = reference.size().get().to_usize()?;
         if elem_size < 8 {
             return Err(FormatError::TypeMismatch {
                 expected: "8-byte object reference",

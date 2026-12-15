@@ -153,7 +153,7 @@ fn leaf_messages_retain_versions_and_properties(
     assert_eq!(message.to_datatype().unwrap(), expected);
     assert_eq!(
         message.stored_size(OffsetWidth::Four).unwrap(),
-        expected.type_size()
+        expected.stored_size(OffsetWidth::Four).unwrap().get()
     );
 }
 
@@ -252,7 +252,7 @@ fn modern_containers_retain_legal_version_mixtures(
     assert_eq!(message.version(), version);
     assert_eq!(message.properties(), &properties);
     assert_eq!(
-        message.to_datatype().unwrap().type_size(),
+        message.to_datatype().unwrap().fixed_size().unwrap().get(),
         if class == Container::Array { 4 } else { 2 }
     );
 }
@@ -335,7 +335,10 @@ fn complex_nodes_retain_the_component_version(#[values(1, 2, 3, 4, 5)] raw: u8) 
     let message = DatatypeMessage::new(DatatypeVersion::Five, properties.clone()).unwrap();
     assert_eq!(message.properties(), &properties);
     assert_eq!(message.version(), DatatypeVersion::Five);
-    assert_eq!(message.to_datatype().unwrap().type_size(), 8);
+    assert_eq!(
+        message.to_datatype().unwrap().fixed_size().unwrap().get(),
+        8
+    );
 }
 
 #[rstest]

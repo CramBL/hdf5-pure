@@ -184,7 +184,7 @@ fn embedded_members_refer_to_their_collections(
         .iter()
         .map(|_| fixture.collection(&[Object::new(1, b"alpha"), Object::new(2, b"beta")]))
         .collect();
-    let mut element = vec![0; datatype.type_size() as usize];
+    let mut element = vec![0; datatype.stored_size(OffsetWidth::Eight).unwrap().get() as usize];
     let elements: Vec<u8> = [1, 2]
         .into_iter()
         .flat_map(|index| {

@@ -222,8 +222,8 @@ fn deprecated_address_aliases_match_relative_address_types() {
 
 #[test]
 fn existing_error_signatures_and_shapes_compile() {
-    fn element_size(datatype: &Datatype) -> Result<NonZeroU32, FormatError> {
-        datatype.element_size()
+    fn stored_size(datatype: &Datatype) -> Result<NonZeroU32, FormatError> {
+        datatype.stored_size(hdf5_pure::OffsetWidth::Eight)
     }
     fn display_and_clone<T: core::fmt::Display + Clone>(value: &T) -> String {
         value.clone().to_string()
@@ -233,7 +233,10 @@ fn existing_error_signatures_and_shapes_compile() {
         hdf5_pure::StringPadding::NullPad,
         hdf5_pure::CharacterSet::Utf8,
     ));
-    assert_eq!(element_size(&datatype).unwrap().get(), datatype.type_size());
+    assert_eq!(
+        stored_size(&datatype).unwrap(),
+        datatype.fixed_size().unwrap()
+    );
     assert_eq!(display_and_clone(&datatype), "string[4] utf8 null-pad");
     let fixed = FixedPointType::i16().layout();
     assert_eq!(fixed.bit_precision().get(), 16);
@@ -246,7 +249,7 @@ fn existing_error_signatures_and_shapes_compile() {
     let integer = Datatype::FixedPoint(
         FixedPointType::from_layout(2, hdf5_pure::DatatypeByteOrder::LittleEndian, fixed).unwrap(),
     );
-    assert_eq!(integer.element_size().unwrap().get(), 2);
+    assert_eq!(integer.fixed_size().unwrap().get(), 2);
     assert_eq!(
         hdf5_pure::DatatypeByteOrder::BigEndian,
         hdf5_pure_core::DatatypeByteOrder::BigEndian

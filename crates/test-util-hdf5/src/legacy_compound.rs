@@ -32,12 +32,12 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
     let dataset = file.dataset("data").unwrap();
     let datatype = dataset.datatype().unwrap();
     assert_eq!(datatype, array_compound(order));
-    assert_eq!(datatype.type_size(), 16);
+    assert_eq!(datatype.fixed_size().unwrap().get(), 16);
     let Datatype::Compound(compound) = &datatype else {
         panic!("expected compound, got {datatype:?}");
     };
     let members = compound.members();
-    assert_eq!(members[0].datatype().type_size(), 16);
+    assert_eq!(members[0].datatype().fixed_size().unwrap().get(), 16);
     assert_eq!(dataset.shape().unwrap(), [1]);
     let raw = dataset.read_raw().unwrap();
     let expected: Vec<_> = [11i32, 22, 33, 44]

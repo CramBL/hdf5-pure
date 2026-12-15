@@ -7,6 +7,7 @@ use hdf5_pure_core::ArrayType;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FillTime;
+use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_core::StringPadding;
@@ -53,7 +54,7 @@ impl Form {
         datatype: &Datatype,
         elements: &[u8],
     ) -> Vec<Message> {
-        let element_size = datatype.type_size() as usize;
+        let element_size = datatype.stored_size(OffsetWidth::Eight).unwrap().get() as usize;
         let count = (elements.len() / element_size) as u64;
         let space = dataspace::v2(
             1,

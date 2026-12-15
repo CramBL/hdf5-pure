@@ -451,7 +451,9 @@ fn tuple_compound_size_overflow_reports_the_fixed_representation() {
     assert_eq!(
         <(MaxWidthField,) as H5Compound>::datatype()
             .unwrap()
-            .type_size(),
+            .fixed_size()
+            .unwrap()
+            .get(),
         u32::MAX
     );
     let err = <(MaxWidthField, u8) as H5Compound>::datatype().unwrap_err();

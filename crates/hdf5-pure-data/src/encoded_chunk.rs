@@ -805,7 +805,7 @@ fn pipeline_is_lossy(pipeline: &FilterPipeline) -> bool {
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::{
-        Datatype, DatatypeByteOrder, FillTime, FloatingPointLayout, FloatingPointType,
+        Datatype, DatatypeByteOrder, FillTime, FloatingPointLayout, FloatingPointType, OffsetWidth,
     };
     use hdf5_pure_filter::__private::{
         FILTER_SCALEOFFSET, FILTER_SHUFFLE, FillAvailability, ScaleOffset,
@@ -1103,7 +1103,8 @@ mod tests {
             )
             .unwrap(),
         );
-        let ctx = filters::chunk_context_from_datatype(&[4], &datatype).unwrap();
+        let ctx =
+            filters::chunk_context_from_datatype(&[4], &datatype, OffsetWidth::Eight).unwrap();
         let pipeline = lossy_float_scale_offset(ctx);
         let partial = usize::try_from(current_dim % 4).unwrap();
         let added = usize::try_from(new_dim - current_dim).unwrap();
@@ -1264,7 +1265,8 @@ mod tests {
             )
             .unwrap(),
         );
-        let ctx = filters::chunk_context_from_datatype(&[4], &datatype).unwrap();
+        let ctx =
+            filters::chunk_context_from_datatype(&[4], &datatype, OffsetWidth::Eight).unwrap();
         let pipeline = lossy_float_scale_offset(ctx);
         let mut scratch = FilterScratch::new();
         let encoded = EncodedSingleAppendChunk::encode(

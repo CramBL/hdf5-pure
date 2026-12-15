@@ -1,4 +1,6 @@
-use hdf5_pure_core::{ComplexType, Datatype, DatatypeByteOrder, FloatingPointType, FormatError};
+use hdf5_pure_core::{
+    ComplexType, Datatype, DatatypeByteOrder, FloatingPointType, FormatError, OffsetWidth,
+};
 use rstest::rstest;
 
 #[rstest]
@@ -21,8 +23,11 @@ fn native_complex_preserves_component_and_element_size(
     assert_eq!(complex.component(), component);
     assert_eq!(complex.size().get(), size);
     let datatype = Datatype::Complex(complex);
-    assert_eq!(datatype.type_size(), size);
-    assert_eq!(datatype.element_size().unwrap().get(), size);
+    assert_eq!(datatype.fixed_size().unwrap().get(), size);
+    assert_eq!(
+        datatype.stored_size(OffsetWidth::Eight).unwrap().get(),
+        size
+    );
     assert_eq!(datatype.to_string(), display);
 }
 

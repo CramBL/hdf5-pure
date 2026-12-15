@@ -115,7 +115,7 @@ impl PreparedDataset {
                 return Err(FormatError::DatasetProducerSchemaMismatch);
             }
         }
-        let width = dt.element_size()?;
+        let width = dt.stored_size(OffsetWidth::Eight)?;
         let element_size = width.narrow::<NonZeroUsize>()?;
         if shape.len() > usize::from(MAX_DATASET_RANK) {
             return Err(FormatError::DatasetRankUnsupported {

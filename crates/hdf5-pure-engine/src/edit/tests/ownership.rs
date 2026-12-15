@@ -195,7 +195,7 @@ fn a_malformed_live_collection_is_an_error() {
         "a",
         &format::serialize_datatype(&global_heap_fixture::object_reference()).unwrap(),
         &dataspace::scalar(),
-        &vec![0; global_heap_fixture::object_reference().type_size() as usize],
+        &vec![0; global_heap_fixture::object_reference().fixed_size().unwrap().get() as usize],
     )
     .build(),
 )])]

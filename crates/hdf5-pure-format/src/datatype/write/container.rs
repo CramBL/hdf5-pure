@@ -20,10 +20,10 @@ use crate::datatype::message::decode::COMPLEX_HOMOGENEOUS_BIT;
 use crate::datatype::message::name_layout::{NAME_ALIGNMENT, NameLayout};
 use crate::datatype::message::representation;
 use crate::datatype::nesting::MessageDepth;
+use crate::datatype::string;
 use crate::datatype::variable_length::{
     VARIABLE_LENGTH_PADDING_SHIFT, VARIABLE_LENGTH_SEQUENCE, VARIABLE_LENGTH_STRING,
 };
-use crate::datatype::{stored_size, string};
 
 /// Borrowed container fields shared by canonical and retained encoding.
 pub(super) enum ContainerProperties<'a> {
@@ -314,7 +314,7 @@ impl CompoundMembers<'_> {
                 Err(error) => {
                     // Check the canonical member's bounds before returning its encoding error.
                     if let Description::Canonical(datatype) = child {
-                        let size = stored_size::stored_type_size(datatype, plan.offset_width())?;
+                        let size = datatype.stored_size(plan.offset_width())?.get();
                         layout.member_end(offset, size, || Ok(name.clone()))?;
                     }
                     return Err(error);

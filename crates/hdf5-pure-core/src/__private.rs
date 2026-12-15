@@ -14,7 +14,7 @@ pub use crate::datatype::compound::CheckedCompoundBuilder;
 pub use crate::datatype::enumeration::{enumeration_base_offsets, enumeration_from_stored_parts};
 pub use crate::datatype::opaque::opaque_from_decoded;
 pub use crate::datatype::stored_size::{
-    DatatypeOffsets, array_type_size, stored_type_size, variable_length_descriptor_size,
+    DatatypeOffsets, array_type_size, variable_length_descriptor_size,
 };
 pub use crate::display::DISPLAY_MAX_MEMBERS;
 pub use crate::display::Dims;

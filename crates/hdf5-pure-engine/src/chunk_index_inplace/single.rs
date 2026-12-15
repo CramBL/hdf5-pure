@@ -177,7 +177,11 @@ impl SingleIndex {
             .record
             .map(|record| self.capture(file, record))
             .transpose()?;
-        let context = filters::chunk_context_from_datatype(spatial, datatype)?;
+        let context = filters::chunk_context_from_datatype(
+            spatial,
+            datatype,
+            file.format().widths().offsets,
+        )?;
         let mut scratch = FilterScratch::new();
         let live_prefix = self
             .record

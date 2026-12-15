@@ -146,7 +146,7 @@ fn staged_dataset_metadata_respects_filter_availability(
         let meta = e.staged_dataset_meta(&ObjectPathBuf::parse("col")).unwrap();
         assert_eq!(meta.dimensions, vec![4]);
         assert_eq!(meta.maxshape, Some(vec![MaxExtent::unlimited()]));
-        assert_eq!(meta.datatype.type_size(), 4);
+        assert_eq!(meta.datatype.fixed_size().unwrap().get(), 4);
         assert!(meta.chunked);
         assert_eq!(meta.filters, vec![(expected, false)]);
     }

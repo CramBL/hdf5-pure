@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use byteorder::{ByteOrder, LittleEndian};
 use hdf5_pure_core::{
     ComplexType, CompoundMember, Datatype, DatatypeByteOrder, DatatypeMemberName,
-    FloatingPointType, FormatError, VariableLengthType,
+    FloatingPointType, FormatError, OffsetWidth, VariableLengthType,
 };
 use rstest::rstest;
 
@@ -63,8 +63,11 @@ fn native_complex_preserves_component_layout_and_message_extent(
     assert_eq!(complex.component(), expected_component);
     assert_eq!(complex.component().layout(), expected_component.layout());
     assert_eq!(complex.size().get(), component_size * 2);
-    assert_eq!(datatype.type_size(), component_size * 2);
-    assert_eq!(datatype.element_size().unwrap().get(), component_size * 2);
+    assert_eq!(datatype.fixed_size().unwrap().get(), component_size * 2);
+    assert_eq!(
+        datatype.stored_size(OffsetWidth::Eight).unwrap().get(),
+        component_size * 2
+    );
     assert_eq!(actual_consumed, consumed);
     assert_eq!(actual_consumed, 28);
     assert_eq!(

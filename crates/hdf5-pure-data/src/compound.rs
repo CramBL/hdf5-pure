@@ -114,7 +114,10 @@ pub fn encode_complex_pairs<T: ComplexComponent>(data: &[(T, T)]) -> (Datatype, 
 )]
 fn complex_pair_datatype<T: ComplexComponent>() -> Datatype {
     let component = T::datatype();
-    let width = component.type_size();
+    let width = component
+        .fixed_size()
+        .expect("complex component is fixed-size")
+        .get();
     let size = NonZeroU32::new(width * 2).expect("complex component size is nonzero");
     Datatype::Compound(
         CompoundType::new(
@@ -194,7 +197,7 @@ mod tests {
     fn encode_and_decode_slice_round_trip_tuples() {
         let values: Vec<(i8, u64, f32)> = vec![(-5, 42, 1.5), (127, u64::MAX, -0.25)];
         let (datatype, raw) = compound::encode_compound_slice(&values).unwrap();
-        assert_eq!(datatype.type_size(), 13);
+        assert_eq!(datatype.fixed_size().unwrap().get(), 13);
         assert_eq!(raw.len(), 26);
         let decoded: Vec<(i8, u64, f32)> =
             compound::decode_compound_slice(&datatype, &raw).unwrap();

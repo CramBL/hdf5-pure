@@ -11,6 +11,7 @@ use hdf5_pure::DeflateLevel;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FormatError;
+use hdf5_pure::OffsetWidth;
 use hdf5_pure::ReadSeekSource;
 use hdf5_pure::Source;
 use hdf5_pure::StringPadding;
@@ -323,7 +324,12 @@ fn vlen_strings_multidim_window_slices_by_row() {
 
         // Lockstep with the raw path: the string count of a window equals the
         // number of elements `read_raw_rows` reads for the same window.
-        let elem = ds.datatype().unwrap().type_size() as usize;
+        let elem = ds
+            .datatype()
+            .unwrap()
+            .stored_size(OffsetWidth::Eight)
+            .unwrap()
+            .get() as usize;
         for (start, count) in [(0u64, 1u64), (1, 1), (2, 1), (0, 2), (1, 2), (0, 3)] {
             let n_strings = ds.read_string_rows(start, count).unwrap().len();
             let n_raw_elems = ds.read_raw_rows(start, count).unwrap().len() / elem;

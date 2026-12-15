@@ -3,6 +3,7 @@ use hdf5_pure_core::ComplexType;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::FloatingPointType;
+use hdf5_pure_core::OffsetWidth;
 use rstest::rstest;
 
 use super::super::test_util as repack_test_util;
@@ -36,7 +37,8 @@ fn native_complex_attribute_repack_honors_explicit_content_ceilings(
     };
     let mut message = type_builders::build_attr_message("complex", &AttrValue::I32(0)).unwrap();
     message.datatype = datatype.clone();
-    message.raw_data = vec![0; usize::try_from(datatype.type_size()).unwrap()];
+    message.raw_data =
+        vec![0; usize::try_from(datatype.stored_size(OffsetWidth::Eight).unwrap().get()).unwrap()];
     let mut builder = FileBuilder::new();
     let mut group = builder.create_group("group");
     let dataset = builder.create_dataset("data").with_i32_data(&[1]);
