@@ -7,7 +7,7 @@ use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_engine::File;
-use hdf5_pure_engine::FreeSections;
+use hdf5_pure_engine::FreeSection;
 use hdf5_pure_engine::FreeSpaceManagerRole;
 use hdf5_pure_engine::PersistedFreeSections;
 use hdf5_pure_format::__private as format;
@@ -112,7 +112,7 @@ pub fn assert_persisted_sections(path: &Path) {
         reader.superblock().eof_address().get() - reader.superblock().base_address().get();
     let rust = report
         .as_ref()
-        .map(|report| section_pairs(report.free_sections()))
+        .map(|report| section_pairs(report.sections()))
         .unwrap_or_default();
     if let Some(report) = &report {
         assert_manager_sections(&reader, report, &bytes);
@@ -131,11 +131,14 @@ pub fn assert_persisted_sections(path: &Path) {
     let (c_bytes, _) = c_sizes(&file).unwrap();
     assert_eq!(rust.bytes(), c_bytes, "H5Fget_freespace; {path:?}");
     if let Some(report) = report {
-        let all = report.free_sections();
-        assert_eq!(all.section_count(), c.sections().len(), "count; {path:?}");
-        assert_eq!(all.free_bytes(), c.bytes(), "section bytes; {path:?}");
         assert_eq!(
-            all.section_count(),
+            report.section_count(),
+            c.sections().len(),
+            "count; {path:?}"
+        );
+        assert_eq!(report.free_bytes(), c.bytes(), "section bytes; {path:?}");
+        assert_eq!(
+            report.section_count(),
             report
                 .managers()
                 .iter()
@@ -144,7 +147,7 @@ pub fn assert_persisted_sections(path: &Path) {
             "manager section counts; {path:?}"
         );
         assert_eq!(
-            all.free_bytes(),
+            report.free_bytes(),
             report
                 .managers()
                 .iter()
@@ -161,10 +164,11 @@ pub fn assert_persisted_sections(path: &Path) {
 }
 
 /// Checks stored coordinates and returns address-length pairs for comparison.
-pub(super) fn section_pairs(sections: &FreeSections<RelativeAddress>) -> Vec<(u64, u64)> {
+pub(super) fn section_pairs<'a>(
+    sections: impl IntoIterator<Item = &'a FreeSection<RelativeAddress>>,
+) -> Vec<(u64, u64)> {
     sections
-        .sections()
-        .iter()
+        .into_iter()
         .map(|section| {
             let _: RelativeAddress = section.address();
             (section.address().get(), section.length().get())

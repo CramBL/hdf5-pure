@@ -33,7 +33,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
     builder.write(&path).unwrap();
     let file = File::open(&path).unwrap();
     let free = file.persisted_free_sections().unwrap().unwrap();
-    assert_eq!(free.free_sections().section_count() > 0, has_manager);
+    assert_eq!(free.section_count() > 0, has_manager);
     drop(file);
     let file = File::open_rw(&path).unwrap();
     assert_eq!(file.file_size(), std::fs::metadata(&path).unwrap().len());

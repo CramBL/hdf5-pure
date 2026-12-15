@@ -236,14 +236,14 @@ fn lifecycle(case: Case) {
     let reclaimed = case.observe(&file).unwrap();
     assert!(reclaimed.reusable_sections > 0 && reclaimed.reusable_bytes > 0);
     assert!(reclaimed.manager_bytes > 0);
-    let sections = file
+    let sections: Vec<_> = file
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
-        .clone();
-    let free = sections
         .sections()
+        .copied()
+        .collect();
+    let free = sections
         .iter()
         .map(|section| (section.address().get(), section.length().get()))
         .collect::<Vec<_>>();
@@ -266,7 +266,7 @@ fn lifecycle(case: Case) {
         panic!("replacement is not allocated contiguous storage")
     };
     assert_eq!(size, 128);
-    assert!(sections.sections().iter().any(|section| {
+    assert!(sections.iter().any(|section| {
         section.address().get() <= address.get()
             && address.get() + size <= section.end_address().get()
     }));
@@ -279,7 +279,6 @@ fn lifecycle(case: Case) {
         file.persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .free_bytes()
     );
     file.close().unwrap();

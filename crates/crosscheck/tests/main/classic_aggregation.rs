@@ -51,20 +51,21 @@ fn libhdf5_recovers_and_reuses_new_file_aggregate_spare(
     builder.write(&path).unwrap();
     let file = File::open(&path).unwrap();
     let sections = file.persisted_free_sections().unwrap().unwrap();
-    assert_eq!(sections.free_sections().section_count() > 0, has_sections);
+    assert_eq!(sections.section_count() > 0, has_sections);
     drop(file);
     {
         let file = libhdf5::File::open_rw(&path).unwrap();
         let mut expected = file_space::libhdf5_free_sections(&file).unwrap();
         expected.sort_unstable();
-        assert_eq!(sections.free_sections().section_count(), expected.len());
+        assert_eq!(sections.section_count(), expected.len());
         assert_eq!(
-            sections.free_sections().free_bytes(),
+            sections.free_bytes(),
             expected.iter().map(|&(_, length)| length).sum::<u64>()
         );
+        let mut sorted_sections: Vec<_> = sections.sections().copied().collect();
+        sorted_sections.sort_by_key(|section| section.address());
         let mut previous_end = 0;
-        for (section, (address, length)) in sections.free_sections().sections().iter().zip(expected)
-        {
+        for (section, (address, length)) in sorted_sections.iter().zip(expected) {
             assert!(length > 0);
             assert!(address >= previous_end);
             previous_end = address.checked_add(length).unwrap();
@@ -81,7 +82,7 @@ fn libhdf5_recovers_and_reuses_new_file_aggregate_spare(
                 .iter()
                 .map(|&(_, size)| size)
                 .sum();
-            assert!(remaining < sections.free_sections().free_bytes());
+            assert!(remaining < sections.free_bytes());
         }
     }
     let bytes = std::fs::read(&path).unwrap();

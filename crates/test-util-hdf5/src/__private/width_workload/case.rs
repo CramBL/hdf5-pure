@@ -507,17 +507,16 @@ impl Case {
             .ok_or(Error::EditUnsupported(
                 "width workload requires persisted free-space managers",
             ))?;
-        let sections = persisted.free_sections();
         let non_reusable_bytes = file
             .file_size()
-            .checked_sub(sections.free_bytes())
+            .checked_sub(persisted.free_bytes())
             .ok_or_else(|| FormatError::Internal("persisted free bytes exceed file size".into()))?;
         let dataset_bytes = self.dataset_storage_bytes(file)?;
         Ok(Observation {
             file_bytes: file.file_size(),
-            reusable_bytes: sections.free_bytes(),
+            reusable_bytes: persisted.free_bytes(),
             non_reusable_bytes,
-            reusable_sections: sections.section_count(),
+            reusable_sections: persisted.section_count(),
             manager_bytes: persisted.manager_metadata_bytes(),
             dataset_bytes,
             metadata_cache: file.metadata_cache_stats(),

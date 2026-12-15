@@ -1,9 +1,11 @@
 //! Checked free sections and reports of persisted manager contents or session reuse.
 
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 use core::mem;
 use core::num::NonZeroU64;
+use core::slice;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
@@ -49,6 +51,7 @@ impl ReusableSpaceStats {
     /// Opening a file preserves its recorded end-of-file address. Unaccounted trailing bytes
     /// can therefore make this length exceed
     /// [`Superblock::eof_address`].
+    #[must_use]
     pub const fn logical_size(&self) -> u64 {
         self.logical_size.get()
     }
@@ -81,6 +84,7 @@ impl ReusableSpaceStats {
     /// through `File::persisted_free_sections`. Provisional
     /// allocations are excluded from the session's reusable total before ownership publication
     /// removes them from the persisted managers.
+    #[must_use]
     pub const fn reusable_free_bytes(&self) -> u64 {
         self.reusable_free_bytes.get()
     }
@@ -121,14 +125,13 @@ impl ReusableSpaceStatsExt for ReusableSpaceStats {
 ///
 /// `File::persisted_free_sections` returns this report
 /// when persistence is configured, including when every manager is empty or undefined. Section
-/// and manager addresses are relative to the HDF5 base address. The combined sections contain
-/// every section from the individual managers, including those with an unknown role.
-/// [`manager_metadata_bytes`](Self::manager_metadata_bytes) measures the file storage allocated
-/// to the managers themselves.
+/// and manager addresses are relative to the HDF5 base address. [`sections`](Self::sections)
+/// yields every section from the defined managers in ascending slot order, including managers
+/// with an unknown role. [`manager_metadata_bytes`](Self::manager_metadata_bytes) measures the
+/// file storage allocated to the managers themselves.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PersistedFreeSections {
     managers: Vec<FreeSpaceManagerSections>,
-    free_sections: FreeSections<RelativeAddress>,
     manager_metadata_bytes: u64,
 }
 
@@ -136,15 +139,46 @@ impl PersistedFreeSections {
     /// Returns the defined managers in ascending slot order.
     ///
     /// Includes defined managers with zero sections and omits undefined manager slots.
+    #[must_use]
     pub fn managers(&self) -> &[FreeSpaceManagerSections] {
         &self.managers
     }
 
-    /// Returns the combined sections of every defined manager.
+    /// Returns an iterator over every section across all defined managers.
     ///
-    /// The count and byte total equal the sums of the per-manager counts and byte totals.
-    pub const fn free_sections(&self) -> &FreeSections<RelativeAddress> {
-        &self.free_sections
+    /// Visits managers in ascending slot order and each manager's sections in ascending address
+    /// order, including managers with an unknown role.
+    pub fn sections(&self) -> impl Iterator<Item = &FreeSection<RelativeAddress>> + Clone {
+        self.managers
+            .iter()
+            .flat_map(|manager| manager.free_sections().iter())
+    }
+
+    /// Returns the total number of sections across all defined managers, including managers with an
+    /// unknown role.
+    #[must_use]
+    pub fn section_count(&self) -> usize {
+        self.managers
+            .iter()
+            .map(|manager| manager.free_sections().section_count())
+            .sum()
+    }
+
+    /// Returns `true` if no defined manager records any free section.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.managers
+            .iter()
+            .all(|manager| manager.free_sections().is_empty())
+    }
+
+    /// Returns the sum of all section lengths in bytes across all defined managers.
+    #[must_use]
+    pub fn free_bytes(&self) -> u64 {
+        self.managers
+            .iter()
+            .map(|manager| manager.free_sections().free_bytes())
+            .sum()
     }
 
     /// Returns the file bytes allocated to persisted manager headers and section lists.
@@ -160,6 +194,7 @@ impl PersistedFreeSections {
     /// libhdf5's `H5Fget_info2` reports free-space-manager metadata for an open handle.
     /// `H5FS_size` can use an in-memory section-list size (`H5FS.c`, HDF5 1.14.6), so that
     /// statistic can differ from this allocation count.
+    #[must_use]
     pub const fn manager_metadata_bytes(&self) -> u64 {
         self.manager_metadata_bytes
     }
@@ -231,8 +266,7 @@ impl PersistedManagerSet {
     ) -> Result<Self, S::Error> {
         let PersistedManagers {
             managers,
-            sections,
-            free_bytes,
+            free_bytes: _,
             manager_metadata_bytes,
             allocations,
         } = PersistedManagers::read_with(
@@ -253,7 +287,6 @@ impl PersistedManagerSet {
         Ok(Self {
             report: PersistedFreeSections {
                 managers,
-                free_sections: FreeSections::from_checked(sections, free_bytes),
                 manager_metadata_bytes,
             },
             allocations,
@@ -300,21 +333,25 @@ impl FreeSpaceManagerSections {
     /// "The File Space Info Message" of the [format specification, version 4.0][spec].
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
+    #[must_use]
     pub const fn slot(&self) -> usize {
         self.slot
     }
 
     /// Returns the manager header address relative to the HDF5 base address.
+    #[must_use]
     pub const fn address(&self) -> RelativeAddress {
         self.address
     }
 
     /// Returns the manager category recognized from the file strategy and recorded slot.
+    #[must_use]
     pub const fn role(&self) -> FreeSpaceManagerRole {
         self.role
     }
 
     /// Returns this manager's sections in base-relative coordinates.
+    #[must_use]
     pub const fn free_sections(&self) -> &FreeSections<RelativeAddress> {
         &self.free_sections
     }
@@ -330,6 +367,7 @@ impl FreeSpaceManagerSections {
     /// [format specification, version 4.0][spec].
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_freespaceindex
+    #[must_use]
     pub const fn metadata_bytes(&self) -> u64 {
         self.metadata_bytes
     }
@@ -339,6 +377,10 @@ impl FreeSpaceManagerSections {
 ///
 /// These categories describe persisted managers. Several allocation-request types can share
 /// a manager, so a category does not identify every allocation type whose space it contains.
+///
+/// [`Display`](fmt::Display) formats each role as a lowercase hyphenated name (`fsm-aggr`,
+/// `page-large-generic`, `page-small-metadata`, `page-small-raw-data`, or `unknown`).
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FreeSpaceManagerRole {
     /// A manager in one of the six slots used without pages under [`FileSpaceStrategy::FsmAggr`].
@@ -355,6 +397,18 @@ pub enum FreeSpaceManagerRole {
     ///
     /// The report retains the slot, header address, and sections.
     Unknown,
+}
+
+impl fmt::Display for FreeSpaceManagerRole {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::FsmAggr => "fsm-aggr",
+            Self::PageLargeGeneric => "page-large-generic",
+            Self::PageSmallMetadata => "page-small-metadata",
+            Self::PageSmallRawData => "page-small-raw-data",
+            Self::Unknown => "unknown",
+        })
+    }
 }
 
 impl From<PersistedManagerRole> for FreeSpaceManagerRole {
@@ -377,12 +431,12 @@ impl From<PersistedManagerRole> for FreeSpaceManagerRole {
 /// Sections are disjoint, and adjacent sections are permitted. The byte total is the checked
 /// sum of the section lengths.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FreeSections<A> {
+pub struct FreeSections<A: Address> {
     sections: Vec<FreeSection<A>>,
     free_bytes: u64,
 }
 
-impl<A> FreeSections<A> {
+impl<A: Address> FreeSections<A> {
     const fn from_checked(sections: Vec<FreeSection<A>>, free_bytes: u64) -> Self {
         Self {
             sections,
@@ -391,18 +445,50 @@ impl<A> FreeSections<A> {
     }
 
     /// Returns the sections in ascending address order.
+    #[must_use]
     pub fn sections(&self) -> &[FreeSection<A>] {
         &self.sections
     }
 
-    /// Returns the number of sections, including sections in managers with an unknown role.
+    /// Returns the number of sections.
+    #[must_use]
     pub fn section_count(&self) -> usize {
         self.sections.len()
     }
 
+    /// Returns `true` if there are no sections.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.sections.is_empty()
+    }
+
     /// Returns the sum of all section lengths in bytes.
+    #[must_use]
     pub const fn free_bytes(&self) -> u64 {
         self.free_bytes
+    }
+
+    /// Returns an iterator over the sections in ascending address order.
+    pub fn iter(&self) -> slice::Iter<'_, FreeSection<A>> {
+        self.sections.iter()
+    }
+}
+
+impl<'a, A: Address> IntoIterator for &'a FreeSections<A> {
+    type Item = &'a FreeSection<A>;
+    type IntoIter = slice::Iter<'a, FreeSection<A>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<A: Address> IntoIterator for FreeSections<A> {
+    type Item = FreeSection<A>;
+    type IntoIter = vec::IntoIter<FreeSection<A>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.sections.into_iter()
     }
 }
 
@@ -410,7 +496,7 @@ impl<A> FreeSections<A> {
 ///
 /// Workspace crates import this trait from the hidden `__private` module, outside the supported
 /// public API.
-pub trait FreeSectionsExt<A>: Sized {
+pub trait FreeSectionsExt<A: Address>: Sized {
     /// Sorts disjoint sections by address and computes their total length.
     ///
     /// # Errors
@@ -455,50 +541,42 @@ impl<A: Address> FreeSectionsExt<A> for FreeSections<A> {
 /// }
 /// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct FreeSection<A> {
+pub struct FreeSection<A: Address> {
     range: NonEmptyRange<A>,
 }
 
-impl<A> FreeSection<A> {
+impl<A: Address> FreeSection<A> {
     const fn from_range(range: NonEmptyRange<A>) -> Self {
         Self { range }
     }
 
-    const fn non_empty_range(&self) -> NonEmptyRange<A>
-    where
-        A: Copy,
-    {
+    const fn non_empty_range(&self) -> NonEmptyRange<A> {
         self.range
     }
 
     /// Returns the start address in the section's coordinate system.
-    pub const fn address(&self) -> A
-    where
-        A: Copy,
-    {
+    #[must_use]
+    pub const fn address(&self) -> A {
         self.range.start()
     }
 
     /// Returns the positive length in bytes.
+    #[must_use]
     pub const fn length(&self) -> NonZeroU64 {
         self.range.length()
     }
 
     /// Returns the exclusive end address in the section's coordinate system.
-    pub fn end_address(&self) -> A
-    where
-        A: Address,
-    {
+    #[must_use]
+    pub fn end_address(&self) -> A {
         self.range.end()
     }
 
     /// Returns the checked interval in the section's coordinate system.
     ///
     /// The interval has the section's positive length and the same start and end addresses.
-    pub fn range(&self) -> AddressRange<A>
-    where
-        A: Address,
-    {
+    #[must_use]
+    pub fn range(&self) -> AddressRange<A> {
         self.range.range()
     }
 }
@@ -507,7 +585,7 @@ impl<A> FreeSection<A> {
 ///
 /// Workspace crates import this trait from the hidden `__private` module, outside the supported
 /// public API.
-pub trait FreeSectionExt<A>: Sized {
+pub trait FreeSectionExt<A: Address>: Sized {
     /// Constructs a section with a positive length and a representable exclusive end.
     ///
     /// # Errors
@@ -639,11 +717,113 @@ mod tests {
         let report = FreeSections::new(vec![third, second, first]).unwrap();
         assert_eq!(report.sections(), &[first, second, third]);
         assert_eq!(report.section_count(), 3);
+        assert!(!report.is_empty());
         assert_eq!(report.free_bytes(), 27);
+        assert_eq!(
+            report.iter().copied().collect::<Vec<_>>(),
+            vec![first, second, third]
+        );
+        assert_eq!(
+            (&report).into_iter().copied().collect::<Vec<_>>(),
+            vec![first, second, third]
+        );
+        assert_eq!(
+            report.into_iter().collect::<Vec<_>>(),
+            vec![first, second, third]
+        );
         let empty = FreeSections::<A>::new(Vec::new()).unwrap();
         assert_eq!(empty.sections(), &[]);
         assert_eq!(empty.section_count(), 0);
+        assert!(empty.is_empty());
         assert_eq!(empty.free_bytes(), 0);
+        assert_eq!(empty.iter().count(), 0);
+        assert_eq!((&empty).into_iter().count(), 0);
+        assert_eq!(empty.into_iter().count(), 0);
+    }
+
+    #[rstest]
+    #[case::fsm_aggr(FreeSpaceManagerRole::FsmAggr, "fsm-aggr")]
+    #[case::page_large_generic(FreeSpaceManagerRole::PageLargeGeneric, "page-large-generic")]
+    #[case::page_small_metadata(FreeSpaceManagerRole::PageSmallMetadata, "page-small-metadata")]
+    #[case::page_small_raw_data(FreeSpaceManagerRole::PageSmallRawData, "page-small-raw-data")]
+    #[case::unknown(FreeSpaceManagerRole::Unknown, "unknown")]
+    fn free_space_manager_role_display_formats_each_variant(
+        #[case] role: FreeSpaceManagerRole,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(format!("{role}"), expected);
+        assert_eq!(format!("{role:>20}"), format!("{expected:>20}"));
+    }
+
+    #[test]
+    fn persisted_free_sections_combines_totals_and_iteration_across_managers() {
+        let first = FreeSection::new(RelativeAddress::new(100), 20).unwrap();
+        let second = FreeSection::new(RelativeAddress::new(200), 40).unwrap();
+        let third = FreeSection::new(RelativeAddress::new(150), 10).unwrap();
+        let report = PersistedFreeSections {
+            managers: vec![
+                FreeSpaceManagerSections {
+                    slot: 0,
+                    address: RelativeAddress::new(64),
+                    role: FreeSpaceManagerRole::PageSmallMetadata,
+                    free_sections: FreeSections::new(vec![first, second]).unwrap(),
+                    metadata_bytes: 120,
+                },
+                FreeSpaceManagerSections {
+                    slot: 2,
+                    address: RelativeAddress::new(300),
+                    role: FreeSpaceManagerRole::PageSmallRawData,
+                    free_sections: FreeSections::new(Vec::new()).unwrap(),
+                    metadata_bytes: 82,
+                },
+                FreeSpaceManagerSections {
+                    slot: 6,
+                    address: RelativeAddress::new(400),
+                    role: FreeSpaceManagerRole::PageLargeGeneric,
+                    free_sections: FreeSections::new(vec![third]).unwrap(),
+                    metadata_bytes: 120,
+                },
+            ],
+            manager_metadata_bytes: 322,
+        };
+        assert_eq!(report.free_bytes(), 70);
+        assert_eq!(report.section_count(), 3);
+        assert!(!report.is_empty());
+        assert_eq!(
+            report.sections().copied().collect::<Vec<_>>(),
+            vec![first, second, third]
+        );
+        assert_eq!(
+            report.free_bytes(),
+            report
+                .managers()
+                .iter()
+                .map(|manager| manager.free_sections().free_bytes())
+                .sum::<u64>()
+        );
+        assert_eq!(
+            report.section_count(),
+            report
+                .managers()
+                .iter()
+                .map(|manager| manager.free_sections().section_count())
+                .sum::<usize>()
+        );
+
+        let empty = PersistedFreeSections {
+            managers: vec![FreeSpaceManagerSections {
+                slot: 0,
+                address: RelativeAddress::new(64),
+                role: FreeSpaceManagerRole::FsmAggr,
+                free_sections: FreeSections::new(Vec::new()).unwrap(),
+                metadata_bytes: 82,
+            }],
+            manager_metadata_bytes: 82,
+        };
+        assert_eq!(empty.free_bytes(), 0);
+        assert_eq!(empty.section_count(), 0);
+        assert!(empty.is_empty());
+        assert_eq!(empty.sections().count(), 0);
     }
 
     #[rstest]

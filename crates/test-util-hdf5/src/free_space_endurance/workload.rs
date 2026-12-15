@@ -124,9 +124,7 @@ fn run_endurance_inner(
             .as_ref()
             .map(|report| {
                 report
-                    .free_sections()
                     .sections()
-                    .iter()
                     .map(|section| {
                         (
                             reader
@@ -294,12 +292,7 @@ impl<'a> Context<'a> {
             groups: self.unwrap(file.root().groups()).len(),
             reusable_bytes: reusable.free_bytes(),
             reusable_sections: reusable.section_count(),
-            persisted: persisted_free.map(|report| {
-                (
-                    report.free_sections().free_bytes(),
-                    report.free_sections().section_count(),
-                )
-            }),
+            persisted: persisted_free.map(|report| (report.free_bytes(), report.section_count())),
         }
         .render()
     }
@@ -319,12 +312,7 @@ impl Display for Context<'_> {
              reusable_stats={:?}, persisted_free={:?}",
             file.reusable_space_stats(),
             file.persisted_free_sections().map(|report| {
-                report.map(|report| {
-                    (
-                        report.free_sections().free_bytes(),
-                        report.free_sections().section_count(),
-                    )
-                })
+                report.map(|report| (report.free_bytes(), report.section_count()))
             }),
         )
     }

@@ -527,7 +527,6 @@ fn persisted_free_bytes(path: &Path) -> u64 {
         .persisted_free_sections()
         .unwrap()
         .expect("the churn strategy configures persistence")
-        .free_sections()
         .free_bytes()
 }
 

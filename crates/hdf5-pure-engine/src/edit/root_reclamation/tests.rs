@@ -393,7 +393,6 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
         file.persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .section_count()
             > 0
     );
@@ -433,7 +432,6 @@ fn empty_manager_recycling_recovers_exact_allocation_after_reopen() {
         file.persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .section_count(),
         0
     );

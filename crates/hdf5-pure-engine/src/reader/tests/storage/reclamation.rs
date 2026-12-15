@@ -279,7 +279,6 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(reader);
 

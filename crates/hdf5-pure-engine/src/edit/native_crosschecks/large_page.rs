@@ -96,7 +96,7 @@ fn large_page_small_commits_preserve_native_values_and_free_sections(
         [21, 22, 23]
     );
     let sections = reader.persisted_free_sections().unwrap().unwrap();
-    assert!(sections.free_sections().free_bytes() > PAGE / 2);
+    assert!(sections.free_bytes() > PAGE / 2);
     reader.close().unwrap();
     file_space_oracle::assert_persisted_sections(&path);
     let metadata = file_space_oracle::assert_manager_metadata_bytes(&path);

@@ -178,8 +178,10 @@ fn persisted_free_space_is_not_reused_under_a_strategy_without_a_free_space_mana
         file.persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections(),
-        free.free_sections()
+            .sections()
+            .copied()
+            .collect::<Vec<_>>(),
+        free.sections().copied().collect::<Vec<_>>()
     );
 }
 
@@ -395,9 +397,7 @@ fn persisted_or_reused_sections(path: &Path, persist: bool) -> Vec<(u64, u64)> {
         .as_ref()
         .map(|report| {
             report
-                .free_sections()
                 .sections()
-                .iter()
                 .map(|section| {
                     let _: RelativeAddress = section.address();
                     (section.address().get(), section.length().get())

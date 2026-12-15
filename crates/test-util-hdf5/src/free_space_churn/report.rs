@@ -146,11 +146,8 @@ impl ChurnReport {
             [
                 ("physical file size (bytes)", *after_close_physical_size),
                 ("logical EOF (bytes)", *after_close_logical_size),
-                ("free bytes", after_close_free.free_sections().free_bytes()),
-                (
-                    "sections (count)",
-                    after_close_free.free_sections().section_count() as u64,
-                ),
+                ("free bytes", after_close_free.free_bytes()),
+                ("sections (count)", after_close_free.section_count() as u64),
             ],
         );
         report.finish()

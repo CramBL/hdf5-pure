@@ -178,15 +178,9 @@ impl Fixture {
         }
         let free = pure.persisted_free_sections().unwrap().unwrap();
         for chunk in chunks {
-            assert!(
-                free.free_sections()
-                    .sections()
-                    .iter()
-                    .all(
-                        |section| chunk.address() + chunk.size() <= section.address().get()
-                            || section.end_address().get() <= chunk.address()
-                    )
-            );
+            assert!(free.sections().all(|section| chunk.address() + chunk.size()
+                <= section.address().get()
+                || section.end_address().get() <= chunk.address()));
         }
         drop(pure);
         assert_eq!(std::fs::read(path).unwrap(), before);

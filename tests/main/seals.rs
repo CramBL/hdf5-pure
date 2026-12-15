@@ -36,7 +36,8 @@
 )]
 use hdf5_pure::DType;
 use hdf5_pure::{
-    AttrValue, Datatype, FileSpaceInfo, LibVer, Object, ReferenceKind, SyncPolicy, TimeType,
+    AttrValue, Datatype, FileSpaceInfo, FreeSpaceManagerRole, LibVer, Object, ReferenceKind,
+    SyncPolicy, TimeType,
 };
 
 /// Every sealed enum, matched over its full variant set plus a `_` arm. This
@@ -134,6 +135,17 @@ fn sealed_enums_still_require_a_wildcard_arm() {
         }
     }
 
+    fn free_space_manager_role(role: FreeSpaceManagerRole) {
+        match role {
+            FreeSpaceManagerRole::FsmAggr
+            | FreeSpaceManagerRole::PageLargeGeneric
+            | FreeSpaceManagerRole::PageSmallMetadata
+            | FreeSpaceManagerRole::PageSmallRawData
+            | FreeSpaceManagerRole::Unknown => {}
+            _ => {}
+        }
+    }
+
     // Referenced so a rename cannot leave the guards above silently unused.
     libver(LibVer::LATEST);
     sync_policy(SyncPolicy::Always);
@@ -148,6 +160,7 @@ fn sealed_enums_still_require_a_wildcard_arm() {
         TimeType::new(8, hdf5_pure::DatatypeByteOrder::LittleEndian, 64).unwrap(),
     ));
     let _: fn(&Object) = object;
+    free_space_manager_role(FreeSpaceManagerRole::FsmAggr);
 }
 
 #[cfg(feature = "provenance")]

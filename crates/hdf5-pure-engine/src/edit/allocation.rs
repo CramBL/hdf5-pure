@@ -565,7 +565,7 @@ impl WriteEngine {
         )?
         .into_parts();
         allocations.extend(extension?);
-        for section in report.free_sections().sections() {
+        for section in report.sections() {
             let range = FileRange::new(
                 addresses.to_physical(section.address())?,
                 section.length().get(),

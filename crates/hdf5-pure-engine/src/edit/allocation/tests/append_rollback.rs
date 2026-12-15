@@ -40,9 +40,7 @@ fn unpublished_append_restores_space_before_a_larger_retry(
     let observation = File::from_bytes(before.clone()).unwrap();
     let free = observation.persisted_free_sections().unwrap().unwrap();
     assert!(
-        free.free_sections()
-            .sections()
-            .iter()
+        free.sections()
             .all(|section| section.length().get() < CHUNK_BYTES)
     );
     let old_eof = observation.file_size();
@@ -108,7 +106,7 @@ fn assert_image(bytes: &[u8], expected: &[i32]) -> Vec<(u64, u64)> {
         for &(other_start, other_end) in &extents {
             assert!(start >= other_end || other_start >= end);
         }
-        for section in free.free_sections().sections() {
+        for section in free.sections() {
             let _: RelativeAddress = section.address();
             assert!(section.end_address().get() <= bytes.len() as u64);
             assert!(

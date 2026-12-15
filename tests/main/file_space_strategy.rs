@@ -237,7 +237,7 @@ fn persist_true_records_reusable_spare_on_a_fresh_file() {
             .any(|&a| matches!(a, hdf5_pure::DecodedRelativeAddress::Defined(_)))
     );
     let report = f.persisted_free_sections().unwrap().unwrap();
-    assert!(report.free_sections().section_count() > 0);
+    assert!(report.section_count() > 0);
     let bytes = std::fs::read(&path).unwrap();
     let widths = FormatWidths {
         offsets: f.superblock().offset_size(),

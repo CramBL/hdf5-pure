@@ -228,16 +228,9 @@ fn aggregated_creation_streams_final_addresses(
     }
     let sections = file.persisted_free_sections().unwrap();
     if persistent {
-        assert!(
-            sections
-                .unwrap()
-                .free_sections()
-                .sections()
-                .iter()
-                .all(|section| {
-                    section.length().get() >= 9 && section.end_address().get() <= length - userblock
-                })
-        );
+        assert!(sections.unwrap().sections().all(|section| {
+            section.length().get() >= 9 && section.end_address().get() <= length - userblock
+        }));
     } else {
         assert_eq!(sections, None);
     }

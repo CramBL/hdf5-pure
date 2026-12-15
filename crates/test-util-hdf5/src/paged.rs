@@ -80,11 +80,17 @@ pub fn write_small_large_i32(path: &Path, page_size: u64) {
 /// let file = File::open(&path)?;
 /// assert_eq!(file.dataset("d")?.read_u8()?, vec![7; 512]);
 /// let report = file.persisted_free_sections()?.expect("persistence is configured");
-/// test_util_hdf5::assert_free_sections!(
-///     report.free_sections(),
-///     &[(477, 35), (565, 459)],
-///     RelativeAddress,
-/// );
+/// assert_eq!(report.section_count(), 2);
+/// assert_eq!(report.free_bytes(), 494);
+/// let mut sections: Vec<(u64, u64)> = report
+///     .sections()
+///     .map(|section| {
+///         let start: RelativeAddress = section.address();
+///         (start.get(), section.length().get())
+///     })
+///     .collect();
+/// sections.sort_unstable();
+/// assert_eq!(sections, vec![(477, 35), (565, 459)]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -190,8 +196,10 @@ pub fn assert_consistent(path: &Path, page_size: u64) {
     );
 
     let free = file.persisted_free_sections().unwrap().unwrap();
+    let mut sections: Vec<_> = free.sections().copied().collect();
+    sections.sort_by_key(|section| section.address());
     let mut previous_end = 0u64;
-    for section in free.free_sections().sections() {
+    for section in sections {
         let _: RelativeAddress = section.address();
         assert!(
             section.address().get() >= previous_end,

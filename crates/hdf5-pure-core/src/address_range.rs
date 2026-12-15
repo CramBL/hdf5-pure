@@ -47,12 +47,12 @@ use crate::error::FormatError;
 /// }
 /// ```
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct AddressRange<A> {
+pub struct AddressRange<A: Address> {
     start: A,
     end: A,
 }
 
-impl<A> AddressRange<A> {
+impl<A: Address> AddressRange<A> {
     /// Creates an interval beginning at `start` and spanning `length` bytes.
     ///
     /// The interval is empty when `length` is zero, including at the maximum address.
@@ -60,10 +60,7 @@ impl<A> AddressRange<A> {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the end exceeds [`u64::MAX`].
-    pub fn new(start: A, length: u64) -> Result<Self, FormatError>
-    where
-        A: Address,
-    {
+    pub fn new(start: A, length: u64) -> Result<Self, FormatError> {
         Ok(Self {
             start,
             end: start.checked_add(length)?,
@@ -72,38 +69,26 @@ impl<A> AddressRange<A> {
 
     /// Returns the inclusive start address in this interval's coordinate system.
     #[must_use]
-    pub const fn start(self) -> A
-    where
-        A: Copy,
-    {
+    pub const fn start(self) -> A {
         self.start
     }
 
     /// Returns the exclusive end address in this interval's coordinate system.
     #[must_use]
-    pub const fn end(self) -> A
-    where
-        A: Copy,
-    {
+    pub const fn end(self) -> A {
         self.end
     }
 
     /// Returns the number of bytes between the endpoints.
     #[must_use]
-    pub fn length(self) -> u64
-    where
-        A: Address,
-    {
+    pub fn length(self) -> u64 {
         // Construction and intersection preserve endpoint order.
         self.end.get() - self.start.get()
     }
 
     /// Returns `true` if the endpoints are equal.
     #[must_use]
-    pub fn is_empty(self) -> bool
-    where
-        A: Address,
-    {
+    pub fn is_empty(self) -> bool {
         self.start == self.end
     }
 
@@ -123,10 +108,7 @@ impl<A> AddressRange<A> {
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
     #[must_use]
-    pub fn contains(self, required: Self) -> bool
-    where
-        A: Address,
-    {
+    pub fn contains(self, required: Self) -> bool {
         self.start <= required.start && required.end <= self.end
     }
 
@@ -134,10 +116,7 @@ impl<A> AddressRange<A> {
     ///
     /// Empty and adjacent intervals do not overlap.
     #[must_use]
-    pub fn overlaps(self, other: Self) -> bool
-    where
-        A: Address,
-    {
+    pub fn overlaps(self, other: Self) -> bool {
         !self.is_empty() && !other.is_empty() && self.start < other.end && other.start < self.end
     }
 
@@ -157,10 +136,7 @@ impl<A> AddressRange<A> {
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
     #[must_use]
-    pub fn intersection(self, other: Self) -> Option<Self>
-    where
-        A: Address,
-    {
+    pub fn intersection(self, other: Self) -> Option<Self> {
         let start = self.start.max(other.start);
         let end = self.end.min(other.end);
         if start < end {
@@ -175,10 +151,7 @@ impl<A> AddressRange<A> {
     /// An empty interval adjoins any interval with an endpoint at that position, including
     /// another empty interval.
     #[must_use]
-    pub fn adjoins(self, other: Self) -> bool
-    where
-        A: Address,
-    {
+    pub fn adjoins(self, other: Self) -> bool {
         self.end == other.start || other.end == self.start
     }
 
@@ -187,10 +160,7 @@ impl<A> AddressRange<A> {
     /// Adjacent intervals satisfy this relation. Two empty intervals at the same position each
     /// precede the other.
     #[must_use]
-    pub fn precedes(self, other: Self) -> bool
-    where
-        A: Address,
-    {
+    pub fn precedes(self, other: Self) -> bool {
         self.end <= other.start
     }
 }
@@ -199,7 +169,7 @@ impl<A> AddressRange<A> {
 ///
 /// Workspace crates import this trait from the hidden `__private` module, outside the supported
 /// public API.
-pub trait AddressRangeExt<A>: Sized {
+pub trait AddressRangeExt<A: Address>: Sized {
     /// Borrows the bytes within this range from `bytes`.
     ///
     /// # Errors
@@ -247,38 +217,29 @@ impl<A: Address> AddressRangeExt<A> for AddressRange<A> {
 /// are supported as address types. Workspace crates import this type from the hidden `__private`
 /// module, outside the supported public API.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct NonEmptyRange<A> {
+pub struct NonEmptyRange<A: Address> {
     start: A,
     length: NonZeroU64,
 }
 
-impl<A> NonEmptyRange<A> {
+impl<A: Address> NonEmptyRange<A> {
     /// Creates an interval beginning at `start` with the supplied positive byte length.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the end exceeds [`u64::MAX`].
-    pub fn new(start: A, length: NonZeroU64) -> Result<Self, FormatError>
-    where
-        A: Address,
-    {
+    pub fn new(start: A, length: NonZeroU64) -> Result<Self, FormatError> {
         start.checked_add(length.get())?;
         Ok(Self { start, length })
     }
 
     /// Returns the inclusive start address in this interval's coordinate system.
-    pub const fn start(self) -> A
-    where
-        A: Copy,
-    {
+    pub const fn start(self) -> A {
         self.start
     }
 
     /// Returns the exclusive end address in this interval's coordinate system.
-    pub fn end(self) -> A
-    where
-        A: Address,
-    {
+    pub fn end(self) -> A {
         // Construction bounds the sum of the stored start and length.
         A::from_u64(self.start.get() + self.length.get())
     }
@@ -289,10 +250,7 @@ impl<A> NonEmptyRange<A> {
     }
 
     /// Returns the interval with the same endpoints and coordinate type.
-    pub fn range(self) -> AddressRange<A>
-    where
-        A: Address,
-    {
+    pub fn range(self) -> AddressRange<A> {
         AddressRange {
             start: self.start,
             end: self.end(),

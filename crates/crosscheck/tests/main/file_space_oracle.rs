@@ -69,7 +69,7 @@ fn c_created_sections_have_supported_manager_attribution(
         .persisted_free_sections()
         .unwrap()
         .unwrap();
-    assert!(report.free_sections().section_count() > 0);
+    assert!(report.section_count() > 0);
     assert!(file_space_oracle::assert_manager_metadata_bytes(&path) > 0);
     if strategy == FileSpaceStrategy::Page {
         let roles = report
@@ -119,11 +119,11 @@ fn c_created_files_without_datasets_preserve_persistence_configuration(
     assert_eq!(report.is_some(), persist);
     if let Some(report) = report {
         assert_eq!(
-            report.free_sections().section_count(),
+            report.section_count(),
             usize::from(strategy == FileSpaceStrategy::Page)
         );
         if strategy == FileSpaceStrategy::FsmAggr {
-            assert_eq!(report.free_sections().free_bytes(), 0);
+            assert_eq!(report.free_bytes(), 0);
             assert_eq!(report.managers(), []);
             assert_eq!(report.manager_metadata_bytes(), 0);
         }

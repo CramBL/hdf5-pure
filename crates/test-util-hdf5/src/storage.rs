@@ -343,9 +343,7 @@ pub fn assert_unavailable(file: &File, extents: &[AddressRange<PhysicalAddress>]
             .as_ref()
             .map(|report| {
                 report
-                    .free_sections()
                     .sections()
-                    .iter()
                     .map(|section| {
                         AddressRange::new(
                             file.resolve_address(section.address()).unwrap(),
@@ -406,8 +404,8 @@ pub fn assert_no_managers(file: &File) {
             let report = file.persisted_free_sections().unwrap();
             assert_eq!(report.is_some(), info.is_some_and(|info| info.persist));
             if let Some(report) = report {
-                assert_eq!(report.free_sections().section_count(), 0);
-                assert_eq!(report.free_sections().free_bytes(), 0);
+                assert_eq!(report.section_count(), 0);
+                assert_eq!(report.free_bytes(), 0);
             }
         }
         Err(error) => panic!("free-space inspection failed: {error:?}"),

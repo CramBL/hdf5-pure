@@ -21,7 +21,6 @@ use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
-use hdf5_pure::FreeSections;
 use hdf5_pure::FreeSpaceManagerRole;
 use hdf5_pure::Layout;
 use hdf5_pure::MaxExtent;
@@ -113,8 +112,10 @@ fn relocated_native_sections_use_file_context_conversions(
         u64::try_from(encoded_base).unwrap()
     );
     let report = file.persisted_free_sections().unwrap().unwrap();
-    assert_eq!(report.free_sections().section_count(), expected.len());
-    for (section, (address, length)) in report.free_sections().sections().iter().zip(expected) {
+    assert_eq!(report.section_count(), expected.len());
+    let mut report_sections: Vec<_> = report.sections().copied().collect();
+    report_sections.sort_by_key(|section| section.address());
+    for (section, (address, length)) in report_sections.iter().zip(expected) {
         assert_eq!(section.address().get(), address);
         assert_eq!(section.length().get(), length);
         let physical = file.resolve_address(section.address()).unwrap();
@@ -223,21 +224,12 @@ fn c_written_fixed_width_root_updates_reach_stable_physical_length(
         closed_lengths.push(std::fs::metadata(&path).unwrap().len());
         let reopened = File::open(&path).unwrap();
         let persisted = reopened.persisted_free_sections().unwrap().unwrap();
-        assert_eq!(
-            persisted.free_sections().section_count(),
-            sections.section_count()
-        );
-        assert_eq!(
-            persisted.free_sections().free_bytes(),
-            sections.free_bytes()
-        );
+        assert_eq!(persisted.section_count(), sections.section_count());
+        assert_eq!(persisted.free_bytes(), sections.free_bytes());
+        let mut stored_sections: Vec<_> = persisted.sections().copied().collect();
+        stored_sections.sort_by_key(|section| section.address());
         let mut previous_end = 0;
-        for (stored, physical) in persisted
-            .free_sections()
-            .sections()
-            .iter()
-            .zip(sections.sections())
-        {
+        for (stored, physical) in stored_sections.iter().zip(sections.sections()) {
             let _: RelativeAddress = stored.address();
             let _: PhysicalAddress = physical.address();
             assert_eq!(
@@ -633,7 +625,6 @@ fn created_page_tail_survives_reference_library_mutation(
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(file);
     let bytes = std::fs::read(&path).unwrap();
@@ -792,7 +783,6 @@ fn large_page_manager_lists_survive_reference_library_mutation(#[case] repacked:
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(file);
     let file = File::open_rw(&path).unwrap();
@@ -1097,9 +1087,7 @@ fn reclaimed_page_header_continuations_remain_compatible_with_c_mutation(
             .persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .sections()
-            .iter()
             .any(|section| {
                 section.address().get() + userblock == generic_fragment.start
                     && section.end_address().get() + userblock == generic_fragment.end
@@ -1161,7 +1149,6 @@ fn reclaimed_page_header_continuations_remain_compatible_with_c_mutation(
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
 
     let file = libhdf5::File::open_rw(&path).unwrap();
@@ -1981,20 +1968,18 @@ fn we_read_c_library_persisted_free_space() {
 
     let free = f.persisted_free_sections().unwrap().unwrap();
     assert!(
-        free.free_sections().section_count() > 0,
+        free.section_count() > 0,
         "expected persisted free sections from the deleted dataset"
     );
     // The freed regions are non-overlapping and account for real space (b held
     // 400 * 4 = 1600 bytes of raw data, freed as at least one large section).
-    let total = free.free_sections().free_bytes();
+    let total = free.free_bytes();
     assert!(
         total >= 1600,
         "freed space {total} should cover the dataset"
     );
     assert!(
-        free.free_sections()
-            .sections()
-            .iter()
+        free.sections()
             .any(|section| section.length().get() >= 1600)
     );
 
@@ -2021,7 +2006,6 @@ fn c_library_reads_our_persisted_free_space() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     assert!(
         total_ours >= 1600,
@@ -2151,7 +2135,7 @@ fn c_library_accepts_reclaimed_v2_btree_chunk_storage_and_allocates_afterward() 
         vec![1, 2, 3, 4]
     );
     let free_after_delete = ours.persisted_free_sections().unwrap().unwrap();
-    let free_ours = free_after_delete.free_sections().free_bytes();
+    let free_ours = free_after_delete.free_bytes();
     assert!(
         free_ours >= raw_bytes + filtered_bytes,
         "persisted free space {free_ours} must include every raw v2 B-tree chunk"
@@ -2275,7 +2259,6 @@ fn c_library_reads_managers_we_placed_mid_file() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(ours);
 
@@ -2388,7 +2371,6 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(reader);
 
@@ -2461,7 +2443,6 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
             .persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .free_bytes()
     );
 }
@@ -2765,8 +2746,8 @@ fn supported_free_sections_match_libhdf5(
     let boundary = native.size() - userblock_size;
     drop(native);
     let report = assert_supported_free_sections(&path);
-    assert_section_map(report.free_sections(), &expected, boundary);
-    assert_eq!(report.free_sections().free_bytes(), free_bytes);
+    assert_section_map(&report, &expected, boundary);
+    assert_eq!(report.free_bytes(), free_bytes);
     if paged {
         assert!(
             report
@@ -2829,13 +2810,11 @@ fn the_free_sections_libhdf5_persists_are_read_at_the_widths_of_its_file(
     reader.close().unwrap();
 
     assert!(
-        free.free_sections()
-            .sections()
-            .iter()
+        free.sections()
             .any(|section| { section.address().get() == freed && section.length().get() == 1600 }),
         "the deleted dataset's storage at {freed} is a free section, {free:?}"
     );
-    assert_eq!(free.free_sections().free_bytes(), free_c);
+    assert_eq!(free.free_bytes(), free_c);
     // `H5FS__cache_sinfo_deserialize` in H5FScache.c, HDF5 2.2.0, asserts on these fixtures
     // when their length width is smaller than eight bytes.
     if sizeof_size == Sizeof::Bytes8 {
@@ -2939,7 +2918,6 @@ fn the_sections_libhdf5_persists_in_an_oversized_section_list_are_read() {
         file.persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .free_bytes(),
         free_c
     );
@@ -3043,7 +3021,7 @@ fn libhdf5_loads_the_managers_the_serializer_writes_at_the_widths_of_its_file(
         .persisted_free_sections()
         .unwrap()
         .unwrap();
-    assert_eq!(free.free_sections().free_bytes(), free_c);
+    assert_eq!(free.free_bytes(), free_c);
 }
 
 #[rstest]
@@ -3069,7 +3047,7 @@ fn libhdf5_reads_a_section_list_whose_allocation_the_test_enlarges(#[case] userb
         free.manager_metadata_bytes() + 16,
     );
     let file = libhdf5::File::open(&path).unwrap();
-    assert_eq!(file.free_space(), free.free_sections().free_bytes());
+    assert_eq!(file.free_space(), free.free_bytes());
     assert_eq!(
         file.dataset("a").unwrap().read_raw::<i32>().unwrap(),
         vec![1; 400]
@@ -3081,8 +3059,10 @@ fn libhdf5_reads_a_section_list_whose_allocation_the_test_enlarges(#[case] userb
             .persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections(),
-        free.free_sections()
+            .sections()
+            .copied()
+            .collect::<Vec<_>>(),
+        free.sections().copied().collect::<Vec<_>>()
     );
 }
 
@@ -3740,12 +3720,12 @@ fn assert_version_0_free_space_reads_as_libhdf5_reads_it(
     );
     let free = assert_supported_free_sections(&path);
     assert!(
-        free.free_sections().sections().iter().any(|section| {
+        free.sections().any(|section| {
             section.address().get() == freed - userblock && section.length().get() == 1600
         }),
         "{free:?}"
     );
-    assert_eq!(free.free_sections().free_bytes(), free_c);
+    assert_eq!(free.free_bytes(), free_c);
     // `H5FS__cache_sinfo_deserialize` in H5FScache.c, HDF5 2.2.0, asserts on these fixtures
     // when their length width is smaller than eight bytes.
     if sizeof_size == Sizeof::Bytes8 {
@@ -3780,7 +3760,6 @@ fn libhdf5_reads_a_version_0_file_after_an_edit_reuses_its_persisted_free_space(
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
 
     let f = libhdf5::File::open(&path).unwrap();
@@ -3893,7 +3872,7 @@ fn libhdf5_reads_its_file_after_an_edit_reuses_the_free_space_it_persisted(
         .unwrap()
         .unwrap();
     assert!(
-        persisted.free_sections().sections().iter().any(|section| {
+        persisted.sections().any(|section| {
             section.address().get() == freed - userblock && section.length().get() == 1600
         }),
         "{persisted:?}"
@@ -3901,15 +3880,10 @@ fn libhdf5_reads_its_file_after_an_edit_reuses_the_free_space_it_persisted(
 
     let session = File::open_rw(&path).unwrap();
     let reusable = session.reusable_free_sections().unwrap();
-    assert_eq!(
-        reusable.section_count(),
-        persisted.free_sections().section_count()
-    );
-    for (physical, stored) in reusable
-        .sections()
-        .iter()
-        .zip(persisted.free_sections().sections())
-    {
+    assert_eq!(reusable.section_count(), persisted.section_count());
+    let mut stored_sections: Vec<_> = persisted.sections().copied().collect();
+    stored_sections.sort_by_key(|section| section.address());
+    for (physical, stored) in reusable.sections().iter().zip(&stored_sections) {
         let _: PhysicalAddress = physical.address();
         let _: RelativeAddress = stored.address();
         assert_eq!(physical.address().get(), stored.address().get() + userblock);
@@ -3944,9 +3918,9 @@ fn libhdf5_reads_its_file_after_an_edit_reuses_the_free_space_it_persisted(
         f.dataset("big").unwrap().read_raw::<i32>().unwrap(),
         vec![4; 5000]
     );
-    assert_eq!(f.free_space(), ours.free_sections().free_bytes());
+    assert_eq!(f.free_space(), ours.free_bytes());
     assert_section_map(
-        ours.free_sections(),
+        &ours,
         &file_space::libhdf5_free_sections(&f).unwrap(),
         f.size() - userblock,
     );
@@ -3995,7 +3969,7 @@ fn libhdf5_reads_relocated_persisted_free_space_and_writes_to_the_file(
         .persisted_free_sections()
         .unwrap()
         .unwrap();
-    assert!(ours.free_sections().section_count() > 0);
+    assert!(ours.section_count() > 0);
 
     let f = libhdf5::File::open_rw(&path).unwrap();
     assert_eq!(
@@ -4015,9 +3989,9 @@ fn libhdf5_reads_relocated_persisted_free_space_and_writes_to_the_file(
         vec![9; 300]
     );
     absence::assert_libhdf5_absent(&f.dataset("c").unwrap_err(), "c");
-    assert_eq!(f.free_space(), ours.free_sections().free_bytes());
+    assert_eq!(f.free_space(), ours.free_bytes());
     assert_section_map(
-        ours.free_sections(),
+        &ours,
         &file_space::libhdf5_free_sections(&f).unwrap(),
         f.size() - userblock,
     );
@@ -4062,7 +4036,7 @@ fn libhdf5_reads_its_paged_file_after_an_edit_reuses_the_free_space_it_persisted
         PAGE_SIZE - (big.end - userblock) % PAGE_SIZE,
     );
     assert_eq!(
-        persisted.free_sections().sections().iter().any(|section| {
+        persisted.sections().any(|section| {
             section.address().get() == last_page_of_big.0
                 && section.length().get() == last_page_of_big.1
         }),
@@ -4072,16 +4046,17 @@ fn libhdf5_reads_its_paged_file_after_an_edit_reuses_the_free_space_it_persisted
 
     let session = File::open_rw(&path).unwrap();
     let reusable = session.reusable_free_sections().unwrap();
-    let recovered = persisted
-        .free_sections()
+    let mut recovered: Vec<_> = persisted
         .sections()
-        .iter()
+        .copied()
         .filter(|section| {
             section.address().get() != last_page_of_big.0
                 || section.length().get() != last_page_of_big.1
-        });
-    assert_eq!(reusable.section_count(), recovered.clone().count());
-    for (physical, stored) in reusable.sections().iter().zip(recovered) {
+        })
+        .collect();
+    recovered.sort_by_key(|section| section.address());
+    assert_eq!(reusable.section_count(), recovered.len());
+    for (physical, stored) in reusable.sections().iter().zip(&recovered) {
         let _: PhysicalAddress = physical.address();
         let _: RelativeAddress = stored.address();
         assert_eq!(physical.address().get(), stored.address().get() + userblock);
@@ -4118,9 +4093,9 @@ fn libhdf5_reads_its_paged_file_after_an_edit_reuses_the_free_space_it_persisted
             "{name}"
         );
     }
-    assert_eq!(f.free_space(), ours.free_sections().free_bytes());
+    assert_eq!(f.free_space(), ours.free_bytes());
     assert_section_map(
-        ours.free_sections(),
+        &ours,
         &file_space::libhdf5_free_sections(&f).unwrap(),
         f.size() - userblock,
     );
@@ -4188,7 +4163,7 @@ fn libhdf5_reads_and_writes_our_edited_paged_file(#[values(0, PAGE_SIZE)] userbl
         .persisted_free_sections()
         .unwrap()
         .unwrap();
-    assert!(ours.free_sections().section_count() > 0);
+    assert!(ours.section_count() > 0);
 
     let f = libhdf5::File::open_rw(&path).unwrap();
     assert_eq!(
@@ -4205,9 +4180,9 @@ fn libhdf5_reads_and_writes_our_edited_paged_file(#[values(0, PAGE_SIZE)] userbl
         vec![9; 300]
     );
     absence::assert_libhdf5_absent(&f.dataset("c").unwrap_err(), "c");
-    assert_eq!(f.free_space(), ours.free_sections().free_bytes());
+    assert_eq!(f.free_space(), ours.free_bytes());
     assert_section_map(
-        ours.free_sections(),
+        &ours,
         &file_space::libhdf5_free_sections(&f).unwrap(),
         f.size() - userblock,
     );
@@ -4329,7 +4304,6 @@ fn c_library_reads_our_fresh_persisting_file(#[case] threshold: u64, #[case] has
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     assert_eq!(total_ours != 0, has_sections);
 
@@ -4374,7 +4348,6 @@ fn c_library_reads_our_paged_file(#[case] page_size: u64) {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     assert!(total_ours > 0, "paged persist tracks page-tail free space");
     drop(ours);
@@ -4450,7 +4423,6 @@ fn c_library_reads_our_paged_chunked_file() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(ours);
 
@@ -4519,7 +4491,6 @@ fn c_library_reads_our_bounded_mutated_paged_file() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(ours);
 
@@ -4603,7 +4574,6 @@ fn c_library_reads_our_staged_mutated_paged_file() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(ours);
 
@@ -4708,7 +4678,6 @@ fn c_library_reads_our_paged_file_after_free_space_reuse() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(ours);
 
@@ -4814,7 +4783,6 @@ fn c_library_reads_our_paged_file_after_a_cross_page_type_claim() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(ours);
 
@@ -4924,7 +4892,6 @@ fn pure_bounded_mutates_c_created_paged_file() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(ours);
 
@@ -5015,7 +4982,6 @@ fn c_library_reads_our_paged_file_after_group_churn() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     assert!(total_ours > 0, "the churn left free space to account for");
     drop(ours);
@@ -5142,7 +5108,7 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
         let ours = File::open(&path).unwrap();
         assert_eq!(ours.file_size(), len, "{label}: superblock EOF matches");
         let free_ours = ours.persisted_free_sections().unwrap().unwrap();
-        for section in free_ours.free_sections().sections() {
+        for section in free_ours.sections() {
             let _: RelativeAddress = section.address();
             let (addr, size) = (section.address().get(), section.length().get());
             assert!(
@@ -5152,7 +5118,7 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
                 addr + size
             );
         }
-        let total_ours = free_ours.free_sections().free_bytes();
+        let total_ours = free_ours.free_bytes();
         drop(ours);
 
         let f = libhdf5::File::open(&path).unwrap();
@@ -5286,7 +5252,7 @@ fn c_library_reads_our_file_after_an_append_reused_free_space(#[case] paged: boo
     );
     let report = ours.persisted_free_sections().unwrap().unwrap();
     let free =
-        Coverage::new(report.free_sections().sections().iter().map(|section| {
+        Coverage::new(report.sections().map(|section| {
             Interval::new(section.address().get(), section.length().get()).unwrap()
         }));
     assert!(initial_free.difference(&live).difference(&free).is_empty());
@@ -5303,7 +5269,6 @@ fn c_library_reads_our_file_after_an_append_reused_free_space(#[case] paged: boo
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(ours);
 
@@ -5578,10 +5543,7 @@ fn a_sub_threshold_extent_is_tracked_only_beside_a_tracked_extent_as_libhdf5_tra
         let report = file.persisted_free_sections().unwrap();
         assert_eq!(report.is_some(), persist);
         match report {
-            Some(report) => (
-                covered_free_bytes(report.free_sections(), &extent),
-                report.free_sections().free_bytes(),
-            ),
+            Some(report) => (covered_free_bytes(&report, &extent), report.free_bytes()),
             None => (0, 0),
         }
     };
@@ -5648,7 +5610,7 @@ fn a_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocation_for
             eoa_pre_fsm,
             eof,
             manager_addrs,
-            free.free_sections().section_count(),
+            free.section_count(),
             c_file.dataset("a").unwrap().read_raw::<i32>().unwrap(),
             c_file.free_space(),
         ),
@@ -5810,12 +5772,11 @@ fn a_dropped_extent_of_whole_pages_below_an_appended_tail_stays_tracked_for_libh
     assert_eq!(
         (
             covered_free_bytes(
-                File::open(&path)
+                &File::open(&path)
                     .unwrap()
                     .persisted_free_sections()
                     .unwrap()
-                    .unwrap()
-                    .free_sections(),
+                    .unwrap(),
                 &l
             ),
             std::fs::metadata(&path).unwrap().len() > l.end,
@@ -5890,12 +5851,11 @@ fn a_page_tail_short_of_the_threshold_stays_tracked_as_libhdf5_tracks_it(
         (tail, session)
     };
     let ours_reopened = covered_free_bytes(
-        File::open(&ours)
+        &File::open(&ours)
             .unwrap()
             .persisted_free_sections()
             .unwrap()
-            .unwrap()
-            .free_sections(),
+            .unwrap(),
         &ours_tail,
     );
     let theirs_tail = {
@@ -5908,12 +5868,11 @@ fn a_page_tail_short_of_the_threshold_stays_tracked_as_libhdf5_tracks_it(
         tail
     };
     let theirs_reopened = covered_free_bytes(
-        File::open(&theirs)
+        &File::open(&theirs)
             .unwrap()
             .persisted_free_sections()
             .unwrap()
-            .unwrap()
-            .free_sections(),
+            .unwrap(),
         &theirs_tail,
     );
 
@@ -6007,7 +5966,7 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
             eoa_pre_fsm,
             eof,
             manager_addrs,
-            free.free_sections().section_count(),
+            free.section_count(),
             c_values,
             c_free_space,
         ),
@@ -6051,12 +6010,11 @@ fn paged_tracked_after_deletions(
     }
     let reopened = |path: &Path| {
         covered_free_bytes(
-            File::open(path)
+            &File::open(path)
                 .unwrap()
                 .persisted_free_sections()
                 .unwrap()
-                .unwrap()
-                .free_sections(),
+                .unwrap(),
             extent,
         )
     };
@@ -6170,11 +6128,7 @@ fn c_create_n(file: &libhdf5::File) {
         .unwrap();
 }
 
-fn assert_section_map(
-    sections: &FreeSections<RelativeAddress>,
-    expected: &[(u64, u64)],
-    boundary: u64,
-) {
+fn assert_section_map(sections: &PersistedFreeSections, expected: &[(u64, u64)], boundary: u64) {
     let mut expected = expected.to_vec();
     expected.sort_unstable();
     assert_eq!(sections.section_count(), expected.len());
@@ -6182,8 +6136,10 @@ fn assert_section_map(
         sections.free_bytes(),
         expected.iter().map(|&(_, length)| length).sum::<u64>()
     );
+    let mut sorted_sections: Vec<_> = sections.sections().copied().collect();
+    sorted_sections.sort_by_key(|section| section.address());
     let mut previous_end = 0;
-    for (section, (address, length)) in sections.sections().iter().zip(expected) {
+    for (section, (address, length)) in sorted_sections.iter().zip(expected) {
         assert!(length > 0);
         assert!(address >= previous_end);
         previous_end = address.checked_add(length).unwrap();
@@ -6194,10 +6150,9 @@ fn assert_section_map(
     }
 }
 
-fn covered_free_bytes(sections: &FreeSections<RelativeAddress>, extent: &Range<u64>) -> u64 {
+fn covered_free_bytes(sections: &PersistedFreeSections, extent: &Range<u64>) -> u64 {
     sections
         .sections()
-        .iter()
         .map(|section| {
             let _: RelativeAddress = section.address();
             section
@@ -6221,15 +6176,13 @@ fn assert_supported_free_sections(path: &Path) -> PersistedFreeSections {
         .unwrap()
         .unwrap();
     assert_eq!(buffered, streamed);
-    let all = buffered.free_sections();
-    let _: &FreeSections<RelativeAddress> = all;
     assert_eq!(
         buffered
             .managers()
             .iter()
             .map(|manager| manager.free_sections().section_count())
             .sum::<usize>(),
-        all.section_count()
+        buffered.section_count()
     );
     assert_eq!(
         buffered
@@ -6237,7 +6190,7 @@ fn assert_supported_free_sections(path: &Path) -> PersistedFreeSections {
             .iter()
             .map(|manager| manager.free_sections().free_bytes())
             .sum::<u64>(),
-        all.free_bytes()
+        buffered.free_bytes()
     );
     buffered
 }

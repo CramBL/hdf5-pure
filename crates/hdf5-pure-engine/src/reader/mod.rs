@@ -3247,10 +3247,10 @@ impl File {
     ///     assert_eq!(settings.threshold(), 128);
     /// }
     /// if let Some(report) = file.persisted_free_sections()? {
-    ///     println!("free bytes: {}", report.free_sections().free_bytes());
+    ///     println!("free bytes: {}", report.free_bytes());
     ///     for manager in report.managers() {
     ///         println!(
-    ///             "slot {}: {:?}, {} sections",
+    ///             "slot {}: {}, {} sections",
     ///             manager.slot(),
     ///             manager.role(),
     ///             manager.free_sections().section_count()
@@ -3365,8 +3365,8 @@ impl File {
     /// );
     /// let file = File::from_bytes(builder.finish()?)?;
     /// let report = file.persisted_free_sections()?.expect("persistence is configured");
-    /// assert_eq!(report.free_sections().section_count(), 0);
-    /// assert_eq!(report.free_sections().free_bytes(), 0);
+    /// assert_eq!(report.section_count(), 0);
+    /// assert_eq!(report.free_bytes(), 0);
     /// assert_eq!(report.manager_metadata_bytes(), 0);
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
@@ -3397,17 +3397,16 @@ impl File {
     ///
     /// let file = File::open(&path)?;
     /// let report = file.persisted_free_sections()?.expect("persistence is configured");
-    /// let sections = report.free_sections();
-    /// println!("Free section bytes: {}", sections.free_bytes());
+    /// println!("Free section bytes: {}", report.free_bytes());
     /// println!("Persisted manager metadata bytes: {}", report.manager_metadata_bytes());
-    /// let section = sections.sections().first().expect("deleted storage is free");
+    /// let section = report.sections().next().expect("deleted storage is free");
     /// let start: RelativeAddress = section.address();
     /// let end: RelativeAddress = section.end_address();
     /// assert_eq!(end.get() - start.get(), section.length().get());
     /// assert_eq!(
     ///     report.managers().iter().map(|manager| manager.free_sections().section_count())
     ///         .sum::<usize>(),
-    ///     sections.section_count(),
+    ///     report.section_count(),
     /// );
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```

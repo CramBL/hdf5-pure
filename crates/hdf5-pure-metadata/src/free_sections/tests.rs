@@ -27,13 +27,8 @@ fn read_persisted(
     view: PhysicalView<&[u8]>,
     stored_eof: u64,
     info: &FileSpaceInfo,
-) -> Result<
-    PersistedManagers<
-        PersistedManager<NonEmptyRange<RelativeAddress>>,
-        NonEmptyRange<RelativeAddress>,
-    >,
-    FreeSectionsError,
-> {
+) -> Result<PersistedManagers<PersistedManager<NonEmptyRange<RelativeAddress>>>, FreeSectionsError>
+{
     PersistedManagers::read_with(
         view.reader(),
         view.format(),
@@ -102,12 +97,10 @@ fn manager_attribution_preserves_the_recorded_slot(
         + 4;
     assert_eq!(manager.metadata_bytes, header_bytes + list_bytes);
     assert_eq!(report.manager_metadata_bytes, header_bytes + list_bytes);
-    assert_eq!(manager.sections, report.sections);
     assert_eq!(manager.free_bytes, report.free_bytes);
-    assert_eq!(report.sections.len(), 1);
     assert_eq!(report.free_bytes, 32);
     assert_eq!(
-        report.sections,
+        manager.sections,
         [persisted::check_free_section_range(RelativeAddress::new(256), 32).unwrap()]
     );
 }
@@ -254,7 +247,6 @@ fn an_empty_manager_remains_present_in_the_breakdown(
     assert_eq!(report.managers[0].slot, 0);
     assert_eq!(report.managers[0].sections.len(), 0);
     assert_eq!(report.managers[0].free_bytes, 0);
-    assert_eq!(report.managers[0].sections, report.sections);
     assert_eq!(report.managers[0].free_bytes, report.free_bytes);
     assert_eq!(report.managers[0].metadata_bytes, 82 + 17);
     assert_eq!(report.manager_metadata_bytes, 82 + 17);
@@ -477,8 +469,6 @@ fn distinct_managers_combine_their_sections(
     .unwrap();
     let first = persisted::check_free_section_range(RelativeAddress::new(256), 32).unwrap();
     let second = persisted::check_free_section_range(RelativeAddress::new(320), 16).unwrap();
-    assert_eq!(report.sections, [first, second]);
-    assert_eq!(report.sections.len(), 2);
     assert_eq!(report.free_bytes, 48);
     assert_eq!(report.managers.len(), 2);
     assert_eq!(report.managers[0].metadata_bytes, 117);
@@ -578,7 +568,14 @@ fn free_sections_reject_overlaps_within_and_across_managers(
     if valid {
         let report = result.unwrap();
         assert_eq!(report.free_bytes, 64);
-        assert_eq!(report.sections.len(), 2);
+        assert_eq!(
+            report
+                .managers
+                .iter()
+                .map(|manager| manager.sections.len())
+                .sum::<usize>(),
+            2
+        );
     } else {
         assert_eq!(
             result.unwrap_err(),

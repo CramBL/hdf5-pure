@@ -529,8 +529,10 @@ fn persisting_file_takes_both_inplace_and_staged_appends() {
             .persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections(),
-        before.free_sections(),
+            .sections()
+            .copied()
+            .collect::<Vec<_>>(),
+        before.sections().copied().collect::<Vec<_>>(),
         "closing the session did not rewrite the free-space managers"
     );
     // The re-homed managers must still parse: every region they describe has to
@@ -539,7 +541,7 @@ fn persisting_file_takes_both_inplace_and_staged_appends() {
     let reopened = File::open(&p).unwrap();
     let size = reopened.file_size();
     let report = reopened.persisted_free_sections().unwrap().unwrap();
-    for section in report.free_sections().sections() {
+    for section in report.sections() {
         let (addr, len) = (section.address().get(), section.length().get());
         let _: RelativeAddress = section.address();
         assert!(

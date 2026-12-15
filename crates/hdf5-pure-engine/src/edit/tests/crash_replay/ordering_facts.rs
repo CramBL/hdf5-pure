@@ -431,7 +431,7 @@ impl Ownership {
         )
         .unwrap()
         .into_parts();
-        ownership.free = Coverage::new(report.free_sections().sections().iter().map(|section| {
+        ownership.free = Coverage::new(report.sections().map(|section| {
             Interval::new(
                 section.address().get(),
                 section.end_address().get() - section.address().get(),

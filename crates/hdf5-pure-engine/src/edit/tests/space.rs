@@ -1176,7 +1176,6 @@ fn paged_open_seeds_each_manager_by_slot(
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
 
     let s = WriteEngine::open_rw(
@@ -1835,12 +1834,7 @@ fn failed_paged_commit_leaves_the_free_lists_untouched() {
     let f = crate::reader::File::open(&path).unwrap();
     let kept = f.dataset("keep").unwrap().read_i32().unwrap();
     assert_eq!(kept, (0..200).collect::<Vec<i32>>(), "keep survives intact");
-    let freed: u64 = f
-        .persisted_free_sections()
-        .unwrap()
-        .unwrap()
-        .free_sections()
-        .free_bytes();
+    let freed: u64 = f.persisted_free_sections().unwrap().unwrap().free_bytes();
     let live_end = f.file_size();
     assert!(
         freed < live_end,

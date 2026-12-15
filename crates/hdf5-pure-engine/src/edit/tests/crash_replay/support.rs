@@ -432,7 +432,7 @@ pub(super) fn inspect_deferred_pair(path: &Path, header: usize) -> Result<bool, 
                 file.superblock().eof_address().get()
             ));
         }
-        for section in sections.free_sections().sections() {
+        for section in sections.sections() {
             if section.address().get() < allocation.end().get()
                 && allocation.start().get() < section.end_address().get()
             {
@@ -618,7 +618,7 @@ pub(super) fn persisted_free_space_holds_nothing_live(path: &Path) -> Verdict {
         };
         for c in chunks {
             let (lo, hi) = (c.address().get(), c.address().get() + c.storage_size());
-            for section in report.free_sections().sections() {
+            for section in report.sections() {
                 let (addr, end) = (section.address().get(), section.end_address().get());
                 if addr < hi && lo < end {
                     return Err(std::format!(

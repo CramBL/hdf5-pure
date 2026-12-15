@@ -616,7 +616,9 @@ fn persisted_chunked_reclaim_is_disjoint_and_reusable() {
     let f = File::open(&path).unwrap();
     assert!(f.file_space_info().unwrap().unwrap().persist);
     let free = f.persisted_free_sections().unwrap().unwrap();
-    for w in free.free_sections().sections().windows(2) {
+    let mut sections: Vec<_> = free.sections().copied().collect();
+    sections.sort_by_key(|section| section.address());
+    for w in sections.windows(2) {
         assert!(
             w[0].end_address() <= w[1].address(),
             "persisted free regions must be disjoint after a chunked delete: {free:?}"
@@ -649,13 +651,11 @@ fn persisted_free_space_survives_reopen_and_is_reused() {
     );
     assert!(f.file_space_info().unwrap().unwrap().persist);
     let free = f.persisted_free_sections().unwrap().unwrap();
-    let total = free.free_sections().free_bytes();
+    let total = free.free_bytes();
     assert!(
         total >= 1600
             && free
-                .free_sections()
                 .sections()
-                .iter()
                 .any(|section| section.length().get() >= 1600),
         "the deleted dataset's storage is persisted as a free section: {free:?}"
     );
@@ -791,8 +791,10 @@ fn a_version_0_message_s_persisted_free_space_is_recovered_and_reused() {
         f.persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections(),
-        free.free_sections()
+            .sections()
+            .copied()
+            .collect::<Vec<_>>(),
+        free.sections().copied().collect::<Vec<_>>()
     );
     drop(f);
 
@@ -854,7 +856,9 @@ fn persisted_managers_stay_consistent_across_many_commits() {
         let f = File::open(&path).unwrap();
         assert!(f.file_space_info().unwrap().unwrap().persist);
         let free = f.persisted_free_sections().unwrap().unwrap();
-        for w in free.free_sections().sections().windows(2) {
+        let mut sections: Vec<_> = free.sections().copied().collect();
+        sections.sort_by_key(|section| section.address());
+        for w in sections.windows(2) {
             assert!(
                 w[0].end_address() <= w[1].address(),
                 "persisted free regions must be disjoint: {free:?}"
@@ -1316,9 +1320,7 @@ fn corrupt_persisted_section_is_skipped_not_fatal() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .sections()
-        .iter()
         .map(|section| section.length().get())
         .max()
         .expect("the deletion left a persisted free section");
@@ -1428,7 +1430,6 @@ fn paged_churn_reaches_a_steady_size() {
                 .persisted_free_sections()
                 .unwrap()
                 .unwrap()
-                .free_sections()
                 .free_bytes();
             assert_eq!(
                 stats.reusable_free_bytes(),
@@ -1605,7 +1606,6 @@ fn a_paged_tail_conserves_free_space_across_layouts() {
                     .persisted_free_sections()
                     .unwrap()
                     .unwrap()
-                    .free_sections()
                     .free_bytes(),
             );
         }
@@ -1693,7 +1693,6 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     drop(reader);
 
@@ -1806,9 +1805,7 @@ fn a_persisting_commit_tail_is_placed_in_free_space() {
         for addr in managers {
             assert!(
                 before
-                    .free_sections()
                     .sections()
-                    .iter()
                     .any(|section| addr >= section.address().get()
                         && addr < section.end_address().get()),
                 "commit {i}: a manager block landed at {addr}, which was not free \
@@ -2056,7 +2053,7 @@ fn assert_released_file_is_self_consistent(path: &std::path::Path) {
     let len = std::fs::metadata(path).unwrap().len();
     let f = File::open(path).unwrap();
     let report = f.persisted_free_sections().unwrap().unwrap();
-    for section in report.free_sections().sections() {
+    for section in report.sections() {
         let (addr, size) = (section.address().get(), section.length().get());
         let _: RelativeAddress = section.address();
         assert!(
@@ -2515,7 +2512,6 @@ fn a_persisting_file_reuses_a_hole_smaller_than_a_batch() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     assert!(
         persisted + payload_bytes <= freed,
@@ -2560,7 +2556,7 @@ fn assert_no_persisted_free_space_holds_live_chunks(path: &std::path::Path, data
                 chunk.address().get(),
                 chunk.address().get() + chunk.storage_size(),
             );
-            for section in free.free_sections().sections() {
+            for section in free.sections() {
                 let (addr, len) = (section.address().get(), section.length().get());
                 let _: RelativeAddress = section.address();
                 assert!(

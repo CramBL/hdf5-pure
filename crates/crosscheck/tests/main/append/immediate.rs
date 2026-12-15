@@ -298,8 +298,8 @@ fn immediate_replacement_reclaims_native_tail_at_each_record_location(
     let chunks = array_index::libhdf5_chunks(&path, 0);
     assert_eq!(array_index::pure_chunks(&file), chunks);
     let persisted = file.persisted_free_sections().unwrap().unwrap();
-    assert_eq!(persisted.free_sections().free_bytes(), native_free);
-    for section in persisted.free_sections().sections() {
+    assert_eq!(persisted.free_bytes(), native_free);
+    for section in persisted.sections() {
         for chunk in &chunks {
             let start = section.address().get();
             assert!(

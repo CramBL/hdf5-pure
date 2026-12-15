@@ -141,7 +141,7 @@ fn fragmented_creation_bounds_complete_operation_storage_and_io(
 
     let file = File::open(&path).unwrap();
     let persisted = file.persisted_free_sections().unwrap().unwrap();
-    assert!(persisted.free_sections().section_count() as u64 <= available_sections + 64);
+    assert!(persisted.section_count() as u64 <= available_sections + 64);
     assert!(persisted.manager_metadata_bytes() <= 4_096 + (available_sections + 64) * 128);
     let created = file.dataset("replacement").unwrap();
     assert_eq!(created.read_u8().unwrap(), expected);

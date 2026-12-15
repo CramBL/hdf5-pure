@@ -107,7 +107,7 @@ proptest! {
             }
             let report = ours.persisted_free_sections().unwrap();
             prop_assert_eq!(report.is_some(), persist && matches!(strategy, FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page));
-            report.as_ref().map_or(0, |report| report.free_sections().free_bytes())
+            report.as_ref().map_or(0, |report| report.free_bytes())
         };
 
         // libhdf5 recovers the strategy and reads every dataset.
@@ -188,7 +188,7 @@ proptest! {
             let ours = File::open(&path).unwrap();
             let got = ours.dataset("d").unwrap().read_i32().unwrap();
             prop_assert_eq!(&got, &want);
-            ours.persisted_free_sections().unwrap().unwrap().free_sections().free_bytes()
+            ours.persisted_free_sections().unwrap().unwrap().free_bytes()
         };
 
         // libhdf5 recovers the paged strategy, reads every row, and its
@@ -273,7 +273,7 @@ proptest! {
         prop_assert_eq!(sections.is_some(), persist);
         if let Some(report) = &sections {
             for extent in &dropped {
-                for section in report.free_sections().sections() {
+                for section in report.sections() {
                     let _: RelativeAddress = section.address();
                     prop_assert!(
                         section.end_address().get() <= extent.start || section.address().get() >= extent.end,
@@ -288,6 +288,6 @@ proptest! {
             let got = f.dataset(&format!("d{i}")).unwrap().read_raw::<i32>().unwrap();
             prop_assert_eq!(&got, values);
         }
-        prop_assert_eq!(f.free_space(), sections.as_ref().map_or(0, |report| report.free_sections().free_bytes()));
+        prop_assert_eq!(f.free_space(), sections.as_ref().map_or(0, |report| report.free_bytes()));
     }
 }

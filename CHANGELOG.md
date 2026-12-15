@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `ChunkCacheConfig::is_enabled` reports whether decompressed chunk or chunk-index caching is
+  enabled.
+- `MetadataCacheConfig::with_max_bytes` sets the total metadata-cache byte budget while clamping
+  the entry cap.
+- `FreeSections::iter` and its emptiness and `IntoIterator` methods support direct iteration over
+  free sections.
 - `FilterId::name` returns the canonical lowercase name of a named filter variant in `const`
   contexts, `FilterId` implements `Display`, and the filter identifier types implement lossless
   `From` conversions ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
@@ -111,6 +117,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `PersistedFreeSections` replaces its combined free-section container with direct
+  section iteration, emptiness, count, and free-byte accessors across its managers.
+- **Breaking:** `FreeSpaceManagerRole` is marked `#[non_exhaustive]` and implements `Display`.
+- **Breaking:** `AddressRange` and the free-section types bound their address type parameter with
+  `Address` on the type definitions.
 - **Breaking:** `Layout::Contiguous` replaces its optional `u64` address field with
   `ContiguousStorage` to distinguish allocated, external, and unallocated storage, and
   `Layout::Chunked` adds a partial-edge filtering policy field. Staged datasets report their
@@ -198,6 +209,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+- `ChunkCacheStats::misses` and its derived lookup and hit-rate accessors exclude chunks counted
+  as oversize.
+- Pure constructors, builder setters, and accessors on `ChunkCacheConfig` and the related
+  metadata-cache and free-section types are marked `#[must_use]`.
 - `Dataset::filters` reads filter identifiers directly from the filter pipeline message without
   validating filter client data ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - Scale-offset integer encoding (`ScaleOffset::Integer`) honors explicit positive minimum bit
