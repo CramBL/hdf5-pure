@@ -2,19 +2,18 @@
 //! libhdf5 must agree about an enumeration this crate wrote over
 //! a base type other than `i32`/`u8` (issue #208).
 //!
-//! `EnumTypeBuilder::with_base` reaches base types the old constructors could
-//! not, and `Datatype::serialize` writes the base type and each member's raw
-//! bytes generically. That is only correct if the C library recovers the same
-//! base width, signedness, and member values — `hdf5-metno`'s `EnumType`
-//! descriptor is built from `H5Tget_super` and `H5Tget_member_value`, so reading
-//! it back exercises exactly those calls.
+//! `EnumTypeBuilder::new` constructs enumerations over any `FixedPointType`,
+//! and the writer encodes the base type and each member's raw bytes. These
+//! tests check that libhdf5 recovers the same base width, signedness, and
+//! member values through `H5Tget_super`, `H5Tget_member_value`, and `H5Dread`.
 //!
-//! Every call here goes through the safe `hdf5-metno` API, which serializes its
-//! own C calls through an internal lock, so these tests need no extra guard.
+//! Safe `hdf5-metno` calls serialize through its internal lock, and direct
+//! `libhdf5_sys` calls run inside `libhdf5::sync::sync`.
 
-use hdf5_pure::Datatype;
-use hdf5_pure::{EnumTypeBuilder, FileBuilder};
+use hdf5_pure::{DatatypeByteOrder, EnumTypeBuilder, FileBuilder, FixedPointType};
+use libhdf5::globals;
 use libhdf5::types::TypeDescriptor;
+use libhdf5_sys::{h5d, h5p, h5s, h5t};
 
 /// Read the enumeration descriptor the C library recovers for dataset `name`.
 fn c_enum_descriptor(path: &std::path::Path, name: &str) -> libhdf5::types::EnumType {
@@ -32,11 +31,12 @@ fn c_library_agrees_on_an_unsigned_16_bit_enum() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("u16_enum.h5");
 
-    let dt = EnumTypeBuilder::with_base(Datatype::u16())
-        .value("low", 1)
-        .value("high", 40_000)
+    let dt = EnumTypeBuilder::new(FixedPointType::u16())
+        .u16_value("low", 1)
+        .u16_value("high", 40_000)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
 
     let mut b = FileBuilder::new();
     let mut raw = Vec::new();
@@ -68,11 +68,12 @@ fn c_library_agrees_on_a_signed_16_bit_enum() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("i16_enum.h5");
 
-    let dt = EnumTypeBuilder::with_base(Datatype::i16())
-        .value("neg", -2)
-        .value("pos", 7)
+    let dt = EnumTypeBuilder::new(FixedPointType::i16())
+        .i16_value("neg", -2)
+        .i16_value("pos", 7)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
 
     let mut b = FileBuilder::new();
     let mut raw = Vec::new();
@@ -96,18 +97,17 @@ fn c_library_agrees_on_a_signed_16_bit_enum() {
     );
 }
 
-/// `raw_value` is the route for values no `i64` can express; the C library must
-/// still recover the exact stored bytes.
 #[test]
 fn c_library_agrees_on_a_64_bit_enum_built_from_raw_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("u64_enum.h5");
 
-    let dt = EnumTypeBuilder::with_base(Datatype::u64())
+    let dt = EnumTypeBuilder::new(FixedPointType::u64())
         .raw_value("max", &u64::MAX.to_le_bytes())
         .raw_value("zero", &0u64.to_le_bytes())
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
 
     let mut b = FileBuilder::new();
     let mut raw = Vec::new();
@@ -128,4 +128,149 @@ fn c_library_agrees_on_a_64_bit_enum_built_from_raw_bytes() {
     // `u64::MAX` is read back through the descriptor's unsigned accessor.
     assert_eq!(e.members[0].value, u64::MAX);
     assert_eq!(e.members[1].value, 0);
+}
+
+#[test]
+fn c_library_agrees_on_u64_max_enum_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("u64_max_enum.h5");
+
+    let enumeration = EnumTypeBuilder::new(FixedPointType::u64())
+        .u64_value("max", u64::MAX)
+        .u64_value("zero", 0)
+        .build()
+        .unwrap();
+
+    let mut raw = Vec::new();
+    raw.extend_from_slice(enumeration.members()[0].value());
+    raw.extend_from_slice(enumeration.members()[1].value());
+
+    let mut b = FileBuilder::new();
+    b.create_dataset("e")
+        .with_raw_data(enumeration.into(), raw, 2)
+        .with_shape(&[2]);
+    b.write(&path).unwrap();
+
+    let e = c_enum_descriptor(&path, "e");
+    assert_eq!(e.size, libhdf5::types::IntSize::U8);
+    assert!(!e.signed);
+    assert_eq!(e.members[0].name, "max");
+    assert_eq!(e.members[0].value, u64::MAX);
+    assert_eq!(e.members[1].name, "zero");
+    assert_eq!(e.members[1].value, 0);
+
+    let file = libhdf5::File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("e").unwrap().read_raw::<u64>().unwrap(),
+        vec![u64::MAX, 0]
+    );
+}
+
+fn c_enum_member_bytes(
+    path: &std::path::Path,
+    name: &str,
+    count: u32,
+    width: usize,
+) -> Vec<Vec<u8>> {
+    let file = libhdf5::File::open(path).expect("libhdf5 should open the file");
+    let ds = file.dataset(name).expect("dataset should exist");
+    let dtype = ds.dtype().unwrap();
+    assert_eq!(dtype.size(), width);
+    libhdf5::sync::sync(|| {
+        let mut out = Vec::with_capacity(count as usize);
+        for index in 0..count {
+            let mut buf = vec![0u8; width];
+            // SAFETY: The library lock is held, `dtype.id()` is a live enum datatype, and `buf`
+            // has `width` bytes matching the enum's element size.
+            let status =
+                unsafe { h5t::H5Tget_member_value(dtype.id(), index, buf.as_mut_ptr().cast()) };
+            assert!(status >= 0, "H5Tget_member_value failed for member {index}");
+            out.push(buf);
+        }
+        out
+    })
+}
+
+#[test]
+fn c_library_agrees_on_three_byte_big_endian_offset_enum() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("be_3byte_offset_enum.h5");
+
+    let base = FixedPointType::new(3, DatatypeByteOrder::BigEndian, false, 2, 20).unwrap();
+    let enumeration = EnumTypeBuilder::new(base)
+        .u32_value("one", 1)
+        .u32_value("max", (1 << 20) - 1)
+        .build()
+        .unwrap();
+
+    let mut raw = Vec::new();
+    raw.extend_from_slice(enumeration.members()[0].value());
+    raw.extend_from_slice(enumeration.members()[1].value());
+
+    let mut b = FileBuilder::new();
+    b.create_dataset("e")
+        .with_raw_data(enumeration.into(), raw, 2)
+        .with_shape(&[2]);
+    b.write(&path).unwrap();
+
+    assert_eq!(
+        c_enum_member_bytes(&path, "e", 2, 3),
+        vec![vec![0, 0, 4], vec![0x3F, 0xFF, 0xFC]]
+    );
+
+    let file = libhdf5::File::open(&path).unwrap();
+    let ds = file.dataset("e").unwrap();
+    let mut values = [0u32; 2];
+    let status = libhdf5::sync::sync(|| {
+        // SAFETY: The library lock is held, `ds.id()` is a live 2-element dataset, and `values`
+        // holds two native `u32` elements.
+        unsafe {
+            h5d::H5Dread(
+                ds.id(),
+                *globals::H5T_NATIVE_UINT32,
+                h5s::H5S_ALL,
+                h5s::H5S_ALL,
+                h5p::H5P_DEFAULT,
+                values.as_mut_ptr().cast(),
+            )
+        }
+    });
+    assert!(status >= 0, "H5Dread failed");
+    assert_eq!(values, [1, (1 << 20) - 1]);
+}
+
+#[test]
+fn c_library_agrees_on_sub_byte_precision_enum() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sub_byte_enum.h5");
+
+    let base = FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 4, 4).unwrap();
+    let enumeration = EnumTypeBuilder::new(base)
+        .u8_value("zero", 0)
+        .u8_value("five", 5)
+        .u8_value("fifteen", 15)
+        .build()
+        .unwrap();
+
+    let mut raw = Vec::new();
+    for member in enumeration.members() {
+        raw.extend_from_slice(member.value());
+    }
+
+    let mut b = FileBuilder::new();
+    b.create_dataset("e")
+        .with_raw_data(enumeration.into(), raw, 3)
+        .with_shape(&[3]);
+    b.write(&path).unwrap();
+
+    assert_eq!(
+        c_enum_member_bytes(&path, "e", 3, 1),
+        vec![vec![0x00], vec![0x50], vec![0xF0]]
+    );
+
+    let file = libhdf5::File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("e").unwrap().read_raw::<u8>().unwrap(),
+        vec![0, 5, 15]
+    );
 }

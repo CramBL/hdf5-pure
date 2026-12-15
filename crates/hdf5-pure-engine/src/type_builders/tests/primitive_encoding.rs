@@ -3,10 +3,10 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Dataspace;
+use hdf5_pure_core::{Datatype, EnumTypeBuilder};
 use rstest::rstest;
 
 use crate::type_builders::{self, DatasetBuilder, DatasetBuilderExt};
-use hdf5_pure_core::EnumTypeBuilder;
 
 macro_rules! encode_test {
     ($name:ident, $ty:ty, $setter:ident, $attr:ident, $samples:expr) => {
@@ -115,12 +115,13 @@ encode_test!(
 #[case::single(vec![i32::MIN])]
 #[case::extrema(vec![i32::MIN, 0, i32::MAX])]
 fn encode_i32_enum(#[case] values: Vec<i32>) {
-    let datatype = EnumTypeBuilder::i32_based()
-        .value("min", i32::MIN)
-        .value("zero", 0)
-        .value("max", i32::MAX)
+    let datatype: Datatype = EnumTypeBuilder::i32_based()
+        .i32_value("min", i32::MIN)
+        .i32_value("zero", 0)
+        .i32_value("max", i32::MAX)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let mut dataset = DatasetBuilder::new("enum");
     dataset.with_shape(&[values.len() as u64, 1]);
     dataset.with_vlen_strings(&["previous"]);

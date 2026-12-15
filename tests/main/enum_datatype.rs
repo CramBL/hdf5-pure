@@ -27,11 +27,12 @@ use test_util_hdf5::storage;
 #[test]
 fn i32_enum_dataset_preserves_members_and_values() {
     let dt = EnumTypeBuilder::i32_based()
-        .value("RED", 0)
-        .value("GREEN", 1)
-        .value("BLUE", 2)
+        .i32_value("RED", 0)
+        .i32_value("GREEN", 1)
+        .i32_value("BLUE", 2)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let file = file_builder::build_and_open(|b| {
         b.create_dataset("color")
             .with_enum_i32_data(dt, &[0, 1, 2, 1]);
@@ -72,11 +73,12 @@ fn i32_enum_dataset_reads_back_through_base_type() {
     // now decoded through its integer base, so signed, wider, and float reads
     // all resolve to the stored codes.
     let dt = EnumTypeBuilder::i32_based()
-        .value("RED", 0)
-        .value("GREEN", 1)
-        .value("BLUE", 2)
+        .i32_value("RED", 0)
+        .i32_value("GREEN", 1)
+        .i32_value("BLUE", 2)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let file = file_builder::build_and_open(|b| {
         b.create_dataset("color")
             .with_enum_i32_data(dt, &[0, 1, 2, 1]);
@@ -92,11 +94,12 @@ fn i32_enum_dataset_reads_back_through_base_type() {
 #[test]
 fn enum_dataset_classifies_as_dtype_enum_of_member_names() {
     let dt = EnumTypeBuilder::i32_based()
-        .value("RED", 0)
-        .value("GREEN", 1)
-        .value("BLUE", 2)
+        .i32_value("RED", 0)
+        .i32_value("GREEN", 1)
+        .i32_value("BLUE", 2)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let file = file_builder::build_and_open(|b| {
         b.create_dataset("color").with_enum_i32_data(dt, &[0, 1, 2]);
     });
@@ -131,7 +134,8 @@ fn enum_dataset_preserves_byte_names_in_dtype() {
         .u8_value(b"\xff", 1)
         .raw_value(b"\xfe", &[2])
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let file = file_builder::build_and_open(|builder| {
         builder
             .create_dataset("values")
@@ -167,7 +171,8 @@ fn u8_enum_dataset_roundtrips() {
         .u8_value("OFF", 0)
         .u8_value("ON", 1)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let file = file_builder::build_and_open(|b| {
         b.create_dataset("switch")
             .with_enum_u8_data(dt, &[0, 1, 1, 0]);
@@ -205,7 +210,8 @@ fn u8_enum_reads_identically_to_a_plain_u8_dataset() {
         .u8_value("LO", 0)
         .u8_value("HI", 255)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let file = file_builder::build_and_open(|b| {
         b.create_dataset("level").with_enum_u8_data(dt, &[0, 255]);
         b.create_dataset("plain").with_u8_data(&[0, 255]);
@@ -228,7 +234,8 @@ fn enum_i32_data_into_u8_enum_type_is_rejected() {
         .u8_value("OFF", 0)
         .u8_value("ON", 1)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("bad")
@@ -276,36 +283,29 @@ fn non_enum_reads_are_unaffected_by_the_enum_unwrap() {
 // Enumerations over an arbitrary integer base type (issue #208)
 // ---------------------------------------------------------------------------
 
-/// `with_base` reaches base types the `i32`/`u8` constructors cannot, and
-/// `value` encodes into the base type's width.
 #[test]
 fn enum_over_u16_base_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("u16_enum.h5");
 
-    let dt = EnumTypeBuilder::with_base(Datatype::u16())
-        .value("low", 1)
-        .value("high", 40_000)
+    let enumeration = EnumTypeBuilder::new(FixedPointType::u16())
+        .u16_value("low", 1)
+        .u16_value("high", 40_000)
         .build()
         .unwrap();
 
-    match &dt {
-        Datatype::Enumeration(datatype) => {
-            assert_eq!(datatype.size().get(), 2);
-            assert_eq!(
-                datatype.base_type(),
-                &Datatype::FixedPoint(FixedPointType::u16())
-            );
-            let members = datatype.members();
-            assert_eq!(members[0].value(), 1u16.to_le_bytes());
-            assert_eq!(members[1].value(), 40_000u16.to_le_bytes());
-        }
-        other => panic!("expected an Enumeration, got {other:?}"),
-    }
+    assert_eq!(enumeration.size().get(), 2);
+    assert_eq!(
+        enumeration.base_type(),
+        &Datatype::FixedPoint(FixedPointType::u16())
+    );
+    let members = enumeration.members();
+    assert_eq!(members[0].value(), 1u16.to_le_bytes());
+    assert_eq!(members[1].value(), 40_000u16.to_le_bytes());
 
     let mut b = FileBuilder::new();
     b.create_dataset("e")
-        .with_raw_data(dt, vec![1u8, 0, 0x40, 0x9C], 2)
+        .with_raw_data(enumeration.into(), vec![1u8, 0, 0x40, 0x9C], 2)
         .with_shape(&[2]);
     b.write(&path).unwrap();
 
@@ -322,84 +322,75 @@ fn enum_over_u16_base_round_trips() {
     }
 }
 
-/// `raw_value` carries stored bytes verbatim, for values an `i64` cannot express.
 #[test]
 fn raw_value_carries_bytes_verbatim() {
-    let dt = EnumTypeBuilder::with_base(Datatype::u64())
+    let enumeration = EnumTypeBuilder::new(FixedPointType::u64())
         .raw_value("max", &u64::MAX.to_le_bytes())
         .build()
         .unwrap();
-    match &dt {
-        Datatype::Enumeration(datatype) => {
-            assert_eq!(datatype.members()[0].value(), u64::MAX.to_le_bytes());
-        }
-        other => panic!("expected an Enumeration, got {other:?}"),
-    }
+    assert_eq!(enumeration.members()[0].value(), u64::MAX.to_le_bytes());
 }
 
 #[test]
-fn integer_convenience_value_requires_a_base_at_most_eight_bytes_wide() {
+fn wide_signed_base_encodes_positive_and_negative_values() {
     let base = FixedPointType::new(16, DatatypeByteOrder::LittleEndian, true, 0, 128).unwrap();
-    let error = EnumTypeBuilder::with_base(Datatype::FixedPoint(base))
+    let enumeration = EnumTypeBuilder::new(base)
         .i64_value("one", 1)
+        .i64_value("minus_one", -1)
         .build()
-        .unwrap_err();
-    assert_eq!(
-        error,
-        FormatError::EnumMemberValueRange(DatatypeMemberName::new("one").unwrap(), 1, 16)
-    );
+        .unwrap();
+    assert_eq!(enumeration.members()[0].value(), 1i128.to_le_bytes());
+    assert_eq!(enumeration.members()[1].value(), (-1i128).to_le_bytes());
 }
 
 #[test]
 fn raw_value_preserves_the_full_width_of_a_wide_base() {
     let base = FixedPointType::new(16, DatatypeByteOrder::LittleEndian, true, 0, 128).unwrap();
     let value = (-1i128).to_le_bytes();
-    let datatype = EnumTypeBuilder::with_base(Datatype::FixedPoint(base))
+    let enumeration = EnumTypeBuilder::new(base)
         .raw_value("negative", &value)
         .build()
         .unwrap();
     assert_eq!(
-        datatype,
-        Datatype::Enumeration(
-            EnumerationType::new(
-                base,
-                vec![EnumMember::new(
-                    DatatypeMemberName::new("negative").unwrap(),
-                    value.to_vec()
-                )]
-            )
-            .unwrap()
+        enumeration,
+        EnumerationType::new(
+            base,
+            vec![EnumMember::new(
+                DatatypeMemberName::new("negative").unwrap(),
+                value.to_vec()
+            )]
         )
+        .unwrap()
     );
 }
 
 #[test]
 fn build_refuses_a_value_too_wide_for_the_base() {
-    let err = EnumTypeBuilder::with_base(Datatype::u8())
-        .value("too_big", 300)
+    let err = EnumTypeBuilder::new(FixedPointType::u8())
+        .i32_value("too_big", 300)
         .build()
         .expect_err("300 does not fit one unsigned byte");
-    assert!(
-        matches!(err, FormatError::EnumMemberValueRange(ref n, 300, 1) if n.as_bytes() == b"too_big"),
-        "got {err:?}"
+    assert_eq!(
+        err,
+        FormatError::EnumMemberValueRange(DatatypeMemberName::from(c"too_big"), Box::new(300), 1)
     );
 }
 
 #[test]
 fn build_refuses_a_negative_value_for_an_unsigned_base() {
-    let err = EnumTypeBuilder::with_base(Datatype::u16())
-        .value("negative", -1)
+    let err = EnumTypeBuilder::new(FixedPointType::u16())
+        .i32_value("negative", -1)
         .build()
         .expect_err("an unsigned base cannot hold -1");
-    assert!(
-        matches!(err, FormatError::EnumMemberValueRange(ref name, -1, 2) if name.as_bytes() == b"negative"),
-        "got {err:?}"
+    assert_eq!(
+        err,
+        FormatError::EnumMemberValueRange(DatatypeMemberName::from(c"negative"), Box::new(-1), 2)
     );
 }
 
 #[test]
 fn build_refuses_raw_bytes_of_the_wrong_width() {
-    let err = EnumTypeBuilder::with_base(Datatype::u16())
+    let err = EnumTypeBuilder::new(FixedPointType::u16())
         .raw_value("three_bytes", &[1, 2, 3])
         .build()
         .expect_err("three bytes cannot back a two-byte base");
@@ -409,31 +400,14 @@ fn build_refuses_raw_bytes_of_the_wrong_width() {
     );
 }
 
-#[test]
-fn build_refuses_a_non_integer_base() {
-    let err = EnumTypeBuilder::with_base(Datatype::f64())
-        .value("x", 1)
-        .build()
-        .expect_err("an enumeration base must be an integer");
-    assert!(
-        matches!(err, FormatError::EnumBaseNotInteger),
-        "got {err:?}"
-    );
-}
-
 /// A signed base keeps negative values, and the i32 path is unchanged.
 #[test]
 fn signed_bases_keep_negative_values() {
-    let dt = EnumTypeBuilder::with_base(Datatype::i16())
-        .value("neg", -2)
+    let enumeration = EnumTypeBuilder::new(FixedPointType::i16())
+        .i16_value("neg", -2)
         .build()
         .unwrap();
-    match &dt {
-        Datatype::Enumeration(datatype) => {
-            assert_eq!(datatype.members()[0].value(), (-2i16).to_le_bytes());
-        }
-        other => panic!("expected an Enumeration, got {other:?}"),
-    }
+    assert_eq!(enumeration.members()[0].value(), (-2i16).to_le_bytes());
 }
 
 #[rstest]

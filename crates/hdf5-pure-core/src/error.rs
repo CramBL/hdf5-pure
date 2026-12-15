@@ -382,7 +382,7 @@ pub enum FormatError {
     },
     /// An enumeration member's integer value does not fit in the base type:
     /// `(member name, value, base size in bytes)`.
-    EnumMemberValueRange(DatatypeMemberName, i64, u32),
+    EnumMemberValueRange(DatatypeMemberName, Box<i128>, u32),
     /// An enumeration member's value does not occupy exactly the base type's
     /// size: `(member name, expected bytes, actual bytes)`.
     EnumMemberValueSize(DatatypeMemberName, u32, usize),

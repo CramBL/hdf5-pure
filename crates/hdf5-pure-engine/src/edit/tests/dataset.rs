@@ -959,10 +959,14 @@ fn single_member_compound_type(base: Datatype, size: u32, name: &str, offset: u6
 }
 
 fn single_member_enumeration_type(base: Datatype, value: u8) -> Datatype {
-    hdf5_pure_core::EnumTypeBuilder::with_base(base)
+    let Datatype::FixedPoint(base) = base else {
+        panic!("expected fixed-point base, got {base:?}");
+    };
+    hdf5_pure_core::EnumTypeBuilder::new(base)
         .u8_value("x", value)
         .build()
         .unwrap()
+        .into()
 }
 
 fn variable_length_string_type(
