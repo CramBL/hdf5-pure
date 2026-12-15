@@ -7,6 +7,7 @@ mod datatype_payloads;
 mod datatype_sizes;
 mod enumeration;
 mod file_space_settings;
+mod filter_id;
 mod fixed_ascii;
 mod format_errors;
 mod metadata_bytes;

@@ -1,3 +1,5 @@
+use core::fmt;
+
 use crate::FormatError;
 
 /// A nonzero identifier stored in an HDF5 filter pipeline.
@@ -8,7 +10,8 @@ use crate::FormatError;
 /// [`Custom`](Self::Custom).
 ///
 /// Use [`Self::get`] to compare numeric identifiers independently of their classification as
-/// named or [`Custom`](Self::Custom) variants.
+/// named or [`Custom`](Self::Custom) variants. [`fmt::Display`] formats named variants by
+/// [`Self::name`] and [`Custom`](Self::Custom) variants as `custom(<id>)`.
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_filter
 #[non_exhaustive]
@@ -51,7 +54,11 @@ impl FilterId {
         }
     }
 
-    /// Returns the registered filter name, or [`None`] for [`Custom`](Self::Custom).
+    /// Returns the canonical lowercase name of a named variant, or [`None`] for
+    /// [`Custom`](Self::Custom).
+    ///
+    /// This name is fixed by the variant and is independent of any name recorded in a file's
+    /// filter pipeline message.
     #[must_use]
     pub const fn name(self) -> Option<&'static str> {
         Some(match self {
@@ -92,6 +99,27 @@ impl TryFrom<u16> for FilterId {
     }
 }
 
+impl From<FilterId> for u16 {
+    fn from(id: FilterId) -> Self {
+        id.get()
+    }
+}
+
+impl From<CustomFilterId> for FilterId {
+    fn from(id: CustomFilterId) -> Self {
+        Self::Custom(id)
+    }
+}
+
+impl fmt::Display for FilterId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.name() {
+            Some(name) => f.write_str(name),
+            None => write!(f, "custom({})", self.get()),
+        }
+    }
+}
+
 /// A nonzero filter identifier without a named [`FilterId`] variant.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct CustomFilterId(u16);
@@ -125,6 +153,12 @@ impl TryFrom<u16> for CustomFilterId {
             | FilterId::Lzf
             | FilterId::Zfp => Err(FormatError::InvalidCustomFilterId { id }),
         }
+    }
+}
+
+impl From<CustomFilterId> for u16 {
+    fn from(id: CustomFilterId) -> Self {
+        id.get()
     }
 }
 
