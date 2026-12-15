@@ -717,10 +717,11 @@ fn read_chunked_assembly(
 ) -> Result<Vec<u8>, FormatError> {
     let pipeline = spec.pipeline();
     let ctx = geometry.chunk_context(spec);
+    let chunk_bytes = geometry.chunk_bytes();
     let mut scratch = FilterScratch::new();
     while let Some(IndexedChunk { info, coord }) = assembly.next_chunk() {
         if let Some(cache) = cache
-            && let Some(placed) = cache.place_cached(coord, &mut assembly)
+            && let Some(placed) = cache.place_cached(coord, chunk_bytes, &mut assembly)
         {
             placed?;
             continue;
@@ -855,10 +856,13 @@ impl<'a> ChunkCachePass<'a> {
     fn place_cached(
         self,
         coord: &[u64],
+        chunk_bytes: usize,
         assembly: &mut ChunkAssembly<'_, '_>,
     ) -> Option<Result<(), FormatError>> {
         self.cache
-            .with_decompressed(self.pass, coord, |bytes| assembly.place_decoded(bytes))
+            .with_decompressed(self.pass, coord, chunk_bytes, |bytes| {
+                assembly.place_decoded(bytes)
+            })
     }
 
     /// Admits `decoded` to the cache for `coord`.

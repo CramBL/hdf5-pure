@@ -54,6 +54,7 @@ pub struct ChunkCacheConfig {
 impl ChunkCacheConfig {
     /// Creates a configuration with the default limits: 1 MiB of decompressed
     /// chunks, 16 slots, and retained parsed chunk indexes.
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             max_bytes: DEFAULT_CACHE_BYTES,
@@ -87,6 +88,7 @@ impl ChunkCacheConfig {
     /// policy to order. The field-by-field argument, including why a row window
     /// uses plain LRU eviction and why recency already keeps what it needs, is
     /// in the property-support reference on `FileAccessProperties`.
+    #[must_use]
     pub const fn from_h5p_cache(rdcc_nslots: usize, rdcc_nbytes: usize) -> Self {
         Self {
             max_bytes: rdcc_nbytes,
@@ -96,6 +98,7 @@ impl ChunkCacheConfig {
     }
 
     /// Creates a configuration that disables retained decompressed chunks and parsed chunk indexes.
+    #[must_use]
     pub const fn disabled() -> Self {
         Self {
             max_bytes: 0,
@@ -105,36 +108,52 @@ impl ChunkCacheConfig {
     }
 
     /// Sets the maximum decompressed chunk bytes retained per dataset.
+    #[must_use]
     pub const fn with_max_bytes(mut self, max_bytes: usize) -> Self {
         self.max_bytes = max_bytes;
         self
     }
 
     /// Sets the maximum number of decompressed chunk slots retained per dataset.
+    #[must_use]
     pub const fn with_max_slots(mut self, max_slots: usize) -> Self {
         self.max_slots = max_slots;
         self
     }
 
     /// Enables or disables retaining the parsed chunk index between reads.
+    #[must_use]
     pub const fn with_index_cache(mut self, enabled: bool) -> Self {
         self.cache_index = enabled;
         self
     }
 
     /// Returns the maximum decompressed chunk bytes retained per dataset.
+    #[must_use]
     pub const fn max_bytes(&self) -> usize {
         self.max_bytes
     }
 
     /// Returns the maximum decompressed chunk slots retained per dataset.
+    #[must_use]
     pub const fn max_slots(&self) -> usize {
         self.max_slots
     }
 
     /// Returns whether parsed chunk indexes are retained between reads.
+    #[must_use]
     pub const fn index_cache_enabled(&self) -> bool {
         self.cache_index
+    }
+
+    /// Returns `true` if either the decompressed chunk cache or the parsed chunk-index cache is
+    /// enabled.
+    ///
+    /// The decompressed chunk cache is enabled when both [`max_bytes`](Self::max_bytes) and
+    /// [`max_slots`](Self::max_slots) are nonzero.
+    #[must_use]
+    pub const fn is_enabled(&self) -> bool {
+        (self.max_bytes > 0 && self.max_slots > 0) || self.cache_index
     }
 }
 
@@ -181,26 +200,33 @@ pub struct ChunkCacheStats {
 
 impl ChunkCacheStats {
     /// Returns `true` if the parsed chunk index is retained in memory.
+    #[must_use]
     pub const fn index_loaded(&self) -> bool {
         self.index_loaded
     }
 
     /// Returns the number of decompressed chunks currently retained.
+    #[must_use]
     pub const fn cached_chunks(&self) -> usize {
         self.cached_chunks
     }
 
     /// Returns the total bytes of decompressed chunk data currently retained.
+    #[must_use]
     pub const fn cached_bytes(&self) -> usize {
         self.cached_bytes
     }
 
     /// Returns the number of chunk lookups served from retained decompressed data.
+    #[must_use]
     pub const fn hits(&self) -> u64 {
         self.counters.hits
     }
 
-    /// Returns the number of chunk lookups that fetched and decoded a chunk.
+    /// Returns the number of chunk lookups that missed retained decompressed data.
+    ///
+    /// Excludes chunks counted in [`oversize_chunks`](Self::oversize_chunks).
+    #[must_use]
     pub const fn misses(&self) -> u64 {
         self.counters.misses
     }
@@ -215,6 +241,7 @@ impl ChunkCacheStats {
     /// plain LRU rule instead, since the chunk its successor needs is the one it
     /// finished on. There this is the budget signal and `rejections` is the
     /// figure that stays at zero.
+    #[must_use]
     pub const fn evictions(&self) -> u64 {
         self.counters.evictions
     }
@@ -235,17 +262,22 @@ impl ChunkCacheStats {
     ///
     /// Counted apart from [`oversize_chunks`](Self::oversize_chunks), which more
     /// slots would not fix.
+    #[must_use]
     pub const fn rejections(&self) -> u64 {
         self.counters.rejections
     }
 
     /// Returns the number of offered chunks whose decompressed size exceeds
-    /// [`ChunkCacheConfig::max_bytes`].
+    /// [`ChunkCacheConfig::max_bytes`] while the data cache is enabled.
     ///
     /// Raising [`max_slots`](ChunkCacheConfig::max_slots) does nothing for these.
     /// Only a byte budget of at least one chunk admits them. Like
-    /// [`rejections`](Self::rejections) this counts offers, so a chunk too large
+    /// [`rejections`](Self::rejections), this counts offers, so a chunk too large
     /// for the budget is counted again on every read that reaches it.
+    ///
+    /// Excluded from [`misses`](Self::misses), [`lookups`](Self::lookups), and
+    /// [`hit_rate`](Self::hit_rate).
+    #[must_use]
     pub const fn oversize_chunks(&self) -> u64 {
         self.counters.oversize_chunks
     }
@@ -259,22 +291,26 @@ impl ChunkCacheStats {
     /// zero on a read-only open. Invalidations approaching
     /// [`misses`](Self::misses) mean the session is rewriting the chunks it is
     /// caching, and a larger budget will not change that.
+    #[must_use]
     pub const fn invalidations(&self) -> u64 {
         self.counters.invalidations
     }
 
     /// Returns the total number of chunk lookups, hits plus misses.
+    ///
+    /// Excludes chunks counted in [`oversize_chunks`](Self::oversize_chunks).
+    #[must_use]
     pub const fn lookups(&self) -> u64 {
         self.counters.hits.saturating_add(self.counters.misses)
     }
 
-    /// Returns the fraction of chunk lookups served from the cache, or `None` before any
-    /// lookup has happened.
+    /// Returns the fraction of chunk lookups served from the cache, or `None` when
+    /// [`lookups`](Self::lookups) is zero.
     ///
-    /// Preserves `None` when zero lookups have occurred, distinguishing a cache with
-    /// no lookups from one that missed every lookup. After at least one lookup, a
-    /// disabled cache reports `Some(0.0)` because every lookup misses. Read this
-    /// beside [`ChunkCacheConfig`], which reports whether the cache is enabled.
+    /// Excludes chunks counted in [`oversize_chunks`](Self::oversize_chunks), so reading only
+    /// oversize chunks returns `None`. After at least one lookup with data caching disabled,
+    /// returns `Some(0.0)` because every lookup misses. See [`ChunkCacheConfig::is_enabled`].
+    #[must_use]
     pub fn hit_rate(&self) -> Option<f64> {
         let lookups = self.lookups();
         if lookups == 0 {
@@ -501,12 +537,16 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
         &self,
         pass: CachePass,
         coord: &[u64],
+        chunk_bytes: usize,
         f: impl FnOnce(&[u8]) -> R,
     ) -> Option<R> {
         let mut guard = self.lock();
         // Borrowed once so the loop below borrows `slots` and `counters`
         // separately. Through the guard itself each is a borrow of the whole.
         let inner = &mut *guard;
+        if inner.max_bytes > 0 && inner.max_slots > 0 && chunk_bytes > inner.max_bytes {
+            return None;
+        }
         inner.tick += 1;
         let tick = inner.tick;
         for slot in inner.slots.iter_mut() {
@@ -856,7 +896,7 @@ mod tests {
         cache: &ChunkCache<impl CacheLock<CacheInner>>,
         coord: &[u64],
     ) -> Option<Vec<u8>> {
-        cache.with_decompressed(CachePass::LRU, coord, <[u8]>::to_vec)
+        cache.with_decompressed(CachePass::LRU, coord, 0, <[u8]>::to_vec)
     }
 
     #[rstest]
@@ -1013,7 +1053,7 @@ mod tests {
         // A row window, elsewhere, is served the chunk `reader` placed.
         assert!(
             cache
-                .with_decompressed(CachePass::LRU, &[0], |_| ())
+                .with_decompressed(CachePass::LRU, &[0], 100, |_| ())
                 .is_some()
         );
 
@@ -1138,6 +1178,59 @@ mod tests {
         assert_eq!(config.max_slots(), 521);
         assert_eq!(config.max_bytes(), 2 * 1024 * 1024);
         assert!(config.index_cache_enabled());
+    }
+
+    #[rstest]
+    #[case::default(ChunkCacheConfig::new(), true)]
+    #[case::disabled(ChunkCacheConfig::disabled(), false)]
+    #[case::data_only(ChunkCacheConfig::new().with_index_cache(false), true)]
+    #[case::index_only_zero_bytes(ChunkCacheConfig::new().with_max_bytes(0), true)]
+    #[case::index_only_zero_slots(ChunkCacheConfig::new().with_max_slots(0), true)]
+    #[case::zero_bytes_no_index(
+        ChunkCacheConfig::new().with_max_bytes(0).with_index_cache(false),
+        false
+    )]
+    #[case::zero_slots_no_index(
+        ChunkCacheConfig::new().with_max_slots(0).with_index_cache(false),
+        false
+    )]
+    fn chunk_cache_config_is_enabled_matches_data_and_index_settings(
+        #[case] config: ChunkCacheConfig,
+        #[case] expected: bool,
+    ) {
+        assert_eq!(config.is_enabled(), expected);
+    }
+
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn oversize_chunks_are_excluded_from_misses_and_hit_rate<L: CacheLock<CacheInner>>(
+        #[case] _lock: PhantomData<L>,
+    ) {
+        let cache = ChunkCache::<L>::with_capacity(64, 4);
+        let pass = cache.begin_pass();
+
+        assert!(cache.with_decompressed(pass, &[0], 128, |_| ()).is_none());
+        cache.put_decompressed(pass, &[0], vec![0; 128]);
+        let stats = cache.stats();
+        assert_eq!(stats.hits(), 0);
+        assert_eq!(stats.misses(), 0);
+        assert_eq!(stats.lookups(), 0);
+        assert_eq!(stats.hit_rate(), None);
+        assert_eq!(stats.oversize_chunks(), 1);
+
+        assert!(cache.with_decompressed(pass, &[1], 32, |_| ()).is_none());
+        cache.put_decompressed(pass, &[1], vec![1; 32]);
+        assert!(cache.with_decompressed(pass, &[1], 32, |_| ()).is_some());
+        assert!(cache.with_decompressed(pass, &[2], 128, |_| ()).is_none());
+        cache.put_decompressed(pass, &[2], vec![2; 128]);
+
+        let stats = cache.stats();
+        assert_eq!(stats.hits(), 1);
+        assert_eq!(stats.misses(), 1);
+        assert_eq!(stats.lookups(), 2);
+        assert_eq!(stats.hit_rate(), Some(0.5));
+        assert_eq!(stats.oversize_chunks(), 2);
     }
 
     #[rstest]
