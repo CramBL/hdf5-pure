@@ -45,10 +45,13 @@
 )]
 
 mod file_backend;
+mod file_identity;
 mod lock;
 mod regular_file;
 #[cfg(windows)]
 mod windows_file;
+#[cfg(any(windows, test))]
+mod windows_file_id;
 
 #[doc(hidden)]
 pub mod __private;

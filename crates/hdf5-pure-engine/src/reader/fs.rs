@@ -71,13 +71,7 @@ impl FileInner {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        let source = FileBackend::open(path.as_ref()).map_err(Error::Io)?;
-        Self::streaming(
-            source,
-            AccessMode::ReadOnly,
-            properties,
-            OpenTarget::path(path.as_ref()),
-        )
+        Self::open_read_only(path.as_ref(), AccessMode::ReadOnly, properties)
     }
 
     /// Opens the file at `path` for streaming reads whose object header parses are
@@ -88,13 +82,19 @@ impl FileInner {
         path: &Path,
         access_mode: AccessMode,
     ) -> Result<Self, Error> {
-        let source = FileBackend::open(path).map_err(Error::Io)?;
-        Self::streaming(
-            source,
-            access_mode,
-            FileAccessProperties::new(),
-            OpenTarget::path(path),
-        )
+        Self::open_read_only(path, access_mode, FileAccessProperties::new())
+    }
+
+    fn open_read_only(
+        path: &Path,
+        access_mode: AccessMode,
+        properties: FileAccessProperties,
+    ) -> Result<Self, Error> {
+        let source = FileBackend::open(path)?;
+        let identity = source.identity()?;
+        let mut inner = Self::streaming(source, access_mode, properties, OpenTarget::path(path))?;
+        inner.identity = identity;
+        Ok(inner)
     }
 
     /// Opens an HDF5 file for single-writer/multiple-reader access with positioned I/O.
@@ -109,8 +109,12 @@ impl FileInner {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        let source = FileBackend::open(path.as_ref()).map_err(Error::Io)?;
-        Self::open_swmr_source(source, properties, OpenTarget::path(path.as_ref()))
+        let source = FileBackend::open(path.as_ref())?;
+        let identity = source.identity()?;
+        let mut inner =
+            Self::open_swmr_source(source, properties, OpenTarget::path(path.as_ref()))?;
+        inner.identity = identity;
+        Ok(inner)
     }
 
     pub(super) fn open_swmr_source<S: RefreshableSource + 'static>(
@@ -150,13 +154,16 @@ impl FileInner {
         path: &Path,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
+        let identity = file.identity()?;
         let session = WriteEngine::open_rw_prepared(
             file,
             path,
             properties.metadata_cache,
             properties.persisted_free_space_policy,
         )?;
-        Self::from_opening_session(session, properties)
+        let mut inner = Self::from_opening_session(session, properties)?;
+        inner.identity = identity;
+        Ok(inner)
     }
 
     /// Opens a bounded SWMR writer with no OS lock and the superblock SWMR-write flag raised.
@@ -192,13 +199,16 @@ impl FileInner {
                  open it",
             ));
         }
+        let file = FileBackend::open_rw(path.as_ref())?;
+        let identity = file.identity()?;
         let session = WriteEngine::open_swmr_prepared(
-            FileBackend::open_rw(path.as_ref())?,
+            file,
             path.as_ref(),
             properties.metadata_cache,
             properties.sync_policy,
         )?;
         let mut inner = Self::from_opening_session(session, properties)?;
+        inner.identity = identity;
         inner.swmr_write = true;
         Ok(inner)
     }
@@ -731,6 +741,7 @@ impl File {
             path,
             OpenOptions::new().read(true),
             access.locking(),
+            None,
         )?)?;
         file.write_all_at(0, &bytes)?;
         Ok(Self {

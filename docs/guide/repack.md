@@ -18,7 +18,7 @@ output size also depends on its allocation policy.
 
 ## Basic usage
 
-[`repack(src, dst, &RepackOptions)`](crate::repack()) reads every object of `src` not excluded by the options and writes them into a fresh, compact file at `dst`, replacing any file already there.
+[`repack(src, dst, &RepackOptions)`](crate::repack()) reads every object of `src` not excluded by the options and writes them into a fresh, compact file at `dst`, replacing any file already there. Where the platform and the file system identify files, a `dst` that is the file `src`, also through a symbolic link, a hard link, or another spelling of the path, is rejected with [`Error::RepackUnsupported`](crate::Error::RepackUnsupported) before the writer touches it.
 
 ```rust
 # let dir = tempfile::tempdir()?;

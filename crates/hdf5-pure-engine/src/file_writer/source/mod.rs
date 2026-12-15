@@ -43,6 +43,8 @@ use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::write;
+#[cfg(feature = "fs")]
+use hdf5_pure_fs::__private::FileIdentity;
 use hdf5_pure_io::__private::ByteWriter;
 use hdf5_pure_io::__private::EmissionError;
 #[cfg(feature = "std")]
@@ -780,15 +782,18 @@ impl<S: ObjectSource> Plan<S> {
     ///
     /// Opens, locks, and truncates `path` when the first byte is ready, so a failure before output
     /// leaves an existing file unchanged. A failure after the truncation leaves a partial file.
+    /// `source` is the identity of the file the plan reads from, if any, which `path` must not
+    /// reach.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock on `path`,
+    /// Returns [`Error::RepackUnsupported`] if `path` has the identity `source`. Returns
+    /// [`Error::FileLocked`] if another handle holds a conflicting lock on `path`,
     /// [`Error::Io`] for other storage errors, or the source and format errors of
     /// [`Self::finish_to_writer`].
     #[cfg(feature = "fs")]
-    pub fn write(self, path: impl AsRef<Path>) -> Result<(), Error> {
-        let mut output = FileOutput::new(path.as_ref());
+    pub fn write(self, path: impl AsRef<Path>, source: Option<FileIdentity>) -> Result<(), Error> {
+        let mut output = FileOutput::new(path.as_ref(), source);
         self.finish_to_writer(&mut output)
             .map_err(|error| match error {
                 SourceEmissionError::Source(error) | SourceEmissionError::Writer(error) => error,
