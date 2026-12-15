@@ -26,6 +26,7 @@ use hdf5_pure_core::FileSpaceSettings;
 #[cfg(any(doc, test))]
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FillTime;
+use hdf5_pure_core::FilterId;
 #[cfg(test)]
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::H5Compound;
@@ -126,9 +127,7 @@ use crate::free_sections::FreeSections;
 use crate::free_sections::PersistedFreeSections;
 use crate::free_sections::PersistedFreeSectionsExt;
 use crate::free_sections::ReusableSpaceStats;
-use crate::layout_info::{
-    Chunk, ChunkExt, ChunkIndex, ChunkIndexExt, Filter, FilterExt, FilterId, Layout,
-};
+use crate::layout_info::{Chunk, ChunkExt, ChunkIndex, ChunkIndexExt, Filter, FilterExt, Layout};
 use crate::libver::LibVer;
 use crate::link_phase_change::LinkPhaseChangeExt;
 use crate::object_path::{LinkName, LinkNameBuf, ObjectPath, ObjectPathBuf};

@@ -7,6 +7,7 @@ use core::mem;
 
 use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::Datatype;
+use hdf5_pure_core::FilterId;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_format::__private::AccessMode;
 
@@ -15,7 +16,6 @@ use super::copy::CopyTree;
 use super::{AppendBuilder, FlatDataset, WriteEngine};
 use crate::dataset_request::ValueOverwrite;
 use crate::error::Error;
-use crate::layout_info::FilterId;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::source::OriginalSource;
 

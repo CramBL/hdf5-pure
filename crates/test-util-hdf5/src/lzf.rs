@@ -1,8 +1,8 @@
 //! LZF datasets shared by pure round trips and native interoperability tests.
 
+use hdf5_pure_core::FilterId;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileBuilder;
-use hdf5_pure_engine::FilterId;
 
 /// Values for plain, shuffled, partial-edge, and incompressible LZF datasets.
 ///
