@@ -170,11 +170,15 @@ Four accessors describe a dataset's storage layout without reading any data. The
 | [`Dataset::filters()`](crate::Dataset::filters) | `Result<Vec<FilterId>, Error>`, the typed filter identifiers in pipeline order. Empty for an unfiltered dataset |
 
 [`Dataset::filter_pipeline`](crate::Dataset::filter_pipeline) returns immutable
-[`Filter`](crate::Filter) inspection results in pipeline order. Read the recorded identifier and
-name through [`Filter::id`](crate::Filter::id) and [`Filter::recorded_name`](crate::Filter::recorded_name).
-[`Filter::is_optional`](crate::Filter::is_optional) reflects bit 0 of the recorded flags, and
-[`Filter::parameters`](crate::Filter::parameters) borrows an interpretation of the recorded client
-data. Known parameter errors are returned during introspection.
+[`Filter`](crate::Filter) inspection results in pipeline order. Read the recorded identifier
+through [`Filter::id`](crate::Filter::id) and the pipeline message's recorded name through
+[`Filter::recorded_name`](crate::Filter::recorded_name). [`FilterId::name`](crate::FilterId::name)
+returns the canonical name of a named variant. [`Filter::is_optional`](crate::Filter::is_optional)
+reflects bit 0 of the recorded flags, and [`Filter::parameters`](crate::Filter::parameters)
+borrows an interpretation of the recorded client data.
+[`Dataset::filter_pipeline`](crate::Dataset::filter_pipeline) validates known filter parameters
+and returns parameter errors during introspection, whereas
+[`Dataset::filters`](crate::Dataset::filters) reads only the filter identifiers.
 
 [`Filter::flags`](crate::Filter::flags) preserves every recorded bit, and
 [`Filter::client_data`](crate::Filter::client_data) preserves the complete encoded parameter vector,

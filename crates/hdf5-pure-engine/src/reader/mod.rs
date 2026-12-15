@@ -6335,12 +6335,16 @@ the same commit to replace it",
     /// Returns the filter identifiers in application order.
     ///
     /// Returns an empty vector for an unfiltered dataset. For a staged dataset, returns the
-    /// identifiers requested by its builder. This reads metadata without decoding chunk data.
+    /// identifiers requested by its builder. Reads the pipeline message and filter identifiers
+    /// without decoding chunk data or validating filter client data. Use
+    /// [`filter_pipeline`](Self::filter_pipeline) to inspect and validate recorded filter
+    /// parameters.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if the filter message or known filter parameters are invalid.
-    /// Propagates errors from resolving the dataset, reading its metadata, or parsing messages.
+    /// Returns [`Error::Format`] if the filter pipeline message is invalid or a filter identifier
+    /// is zero. Propagates errors from resolving the dataset, reading its metadata, or parsing
+    /// messages.
     pub fn filters(&self) -> Result<Vec<FilterId>, Error> {
         if let Some(meta) = self.staged_meta()? {
             return Ok(meta.filters.into_iter().map(|(id, _)| id).collect());
@@ -6348,8 +6352,9 @@ the same commit to replace it",
         self.filter_pipeline_parsed()?
             .into_iter()
             .flat_map(FilterPipeline::into_filters)
-            .map(|description| Ok(Filter::from_description(description)?.id()))
-            .collect()
+            .map(|description| FilterId::try_from(description.filter_id))
+            .collect::<Result<_, _>>()
+            .map_err(Error::from)
     }
 
     /// How and where this dataset's raw data is stored: compact, contiguous,
