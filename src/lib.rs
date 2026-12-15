@@ -709,7 +709,6 @@ pub use hdf5_pure_core::FileSpaceSettings;
 pub use hdf5_pure_core::FileSpaceStrategy;
 #[doc(inline)]
 pub use hdf5_pure_core::UserblockSize;
-#[cfg(feature = "zfp")]
 #[doc(inline)]
 pub use hdf5_pure_core::ZfpRate;
 #[doc(inline)]

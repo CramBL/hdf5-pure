@@ -88,7 +88,7 @@ and [`File::from_source`](crate::File::from_source)),
 [`DatasetBuilder`](crate::DatasetBuilder), [`GroupBuilder`](crate::GroupBuilder),
 [`DatasetDataProducer`](crate::DatasetDataProducer),
 [`DatasetBlock`](crate::DatasetBlock), [`H5Element`](crate::H5Element),
-[`ScaleOffset`](crate::ScaleOffset), the scalar datatype constructors
+[`ScaleOffset`](crate::ScaleOffset), [`ZfpRate`](crate::ZfpRate), the scalar datatype constructors
 ([`Datatype::f64`](crate::Datatype::f64) and its siblings), and the format
 primitives. Six public features also build without `std`:
 
@@ -110,8 +110,7 @@ primitives. Six public features also build without `std`:
   [`Dataset::verify_provenance`](crate::Dataset::verify_provenance), and
   [`VerifyResult`](crate::VerifyResult)
 - `zfp`: ZFP compression and decompression through
-  [`DatasetBuilder::with_zfp`](crate::DatasetBuilder::with_zfp),
-  [`ZfpRate`](crate::ZfpRate), and the reader
+  [`DatasetBuilder::with_zfp`](crate::DatasetBuilder::with_zfp) and the reader
 
 The `std` feature gates filesystem paths, in-place editing, `std::io` adapters
 ([`FileBuilder::finish_to`](crate::FileBuilder::finish_to),
@@ -127,7 +126,7 @@ The `std` feature gates filesystem paths, in-place editing, `std::io` adapters
 
 | Capability | API | Requires `std` |
 |---|---|:---:|
-| Datatype and builder primitives | [`Datatype`](crate::Datatype), [`DatasetBuilder`](crate::DatasetBuilder), [`GroupBuilder`](crate::GroupBuilder), [`ScaleOffset`](crate::ScaleOffset) | no (`alloc` only) |
+| Datatype and builder primitives | [`Datatype`](crate::Datatype), [`DatasetBuilder`](crate::DatasetBuilder), [`GroupBuilder`](crate::GroupBuilder), [`ScaleOffset`](crate::ScaleOffset), [`ZfpRate`](crate::ZfpRate) | no (`alloc` only) |
 | Build a whole file in memory | [`FileBuilder::new`](crate::FileBuilder::new), [`FileBuilder::finish`](crate::FileBuilder::finish), [`DatasetDataProducer`](crate::DatasetDataProducer) | no (`alloc` only) |
 | Parse a file from memory | [`File::from_bytes`](crate::File::from_bytes) | no (`alloc` only) |
 | Streaming read from host-served byte ranges | [`File::from_source`](crate::File::from_source), [`Source`](crate::Source) | no (`alloc` only) |
@@ -135,7 +134,7 @@ The `std` feature gates filesystem paths, in-place editing, `std::io` adapters
 | MATLAB `.mat` builders and conventions in memory | [`MatBuilder::finish`](crate::mat::MatBuilder::finish), [`mat::userblock`](crate::mat::userblock) | no (`alloc`, `mat`) |
 | MATLAB `.mat` via `serde` in memory | [`mat::to_bytes`](crate::mat::to_bytes), [`mat::from_bytes`](crate::mat::from_bytes) | no (`alloc`, `mat`, `serde`) |
 | SHA-256 dataset verification | [`DatasetBuilder::with_provenance`](crate::DatasetBuilder::with_provenance), [`Dataset::verify_provenance`](crate::Dataset::verify_provenance) | no (`alloc`, `provenance`) |
-| ZFP compression and decompression | [`DatasetBuilder::with_zfp`](crate::DatasetBuilder::with_zfp), [`ZfpRate`](crate::ZfpRate) | no (`alloc`, `zfp`) |
+| ZFP compression and decompression | [`DatasetBuilder::with_zfp`](crate::DatasetBuilder::with_zfp) | no (`alloc`, `zfp`) |
 | Write a file to an `io::Write` sink | [`FileBuilder::finish_to`](crate::FileBuilder::finish_to) | yes |
 | Open a file by path (positioned I/O) | [`File::open`](crate::File::open) | yes |
 | SWMR follow read by path | [`File::open_swmr`](crate::File::open_swmr) | yes |

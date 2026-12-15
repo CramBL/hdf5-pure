@@ -36,6 +36,7 @@ use hdf5_pure::Source;
 use hdf5_pure::Superblock;
 #[cfg(feature = "provenance")]
 use hdf5_pure::VerifyResult;
+use hdf5_pure::ZfpRate;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
@@ -344,6 +345,14 @@ fn public_member_accessors_remain_callable() {
     }
     let _: fn(&CompoundMember) -> (&DatatypeMemberName, u64, &Datatype) = compound;
     let _: fn(&hdf5_pure::EnumMember) -> (&hdf5_pure::DatatypeMemberName, &[u8]) = enumeration;
+}
+
+#[test]
+fn zfp_rate_reexport_is_available_without_zfp_feature() {
+    let rate = ZfpRate::try_from(16.0).unwrap();
+    let core_rate: hdf5_pure_core::ZfpRate = rate;
+    assert_eq!(core_rate.get(), 16.0);
+    assert_eq!(ZfpRate::MAX.get(), 64.0);
 }
 
 #[test]
