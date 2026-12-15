@@ -685,6 +685,10 @@ pub use hdf5_pure_engine::{repack, repack_into, repack_to_path};
 #[doc(inline)]
 pub use hdf5_pure_core::FixedAscii;
 #[doc(inline)]
+pub use hdf5_pure_core::H5Compound;
+#[doc(inline)]
+pub use hdf5_pure_core::H5CompoundField;
+#[doc(inline)]
 pub use hdf5_pure_engine::H5Element;
 
 #[doc(inline)]
@@ -733,11 +737,7 @@ pub use hdf5_pure_core::CharacterSet;
 #[doc(inline)]
 pub use hdf5_pure_core::ComplexType;
 #[doc(inline)]
-pub use hdf5_pure_core::CompoundField;
-#[doc(inline)]
 pub use hdf5_pure_core::CompoundMember;
-#[doc(inline)]
-pub use hdf5_pure_core::CompoundType;
 #[doc(inline)]
 pub use hdf5_pure_core::Dataspace;
 #[doc(inline)]

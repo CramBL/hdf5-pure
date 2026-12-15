@@ -15,10 +15,10 @@ use crate::error::FormatError;
 ///
 /// Built-in implementations cover the ten fixed-width numeric primitives
 /// (`i8` through `i64`, `u8` through `u64`, `f32`, and `f64`) and tuples of one
-/// through twelve `CompoundField` types. Implementations encode and decode the
+/// through twelve [`H5CompoundField`] types. Implementations encode and decode the
 /// field explicitly. They must not copy padding bytes or rely on the Rust
 /// memory layout of `Self`.
-pub trait CompoundField: Sized {
+pub trait H5CompoundField: Sized {
     /// Returns the canonical datatype used when writing this field.
     ///
     /// # Errors
@@ -44,14 +44,14 @@ pub trait CompoundField: Sized {
 
 /// A safely encoded HDF5 compound element.
 ///
-/// Built-in implementations cover tuples of one through twelve [`CompoundField`]
+/// Built-in implementations cover tuples of one through twelve [`H5CompoundField`]
 /// types, with fields named `"0"`, `"1"`, and so on in the file. The tuple's
 /// Rust memory representation is never inspected.
 ///
 /// User-defined structs can implement this trait by encoding each field
 /// explicitly and decoding fields according to the offsets in the supplied
 /// [`Datatype`].
-pub trait CompoundType: Sized {
+pub trait H5Compound: Sized {
     /// Returns the canonical datatype used when creating a dataset for this type.
     ///
     /// # Errors
@@ -63,7 +63,7 @@ pub trait CompoundType: Sized {
     /// [`datatype`](Self::datatype).
     ///
     /// Built-in tuple implementations encode each field with
-    /// [`CompoundField::encode_field`]. User-defined implementations write
+    /// [`H5CompoundField::encode_field`]. User-defined implementations write
     /// bytes matching the member offsets and total size defined by their
     /// associated datatype.
     fn encode(&self, output: &mut Vec<u8>);
@@ -136,7 +136,7 @@ fn ordered<const N: usize>(bytes: &[u8], order: DatatypeByteOrder) -> Result<[u8
 
 macro_rules! impl_integer_field {
     ($ty:ty, $ctor:ident, $size:expr, $signed:expr) => {
-        impl CompoundField for $ty {
+        impl H5CompoundField for $ty {
             fn datatype() -> Result<Datatype, FormatError> {
                 Ok(Datatype::FixedPoint(FixedPointType::$ctor()))
             }
@@ -164,7 +164,7 @@ impl_integer_field!(u64, u64, 8, false);
 
 macro_rules! impl_float_field {
     ($ty:ty, $ctor:ident, $size:expr) => {
-        impl CompoundField for $ty {
+        impl H5CompoundField for $ty {
             fn datatype() -> Result<Datatype, FormatError> {
                 Ok(Datatype::FloatingPoint(FloatingPointType::$ctor(
                     DatatypeByteOrder::LittleEndian,
@@ -211,7 +211,7 @@ fn reported_compound_size(bytes: &[u8]) -> u32 {
     u32::try_from(bytes.len()).unwrap_or(u32::MAX)
 }
 
-fn decode_named<T: CompoundField>(
+fn decode_named<T: H5CompoundField>(
     members: &[CompoundMember],
     bytes: &[u8],
     name: &str,
@@ -247,7 +247,7 @@ fn decode_named<T: CompoundField>(
 
 macro_rules! impl_compound_tuple {
     ($($type:ident:$index:tt),+) => {
-        impl<$($type: CompoundField),+> CompoundType for ($($type,)+) {
+        impl<$($type: H5CompoundField),+> H5Compound for ($($type,)+) {
             fn datatype() -> Result<Datatype, FormatError> {
                 let mut offset = 0u64;
                 let mut members = Vec::new();
@@ -282,20 +282,20 @@ macro_rules! impl_compound_tuple {
             }
         }
 
-        impl<$($type: CompoundField),+> CompoundField for ($($type,)+) {
+        impl<$($type: H5CompoundField),+> H5CompoundField for ($($type,)+) {
             fn datatype() -> Result<Datatype, FormatError> {
-                <Self as CompoundType>::datatype()
+                <Self as H5Compound>::datatype()
             }
 
             fn encode_field(&self, output: &mut Vec<u8>) {
-                <Self as CompoundType>::encode(self, output);
+                <Self as H5Compound>::encode(self, output);
             }
 
             fn decode_field(
                 datatype: &Datatype,
                 bytes: &[u8],
             ) -> Result<Self, FormatError> {
-                <Self as CompoundType>::decode(datatype, bytes)
+                <Self as H5Compound>::decode(datatype, bytes)
             }
         }
     };

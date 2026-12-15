@@ -1,7 +1,7 @@
-use hdf5_pure::CompoundField;
-use hdf5_pure::CompoundType;
 use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::DeflateLevel;
+use hdf5_pure::H5Compound;
+use hdf5_pure::H5CompoundField;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
     AttrValue, CompoundTypeBuilder, DType, Datatype, Error, File, FileBuilder, FormatError,
@@ -452,7 +452,7 @@ fn packed_compound_builder_rejects_a_type_with_no_bytes() {
 fn tuple_compound_size_overflow_reports_the_fixed_representation() {
     struct MaxWidthField;
 
-    impl CompoundField for MaxWidthField {
+    impl H5CompoundField for MaxWidthField {
         fn datatype() -> Result<Datatype, FormatError> {
             Ok(Datatype::Opaque {
                 size: u32::MAX,
@@ -472,12 +472,12 @@ fn tuple_compound_size_overflow_reports_the_fixed_representation() {
     }
 
     assert_eq!(
-        <(MaxWidthField,) as CompoundType>::datatype()
+        <(MaxWidthField,) as H5Compound>::datatype()
             .unwrap()
             .type_size(),
         u32::MAX
     );
-    let err = <(MaxWidthField, u8) as CompoundType>::datatype().unwrap_err();
+    let err = <(MaxWidthField, u8) as H5Compound>::datatype().unwrap_err();
     assert_eq!(
         err,
         FormatError::ValueTooLargeForRepresentation {

@@ -125,12 +125,12 @@ fn core_types_keep_their_original_paths() {
     require_facade_source::<dyn hdf5_pure::Source>();
     require_facade_source::<&dyn hdf5_pure::Source>();
     require_facade_source::<Box<dyn hdf5_pure::Source>>();
-    fn require_core_compound_field<T: hdf5_pure_core::CompoundField>() {}
-    fn require_facade_compound_field<T: hdf5_pure::CompoundField>() {
+    fn require_core_compound_field<T: hdf5_pure_core::H5CompoundField>() {}
+    fn require_facade_compound_field<T: hdf5_pure::H5CompoundField>() {
         require_core_compound_field::<T>();
     }
-    fn require_core_compound_type<T: hdf5_pure_core::CompoundType>() {}
-    fn require_facade_compound_type<T: hdf5_pure::CompoundType>() {
+    fn require_core_compound_type<T: hdf5_pure_core::H5Compound>() {}
+    fn require_facade_compound_type<T: hdf5_pure::H5Compound>() {
         require_core_compound_type::<T>();
     }
     require_facade_compound_field::<i32>();
