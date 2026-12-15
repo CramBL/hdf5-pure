@@ -11,15 +11,17 @@ use crate::datatype::compound_member::CompoundMember;
 use crate::datatype::definition::Datatype;
 use crate::datatype::layout::{FixedPointType, FloatingPointLayout, FloatingPointType};
 use crate::datatype::member_name::DatatypeMemberName;
+use crate::datatype::string::{CharacterSet, StringPadding, StringType};
 use crate::error::FormatError;
+use crate::fixed_ascii::{FixedAscii, FixedAsciiWidth};
 
 /// A type that can occupy one field of an HDF5 compound value.
 ///
 /// Built-in implementations cover the ten fixed-width numeric primitives
-/// (`i8` through `i64`, `u8` through `u64`, `f32`, and `f64`) and tuples of one
-/// through twelve [`H5CompoundField`] types. Implementations encode and decode the
-/// field explicitly. They must not copy padding bytes or rely on the Rust
-/// memory layout of `Self`.
+/// (`i8` through `i64`, `u8` through `u64`, `f32`, and `f64`), [`FixedAscii`],
+/// and tuples of one through twelve [`H5CompoundField`] types. Implementations
+/// encode and decode the field explicitly. They must not copy padding bytes or
+/// rely on the Rust memory layout of `Self`.
 pub trait H5CompoundField: Sized {
     /// Per-datatype state constructed once by [`field_decoder`](Self::field_decoder) and reused
     /// across elements.
@@ -147,6 +149,16 @@ enum PrimitiveByteOrder {
     BigEndian,
 }
 
+#[expect(
+    unnameable_types,
+    reason = "callers obtain this decoder through `<FixedAscii<N> as H5CompoundField>::Decoder` and never name it directly"
+)]
+#[derive(Clone, Copy, Debug)]
+pub struct FixedAsciiFieldDecoder<const N: usize> {
+    width: FixedAsciiWidth<N>,
+    padding: StringPadding,
+}
+
 #[derive(Clone, Debug)]
 #[expect(
     unnameable_types,
@@ -247,6 +259,67 @@ macro_rules! impl_float_field {
 
 impl_float_field!(f32, ieee754_binary32, 4);
 impl_float_field!(f64, ieee754_binary64, 8);
+
+impl<const N: usize> H5CompoundField for FixedAscii<N> {
+    type Decoder = FixedAsciiFieldDecoder<N>;
+
+    fn datatype() -> Result<Datatype, FormatError> {
+        let width = FixedAsciiWidth::<N>::parse()?;
+        Ok(Datatype::String(StringType::new(
+            width.get(),
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        )))
+    }
+
+    fn field_decoder(datatype: &Datatype) -> Result<Self::Decoder, FormatError> {
+        let width = FixedAsciiWidth::<N>::parse()?;
+        let Datatype::String(string) = datatype else {
+            return Err(FormatError::CompoundFieldTypeMismatch(String::new()));
+        };
+        if string.charset() != CharacterSet::Ascii || string.size() != width.get() {
+            return Err(FormatError::CompoundFieldTypeMismatch(String::new()));
+        }
+        Ok(FixedAsciiFieldDecoder {
+            width,
+            padding: string.padding(),
+        })
+    }
+
+    fn encoded_size() -> Result<usize, FormatError> {
+        let _width = FixedAsciiWidth::<N>::parse()?;
+        Ok(N)
+    }
+
+    fn encode_field(&self, output: &mut [u8]) -> Result<(), FormatError> {
+        if output.len() != N {
+            return Err(FormatError::DataSizeMismatch {
+                expected: N,
+                actual: output.len(),
+            });
+        }
+        output.copy_from_slice(self.as_bytes());
+        Ok(())
+    }
+
+    fn decode_field(decoder: &Self::Decoder, bytes: &[u8]) -> Result<Self, FormatError> {
+        let bytes = require_bytes(bytes, N)?;
+        match decoder.padding {
+            StringPadding::NullPad => decoder.width.decode_scalar(bytes),
+            StringPadding::NullTerminate => {
+                let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+                FixedAscii::new(bytes.get(..end).unwrap_or(bytes))
+            }
+            StringPadding::SpacePad => {
+                let end = bytes
+                    .iter()
+                    .rposition(|&b| b != b' ')
+                    .map_or(0, |index| index + 1);
+                FixedAscii::new(bytes.get(..end).unwrap_or(bytes))
+            }
+        }
+    }
+}
 
 macro_rules! impl_compound_tuple {
     ($($type:ident:$index:tt),+) => {
