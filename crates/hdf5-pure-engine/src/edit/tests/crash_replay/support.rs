@@ -450,8 +450,8 @@ pub(super) fn inspect_deferred_pair(path: &Path, header: usize) -> Result<bool, 
                 ));
             }
             for chunk in &chunks {
-                let raw_last = chunk.address + chunk.storage_size - 1;
-                if start / page <= raw_last / page && chunk.address / page <= last / page {
+                let raw_last = chunk.address().get() + chunk.storage_size() - 1;
+                if start / page <= raw_last / page && chunk.address().get() / page <= last / page {
                     return Err(format!(
                         "allocation {allocation:?} shares a page with {chunk:?}"
                     ));
@@ -617,7 +617,7 @@ pub(super) fn persisted_free_space_holds_nothing_live(path: &Path) -> Verdict {
             return Ok(());
         };
         for c in chunks {
-            let (lo, hi) = (c.address, c.address + c.storage_size);
+            let (lo, hi) = (c.address().get(), c.address().get() + c.storage_size());
             for section in report.free_sections().sections() {
                 let (addr, end) = (section.address().get(), section.end_address().get());
                 if addr < hi && lo < end {

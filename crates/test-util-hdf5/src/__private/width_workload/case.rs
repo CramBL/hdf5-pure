@@ -550,7 +550,7 @@ impl Case {
                     Layout::Chunked { .. } => dataset
                         .chunks()?
                         .into_iter()
-                        .map(|chunk| chunk.storage_size)
+                        .map(|chunk| chunk.storage_size())
                         .try_fold(0, add)?,
                     _ => {
                         return Err(Error::EditUnsupported(

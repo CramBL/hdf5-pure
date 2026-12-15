@@ -775,7 +775,11 @@ fn prepare_terminal(file: &File, cleanup: bool) -> Option<Fact> {
         )
         .unwrap();
     let chunk = dataset.chunks().unwrap().pop().unwrap();
-    let retired = Fact::new(AllocationKind::Payload, chunk.address, chunk.storage_size);
+    let retired = Fact::new(
+        AllocationKind::Payload,
+        chunk.address().get(),
+        chunk.storage_size(),
+    );
     dataset
         .append(&[i32::try_from(CHUNK + 17).unwrap()])
         .unwrap();

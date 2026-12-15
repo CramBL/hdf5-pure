@@ -111,6 +111,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `Layout::Contiguous` replaces its optional `u64` address field with
+  `ContiguousStorage` to distinguish allocated, external, and unallocated storage, and
+  `Layout::Chunked` adds a partial-edge filtering policy field. Staged datasets report their
+  planned layout, chunk shape, and chunk index before commit.
+- **Breaking:** `Chunk` replaces its public fields with accessors returning borrowed coordinates,
+  a `PhysicalAddress`, and a byte count, storing coordinates up to rank 4 inline.
+- **Breaking:** `ChunkFilterView` inspection methods take `self` by value.
 - **Breaking:** `Filter::parameters` replaces its borrowed return type with a value and is `const`
   ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - **Breaking:** `FilterParameters` implements `Copy`, replaces its scale-offset wrapper payload

@@ -57,7 +57,7 @@ fn a_c_written_partial_edge_chunk_reports_a_bypassed_pipeline_with_a_zero_mask()
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("d").unwrap();
     let mut chunks = dataset.chunks().unwrap();
-    chunks.sort_by_key(|chunk| chunk.offset.clone());
+    chunks.sort_by_key(|chunk| chunk.offset().to_vec());
     assert_eq!(chunks.len(), 2);
     assert_eq!(chunks[0].filter_mask().raw_bits(), 0);
     assert_eq!(chunks[1].filter_mask().raw_bits(), 0);
@@ -86,7 +86,7 @@ fn assert_masks(path: &Path, mask: u32, uninterpreted: u32) {
     let file = File::open(path).unwrap();
     let dataset = file.dataset("d").unwrap();
     let mut chunks = dataset.chunks().unwrap();
-    chunks.sort_by_key(|chunk| chunk.offset.clone());
+    chunks.sort_by_key(|chunk| chunk.offset().to_vec());
     assert!(chunks.len() >= 2);
     for chunk in &chunks[..2] {
         let view = chunk.filters();

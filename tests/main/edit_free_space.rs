@@ -2556,7 +2556,10 @@ fn assert_no_persisted_free_space_holds_live_chunks(path: &std::path::Path, data
     let free = file.persisted_free_sections().unwrap().unwrap();
     for name in datasets {
         for chunk in file.dataset(name).unwrap().chunks().unwrap() {
-            let (lo, hi) = (chunk.address, chunk.address + chunk.storage_size);
+            let (lo, hi) = (
+                chunk.address().get(),
+                chunk.address().get() + chunk.storage_size(),
+            );
             for section in free.free_sections().sections() {
                 let (addr, len) = (section.address().get(), section.length().get());
                 let _: RelativeAddress = section.address();
@@ -3342,16 +3345,19 @@ fn a_multi_chunk_staged_append_fills_chunk_sized_holes() {
         f.commit().unwrap();
         let chunks = f.dataset("d").unwrap().chunks().unwrap();
         assert_eq!(chunks.len(), APPENDED + 1);
-        for chunk in chunks.into_iter().filter(|chunk| chunk.offset != [0]) {
+        for chunk in chunks.into_iter().filter(|chunk| chunk.offset() != [0]) {
             assert!(
-                raw_holes.iter().any(|range| range.start <= chunk.address
-                    && chunk.address + chunk.storage_size <= range.end),
+                raw_holes
+                    .iter()
+                    .any(|range| range.start <= chunk.address().get()
+                        && chunk.address().get() + chunk.storage_size() <= range.end),
                 "{chunk:?} lies outside {raw_holes:?}"
             );
             assert!(
                 reusable.sections().iter().any(|section| {
-                    section.address().get() <= chunk.address
-                        && chunk.address + chunk.storage_size <= section.end_address().get()
+                    section.address().get() <= chunk.address().get()
+                        && chunk.address().get() + chunk.storage_size()
+                            <= section.end_address().get()
                 }),
                 "{name}: {chunk:?} lies outside {reusable:?}"
             );

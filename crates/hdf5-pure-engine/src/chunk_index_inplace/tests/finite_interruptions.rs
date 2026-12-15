@@ -37,7 +37,7 @@ pub(super) fn storage_settings() -> FileSpaceSettings {
 }
 
 pub(super) fn chunk_storage(chunk: &Chunk) -> AddressRange<PhysicalAddress> {
-    AddressRange::new(PhysicalAddress::new(chunk.address), chunk.storage_size).unwrap()
+    AddressRange::new(chunk.address(), chunk.storage_size()).unwrap()
 }
 
 pub(super) fn chunk_bytes<'a>(bytes: &'a [u8], chunk: &Chunk) -> &'a [u8] {

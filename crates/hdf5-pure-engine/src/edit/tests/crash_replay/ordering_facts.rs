@@ -247,9 +247,7 @@ impl DatasetGeometry {
             .chunks()
             .unwrap()
             .into_iter()
-            .map(|chunk| {
-                FileRange::new(PhysicalAddress::new(chunk.address), chunk.storage_size).unwrap()
-            })
+            .map(|chunk| FileRange::new(chunk.address(), chunk.storage_size()).unwrap())
             .collect();
         Self {
             index,

@@ -60,7 +60,7 @@ fn malformed_chunks_are_rejected_before_cache_admission(
 fn assert_rejected_before_cache_admission(file: &File, stored: &[u8], read: Read) {
     let dataset = file.dataset("d").unwrap();
     assert_eq!(
-        dataset.chunks().unwrap()[0].storage_size,
+        dataset.chunks().unwrap()[0].storage_size(),
         u64::try_from(stored.len()).unwrap()
     );
     let result = || match read {

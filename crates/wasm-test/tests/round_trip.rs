@@ -57,7 +57,7 @@ fn reads_back_a_deflate_compressed_dataset() {
     let chunks = dataset.chunks().unwrap();
     assert_eq!(chunks.len(), 4);
     for chunk in &chunks {
-        assert!(chunk.storage_size < 1024 * 4, "{chunk:?}");
+        assert!(chunk.storage_size() < 1024 * 4, "{chunk:?}");
     }
     assert_eq!(dataset.read_i32().unwrap(), values);
 }

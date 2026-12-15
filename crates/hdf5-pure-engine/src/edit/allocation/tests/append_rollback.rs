@@ -101,9 +101,9 @@ fn assert_image(bytes: &[u8], expected: &[i32]) -> Vec<(u64, u64)> {
     let free = file.persisted_free_sections().unwrap().unwrap();
     let mut extents = Vec::new();
     for chunk in chunks {
-        assert_eq!(chunk.storage_size, CHUNK_BYTES);
-        let start = chunk.address;
-        let end = start + chunk.storage_size;
+        assert_eq!(chunk.storage_size(), CHUNK_BYTES);
+        let start = chunk.address().get();
+        let end = start + chunk.storage_size();
         assert!(end <= bytes.len() as u64);
         for &(other_start, other_end) in &extents {
             assert!(start >= other_end || other_start >= end);

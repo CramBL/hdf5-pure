@@ -6483,8 +6483,8 @@ the same commit to replace it",
                         .is_unfiltered();
                 Ok(Chunk::new(
                     Arc::clone(&filters),
-                    c.offsets.into_iter().take(rank).collect(),
-                    addresses.to_physical(c.address)?.get(),
+                    &c.offsets[..c.offsets.len().min(rank)],
+                    addresses.to_physical(c.address)?,
                     c.chunk_size.get(),
                     c.filter_mask,
                     bypasses_pipeline,

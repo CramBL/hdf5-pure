@@ -114,7 +114,7 @@ fn c_resolves_chunked_path_references_and_reads_chunk_records(
     assert_eq!(dataset.num_chunks().unwrap(), chunks.len());
     for (index, chunk) in chunks.into_iter().enumerate() {
         let c_chunk = dataset.chunk_info(index).unwrap();
-        assert_eq!(c_chunk.offset, chunk.offset);
+        assert_eq!(c_chunk.offset, chunk.offset());
         // `H5D__get_chunk_info` adds the userblock base to chunk addresses in HDF5 1.14.6
         // and 2.2.0. HDF5 1.10.11 and 1.12.3 return the stored address (`H5Dchunk.c`).
         let address = if cfg!(feature = "__libhdf5-1.14") {
@@ -122,8 +122,8 @@ fn c_resolves_chunked_path_references_and_reads_chunk_records(
         } else {
             c_chunk.addr + userblock.get()
         };
-        assert_eq!(address, chunk.address);
-        assert_eq!(c_chunk.size, chunk.storage_size);
+        assert_eq!(address, chunk.address().get());
+        assert_eq!(c_chunk.size, chunk.storage_size());
         assert_eq!(c_chunk.filter_mask, chunk.filter_mask().raw_bits());
         assert_eq!(chunk.filter_mask(), FilterMask::NONE);
     }

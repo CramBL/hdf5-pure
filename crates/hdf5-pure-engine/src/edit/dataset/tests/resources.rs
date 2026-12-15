@@ -152,10 +152,10 @@ fn fragmented_creation_bounds_complete_operation_storage_and_io(
     let chunks = created.chunks().unwrap();
     assert_eq!(chunks.len(), count);
     for chunk in chunks {
-        assert_eq!(chunk.storage_size, 16_384);
+        assert_eq!(chunk.storage_size(), 16_384);
         assert!(available.sections().iter().any(|section| {
-            section.address().get() <= chunk.address
-                && chunk.address + chunk.storage_size <= section.end_address().get()
+            section.address().get() <= chunk.address().get()
+                && chunk.address().get() + chunk.storage_size() <= section.end_address().get()
         }));
     }
     for index in 0..16 {
@@ -304,20 +304,20 @@ fn small_creation_bounds_allocation_and_places_complete_chunks(
     if reuse {
         for adjacent in chunks.windows(2) {
             assert_eq!(
-                adjacent[0].address + adjacent[0].storage_size,
-                adjacent[1].address
+                adjacent[0].address().get() + adjacent[0].storage_size(),
+                adjacent[1].address().get()
             );
         }
     }
     for chunk in chunks {
-        assert_eq!(chunk.storage_size, 1_024);
+        assert_eq!(chunk.storage_size(), 1_024);
         if reuse {
             assert!(free.sections().iter().any(|section| {
-                section.address().get() <= chunk.address
-                    && chunk.address + chunk.storage_size <= section.end_address().get()
+                section.address().get() <= chunk.address().get()
+                    && chunk.address().get() + chunk.storage_size() <= section.end_address().get()
             }));
         } else {
-            assert!(chunk.address >= original_end);
+            assert!(chunk.address().get() >= original_end);
         }
     }
     assert_eq!(

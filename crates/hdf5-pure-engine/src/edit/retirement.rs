@@ -673,9 +673,11 @@ mod tests {
             retained
                 .sections()
                 .iter()
-                .any(|section| section.address().get() <= predecessor.address
-                    && predecessor.address + predecessor.storage_size
-                        <= section.end_address().get())
+                .any(
+                    |section| section.address().get() <= predecessor.address().get()
+                        && predecessor.address().get() + predecessor.storage_size()
+                            <= section.end_address().get()
+                )
         );
         if completed == 0 {
             assert_eq!(retained, before);

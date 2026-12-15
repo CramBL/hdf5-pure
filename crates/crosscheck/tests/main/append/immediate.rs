@@ -279,8 +279,8 @@ fn immediate_replacement_reclaims_native_tail_at_each_record_location(
     assert_retired_chunk_is_reusable(&file, &predecessor);
     let current = dataset.chunks().unwrap();
     assert_eq!(current.len(), 1);
-    assert_eq!(current[0].offset, original[0].offset());
-    assert_ne!(current[0].address, original[0].address());
+    assert_eq!(current[0].offset(), original[0].offset());
+    assert_ne!(current[0].address().get(), original[0].address());
     let mut expected = vec![0; len - 1];
     expected.extend([7, 8, 9]);
     assert_eq!(dataset.read_i32().unwrap(), expected);
@@ -345,8 +345,8 @@ fn narrow_native_tail_appends_preserve_values_and_ownership(#[case] width: Sizeo
         for chunk in &chunks {
             let start = section.address().get();
             assert!(
-                start + section.length().get() <= chunk.address
-                    || chunk.address + chunk.storage_size <= start
+                start + section.length().get() <= chunk.address().get()
+                    || chunk.address().get() + chunk.storage_size() <= start
             );
         }
     }
@@ -409,11 +409,14 @@ fn assert_retired_chunk_is_reusable(file: &File, predecessor: &Chunk) {
             .unwrap()
             .sections()
             .iter()
-            .any(|section| section.address().get() <= predecessor.address
-                && predecessor.address + predecessor.storage_size <= section.end_address().get()),
+            .any(
+                |section| section.address().get() <= predecessor.address().get()
+                    && predecessor.address().get() + predecessor.storage_size()
+                        <= section.end_address().get()
+            ),
         "predecessor {}..{} is unavailable",
-        predecessor.address,
-        predecessor.address + predecessor.storage_size
+        predecessor.address().get(),
+        predecessor.address().get() + predecessor.storage_size()
     );
 }
 

@@ -371,7 +371,6 @@ fn lossy_record(bytes: &[u8]) -> LossyRecord {
     LossyRecord {
         values: dataset.read_f64().unwrap(),
         mask: chunk.filter_mask().raw_bits(),
-        storage: AddressRange::new(PhysicalAddress::new(chunk.address), chunk.storage_size)
-            .unwrap(),
+        storage: AddressRange::new(chunk.address(), chunk.storage_size()).unwrap(),
     }
 }

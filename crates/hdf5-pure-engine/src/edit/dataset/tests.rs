@@ -289,7 +289,7 @@ fn staged_page_creation_preserves_values_and_complete_index_allocations(
         .chunks()
         .unwrap()
         .into_iter()
-        .map(|chunk| chunk.offset)
+        .map(|chunk| chunk.offset().to_vec())
         .collect();
     coordinates.sort();
     assert_eq!(coordinates, creation.coordinates());

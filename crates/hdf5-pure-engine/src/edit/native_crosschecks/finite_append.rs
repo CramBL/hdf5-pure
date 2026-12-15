@@ -380,11 +380,12 @@ fn immediate_append_reuse_survives_heap_attribute_removal() {
     assert!(
         chunks
             .iter()
-            .filter(|chunk| chunk.offset[0] >= 8_192)
+            .filter(|chunk| chunk.offset()[0] >= 8_192)
             .any(|chunk| {
                 free.sections().iter().any(|section| {
-                    section.address().get() <= chunk.address
-                        && chunk.address + chunk.storage_size <= section.end_address().get()
+                    section.address().get() <= chunk.address().get()
+                        && chunk.address().get() + chunk.storage_size()
+                            <= section.end_address().get()
                 })
             })
     );
@@ -409,8 +410,8 @@ fn immediate_append_growth_survives_heap_attribute_removal() {
             .chunks()
             .unwrap()
             .iter()
-            .filter(|chunk| chunk.offset[0] >= 8_192)
-            .any(|chunk| chunk.address >= before)
+            .filter(|chunk| chunk.offset()[0] >= 8_192)
+            .any(|chunk| chunk.address().get() >= before)
     );
     drop(dataset);
     remove_heap_attribute_and_close(file);

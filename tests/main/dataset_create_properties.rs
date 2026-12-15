@@ -315,12 +315,12 @@ fn only_a_partial_edge_chunk_under_skip_bypasses_the_pipeline(
     let file = File::from_bytes(bytes).unwrap();
     let dataset = file.dataset("data").unwrap();
     let mut chunks = dataset.chunks().unwrap();
-    chunks.sort_by_key(|chunk| chunk.offset.clone());
+    chunks.sort_by_key(|chunk| chunk.offset().to_vec());
     let stored: Vec<_> = chunks
         .iter()
         .map(|chunk| {
             (
-                chunk.offset.clone(),
+                chunk.offset().to_vec(),
                 chunk.filter_mask().raw_bits(),
                 chunk.filters().bypasses_pipeline(),
             )
@@ -665,7 +665,7 @@ fn skipping_with(
 fn pipeline_bypass_by_chunk(bytes: Vec<u8>) -> Vec<bool> {
     let file = File::from_bytes(bytes).unwrap();
     let mut chunks = file.dataset("data").unwrap().chunks().unwrap();
-    chunks.sort_by_key(|chunk| chunk.offset.clone());
+    chunks.sort_by_key(|chunk| chunk.offset().to_vec());
     chunks
         .iter()
         .map(|chunk| chunk.filters().bypasses_pipeline())

@@ -138,7 +138,15 @@ fn a_chunk_retains_its_pipeline_and_interprets_only_its_positions(
             .unwrap()
         })
         .collect();
-    let chunk = Chunk::new(Arc::clone(&filters), vec![0], 42, 16, bits, bypassed).unwrap();
+    let chunk = Chunk::new(
+        Arc::clone(&filters),
+        &[0],
+        PhysicalAddress::new(42),
+        16,
+        bits,
+        bypassed,
+    )
+    .unwrap();
     assert!(Arc::ptr_eq(&chunk.filters, &filters));
     let view = chunk.filters();
     assert_eq!(chunk.filter_mask().raw_bits(), bits);
@@ -177,4 +185,93 @@ fn an_unregistered_filter_keeps_its_id_apart_from_its_client_data() {
     })
     .unwrap();
     assert_eq!(named.to_string(), "custom(id=40000, 7, 8)");
+}
+
+#[rstest::rstest]
+#[case::rank_0(&[])]
+#[case::rank_1(&[8])]
+#[case::rank_4(&[1, 2, 3, 4])]
+#[case::rank_5(&[1, 2, 3, 4, 5])]
+#[case::rank_6(&[10, 20, 30, 40, 50, 60])]
+fn chunk_getters_preserve_inline_and_heap_offsets(#[case] offset: &[u64]) {
+    let filters: Arc<[Filter]> = Arc::from([Filter::from_description(FilterDescription {
+        filter_id: 1,
+        name: None,
+        flags: 0,
+        client_data: vec![6],
+    })
+    .unwrap()]);
+    let chunk = Chunk::new(
+        Arc::clone(&filters),
+        offset,
+        PhysicalAddress::new(0x1000),
+        512,
+        0x8000_0001,
+        false,
+    )
+    .unwrap();
+    assert_eq!(chunk.offset(), offset);
+    assert_eq!(chunk.address(), PhysicalAddress::new(0x1000));
+    assert_eq!(chunk.storage_size(), 512);
+    assert_eq!(chunk.filter_mask().raw_bits(), 0x8000_0001);
+
+    let view = chunk.filters();
+    assert_eq!(view, chunk.filters());
+    assert_eq!(view.uninterpreted_bits(), 0x8000_0000);
+    assert!(!view.bypasses_pipeline());
+    assert_eq!(
+        view.filter(0),
+        Some((&filters[0], FilterDisposition::Skipped))
+    );
+    assert_eq!(view.filter(1), None);
+
+    let same = Chunk::new(
+        Arc::clone(&filters),
+        offset,
+        PhysicalAddress::new(0x1000),
+        512,
+        0x8000_0001,
+        false,
+    )
+    .unwrap();
+    let different_mask = Chunk::new(
+        Arc::clone(&filters),
+        offset,
+        PhysicalAddress::new(0x1000),
+        512,
+        0,
+        false,
+    )
+    .unwrap();
+    assert_eq!(chunk, same);
+    assert_ne!(chunk, different_mask);
+    assert_ne!(chunk.filters(), different_mask.filters());
+}
+
+#[test]
+fn chunk_and_filter_view_getters_are_callable_in_const_context() {
+    const fn chunk_address(chunk: &Chunk) -> PhysicalAddress {
+        chunk.address()
+    }
+    const fn chunk_storage_size(chunk: &Chunk) -> u64 {
+        chunk.storage_size()
+    }
+    const fn chunk_filter_mask(chunk: &Chunk) -> hdf5_pure_core::FilterMask {
+        chunk.filter_mask()
+    }
+    const fn view_uninterpreted_bits(view: super::super::ChunkFilterView<'_>) -> u32 {
+        view.uninterpreted_bits()
+    }
+    const fn view_bypasses_pipeline(view: super::super::ChunkFilterView<'_>) -> bool {
+        view.bypasses_pipeline()
+    }
+
+    let filters: Arc<[Filter]> = Arc::from([]);
+    let chunk = Chunk::new(filters, &[0, 4], PhysicalAddress::new(96), 32, 0b100, true).unwrap();
+    assert_eq!(chunk_address(&chunk), PhysicalAddress::new(96));
+    assert_eq!(chunk_storage_size(&chunk), 32);
+    assert_eq!(chunk_filter_mask(&chunk).raw_bits(), 0b100);
+    let view = chunk.filters();
+    assert_eq!(view_uninterpreted_bits(view), 0b100);
+    assert!(view_bypasses_pipeline(view));
 }

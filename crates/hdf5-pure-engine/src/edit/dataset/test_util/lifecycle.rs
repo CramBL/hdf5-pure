@@ -50,10 +50,12 @@ pub(in crate::edit) fn created_fixture(
     let chunks = dataset.chunks().unwrap();
     assert_eq!(chunks.len(), 16);
     assert!(free.iter().all(|&(_, length)| length < 4_096));
-    assert!(chunks.iter().all(
-        |chunk| free.iter().any(|&(start, length)| start <= chunk.address
-            && chunk.address + chunk.storage_size <= start + length)
-    ));
+    assert!(chunks.iter().all(|chunk| {
+        free.iter().any(|&(start, length)| {
+            start <= chunk.address().get()
+                && chunk.address().get() + chunk.storage_size() <= start + length
+        })
+    }));
     assert_eq!(dataset.read_i32().unwrap(), expected);
     drop(dataset);
     file.close().unwrap();
@@ -81,7 +83,7 @@ pub(in crate::edit) fn retire_and_reuse(path: &Path, name: &str, expected: &[i32
         .chunks()
         .unwrap()
         .into_iter()
-        .map(|chunk| chunk.address..chunk.address + chunk.storage_size)
+        .map(|chunk| chunk.address().get()..chunk.address().get() + chunk.storage_size())
         .collect::<Vec<_>>();
     drop(dataset);
     file.close().unwrap();
@@ -211,7 +213,8 @@ pub(in crate::edit) fn retire_and_reuse(path: &Path, name: &str, expected: &[i32
     let chunks = next.chunks().unwrap();
     assert!(chunks.iter().all(|chunk| {
         available.iter().any(|extent| {
-            extent.start <= chunk.address && chunk.address + chunk.storage_size <= extent.end
+            extent.start <= chunk.address().get()
+                && chunk.address().get() + chunk.storage_size() <= extent.end
         })
     }));
     assert!(
@@ -219,7 +222,7 @@ pub(in crate::edit) fn retire_and_reuse(path: &Path, name: &str, expected: &[i32
             .iter()
             .any(|chunk| payload.iter().any(|extent| range::overlaps(
                 extent,
-                &(chunk.address..chunk.address + chunk.storage_size)
+                &(chunk.address().get()..chunk.address().get() + chunk.storage_size())
             )))
     );
     drop(next);

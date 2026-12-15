@@ -2119,13 +2119,13 @@ fn c_library_accepts_reclaimed_v2_btree_chunk_storage_and_allocates_afterward() 
             .chunks()
             .unwrap()
             .iter()
-            .map(|chunk| chunk.storage_size)
+            .map(|chunk| chunk.storage_size())
             .sum();
         let filtered_bytes: u64 = filtered
             .chunks()
             .unwrap()
             .iter()
-            .map(|chunk| chunk.storage_size)
+            .map(|chunk| chunk.storage_size())
             .sum();
         (raw_bytes, filtered_bytes)
     };

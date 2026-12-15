@@ -173,7 +173,7 @@ fn chunk_storage_uses_encoded_lengths_and_keeps_index_allocations(#[case] filter
     let address = reader.dataset("d").unwrap().header_address().unwrap();
     let chunks = reader.dataset("d").unwrap().chunks().unwrap();
     assert_eq!(chunks.len(), 4);
-    let encoded_bytes = chunks.iter().map(|chunk| chunk.storage_size).sum::<u64>();
+    let encoded_bytes = chunks.iter().map(|chunk| chunk.storage_size()).sum::<u64>();
     if filtered {
         assert!(encoded_bytes < 1_024);
     } else {
@@ -192,8 +192,8 @@ fn chunk_storage_uses_encoded_lengths_and_keeps_index_allocations(#[case] filter
             storage
                 .iter()
                 .filter(|&&(range, class)| {
-                    range.start().get() == chunk.address
-                        && range.length() == chunk.storage_size
+                    range.start() == chunk.address()
+                        && range.length() == chunk.storage_size()
                         && class == FreeClass::Page(PageType::Raw)
                 })
                 .count(),

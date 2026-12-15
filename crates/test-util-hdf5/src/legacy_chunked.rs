@@ -86,17 +86,17 @@ pub fn assert_contents(file: &File, byte_order: DatatypeByteOrder) {
     assert_eq!(pipeline[0].recorded_name(), Some("deflate"));
     assert_eq!(pipeline[0].client_data(), [6]);
     let mut chunks = dataset.chunks().unwrap();
-    chunks.sort_by(|a, b| a.offset.cmp(&b.offset));
+    chunks.sort_by(|a, b| a.offset().cmp(b.offset()));
     assert_eq!(
         chunks
             .iter()
-            .map(|chunk| chunk.offset.clone())
+            .map(|chunk| chunk.offset().to_vec())
             .collect::<Vec<_>>(),
         (0..5).map(|index| vec![index * 20]).collect::<Vec<_>>()
     );
     for chunk in chunks {
         assert_eq!(chunk.filter_mask().raw_bits(), 0);
-        assert!(chunk.storage_size > 0 && chunk.storage_size < 160);
+        assert!(chunk.storage_size() > 0 && chunk.storage_size() < 160);
     }
 }
 

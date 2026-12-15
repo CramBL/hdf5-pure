@@ -189,28 +189,28 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         (0..16).collect::<Vec<_>>()
     );
     let mut chunks = file.dataset("victim").unwrap().chunks().unwrap();
-    chunks.sort_by(|left, right| left.offset.cmp(&right.offset));
+    chunks.sort_by(|left, right| left.offset().cmp(right.offset()));
     assert_eq!(
         chunks
             .iter()
-            .map(|chunk| chunk.offset.clone())
+            .map(|chunk| chunk.offset().to_vec())
             .collect::<Vec<_>>(),
         (0..16).map(|index| vec![index * 512]).collect::<Vec<_>>()
     );
     for ((_, record), chunk) in records.iter().zip(&chunks) {
         assert_eq!(
             file.resolve_address(record.address).unwrap().get(),
-            chunk.address
+            chunk.address().get()
         );
         assert_eq!(record.stored_size, 2048);
         assert_eq!(record.filter_mask, 0);
-        assert_eq!(chunk.storage_size, 2048);
+        assert_eq!(chunk.storage_size(), 2048);
         assert_eq!(chunk.filter_mask().raw_bits(), 0);
         for metadata in &ranges {
             let start = metadata.start().get() / 4096;
             let end = (metadata.end().get() - 1) / 4096;
-            let first_raw = chunk.address / 4096;
-            let last_raw = (chunk.address + chunk.storage_size - 1) / 4096;
+            let first_raw = chunk.address().get() / 4096;
+            let last_raw = (chunk.address().get() + chunk.storage_size() - 1) / 4096;
             assert!(end < first_raw || last_raw < start);
         }
     }

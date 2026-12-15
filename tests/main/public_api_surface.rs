@@ -408,8 +408,20 @@ fn zfp_rates_are_public_checked_builder_inputs() {
 
 #[test]
 fn chunk_filter_metadata_types_are_public() {
+    let _: fn(&hdf5_pure::Chunk) -> &[u64] = hdf5_pure::Chunk::offset;
+    let _: fn(&hdf5_pure::Chunk) -> hdf5_pure::PhysicalAddress = hdf5_pure::Chunk::address;
+    let _: fn(&hdf5_pure::Chunk) -> u64 = hdf5_pure::Chunk::storage_size;
     let _: fn(&hdf5_pure::Chunk) -> hdf5_pure::FilterMask = hdf5_pure::Chunk::filter_mask;
     let _: fn(&hdf5_pure::Chunk) -> hdf5_pure::ChunkFilterView<'_> = hdf5_pure::Chunk::filters;
+    let _: fn(
+        hdf5_pure::ChunkFilterView<'static>,
+        usize,
+    ) -> Option<(&'static hdf5_pure::Filter, hdf5_pure::FilterDisposition)> =
+        hdf5_pure::ChunkFilterView::<'static>::filter;
+    let _: fn(hdf5_pure::ChunkFilterView<'static>) -> u32 =
+        hdf5_pure::ChunkFilterView::<'static>::uninterpreted_bits;
+    let _: fn(hdf5_pure::ChunkFilterView<'static>) -> bool =
+        hdf5_pure::ChunkFilterView::<'static>::bypasses_pipeline;
     let _: hdf5_pure::FilterDisposition = hdf5_pure::FilterDisposition::PipelineBypassed;
     assert_eq!(hdf5_pure::FilterMask::NONE.raw_bits(), 0);
 }

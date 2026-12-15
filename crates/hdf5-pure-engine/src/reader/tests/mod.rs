@@ -318,8 +318,8 @@ fn buffered_replacement_failure_keeps_landed_prefix_and_live_storage(
         assert!(
             predecessor_ranges
                 .iter()
-                .any(|&(start, length)| start <= predecessor.address
-                    && predecessor.address + predecessor.storage_size <= start + length)
+                .any(|&(start, length)| start <= predecessor.address().get()
+                    && predecessor.address().get() + predecessor.storage_size() <= start + length)
         );
         for &(start, length) in &ownership.reusable_free_space {
             for &(address, size) in ownership

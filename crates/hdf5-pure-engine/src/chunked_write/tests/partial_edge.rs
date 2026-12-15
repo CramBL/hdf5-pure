@@ -637,8 +637,8 @@ fn file_chunks(dataset: &Dataset, file: &[u8]) -> Vec<(bool, u32, Vec<u8>)> {
         .unwrap()
         .into_iter()
         .map(|chunk| {
-            let at = chunk.address.to_usize().unwrap();
-            let end = at + chunk.storage_size.to_usize().unwrap();
+            let at = chunk.address().get().to_usize().unwrap();
+            let end = at + chunk.storage_size().to_usize().unwrap();
             (
                 chunk.filters().bypasses_pipeline(),
                 chunk.filter_mask().raw_bits(),

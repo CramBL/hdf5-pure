@@ -334,7 +334,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
         .chunks()
         .unwrap()
         .iter()
-        .map(|chunk| chunk.storage_size)
+        .map(|chunk| chunk.storage_size())
         .sum();
     assert!(
         deflate_stored < u64::try_from(spec.len * std::mem::size_of::<i32>()).unwrap() / 2,
@@ -357,7 +357,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
         .chunks()
         .unwrap()
         .iter()
-        .map(|chunk| chunk.storage_size)
+        .map(|chunk| chunk.storage_size())
         .sum();
     assert!(
         shuffled_stored > u64::try_from(spec.len * std::mem::size_of::<i32>()).unwrap() / 2,
