@@ -27,6 +27,7 @@ mod scaleoffset;
 ))]
 mod test_util;
 mod zfp;
+mod zfp_header;
 
 /// Returns an initial allocation size bounded by the output cap and the input
 /// size times the expansion factor.
