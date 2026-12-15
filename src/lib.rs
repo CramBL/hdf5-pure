@@ -663,6 +663,7 @@ pub use hdf5_pure_engine::VerifyResult;
 #[doc(inline)]
 pub use hdf5_pure_core::AttrValue;
 #[doc(inline)]
+#[expect(deprecated, reason = "re-exports deprecated DType for compatibility")]
 pub use hdf5_pure_engine::DType;
 
 #[doc(inline)]

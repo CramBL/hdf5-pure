@@ -14,8 +14,10 @@ use std::fs;
 #[cfg(feature = "fs")]
 use std::path::Path;
 
-use hdf5_pure_core::{AttrValue, FormatError};
-use hdf5_pure_engine::{DType, Dataset, File, Group, Object};
+use hdf5_pure_core::{
+    AttrValue, Datatype, FormatError, NumericKind, ReferenceKind, VariableLengthType,
+};
+use hdf5_pure_engine::{Dataset, File, Group, Object};
 use serde::de::DeserializeOwned;
 
 use super::mcos_reader::{self, ClassId, Mcos, NameIndex, ObjectId, PropValue};
@@ -177,7 +179,10 @@ fn is_struct_array(group: &Group) -> Result<bool, MatError> {
         }
         saw_field = true;
         let ds = group.dataset(&name).map_err(MatError::Hdf5)?;
-        if ds.dtype().map_err(MatError::Hdf5)? != DType::ObjectReference {
+        if !matches!(
+            ds.datatype().map_err(MatError::Hdf5)?,
+            Datatype::Reference(reference) if reference.kind() == ReferenceKind::Object
+        ) {
             return Ok(false);
         }
         if ds
@@ -339,10 +344,10 @@ fn read_enum_u32_vec(group: &Group, field: &str) -> Result<Vec<u32>, MatError> {
 
 fn read_enum_indices(group: &Group, depth: usize) -> Result<Vec<usize>, MatError> {
     let ds = enum_dataset(group, "ValueIndices")?;
-    let dtype = ds.dtype().map_err(MatError::Hdf5)?;
-    if dtype != DType::U32 {
+    let datatype = ds.datatype().map_err(MatError::Hdf5)?;
+    if datatype.numeric_kind() != Some(NumericKind::U32) {
         return Err(MatError::Custom(format!(
-            "enum ValueIndices has datatype {dtype}; expected uint32"
+            "enum ValueIndices has datatype {datatype}; expected uint32"
         )));
     }
     let value = read_dataset(&ds, None, false, depth)?;
@@ -407,7 +412,7 @@ fn read_dataset(
 
     let class = matlab_class_from_attrs(&attrs)?;
     let shape = ds.shape().map_err(MatError::Hdf5)?;
-    let dtype = ds.dtype().map_err(MatError::Hdf5)?;
+    let datatype = ds.datatype().map_err(MatError::Hdf5)?;
     let is_empty = is_empty_attr(&attrs) || shape.contains(&0);
 
     // Nested MCOS object properties in the heap omit `MATLAB_object_decode` and store raw
@@ -415,7 +420,7 @@ fn read_dataset(
     let mut probed_u32: Option<Vec<u32>> = None;
     if in_heap
         && !is_empty
-        && dtype == DType::U32
+        && datatype.numeric_kind() == Some(NumericKind::U32)
         && let Some(mcos) = mcos
     {
         let raw = ds.read_u32().map_err(MatError::Hdf5)?;
@@ -427,10 +432,10 @@ fn read_dataset(
         probed_u32 = Some(raw);
     }
 
-    let class = class.unwrap_or_else(|| class_from_dtype(&dtype));
+    let class = class.unwrap_or_else(|| class_from_datatype(&datatype));
 
     if is_empty {
-        if is_complex_dtype(&dtype)
+        if is_complex_datatype(&datatype)
             && let Some(tag) = ComplexTag::from_class(class)
         {
             return empty_complex_value(tag, &shape);
@@ -463,8 +468,8 @@ fn read_dataset(
         | MatClass::UInt16
         | MatClass::UInt32
         | MatClass::UInt64 => {
-            if is_complex_dtype(&dtype) {
-                read_complex(ds, &shape, class, &dtype)
+            if is_complex_datatype(&datatype) {
+                read_complex(ds, &shape, class, &datatype)
             } else {
                 read_numeric(ds, &shape, class)
             }
@@ -633,87 +638,91 @@ fn empty_value_for_class(class: MatClass) -> MatValue {
     }
 }
 
-fn class_from_dtype(dtype: &DType) -> MatClass {
-    match dtype {
-        DType::F32 => MatClass::Single,
-        DType::I8 => MatClass::Int8,
-        DType::I16 => MatClass::Int16,
-        DType::I32 => MatClass::Int32,
-        DType::I64 => MatClass::Int64,
-        DType::U8 => MatClass::UInt8,
-        DType::U16 => MatClass::UInt16,
-        DType::U32 => MatClass::UInt32,
-        DType::U64 => MatClass::UInt64,
-        DType::String | DType::VariableLengthString => MatClass::Char,
-        DType::F64
-        | DType::Compound(_)
-        | DType::Enum(_)
-        | DType::Array(..)
-        | DType::ObjectReference
-        | DType::Other(_)
-        | _ => MatClass::Double,
+fn class_from_datatype(datatype: &Datatype) -> MatClass {
+    if let Some(kind) = datatype.numeric_kind() {
+        return match kind {
+            NumericKind::F32 => MatClass::Single,
+            NumericKind::F64 => MatClass::Double,
+            NumericKind::I8 => MatClass::Int8,
+            NumericKind::I16 => MatClass::Int16,
+            NumericKind::I32 => MatClass::Int32,
+            NumericKind::I64 => MatClass::Int64,
+            NumericKind::U8 => MatClass::UInt8,
+            NumericKind::U16 => MatClass::UInt16,
+            NumericKind::U32 => MatClass::UInt32,
+            NumericKind::U64 => MatClass::UInt64,
+        };
+    }
+    if matches!(
+        datatype,
+        Datatype::String(_) | Datatype::VariableLength(VariableLengthType::String(_))
+    ) {
+        MatClass::Char
+    } else {
+        MatClass::Double
     }
 }
 
-fn is_complex_dtype(dtype: &DType) -> bool {
-    let DType::Compound(fields) = dtype else {
+fn is_complex_datatype(datatype: &Datatype) -> bool {
+    let Datatype::Compound(compound) = datatype else {
         return false;
     };
-    fields.len() == 2
-        && fields.iter().any(|(name, _)| name.as_bytes() == b"real")
-        && fields.iter().any(|(name, _)| name.as_bytes() == b"imag")
+    let members = compound.members();
+    members.len() == 2
+        && members
+            .iter()
+            .any(|member| member.name().as_bytes() == b"real")
+        && members
+            .iter()
+            .any(|member| member.name().as_bytes() == b"imag")
 }
 
-fn complex_component_tag(dtype: &DType) -> Option<ComplexTag> {
-    Some(match dtype {
-        DType::F64 => ComplexTag::F64,
-        DType::F32 => ComplexTag::F32,
-        DType::I64 => ComplexTag::I64,
-        DType::I32 => ComplexTag::I32,
-        DType::I16 => ComplexTag::I16,
-        DType::I8 => ComplexTag::I8,
-        DType::U64 => ComplexTag::U64,
-        DType::U32 => ComplexTag::U32,
-        DType::U16 => ComplexTag::U16,
-        DType::U8 => ComplexTag::U8,
-        DType::String
-        | DType::Compound(_)
-        | DType::Enum(_)
-        | DType::Array(..)
-        | DType::VariableLengthString
-        | DType::ObjectReference
-        | DType::Other(_)
-        | _ => return None,
+fn complex_component_tag(datatype: &Datatype) -> Option<ComplexTag> {
+    Some(match datatype.numeric_kind()? {
+        NumericKind::F64 => ComplexTag::F64,
+        NumericKind::F32 => ComplexTag::F32,
+        NumericKind::I64 => ComplexTag::I64,
+        NumericKind::I32 => ComplexTag::I32,
+        NumericKind::I16 => ComplexTag::I16,
+        NumericKind::I8 => ComplexTag::I8,
+        NumericKind::U64 => ComplexTag::U64,
+        NumericKind::U32 => ComplexTag::U32,
+        NumericKind::U16 => ComplexTag::U16,
+        NumericKind::U8 => ComplexTag::U8,
     })
 }
 
-fn validate_complex_dtype(dtype: &DType, tag: ComplexTag) -> Result<(), MatError> {
-    let DType::Compound(fields) = dtype else {
+fn validate_complex_datatype(datatype: &Datatype, tag: ComplexTag) -> Result<(), MatError> {
+    let Datatype::Compound(compound) = datatype else {
         return Err(MatError::Custom(format!(
-            "complex {} dataset has a non-compound datatype {dtype}",
+            "complex {} dataset has a non-compound datatype {datatype}",
             tag.class().as_str()
         )));
     };
-    let (Some((first, first_ty)), Some((second, second_ty))) = (fields.first(), fields.get(1))
-    else {
+    let members = compound.members();
+    let (Some(first), Some(second)) = (members.first(), members.get(1)) else {
         return Err(MatError::Custom(format!(
             "complex {} compound has {} fields, expected 2",
             tag.class().as_str(),
-            fields.len()
+            members.len()
         )));
     };
-    if first.as_bytes() != b"real" || second.as_bytes() != b"imag" {
+    if first.name().as_bytes() != b"real" || second.name().as_bytes() != b"imag" {
         return Err(MatError::Custom(format!(
-            "complex {} compound is ordered {{{first}, {second}}}, expected {{real, imag}}",
+            "complex {} compound is ordered {{{}, {}}}, expected {{real, imag}}",
             tag.class().as_str(),
+            first.name(),
+            second.name(),
         )));
     }
-    for (name, member) in [(first, first_ty), (second, second_ty)] {
-        if complex_component_tag(member) != Some(tag) {
+    for member in [first, second] {
+        if complex_component_tag(member.datatype()) != Some(tag) {
             return Err(MatError::Custom(format!(
-                "complex {} dataset stores its {name} component as {member}, \
+                "complex {} dataset stores its {} component as {}, \
                  which is a different class than MATLAB_class claims",
                 tag.class().as_str(),
+                member.name(),
+                member.datatype(),
             )));
         }
     }
@@ -914,7 +923,7 @@ fn read_complex(
     ds: &Dataset,
     shape: &[u64],
     class: MatClass,
-    dtype: &DType,
+    datatype: &Datatype,
 ) -> Result<MatValue, MatError> {
     let (rows, cols, total) = shape_decomposition(shape)?;
     let Some(tag) = ComplexTag::from_class(class) else {
@@ -923,7 +932,7 @@ fn read_complex(
             class.as_str()
         )));
     };
-    validate_complex_dtype(dtype, tag)?;
+    validate_complex_datatype(datatype, tag)?;
     let bytes = ds.read_raw().map_err(MatError::Hdf5)?;
     let pairs = ComplexVec::from_le_bytes(tag, total, &bytes)?;
 

@@ -101,7 +101,7 @@ A dataset can also be opened by a path relative to its parent group via [`Group:
 
 ### Inspecting shape and datatype
 
-[`Dataset::shape()`](crate::Dataset::shape) returns the dimensions as a `Vec<u64>`. Two accessors describe the datatype: [`Dataset::dtype()`](crate::Dataset::dtype) returns a simplified [`DType`](crate::DType) classification, while [`Dataset::datatype()`](crate::Dataset::datatype) returns the full [`Datatype`](crate::Datatype) with exact field offsets and layout, which is what a compound type needs. The [compound types](crate::_guide::compound_types) guide works through one.
+[`Dataset::shape()`](crate::Dataset::shape) returns the dimensions as a `Vec<u64>`, and [`Dataset::datatype()`](crate::Dataset::datatype) returns the full [`Datatype`](crate::Datatype) with exact field offsets and layout. Call [`Datatype::numeric_kind()`](crate::Datatype::numeric_kind) to classify a standard numeric scalar, or match [`Datatype`](crate::Datatype) variants directly for structured types as the [compound types](crate::_guide::compound_types) guide shows.
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -109,13 +109,15 @@ A dataset can also be opened by a path relative to its parent group via [`Group:
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("temperature").with_f64_data(&[22.5, 23.1, 21.8]);
 # builder.write(&path)?;
-use hdf5_pure::File;
+use hdf5_pure::{File, NumericKind};
 
 let file = File::open(&path)?;
 let ds = file.dataset("temperature")?;
 
+let datatype = ds.datatype()?;
 println!("shape: {:?}", ds.shape()?);
-println!("dtype: {:?}", ds.dtype()?);
+println!("datatype: {datatype}");
+assert_eq!(datatype.numeric_kind(), Some(NumericKind::F64));
 # Ok::<(), hdf5_pure::Error>(())
 ```
 

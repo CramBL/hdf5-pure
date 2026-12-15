@@ -1,6 +1,6 @@
 #![no_main]
 
-use hdf5_pure::{DType, Dataset, File, Group};
+use hdf5_pure::{Dataset, Datatype, File, Group, NumericKind};
 use libfuzzer_sys::fuzz_target;
 
 const MAX_GROUP_DEPTH: usize = 3;
@@ -54,14 +54,14 @@ fn exercise_group(file: &File, group: &Group, path: &str, depth: usize) {
 
 fn exercise_dataset(dataset: &Dataset) {
     let shape = dataset.shape();
-    let dtype = dataset.dtype();
+    let datatype = dataset.datatype();
     dataset.attrs().ok();
     std::hint::black_box(dataset.chunk_cache_stats());
 
     let Ok(shape) = shape else {
         return;
     };
-    let Ok(dtype) = dtype else {
+    let Ok(datatype) = datatype else {
         return;
     };
 
@@ -86,41 +86,41 @@ fn exercise_dataset(dataset: &Dataset) {
         return;
     }
 
-    match dtype {
-        DType::F32 => {
-            dataset.read_f32().ok();
+    if let Some(kind) = datatype.numeric_kind() {
+        match kind {
+            NumericKind::F32 => {
+                dataset.read_f32().ok();
+            }
+            NumericKind::F64 => {
+                dataset.read_f64().ok();
+            }
+            NumericKind::I8 => {
+                dataset.read_i8().ok();
+            }
+            NumericKind::I16 => {
+                dataset.read_i16().ok();
+            }
+            NumericKind::I32 => {
+                dataset.read_i32().ok();
+            }
+            NumericKind::I64 => {
+                dataset.read_i64().ok();
+            }
+            NumericKind::U8 => {
+                dataset.read_u8().ok();
+            }
+            NumericKind::U16 => {
+                dataset.read_u16().ok();
+            }
+            NumericKind::U32 => {
+                dataset.read_u32().ok();
+            }
+            NumericKind::U64 => {
+                dataset.read_u64().ok();
+            }
         }
-        DType::F64 => {
-            dataset.read_f64().ok();
-        }
-        DType::I8 => {
-            dataset.read_i8().ok();
-        }
-        DType::I16 => {
-            dataset.read_i16().ok();
-        }
-        DType::I32 => {
-            dataset.read_i32().ok();
-        }
-        DType::I64 => {
-            dataset.read_i64().ok();
-        }
-        DType::U8 => {
-            dataset.read_u8().ok();
-        }
-        DType::U16 => {
-            dataset.read_u16().ok();
-        }
-        DType::U32 => {
-            dataset.read_u32().ok();
-        }
-        DType::U64 => {
-            dataset.read_u64().ok();
-        }
-        DType::String => {
-            dataset.read_string().ok();
-        }
-        _ => {}
+    } else if matches!(datatype, Datatype::String(_)) {
+        dataset.read_string().ok();
     }
 }
 

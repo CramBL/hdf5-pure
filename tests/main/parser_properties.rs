@@ -18,7 +18,7 @@ fn exercise(file: &File) {
         for name in names.iter().take(16) {
             if let Ok(ds) = root.dataset(name) {
                 ds.shape().ok();
-                ds.dtype().ok();
+                ds.datatype().ok();
                 ds.read_f64().ok();
                 ds.read_i64().ok();
                 ds.read_u8().ok();

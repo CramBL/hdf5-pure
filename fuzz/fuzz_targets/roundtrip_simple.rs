@@ -1,7 +1,7 @@
 #![no_main]
 
 use arbitrary::Arbitrary;
-use hdf5_pure::{DType, File, FileBuilder};
+use hdf5_pure::{File, FileBuilder, NumericKind};
 use libfuzzer_sys::fuzz_target;
 
 const MAX_ELEMENTS: usize = 32;
@@ -29,7 +29,10 @@ fuzz_target!(|case: Case| {
     let path = if case.in_group { "group/data" } else { "data" };
     let dataset = file.dataset(path).expect("written dataset is missing");
     assert_eq!(dataset.shape().expect("shape"), vec![expected.len()]);
-    assert_eq!(dataset.dtype().expect("dtype"), expected.dtype());
+    assert_eq!(
+        dataset.datatype().expect("datatype").numeric_kind(),
+        Some(expected.numeric_kind())
+    );
     expected.assert_readback(&dataset);
 });
 
@@ -68,11 +71,11 @@ impl ExpectedDataset {
         }
     }
 
-    fn dtype(&self) -> DType {
+    fn numeric_kind(&self) -> NumericKind {
         match self {
-            Self::I32(_) => DType::I32,
-            Self::U8(_) => DType::U8,
-            Self::F64(_) => DType::F64,
+            Self::I32(_) => NumericKind::I32,
+            Self::U8(_) => NumericKind::U8,
+            Self::F64(_) => NumericKind::F64,
         }
     }
 

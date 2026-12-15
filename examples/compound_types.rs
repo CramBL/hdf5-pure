@@ -46,16 +46,16 @@ fn main() {
     assert_eq!(back, records);
 
     // The on-disk datatype carries the field names and exact byte offsets.
-    let dtype = file.dataset("records").unwrap().dtype().unwrap();
-    println!("records datatype: {dtype:?}");
+    let datatype = file.dataset("records").unwrap().datatype().unwrap();
+    println!("records datatype: {datatype:?}");
 
     // Reading complex back is a rough edge worth knowing about: the fields are
     // named `real`/`imag`, not the tuple names `read_compound::<(f64, f64)>()`
     // expects, and there is no `read_complex64` convenience yet. The portable
     // path is to read the raw record bytes and decode the little-endian pairs
     // yourself (this is exactly what the crate's MATLAB reader does).
-    let dtype = file.dataset("waveform").unwrap().dtype().unwrap();
-    println!("waveform datatype: {dtype:?}");
+    let datatype = file.dataset("waveform").unwrap().datatype().unwrap();
+    println!("waveform datatype: {datatype:?}");
     let raw = file.dataset("waveform").unwrap().read_raw().unwrap();
     let back_wave = decode_complex64(&raw);
     println!("waveform (real, imag): {back_wave:?}");

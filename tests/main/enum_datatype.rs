@@ -6,10 +6,15 @@
 //! through the typed integer readers (via the base type) while the datatype
 //! itself preserves the member name/value pairs. See issue #129.
 
+#[expect(
+    deprecated,
+    reason = "verifies deprecated DType::Enum classification and Display compatibility"
+)]
+use hdf5_pure::DType;
 use hdf5_pure::{
-    DType, Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember, EnumTypeBuilder,
-    EnumerationType, Error, File, FileBuilder, FixedPointType, FloatingPointType, FormatError,
-    MessageType, RepackOptions,
+    Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember, EnumTypeBuilder, EnumerationType,
+    Error, File, FileBuilder, FixedPointType, FloatingPointType, FormatError, MessageType,
+    RepackOptions,
 };
 use hdf5_pure_format::__private::{AccessMode, FormatWidths};
 use rstest::rstest;
@@ -99,17 +104,27 @@ fn enum_dataset_classifies_as_dtype_enum_of_member_names() {
 
     // The simplified DType surfaces the member names (values are dropped here;
     // recover them via `datatype()` when needed).
-    assert_eq!(
-        ds.dtype().unwrap(),
-        DType::Enum(
-            ["RED", "GREEN", "BLUE"]
-                .map(|name| DatatypeMemberName::new(name).unwrap())
-                .to_vec()
-        )
-    );
-    assert_eq!(format!("{}", ds.dtype().unwrap()), "enum[RED, GREEN, BLUE]");
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated Dataset::dtype and DType::Enum compatibility"
+    )]
+    {
+        assert_eq!(
+            ds.dtype().unwrap(),
+            DType::Enum(
+                ["RED", "GREEN", "BLUE"]
+                    .map(|name| DatatypeMemberName::new(name).unwrap())
+                    .to_vec()
+            )
+        );
+        assert_eq!(format!("{}", ds.dtype().unwrap()), "enum[RED, GREEN, BLUE]");
+    }
 }
 
+#[expect(
+    deprecated,
+    reason = "verifies deprecated Dataset::dtype preserves non-UTF-8 enum member names"
+)]
 #[test]
 fn enum_dataset_preserves_byte_names_in_dtype() {
     let datatype = EnumTypeBuilder::u8_based()
@@ -159,14 +174,20 @@ fn u8_enum_dataset_roundtrips() {
     });
     let ds = file.dataset("switch").unwrap();
 
-    assert_eq!(
-        ds.dtype().unwrap(),
-        DType::Enum(
-            ["OFF", "ON"]
-                .map(|name| DatatypeMemberName::new(name).unwrap())
-                .to_vec()
-        )
-    );
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated Dataset::dtype and DType::Enum compatibility"
+    )]
+    {
+        assert_eq!(
+            ds.dtype().unwrap(),
+            DType::Enum(
+                ["OFF", "ON"]
+                    .map(|name| DatatypeMemberName::new(name).unwrap())
+                    .to_vec()
+            )
+        );
+    }
     // One byte per element on disk.
     assert_eq!(ds.read_raw().unwrap().len(), 4);
     // read_u8 already worked (it returns raw bytes); read_i32 works via the base.

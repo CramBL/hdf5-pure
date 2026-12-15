@@ -10,9 +10,9 @@ use hdf5_pure::VariableLengthType;
 #[cfg(feature = "zfp")]
 use hdf5_pure::ZfpRate;
 use hdf5_pure::{
-    AttrValue, CompoundTypeBuilder, DType, DatasetBuilder, Datatype, Error, File, FileBuilder,
-    FormatError, LengthWidth, MaxExtent, Object, OffsetWidth, ReadSeekSource, ReferenceKind,
-    ReferenceType, ScaleOffset, UserblockSize,
+    AttrValue, CompoundTypeBuilder, DatasetBuilder, Datatype, Error, File, FileBuilder,
+    FormatError, LengthWidth, MaxExtent, NumericKind, Object, OffsetWidth, ReadSeekSource,
+    ReferenceKind, ReferenceType, ScaleOffset, UserblockSize,
 };
 use rstest::rstest;
 
@@ -53,11 +53,17 @@ fn add_dataset_preserves_original_and_adds_new() {
     let file = File::open(&path).unwrap();
     // Original dataset still intact.
     let orig = file.dataset("original").unwrap();
-    assert_eq!(orig.dtype().unwrap(), DType::F64);
+    assert_eq!(
+        orig.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::F64)
+    );
     assert_eq!(orig.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
     // New dataset present and correct.
     let added = file.dataset("added").unwrap();
-    assert_eq!(added.dtype().unwrap(), DType::I32);
+    assert_eq!(
+        added.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::I32)
+    );
     assert_eq!(added.read_i32().unwrap(), vec![10, 20, 30]);
 
     // Root group lists exactly the two datasets.
@@ -430,7 +436,10 @@ fn refused_duplicate_leaves_the_first_creation_standing() {
 
     // The surviving handle answers for what it staged, not for the refused call.
     assert_eq!(first.shape().unwrap(), vec![3]);
-    assert_eq!(first.dtype().unwrap(), DType::I32);
+    assert_eq!(
+        first.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::I32)
+    );
     session.commit().unwrap();
     assert_eq!(first.read_i32().unwrap(), vec![1, 2, 3]);
     // Windows refuses a second open while the session still holds its lock.
@@ -710,7 +719,14 @@ fn copy_dataset_to_new_name() {
         file.dataset("dup").unwrap().read_f64().unwrap(),
         vec![1.5, 2.5, 3.5]
     );
-    assert_eq!(file.dataset("dup").unwrap().dtype().unwrap(), DType::F64);
+    assert_eq!(
+        file.dataset("dup")
+            .unwrap()
+            .datatype()
+            .unwrap()
+            .numeric_kind(),
+        Some(NumericKind::F64)
+    );
 }
 
 #[test]
@@ -1530,8 +1546,12 @@ fn copy_from_file_dataset() {
         vec![1.5, 2.5, 3.5]
     );
     assert_eq!(
-        file.dataset("imported").unwrap().dtype().unwrap(),
-        DType::F64
+        file.dataset("imported")
+            .unwrap()
+            .datatype()
+            .unwrap()
+            .numeric_kind(),
+        Some(NumericKind::F64)
     );
     // The destination's pre-existing dataset is untouched.
     assert_eq!(
@@ -2471,7 +2491,14 @@ fn added_chunked_dataset_reports_dtype() {
         session.commit().unwrap();
     }
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("c").unwrap().dtype().unwrap(), DType::F64);
+    assert_eq!(
+        file.dataset("c")
+            .unwrap()
+            .datatype()
+            .unwrap()
+            .numeric_kind(),
+        Some(NumericKind::F64)
+    );
 }
 
 /// A ZFP fixed-rate compressed dataset can be added in place and reads back
@@ -2563,7 +2590,10 @@ fn write_dataset_same_size_overwrites_in_place() {
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("original").unwrap();
-    assert_eq!(ds.dtype().unwrap(), DType::F64);
+    assert_eq!(
+        ds.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::F64)
+    );
     assert_eq!(ds.read_f64().unwrap(), vec![9.0, 8.0, 7.0, 6.0]);
 }
 
@@ -3246,7 +3276,10 @@ fn add_empty_dataset_via_edit_session() {
     let file = File::open(&path).unwrap();
     let empty = file.dataset("empty").unwrap();
     assert_eq!(empty.shape().unwrap(), vec![0, 3]);
-    assert_eq!(empty.dtype().unwrap(), DType::F64);
+    assert_eq!(
+        empty.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::F64)
+    );
     assert_eq!(empty.read_f64().unwrap(), Vec::<f64>::new());
     assert_eq!(
         file.dataset("added").unwrap().read_i32().unwrap(),
@@ -7239,7 +7272,10 @@ fn a_staged_subtree_is_addressable_before_the_commit() {
     // What the builder settled is answered from the staged record.
     assert_eq!(col.shape().unwrap(), vec![0]);
     assert_eq!(col.maxshape().unwrap(), Some(vec![MaxExtent::unlimited()]));
-    assert_eq!(col.dtype().unwrap(), DType::U64);
+    assert_eq!(
+        col.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::U64)
+    );
     assert!(col.is_chunked());
     assert!(col.filters().unwrap().is_empty());
 
@@ -7372,7 +7408,10 @@ fn a_replaced_path_resolves_to_the_object_replacing_it() {
     // being removed — and reading it says so rather than answering with the old
     // dataset's values.
     let replacement = session.dataset("original").unwrap();
-    assert_eq!(replacement.dtype().unwrap(), DType::I32);
+    assert_eq!(
+        replacement.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::I32)
+    );
     assert_eq!(replacement.shape().unwrap(), vec![2]);
     assert!(matches!(
         replacement.read_i32(),

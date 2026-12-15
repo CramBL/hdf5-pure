@@ -1,7 +1,12 @@
+#[expect(
+    deprecated,
+    reason = "verifies deprecated DType classification of native complex datatypes"
+)]
+use hdf5_pure::DType;
 use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::{
-    ArrayType, AttrValue, ComplexType, CompoundTypeBuilder, DType, Datatype, DatatypeByteOrder,
-    Error, File, FileAccessProperties, FileBuilder, FloatingPointType, FormatError, Layout, LibVer,
+    ArrayType, AttrValue, ComplexType, CompoundTypeBuilder, Datatype, DatatypeByteOrder, Error,
+    File, FileAccessProperties, FileBuilder, FloatingPointType, FormatError, Layout, LibVer,
     MaxExtent, MessageType, OffsetWidth, RepackOptions, VariableLengthType,
 };
 use hdf5_pure_format::__private::{AccessMode, AttributeContext, FormatWidths, read};
@@ -201,7 +206,13 @@ fn native_complex_public_inspection_preserves_type_and_extent(
     let dataset = file.dataset("values").unwrap();
     let expected = datatype(component, container);
     assert_eq!(dataset.datatype().unwrap(), expected);
-    assert_eq!(dataset.dtype().unwrap(), dtype(component, container));
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated Dataset::dtype classification of native complex datatypes"
+    )]
+    {
+        assert_eq!(dataset.dtype().unwrap(), dtype(component, container));
+    }
     assert_eq!(dataset.shape().unwrap(), [container.count()]);
     assert_eq!(
         dataset.element_size().unwrap(),
@@ -277,7 +288,13 @@ fn native_complex_repack_preserves_metadata_and_element_bytes(
     let expected = datatype(component, container);
     let dataset = file.dataset("values").unwrap();
     assert_eq!(dataset.datatype().unwrap(), expected);
-    assert_eq!(dataset.dtype().unwrap(), dtype(component, container));
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated Dataset::dtype classification of native complex datatypes"
+    )]
+    {
+        assert_eq!(dataset.dtype().unwrap(), dtype(component, container));
+    }
     assert_eq!(dataset.shape().unwrap(), [container.count()]);
     assert_eq!(dataset.read_raw().unwrap(), component.values());
     assert_attribute_bytes(&file, &image, &expected, &component.values());
@@ -666,6 +683,10 @@ fn datatype(component: Component, container: Container) -> Datatype {
     }
 }
 
+#[expect(
+    deprecated,
+    reason = "constructs expected deprecated DType values for native complex compatibility checks"
+)]
 fn dtype(component: Component, container: Container) -> DType {
     let native = DType::Other(Box::new(datatype(component, Container::Native)));
     match container {

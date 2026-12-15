@@ -8,14 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Datatype::numeric_kind` classifies a standard little-endian or big-endian IEEE 754 binary32 or
+  binary64 or full-width integer datatype into a `NumericKind` variant in `const` contexts
+  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
+- `Datatype::f32` and the matching `const` scalar constructors build little-endian floating-point
+  and signed and unsigned integer `Datatype` values
+  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - `Datatype::stored_size` and the offset-independent fixed-size query return the nonzero element
   size of a `Datatype` in bytes, using the supplied `OffsetWidth` for variable-length descriptors
-  and arrays of them.
+  and arrays of them ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - `Datatype` implements `From` for each of its twelve variant payload types, and `Datatype` and
-  the related compound, enumeration, and variable-length types implement `Eq`.
+  the related compound, enumeration, and variable-length types implement `Eq`
+  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - `EnumMember::from_bytes` constructs an enumeration member from a byte slice, storing values up
-  to eight bytes inline.
-- `FormatError::InvalidArrayRank` reports an array datatype with an invalid rank.
+  to eight bytes inline ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
+- `FormatError::InvalidArrayRank` reports an array datatype with an invalid rank
+  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - `FixedPointType::signed` reports whether a fixed-point datatype uses two's complement
   representation ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - `FloatingPointType::f32` and the matching `const` IEEE 754 floating-point and native complex
@@ -86,12 +94,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Breaking:** `CompoundType` is renamed to `H5Compound`, and `CompoundField` to
-  `H5CompoundField`.
+  `H5CompoundField` ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - **Breaking:** `Datatype` wraps its string, opaque, compound, reference, and array variants and
-  variable-length sequences in validated payload structs.
-- **Breaking:** The `ReferenceType` enum is renamed to `ReferenceKind`.
+  variable-length sequences in validated payload structs
+  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
+- **Breaking:** The `ReferenceType` enum is renamed to `ReferenceKind`
+  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - **Breaking:** `CompoundMember` and the enumeration member type replace their public fields
-  with accessors.
+  with accessors ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - **Breaking:** `FixedPointLayout::bit_precision` and the floating-point layout precision accessor
   replace `u16` with `NonZeroU16` ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - **Breaking:** `VariableLengthStringType::padding` and the character-set accessor replace
@@ -164,6 +174,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Deprecated
 
+- `DType` and `Dataset::dtype` are deprecated in favor of `Datatype` and `Datatype::numeric_kind`
+  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
+- `make_f64_type` and the matching root scalar datatype constructor functions are deprecated in
+  favor of the `const` scalar constructors on `Datatype`
+  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - `StoredAddress` and `DecodedStoredAddress` are deprecated aliases for `RelativeAddress` and
   `DecodedRelativeAddress` ([#1565](https://github.com/CramBL/hdf5-pure/pull/1565)).
 - `File::open_streaming` and its options constructor are deprecated aliases for `File::open`
@@ -171,7 +186,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
-- **Breaking:** `Datatype::type_size` and `Datatype::element_size` are removed.
+- **Breaking:** `Datatype::type_size` and `Datatype::element_size` are removed
+  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - **Breaking:** `FixedPointLayout::precision` is removed
   ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - **Breaking:** `FloatingPointType::new` is removed
@@ -195,6 +211,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `Dataset::dtype` classifying 4- and 8-byte VAX or non-IEEE floating-point datatypes and
+  partial-precision or shifted integer datatypes as standard `DType` numeric variants
+  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - Fixed `File::open_streaming` and related file-opening operations reporting a format error or
   losing I/O error details when determining the file length fails
   ([#1513](https://github.com/CramBL/hdf5-pure/pull/1513)).

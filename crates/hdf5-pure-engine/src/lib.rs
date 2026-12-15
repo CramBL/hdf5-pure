@@ -197,5 +197,6 @@ pub use type_builders::make_u32_type;
     reason = "re-exports deprecated scalar datatype helper functions for compatibility"
 )]
 pub use type_builders::make_u64_type;
+#[expect(deprecated, reason = "re-exports deprecated DType for compatibility")]
 pub use types::DType;
 pub use writer::FileBuilder;

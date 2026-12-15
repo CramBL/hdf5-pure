@@ -31,7 +31,7 @@ fn shared_message_heap_ids_have_the_reference_length(#[case] streaming: bool) {
         panic!("expected format error, got {error:?}")
     };
     assert_eq!(shape_error, expected);
-    let error = dataset.dtype().unwrap_err();
+    let error = dataset.datatype().unwrap_err();
     let Error::Format(type_error) = error else {
         panic!("expected format error, got {error:?}")
     };
@@ -85,7 +85,7 @@ fn zero_width_fuzz_fixture_reports_invalid_datatype_version() {
 
     for (name, result) in [
         ("element_size", dataset.element_size().map(|_| ())),
-        ("dtype", dataset.dtype().map(|_| ())),
+        ("datatype", dataset.datatype().map(|_| ())),
         ("read_raw", dataset.read_raw().map(|_| ())),
         ("read_string", dataset.read_string().map(|_| ())),
     ] {
