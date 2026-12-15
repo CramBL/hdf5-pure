@@ -7,6 +7,7 @@ use core::num::NonZeroU32;
 use hdf5_pure::DType;
 use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::DeflateLevel;
+use hdf5_pure::FixedAscii;
 use hdf5_pure::H5Compound;
 use hdf5_pure::H5CompoundField;
 use hdf5_pure::OpaqueType;
@@ -406,6 +407,26 @@ fn nested_compound_tuple_roundtrip() {
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("nested").unwrap();
     assert_eq!(ds.read_compound::<((i8, u64), f32)>().unwrap(), values);
+}
+
+#[test]
+fn compound_dataset_with_fixed_ascii_field_roundtrips() {
+    let values = [
+        (FixedAscii::<8>::new("alpha").unwrap(), 1.5f64),
+        (FixedAscii::<8>::new("").unwrap(), -2.25f64),
+        (FixedAscii::<8>::new("12345678").unwrap(), 0.0f64),
+    ];
+
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("labels")
+        .with_compound_values(&values)
+        .unwrap();
+    let bytes = builder.finish().unwrap();
+
+    let file = File::from_bytes(bytes).unwrap();
+    let ds = file.dataset("labels").unwrap();
+    assert_eq!(ds.read_compound::<(FixedAscii<8>, f64)>().unwrap(), values);
 }
 
 #[rstest::rstest]

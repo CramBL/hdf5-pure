@@ -960,6 +960,71 @@ fn c_library_reads_nested_explicit_compound() {
     assert_eq!(actual, expected);
 }
 
+#[repr(C)]
+#[derive(libhdf5::H5Type, Clone, Copy, Debug, PartialEq)]
+struct AsciiCompoundRecord {
+    #[hdf5(rename = "0")]
+    id: i32,
+    #[hdf5(rename = "1")]
+    label: libhdf5::types::FixedAscii<8>,
+}
+
+#[test]
+fn compound_fixed_ascii_field_roundtrips_with_libhdf5() {
+    let dir = tempfile::tempdir().unwrap();
+    let pure_path = dir.path().join("pure_ascii_compound.h5");
+    let c_path = dir.path().join("c_ascii_compound.h5");
+
+    let expected_pure = [
+        (1i32, hdf5_pure::FixedAscii::<8>::new("alpha").unwrap()),
+        (2i32, hdf5_pure::FixedAscii::<8>::new("12345678").unwrap()),
+        (3i32, hdf5_pure::FixedAscii::<8>::new("").unwrap()),
+    ];
+    let expected_c = [
+        AsciiCompoundRecord {
+            id: 1,
+            label: libhdf5::types::FixedAscii::<8>::from_ascii("alpha").unwrap(),
+        },
+        AsciiCompoundRecord {
+            id: 2,
+            label: libhdf5::types::FixedAscii::<8>::from_ascii("12345678").unwrap(),
+        },
+        AsciiCompoundRecord {
+            id: 3,
+            label: libhdf5::types::FixedAscii::<8>::from_ascii("").unwrap(),
+        },
+    ];
+
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("records")
+        .with_compound_values(&expected_pure)
+        .unwrap();
+    builder.write(&pure_path).unwrap();
+
+    let c_file = libhdf5::File::open(&pure_path).unwrap();
+    let from_pure: Vec<AsciiCompoundRecord> =
+        c_file.dataset("records").unwrap().read_raw().unwrap();
+    assert_eq!(from_pure, expected_c);
+    drop(c_file);
+
+    let c_file = libhdf5::File::create(&c_path).unwrap();
+    c_file
+        .new_dataset_builder()
+        .with_data(&expected_c)
+        .create("records")
+        .unwrap();
+    drop(c_file);
+
+    let pure_file = File::open(&c_path).unwrap();
+    let from_c = pure_file
+        .dataset("records")
+        .unwrap()
+        .read_compound::<(i32, hdf5_pure::FixedAscii<8>)>()
+        .unwrap();
+    assert_eq!(from_c, expected_pure);
+}
+
 // ---------------------------------------------------------------------------
 // Large dataset
 // ---------------------------------------------------------------------------

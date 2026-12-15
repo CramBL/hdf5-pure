@@ -1,9 +1,10 @@
 use core::num::NonZeroU32;
 
 use hdf5_pure_core::{
-    CompoundMember, CompoundType, CompoundTypeBuilder, Datatype, DatatypeByteOrder,
-    DatatypeMemberName, FixedPointType, FloatingPointType, FormatError, H5Compound,
-    H5CompoundField, OffsetWidth, OpaqueType, VariableLengthType, VlenStringReadOptions,
+    CharacterSet, CompoundMember, CompoundType, CompoundTypeBuilder, Datatype, DatatypeByteOrder,
+    DatatypeMemberName, FixedAscii, FixedPointType, FloatingPointType, FormatError, H5Compound,
+    H5CompoundField, OffsetWidth, OpaqueType, StringPadding, StringType, VariableLengthType,
+    VlenStringReadOptions,
 };
 
 #[test]
@@ -450,4 +451,176 @@ fn compound_builders_accept_nested_compound_and_implement_debug() {
     let explicit = explicit_builder.build().unwrap();
     assert_eq!(explicit.size().get(), 8);
     assert_eq!(explicit.members()[0].byte_offset(), 4);
+}
+
+#[test]
+fn fixed_ascii_compound_field_round_trips_in_tuple_and_decodes_all_padding_modes() {
+    let value: (FixedAscii<6>, i32) = (FixedAscii::new("alpha").unwrap(), -42);
+    let datatype = <(FixedAscii<6>, i32) as H5Compound>::datatype().unwrap();
+    assert_eq!(datatype.size().get(), 10);
+    assert_eq!(
+        datatype.members()[0].datatype(),
+        &Datatype::String(StringType::new(
+            const { NonZeroU32::new(6).unwrap() },
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        ))
+    );
+    let mut encoded = vec![0u8; 10];
+    value.encode(&mut encoded).unwrap();
+    assert_eq!(&encoded[..6], b"alpha\0");
+    let decoder = <(FixedAscii<6>, i32) as H5Compound>::decoder(&datatype).unwrap();
+    assert_eq!(
+        <(FixedAscii<6>, i32) as H5Compound>::decode(&decoder, &encoded).unwrap(),
+        value
+    );
+
+    let null_term_dt = Datatype::String(StringType::new(
+        const { NonZeroU32::new(4).unwrap() },
+        StringPadding::NullTerminate,
+        CharacterSet::Ascii,
+    ));
+    let null_term_decoder = FixedAscii::<4>::field_decoder(&null_term_dt).unwrap();
+    let decoded = FixedAscii::<4>::decode_field(&null_term_decoder, b"ab\0\xff").unwrap();
+    assert_eq!(decoded.as_str(), "ab");
+    assert_eq!(decoded.as_bytes(), b"ab\0\0");
+    assert_eq!(
+        FixedAscii::<4>::decode_field(&null_term_decoder, b"abcd")
+            .unwrap()
+            .as_str(),
+        "abcd"
+    );
+    assert_eq!(
+        FixedAscii::<4>::decode_field(&null_term_decoder, b"\0xyz")
+            .unwrap()
+            .as_str(),
+        ""
+    );
+
+    let null_pad_dt = Datatype::String(StringType::new(
+        const { NonZeroU32::new(4).unwrap() },
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ));
+    let null_pad_decoder = FixedAscii::<4>::field_decoder(&null_pad_dt).unwrap();
+    let embedded_null = FixedAscii::<4>::decode_field(&null_pad_decoder, b"a\0b\0").unwrap();
+    assert_eq!(embedded_null.as_bytes(), b"a\0b\0");
+    assert_eq!(embedded_null.as_str(), "a\0b");
+
+    let space_pad_dt = Datatype::String(StringType::new(
+        const { NonZeroU32::new(4).unwrap() },
+        StringPadding::SpacePad,
+        CharacterSet::Ascii,
+    ));
+    let space_pad_decoder = FixedAscii::<4>::field_decoder(&space_pad_dt).unwrap();
+    let space_padded = FixedAscii::<4>::decode_field(&space_pad_decoder, b" a  ").unwrap();
+    assert_eq!(space_padded.as_str(), " a");
+    assert_eq!(space_padded.as_bytes(), b" a\0\0");
+    assert_eq!(
+        FixedAscii::<4>::decode_field(&space_pad_decoder, b"    ")
+            .unwrap()
+            .as_str(),
+        ""
+    );
+}
+
+#[test]
+fn fixed_ascii_compound_field_rejects_invalid_width_datatype_and_bytes() {
+    assert_eq!(
+        FixedAscii::<0>::datatype().unwrap_err(),
+        FormatError::ZeroFixedStringWidth
+    );
+    let ascii4 = Datatype::String(StringType::new(
+        const { NonZeroU32::new(4).unwrap() },
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ));
+    assert_eq!(
+        FixedAscii::<0>::field_decoder(&ascii4).unwrap_err(),
+        FormatError::ZeroFixedStringWidth
+    );
+
+    let ascii5 = Datatype::String(StringType::new(
+        const { NonZeroU32::new(5).unwrap() },
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ));
+    assert_eq!(
+        FixedAscii::<4>::field_decoder(&ascii5).unwrap_err(),
+        FormatError::CompoundFieldTypeMismatch(String::new())
+    );
+
+    let utf8_4 = Datatype::String(StringType::new(
+        const { NonZeroU32::new(4).unwrap() },
+        StringPadding::NullPad,
+        CharacterSet::Utf8,
+    ));
+    assert_eq!(
+        FixedAscii::<4>::field_decoder(&utf8_4).unwrap_err(),
+        FormatError::CompoundFieldTypeMismatch(String::new())
+    );
+    assert_eq!(
+        FixedAscii::<4>::field_decoder(&Datatype::FixedPoint(FixedPointType::u32())).unwrap_err(),
+        FormatError::CompoundFieldTypeMismatch(String::new())
+    );
+
+    let utf8_compound = CompoundType::builder().field("0", utf8_4).build().unwrap();
+    assert_eq!(
+        <(FixedAscii<4>,) as H5Compound>::decoder(&utf8_compound).unwrap_err(),
+        FormatError::CompoundFieldTypeMismatch(String::from("0"))
+    );
+
+    let null_pad_decoder = FixedAscii::<4>::field_decoder(&ascii4).unwrap();
+    assert_eq!(
+        FixedAscii::<4>::decode_field(&null_pad_decoder, b"a\x80\0\0").unwrap_err(),
+        FormatError::InvalidAscii {
+            index: 1,
+            byte: 0x80,
+        }
+    );
+    assert_eq!(
+        FixedAscii::<4>::decode_field(&null_pad_decoder, b"abc").unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 4,
+            actual: 3,
+        }
+    );
+    assert_eq!(
+        FixedAscii::<4>::new("ab")
+            .unwrap()
+            .encode_field(&mut [0u8; 3])
+            .unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 4,
+            actual: 3,
+        }
+    );
+
+    let null_term_dt = Datatype::String(StringType::new(
+        const { NonZeroU32::new(4).unwrap() },
+        StringPadding::NullTerminate,
+        CharacterSet::Ascii,
+    ));
+    let null_term_decoder = FixedAscii::<4>::field_decoder(&null_term_dt).unwrap();
+    assert_eq!(
+        FixedAscii::<4>::decode_field(&null_term_decoder, b"a\xff\0\0").unwrap_err(),
+        FormatError::InvalidAscii {
+            index: 1,
+            byte: 0xff,
+        }
+    );
+
+    let space_pad_dt = Datatype::String(StringType::new(
+        const { NonZeroU32::new(4).unwrap() },
+        StringPadding::SpacePad,
+        CharacterSet::Ascii,
+    ));
+    let space_pad_decoder = FixedAscii::<4>::field_decoder(&space_pad_dt).unwrap();
+    assert_eq!(
+        FixedAscii::<4>::decode_field(&space_pad_decoder, b"a\xfe  ").unwrap_err(),
+        FormatError::InvalidAscii {
+            index: 1,
+            byte: 0xfe,
+        }
+    );
 }
