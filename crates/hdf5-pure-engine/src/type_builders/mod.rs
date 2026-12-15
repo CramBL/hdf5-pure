@@ -1405,20 +1405,18 @@ impl DatasetBuilder {
         self
     }
 
-    /// Safely encode a slice of compound values field by field.
+    /// Encodes a slice of compound values field by field.
     ///
-    /// Encodes elements using the datatype returned by [`H5Compound::datatype`], appending
-    /// [`Datatype::stored_size`] bytes per element. Built-in numeric tuple implementations
-    /// encode fields in little-endian byte order. User-defined implementations follow their
-    /// datatype's layout and size requirements. No Rust struct or tuple padding is copied
-    /// into the file.
+    /// Encodes each element into an exact-sized slice matching [`H5Compound::datatype`]. Built-in
+    /// tuple implementations encode numeric fields in little-endian byte order. User-defined
+    /// implementations follow their datatype's layout and size requirements. No Rust struct or
+    /// tuple padding is copied into the file.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::TypeMismatch`] if the datatype is not compound,
-    /// [`FormatError::InvalidCompoundSize`] if the datatype size is zero, or
-    /// [`FormatError::DataSizeMismatch`] if an encoded element length differs from the
-    /// expected element size. Propagates errors from [`H5Compound::datatype`].
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the element size or total byte length
+    /// exceeds `usize::MAX`, or propagates errors from [`H5Compound::datatype`] and
+    /// [`H5Compound::encode`].
     pub fn with_compound_values<T: H5Compound>(
         &mut self,
         values: &[T],

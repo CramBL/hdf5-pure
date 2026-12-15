@@ -10,93 +10,282 @@ use hdf5_pure_core::{
 fn compound_tuple_encodes_and_decodes_little_and_big_endian_fields() {
     let value: (i16, u32, f64) = (-12, 0x0102_0304, 3.5);
     let datatype = <(i16, u32, f64) as H5Compound>::datatype().unwrap();
-    let mut encoded = Vec::new();
-    value.encode(&mut encoded);
+    let mut encoded = vec![0u8; datatype.size().get() as usize];
+    value.encode(&mut encoded).unwrap();
     assert_eq!(encoded.len(), 14);
+    let decoder = <(i16, u32, f64) as H5Compound>::decoder(&datatype).unwrap();
     assert_eq!(
-        <(i16, u32, f64)>::decode(&datatype, &encoded).unwrap(),
+        <(i16, u32, f64) as H5Compound>::decode(&decoder, &encoded).unwrap(),
         value
     );
 
-    let big_endian_dt = Datatype::from(
-        CompoundType::new(
-            NonZeroU32::new(14).unwrap(),
-            vec![
-                CompoundMember::new(
-                    DatatypeMemberName::from(c"0"),
-                    0,
-                    Datatype::FixedPoint(
-                        FixedPointType::new(2, DatatypeByteOrder::BigEndian, true, 0, 16).unwrap(),
-                    ),
+    let big_endian_dt = CompoundType::new(
+        NonZeroU32::new(14).unwrap(),
+        vec![
+            CompoundMember::new(
+                DatatypeMemberName::from(c"0"),
+                0,
+                Datatype::FixedPoint(
+                    FixedPointType::new(2, DatatypeByteOrder::BigEndian, true, 0, 16).unwrap(),
                 ),
-                CompoundMember::new(
-                    DatatypeMemberName::from(c"1"),
-                    2,
-                    Datatype::FixedPoint(
-                        FixedPointType::new(4, DatatypeByteOrder::BigEndian, false, 0, 32).unwrap(),
-                    ),
+            ),
+            CompoundMember::new(
+                DatatypeMemberName::from(c"1"),
+                2,
+                Datatype::FixedPoint(
+                    FixedPointType::new(4, DatatypeByteOrder::BigEndian, false, 0, 32).unwrap(),
                 ),
-                CompoundMember::new(
-                    DatatypeMemberName::from(c"2"),
-                    6,
-                    Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
-                        DatatypeByteOrder::BigEndian,
-                    )),
-                ),
-            ],
-        )
-        .unwrap(),
-    );
+            ),
+            CompoundMember::new(
+                DatatypeMemberName::from(c"2"),
+                6,
+                Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
+                    DatatypeByteOrder::BigEndian,
+                )),
+            ),
+        ],
+    )
+    .unwrap();
     let mut be_bytes = Vec::new();
     be_bytes.extend_from_slice(&value.0.to_be_bytes());
     be_bytes.extend_from_slice(&value.1.to_be_bytes());
     be_bytes.extend_from_slice(&value.2.to_be_bytes());
+    let be_decoder = <(i16, u32, f64) as H5Compound>::decoder(&big_endian_dt).unwrap();
     assert_eq!(
-        <(i16, u32, f64)>::decode(&big_endian_dt, &be_bytes).unwrap(),
+        <(i16, u32, f64) as H5Compound>::decode(&be_decoder, &be_bytes).unwrap(),
         value
     );
 }
 
 #[test]
-fn compound_tuple_decode_rejects_missing_and_mismatched_fields() {
-    let missing_dt = Datatype::from(
-        CompoundType::new(
-            NonZeroU32::new(4).unwrap(),
-            vec![CompoundMember::new(
-                DatatypeMemberName::from(c"0"),
-                0,
-                Datatype::FixedPoint(FixedPointType::i32()),
-            )],
-        )
-        .unwrap(),
-    );
+fn compound_tuple_decoder_and_codec_reject_invalid_layouts_and_buffer_lengths() {
+    let missing_dt = CompoundType::new(
+        NonZeroU32::new(4).unwrap(),
+        vec![CompoundMember::new(
+            DatatypeMemberName::from(c"0"),
+            0,
+            Datatype::FixedPoint(FixedPointType::i32()),
+        )],
+    )
+    .unwrap();
     assert_eq!(
-        <(i32, i32)>::decode(&missing_dt, &[0; 4]).unwrap_err(),
+        <(i32, i32) as H5Compound>::decoder(&missing_dt).unwrap_err(),
         FormatError::CompoundFieldMissing(String::from("1"))
     );
 
-    let wrong_type_dt = Datatype::from(
-        CompoundType::new(
-            NonZeroU32::new(4).unwrap(),
-            vec![CompoundMember::new(
-                DatatypeMemberName::from(c"0"),
-                0,
-                Datatype::FixedPoint(FixedPointType::u32()),
-            )],
-        )
-        .unwrap(),
-    );
+    let wrong_type_dt = CompoundType::new(
+        NonZeroU32::new(4).unwrap(),
+        vec![CompoundMember::new(
+            DatatypeMemberName::from(c"0"),
+            0,
+            Datatype::FixedPoint(FixedPointType::u32()),
+        )],
+    )
+    .unwrap();
     assert_eq!(
-        <(i32,)>::decode(&wrong_type_dt, &[0; 4]).unwrap_err(),
+        <(i32,) as H5Compound>::decoder(&wrong_type_dt).unwrap_err(),
         FormatError::CompoundFieldTypeMismatch(String::from("0"))
     );
 
+    let vax_dt =
+        Datatype::FloatingPoint(FloatingPointType::ieee754_binary32(DatatypeByteOrder::Vax));
     assert_eq!(
-        i32::decode_field(&Datatype::FixedPoint(FixedPointType::i32()), &[0; 3]).unwrap_err(),
+        f32::field_decoder(&vax_dt).unwrap_err(),
+        FormatError::InvalidByteOrder(2)
+    );
+
+    let i32_decoder = i32::field_decoder(&Datatype::FixedPoint(FixedPointType::i32())).unwrap();
+    assert_eq!(
+        i32::decode_field(&i32_decoder, &[0; 3]).unwrap_err(),
         FormatError::DataSizeMismatch {
             expected: 4,
             actual: 3,
         }
+    );
+    assert_eq!(
+        42i32.encode_field(&mut [0u8; 3]).unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 4,
+            actual: 3,
+        }
+    );
+
+    let tuple_dt = <(i16, u32) as H5Compound>::datatype().unwrap();
+    let tuple_decoder = <(i16, u32) as H5Compound>::decoder(&tuple_dt).unwrap();
+    assert_eq!(
+        (1i16, 2u32).encode(&mut [0u8; 5]).unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 6,
+            actual: 5,
+        }
+    );
+    assert_eq!(
+        (1i16, 2u32).encode(&mut [0u8; 7]).unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 6,
+            actual: 7,
+        }
+    );
+    assert_eq!(
+        <(i16, u32) as H5Compound>::decode(&tuple_decoder, &[0u8; 5]).unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 6,
+            actual: 5,
+        }
+    );
+
+    let non_compound_nested = CompoundType::new(
+        NonZeroU32::new(8).unwrap(),
+        vec![
+            CompoundMember::new(
+                DatatypeMemberName::from(c"0"),
+                0,
+                Datatype::FixedPoint(FixedPointType::i32()),
+            ),
+            CompoundMember::new(
+                DatatypeMemberName::from(c"1"),
+                4,
+                Datatype::FloatingPoint(FloatingPointType::f32()),
+            ),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        <((i8, u16), f32) as H5Compound>::decoder(&non_compound_nested).unwrap_err(),
+        FormatError::CompoundFieldTypeMismatch(String::from("0"))
+    );
+}
+
+#[test]
+fn custom_compound_struct_decodes_reordered_padded_layout_and_encodes_packed() {
+    #[derive(Debug, PartialEq)]
+    struct SensorSample {
+        id: u32,
+        reading: f64,
+        flags: i8,
+    }
+
+    struct SensorSampleDecoder {
+        size: usize,
+        id_offset: usize,
+        id: <u32 as H5CompoundField>::Decoder,
+        reading_offset: usize,
+        reading: <f64 as H5CompoundField>::Decoder,
+        flags_offset: usize,
+        flags: <i8 as H5CompoundField>::Decoder,
+    }
+
+    impl H5Compound for SensorSample {
+        type Decoder = SensorSampleDecoder;
+
+        fn datatype() -> Result<CompoundType, FormatError> {
+            CompoundType::builder()
+                .u32_field("id")
+                .f64_field("reading")
+                .i8_field("flags")
+                .build()
+        }
+
+        fn decoder(datatype: &CompoundType) -> Result<Self::Decoder, FormatError> {
+            let find = |name: &str| {
+                datatype
+                    .members()
+                    .iter()
+                    .find(|member| member.name().as_bytes() == name.as_bytes())
+                    .ok_or_else(|| FormatError::CompoundFieldMissing(String::from(name)))
+            };
+            let id_member = find("id")?;
+            let reading_member = find("reading")?;
+            let flags_member = find("flags")?;
+            Ok(SensorSampleDecoder {
+                size: datatype.size().get() as usize,
+                id_offset: id_member.byte_offset() as usize,
+                id: u32::field_decoder(id_member.datatype())?,
+                reading_offset: reading_member.byte_offset() as usize,
+                reading: f64::field_decoder(reading_member.datatype())?,
+                flags_offset: flags_member.byte_offset() as usize,
+                flags: i8::field_decoder(flags_member.datatype())?,
+            })
+        }
+
+        fn encode(&self, output: &mut [u8]) -> Result<(), FormatError> {
+            if output.len() != 13 {
+                return Err(FormatError::DataSizeMismatch {
+                    expected: 13,
+                    actual: output.len(),
+                });
+            }
+            self.id.encode_field(&mut output[0..4])?;
+            self.reading.encode_field(&mut output[4..12])?;
+            self.flags.encode_field(&mut output[12..13])?;
+            Ok(())
+        }
+
+        fn decode(decoder: &Self::Decoder, bytes: &[u8]) -> Result<Self, FormatError> {
+            if bytes.len() != decoder.size {
+                return Err(FormatError::DataSizeMismatch {
+                    expected: decoder.size,
+                    actual: bytes.len(),
+                });
+            }
+            Ok(Self {
+                id: u32::decode_field(
+                    &decoder.id,
+                    &bytes[decoder.id_offset..decoder.id_offset + 4],
+                )?,
+                reading: f64::decode_field(
+                    &decoder.reading,
+                    &bytes[decoder.reading_offset..decoder.reading_offset + 8],
+                )?,
+                flags: i8::decode_field(
+                    &decoder.flags,
+                    &bytes[decoder.flags_offset..decoder.flags_offset + 1],
+                )?,
+            })
+        }
+    }
+
+    let sample = SensorSample {
+        id: 77,
+        reading: -12.5,
+        flags: -3,
+    };
+    let packed_dt = SensorSample::datatype().unwrap();
+    assert_eq!(packed_dt.size().get(), 13);
+    let mut encoded = vec![0u8; 13];
+    sample.encode(&mut encoded).unwrap();
+    let packed_decoder = SensorSample::decoder(&packed_dt).unwrap();
+    assert_eq!(
+        SensorSample::decode(&packed_decoder, &encoded).unwrap(),
+        sample
+    );
+
+    let reordered_padded_dt = CompoundType::with_size(const { NonZeroU32::new(24).unwrap() })
+        .field("flags", 0, Datatype::FixedPoint(FixedPointType::i8()))
+        .field(
+            "reading",
+            8,
+            Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
+                DatatypeByteOrder::BigEndian,
+            )),
+        )
+        .field(
+            "id",
+            16,
+            Datatype::FixedPoint(
+                FixedPointType::new(4, DatatypeByteOrder::BigEndian, false, 0, 32).unwrap(),
+            ),
+        )
+        .build()
+        .unwrap();
+    let mut padded_bytes = [0xAAu8; 24];
+    padded_bytes[0] = (-3i8).to_le_bytes()[0];
+    padded_bytes[8..16].copy_from_slice(&(-12.5f64).to_be_bytes());
+    padded_bytes[16..20].copy_from_slice(&77u32.to_be_bytes());
+    let reordered_decoder = SensorSample::decoder(&reordered_padded_dt).unwrap();
+    assert_eq!(
+        SensorSample::decode(&reordered_decoder, &padded_bytes).unwrap(),
+        sample
     );
 }
 

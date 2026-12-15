@@ -13,6 +13,7 @@
 //! ```
 
 use hdf5_pure_core::ArrayType;
+use hdf5_pure_core::CompoundType;
 use hdf5_pure_core::CompoundTypeBuilder;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
@@ -54,7 +55,7 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
         [ArrayRecord([11, 22, 33, 44])]
     );
     assert_eq!(
-        i32::decode_field(members[0].datatype(), &raw).unwrap_err(),
+        i32::field_decoder(members[0].datatype()).unwrap_err(),
         FormatError::CompoundFieldTypeMismatch(String::new()),
     );
 }
@@ -62,20 +63,19 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
 #[derive(Debug, PartialEq)]
 struct ArrayRecord([i32; 4]);
 
+struct ArrayRecordDecoder {
+    element: <i32 as H5CompoundField>::Decoder,
+}
+
 impl H5Compound for ArrayRecord {
-    fn datatype() -> Result<Datatype, FormatError> {
-        Ok(array_compound(DatatypeByteOrder::LittleEndian))
+    type Decoder = ArrayRecordDecoder;
+
+    fn datatype() -> Result<CompoundType, FormatError> {
+        Ok(array_compound_type(DatatypeByteOrder::LittleEndian))
     }
 
-    fn encode(&self, output: &mut Vec<u8>) {
-        output.extend(self.0.iter().flat_map(|value| value.to_le_bytes()));
-    }
-
-    fn decode(datatype: &Datatype, bytes: &[u8]) -> Result<Self, FormatError> {
-        let Datatype::Compound(compound) = datatype else {
-            return Err(FormatError::CompoundFieldTypeMismatch("arr".into()));
-        };
-        let [member] = compound.members() else {
+    fn decoder(datatype: &CompoundType) -> Result<Self::Decoder, FormatError> {
+        let [member] = datatype.members() else {
             return Err(FormatError::CompoundFieldMissing("arr".into()));
         };
         let Datatype::Array(array) = member.datatype() else {
@@ -84,6 +84,24 @@ impl H5Compound for ArrayRecord {
         if array.dimensions() != [4] || member.byte_offset() != 0 {
             return Err(FormatError::CompoundFieldTypeMismatch("arr".into()));
         }
+        let element = i32::field_decoder(array.base_type())?;
+        Ok(ArrayRecordDecoder { element })
+    }
+
+    fn encode(&self, output: &mut [u8]) -> Result<(), FormatError> {
+        if output.len() != 16 {
+            return Err(FormatError::DataSizeMismatch {
+                expected: 16,
+                actual: output.len(),
+            });
+        }
+        for (value, slot) in self.0.iter().zip(output.as_chunks_mut::<4>().0) {
+            value.encode_field(slot)?;
+        }
+        Ok(())
+    }
+
+    fn decode(decoder: &Self::Decoder, bytes: &[u8]) -> Result<Self, FormatError> {
         let bytes: &[u8; 16] =
             bytes
                 .try_into()
@@ -95,7 +113,7 @@ impl H5Compound for ArrayRecord {
             .as_chunks::<4>()
             .0
             .iter()
-            .map(|chunk| i32::decode_field(array.base_type(), chunk))
+            .map(|chunk| i32::decode_field(&decoder.element, chunk))
             .collect::<Result<_, _>>()?;
         let values: [i32; 4] =
             values
@@ -109,6 +127,10 @@ impl H5Compound for ArrayRecord {
 }
 
 fn array_compound(order: DatatypeByteOrder) -> Datatype {
+    array_compound_type(order).into()
+}
+
+fn array_compound_type(order: DatatypeByteOrder) -> CompoundType {
     CompoundTypeBuilder::with_size(const { core::num::NonZeroU32::new(16).unwrap() })
         .field(
             "arr",
@@ -123,5 +145,4 @@ fn array_compound(order: DatatypeByteOrder) -> Datatype {
         )
         .build()
         .unwrap()
-        .into()
 }

@@ -21,6 +21,10 @@ use crate::error::FormatError;
 /// field explicitly. They must not copy padding bytes or rely on the Rust
 /// memory layout of `Self`.
 pub trait H5CompoundField: Sized {
+    /// Per-datatype state constructed once by [`field_decoder`](Self::field_decoder) and reused
+    /// across elements.
+    type Decoder;
+
     /// Returns the canonical datatype used when writing this field.
     ///
     /// # Errors
@@ -28,20 +32,51 @@ pub trait H5CompoundField: Sized {
     /// Returns a [`FormatError`] if the field datatype cannot be constructed.
     fn datatype() -> Result<Datatype, FormatError>;
 
-    /// Appends this field's byte representation to `output` using the datatype
+    /// Validates `datatype` and builds a decoder for this field.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FormatError`] if `datatype` is incompatible with `Self` or uses an unsupported
+    /// representation.
+    fn field_decoder(datatype: &Datatype) -> Result<Self::Decoder, FormatError>;
+
+    /// Returns the byte length written by [`encode_field`](Self::encode_field).
+    ///
+    /// The default implementation reads [`Datatype::fixed_size`] from [`datatype`](Self::datatype).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::CompoundFieldTypeMismatch`] if the datatype has no fixed size,
+    /// [`FormatError::ValueTooLargeForPlatform`] if the byte size exceeds `usize::MAX`, or
+    /// propagates errors from [`datatype`](Self::datatype).
+    fn encoded_size() -> Result<usize, FormatError> {
+        let size = Self::datatype()?
+            .fixed_size()
+            .ok_or_else(|| FormatError::CompoundFieldTypeMismatch(String::new()))?
+            .get();
+        size_to_usize(size)
+    }
+
+    /// Writes this field's byte representation into `output` using the datatype
     /// returned by [`datatype`](Self::datatype).
     ///
     /// Built-in numeric implementations encode in little-endian byte order.
     /// User-defined implementations write bytes matching the size and layout
     /// defined by their associated datatype.
-    fn encode_field(&self, output: &mut Vec<u8>);
-
-    /// Decodes this field from bytes described by `datatype`.
     ///
     /// # Errors
     ///
-    /// Returns a [`FormatError`] if `datatype` or `bytes` do not match `Self`.
-    fn decode_field(datatype: &Datatype, bytes: &[u8]) -> Result<Self, FormatError>;
+    /// Returns [`FormatError::DataSizeMismatch`] if `output.len()` differs from the field's
+    /// encoded byte size, or another [`FormatError`] if encoding the field fails.
+    fn encode_field(&self, output: &mut [u8]) -> Result<(), FormatError>;
+
+    /// Decodes this field from `bytes` using `decoder`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::DataSizeMismatch`] if `bytes.len()` differs from the expected field
+    /// size, or another [`FormatError`] if `bytes` cannot be decoded into `Self`.
+    fn decode_field(decoder: &Self::Decoder, bytes: &[u8]) -> Result<Self, FormatError>;
 }
 
 /// A safely encoded HDF5 compound element.
@@ -51,105 +86,116 @@ pub trait H5CompoundField: Sized {
 /// Rust memory representation is never inspected.
 ///
 /// User-defined structs can implement this trait by encoding each field
-/// explicitly and decoding fields according to the offsets in the supplied
-/// [`Datatype`].
+/// explicitly in [`encode`](Self::encode), validating and resolving member
+/// offsets from the supplied [`CompoundType`] in [`decoder`](Self::decoder),
+/// and decoding each element in [`decode`](Self::decode).
 pub trait H5Compound: Sized {
+    /// Per-datatype state constructed once by [`decoder`](Self::decoder) and reused across
+    /// elements.
+    type Decoder;
+
     /// Returns the canonical datatype used when creating a dataset for this type.
     ///
     /// # Errors
     ///
     /// Returns a [`FormatError`] if the compound datatype cannot be constructed.
-    fn datatype() -> Result<Datatype, FormatError>;
+    fn datatype() -> Result<CompoundType, FormatError>;
 
-    /// Appends one compound element to `output` using the datatype returned by
+    /// Validates `datatype` and builds a decoder for this compound type.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FormatError`] if `datatype` is missing a required field, has an incompatible
+    /// member type, or places a member outside the compound byte size.
+    fn decoder(datatype: &CompoundType) -> Result<Self::Decoder, FormatError>;
+
+    /// Writes one compound element into `output` using the datatype returned by
     /// [`datatype`](Self::datatype).
     ///
     /// Built-in tuple implementations encode each field with
     /// [`H5CompoundField::encode_field`]. User-defined implementations write
     /// bytes matching the member offsets and total size defined by their
     /// associated datatype.
-    fn encode(&self, output: &mut Vec<u8>);
-
-    /// Decodes one element from `bytes` using its exact on-disk datatype.
     ///
     /// # Errors
     ///
-    /// Returns a [`FormatError`] if `datatype` or `bytes` do not match `Self`.
-    fn decode(datatype: &Datatype, bytes: &[u8]) -> Result<Self, FormatError>;
+    /// Returns [`FormatError::DataSizeMismatch`] if `output.len()` differs from the datatype's
+    /// element size, or another [`FormatError`] if encoding a field fails.
+    fn encode(&self, output: &mut [u8]) -> Result<(), FormatError>;
+
+    /// Decodes one compound element from `bytes` using `decoder`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::DataSizeMismatch`] if `bytes.len()` differs from the expected
+    /// element size, or another [`FormatError`] if decoding a field fails.
+    fn decode(decoder: &Self::Decoder, bytes: &[u8]) -> Result<Self, FormatError>;
 }
 
-fn require_bytes(bytes: &[u8], size: usize) -> Result<&[u8], FormatError> {
-    if bytes.len() != size {
-        return Err(FormatError::DataSizeMismatch {
-            expected: size,
-            actual: bytes.len(),
-        });
-    }
-    Ok(bytes)
+#[expect(
+    unnameable_types,
+    reason = "callers obtain this decoder through `<T as H5CompoundField>::Decoder` and never name it directly"
+)]
+#[derive(Clone, Copy, Debug)]
+pub struct NumericFieldDecoder {
+    byte_order: PrimitiveByteOrder,
 }
 
-fn integer_order(
-    datatype: &Datatype,
-    size: u32,
-    signed: bool,
-    name: &str,
-) -> Result<DatatypeByteOrder, FormatError> {
-    if let Datatype::FixedPoint(numeric) = datatype
-        && numeric.size().get() == size
-        && numeric.signed() == signed
-        && numeric.layout().bit_offset() == 0
-        && u32::from(numeric.layout().bit_precision().get()) == size * 8
-    {
-        return Ok(numeric.byte_order());
-    }
-    Err(FormatError::CompoundFieldTypeMismatch(String::from(name)))
+#[derive(Clone, Copy, Debug)]
+enum PrimitiveByteOrder {
+    LittleEndian,
+    BigEndian,
 }
 
-fn float_order(
-    datatype: &Datatype,
-    size: u32,
-    name: &str,
-) -> Result<DatatypeByteOrder, FormatError> {
-    if let Datatype::FloatingPoint(numeric) = datatype
-        && numeric.size().get() == size
-        && matches!(
-            (size, numeric.with_padding(false, false, false).layout()),
-            (4, FloatingPointLayout::IEEE754_BINARY32) | (8, FloatingPointLayout::IEEE754_BINARY64)
-        )
-    {
-        return Ok(numeric.byte_order());
-    }
-    Err(FormatError::CompoundFieldTypeMismatch(String::from(name)))
+#[derive(Clone, Debug)]
+#[expect(
+    unnameable_types,
+    reason = "callers obtain this decoder through `<T as H5Compound>::Decoder` and never name it directly"
+)]
+pub struct TupleCompoundDecoder<F> {
+    size: usize,
+    fields: F,
 }
 
-fn ordered<const N: usize>(bytes: &[u8], order: DatatypeByteOrder) -> Result<[u8; N], FormatError> {
-    let bytes = require_bytes(bytes, N)?;
-    let mut array = [0u8; N];
-    array.copy_from_slice(bytes);
-    match order {
-        DatatypeByteOrder::LittleEndian => Ok(array),
-        DatatypeByteOrder::BigEndian => {
-            array.reverse();
-            Ok(array)
-        }
-        DatatypeByteOrder::Vax => Err(FormatError::InvalidByteOrder(2)),
-    }
+#[expect(
+    unnameable_types,
+    reason = "this type is an internal component of `TupleCompoundDecoder` and is never named directly"
+)]
+#[derive(Clone, Debug)]
+pub struct TupleFieldDecoder<D> {
+    start: usize,
+    end: usize,
+    decoder: D,
 }
 
 macro_rules! impl_integer_field {
     ($ty:ty, $ctor:ident, $size:expr, $signed:expr) => {
         impl H5CompoundField for $ty {
+            type Decoder = NumericFieldDecoder;
+
             fn datatype() -> Result<Datatype, FormatError> {
                 Ok(Datatype::FixedPoint(FixedPointType::$ctor()))
             }
 
-            fn encode_field(&self, output: &mut Vec<u8>) {
-                output.extend_from_slice(&self.to_le_bytes());
+            fn field_decoder(datatype: &Datatype) -> Result<Self::Decoder, FormatError> {
+                Ok(NumericFieldDecoder {
+                    byte_order: integer_order(datatype, $size, $signed)?,
+                })
             }
 
-            fn decode_field(datatype: &Datatype, bytes: &[u8]) -> Result<Self, FormatError> {
-                let order = integer_order(datatype, $size, $signed, "")?;
-                Ok(<$ty>::from_le_bytes(ordered(bytes, order)?))
+            fn encoded_size() -> Result<usize, FormatError> {
+                Ok($size)
+            }
+
+            fn encode_field(&self, output: &mut [u8]) -> Result<(), FormatError> {
+                encode_fixed_bytes(self.to_le_bytes(), output)
+            }
+
+            fn decode_field(decoder: &Self::Decoder, bytes: &[u8]) -> Result<Self, FormatError> {
+                Ok(<$ty>::from_le_bytes(decode_ordered(
+                    bytes,
+                    decoder.byte_order,
+                )?))
             }
         }
     };
@@ -167,19 +213,33 @@ impl_integer_field!(u64, u64, 8, false);
 macro_rules! impl_float_field {
     ($ty:ty, $ctor:ident, $size:expr) => {
         impl H5CompoundField for $ty {
+            type Decoder = NumericFieldDecoder;
+
             fn datatype() -> Result<Datatype, FormatError> {
                 Ok(Datatype::FloatingPoint(FloatingPointType::$ctor(
                     DatatypeByteOrder::LittleEndian,
                 )))
             }
 
-            fn encode_field(&self, output: &mut Vec<u8>) {
-                output.extend_from_slice(&self.to_le_bytes());
+            fn field_decoder(datatype: &Datatype) -> Result<Self::Decoder, FormatError> {
+                Ok(NumericFieldDecoder {
+                    byte_order: float_order(datatype, $size)?,
+                })
             }
 
-            fn decode_field(datatype: &Datatype, bytes: &[u8]) -> Result<Self, FormatError> {
-                let order = float_order(datatype, $size, "")?;
-                Ok(<$ty>::from_le_bytes(ordered(bytes, order)?))
+            fn encoded_size() -> Result<usize, FormatError> {
+                Ok($size)
+            }
+
+            fn encode_field(&self, output: &mut [u8]) -> Result<(), FormatError> {
+                encode_fixed_bytes(self.to_le_bytes(), output)
+            }
+
+            fn decode_field(decoder: &Self::Decoder, bytes: &[u8]) -> Result<Self, FormatError> {
+                Ok(<$ty>::from_le_bytes(decode_ordered(
+                    bytes,
+                    decoder.byte_order,
+                )?))
             }
         }
     };
@@ -188,75 +248,12 @@ macro_rules! impl_float_field {
 impl_float_field!(f32, ieee754_binary32, 4);
 impl_float_field!(f64, ieee754_binary64, 8);
 
-fn size_to_usize(size: u32) -> Result<usize, FormatError> {
-    usize::try_from(size).map_err(|_error| FormatError::ValueTooLargeForPlatform {
-        value: u64::from(size),
-        target: "usize",
-    })
-}
-
-fn compound_parts<'a>(
-    datatype: &'a Datatype,
-    bytes: &[u8],
-) -> Result<(&'a [CompoundMember], u32), FormatError> {
-    let Datatype::Compound(compound) = datatype else {
-        return Err(FormatError::TypeMismatch {
-            expected: "Compound",
-            actual: "non-Compound",
-        });
-    };
-    let size = compound.size().get();
-    require_bytes(bytes, size_to_usize(size)?)?;
-    Ok((compound.members(), size))
-}
-
-fn reported_compound_size(bytes: &[u8]) -> u32 {
-    u32::try_from(bytes.len()).unwrap_or(u32::MAX)
-}
-
-fn decode_named<T: H5CompoundField>(
-    members: &[CompoundMember],
-    bytes: &[u8],
-    name: &str,
-) -> Result<T, FormatError> {
-    let member = members
-        .iter()
-        .find(|member| member.name().as_bytes() == name.as_bytes())
-        .ok_or_else(|| FormatError::CompoundFieldMissing(String::from(name)))?;
-    let field_size = member
-        .datatype()
-        .fixed_size()
-        .ok_or_else(|| FormatError::CompoundFieldTypeMismatch(String::from(name)))?
-        .get();
-    let out_of_bounds = || FormatError::CompoundFieldOutOfBounds {
-        name: member.name().clone(),
-        offset: member.byte_offset(),
-        field_size,
-        compound_size: reported_compound_size(bytes),
-    };
-    let start = usize::try_from(member.byte_offset()).map_err(|_error| out_of_bounds())?;
-    let end = start
-        .checked_add(size_to_usize(field_size)?)
-        .ok_or_else(out_of_bounds)?;
-    let field_bytes = bytes.get(start..end).ok_or_else(out_of_bounds)?;
-    T::decode_field(member.datatype(), field_bytes).map_err(|error| {
-        if let FormatError::CompoundFieldTypeMismatch(inner) = error {
-            let path = if inner.is_empty() {
-                String::from(name)
-            } else {
-                format!("{name}.{inner}")
-            };
-            FormatError::CompoundFieldTypeMismatch(path)
-        } else {
-            error
-        }
-    })
-}
-
 macro_rules! impl_compound_tuple {
     ($($type:ident:$index:tt),+) => {
         impl<$($type: H5CompoundField),+> H5Compound for ($($type,)+) {
-            fn datatype() -> Result<Datatype, FormatError> {
+            type Decoder = TupleCompoundDecoder<($(TupleFieldDecoder<$type::Decoder>,)+)>;
+
+            fn datatype() -> Result<CompoundType, FormatError> {
                 let mut offset = 0u64;
                 let mut members = Vec::new();
                 $(
@@ -281,33 +278,98 @@ macro_rules! impl_compound_tuple {
                     }
                 })?;
                 let size = NonZeroU32::new(size).ok_or(FormatError::InvalidCompoundSize)?;
-                Ok(Datatype::Compound(CompoundType::new(size, members)?))
+                CompoundType::new(size, members)
             }
 
-            fn encode(&self, output: &mut Vec<u8>) {
-                $(self.$index.encode_field(output);)+
+            fn decoder(datatype: &CompoundType) -> Result<Self::Decoder, FormatError> {
+                let compound_size = datatype.size().get();
+                let size = size_to_usize(compound_size)?;
+                let members = datatype.members();
+                let fields = ($(
+                    build_field_decoder::<$type>(members, compound_size, stringify!($index))?,
+                )+);
+                Ok(TupleCompoundDecoder { size, fields })
             }
 
-            fn decode(datatype: &Datatype, bytes: &[u8]) -> Result<Self, FormatError> {
-                let (members, _) = compound_parts(datatype, bytes)?;
-                Ok(($(decode_named::<$type>(members, bytes, stringify!($index))?,)+))
+            fn encode(&self, output: &mut [u8]) -> Result<(), FormatError> {
+                let mut total = 0usize;
+                let sizes = ($(
+                    {
+                        let size = field_byte_size::<$type>(stringify!($index))?;
+                        total = total.checked_add(size).ok_or(FormatError::ValueTooLargeForPlatform {
+                            value: (total as u64).saturating_add(size as u64),
+                            target: "usize",
+                        })?;
+                        size
+                    },
+                )+);
+                if output.len() != total {
+                    return Err(FormatError::DataSizeMismatch {
+                        expected: total,
+                        actual: output.len(),
+                    });
+                }
+                let mut rest = output;
+                $(
+                    let Some((field_out, remaining)) = rest.split_at_mut_checked(sizes.$index) else {
+                        return Err(FormatError::DataSizeMismatch {
+                            expected: total,
+                            actual: 0,
+                        });
+                    };
+                    self.$index.encode_field(field_out)?;
+                    rest = remaining;
+                )+
+                if !rest.is_empty() {
+                    return Err(FormatError::DataSizeMismatch {
+                        expected: total,
+                        actual: total.saturating_add(rest.len()),
+                    });
+                }
+                Ok(())
+            }
+
+            fn decode(decoder: &Self::Decoder, bytes: &[u8]) -> Result<Self, FormatError> {
+                require_bytes(bytes, decoder.size)?;
+                Ok(($(decode_tuple_field::<$type>(&decoder.fields.$index, bytes)?,)+))
             }
         }
 
         impl<$($type: H5CompoundField),+> H5CompoundField for ($($type,)+) {
+            type Decoder = <Self as H5Compound>::Decoder;
+
             fn datatype() -> Result<Datatype, FormatError> {
-                <Self as H5Compound>::datatype()
+                Ok(Datatype::Compound(<Self as H5Compound>::datatype()?))
             }
 
-            fn encode_field(&self, output: &mut Vec<u8>) {
-                <Self as H5Compound>::encode(self, output);
+            fn field_decoder(datatype: &Datatype) -> Result<Self::Decoder, FormatError> {
+                let Datatype::Compound(compound) = datatype else {
+                    return Err(FormatError::CompoundFieldTypeMismatch(String::new()));
+                };
+                <Self as H5Compound>::decoder(compound)
+            }
+
+            fn encoded_size() -> Result<usize, FormatError> {
+                let mut total = 0usize;
+                $(
+                    let size = field_byte_size::<$type>(stringify!($index))?;
+                    total = total.checked_add(size).ok_or(FormatError::ValueTooLargeForPlatform {
+                        value: (total as u64).saturating_add(size as u64),
+                        target: "usize",
+                    })?;
+                )+
+                Ok(total)
+            }
+
+            fn encode_field(&self, output: &mut [u8]) -> Result<(), FormatError> {
+                <Self as H5Compound>::encode(self, output)
             }
 
             fn decode_field(
-                datatype: &Datatype,
+                decoder: &Self::Decoder,
                 bytes: &[u8],
             ) -> Result<Self, FormatError> {
-                <Self as H5Compound>::decode(datatype, bytes)
+                <Self as H5Compound>::decode(decoder, bytes)
             }
         }
     };
@@ -325,3 +387,161 @@ impl_compound_tuple!(A:0, B:1, C:2, D:3, E:4, F:5, G:6, H:7, I:8);
 impl_compound_tuple!(A:0, B:1, C:2, D:3, E:4, F:5, G:6, H:7, I:8, J:9);
 impl_compound_tuple!(A:0, B:1, C:2, D:3, E:4, F:5, G:6, H:7, I:8, J:9, K:10);
 impl_compound_tuple!(A:0, B:1, C:2, D:3, E:4, F:5, G:6, H:7, I:8, J:9, K:10, L:11);
+
+fn require_bytes(bytes: &[u8], size: usize) -> Result<&[u8], FormatError> {
+    if bytes.len() != size {
+        return Err(FormatError::DataSizeMismatch {
+            expected: size,
+            actual: bytes.len(),
+        });
+    }
+    Ok(bytes)
+}
+
+fn encode_fixed_bytes<const N: usize>(
+    bytes: [u8; N],
+    output: &mut [u8],
+) -> Result<(), FormatError> {
+    if output.len() != N {
+        return Err(FormatError::DataSizeMismatch {
+            expected: N,
+            actual: output.len(),
+        });
+    }
+    output.copy_from_slice(&bytes);
+    Ok(())
+}
+
+fn integer_order(
+    datatype: &Datatype,
+    size: u32,
+    signed: bool,
+) -> Result<PrimitiveByteOrder, FormatError> {
+    if let Datatype::FixedPoint(numeric) = datatype
+        && numeric.size().get() == size
+        && numeric.signed() == signed
+        && numeric.layout().bit_offset() == 0
+        && u32::from(numeric.layout().bit_precision().get()) == size * 8
+    {
+        return primitive_byte_order(numeric.byte_order());
+    }
+    Err(FormatError::CompoundFieldTypeMismatch(String::new()))
+}
+
+fn float_order(datatype: &Datatype, size: u32) -> Result<PrimitiveByteOrder, FormatError> {
+    if let Datatype::FloatingPoint(numeric) = datatype
+        && numeric.size().get() == size
+        && matches!(
+            (size, numeric.with_padding(false, false, false).layout()),
+            (4, FloatingPointLayout::IEEE754_BINARY32) | (8, FloatingPointLayout::IEEE754_BINARY64)
+        )
+    {
+        return primitive_byte_order(numeric.byte_order());
+    }
+    Err(FormatError::CompoundFieldTypeMismatch(String::new()))
+}
+
+fn primitive_byte_order(order: DatatypeByteOrder) -> Result<PrimitiveByteOrder, FormatError> {
+    match order {
+        DatatypeByteOrder::LittleEndian => Ok(PrimitiveByteOrder::LittleEndian),
+        DatatypeByteOrder::BigEndian => Ok(PrimitiveByteOrder::BigEndian),
+        DatatypeByteOrder::Vax => Err(FormatError::InvalidByteOrder(2)),
+    }
+}
+
+fn decode_ordered<const N: usize>(
+    bytes: &[u8],
+    order: PrimitiveByteOrder,
+) -> Result<[u8; N], FormatError> {
+    let mut array: [u8; N] = bytes
+        .try_into()
+        .map_err(|_error| FormatError::DataSizeMismatch {
+            expected: N,
+            actual: bytes.len(),
+        })?;
+    if matches!(order, PrimitiveByteOrder::BigEndian) {
+        array.reverse();
+    }
+    Ok(array)
+}
+
+fn size_to_usize(size: u32) -> Result<usize, FormatError> {
+    usize::try_from(size).map_err(|_error| FormatError::ValueTooLargeForPlatform {
+        value: u64::from(size),
+        target: "usize",
+    })
+}
+
+fn field_byte_size<T: H5CompoundField>(name: &str) -> Result<usize, FormatError> {
+    T::encoded_size().map_err(|error| {
+        if let FormatError::CompoundFieldTypeMismatch(inner) = error {
+            let path = if inner.is_empty() {
+                String::from(name)
+            } else {
+                format!("{name}.{inner}")
+            };
+            FormatError::CompoundFieldTypeMismatch(path)
+        } else {
+            error
+        }
+    })
+}
+
+fn build_field_decoder<T: H5CompoundField>(
+    members: &[CompoundMember],
+    compound_size: u32,
+    name: &str,
+) -> Result<TupleFieldDecoder<T::Decoder>, FormatError> {
+    let member = members
+        .iter()
+        .find(|member| member.name().as_bytes() == name.as_bytes())
+        .ok_or_else(|| FormatError::CompoundFieldMissing(String::from(name)))?;
+    let field_size = member
+        .datatype()
+        .fixed_size()
+        .ok_or_else(|| FormatError::CompoundFieldTypeMismatch(String::from(name)))?
+        .get();
+    let out_of_bounds = || FormatError::CompoundFieldOutOfBounds {
+        name: member.name().clone(),
+        offset: member.byte_offset(),
+        field_size,
+        compound_size,
+    };
+    let start = usize::try_from(member.byte_offset()).map_err(|_error| out_of_bounds())?;
+    let end = start
+        .checked_add(size_to_usize(field_size)?)
+        .ok_or_else(out_of_bounds)?;
+    if end > size_to_usize(compound_size)? {
+        return Err(out_of_bounds());
+    }
+    let decoder = T::field_decoder(member.datatype()).map_err(|error| {
+        if let FormatError::CompoundFieldTypeMismatch(inner) = error {
+            let path = if inner.is_empty() {
+                String::from(name)
+            } else {
+                format!("{name}.{inner}")
+            };
+            FormatError::CompoundFieldTypeMismatch(path)
+        } else {
+            error
+        }
+    })?;
+    Ok(TupleFieldDecoder {
+        start,
+        end,
+        decoder,
+    })
+}
+
+fn decode_tuple_field<T: H5CompoundField>(
+    field: &TupleFieldDecoder<T::Decoder>,
+    bytes: &[u8],
+) -> Result<T, FormatError> {
+    let field_bytes = bytes
+        .get(field.start..field.end)
+        .ok_or(FormatError::DataSizeMismatch {
+            expected: field.end,
+            actual: bytes.len(),
+        })?;
+    T::decode_field(&field.decoder, field_bytes)
+}

@@ -464,17 +464,27 @@ fn tuple_compound_size_overflow_reports_the_fixed_representation() {
     struct MaxWidthField;
 
     impl H5CompoundField for MaxWidthField {
+        type Decoder = ();
+
         fn datatype() -> Result<Datatype, FormatError> {
             Ok(Datatype::Opaque(OpaqueType::untagged(
                 const { NonZeroU32::new(u32::MAX).unwrap() },
             )))
         }
 
-        fn encode_field(&self, _output: &mut Vec<u8>) {
-            panic!("only datatype construction is used");
+        fn field_decoder(_datatype: &Datatype) -> Result<Self::Decoder, FormatError> {
+            Err(FormatError::Internal(
+                "only datatype construction is used".to_string(),
+            ))
         }
 
-        fn decode_field(_datatype: &Datatype, _bytes: &[u8]) -> Result<Self, FormatError> {
+        fn encode_field(&self, _output: &mut [u8]) -> Result<(), FormatError> {
+            Err(FormatError::Internal(
+                "only datatype construction is used".to_string(),
+            ))
+        }
+
+        fn decode_field(_decoder: &Self::Decoder, _bytes: &[u8]) -> Result<Self, FormatError> {
             Err(FormatError::Internal(
                 "only datatype construction is used".to_string(),
             ))
@@ -484,8 +494,7 @@ fn tuple_compound_size_overflow_reports_the_fixed_representation() {
     assert_eq!(
         <(MaxWidthField,) as H5Compound>::datatype()
             .unwrap()
-            .fixed_size()
-            .unwrap()
+            .size()
             .get(),
         u32::MAX
     );
