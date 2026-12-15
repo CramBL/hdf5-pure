@@ -1,3 +1,5 @@
+use core::fmt;
+
 /// Scale-offset compression mode requested by the writer.
 ///
 /// Mirrors the two variants the reference HDF5 library exposes.
@@ -18,4 +20,13 @@ pub enum ScaleOffset {
     /// Floating-point decimal scaling (lossy). The value is the number of
     /// decimal digits of precision retained (the "D" scale factor).
     FloatDScale(i32),
+}
+
+impl fmt::Display for ScaleOffset {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Integer(minbits) => write!(f, "integer({minbits})"),
+            Self::FloatDScale(decimals) => write!(f, "float-dscale({decimals})"),
+        }
+    }
 }

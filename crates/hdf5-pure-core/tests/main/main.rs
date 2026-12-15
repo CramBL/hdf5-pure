@@ -13,5 +13,6 @@ mod metadata_bytes;
 mod numeric_builders;
 mod numeric_kind;
 mod ranges;
+mod scale_offset;
 mod source;
 mod superblock;
