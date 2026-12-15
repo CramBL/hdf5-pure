@@ -108,7 +108,6 @@ pub use layout_info::Filter;
 pub use layout_info::FilterDisposition;
 pub use layout_info::FilterParameters;
 pub use layout_info::Layout;
-pub use layout_info::ScaleOffsetParameters;
 pub use libver::LibVer;
 pub use link_phase_change::CompactReversion;
 pub use link_phase_change::LinkPhaseChange;

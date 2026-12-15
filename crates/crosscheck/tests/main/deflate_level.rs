@@ -47,7 +47,7 @@ fn reads_c_deflate_values_and_level_metadata(
             .last()
             .unwrap()
             .parameters(),
-        &FilterParameters::Deflate(level)
+        FilterParameters::Deflate(level)
     );
     assert_eq!(
         dataset

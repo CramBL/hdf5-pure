@@ -80,7 +80,7 @@ pub fn assert_contents(file: &File, byte_order: DatatypeByteOrder) {
     assert_eq!(pipeline[0].id(), FilterId::Deflate);
     assert_eq!(
         pipeline[0].parameters(),
-        &FilterParameters::Deflate(DeflateLevel::Six)
+        FilterParameters::Deflate(DeflateLevel::Six)
     );
     assert!(pipeline[0].is_optional());
     assert_eq!(pipeline[0].recorded_name(), Some("deflate"));

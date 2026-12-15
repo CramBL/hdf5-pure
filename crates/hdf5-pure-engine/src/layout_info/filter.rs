@@ -10,11 +10,13 @@ use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FilterId;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::ScaleOffset;
+use hdf5_pure_core::ZfpRate;
 use hdf5_pure_filter::__private::H5Z_FLAG_OPTIONAL;
 use hdf5_pure_format::__private::FilterDescription;
 
 #[cfg(doc)]
 use super::Chunk;
+use crate::chunked_write::{FilterKind, FilterSpec};
 
 /// An immutable description of a filter inspected in a dataset's pipeline.
 ///
@@ -23,15 +25,13 @@ use super::Chunk;
 /// The reader preserves the recorded identifier, name, flags, and client data. Interpreted
 /// parameters correspond to that identifier and client data. Configure filters for writing
 /// through `DatasetBuilder`.
-///
-/// A staged dataset reports [`FilterParameters::Pending`] until serialization.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Filter {
     /// The filter identifier encoded in the pipeline message.
     id: FilterId,
     /// The recorded filter name, if present.
     recorded_name: Option<String>,
-    /// The interpreted parameters, or their opaque or pending classification.
+    /// The interpreted parameters, or their opaque classification.
     parameters: FilterParameters,
     flags: u16,
     client_data: Vec<u32>,
@@ -66,10 +66,11 @@ impl Filter {
 
     /// Returns an interpretation of the recorded client data for this filter's identifier.
     ///
-    /// Use [`Self::client_data`] for the complete encoded parameter vector.
+    /// Returns the configured parameters for a staged dataset before serialization. Use
+    /// [`Self::client_data`] for the complete encoded parameter vector.
     #[must_use]
-    pub const fn parameters(&self) -> &FilterParameters {
-        &self.parameters
+    pub const fn parameters(&self) -> FilterParameters {
+        self.parameters
     }
 
     /// Returns the complete recorded flag word, including reserved bits.
@@ -81,18 +82,46 @@ impl Filter {
     /// Returns the complete original parameter vector in its recorded order.
     ///
     /// Includes values that are not represented by [`FilterParameters`].
-    /// Returns an empty slice for [`FilterParameters::Pending`].
+    /// Returns an empty slice for a staged dataset before serialization.
     #[must_use]
     pub fn client_data(&self) -> &[u32] {
         &self.client_data
+    }
+
+    /// Builds an inspected [`Filter`] from a staged [`FilterSpec`] before serialization.
+    ///
+    /// Calls `element_size` only for [`FilterKind::Shuffle`] to populate
+    /// [`FilterParameters::Shuffle`]. Leaves `recorded_name` as `None` and `client_data` empty.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the [`FormatError`] returned by `element_size` for a shuffle filter.
+    pub(crate) fn from_staged(
+        spec: FilterSpec,
+        element_size: impl FnOnce() -> Result<NonZeroU32, FormatError>,
+    ) -> Result<Self, FormatError> {
+        let id = spec.kind.filter_id();
+        let parameters = match spec.kind {
+            #[cfg(feature = "zfp")]
+            FilterKind::Zfp(rate) => FilterParameters::Zfp(rate),
+            FilterKind::ScaleOffset(mode, _) => FilterParameters::ScaleOffset(mode),
+            FilterKind::Shuffle => FilterParameters::Shuffle(element_size()?),
+            FilterKind::Lzf => FilterParameters::Lzf,
+            FilterKind::Deflate(level) => FilterParameters::Deflate(level),
+            FilterKind::Fletcher32 => FilterParameters::Fletcher32,
+        };
+        Ok(Self {
+            id,
+            recorded_name: None,
+            parameters,
+            flags: if spec.optional { H5Z_FLAG_OPTIONAL } else { 0 },
+            client_data: Vec::new(),
+        })
     }
 }
 
 /// Crate-internal constructors for [`Filter`].
 pub trait FilterExt: Sized {
-    /// Builds a staged filter description whose parameters are [`FilterParameters::Pending`].
-    fn pending(id: FilterId, is_optional: bool) -> Self;
-
     /// Parses a decoded [`FilterDescription`] into an inspected [`Filter`].
     ///
     /// # Errors
@@ -105,16 +134,6 @@ pub trait FilterExt: Sized {
 }
 
 impl FilterExt for Filter {
-    fn pending(id: FilterId, is_optional: bool) -> Self {
-        Self {
-            id,
-            recorded_name: None,
-            parameters: FilterParameters::Pending,
-            flags: if is_optional { H5Z_FLAG_OPTIONAL } else { 0 },
-            client_data: Vec::new(),
-        }
-    }
-
     fn from_description(
         FilterDescription {
             filter_id,
@@ -135,44 +154,52 @@ impl FilterExt for Filter {
     }
 }
 
-/// The interpreted parameters or interpretation state of a [`Filter`].
+/// The interpreted parameters of a [`Filter`].
 ///
-/// The reader checks the parameter counts and values of the interpreted filters. Match the
-/// interpretations needed by the application, with a fallback to [`Filter::client_data`] for
-/// the complete encoded parameter vector.
+/// The reader validates the parameter counts and values of Deflate, Shuffle, Fletcher32, and
+/// Scale-Offset entries. LZF entries report [`Self::Lzf`], fixed-rate ZFP entries report
+/// [`Self::Zfp`], and other filters or unrecognized modes report [`Self::Opaque`]. Match the
+/// variants needed by the application, falling back to [`Filter::client_data`] for the complete
+/// encoded parameter vector.
 #[non_exhaustive]
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FilterParameters {
     /// The Deflate compression level.
+    ///
+    /// Empty client data in a Deflate filter entry parses as [`DeflateLevel::Six`].
     Deflate(DeflateLevel),
     /// The number of bytes per element for byte shuffling.
     Shuffle(NonZeroU32),
     /// A Fletcher32 checksum, which has no client-data values.
     Fletcher32,
     /// The integer or decimal floating-point scale-offset mode.
-    ScaleOffset(ScaleOffsetParameters),
+    ScaleOffset(ScaleOffset),
+    /// An LZF compression filter, which has no configurable parameters.
+    ///
+    /// Any recorded client-data values remain available through [`Filter::client_data`].
+    Lzf,
+    /// A fixed-rate ZFP compression rate in bits per value.
+    ///
+    /// Non-rate ZFP modes and unrecognized ZFP client data parse as [`Self::Opaque`].
+    Zfp(ZfpRate),
     /// Raw parameters for a filter or mode that this API does not interpret.
     Opaque,
-    /// Parameters of a staged dataset that have not yet been serialized.
-    ///
-    /// Inspect the pipeline again after `File::commit` for the encoded
-    /// parameters and their interpretation.
-    Pending,
 }
 
 impl FilterParameters {
     pub(super) fn parse(id: FilterId, values: &[u32]) -> Result<Self, FormatError> {
         Ok(match id {
-            FilterId::Deflate => {
-                let [level] = values else {
+            FilterId::Deflate => match values {
+                [] => Self::Deflate(DeflateLevel::Six),
+                [level] => Self::Deflate(DeflateLevel::try_from(*level)?),
+                _ => {
                     return Err(FormatError::InvalidFilterParameterCount {
                         filter_id: id.get(),
                         expected: 1,
                         actual: values.len(),
                     });
-                };
-                Self::Deflate(DeflateLevel::try_from(*level)?)
-            }
+                }
+            },
             FilterId::Shuffle => {
                 let [size] = values else {
                     return Err(FormatError::InvalidFilterParameterCount {
@@ -199,27 +226,17 @@ impl FilterParameters {
             FilterId::ScaleOffset => {
                 let mode = hdf5_pure_filter::__private::parse_scale_offset_parameters(values)?;
                 match mode {
-                    Some(mode) => Self::ScaleOffset(ScaleOffsetParameters { mode }),
+                    Some(mode) => Self::ScaleOffset(mode),
                     None => Self::Opaque,
                 }
             }
+            FilterId::Lzf => Self::Lzf,
+            FilterId::Zfp => match hdf5_pure_filter::__private::parse_zfp_rate_parameters(values) {
+                Some(rate) => Self::Zfp(rate),
+                None => Self::Opaque,
+            },
             _ => Self::Opaque,
         })
-    }
-}
-
-/// The interpreted mode of a stored scale-offset filter.
-///
-/// The complete parameter vector is available through [`Filter::client_data`].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ScaleOffsetParameters {
-    pub(super) mode: ScaleOffset,
-}
-
-impl ScaleOffsetParameters {
-    /// Returns the stored integer precision or decimal scaling mode.
-    pub fn mode(&self) -> ScaleOffset {
-        self.mode
     }
 }
 
@@ -257,9 +274,6 @@ impl fmt::Display for Filter {
             f.write_str(")")?;
         }
 
-        if self.parameters() == &FilterParameters::Pending {
-            f.write_str(" [pending]")?;
-        }
         if self.is_optional() {
             f.write_str(" [optional]")?;
         }

@@ -8,13 +8,15 @@ use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FilterId;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::ScaleOffset;
+use hdf5_pure_core::ZfpRate;
 use hdf5_pure_filter::__private::{
     FILTER_DEFLATE, FILTER_FLETCHER32, FILTER_SCALEOFFSET, FILTER_SHUFFLE, H5Z_FLAG_OPTIONAL,
 };
 use hdf5_pure_format::__private::FilterDescription;
 use rstest::rstest;
 
-use super::super::{Filter, FilterExt, FilterParameters, ScaleOffsetParameters};
+use super::super::{Filter, FilterExt, FilterParameters};
+use crate::chunked_write::{FilterKind, FilterSpec};
 
 #[rstest]
 #[case::deflate(1, FilterId::Deflate)]
@@ -61,14 +63,21 @@ fn rejects_reserved_id() {
 }
 
 #[rstest]
+#[case::deflate_default(FilterId::Deflate, vec![], FilterParameters::Deflate(DeflateLevel::Six))]
 #[case::deflate_zero(FilterId::Deflate, vec![0], FilterParameters::Deflate(DeflateLevel::Zero))]
 #[case::deflate_six(FilterId::Deflate, vec![6], FilterParameters::Deflate(DeflateLevel::Six))]
 #[case::deflate_nine(FilterId::Deflate, vec![9], FilterParameters::Deflate(DeflateLevel::Nine))]
 #[case::shuffle_width(FilterId::Shuffle, vec![4], FilterParameters::Shuffle(NonZeroU32::new(4).unwrap()))]
 #[case::fletcher32(FilterId::Fletcher32, vec![], FilterParameters::Fletcher32)]
-#[case::scale_offset(FilterId::ScaleOffset, scale_offset_values(), FilterParameters::ScaleOffset(ScaleOffsetParameters { mode: ScaleOffset::Integer(0) }))]
-#[case::lzf_opaque(FilterId::Lzf, vec![4, 0x0105, 256], FilterParameters::Opaque)]
-#[case::zfp_opaque(FilterId::Zfp, vec![1, 2, 3, 4, 5, 6], FilterParameters::Opaque)]
+#[case::scale_offset(
+    FilterId::ScaleOffset,
+    scale_offset_values(),
+    FilterParameters::ScaleOffset(ScaleOffset::Integer(0))
+)]
+#[case::lzf_with_h5py_values(FilterId::Lzf, vec![4, 0x0105, 256], FilterParameters::Lzf)]
+#[case::lzf_empty(FilterId::Lzf, vec![], FilterParameters::Lzf)]
+#[case::zfp_rate(FilterId::Zfp, vec![0x1010_5111, 0x0570_667a, 0x0000_00f2, 0x03f0_0000], FilterParameters::Zfp(ZfpRate::try_from(16.0).unwrap()))]
+#[case::zfp_non_rate_opaque(FilterId::Zfp, vec![1, 2, 3, 4, 5, 6], FilterParameters::Opaque)]
 #[case::szip_opaque(FilterId::Szip, vec![1, 2, 3, 4], FilterParameters::Opaque)]
 #[case::nbit_opaque(FilterId::Nbit, vec![1, 2], FilterParameters::Opaque)]
 #[case::custom_opaque(FilterId::try_from(40000).unwrap(), vec![u32::MAX, 0, 7], FilterParameters::Opaque)]
@@ -86,8 +95,11 @@ fn interprets_parameters_without_losing_wire_metadata(
         client_data: values.clone(),
     })
     .unwrap();
+    let parsed: FilterParameters = filter.parameters();
+    let copied = parsed;
     assert_eq!(filter.id(), id);
-    assert_eq!(filter.parameters(), &parameters);
+    assert_eq!(parsed, parameters);
+    assert_eq!(copied, parameters);
     assert_eq!(filter.flags(), flags);
     assert_eq!(filter.is_optional(), flags & H5Z_FLAG_OPTIONAL != 0);
     assert_eq!(filter.recorded_name(), name);
@@ -95,24 +107,50 @@ fn interprets_parameters_without_losing_wire_metadata(
 }
 
 #[rstest]
-#[case::shuffle(FilterId::Shuffle)]
-#[case::deflate(FilterId::Deflate)]
-#[case::custom(FilterId::try_from(40000).unwrap())]
-fn pending_filters_preserve_configuration(
-    #[case] id: FilterId,
+#[case::deflate(
+    FilterKind::Deflate(DeflateLevel::Nine),
+    FilterId::Deflate,
+    FilterParameters::Deflate(DeflateLevel::Nine)
+)]
+#[case::shuffle(FilterKind::Shuffle, FilterId::Shuffle, FilterParameters::Shuffle(NonZeroU32::new(4).unwrap()))]
+#[case::fletcher32(
+    FilterKind::Fletcher32,
+    FilterId::Fletcher32,
+    FilterParameters::Fletcher32
+)]
+#[case::scale_offset(
+    FilterKind::scale_offset(ScaleOffset::Integer(0)),
+    FilterId::ScaleOffset,
+    FilterParameters::ScaleOffset(ScaleOffset::Integer(0))
+)]
+#[case::lzf(FilterKind::Lzf, FilterId::Lzf, FilterParameters::Lzf)]
+#[cfg_attr(
+    feature = "zfp",
+    case::zfp(
+        FilterKind::Zfp(ZfpRate::try_from(16.0).unwrap()),
+        FilterId::Zfp,
+        FilterParameters::Zfp(ZfpRate::try_from(16.0).unwrap())
+    )
+)]
+fn staged_filters_preserve_configured_parameters(
+    #[case] kind: FilterKind,
+    #[case] expected_id: FilterId,
+    #[case] expected_parameters: FilterParameters,
     #[values(false, true)] optional: bool,
 ) {
-    let filter = Filter::pending(id, optional);
-    assert_eq!(filter.id(), id);
+    let filter = Filter::from_staged(FilterSpec { kind, optional }, || {
+        Ok(NonZeroU32::new(4).unwrap())
+    })
+    .unwrap();
+    assert_eq!(filter.id(), expected_id);
     assert_eq!(filter.recorded_name(), None);
-    assert_eq!(filter.parameters(), &FilterParameters::Pending);
+    assert_eq!(filter.parameters(), expected_parameters);
     assert!(filter.client_data().is_empty());
     assert_eq!(filter.is_optional(), optional);
     assert_eq!(filter.flags(), if optional { H5Z_FLAG_OPTIONAL } else { 0 });
 }
 
 #[rstest]
-#[case::missing_deflate(FilterId::Deflate, vec![], FormatError::InvalidFilterParameterCount { filter_id: FILTER_DEFLATE, expected: 1, actual: 0 })]
 #[case::excess_deflate(FilterId::Deflate, vec![6, 7], FormatError::InvalidFilterParameterCount { filter_id: FILTER_DEFLATE, expected: 1, actual: 2 })]
 #[case::missing_shuffle(FilterId::Shuffle, vec![], FormatError::InvalidFilterParameterCount { filter_id: FILTER_SHUFFLE, expected: 1, actual: 0 })]
 #[case::excess_shuffle(FilterId::Shuffle, vec![4, 8], FormatError::InvalidFilterParameterCount { filter_id: FILTER_SHUFFLE, expected: 1, actual: 2 })]
@@ -213,8 +251,8 @@ fn distinguishes_supported_scale_offset_modes(
     assert_eq!(filter.id(), FilterId::ScaleOffset);
     assert_eq!(filter.client_data(), values);
     match (filter.parameters(), expected) {
-        (FilterParameters::ScaleOffset(parameters), Some(mode)) => {
-            assert_eq!(parameters.mode(), mode)
+        (FilterParameters::ScaleOffset(parsed_mode), Some(mode)) => {
+            assert_eq!(parsed_mode, mode)
         }
         (FilterParameters::Opaque, None) => {}
         (parsed, expected) => panic!("expected {expected:?}, got {parsed:?}"),

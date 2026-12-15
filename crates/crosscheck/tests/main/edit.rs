@@ -68,7 +68,7 @@ fn mixed_overwrites_preserve_native_values_after_payload_transfer(#[case] layout
                 assert_eq!(filters[0].id(), FilterId::Deflate);
                 assert_eq!(
                     filters[0].parameters(),
-                    &FilterParameters::Deflate(DeflateLevel::Six)
+                    FilterParameters::Deflate(DeflateLevel::Six)
                 );
             }
             (_, actual) => panic!("expected {layout:?} storage, got {actual:?}"),

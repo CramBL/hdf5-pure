@@ -6347,7 +6347,11 @@ the same commit to replace it",
     /// messages.
     pub fn filters(&self) -> Result<Vec<FilterId>, Error> {
         if let Some(meta) = self.staged_meta()? {
-            return Ok(meta.filters.into_iter().map(|(id, _)| id).collect());
+            return Ok(meta
+                .filters
+                .into_iter()
+                .map(|spec| spec.kind.filter_id())
+                .collect());
         }
         self.filter_pipeline_parsed()?
             .into_iter()
@@ -6458,21 +6462,29 @@ the same commit to replace it",
     /// Each [`Filter`] includes its identifier, recorded name, flags, interpreted parameters, and
     /// complete client data. Returns an empty vector for an unfiltered dataset.
     ///
-    /// A staged dataset reports [`FilterParameters::Pending`](crate::FilterParameters::Pending)
-    /// with the identifier and optional flag requested by its builder. The writer derives the
-    /// encoded client data from the dataset when [`File::commit`] serializes it.
+    /// A staged dataset reports its configured [`FilterParameters`](crate::FilterParameters),
+    /// identifier, and optional flag, with no recorded name and empty client data. The writer
+    /// derives the encoded client data from the dataset when [`File::commit`] serializes it.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if the filter message or known filter parameters are invalid.
-    /// Propagates errors from resolving the dataset, reading its metadata, or parsing messages.
+    /// Returns [`Error::Format`] if the filter message, known filter parameters, or a staged
+    /// shuffle filter's element size is invalid. Propagates errors from resolving the dataset,
+    /// reading its metadata, or parsing messages.
     pub fn filter_pipeline(&self) -> Result<Vec<Filter>, Error> {
         if let Some(meta) = self.staged_meta()? {
-            return Ok(meta
+            let width = self.file.widths.offsets;
+            let datatype = &meta.datatype;
+            return meta
                 .filters
                 .into_iter()
-                .map(|(id, optional)| Filter::pending(id, optional))
-                .collect());
+                .map(|spec| {
+                    Filter::from_staged(spec, || {
+                        hdf5_pure_format::__private::stored_element_size(datatype, width)
+                    })
+                })
+                .collect::<Result<_, _>>()
+                .map_err(Error::from);
         }
         self.filter_pipeline_parsed()?
             .into_iter()

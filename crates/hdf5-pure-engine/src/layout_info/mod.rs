@@ -10,7 +10,7 @@ mod filter;
 mod layout;
 
 pub use self::filter::FilterExt;
-pub use self::filter::{Filter, FilterParameters, ScaleOffsetParameters};
+pub use self::filter::{Filter, FilterParameters};
 pub use self::layout::{Chunk, ChunkFilterView, ChunkIndex, FilterDisposition, Layout};
 pub use self::layout::{ChunkExt, ChunkIndexExt};
 

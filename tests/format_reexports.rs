@@ -712,7 +712,7 @@ fn deflate_facade_writes_and_reads_compressed_chunked_dataset() {
     assert_eq!(filters[0].id(), FilterId::Deflate);
     assert_eq!(
         filters[0].parameters(),
-        &FilterParameters::Deflate(DeflateLevel::Six)
+        FilterParameters::Deflate(DeflateLevel::Six)
     );
 
     let chunks = dataset.chunks().unwrap();
