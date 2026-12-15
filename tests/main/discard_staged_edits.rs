@@ -70,6 +70,122 @@ fn unrelated_edits_commit_after_a_rejected_commit(
 }
 
 #[rstest]
+#[case::append(|file: &File, _: &File| file
+    .dataset("log")
+    .unwrap()
+    .append_staged(|builder| {
+        builder.append_i32(&[5, 6]);
+    })
+    .unwrap())]
+#[case::cross_file_copy(|file: &File, source: &File| file
+    .copy_from(source, "values", "copied")
+    .unwrap())]
+#[case::dataset_attribute(|file: &File, _: &File| file
+    .dataset("values")
+    .unwrap()
+    .set_attr("label", AttrValue::I64(1))
+    .unwrap())]
+#[case::dataset_creation(|file: &File, _: &File| drop(
+    file.root()
+        .create_dataset("created", |builder| {
+            builder.with_i32_data(&[1]);
+        })
+        .unwrap()
+))]
+#[case::deletion(|file: &File, _: &File| file.root().delete("values").unwrap())]
+#[case::group_attribute(|file: &File, _: &File| file
+    .root()
+    .set_attr("label", AttrValue::I64(1))
+    .unwrap())]
+#[case::group_creation(|file: &File, _: &File| drop(file.root().create_group("created").unwrap()))]
+#[case::same_file_copy(|file: &File, _: &File| file.copy("values", "copied").unwrap())]
+#[case::value_overwrite(|file: &File, _: &File| file
+    .dataset("values")
+    .unwrap()
+    .write(&[4.0, 5.0, 6.0])
+    .unwrap())]
+fn discarding_every_kind_of_edit_leaves_the_file_unchanged(#[case] stage: fn(&File, &File)) {
+    let source_fixture = Fixture::new();
+    let source = File::open(&source_fixture.path).unwrap();
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    let before = fixture.bytes();
+    let free = file.reusable_free_sections().unwrap();
+    stage(&file, &source);
+    assert!(file.has_staged_edits());
+
+    file.discard_staged_edits().unwrap();
+    assert!(!file.has_staged_edits());
+    assert_eq!(fixture.bytes(), before);
+    assert_eq!(file.reusable_free_sections().unwrap(), free);
+
+    file.root().create_group("unrelated").unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+    fixture.assert_original_contents_and_groups(&["group", "unrelated"]);
+}
+
+#[test]
+fn discarding_with_nothing_staged_leaves_the_session_editable() {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    let before = fixture.bytes();
+
+    file.discard_staged_edits().unwrap();
+    assert!(!file.has_staged_edits());
+    assert_eq!(fixture.bytes(), before);
+
+    file.root().create_group("unrelated").unwrap();
+    file.close().unwrap();
+    fixture.assert_original_contents_and_groups(&["group", "unrelated"]);
+}
+
+#[test]
+fn discarding_keeps_immediate_appends() {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    let mut log = file.dataset("log").unwrap();
+    log.append(&[5, 6]).unwrap();
+    log.set_attr("label", AttrValue::I64(1)).unwrap();
+
+    file.discard_staged_edits().unwrap();
+    assert_eq!(log.read_i32().unwrap(), [1, 2, 3, 4, 5, 6]);
+    drop(log);
+    file.close().unwrap();
+
+    let reopened = File::open(&fixture.path).unwrap();
+    let log = reopened.dataset("log").unwrap();
+    assert_eq!(log.read_i32().unwrap(), [1, 2, 3, 4, 5, 6]);
+    assert!(log.attrs().unwrap().is_empty());
+}
+
+#[test]
+fn discarding_on_a_read_only_file_returns_read_only() {
+    let fixture = Fixture::new();
+    let file = File::open(&fixture.path).unwrap();
+    let error = file.discard_staged_edits().unwrap_err();
+    assert!(matches!(error, Error::ReadOnly), "{error:?}");
+}
+
+#[test]
+fn discarding_on_a_closed_file_returns_file_closed() {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    file.clone().close().unwrap();
+    let error = file.discard_staged_edits().unwrap_err();
+    assert!(matches!(error, Error::FileClosed), "{error:?}");
+}
+
+#[test]
+fn discarding_on_a_swmr_writer_returns_swmr_staged_unsupported() {
+    let fixture = Fixture::new();
+    let file = File::open_swmr_writer(&fixture.path).unwrap();
+    let error = file.discard_staged_edits().unwrap_err();
+    assert!(matches!(error, Error::SwmrStagedUnsupported), "{error:?}");
+}
+
+#[rstest]
+#[case::discard_call(|file: &File| file.discard_staged_edits().unwrap())]
 #[case::rejected_commit(reject_commit)]
 fn handles_to_discarded_creations_stay_withdrawn(#[case] discard: fn(&File)) {
     let fixture = Fixture::new();
@@ -117,6 +233,7 @@ fn handles_to_discarded_creations_stay_withdrawn(#[case] discard: fn(&File)) {
 }
 
 #[rstest]
+#[case::discard_call(|file: &File| file.discard_staged_edits().unwrap())]
 #[case::rejected_commit(reject_commit)]
 fn handles_to_stored_objects_read_the_file_after_a_discard(#[case] discard: fn(&File)) {
     let fixture = Fixture::new();

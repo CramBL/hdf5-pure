@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `File::discard_staged_edits` discards the staged edits without committing and leaves immediate
+  appends in place ([#1583](https://github.com/CramBL/hdf5-pure/pull/1583)).
 - `FileSpaceInfo::settings` returns the effective `FileSpaceSettings` of a recorded
   message ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - `FileSpacePageSize` converts into `u64`, and it and `FileSpaceStrategy` implement
@@ -227,6 +229,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+- A `File::commit` that returns an error clears the staged edits. A rejected commit used to keep
+  them for another commit ([#1583](https://github.com/CramBL/hdf5-pure/pull/1583)).
 - `ChunkCacheStats::misses` and its derived lookup and hit-rate accessors exclude chunks counted
   as oversize ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - Pure constructors, builder setters, and accessors on `ChunkCacheConfig` and the related
