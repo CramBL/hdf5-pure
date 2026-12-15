@@ -1025,6 +1025,84 @@ fn compound_fixed_ascii_field_roundtrips_with_libhdf5() {
     assert_eq!(from_c, expected_pure);
 }
 
+#[repr(C)]
+#[derive(libhdf5::H5Type, Clone, Copy, Debug, PartialEq)]
+struct ArrayCompoundRecord {
+    #[hdf5(rename = "0")]
+    coords: [i32; 3],
+    #[hdf5(rename = "1")]
+    tags: [libhdf5::types::FixedAscii<4>; 2],
+}
+
+#[test]
+fn compound_array_and_ascii_array_fields_roundtrip_with_libhdf5() {
+    let dir = tempfile::tempdir().unwrap();
+    let pure_path = dir.path().join("pure_array_compound.h5");
+    let c_path = dir.path().join("c_array_compound.h5");
+
+    let expected_pure = [
+        (
+            [1i32, -2, 3],
+            [
+                hdf5_pure::FixedAscii::<4>::new("ab").unwrap(),
+                hdf5_pure::FixedAscii::<4>::new("wxyz").unwrap(),
+            ],
+        ),
+        (
+            [4i32, 5, -6],
+            [
+                hdf5_pure::FixedAscii::<4>::new("").unwrap(),
+                hdf5_pure::FixedAscii::<4>::new("k").unwrap(),
+            ],
+        ),
+    ];
+    let expected_c = [
+        ArrayCompoundRecord {
+            coords: [1, -2, 3],
+            tags: [
+                libhdf5::types::FixedAscii::<4>::from_ascii("ab").unwrap(),
+                libhdf5::types::FixedAscii::<4>::from_ascii("wxyz").unwrap(),
+            ],
+        },
+        ArrayCompoundRecord {
+            coords: [4, 5, -6],
+            tags: [
+                libhdf5::types::FixedAscii::<4>::from_ascii("").unwrap(),
+                libhdf5::types::FixedAscii::<4>::from_ascii("k").unwrap(),
+            ],
+        },
+    ];
+
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("records")
+        .with_compound_values(&expected_pure)
+        .unwrap();
+    builder.write(&pure_path).unwrap();
+
+    let c_file = libhdf5::File::open(&pure_path).unwrap();
+    let from_pure: Vec<ArrayCompoundRecord> =
+        c_file.dataset("records").unwrap().read_raw().unwrap();
+    assert_eq!(from_pure, expected_c);
+    drop(c_file);
+
+    let c_file = libhdf5::File::create(&c_path).unwrap();
+    c_file
+        .new_dataset_builder()
+        .with_data(&expected_c)
+        .create("records")
+        .unwrap();
+    drop(c_file);
+
+    let pure_file = File::open(&c_path).unwrap();
+    let from_c = pure_file
+        .dataset("records")
+        .unwrap()
+        .read_compound::<([i32; 3], [hdf5_pure::FixedAscii<4>; 2])>()
+        .unwrap();
+    assert_eq!(from_c, expected_pure);
+}
+
 // ---------------------------------------------------------------------------
 // Large dataset
 // ---------------------------------------------------------------------------

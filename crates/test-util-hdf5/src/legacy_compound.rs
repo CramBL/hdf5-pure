@@ -64,7 +64,7 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
 struct ArrayRecord([i32; 4]);
 
 struct ArrayRecordDecoder {
-    element: <i32 as H5CompoundField>::Decoder,
+    values: <[i32; 4] as H5CompoundField>::Decoder,
 }
 
 impl H5Compound for ArrayRecord {
@@ -78,51 +78,22 @@ impl H5Compound for ArrayRecord {
         let [member] = datatype.members() else {
             return Err(FormatError::CompoundFieldMissing("arr".into()));
         };
-        let Datatype::Array(array) = member.datatype() else {
-            return Err(FormatError::CompoundFieldTypeMismatch("arr".into()));
-        };
-        if array.dimensions() != [4] || member.byte_offset() != 0 {
+        if member.byte_offset() != 0 || datatype.size().get() != 16 {
             return Err(FormatError::CompoundFieldTypeMismatch("arr".into()));
         }
-        let element = i32::field_decoder(array.base_type())?;
-        Ok(ArrayRecordDecoder { element })
+        let values = <[i32; 4] as H5CompoundField>::field_decoder(member.datatype())?;
+        Ok(ArrayRecordDecoder { values })
     }
 
     fn encode(&self, output: &mut [u8]) -> Result<(), FormatError> {
-        if output.len() != 16 {
-            return Err(FormatError::DataSizeMismatch {
-                expected: 16,
-                actual: output.len(),
-            });
-        }
-        for (value, slot) in self.0.iter().zip(output.as_chunks_mut::<4>().0) {
-            value.encode_field(slot)?;
-        }
-        Ok(())
+        self.0.encode_field(output)
     }
 
     fn decode(decoder: &Self::Decoder, bytes: &[u8]) -> Result<Self, FormatError> {
-        let bytes: &[u8; 16] =
-            bytes
-                .try_into()
-                .map_err(|_error| FormatError::DataSizeMismatch {
-                    expected: 16,
-                    actual: bytes.len(),
-                })?;
-        let values: Vec<_> = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|chunk| i32::decode_field(&decoder.element, chunk))
-            .collect::<Result<_, _>>()?;
-        let values: [i32; 4] =
-            values
-                .try_into()
-                .map_err(|_error| FormatError::DataSizeMismatch {
-                    expected: 16,
-                    actual: bytes.len(),
-                })?;
-        Ok(Self(values))
+        Ok(Self(<[i32; 4] as H5CompoundField>::decode_field(
+            &decoder.values,
+            bytes,
+        )?))
     }
 }
 

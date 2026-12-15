@@ -2,9 +2,12 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
+use core::array;
 use core::num::NonZeroU32;
 
+use crate::datatype::array::ArrayType;
 use crate::datatype::byte_order::DatatypeByteOrder;
 use crate::datatype::compound::CompoundType;
 use crate::datatype::compound_member::CompoundMember;
@@ -19,9 +22,10 @@ use crate::fixed_ascii::{FixedAscii, FixedAsciiWidth};
 ///
 /// Built-in implementations cover the ten fixed-width numeric primitives
 /// (`i8` through `i64`, `u8` through `u64`, `f32`, and `f64`), [`FixedAscii`],
-/// and tuples of one through twelve [`H5CompoundField`] types. Implementations
-/// encode and decode the field explicitly. They must not copy padding bytes or
-/// rely on the Rust memory layout of `Self`.
+/// fixed-size arrays `[T; N]` of [`H5CompoundField`] elements, and tuples of
+/// one through twelve [`H5CompoundField`] types. Implementations encode and
+/// decode the field explicitly. They must not copy padding bytes or rely on
+/// the Rust memory layout of `Self`.
 pub trait H5CompoundField: Sized {
     /// Per-datatype state constructed once by [`field_decoder`](Self::field_decoder) and reused
     /// across elements.
@@ -159,11 +163,22 @@ pub struct FixedAsciiFieldDecoder<const N: usize> {
     padding: StringPadding,
 }
 
+#[expect(
+    unnameable_types,
+    reason = "callers obtain this decoder through `<[T; N] as H5CompoundField>::Decoder` and never name it directly"
+)]
 #[derive(Clone, Debug)]
+pub struct ArrayFieldDecoder<D, const N: usize> {
+    element_decoder: D,
+    element_size: usize,
+    total_size: usize,
+}
+
 #[expect(
     unnameable_types,
     reason = "callers obtain this decoder through `<T as H5Compound>::Decoder` and never name it directly"
 )]
+#[derive(Clone, Debug)]
 pub struct TupleCompoundDecoder<F> {
     size: usize,
     fields: F,
@@ -318,6 +333,93 @@ impl<const N: usize> H5CompoundField for FixedAscii<N> {
                 FixedAscii::new(bytes.get(..end).unwrap_or(bytes))
             }
         }
+    }
+}
+
+impl<T: H5CompoundField, const N: usize> H5CompoundField for [T; N] {
+    type Decoder = ArrayFieldDecoder<T::Decoder, N>;
+
+    fn datatype() -> Result<Datatype, FormatError> {
+        let len = array_len::<N>()?;
+        Ok(Datatype::Array(ArrayType::new(
+            T::datatype()?,
+            vec![len.get()],
+        )?))
+    }
+
+    fn field_decoder(datatype: &Datatype) -> Result<Self::Decoder, FormatError> {
+        let len = array_len::<N>()?;
+        let Datatype::Array(array) = datatype else {
+            return Err(FormatError::CompoundFieldTypeMismatch(String::new()));
+        };
+        if array.dimensions() != [len.get()] {
+            return Err(FormatError::CompoundFieldTypeMismatch(String::new()));
+        }
+        let element_size = array
+            .base_type()
+            .fixed_size()
+            .ok_or_else(|| FormatError::CompoundFieldTypeMismatch(String::new()))?
+            .get();
+        let element_size = size_to_usize(element_size)?;
+        let total_size = datatype
+            .fixed_size()
+            .ok_or_else(|| FormatError::CompoundFieldTypeMismatch(String::new()))?
+            .get();
+        let total_size = size_to_usize(total_size)?;
+        let element_decoder = T::field_decoder(array.base_type())?;
+        Ok(ArrayFieldDecoder {
+            element_decoder,
+            element_size,
+            total_size,
+        })
+    }
+
+    fn encoded_size() -> Result<usize, FormatError> {
+        let _len = array_len::<N>()?;
+        let element_size = T::encoded_size()?;
+        element_size
+            .checked_mul(N)
+            .ok_or_else(|| FormatError::ValueTooLargeForPlatform {
+                value: (element_size as u64).saturating_mul(N as u64),
+                target: "usize",
+            })
+    }
+
+    fn encode_field(&self, output: &mut [u8]) -> Result<(), FormatError> {
+        let _len = array_len::<N>()?;
+        let element_size = T::encoded_size()?;
+        let total_size =
+            element_size
+                .checked_mul(N)
+                .ok_or_else(|| FormatError::ValueTooLargeForPlatform {
+                    value: (element_size as u64).saturating_mul(N as u64),
+                    target: "usize",
+                })?;
+        if output.len() != total_size {
+            return Err(FormatError::DataSizeMismatch {
+                expected: total_size,
+                actual: output.len(),
+            });
+        }
+        if element_size == 0 {
+            return Err(FormatError::ZeroSizedDatatype { class: ARRAY_CLASS });
+        }
+        for (value, slot) in self.iter().zip(output.chunks_exact_mut(element_size)) {
+            value.encode_field(slot)?;
+        }
+        Ok(())
+    }
+
+    fn decode_field(decoder: &Self::Decoder, bytes: &[u8]) -> Result<Self, FormatError> {
+        let bytes = require_bytes(bytes, decoder.total_size)?;
+        let mut slots: [Option<T>; N] = array::from_fn(|_| None);
+        for (slot, chunk) in slots
+            .iter_mut()
+            .zip(bytes.chunks_exact(decoder.element_size))
+        {
+            *slot = Some(T::decode_field(&decoder.element_decoder, chunk)?);
+        }
+        Ok(collect_decoded_array(slots))
     }
 }
 
@@ -618,3 +720,25 @@ fn decode_tuple_field<T: H5CompoundField>(
         })?;
     T::decode_field(&field.decoder, field_bytes)
 }
+
+fn array_len<const N: usize>() -> Result<NonZeroU32, FormatError> {
+    let len = u32::try_from(N).map_err(|_error| FormatError::ValueTooLargeForRepresentation {
+        value: u64::try_from(N).unwrap_or(u64::MAX),
+        target: "u32",
+    })?;
+    NonZeroU32::new(len).ok_or(FormatError::ZeroSizedDatatype { class: ARRAY_CLASS })
+}
+
+fn collect_decoded_array<T, const N: usize>(slots: [Option<T>; N]) -> [T; N] {
+    let mut iter = slots.into_iter();
+    array::from_fn(|_| {
+        #[expect(
+            clippy::expect_used,
+            reason = "decode_field populates every slot in the N-element array before calling this helper"
+        )]
+        iter.next().flatten().expect("all array elements decoded")
+    })
+}
+
+// "The Datatype Message" of the format specification, version 4.0, defines class 10 as Array.
+const ARRAY_CLASS: u8 = 10;

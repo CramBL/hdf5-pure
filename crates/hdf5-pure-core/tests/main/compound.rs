@@ -1,10 +1,10 @@
 use core::num::NonZeroU32;
 
 use hdf5_pure_core::{
-    CharacterSet, CompoundMember, CompoundType, CompoundTypeBuilder, Datatype, DatatypeByteOrder,
-    DatatypeMemberName, FixedAscii, FixedPointType, FloatingPointType, FormatError, H5Compound,
-    H5CompoundField, OffsetWidth, OpaqueType, StringPadding, StringType, VariableLengthType,
-    VlenStringReadOptions,
+    ArrayType, CharacterSet, CompoundMember, CompoundType, CompoundTypeBuilder, Datatype,
+    DatatypeByteOrder, DatatypeMemberName, FixedAscii, FixedPointType, FloatingPointType,
+    FormatError, H5Compound, H5CompoundField, OffsetWidth, OpaqueType, StringPadding, StringType,
+    VariableLengthType, VlenStringReadOptions,
 };
 
 #[test]
@@ -621,6 +621,147 @@ fn fixed_ascii_compound_field_rejects_invalid_width_datatype_and_bytes() {
         FormatError::InvalidAscii {
             index: 1,
             byte: 0xfe,
+        }
+    );
+}
+
+#[test]
+fn array_compound_field_round_trips_primitives_nested_arrays_and_fixed_ascii() {
+    let primitive_dt = <[i32; 3] as H5CompoundField>::datatype().unwrap();
+    assert_eq!(
+        primitive_dt,
+        Datatype::Array(
+            ArrayType::new(Datatype::FixedPoint(FixedPointType::i32()), vec![3]).unwrap()
+        )
+    );
+    let mut encoded = [0u8; 12];
+    [-1i32, 0, 42].encode_field(&mut encoded).unwrap();
+    let decoder = <[i32; 3] as H5CompoundField>::field_decoder(&primitive_dt).unwrap();
+    assert_eq!(
+        <[i32; 3] as H5CompoundField>::decode_field(&decoder, &encoded).unwrap(),
+        [-1, 0, 42]
+    );
+
+    let be_array_dt = Datatype::Array(
+        ArrayType::new(
+            Datatype::FixedPoint(
+                FixedPointType::new(4, DatatypeByteOrder::BigEndian, true, 0, 32).unwrap(),
+            ),
+            vec![3],
+        )
+        .unwrap(),
+    );
+    let be_decoder = <[i32; 3] as H5CompoundField>::field_decoder(&be_array_dt).unwrap();
+    let mut be_bytes = Vec::new();
+    for value in [-10i32, 20, -30] {
+        be_bytes.extend_from_slice(&value.to_be_bytes());
+    }
+    assert_eq!(
+        <[i32; 3] as H5CompoundField>::decode_field(&be_decoder, &be_bytes).unwrap(),
+        [-10, 20, -30]
+    );
+
+    let nested_value: [[f32; 2]; 3] = [[1.0, -2.5], [3.25, 0.0], [-4.5, 6.75]];
+    let nested_dt = <[[f32; 2]; 3] as H5CompoundField>::datatype().unwrap();
+    let mut nested_bytes = [0u8; 24];
+    nested_value.encode_field(&mut nested_bytes).unwrap();
+    let nested_decoder = <[[f32; 2]; 3] as H5CompoundField>::field_decoder(&nested_dt).unwrap();
+    assert_eq!(
+        <[[f32; 2]; 3] as H5CompoundField>::decode_field(&nested_decoder, &nested_bytes).unwrap(),
+        nested_value
+    );
+
+    let ascii_array = [
+        FixedAscii::<4>::new("ab").unwrap(),
+        FixedAscii::<4>::new("wxyz").unwrap(),
+    ];
+    let ascii_dt = <[FixedAscii<4>; 2] as H5CompoundField>::datatype().unwrap();
+    let mut ascii_bytes = [0u8; 8];
+    ascii_array.encode_field(&mut ascii_bytes).unwrap();
+    assert_eq!(&ascii_bytes, b"ab\0\0wxyz");
+    let ascii_decoder = <[FixedAscii<4>; 2] as H5CompoundField>::field_decoder(&ascii_dt).unwrap();
+    assert_eq!(
+        <[FixedAscii<4>; 2] as H5CompoundField>::decode_field(&ascii_decoder, &ascii_bytes)
+            .unwrap(),
+        ascii_array
+    );
+}
+
+#[test]
+fn array_compound_field_rejects_zero_length_invalid_datatypes_and_wrong_buffer_lengths() {
+    assert_eq!(
+        <[i32; 0] as H5CompoundField>::datatype().unwrap_err(),
+        FormatError::ZeroSizedDatatype { class: 10 }
+    );
+    let array_3 = Datatype::Array(
+        ArrayType::new(Datatype::FixedPoint(FixedPointType::i32()), vec![3]).unwrap(),
+    );
+    assert_eq!(
+        <[i32; 0] as H5CompoundField>::field_decoder(&array_3).unwrap_err(),
+        FormatError::ZeroSizedDatatype { class: 10 }
+    );
+    assert_eq!(
+        [0i32; 0].encode_field(&mut []).unwrap_err(),
+        FormatError::ZeroSizedDatatype { class: 10 }
+    );
+
+    let rank_2 = Datatype::Array(
+        ArrayType::new(
+            Datatype::FloatingPoint(FloatingPointType::f32()),
+            vec![2, 3],
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        <[f32; 6] as H5CompoundField>::field_decoder(&rank_2).unwrap_err(),
+        FormatError::CompoundFieldTypeMismatch(String::new())
+    );
+    assert_eq!(
+        <[[f32; 3]; 2] as H5CompoundField>::field_decoder(&rank_2).unwrap_err(),
+        FormatError::CompoundFieldTypeMismatch(String::new())
+    );
+
+    assert_eq!(
+        <[i32; 2] as H5CompoundField>::field_decoder(&array_3).unwrap_err(),
+        FormatError::CompoundFieldTypeMismatch(String::new())
+    );
+    assert_eq!(
+        <[u32; 3] as H5CompoundField>::field_decoder(&array_3).unwrap_err(),
+        FormatError::CompoundFieldTypeMismatch(String::new())
+    );
+    assert_eq!(
+        <[i32; 3] as H5CompoundField>::field_decoder(&Datatype::FixedPoint(FixedPointType::i32()))
+            .unwrap_err(),
+        FormatError::CompoundFieldTypeMismatch(String::new())
+    );
+
+    let decoder = <[i32; 3] as H5CompoundField>::field_decoder(&array_3).unwrap();
+    assert_eq!(
+        <[i32; 3] as H5CompoundField>::decode_field(&decoder, &[0u8; 11]).unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 12,
+            actual: 11,
+        }
+    );
+    assert_eq!(
+        [1i32, 2, 3].encode_field(&mut [0u8; 11]).unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 12,
+            actual: 11,
+        }
+    );
+    assert_eq!(
+        [1i32, 2, 3].encode_field(&mut []).unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 12,
+            actual: 0,
+        }
+    );
+    assert_eq!(
+        [1i32, 2, 3].encode_field(&mut [0u8; 9]).unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 12,
+            actual: 9,
         }
     );
 }

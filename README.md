@@ -287,7 +287,7 @@ subset. The [compatibility matrix](docs/guide/compatibility.md) records the supp
 | `with_complex32_data`                                                | Compound `{real: f32, imag: f32}`    |
 | `with_complex64_data`                                                | Compound `{real: f64, imag: f64}`    |
 | `with_compound_data`                                                 | Arbitrary compound types             |
-| `with_compound_values`                                               | Safely encoded numeric tuples        |
+| `with_compound_values`                                               | Safely encoded compound values and tuples |
 | `with_enum_i32_data` / `with_enum_u8_data`                           | Enumeration types                    |
 | `with_array_data`                                                    | Fixed-size array types               |
 | `with_path_references`                                               | Object references (resolved by path) |

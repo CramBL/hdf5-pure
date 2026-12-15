@@ -974,7 +974,7 @@ pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: Rela
 /// | [`with_complex32_data`](Self::with_complex32_data) | Compound `{real: f32, imag: f32}` |
 /// | [`with_complex64_data`](Self::with_complex64_data) | Compound `{real: f64, imag: f64}` |
 /// | [`with_compound_data`](Self::with_compound_data) | Arbitrary compound types (explicit datatype + raw bytes) |
-/// | [`with_compound_values`](Self::with_compound_values) | Safely encoded numeric tuples (field by field) |
+/// | [`with_compound_values`](Self::with_compound_values) | Safely encoded compound values and tuples (field by field) |
 /// | [`with_enum_i32_data`](Self::with_enum_i32_data) / [`with_enum_u8_data`](Self::with_enum_u8_data) | Enumeration types |
 /// | [`with_array_data`](Self::with_array_data) | Fixed-size array types |
 /// | [`with_path_references`](Self::with_path_references) | Object references (resolved by path) |
@@ -1003,9 +1003,10 @@ pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: Rela
 /// responsible for the bytes matching the datatype's on-disk layout.
 /// [`with_array_data`](Self::with_array_data) takes the array's base [`Datatype`], the array
 /// dimensions, the raw element bytes, and the element count, and builds the [`Datatype::Array`]
-/// itself. [`with_compound_values`](Self::with_compound_values) is the safe alternative for numeric
-/// tuples: it encodes each field explicitly through the [`H5Compound`] trait without copying Rust
-/// tuple padding. [`with_enum_i32_data`](Self::with_enum_i32_data) /
+/// itself. [`with_compound_values`](Self::with_compound_values) is the safe alternative for
+/// [`H5Compound`] types and tuples of [`hdf5_pure_core::H5CompoundField`] values: it encodes each
+/// field explicitly without copying Rust struct or tuple padding.
+/// [`with_enum_i32_data`](Self::with_enum_i32_data) /
 /// [`with_enum_u8_data`](Self::with_enum_u8_data) take a datatype (built with
 /// [`hdf5_pure_core::EnumTypeBuilder`])
 /// plus the raw values.
@@ -1408,7 +1409,8 @@ impl DatasetBuilder {
     /// Encodes a slice of compound values field by field.
     ///
     /// Encodes each element into an exact-sized slice matching [`H5Compound::datatype`]. Built-in
-    /// tuple implementations encode numeric fields in little-endian byte order. User-defined
+    /// tuple implementations cover numeric primitives, [`hdf5_pure_core::FixedAscii`], fixed-size
+    /// arrays, and nested tuples, encoding numeric fields in little-endian byte order. User-defined
     /// implementations follow their datatype's layout and size requirements. No Rust struct or
     /// tuple padding is copied into the file.
     ///
