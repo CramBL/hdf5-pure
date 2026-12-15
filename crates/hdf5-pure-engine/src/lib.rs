@@ -139,12 +139,9 @@ pub use repack::repack_to_path;
 pub use scaleoffset::ScaleOffset;
 #[cfg(feature = "std")]
 pub use source::ReadSeekSource;
-pub use type_builders::CompoundTypeBuilder;
 pub use type_builders::DatasetBlock;
 pub use type_builders::DatasetBuilder;
 pub use type_builders::DatasetDataProducer;
-pub use type_builders::EnumTypeBuilder;
-pub use type_builders::ExplicitCompoundTypeBuilder;
 pub use type_builders::FinishedGroup;
 pub use type_builders::GroupBuilder;
 #[expect(

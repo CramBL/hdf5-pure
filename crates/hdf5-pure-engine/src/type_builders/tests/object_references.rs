@@ -1,9 +1,9 @@
+use hdf5_pure_core::CompoundTypeBuilder;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::RelativeAddress;
 use rstest::rstest;
 
-use crate::CompoundTypeBuilder;
 use crate::object_path::ObjectPathBuf;
 use crate::type_builders::{self, DatasetBuilderExt, ObjectRefPatch, ObjectRefTarget};
 use crate::{File, FileBuilder};

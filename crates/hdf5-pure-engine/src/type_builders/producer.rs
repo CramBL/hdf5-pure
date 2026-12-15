@@ -406,11 +406,12 @@ mod tests {
     use core::num::NonZeroU64;
 
     use hdf5_pure_core::{
-        ArrayType, CharacterSet, Datatype, ReferenceKind, ReferenceType, VariableLengthType,
+        ArrayType, CharacterSet, CompoundTypeBuilder, Datatype, ReferenceKind, ReferenceType,
+        VariableLengthType,
     };
 
     use crate::error::FormatError;
-    use crate::type_builders::{self, CompoundTypeBuilder, MAX_DATASET_RANK, UNLIMITED_DIMENSION};
+    use crate::type_builders::{self, MAX_DATASET_RANK, UNLIMITED_DIMENSION};
 
     use super::ContiguousProductionPlan;
 

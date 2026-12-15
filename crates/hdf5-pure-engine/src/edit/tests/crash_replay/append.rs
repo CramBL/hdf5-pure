@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use hdf5_pure_core::CompoundTypeBuilder;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -8,9 +9,7 @@ use hdf5_pure_format::__private::{ExtensibleArrayHeader, FormatWidths};
 use rstest::rstest;
 
 use super::support::{self, Recording, Verdict};
-use crate::{
-    ChunkIndex, CompoundTypeBuilder, Error, File, FileAccessProperties, FileBuilder, SyncPolicy,
-};
+use crate::{ChunkIndex, Error, File, FileAccessProperties, FileBuilder, SyncPolicy};
 
 #[rstest]
 #[case::single(Index::Single, 2, 4, 2, Payload::Unfiltered, false)]

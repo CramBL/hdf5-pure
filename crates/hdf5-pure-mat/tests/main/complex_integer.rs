@@ -9,12 +9,13 @@
 //! the file self-describing, and the shapes and edge values the float complex
 //! path already handles.
 
+use hdf5_pure_core::CompoundTypeBuilder;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::{AttrValue, Datatype, DatatypeByteOrder};
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_engine::LibVer;
-use hdf5_pure_engine::{CompoundTypeBuilder, File, FileBuilder};
+use hdf5_pure_engine::{File, FileBuilder};
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_mat::Compression;
 use hdf5_pure_mat::{

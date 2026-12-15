@@ -5,8 +5,8 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Dataspace;
 use rstest::rstest;
 
-use crate::EnumTypeBuilder;
 use crate::type_builders::{self, DatasetBuilder, DatasetBuilderExt};
+use hdf5_pure_core::EnumTypeBuilder;
 
 macro_rules! encode_test {
     ($name:ident, $ty:ty, $setter:ident, $attr:ident, $samples:expr) => {

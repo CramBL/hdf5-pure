@@ -959,7 +959,7 @@ fn single_member_compound_type(base: Datatype, size: u32, name: &str, offset: u6
 }
 
 fn single_member_enumeration_type(base: Datatype, value: u8) -> Datatype {
-    crate::EnumTypeBuilder::with_base(base)
+    hdf5_pure_core::EnumTypeBuilder::with_base(base)
         .u8_value("x", value)
         .build()
         .unwrap()

@@ -5,6 +5,7 @@ use std::path::Path;
 
 use hdf5_pure_core::ArrayType;
 use hdf5_pure_core::CharacterSet;
+use hdf5_pure_core::CompoundTypeBuilder;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::OffsetWidth;
@@ -12,7 +13,6 @@ use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::VariableLengthType;
-use hdf5_pure_engine::CompoundTypeBuilder;
 use hdf5_pure_format::__private::{self as format, Encode};
 use test_util::attribute::Attribute;
 use test_util::data_layout;
