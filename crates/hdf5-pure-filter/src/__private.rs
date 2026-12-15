@@ -43,3 +43,4 @@ pub use crate::zfp::{
     ResolvedZfpSettings, ZfpElementType, compress as compress_zfp, decompress as decompress_zfp,
     zfp_cd_values_rate,
 };
+pub use crate::zfp_header::parse_zfp_rate_parameters;
