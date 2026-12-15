@@ -1,12 +1,12 @@
 use hdf5_pure_core::{
-    CompoundField, CompoundMember, CompoundType, Datatype, DatatypeByteOrder, DatatypeMemberName,
-    FixedPointType, FloatingPointType, FormatError, VlenStringReadOptions,
+    CompoundMember, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
+    FloatingPointType, FormatError, H5Compound, H5CompoundField, VlenStringReadOptions,
 };
 
 #[test]
 fn compound_tuple_encodes_and_decodes_little_and_big_endian_fields() {
     let value: (i16, u32, f64) = (-12, 0x0102_0304, 3.5);
-    let datatype = <(i16, u32, f64) as CompoundType>::datatype().unwrap();
+    let datatype = <(i16, u32, f64) as H5Compound>::datatype().unwrap();
     let mut encoded = Vec::new();
     value.encode(&mut encoded);
     assert_eq!(encoded.len(), 14);

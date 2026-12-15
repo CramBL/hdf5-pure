@@ -6,8 +6,8 @@ use core::mem;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::{
-    CompoundMember, CompoundType, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
-    FloatingPointType, FormatError,
+    CompoundMember, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
+    FloatingPointType, FormatError, H5Compound,
 };
 use hdf5_pure_format::__private::Narrow;
 
@@ -15,10 +15,10 @@ use hdf5_pure_format::__private::Narrow;
 ///
 /// # Errors
 ///
-/// Returns errors from [`CompoundType::datatype`] or [`require_compound_size`],
-/// or [`FormatError::DataSizeMismatch`] if [`CompoundType::encode`] writes a
+/// Returns errors from [`H5Compound::datatype`] or [`require_compound_size`],
+/// or [`FormatError::DataSizeMismatch`] if [`H5Compound::encode`] writes a
 /// different number of bytes than the datatype's element size.
-pub fn encode_compound_slice<T: CompoundType>(
+pub fn encode_compound_slice<T: H5Compound>(
     values: &[T],
 ) -> Result<(Datatype, Vec<u8>), FormatError> {
     let datatype = T::datatype()?;
@@ -42,9 +42,9 @@ pub fn encode_compound_slice<T: CompoundType>(
 ///
 /// # Errors
 ///
-/// Returns errors from [`require_compound_size`] or [`CompoundType::decode`],
+/// Returns errors from [`require_compound_size`] or [`H5Compound::decode`],
 /// or [`FormatError::DataSizeMismatch`] if `raw` contains an incomplete element.
-pub fn decode_compound_slice<T: CompoundType>(
+pub fn decode_compound_slice<T: H5Compound>(
     datatype: &Datatype,
     raw: &[u8],
 ) -> Result<Vec<T>, FormatError> {
@@ -178,7 +178,7 @@ mod tests {
     use alloc::vec::Vec;
     use core::mem;
 
-    use hdf5_pure_core::{CompoundType, Datatype, FixedPointType, FormatError};
+    use hdf5_pure_core::{Datatype, FixedPointType, FormatError, H5Compound};
 
     use crate::compound::{self, ComplexComponent};
 
@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn encode_slice_rejects_non_compound_and_zero_size_datatypes() {
         struct NonCompound;
-        impl CompoundType for NonCompound {
+        impl H5Compound for NonCompound {
             fn datatype() -> Result<Datatype, FormatError> {
                 Ok(Datatype::FixedPoint(FixedPointType::i32()))
             }
@@ -215,7 +215,7 @@ mod tests {
         }
 
         struct ZeroSizeCompound;
-        impl CompoundType for ZeroSizeCompound {
+        impl H5Compound for ZeroSizeCompound {
             fn datatype() -> Result<Datatype, FormatError> {
                 Ok(Datatype::Compound {
                     size: 0,
@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn encode_slice_rejects_element_length_mismatch() {
         struct ShortEncoder;
-        impl CompoundType for ShortEncoder {
+        impl H5Compound for ShortEncoder {
             fn datatype() -> Result<Datatype, FormatError> {
                 <(i32, i32)>::datatype()
             }

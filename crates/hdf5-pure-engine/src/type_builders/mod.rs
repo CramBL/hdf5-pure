@@ -16,7 +16,6 @@ use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::CompoundMember;
-use hdf5_pure_core::CompoundType;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DatatypeMemberName;
@@ -26,6 +25,7 @@ use hdf5_pure_core::EnumerationType;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FloatingPointType;
+use hdf5_pure_core::H5Compound;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
@@ -1459,7 +1459,7 @@ pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: Rela
 /// [`with_array_data`](Self::with_array_data) takes the array's base [`Datatype`], the array
 /// dimensions, the raw element bytes, and the element count, and builds the [`Datatype::Array`]
 /// itself. [`with_compound_values`](Self::with_compound_values) is the safe alternative for numeric
-/// tuples: it encodes each field explicitly through the [`CompoundType`] trait without copying Rust
+/// tuples: it encodes each field explicitly through the [`H5Compound`] trait without copying Rust
 /// tuple padding. [`with_enum_i32_data`](Self::with_enum_i32_data) /
 /// [`with_enum_u8_data`](Self::with_enum_u8_data) take a datatype (built with [`EnumTypeBuilder`])
 /// plus the raw values.
@@ -1861,7 +1861,7 @@ impl DatasetBuilder {
 
     /// Safely encode a slice of compound values field by field.
     ///
-    /// Encodes elements using the datatype returned by [`CompoundType::datatype`]. Each element
+    /// Encodes elements using the datatype returned by [`H5Compound::datatype`]. Each element
     /// appends exactly [`Datatype::type_size`] bytes. Built-in numeric tuple implementations
     /// encode fields in little-endian byte order. User-defined implementations follow their
     /// datatype's layout and size requirements. No Rust struct or tuple padding is copied
@@ -1872,8 +1872,8 @@ impl DatasetBuilder {
     /// Returns [`FormatError::TypeMismatch`] if the datatype is not compound,
     /// [`FormatError::InvalidCompoundSize`] if the datatype size is zero, or
     /// [`FormatError::DataSizeMismatch`] if an encoded element length differs from the
-    /// expected element size. Propagates errors from [`CompoundType::datatype`].
-    pub fn with_compound_values<T: CompoundType>(
+    /// expected element size. Propagates errors from [`H5Compound::datatype`].
+    pub fn with_compound_values<T: H5Compound>(
         &mut self,
         values: &[T],
     ) -> Result<&mut Self, crate::error::FormatError> {

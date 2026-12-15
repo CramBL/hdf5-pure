@@ -18,7 +18,6 @@ use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_core::CompoundType;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 #[cfg(test)]
@@ -29,6 +28,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FillTime;
 #[cfg(test)]
 use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::H5Compound;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::MetadataBytes;
@@ -5103,7 +5103,7 @@ impl DatasetFilterPipelineSource<'_> {
 /// | [`read_i8`](Self::read_i8) / [`read_i16`](Self::read_i16) / [`read_i32`](Self::read_i32) / [`read_i64`](Self::read_i64) | signed-integer vectors |
 /// | [`read_u8`](Self::read_u8) / [`read_u16`](Self::read_u16) / [`read_u32`](Self::read_u32) / [`read_u64`](Self::read_u64) | unsigned-integer vectors |
 /// | [`read::<T>()`](Self::read) (generic over [`H5Element`]) | `Vec<T>` |
-/// | [`read_compound::<T>()`](Self::read_compound) (over [`CompoundType`]) | `Vec<T>` |
+/// | [`read_compound::<T>()`](Self::read_compound) (over [`H5Compound`]) | `Vec<T>` |
 /// | [`read_string`](Self::read_string) | `Vec<String>` (fixed- and variable-length string datasets) |
 /// | [`read_raw`](Self::read_raw) | `Vec<u8>` (complete unfiltered record bytes) |
 /// | `read_array` (`ndarray` feature) | `Array<T, D>` (static rank `D`) |
@@ -7712,7 +7712,7 @@ the same commit to replace it",
     /// Built-in implementations support numeric tuples with one through twelve
     /// fields. Decoding uses the file's field offsets rather than Rust's tuple
     /// memory layout, so padded compound records are supported safely.
-    pub fn read_compound<T: CompoundType>(&self) -> Result<Vec<T>, Error> {
+    pub fn read_compound<T: H5Compound>(&self) -> Result<Vec<T>, Error> {
         let datatype = self.datatype()?;
         data::require_compound_size(&datatype)?;
         let raw = self.read_raw()?;

@@ -12,12 +12,12 @@
 //! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
-use hdf5_pure_core::CompoundField;
-use hdf5_pure_core::CompoundType;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FormatError;
+use hdf5_pure_core::H5Compound;
+use hdf5_pure_core::H5CompoundField;
 use hdf5_pure_engine::CompoundTypeBuilder;
 use hdf5_pure_engine::File;
 
@@ -60,7 +60,7 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
 #[derive(Debug, PartialEq)]
 struct ArrayRecord([i32; 4]);
 
-impl CompoundType for ArrayRecord {
+impl H5Compound for ArrayRecord {
     fn datatype() -> Result<Datatype, FormatError> {
         Ok(array_compound(DatatypeByteOrder::LittleEndian))
     }
