@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `FilterId::name` returns the canonical lowercase name of a named filter variant in `const`
+  contexts, `FilterId` implements `Display`, and the filter identifier types implement lossless
+  `From` conversions.
+- `ZfpRate` is exported unconditionally without the `zfp` feature, and `ZfpRate` and the Deflate
+  compression level type implement ordering, `Display`, and lossless numeric `From` conversions.
 - `ScaleOffset` implements `Display`, formatting integer modes as `integer(<minbits>)` and
   floating-point decimal-scaling modes as `float-dscale(<decimals>)`.
 - `H5CompoundField` is implemented for `FixedAscii<N>` and fixed-size arrays `[T; N]` of
@@ -104,6 +109,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `Filter::name` is renamed to `Filter::recorded_name`.
+- **Breaking:** `FormatError::UnsupportedFilter` replaces its raw `u16` filter identifier with a
+  typed `FilterId` and optional recorded filter name.
 - **Breaking:** `H5Compound` and its field-level trait replace per-element datatype decoding with
   an associated `Decoder` type and decoder constructor, write encoded bytes into `&mut [u8]`
   slices, and return `CompoundType` from `H5Compound::datatype`
@@ -173,6 +181,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+- `Dataset::filters` reads filter identifiers directly from the filter pipeline message without
+  validating filter client data.
 - Scale-offset integer encoding (`ScaleOffset::Integer`) honors explicit positive minimum bit
   widths below the datatype's bit width, truncating offsets that exceed that width, and rejects
   widths larger than the datatype's bit width. Repacking and lossless-filter checks treat only

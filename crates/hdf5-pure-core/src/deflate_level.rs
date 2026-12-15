@@ -1,10 +1,13 @@
+use core::fmt;
+
 use crate::FormatError;
 
 /// A Deflate compression level in `0..=9`.
 ///
 /// Numeric conversions from [`u8`] or [`u32`] return [`FormatError::InvalidDeflateLevel`] for
-/// values above `9`. libhdf5 sets this level with `H5Pset_deflate`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// values above `9`. [`Ord`] orders levels from `0` to `9`, and [`fmt::Display`] formats the
+/// numeric level. libhdf5 sets this level with `H5Pset_deflate`.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum DeflateLevel {
     /// Compression level `0`, with zlib framing and no compression.
     Zero,
@@ -30,6 +33,7 @@ pub enum DeflateLevel {
 
 impl DeflateLevel {
     /// Returns the numeric compression level.
+    #[must_use]
     pub const fn get(self) -> u8 {
         match self {
             Self::Zero => 0,
@@ -81,6 +85,18 @@ impl TryFrom<u32> for DeflateLevel {
             9 => Self::Nine,
             _ => return Err(FormatError::InvalidDeflateLevel { level }),
         })
+    }
+}
+
+impl From<DeflateLevel> for u8 {
+    fn from(level: DeflateLevel) -> Self {
+        level.get()
+    }
+}
+
+impl fmt::Display for DeflateLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.get().fmt(f)
     }
 }
 
