@@ -33,20 +33,26 @@ fn an_unusual_size_arrives_whole_and_writes_its_width(
 
 #[test]
 fn an_unclassified_type_reaches_the_caller_whole_through_either_recursion() {
-    let opaque = Datatype::Opaque {
-        size: 3,
-        tag: b"rgb".to_vec(),
-    };
+    let opaque = Datatype::Opaque(
+        hdf5_pure_core::OpaqueType::new(
+            const { core::num::NonZeroU32::new(3).unwrap() },
+            b"rgb".to_vec(),
+        )
+        .unwrap(),
+    );
     let carried = DType::Other(Box::new(opaque.clone()));
 
-    let compound = Datatype::Compound {
-        size: 3,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"pixel"),
-            0,
-            opaque.clone(),
-        )],
-    };
+    let compound = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            const { core::num::NonZeroU32::new(3).unwrap() },
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"pixel"),
+                0,
+                opaque.clone(),
+            )],
+        )
+        .unwrap(),
+    );
     let DType::Compound(fields) = dtype::classify_datatype(&compound) else {
         panic!("a compound classifies as one");
     };
@@ -55,10 +61,7 @@ fn an_unclassified_type_reaches_the_caller_whole_through_either_recursion() {
         vec![(DatatypeMemberName::from(c"pixel"), carried.clone())]
     );
 
-    let array = Datatype::Array {
-        base_type: Box::new(opaque),
-        dimensions: vec![2, 3],
-    };
+    let array = Datatype::Array(hdf5_pure_core::ArrayType::new(opaque, vec![2, 3]).unwrap());
     assert_eq!(
         dtype::classify_datatype(&array),
         DType::Array(Box::new(carried), vec![2, 3])
@@ -92,10 +95,13 @@ fn an_unclassified_type_carries_the_type_and_writes_a_summary() {
     assert_eq!(classified, DType::Other(Box::new(time.clone())));
     assert_eq!(classified.to_string(), "other(time32)");
 
-    let opaque = Datatype::Opaque {
-        size: 3,
-        tag: b"rgb".to_vec(),
-    };
+    let opaque = Datatype::Opaque(
+        hdf5_pure_core::OpaqueType::new(
+            const { core::num::NonZeroU32::new(3).unwrap() },
+            b"rgb".to_vec(),
+        )
+        .unwrap(),
+    );
     assert_eq!(
         dtype::classify_datatype(&opaque).to_string(),
         "other(opaque[3] \"rgb\")",
@@ -166,11 +172,11 @@ fn dtype_and_datatype_agree_on_the_names_they_share() {
         );
     }
 
-    let string = Datatype::String {
-        size: 8,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Ascii,
-    };
+    let string = Datatype::String(hdf5_pure_core::StringType::new(
+        const { core::num::NonZeroU32::new(8).unwrap() },
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ));
     assert_eq!(dtype::classify_datatype(&string).to_string(), "string");
     assert_eq!(string.to_string(), "string[8] ascii null-pad");
     assert!(

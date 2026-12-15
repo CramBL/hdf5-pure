@@ -9,7 +9,7 @@ use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{
     AttrValue, CharacterSet, Datatype, DatatypeByteOrder, FixedPointType, FloatingPointType,
-    FormatError, StringPadding, VariableLengthType,
+    FormatError, StringPadding, StringType, VariableLengthType,
 };
 use hdf5_pure_format::__private::Narrow;
 
@@ -18,7 +18,7 @@ use crate::primitive_bytes::PrimitiveBytes;
 use crate::vl_data;
 
 /// An encoded attribute payload together with its datatype and dataspace.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EncodedAttrValue {
     pub datatype: Datatype,
     pub dataspace: Dataspace,
@@ -164,11 +164,7 @@ pub fn encode_fixed_string_values<S: AsRef<str>>(
 ) -> Result<(Datatype, Vec<u8>), FormatError> {
     core_private::checked_fixed_width(values, width.get())?;
     let raw = pad_fixed_strings(values, width).0;
-    let datatype = Datatype::String {
-        size: width.get(),
-        padding: StringPadding::NullPad,
-        charset,
-    };
+    let datatype = Datatype::String(StringType::new(width, StringPadding::NullPad, charset));
     Ok((datatype, raw))
 }
 
@@ -220,11 +216,7 @@ fn fixed_string_value<S: AsRef<str>>(
 ) -> EncodedAttrValue {
     let (raw_data, width) = pad_fixed_strings(values, width.unwrap_or(NonZeroU32::MIN));
     EncodedAttrValue {
-        datatype: Datatype::String {
-            size: width.get(),
-            padding: StringPadding::NullPad,
-            charset,
-        },
+        datatype: Datatype::String(StringType::new(width, StringPadding::NullPad, charset)),
         dataspace,
         raw_data,
     }
@@ -240,11 +232,13 @@ fn fixed_string_array_value<S: AsRef<str>>(
 }
 
 fn make_vlen_ascii_char_sequence_type() -> Datatype {
-    Datatype::VariableLength(VariableLengthType::sequence(Datatype::String {
-        size: 1,
-        padding: StringPadding::NullTerminate,
-        charset: CharacterSet::Ascii,
-    }))
+    Datatype::VariableLength(VariableLengthType::sequence(Datatype::String(
+        StringType::new(
+            NonZeroU32::MIN,
+            StringPadding::NullTerminate,
+            CharacterSet::Ascii,
+        ),
+    )))
 }
 
 fn vlen_string_value(

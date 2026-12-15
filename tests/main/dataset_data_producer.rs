@@ -1,15 +1,15 @@
-use core::num::NonZeroU64;
+use core::num::{NonZeroU32, NonZeroU64};
 use core::panic::{RefUnwindSafe, UnwindSafe};
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hdf5_pure::{
-    AttrValue, CharacterSet, ComplexType, CompoundTypeBuilder, DatasetBlock, DatasetBuilder,
-    DatasetCreateProperties, DatasetDataProducer, Datatype, DeflateLevel, Error, File, FileBuilder,
-    FileSpaceSettings, FileSpaceStrategy, FinishedGroup, FloatingPointType, FormatError,
-    GroupBuilder, LengthWidth, LibVer, MaxExtent, OffsetWidth, PartialEdgeFiltering, ReferenceType,
-    ScaleOffset, StringPadding, VariableLengthType,
+    ArrayType, AttrValue, CharacterSet, ComplexType, CompoundTypeBuilder, DatasetBlock,
+    DatasetBuilder, DatasetCreateProperties, DatasetDataProducer, Datatype, DeflateLevel, Error,
+    File, FileBuilder, FileSpaceSettings, FileSpaceStrategy, FinishedGroup, FloatingPointType,
+    FormatError, GroupBuilder, LengthWidth, LibVer, MaxExtent, OffsetWidth, PartialEdgeFiltering,
+    ReferenceKind, ReferenceType, ScaleOffset, StringPadding, VariableLengthType,
 };
 use rstest::rstest;
 
@@ -559,20 +559,20 @@ impl DatasetDataProducer for RecordingBytesProducer {
 }
 
 #[test]
-fn with_data_producer_rejects_non_self_contained_and_zero_sized_datatypes_without_callbacks() {
+fn with_data_producer_rejects_non_self_contained_datatypes_without_callbacks() {
     let vl_string = Datatype::VariableLength(VariableLengthType::string(
         StringPadding::NullTerminate,
         CharacterSet::Utf8,
     ));
     let vl_seq = Datatype::VariableLength(VariableLengthType::sequence(hdf5_pure::make_i32_type()));
-    let obj_ref = Datatype::Reference {
-        size: 8,
-        ref_type: ReferenceType::Object,
-    };
-    let region_ref = Datatype::Reference {
-        size: 12,
-        ref_type: ReferenceType::DatasetRegion,
-    };
+    let obj_ref = Datatype::Reference(ReferenceType::new(
+        const { NonZeroU32::new(8).unwrap() },
+        ReferenceKind::Object,
+    ));
+    let region_ref = Datatype::Reference(ReferenceType::new(
+        const { NonZeroU32::new(12).unwrap() },
+        ReferenceKind::DatasetRegion,
+    ));
     let compound_vl = CompoundTypeBuilder::new()
         .i32_field("id")
         .field("text", vl_string.clone())
@@ -583,14 +583,8 @@ fn with_data_producer_rejects_non_self_contained_and_zero_sized_datatypes_withou
         .field("ptr", obj_ref.clone())
         .build()
         .unwrap();
-    let array_vl = Datatype::Array {
-        base_type: Box::new(compound_vl.clone()),
-        dimensions: vec![2],
-    };
-    let array_ref = Datatype::Array {
-        base_type: Box::new(region_ref.clone()),
-        dimensions: vec![2],
-    };
+    let array_vl = Datatype::Array(ArrayType::new(compound_vl.clone(), vec![2]).unwrap());
+    let array_ref = Datatype::Array(ArrayType::new(region_ref.clone(), vec![2]).unwrap());
 
     for datatype in [
         vl_string,
@@ -617,26 +611,6 @@ fn with_data_producer_rejects_non_self_contained_and_zero_sized_datatypes_withou
         assert_eq!(error, FormatError::DatasetProducerDatatypeUnsupported);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
-
-    let zero_string = Datatype::String {
-        size: 0,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Ascii,
-    };
-    let calls = Arc::new(AtomicUsize::new(0));
-    let mut builder = FileBuilder::new();
-    let error = builder
-        .create_dataset("z")
-        .with_data_producer(
-            zero_string,
-            &[4],
-            NonZeroU64::new(2).unwrap(),
-            Box::new(UncalledProducer(Arc::clone(&calls))),
-        )
-        .err()
-        .unwrap();
-    assert_eq!(error, FormatError::ZeroSizedDatatype { class: 3 });
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
 struct BuilderMutationCase {
@@ -827,10 +801,10 @@ fn incompatible_builder_modifiers_after_with_data_producer_fail_before_producer_
         },
         BuilderMutationCase {
             mutate: |b| {
-                b.with_dtype(Datatype::Reference {
-                    size: 8,
-                    ref_type: ReferenceType::Object,
-                });
+                b.with_dtype(Datatype::Reference(ReferenceType::new(
+                    const { NonZeroU32::new(8).unwrap() },
+                    ReferenceKind::Object,
+                )));
             },
             expected: FormatError::DatasetProducerSchemaMismatch,
         },

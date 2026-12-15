@@ -1,3 +1,5 @@
+use core::num::NonZeroU32;
+
 use hdf5_pure::DatasetBuilder;
 use hdf5_pure::Datatype;
 use hdf5_pure::Error;
@@ -7,6 +9,7 @@ use hdf5_pure::FormatError;
 use hdf5_pure::Layout;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::ScaleOffset;
+use hdf5_pure::StringType;
 use rstest::rstest;
 
 use super::support::{self, SchemaCreation};
@@ -190,8 +193,7 @@ fn schemas_reject_incompatible_settings(
 #[case::large_chunk(|schema: &mut DatasetBuilder| { schema.with_chunks(&[65_536, 65_536]); }, FormatError::InvalidChunkGeometry("chunk logical byte size exceeds the reader's single-chunk allocation limit"))]
 #[case::maximum_shape(|schema: &mut DatasetBuilder| { schema.with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()]); }, FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension"))]
 #[case::unlimited_dimensions(|schema: &mut DatasetBuilder| { schema.with_maxshape(&[MaxExtent::unlimited(), MaxExtent::unlimited()]); }, FormatError::InvalidChunkGeometry("at most one dimension of a maxshape may be unlimited; the chunk index for more than one is a version-2 B-tree, which this crate cannot write"))]
-#[case::zero_width_type(|schema: &mut DatasetBuilder| { schema.with_dtype(Datatype::String { size: 0, padding: hdf5_pure::StringPadding::NullPad, charset: hdf5_pure::CharacterSet::Ascii }); }, FormatError::ZeroSizedDatatype { class: 3 })]
-#[case::filter_type(|schema: &mut DatasetBuilder| { schema.with_dtype(Datatype::String { size: 4, padding: hdf5_pure::StringPadding::NullPad, charset: hdf5_pure::CharacterSet::Ascii }).with_scale_offset(ScaleOffset::Integer(0)); }, FormatError::FilterError("scale-offset requires an integer or floating-point scalar datatype with a definite (little/big endian) byte order".into()))]
+#[case::filter_type(|schema: &mut DatasetBuilder| { schema.with_dtype(Datatype::String(StringType::new(const { NonZeroU32::new(4).unwrap() }, hdf5_pure::StringPadding::NullPad, hdf5_pure::CharacterSet::Ascii))).with_scale_offset(ScaleOffset::Integer(0)); }, FormatError::FilterError("scale-offset requires an integer or floating-point scalar datatype with a definite (little/big endian) byte order".into()))]
 fn empty_resizable_schemas_reject_incompatible_settings_before_allocation(
     #[case] configure: fn(&mut DatasetBuilder),
     #[case] expected: FormatError,

@@ -64,18 +64,24 @@ fn retained_version_one_compound_preserves_all_inline_array_extent_slots(
         DatatypeMessage::new(DatatypeVersion::One, properties).unwrap(),
         message
     );
-    let field = Datatype::Array {
-        base_type: Box::new(Datatype::FixedPoint(FixedPointType::u8())),
-        dimensions: dimensions.to_vec(),
-    };
-    let expected = Datatype::Compound {
-        size,
-        members: vec![CompoundMember::new(
-            c"arr".into(),
-            u64::from(MEMBER_OFFSET),
-            field,
-        )],
-    };
+    let field = Datatype::Array(
+        hdf5_pure_core::ArrayType::new(
+            Datatype::FixedPoint(FixedPointType::u8()),
+            dimensions.to_vec(),
+        )
+        .unwrap(),
+    );
+    let expected = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            core::num::NonZeroU32::new(size).unwrap(),
+            vec![CompoundMember::new(
+                c"arr".into(),
+                u64::from(MEMBER_OFFSET),
+                field,
+            )],
+        )
+        .unwrap(),
+    );
     assert_eq!(message.to_datatype().unwrap(), expected);
     let (decoded, bytes_read) = read::Datatype::parse_prefix(&bytes).unwrap();
     assert_eq!((decoded.into_datatype(), bytes_read), (expected, consumed));
@@ -100,14 +106,17 @@ fn retained_version_one_scalar_preserves_inactive_extents() {
     };
     assert_eq!(members[0].shape().rank(), 0);
     assert_eq!(members[0].shape().extents(), extents);
-    let projected = Datatype::Compound {
-        size,
-        members: vec![CompoundMember::new(
-            c"arr".into(),
-            u64::from(MEMBER_OFFSET),
-            Datatype::FixedPoint(FixedPointType::u8()),
-        )],
-    };
+    let projected = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            core::num::NonZeroU32::new(size).unwrap(),
+            vec![CompoundMember::new(
+                c"arr".into(),
+                u64::from(MEMBER_OFFSET),
+                Datatype::FixedPoint(FixedPointType::u8()),
+            )],
+        )
+        .unwrap(),
+    );
     assert_eq!(message.to_datatype().unwrap(), projected);
     let (decoded, bytes_read) = read::Datatype::parse_prefix(&bytes).unwrap();
     assert_eq!((decoded.into_datatype(), bytes_read), (projected, consumed));
@@ -159,31 +168,40 @@ fn retained_version_two_compound_preserves_name_bytes_and_nested_versions() {
     )
     .unwrap();
     assert_eq!((message, consumed), (expected.clone(), length));
-    let projected = Datatype::Compound {
-        size,
-        members: vec![
-            CompoundMember::new(
-                c"abcdef\xff".into(),
-                u64::from(MEMBER_OFFSET),
-                Datatype::FixedPoint(FixedPointType::u8()),
-            ),
-            CompoundMember::new(
-                c"abcdefgh".into(),
-                0,
-                Datatype::Compound {
-                    size: 16,
-                    members: vec![CompoundMember::new(
-                        c"arr".into(),
-                        0,
-                        Datatype::Array {
-                            base_type: Box::new(Datatype::FixedPoint(FixedPointType::i32())),
-                            dimensions: vec![4],
-                        },
-                    )],
-                },
-            ),
-        ],
-    };
+    let projected = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            core::num::NonZeroU32::new(size).unwrap(),
+            vec![
+                CompoundMember::new(
+                    c"abcdef\xff".into(),
+                    u64::from(MEMBER_OFFSET),
+                    Datatype::FixedPoint(FixedPointType::u8()),
+                ),
+                CompoundMember::new(
+                    c"abcdefgh".into(),
+                    0,
+                    Datatype::Compound(
+                        hdf5_pure_core::CompoundType::new(
+                            const { core::num::NonZeroU32::new(16).unwrap() },
+                            vec![CompoundMember::new(
+                                c"arr".into(),
+                                0,
+                                Datatype::Array(
+                                    hdf5_pure_core::ArrayType::new(
+                                        Datatype::FixedPoint(FixedPointType::i32()),
+                                        vec![4],
+                                    )
+                                    .unwrap(),
+                                ),
+                            )],
+                        )
+                        .unwrap(),
+                    ),
+                ),
+            ],
+        )
+        .unwrap(),
+    );
     assert_eq!(expected.to_datatype().unwrap(), projected);
     let (decoded, bytes_read) = read::Datatype::parse_prefix(&bytes).unwrap();
     assert_eq!((decoded.into_datatype(), bytes_read), (projected, length));
@@ -357,19 +375,25 @@ fn retained_inline_array_uses_the_declared_source_descriptor_size(
     assert_eq!(consumed, bytes.len());
     assert_eq!(
         message.to_datatype().unwrap(),
-        Datatype::Compound {
-            size,
-            members: vec![CompoundMember::new(
-                c"arr".into(),
-                u64::from(offset),
-                Datatype::Array {
-                    base_type: Box::new(Datatype::VariableLength(VariableLengthType::sequence(
-                        Datatype::FixedPoint(FixedPointType::u8())
-                    ))),
-                    dimensions: vec![2],
-                }
-            )],
-        }
+        Datatype::Compound(
+            hdf5_pure_core::CompoundType::new(
+                core::num::NonZeroU32::new(size).unwrap(),
+                vec![CompoundMember::new(
+                    c"arr".into(),
+                    u64::from(offset),
+                    Datatype::Array(
+                        hdf5_pure_core::ArrayType::new(
+                            Datatype::VariableLength(VariableLengthType::sequence(
+                                Datatype::FixedPoint(FixedPointType::u8()),
+                            )),
+                            vec![2],
+                        )
+                        .unwrap(),
+                    ),
+                )],
+            )
+            .unwrap(),
+        )
     );
     let too_small = size - 1;
     let mut bytes = bytes;

@@ -1,11 +1,11 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
 use hdf5_pure::File;
+use hdf5_pure_core::{
+    ArrayType, Datatype, DatatypeByteOrder, FloatingPointType, MessageType, VariableLengthType,
+};
 #[cfg(feature = "__libhdf5-2")]
 use hdf5_pure_core::{ComplexType, MantissaNormalization};
-use hdf5_pure_core::{
-    Datatype, DatatypeByteOrder, FloatingPointType, MessageType, VariableLengthType,
-};
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{
@@ -53,10 +53,7 @@ fn datatype_array_complex_codecs_preserve_native_arrays(
             LibraryVersion::V110
         },
         datatype,
-        Datatype::Array {
-            base_type: Box::new(semantic),
-            dimensions: vec![2, 3],
-        },
+        Datatype::Array(ArrayType::new(semantic, vec![2, 3]).unwrap()),
     );
 }
 

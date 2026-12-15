@@ -1,6 +1,8 @@
+use core::num::NonZeroU32;
+
 use hdf5_pure::{
-    CharacterSet, Datatype, Error, File, FileBuilder, FillTime, FixedAscii, FormatError, H5Element,
-    StringPadding,
+    ArrayType, CharacterSet, Datatype, Error, File, FileBuilder, FillTime, FixedAscii, FormatError,
+    H5Element, StringPadding, StringType,
 };
 use rstest::rstest;
 
@@ -72,10 +74,10 @@ fn typed_ascii_preserves_elements_and_datatype<const N: usize>(
 
 #[rstest]
 #[case::wrong_width(ascii_type(3), "String")]
-#[case::utf8(Datatype::String { size: 2, padding: StringPadding::NullPad, charset: CharacterSet::Utf8 }, "String")]
-#[case::null_terminate(Datatype::String { size: 2, padding: StringPadding::NullTerminate, charset: CharacterSet::Ascii }, "String")]
-#[case::space_pad(Datatype::String { size: 2, padding: StringPadding::SpacePad, charset: CharacterSet::Ascii }, "String")]
-#[case::byte_array(Datatype::Array { base_type: Box::new(hdf5_pure::make_u8_type()), dimensions: vec![2] }, "Array")]
+#[case::utf8(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::NullPad, CharacterSet::Utf8)), "String")]
+#[case::null_terminate(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::NullTerminate, CharacterSet::Ascii)), "String")]
+#[case::space_pad(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::SpacePad, CharacterSet::Ascii)), "String")]
+#[case::byte_array(Datatype::Array(ArrayType::new(hdf5_pure::make_u8_type(), vec![2]).unwrap()), "Array")]
 #[case::numeric(hdf5_pure::make_u16_type(), "FixedPoint")]
 fn typed_ascii_rejects_incompatible_datatypes(
     #[case] datatype: Datatype,
@@ -210,11 +212,11 @@ fn ascii<const N: usize>(values: &[&str]) -> Vec<FixedAscii<N>> {
 }
 
 fn ascii_type(size: u32) -> Datatype {
-    Datatype::String {
-        size,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Ascii,
-    }
+    Datatype::String(StringType::new(
+        NonZeroU32::new(size).unwrap(),
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ))
 }
 
 fn assert_format_error(error: Error, expected: &FormatError) {

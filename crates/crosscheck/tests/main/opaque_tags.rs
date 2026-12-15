@@ -2,16 +2,19 @@
 
 #![cfg(feature = "libhdf5")]
 
+use core::num::NonZeroU32;
 use std::ffi::CStr;
 use std::ffi::CString;
 use std::path::Path;
 
+use hdf5_pure::ArrayType;
 use hdf5_pure::CompoundTypeBuilder;
 use hdf5_pure::Datatype;
 use hdf5_pure::Error;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FormatError;
 use hdf5_pure::LibVer;
+use hdf5_pure::OpaqueType;
 use hdf5_pure::RepackOptions;
 use libhdf5::Datatype as NativeDatatype;
 use libhdf5_sys::h5;
@@ -248,24 +251,24 @@ enum Shape {
 
 impl Shape {
     fn pure_type(self, tag: &[u8]) -> Datatype {
-        let base = Datatype::Opaque {
-            size: 4,
-            tag: tag.to_vec(),
-        };
+        let base = Datatype::Opaque(
+            hdf5_pure_core::__private::opaque_from_decoded(
+                const { NonZeroU32::new(4).unwrap() },
+                tag.to_vec(),
+            )
+            .unwrap(),
+        );
         match self {
-            Self::Array => Datatype::Array {
-                base_type: Box::new(base),
-                dimensions: vec![2],
-            },
+            Self::Array => Datatype::Array(ArrayType::new(base, vec![2]).unwrap()),
             Self::Compound => CompoundTypeBuilder::with_size(5)
                 .field("blob", 0, base)
                 .field(
                     "next",
                     4,
-                    Datatype::Opaque {
-                        size: 1,
-                        tag: b"NEXT".to_vec(),
-                    },
+                    Datatype::Opaque(
+                        OpaqueType::new(const { NonZeroU32::new(1).unwrap() }, b"NEXT".to_vec())
+                            .unwrap(),
+                    ),
                 )
                 .build()
                 .unwrap(),

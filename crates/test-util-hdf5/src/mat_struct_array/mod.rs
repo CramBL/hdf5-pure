@@ -23,6 +23,7 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
+use core::num::NonZeroU32;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
@@ -31,6 +32,8 @@ use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FloatingPointType;
 use hdf5_pure_core::MessageType;
+
+use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::StringPadding;
@@ -253,10 +256,10 @@ impl<'a> Observation<'a> {
         assert_eq!(dataset.shape().unwrap(), shape);
         assert_eq!(
             dataset.datatype().unwrap(),
-            Datatype::Reference {
-                size: 8,
-                ref_type: ReferenceType::Object
-            }
+            Datatype::Reference(ReferenceType::new(
+                const { NonZeroU32::new(8).unwrap() },
+                ReferenceKind::Object,
+            ))
         );
         assert!(dataset.attrs().unwrap().is_empty());
         self.attributes(path, &BTreeMap::new());
@@ -409,9 +412,9 @@ impl<'a> Observation<'a> {
 }
 
 fn ascii(size: u32) -> Datatype {
-    Datatype::String {
-        size,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Ascii,
-    }
+    Datatype::String(hdf5_pure_core::StringType::new(
+        NonZeroU32::new(size).unwrap(),
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ))
 }

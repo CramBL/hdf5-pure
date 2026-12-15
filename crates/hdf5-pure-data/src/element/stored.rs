@@ -6,7 +6,7 @@ use core::mem;
 use hdf5_pure_core::__private::FixedAsciiWidth;
 use hdf5_pure_core::{
     CharacterSet, Datatype, DatatypeByteOrder, FixedAscii, FixedPointType, FloatingPointType,
-    FormatError, StringPadding,
+    FormatError, StringPadding, StringType,
 };
 
 use crate::decode::NumericDecoder;
@@ -228,9 +228,9 @@ impl<const N: usize> StoredElement for FixedAscii<N> {
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
 fn ascii_datatype_for_width<const N: usize>(width: FixedAsciiWidth<N>) -> Datatype {
-    Datatype::String {
-        size: width.get().get(),
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Ascii,
-    }
+    Datatype::String(StringType::new(
+        width.get(),
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ))
 }

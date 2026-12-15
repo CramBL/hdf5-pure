@@ -142,24 +142,25 @@ fn compound_v1_sequence_member_fits_at_its_stored_size(
     let member = match shape {
         SequenceMemberShape::Scalar => sequence,
         SequenceMemberShape::ExplicitArray | SequenceMemberShape::ImplicitArray => {
-            Datatype::Array {
-                base_type: Box::new(sequence),
-                dimensions: vec![2],
-            }
+            Datatype::Array(hdf5_pure_core::ArrayType::new(sequence, vec![2]).unwrap())
         }
     };
     let (decoded, bytes_read) = read::Datatype::parse_prefix(&bytes).unwrap();
     assert_eq!(
         (decoded.into_datatype(), bytes_read),
         (
-            Datatype::Compound {
-                size: SEQUENCE_MEMBER_OFFSET + count * descriptor_size,
-                members: vec![CompoundMember::new(
-                    DatatypeMemberName::from(c"arr"),
-                    u64::from(SEQUENCE_MEMBER_OFFSET),
-                    member,
-                )],
-            },
+            Datatype::Compound(
+                hdf5_pure_core::CompoundType::new(
+                    core::num::NonZeroU32::new(SEQUENCE_MEMBER_OFFSET + count * descriptor_size)
+                        .unwrap(),
+                    vec![CompoundMember::new(
+                        DatatypeMemberName::from(c"arr"),
+                        u64::from(SEQUENCE_MEMBER_OFFSET),
+                        member,
+                    )],
+                )
+                .unwrap(),
+            ),
             bytes.len(),
         ),
     );
@@ -567,21 +568,24 @@ fn datatype_compound_codecs_preserve_member_name_bytes(
         MemberOffset::One,
         &fields,
     );
-    let expected = Datatype::Compound {
-        size,
-        members: fields
-            .iter()
-            .map(|field| {
-                CompoundMember::new(
-                    DatatypeMemberName::new(field.name).unwrap(),
-                    field.offset,
-                    read::Datatype::from_record(field.datatype)
-                        .unwrap()
-                        .into_datatype(),
-                )
-            })
-            .collect(),
-    };
+    let expected = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            core::num::NonZeroU32::new(size).unwrap(),
+            fields
+                .iter()
+                .map(|field| {
+                    CompoundMember::new(
+                        DatatypeMemberName::new(field.name).unwrap(),
+                        field.offset,
+                        read::Datatype::from_record(field.datatype)
+                            .unwrap()
+                            .into_datatype(),
+                    )
+                })
+                .collect(),
+        )
+        .unwrap(),
+    );
     let mut input = bytes.clone();
     input.push(0xff);
     let (message, consumed) = DatatypeMessage::parse_prefix(&input).unwrap();
@@ -674,19 +678,22 @@ fn canonical_encoding_preserves_legacy_compound_member_name_bytes(
         MemberOffset::One,
         &fields,
     );
-    let expected = Datatype::Compound {
-        size,
-        members: fields
-            .iter()
-            .map(|field| {
-                CompoundMember::new(
-                    DatatypeMemberName::new(field.name).unwrap(),
-                    field.offset,
-                    Datatype::FixedPoint(FixedPointType::u8()),
-                )
-            })
-            .collect(),
-    };
+    let expected = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            core::num::NonZeroU32::new(size).unwrap(),
+            fields
+                .iter()
+                .map(|field| {
+                    CompoundMember::new(
+                        DatatypeMemberName::new(field.name).unwrap(),
+                        field.offset,
+                        Datatype::FixedPoint(FixedPointType::u8()),
+                    )
+                })
+                .collect(),
+        )
+        .unwrap(),
+    );
     let (decoded, consumed) = read::Datatype::parse_prefix(&legacy).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(consumed, legacy.len());
@@ -900,24 +907,33 @@ fn datatype_compound_codecs_preserve_a_version_one_compound_in_a_version_three_c
             datatype: &child,
         }],
     );
-    let expected = Datatype::Compound {
-        size: 20,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"inner"),
-            4,
-            Datatype::Compound {
-                size: 16,
-                members: vec![CompoundMember::new(
-                    DatatypeMemberName::from(c"arr"),
-                    0,
-                    Datatype::Array {
-                        base_type: Box::new(Datatype::FixedPoint(FixedPointType::i32())),
-                        dimensions: vec![4],
-                    },
-                )],
-            },
-        )],
-    };
+    let expected = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            const { core::num::NonZeroU32::new(20).unwrap() },
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"inner"),
+                4,
+                Datatype::Compound(
+                    hdf5_pure_core::CompoundType::new(
+                        const { core::num::NonZeroU32::new(16).unwrap() },
+                        vec![CompoundMember::new(
+                            DatatypeMemberName::from(c"arr"),
+                            0,
+                            Datatype::Array(
+                                hdf5_pure_core::ArrayType::new(
+                                    Datatype::FixedPoint(FixedPointType::i32()),
+                                    vec![4],
+                                )
+                                .unwrap(),
+                            ),
+                        )],
+                    )
+                    .unwrap(),
+                ),
+            )],
+        )
+        .unwrap(),
+    );
     let (decoded, bytes_read) = read::Datatype::parse_prefix(&bytes).unwrap();
     assert_eq!(
         (decoded.into_datatype(), bytes_read),

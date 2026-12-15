@@ -14,6 +14,7 @@ use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::TraversalLimit;
@@ -1838,34 +1839,39 @@ impl UnreadableReference {
     fn into_fixture(self) -> (Datatype, Vec<u8>) {
         match self {
             Self::Compound => (
-                Datatype::Compound {
-                    size: 8,
-                    members: vec![CompoundMember::new(
-                        DatatypeMemberName::from(c"r"),
-                        4,
-                        Datatype::Reference {
-                            size: 8,
-                            ref_type: ReferenceType::Object,
-                        },
-                    )],
-                },
-                vec![0; 8],
+                Datatype::Compound(
+                    hdf5_pure_core::CompoundType::new(
+                        const { core::num::NonZeroU32::new(16).unwrap() },
+                        vec![CompoundMember::new(
+                            DatatypeMemberName::from(c"r"),
+                            0,
+                            Datatype::Reference(ReferenceType::new(
+                                const { core::num::NonZeroU32::new(16).unwrap() },
+                                ReferenceKind::Object,
+                            )),
+                        )],
+                    )
+                    .unwrap(),
+                ),
+                vec![0; 16],
             ),
             Self::VariableLength => (
-                Datatype::VariableLength(VariableLengthType::sequence(Datatype::Reference {
-                    size: 8,
-                    ref_type: ReferenceType::Object,
-                })),
+                Datatype::VariableLength(VariableLengthType::sequence(Datatype::Reference(
+                    ReferenceType::new(
+                        const { core::num::NonZeroU32::new(8).unwrap() },
+                        ReferenceKind::Object,
+                    ),
+                ))),
                 vec![0; 32],
             ),
             Self::Wide => {
                 let mut raw = vec![0; 16];
                 raw[..8].copy_from_slice(&300u64.to_le_bytes());
                 (
-                    Datatype::Reference {
-                        size: 16,
-                        ref_type: ReferenceType::Object,
-                    },
+                    Datatype::Reference(ReferenceType::new(
+                        const { core::num::NonZeroU32::new(16).unwrap() },
+                        ReferenceKind::Object,
+                    )),
                     raw,
                 )
             }
@@ -1877,10 +1883,10 @@ impl UnreadableReference {
 fn reference_attr(name: &str, address: u64) -> hdf5_pure_format::__private::AttributeMessage {
     let mut attr =
         crate::type_builders::build_attr_message(name, &AttrValue::U64(address)).unwrap();
-    attr.datatype = Datatype::Reference {
-        size: 8,
-        ref_type: hdf5_pure_core::ReferenceType::Object,
-    };
+    attr.datatype = Datatype::Reference(ReferenceType::new(
+        const { core::num::NonZeroU32::new(8).unwrap() },
+        ReferenceKind::Object,
+    ));
     assert_eq!(
         attr.raw_data,
         address.to_le_bytes(),

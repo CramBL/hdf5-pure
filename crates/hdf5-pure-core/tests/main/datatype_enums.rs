@@ -3,7 +3,7 @@ use core::hash::{Hash, Hasher};
 use std::hash::DefaultHasher;
 
 use hdf5_pure_core::{
-    CharacterSet, DatatypeByteOrder, ReferenceType, StringPadding, VariableLengthStringType,
+    CharacterSet, DatatypeByteOrder, ReferenceKind, StringPadding, VariableLengthStringType,
 };
 use rstest::rstest;
 
@@ -15,7 +15,7 @@ fn datatype_unit_enums_satisfy_copy_eq_and_hash_consistency() {
         StringPadding::SpacePad,
     ]);
     assert_copy_eq_hash(&[CharacterSet::Ascii, CharacterSet::Utf8]);
-    assert_copy_eq_hash(&[ReferenceType::Object, ReferenceType::DatasetRegion]);
+    assert_copy_eq_hash(&[ReferenceKind::Object, ReferenceKind::DatasetRegion]);
     assert_copy_eq_hash(&[
         DatatypeByteOrder::LittleEndian,
         DatatypeByteOrder::BigEndian,

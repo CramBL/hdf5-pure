@@ -132,9 +132,15 @@ fn assert_decode_error(bytes: &[u8], expected: FormatError) {
     Datatype::FloatingPoint(FloatingPointType::ieee754_binary32(DatatypeByteOrder::BigEndian))
 )]
 #[case::time(DatatypeProperties::Time(TimeType::new(4, DatatypeByteOrder::BigEndian, 24).unwrap()), Datatype::Time(TimeType::new(4, DatatypeByteOrder::BigEndian, 24).unwrap()))]
-#[case::string(DatatypeProperties::String { size: 7, padding: StringPadding::SpacePad, charset: CharacterSet::Utf8 }, Datatype::String { size: 7, padding: StringPadding::SpacePad, charset: CharacterSet::Utf8 })]
+#[case::string(
+    DatatypeProperties::String { size: 7, padding: StringPadding::SpacePad, charset: CharacterSet::Utf8 },
+    Datatype::String(hdf5_pure_core::StringType::new(const { core::num::NonZeroU32::new(7).unwrap() }, StringPadding::SpacePad, CharacterSet::Utf8))
+)]
 #[case::bitfield(DatatypeProperties::BitField(BitFieldType::new(4, DatatypeByteOrder::BigEndian, 3, 17).unwrap()), Datatype::BitField(BitFieldType::new(4, DatatypeByteOrder::BigEndian, 3, 17).unwrap()))]
-#[case::opaque(DatatypeProperties::Opaque { size: 3, tag: vec![0xff, b't'] }, Datatype::Opaque { size: 3, tag: vec![0xff, b't'] })]
+#[case::opaque(
+    DatatypeProperties::Opaque { size: 3, tag: vec![0xff, b't'] },
+    Datatype::Opaque(hdf5_pure_core::OpaqueType::new(const { core::num::NonZeroU32::new(3).unwrap() }, vec![0xff, b't']).unwrap())
+)]
 fn leaf_messages_retain_versions_and_properties(
     #[values(1, 2, 3, 4, 5)] raw: u8,
     #[case] properties: DatatypeProperties,
@@ -432,10 +438,13 @@ fn opaque_messages_retain_encodable_raw_tags(#[case] length: usize) {
     assert_eq!(message.properties(), &properties);
     assert_eq!(
         message.to_datatype().unwrap(),
-        Datatype::Opaque {
-            size: 1,
-            tag: vec![0xff; length]
-        }
+        Datatype::Opaque(
+            hdf5_pure_core::__private::opaque_from_decoded(
+                core::num::NonZeroU32::MIN,
+                vec![0xff; length],
+            )
+            .unwrap()
+        )
     );
 }
 
@@ -576,19 +585,25 @@ fn nested_messages_retain_each_containing_and_child_version() {
     assert_eq!(message.stored_size(OffsetWidth::Eight).unwrap(), 32);
     assert_eq!(
         message.to_datatype().unwrap(),
-        Datatype::Compound {
-            size: 32,
-            members: vec![CompoundMember::new(
-                DatatypeMemberName::from(c"values"),
-                0,
-                Datatype::Array {
-                    base_type: Box::new(Datatype::VariableLength(VariableLengthType::sequence(
-                        Datatype::FixedPoint(FixedPointType::i16())
-                    ))),
-                    dimensions: vec![2],
-                }
-            )],
-        }
+        Datatype::Compound(
+            hdf5_pure_core::CompoundType::new(
+                const { core::num::NonZeroU32::new(32).unwrap() },
+                vec![CompoundMember::new(
+                    DatatypeMemberName::from(c"values"),
+                    0,
+                    Datatype::Array(
+                        hdf5_pure_core::ArrayType::new(
+                            Datatype::VariableLength(VariableLengthType::sequence(
+                                Datatype::FixedPoint(FixedPointType::i16())
+                            )),
+                            vec![2],
+                        )
+                        .unwrap(),
+                    )
+                )],
+            )
+            .unwrap()
+        )
     );
 }
 
@@ -665,34 +680,36 @@ fn nested_containers_preserve_datatype_values_and_wire_versions() {
         16,
         &datatype::f64_le(),
     );
-    let expected = Datatype::Compound {
-        size: 56,
-        members: vec![
-            CompoundMember::new(
-                DatatypeMemberName::from(c"array"),
-                0,
-                Datatype::Array {
-                    base_type: Box::new(enumeration_datatype()),
-                    dimensions: vec![2, 3],
-                },
-            ),
-            CompoundMember::new(
-                DatatypeMemberName::from(c"sequence"),
-                24,
-                Datatype::VariableLength(VariableLengthType::sequence(integer_datatype())),
-            ),
-            CompoundMember::new(
-                DatatypeMemberName::from(c"complex"),
-                40,
-                Datatype::Complex(
-                    ComplexType::new(FloatingPointType::ieee754_binary64(
-                        DatatypeByteOrder::LittleEndian,
-                    ))
-                    .unwrap(),
+    let expected = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            const { core::num::NonZeroU32::new(56).unwrap() },
+            vec![
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"array"),
+                    0,
+                    Datatype::Array(
+                        hdf5_pure_core::ArrayType::new(enumeration_datatype(), vec![2, 3]).unwrap(),
+                    ),
                 ),
-            ),
-        ],
-    };
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"sequence"),
+                    24,
+                    Datatype::VariableLength(VariableLengthType::sequence(integer_datatype())),
+                ),
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"complex"),
+                    40,
+                    Datatype::Complex(
+                        ComplexType::new(FloatingPointType::ieee754_binary64(
+                            DatatypeByteOrder::LittleEndian,
+                        ))
+                        .unwrap(),
+                    ),
+                ),
+            ],
+        )
+        .unwrap(),
+    );
     let bytes = containers::compound(
         Version::Five.get(),
         [3, 0, 0],
@@ -755,10 +772,9 @@ fn semantic_parser_accepts_and_retained_parser_rejects_version_two_arrays() {
     assert_eq!(
         (decoded.into_datatype(), bytes_read),
         (
-            Datatype::Array {
-                base_type: Box::new(integer_datatype()),
-                dimensions: vec![2, 3],
-            },
+            Datatype::Array(
+                hdf5_pure_core::ArrayType::new(integer_datatype(), vec![2, 3]).unwrap(),
+            ),
             consumed
         )
     );

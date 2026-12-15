@@ -1473,13 +1473,14 @@ pub(crate) fn datatype_is_raw_appendable(dt: &Datatype) -> bool {
         }
         Datatype::Time(numeric) => numeric.byte_order() == DatatypeByteOrder::LittleEndian,
         Datatype::BitField(numeric) => numeric.byte_order() == DatatypeByteOrder::LittleEndian,
-        Datatype::String { .. } | Datatype::Opaque { .. } => true,
-        Datatype::Array { base_type, .. } => datatype_is_raw_appendable(base_type),
+        Datatype::String(_) | Datatype::Opaque(_) => true,
+        Datatype::Array(array) => datatype_is_raw_appendable(array.base_type()),
         Datatype::Enumeration(datatype) => datatype_is_raw_appendable(datatype.base_type()),
-        Datatype::Compound { members, .. } => members
+        Datatype::Compound(compound) => compound
+            .members()
             .iter()
             .all(|m| datatype_is_raw_appendable(m.datatype())),
-        Datatype::VariableLength(_) | Datatype::Reference { .. } | _ => false,
+        Datatype::VariableLength(_) | Datatype::Reference(_) | _ => false,
     }
 }
 

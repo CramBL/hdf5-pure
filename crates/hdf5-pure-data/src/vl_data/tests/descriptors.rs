@@ -98,33 +98,38 @@ fn checked_descriptors_enforce_element_and_payload_limits() {
 fn embedded_descriptor_extraction_groups_slots_and_preserves_offsets(#[case] offsets: OffsetWidth) {
     let ref_size = VariableLengthDescriptor::serialized_size(offsets);
     let widths = Widths::new(usize::from(offsets.get()), 8);
-    let datatype = Datatype::Compound {
-        size: (ref_size + 4 + ref_size) as u32,
-        members: vec![
-            CompoundMember::new(
-                DatatypeMemberName::new("label").unwrap(),
-                0,
-                Datatype::VariableLength(VariableLengthType::string(
-                    StringPadding::NullTerminate,
-                    CharacterSet::Utf8,
-                )),
-            ),
-            CompoundMember::new(
-                DatatypeMemberName::new("id").unwrap(),
-                ref_size as u64,
-                Datatype::FixedPoint(
-                    FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),
+    let datatype = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            core::num::NonZeroU32::new((ref_size + 4 + ref_size) as u32).unwrap(),
+            vec![
+                CompoundMember::new(
+                    DatatypeMemberName::new("label").unwrap(),
+                    0,
+                    Datatype::VariableLength(VariableLengthType::string(
+                        StringPadding::NullTerminate,
+                        CharacterSet::Utf8,
+                    )),
                 ),
-            ),
-            CompoundMember::new(
-                DatatypeMemberName::new("values").unwrap(),
-                (ref_size + 4) as u64,
-                Datatype::VariableLength(VariableLengthType::sequence(Datatype::FixedPoint(
-                    FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),
-                ))),
-            ),
-        ],
-    };
+                CompoundMember::new(
+                    DatatypeMemberName::new("id").unwrap(),
+                    ref_size as u64,
+                    Datatype::FixedPoint(
+                        FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32)
+                            .unwrap(),
+                    ),
+                ),
+                CompoundMember::new(
+                    DatatypeMemberName::new("values").unwrap(),
+                    (ref_size + 4) as u64,
+                    Datatype::VariableLength(VariableLengthType::sequence(Datatype::FixedPoint(
+                        FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32)
+                            .unwrap(),
+                    ))),
+                ),
+            ],
+        )
+        .unwrap(),
+    );
     let slots = hdf5_pure_format::__private::embedded_vlen_slots(&datatype, offsets)
         .unwrap()
         .unwrap();

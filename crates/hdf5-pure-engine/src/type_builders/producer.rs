@@ -404,12 +404,11 @@ fn emit_planned_data<W: ByteWriter>(
 
 #[cfg(test)]
 mod tests {
-    use alloc::boxed::Box;
     use alloc::vec;
     use core::num::NonZeroU64;
 
     use hdf5_pure_core::{
-        CharacterSet, Datatype, ReferenceType, StringPadding, VariableLengthType,
+        ArrayType, CharacterSet, Datatype, ReferenceKind, ReferenceType, VariableLengthType,
     };
 
     use crate::error::FormatError;
@@ -489,10 +488,10 @@ mod tests {
         let vl_seq =
             Datatype::VariableLength(VariableLengthType::sequence(type_builders::make_i32_type()));
         let obj_ref = type_builders::make_object_reference_type();
-        let region_ref = Datatype::Reference {
-            size: 12,
-            ref_type: ReferenceType::DatasetRegion,
-        };
+        let region_ref = Datatype::Reference(ReferenceType::new(
+            const { core::num::NonZeroU32::new(12).unwrap() },
+            ReferenceKind::DatasetRegion,
+        ));
         let compound_vl = CompoundTypeBuilder::new()
             .i32_field("id")
             .field("label", vl_string.clone())
@@ -503,14 +502,9 @@ mod tests {
             .field("target", obj_ref.clone())
             .build()
             .unwrap();
-        let array_of_compound_vl = Datatype::Array {
-            base_type: Box::new(compound_vl.clone()),
-            dimensions: vec![2],
-        };
-        let array_of_ref = Datatype::Array {
-            base_type: Box::new(region_ref.clone()),
-            dimensions: vec![3],
-        };
+        let array_of_compound_vl =
+            Datatype::Array(ArrayType::new(compound_vl.clone(), vec![2]).unwrap());
+        let array_of_ref = Datatype::Array(ArrayType::new(region_ref.clone(), vec![3]).unwrap());
 
         for datatype in [
             vl_string,
@@ -531,28 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn plan_rejects_zero_sized_datatypes_and_invalid_shapes() {
-        let zero_string = Datatype::String {
-            size: 0,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Ascii,
-        };
-        assert_eq!(
-            ContiguousProductionPlan::new(zero_string, &[1], NonZeroU64::new(1).unwrap())
-                .unwrap_err(),
-            FormatError::ZeroSizedDatatype { class: 3 }
-        );
-
-        let zero_array = Datatype::Array {
-            base_type: Box::new(type_builders::make_u8_type()),
-            dimensions: vec![0],
-        };
-        assert_eq!(
-            ContiguousProductionPlan::new(zero_array, &[1], NonZeroU64::new(1).unwrap())
-                .unwrap_err(),
-            FormatError::ZeroSizedDatatype { class: 10 }
-        );
-
+    fn plan_rejects_invalid_shapes() {
         let over_rank = vec![1u64; usize::from(MAX_DATASET_RANK) + 1];
         assert_eq!(
             ContiguousProductionPlan::new(

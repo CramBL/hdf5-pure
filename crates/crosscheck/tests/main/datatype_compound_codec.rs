@@ -1,11 +1,13 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
 use core::ffi::CStr;
+use core::num::NonZeroU32;
 
 use hdf5_pure::File;
 #[cfg(feature = "__libhdf5-2")]
 use hdf5_pure_core::ComplexType;
 use hdf5_pure_core::CompoundMember;
+use hdf5_pure_core::CompoundType;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::{
     Datatype, DatatypeByteOrder, FloatingPointType, MessageType, VariableLengthType,
@@ -220,21 +222,24 @@ impl Shape {
                 ))),
             ),
         };
-        Datatype::Compound {
-            size,
-            members: vec![
-                CompoundMember::new(
-                    DatatypeMemberName::from(c"first"),
-                    0,
-                    Datatype::FloatingPoint(component),
-                ),
-                CompoundMember::new(
-                    DatatypeMemberName::from(SECOND_MEMBER_NAME),
-                    u64::try_from(placement.offset()).unwrap(),
-                    child,
-                ),
-            ],
-        }
+        Datatype::Compound(
+            CompoundType::new(
+                NonZeroU32::new(size).unwrap(),
+                vec![
+                    CompoundMember::new(
+                        DatatypeMemberName::from(c"first"),
+                        0,
+                        Datatype::FloatingPoint(component),
+                    ),
+                    CompoundMember::new(
+                        DatatypeMemberName::from(SECOND_MEMBER_NAME),
+                        u64::try_from(placement.offset()).unwrap(),
+                        child,
+                    ),
+                ],
+            )
+            .unwrap(),
+        )
     }
 }
 

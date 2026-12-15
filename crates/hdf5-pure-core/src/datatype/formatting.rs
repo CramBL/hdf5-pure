@@ -30,25 +30,28 @@ impl fmt::Display for Datatype {
                 write_bit_span(f, size, 0, datatype.bit_precision())?;
                 write_byte_order(f, &datatype.byte_order())
             }
-            Self::String {
-                size,
-                padding,
-                charset,
-            } => write!(f, "string[{size}] {charset} {padding}"),
+            Self::String(datatype) => write!(
+                f,
+                "string[{}] {} {}",
+                datatype.size(),
+                datatype.charset(),
+                datatype.padding()
+            ),
             Self::BitField(datatype) => {
                 let size = datatype.size().get();
                 write!(f, "bitfield{}", bit_width(size))?;
                 write_bit_span(f, size, datatype.bit_offset(), datatype.bit_precision())?;
                 write_byte_order(f, &datatype.byte_order())
             }
-            Self::Opaque { size, tag } => {
-                write!(f, "opaque[{size}]")?;
-                if !tag.is_empty() {
-                    write!(f, " {}", QuotedBytes(tag))?;
+            Self::Opaque(datatype) => {
+                write!(f, "opaque[{}]", datatype.size())?;
+                if !datatype.tag().is_empty() {
+                    write!(f, " {}", QuotedBytes(datatype.tag()))?;
                 }
                 Ok(())
             }
-            Self::Compound { members, .. } => {
+            Self::Compound(datatype) => {
+                let members = datatype.members();
                 f.write_str("compound{")?;
                 for (i, member) in members.iter().take(DISPLAY_MAX_MEMBERS).enumerate() {
                     if i > 0 {
@@ -59,7 +62,7 @@ impl fmt::Display for Datatype {
                 display::write_elided(f, members.len().saturating_sub(DISPLAY_MAX_MEMBERS))?;
                 f.write_str("}")
             }
-            Self::Reference { ref_type, .. } => write!(f, "{ref_type}"),
+            Self::Reference(datatype) => write!(f, "{}", datatype.kind()),
             Self::Enumeration(datatype) => {
                 write!(f, "enum<{}>[", datatype.base_type())?;
                 let members = datatype.members();
@@ -72,16 +75,20 @@ impl fmt::Display for Datatype {
                 display::write_elided(f, members.len().saturating_sub(DISPLAY_MAX_MEMBERS))?;
                 f.write_str("]")
             }
-            Self::VariableLength(VariableLengthType::Sequence { element_type }) => {
-                write!(f, "vlen<{element_type}>")
+            Self::VariableLength(VariableLengthType::Sequence(sequence)) => {
+                write!(f, "vlen<{}>", sequence.element_type())
             }
             Self::VariableLength(VariableLengthType::String(string)) => {
                 write!(f, "vlen_string {}", string.charset())
             }
-            Self::Array {
-                base_type,
-                dimensions,
-            } => write!(f, "array<{base_type}, {}>", Dims(dimensions)),
+            Self::Array(datatype) => {
+                write!(
+                    f,
+                    "array<{}, {}>",
+                    datatype.base_type(),
+                    Dims(datatype.dimensions())
+                )
+            }
             Self::Complex(datatype) => {
                 write!(f, "complex<{}>", Self::FloatingPoint(datatype.component()))
             }

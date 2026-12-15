@@ -33,7 +33,7 @@ use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::ReferenceType;
+use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 #[cfg(test)]
@@ -6926,16 +6926,14 @@ the same commit to replace it",
         options: VlenStringReadOptions,
     ) -> Result<(Vec<data::VlByteObject>, usize), Error> {
         let datatype = self.datatype()?;
-        let Datatype::VariableLength(VariableLengthType::Sequence {
-            element_type: base_type,
-        }) = &datatype
-        else {
+        let Datatype::VariableLength(VariableLengthType::Sequence(sequence)) = &datatype else {
             return Err(FormatError::TypeMismatch {
                 expected: "non-string VariableLength",
                 actual: "non-VariableLength",
             }
             .into());
         };
+        let base_type = sequence.element_type();
         if data::is_vlen_string_datatype(&datatype) {
             return Err(FormatError::TypeMismatch {
                 expected: "non-string VariableLength",
@@ -7662,10 +7660,7 @@ the same commit to replace it",
         let dt = self.datatype()?;
         if !matches!(
             dt,
-            Datatype::Reference {
-                ref_type: ReferenceType::Object,
-                ..
-            }
+            Datatype::Reference(reference) if reference.kind() == ReferenceKind::Object
         ) {
             return Err(FormatError::TypeMismatch {
                 expected: "object reference",

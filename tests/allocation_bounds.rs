@@ -2444,11 +2444,11 @@ fn writing_large_attributes_has_bounded_allocations(
     if committed {
         builder.commit_datatype(
             "schema",
-            Datatype::String {
-                size: payload_len,
-                padding: StringPadding::NullPad,
-                charset: CharacterSet::Ascii,
-            },
+            Datatype::String(hdf5_pure::StringType::new(
+                core::num::NonZeroU32::new(payload_len).unwrap(),
+                StringPadding::NullPad,
+                CharacterSet::Ascii,
+            )),
         );
         builder.set_attr_committed("label", value.clone(), "schema");
     } else {

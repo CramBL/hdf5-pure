@@ -9,12 +9,14 @@
 //! the file stayed *readable*, resolving to a stale copy of the object, and only
 //! became unreadable once something reused the span.
 
+use core::num::NonZeroU32;
+
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FixedPointType;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
     AttrValue, CompoundTypeBuilder, Datatype, DatatypeByteOrder, File, FileBuilder,
-    FileSpaceStrategy, Group, Object, ReferenceType,
+    FileSpaceStrategy, Group, Object, ReferenceKind, ReferenceType,
 };
 
 use rstest::rstest;
@@ -241,10 +243,10 @@ fn a_reference_inside_a_compound_element_is_repointed() {
         .field(
             "target",
             0,
-            Datatype::Reference {
-                size: 8,
-                ref_type: ReferenceType::Object,
-            },
+            Datatype::Reference(ReferenceType::new(
+                const { NonZeroU32::new(8).unwrap() },
+                ReferenceKind::Object,
+            )),
         )
         .field(
             "index",

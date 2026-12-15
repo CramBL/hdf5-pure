@@ -9,9 +9,9 @@ use core::num::NonZeroU16;
 use hdf5_pure_core::__private;
 use hdf5_pure_core::__private::DatatypeOffsets;
 use hdf5_pure_core::{
-    BitFieldType, CharacterSet, ComplexType, CompoundMember, Datatype, DatatypeMemberName,
-    EnumMember, FixedPointType, FloatingPointType, FormatError, StringPadding, TimeType,
-    VariableLengthStringType, VariableLengthType,
+    ArrayType, BitFieldType, CharacterSet, ComplexType, CompoundMember, CompoundType, Datatype,
+    DatatypeMemberName, EnumMember, FixedPointType, FloatingPointType, FormatError, StringPadding,
+    StringType, TimeType, VariableLengthStringType, VariableLengthType,
 };
 
 use super::compound_layout::CompoundLayout;
@@ -315,30 +315,36 @@ impl DatatypeMessage {
                 size,
                 padding,
                 charset,
-            } => Datatype::String {
-                size: *size,
-                padding: *padding,
-                charset: *charset,
-            },
+            } => Datatype::String(StringType::new(
+                stored_size::positive_size(STRING_CLASS, *size)?,
+                *padding,
+                *charset,
+            )),
             DatatypeProperties::BitField(datatype) => Datatype::BitField(*datatype),
-            DatatypeProperties::Opaque { size, tag } => Datatype::Opaque {
-                size: *size,
-                tag: tag.clone(),
-            },
-            DatatypeProperties::Compound { size, members } => Datatype::Compound {
-                size: *size,
-                members: members
-                    .iter()
-                    .map(|member| member.to_datatype(None))
-                    .collect::<Result<_, FormatError>>()?,
-            },
-            DatatypeProperties::CompoundV1 { size, members } => Datatype::Compound {
-                size: *size,
-                members: members
-                    .iter()
-                    .map(|member| member.member.to_datatype(Some(member.shape)))
-                    .collect::<Result<_, FormatError>>()?,
-            },
+            DatatypeProperties::Opaque { size, tag } => {
+                Datatype::Opaque(__private::opaque_from_decoded(
+                    stored_size::positive_size(OPAQUE_CLASS, *size)?,
+                    tag.clone(),
+                )?)
+            }
+            DatatypeProperties::Compound { size, members } => {
+                Datatype::Compound(CompoundType::new(
+                    stored_size::positive_size(COMPOUND_CLASS, *size)?,
+                    members
+                        .iter()
+                        .map(|member| member.to_datatype(None))
+                        .collect::<Result<_, FormatError>>()?,
+                )?)
+            }
+            DatatypeProperties::CompoundV1 { size, members } => {
+                Datatype::Compound(CompoundType::new(
+                    stored_size::positive_size(COMPOUND_CLASS, *size)?,
+                    members
+                        .iter()
+                        .map(|member| member.member.to_datatype(Some(member.shape)))
+                        .collect::<Result<_, FormatError>>()?,
+                )?)
+            }
             DatatypeProperties::Enumeration { base_type, members } => {
                 let size = stored_size::positive_size(
                     ENUMERATION_CLASS,
@@ -368,10 +374,10 @@ impl DatatypeMessage {
             DatatypeProperties::Array {
                 base_type,
                 dimensions,
-            } => Datatype::Array {
-                base_type: Box::new(base_type.to_datatype()?),
-                dimensions: dimensions.clone(),
-            },
+            } => Datatype::Array(ArrayType::new(
+                base_type.to_datatype()?,
+                dimensions.clone(),
+            )?),
             DatatypeProperties::Complex { component } => {
                 let DatatypeProperties::FloatingPoint(component) = component.properties else {
                     return Err(FormatError::Internal(
@@ -568,7 +574,7 @@ impl DatatypeMessageMember {
     fn to_datatype(&self, shape: Option<CompoundV1Shape>) -> Result<CompoundMember, FormatError> {
         let datatype = self.datatype.to_datatype()?;
         let datatype = match shape {
-            Some(shape) => shape.into_datatype(datatype),
+            Some(shape) => shape.into_datatype(datatype)?,
             None => datatype,
         };
         Ok(CompoundMember::new(
@@ -612,7 +618,7 @@ impl CompoundV1Member {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::{Datatype, FixedPointType, FormatError};
+    /// use hdf5_pure_core::{ArrayType, Datatype, FixedPointType, FormatError};
     /// use hdf5_pure_format::__private::{
     ///     CompoundV1Member, CompoundV1Shape, DatatypeMessage, DatatypeMessageMember,
     ///     DatatypeProperties, DatatypeVersion,
@@ -628,15 +634,15 @@ impl CompoundV1Member {
     ///     DatatypeVersion::One,
     ///     DatatypeProperties::CompoundV1 { size: 3, members: vec![member] },
     /// )?;
-    /// let Datatype::Compound { members, .. } = compound.to_datatype()? else {
+    /// let Datatype::Compound(compound) = compound.to_datatype()? else {
     ///     unreachable!();
     /// };
     /// assert_eq!(
-    ///     members[0].datatype,
-    ///     Datatype::Array {
-    ///         base_type: Box::new(Datatype::FixedPoint(FixedPointType::u8())),
-    ///         dimensions: vec![3],
-    ///     },
+    ///     compound.members()[0].datatype(),
+    ///     &Datatype::Array(ArrayType::new(
+    ///         Datatype::FixedPoint(FixedPointType::u8()),
+    ///         vec![3],
+    ///     )?),
     /// );
     /// # Ok::<(), FormatError>(())
     /// ```

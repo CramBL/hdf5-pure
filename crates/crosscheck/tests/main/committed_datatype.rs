@@ -16,9 +16,15 @@
 //! finds is committed, which is the question no pure-Rust round trip can answer
 //! about itself.
 
+use core::num::NonZeroU32;
 use std::path::Path;
 
+use hdf5_pure::ArrayType;
 use hdf5_pure::CharacterSet;
+#[cfg(target_endian = "little")]
+use hdf5_pure::CompoundMember;
+#[cfg(target_endian = "little")]
+use hdf5_pure::CompoundType;
 #[cfg(target_endian = "little")]
 use hdf5_pure::CompoundTypeBuilder;
 use hdf5_pure::FileBuilder;
@@ -26,6 +32,7 @@ use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FixedPointType;
 use hdf5_pure::StringPadding;
+use hdf5_pure::StringType;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::VariableLengthStringType;
 use hdf5_pure::VariableLengthType;
@@ -744,11 +751,13 @@ fn a_committed_char_sequence_attribute_on_a_dataset_stays_committed_across_a_rep
     let dir = tempfile::tempdir().unwrap();
     let (src, dst) = (dir.path().join("src.h5"), dir.path().join("dst.h5"));
     let mut builder = hdf5_pure::FileBuilder::new();
-    let char_sequence = Datatype::VariableLength(VariableLengthType::sequence(Datatype::String {
-        size: 1,
-        padding: StringPadding::NullTerminate,
-        charset: CharacterSet::Ascii,
-    }));
+    let char_sequence = Datatype::VariableLength(VariableLengthType::sequence(Datatype::String(
+        StringType::new(
+            const { NonZeroU32::new(1).unwrap() },
+            StringPadding::NullTerminate,
+            CharacterSet::Ascii,
+        ),
+    )));
     builder.commit_datatype("fields", char_sequence);
     builder
         .create_dataset("data")
@@ -1507,13 +1516,17 @@ fn nested_committed_datatypes_preserve_metadata_through_repack(
 fn nested_committed_datatype_mismatch_reports_the_dataset() {
     let mut builder = FileBuilder::new();
     builder.commit_datatype("record", nested_record_type());
-    let Datatype::Compound { mut members, size } = nested_record_type() else {
+    let Datatype::Compound(compound) = nested_record_type() else {
         panic!("expected compound fixture");
     };
-    members[1].datatype = hdf5_pure::make_u32_type();
+    let mut members = compound.members().to_vec();
+    let tail_name = members[1].name().clone();
+    let tail_offset = members[1].byte_offset();
+    members[1] = CompoundMember::new(tail_name, tail_offset, hdf5_pure::make_u32_type());
+    let mismatched = Datatype::Compound(CompoundType::new(compound.size(), members).unwrap());
     builder
         .create_dataset("typed")
-        .with_raw_data(Datatype::Compound { members, size }, vec![0; 20], 1)
+        .with_raw_data(mismatched, vec![0; 20], 1)
         .with_committed_datatype("record");
     let error = builder.finish().unwrap_err();
     let Error::Format(actual) = error else {
@@ -1538,18 +1551,12 @@ struct NestedRecord {
 
 #[cfg(target_endian = "little")]
 fn nested_record_type() -> Datatype {
-    let inner = Datatype::Array {
-        base_type: Box::new(hdf5_pure::make_i32_type()),
-        dimensions: vec![2],
-    };
+    let inner = Datatype::Array(ArrayType::new(hdf5_pure::make_i32_type(), vec![2]).unwrap());
     CompoundTypeBuilder::with_size(20)
         .field(
             "values",
             0,
-            Datatype::Array {
-                base_type: Box::new(inner),
-                dimensions: vec![2],
-            },
+            Datatype::Array(ArrayType::new(inner, vec![2]).unwrap()),
         )
         .field("tail", 16, hdf5_pure::make_i32_type())
         .build()

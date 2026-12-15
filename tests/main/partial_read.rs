@@ -1,5 +1,6 @@
 //! Dataset region and row-window reads across layouts and reader backends.
 
+use core::num::NonZeroU32;
 use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -13,6 +14,7 @@ use hdf5_pure::FormatError;
 use hdf5_pure::ReadSeekSource;
 use hdf5_pure::Source;
 use hdf5_pure::StringPadding;
+use hdf5_pure::StringType;
 use hdf5_pure::UserblockSize;
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
@@ -248,11 +250,11 @@ fn scalar_0d_is_a_single_row() {
 fn fixed_length_strings_window() {
     // Fixed-length strings decode straight from the raw window (the bounded path).
     let (buffered, streaming, _dir) = on_both_backends(|b| {
-        let dtype = Datatype::String {
-            size: 4,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Utf8,
-        };
+        let dtype = Datatype::String(StringType::new(
+            const { NonZeroU32::new(4).unwrap() },
+            StringPadding::NullPad,
+            CharacterSet::Utf8,
+        ));
         let mut bytes = Vec::new();
         for value in ["ab", "cde", "f", "ghij"] {
             let mut element = value.as_bytes().to_vec();

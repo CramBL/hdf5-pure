@@ -171,10 +171,9 @@ impl ElementLayout {
                 VariableLengthDescriptor::serialized_size(offsets),
                 ElementKind::Reference,
             ),
-            Datatype::Array {
-                base_type,
-                dimensions,
-            } => {
+            Datatype::Array(array) => {
+                let base_type = array.base_type();
+                let dimensions = array.dimensions();
                 let base = Self::new(base_type, offsets)?;
                 let count = dimensions.iter().try_fold(1u64, |count, &dimension| {
                     count
@@ -212,20 +211,21 @@ impl ElementLayout {
                 };
                 (source_size, target_size, kind)
             }
-            Datatype::Compound { size, members } => {
+            Datatype::Compound(compound) => {
+                let size = compound.size().get();
                 let mut fields = Vec::new();
-                for member in members {
+                for member in compound.members() {
                     let field = Self::new(member.datatype(), offsets)?;
                     if member
                         .byte_offset()
                         .checked_add(field.source_size.to_u64())
-                        .is_none_or(|end| end > u64::from(*size))
+                        .is_none_or(|end| end > u64::from(size))
                     {
                         return Err(FormatError::CompoundFieldOutOfBounds {
                             name: member.name().clone(),
                             offset: member.byte_offset(),
                             field_size: member.datatype().type_size(),
-                            compound_size: *size,
+                            compound_size: size,
                         });
                     }
                     if field.has_references() {
@@ -238,10 +238,10 @@ impl ElementLayout {
             Datatype::FixedPoint(_)
             | Datatype::FloatingPoint(_)
             | Datatype::Time(_)
-            | Datatype::String { .. }
+            | Datatype::String(_)
             | Datatype::BitField(_)
-            | Datatype::Opaque { .. }
-            | Datatype::Reference { .. }
+            | Datatype::Opaque(_)
+            | Datatype::Reference(_)
             | Datatype::Enumeration(_)
             | Datatype::Complex(_)
             | _ => {
@@ -421,17 +421,19 @@ mod tests {
         #[case] offsets: OffsetWidth,
         #[case] reference_size: usize,
     ) {
-        let datatype = Datatype::Compound {
-            size: 64,
-            members: vec![CompoundMember::new(
-                DatatypeMemberName::from(c"strings"),
-                8,
-                Datatype::Array {
-                    base_type: Box::new(string_type()),
-                    dimensions: vec![2],
-                },
-            )],
-        };
+        let datatype = Datatype::Compound(
+            hdf5_pure_core::CompoundType::new(
+                const { core::num::NonZeroU32::new(64).unwrap() },
+                vec![CompoundMember::new(
+                    DatatypeMemberName::from(c"strings"),
+                    8,
+                    Datatype::Array(
+                        hdf5_pure_core::ArrayType::new(string_type(), vec![2]).unwrap(),
+                    ),
+                )],
+            )
+            .unwrap(),
+        );
         let mut raw = vec![0xcc; 64];
         raw[8..24].copy_from_slice(&global_heap::reference(2, 0, 2, Widths::EIGHT));
         raw[24..40].copy_from_slice(&global_heap::reference(3, 0, 1, Widths::EIGHT));
@@ -479,10 +481,8 @@ mod tests {
 
     #[test]
     fn narrowing_compacts_reference_arrays_in_place() {
-        let datatype = Datatype::Array {
-            base_type: Box::new(string_type()),
-            dimensions: vec![3],
-        };
+        let datatype =
+            Datatype::Array(hdf5_pure_core::ArrayType::new(string_type(), vec![3]).unwrap());
         let mut raw = [
             global_heap::reference(1, 0, 1, Widths::EIGHT),
             global_heap::reference(0, 0, 0, Widths::EIGHT),

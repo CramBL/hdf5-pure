@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Datatype` implements `From` for each of its twelve variant payload types, and `Datatype` and
+  the related compound, enumeration, and variable-length types implement `Eq`.
+- `EnumMember::from_bytes` constructs an enumeration member from a byte slice, storing values up
+  to eight bytes inline.
+- `FormatError::InvalidArrayRank` reports an array datatype with an invalid rank.
 - `FixedPointType::signed` reports whether a fixed-point datatype uses two's complement
   representation ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - `FloatingPointType::f32` and the matching `const` IEEE 754 floating-point and native complex
@@ -77,6 +82,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `CompoundType` is renamed to `H5Compound`, and `CompoundField` to
+  `H5CompoundField`.
+- **Breaking:** `Datatype` wraps its string, opaque, compound, reference, and array variants and
+  variable-length sequences in validated payload structs.
+- **Breaking:** The `ReferenceType` enum is renamed to `ReferenceKind`.
+- **Breaking:** `CompoundMember` and the enumeration member type replace their public fields
+  with accessors.
 - **Breaking:** `FixedPointLayout::bit_precision` and the floating-point layout precision accessor
   replace `u16` with `NonZeroU16` ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - **Breaking:** `VariableLengthStringType::padding` and the character-set accessor replace

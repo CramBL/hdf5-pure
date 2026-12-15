@@ -26,9 +26,10 @@ fn staged(builder: &DatasetBuilder) -> (Datatype, Vec<u8>) {
 /// The payload must contain `count * width` bytes.
 fn declared_width(builder: &DatasetBuilder, count: usize) -> u32 {
     let (dt, raw) = staged(builder);
-    let Datatype::String { size, .. } = dt else {
+    let Datatype::String(string) = dt else {
         panic!("expected a string datatype, got {dt:?}");
     };
+    let size = string.size().get();
     assert_eq!(
         raw.len(),
         size as usize * count,
@@ -150,14 +151,11 @@ fn each_entry_point_declares_its_own_charset_and_null_padding() {
     for (stage, expected) in cases {
         let mut b = DatasetBuilder::new("d");
         stage(&mut b).unwrap();
-        let Datatype::String {
-            padding, charset, ..
-        } = staged(&b).0
-        else {
+        let Datatype::String(string) = staged(&b).0 else {
             panic!("expected a string datatype");
         };
-        assert_eq!(charset, expected);
-        assert_eq!(padding, StringPadding::NullPad);
+        assert_eq!(string.charset(), expected);
+        assert_eq!(string.padding(), StringPadding::NullPad);
     }
 }
 
@@ -241,17 +239,12 @@ fn a_declared_attribute_width_reaches_the_message_and_the_bytes() {
     ];
     for (value, expected_charset, expected_space, count) in cases {
         let message = super::super::build_attr_message("a", &value).unwrap();
-        let Datatype::String {
-            size,
-            padding,
-            charset,
-        } = message.datatype.clone()
-        else {
+        let Datatype::String(string) = message.datatype.clone() else {
             panic!("expected a string datatype for {value:?}");
         };
-        assert_eq!(size, 64, "{value:?}");
-        assert_eq!(charset, expected_charset, "{value:?}");
-        assert_eq!(padding, StringPadding::NullPad, "{value:?}");
+        assert_eq!(string.size().get(), 64, "{value:?}");
+        assert_eq!(string.charset(), expected_charset, "{value:?}");
+        assert_eq!(string.padding(), StringPadding::NullPad, "{value:?}");
         assert_eq!(message.dataspace.space_type(), expected_space, "{value:?}");
         assert_eq!(message.raw_data.len(), 64 * count, "{value:?}");
         assert_eq!(&message.raw_data[..2], b"ok", "{value:?}");
@@ -266,12 +259,12 @@ fn a_declared_attribute_width_reaches_the_message_and_the_bytes() {
 fn a_plain_attribute_takes_the_content_width_and_a_sized_one_keeps_its_slot() {
     let shrunk =
         super::super::build_attr_message("a", &AttrValue::AsciiString("x".into())).unwrap();
-    assert!(matches!(shrunk.datatype, Datatype::String { size: 1, .. }));
+    assert!(matches!(shrunk.datatype, Datatype::String(string) if string.size().get() == 1));
 
     let kept =
         super::super::build_attr_message("a", &AttrValue::ascii_string_sized("x", 5).unwrap())
             .unwrap();
-    assert!(matches!(kept.datatype, Datatype::String { size: 5, .. }));
+    assert!(matches!(kept.datatype, Datatype::String(string) if string.size().get() == 5));
 }
 
 #[rstest::rstest]

@@ -639,11 +639,11 @@ fn finalize(attrs: write::DenseAttrs) -> DenseAttrPlan {
 fn attribute(index: usize, size: u32) -> AttributeMessage {
     AttributeMessage {
         name: format!("attribute_{index}"),
-        datatype: Datatype::String {
-            size,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Ascii,
-        },
+        datatype: Datatype::String(hdf5_pure_core::StringType::new(
+            core::num::NonZeroU32::new(size).unwrap(),
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        )),
         dataspace: Dataspace::scalar(),
         raw_data: vec![b'y'; size as usize],
         datatype_location: DatatypeLocation::Inline,

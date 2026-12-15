@@ -102,15 +102,21 @@ fn semantic_parser_accepts_nested_arrays_with_two_byte_heap_addresses() {
         &sequence.build(),
     );
     let body = datatype::array(Version::Five.get(), [0; 3], size * 6, 1, &[3], &inner);
-    let expected = Datatype::Array {
-        base_type: Box::new(Datatype::Array {
-            base_type: Box::new(Datatype::VariableLength(VariableLengthType::sequence(
-                Datatype::FixedPoint(FixedPointType::u8()),
-            ))),
-            dimensions: vec![2],
-        }),
-        dimensions: vec![3],
-    };
+    let expected = Datatype::Array(
+        hdf5_pure_core::ArrayType::new(
+            Datatype::Array(
+                hdf5_pure_core::ArrayType::new(
+                    Datatype::VariableLength(VariableLengthType::sequence(Datatype::FixedPoint(
+                        FixedPointType::u8(),
+                    ))),
+                    vec![2],
+                )
+                .unwrap(),
+            ),
+            vec![3],
+        )
+        .unwrap(),
+    );
 
     let (decoded, bytes_read) = read::Datatype::parse_prefix(&body).unwrap();
     assert_eq!(

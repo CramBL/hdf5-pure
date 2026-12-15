@@ -3,10 +3,10 @@
 use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
-use core::num::NonZeroUsize;
+use core::num::{NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::{
-    CompoundMember, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
+    CompoundMember, CompoundType, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
     FloatingPointType, FormatError, H5Compound,
 };
 use hdf5_pure_format::__private::Narrow;
@@ -68,13 +68,13 @@ pub fn decode_compound_slice<T: H5Compound>(
 /// [`FormatError::ValueTooLargeForPlatform`] if its size exceeds [`usize::MAX`], or
 /// [`FormatError::InvalidCompoundSize`] if its size is zero.
 pub fn require_compound_size(datatype: &Datatype) -> Result<NonZeroUsize, FormatError> {
-    let Datatype::Compound { size, .. } = datatype else {
+    let Datatype::Compound(compound) = datatype else {
         return Err(FormatError::TypeMismatch {
             expected: "Compound",
             actual: "non-Compound",
         });
     };
-    let element_size = size.to_usize()?;
+    let element_size = compound.size().get().to_usize()?;
     NonZeroUsize::new(element_size).ok_or(FormatError::InvalidCompoundSize)
 }
 
@@ -108,20 +108,28 @@ pub fn encode_complex_pairs<T: ComplexComponent>(data: &[(T, T)]) -> (Datatype, 
     (complex_pair_datatype::<T>(), raw)
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "ComplexComponent is sealed to 1..=8-byte numeric primitives so two disjoint fields at 0 and width always form a valid compound"
+)]
 fn complex_pair_datatype<T: ComplexComponent>() -> Datatype {
     let component = T::datatype();
     let width = component.type_size();
-    Datatype::Compound {
-        size: width * 2,
-        members: vec![
-            CompoundMember::new(DatatypeMemberName::from(c"real"), 0, component.clone()),
-            CompoundMember::new(
-                DatatypeMemberName::from(c"imag"),
-                u64::from(width),
-                component,
-            ),
-        ],
-    }
+    let size = NonZeroU32::new(width * 2).expect("complex component size is nonzero");
+    Datatype::Compound(
+        CompoundType::new(
+            size,
+            vec![
+                CompoundMember::new(DatatypeMemberName::from(c"real"), 0, component.clone()),
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"imag"),
+                    u64::from(width),
+                    component,
+                ),
+            ],
+        )
+        .expect("real and imag fields are distinct and disjoint within twice the component width"),
+    )
 }
 
 mod complex_component {
@@ -202,25 +210,11 @@ mod tests {
     }
 
     #[test]
-    fn encode_slice_rejects_non_compound_and_zero_size_datatypes() {
+    fn encode_slice_rejects_non_compound_datatype() {
         struct NonCompound;
         impl H5Compound for NonCompound {
             fn datatype() -> Result<Datatype, FormatError> {
                 Ok(Datatype::FixedPoint(FixedPointType::i32()))
-            }
-            fn encode(&self, _output: &mut Vec<u8>) {}
-            fn decode(_datatype: &Datatype, _bytes: &[u8]) -> Result<Self, FormatError> {
-                Ok(Self)
-            }
-        }
-
-        struct ZeroSizeCompound;
-        impl H5Compound for ZeroSizeCompound {
-            fn datatype() -> Result<Datatype, FormatError> {
-                Ok(Datatype::Compound {
-                    size: 0,
-                    members: Vec::new(),
-                })
             }
             fn encode(&self, _output: &mut Vec<u8>) {}
             fn decode(_datatype: &Datatype, _bytes: &[u8]) -> Result<Self, FormatError> {
@@ -234,10 +228,6 @@ mod tests {
                 expected: "Compound",
                 actual: "non-Compound",
             }
-        );
-        assert_eq!(
-            compound::encode_compound_slice(&[ZeroSizeCompound]).unwrap_err(),
-            FormatError::InvalidCompoundSize
         );
     }
 
@@ -279,15 +269,6 @@ mod tests {
             }
         );
 
-        let zero_compound = Datatype::Compound {
-            size: 0,
-            members: Vec::new(),
-        };
-        assert_eq!(
-            compound::decode_compound_slice::<(i32,)>(&zero_compound, &[]).unwrap_err(),
-            FormatError::InvalidCompoundSize
-        );
-
         let datatype = <(i32, i16)>::datatype().unwrap();
         assert_eq!(
             compound::decode_compound_slice::<(i32, i16)>(&datatype, &[0; 7]).unwrap_err(),
@@ -305,10 +286,11 @@ mod tests {
         let width = mem::size_of::<T>();
         let (datatype, raw) = compound::encode_complex_pairs(pairs);
         assert_eq!(datatype, super::complex_pair_datatype::<T>());
-        let Datatype::Compound { size, members } = &datatype else {
+        let Datatype::Compound(compound) = &datatype else {
             panic!("expected compound datatype, got {datatype:?}");
         };
-        assert_eq!(*size, (width * 2) as u32);
+        let members = compound.members();
+        assert_eq!(compound.size().get(), (width * 2) as u32);
         assert_eq!(members.len(), 2);
         assert_eq!(members[0].name().as_bytes(), b"real");
         assert_eq!(members[0].byte_offset(), 0);

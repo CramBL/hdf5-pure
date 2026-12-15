@@ -48,9 +48,10 @@ assert_eq!(back, records);
 # builder.create_dataset("records").with_compound_values(&records)?;
 # let file = File::from_bytes(builder.finish()?)?;
 let dtype = file.dataset("records")?.datatype()?;
-let Datatype::Compound { members, .. } = dtype else {
+let Datatype::Compound(compound) = dtype else {
     unreachable!();
 };
+let members = compound.members();
 assert_eq!(members[0].name().as_bytes(), b"0");
 assert_eq!(members[1].byte_offset(), 1);
 
@@ -72,7 +73,7 @@ let datatype = CompoundTypeBuilder::with_size(16)
     .i32_field("id", 0)
     .f64_field("value", 8)
     .build()?;
-# assert!(matches!(datatype, hdf5_pure::Datatype::Compound { size: 16, .. }));
+# assert!(matches!(datatype, hdf5_pure::Datatype::Compound(ref c) if c.size().get() == 16));
 # Ok::<(), hdf5_pure::FormatError>(())
 ```
 

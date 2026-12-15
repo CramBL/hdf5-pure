@@ -100,7 +100,22 @@ fn core_types_keep_their_original_paths() {
     let _: Option<hdf5_pure::FixedPointLayout> = None::<hdf5_pure_core::FixedPointLayout>;
     let _: Option<hdf5_pure::FloatingPointLayout> = None::<hdf5_pure_core::FloatingPointLayout>;
     let _: Option<hdf5_pure::DatatypeByteOrder> = None::<hdf5_pure_core::DatatypeByteOrder>;
+    let _: Option<hdf5_pure::StringType> = None::<hdf5_pure_core::StringType>;
+    let _: Option<hdf5_pure::StringType> = None::<hdf5_pure_format::StringType>;
+    let _: Option<hdf5_pure::OpaqueType> = None::<hdf5_pure_core::OpaqueType>;
+    let _: Option<hdf5_pure::OpaqueType> = None::<hdf5_pure_format::OpaqueType>;
+    let _: Option<hdf5_pure::CompoundType> = None::<hdf5_pure_core::CompoundType>;
+    let _: Option<hdf5_pure::CompoundType> = None::<hdf5_pure_format::CompoundType>;
+    let _: Option<hdf5_pure::ReferenceKind> = None::<hdf5_pure_core::ReferenceKind>;
+    let _: Option<hdf5_pure::ReferenceKind> = None::<hdf5_pure_format::ReferenceKind>;
     let _: Option<hdf5_pure::ReferenceType> = None::<hdf5_pure_core::ReferenceType>;
+    let _: Option<hdf5_pure::ReferenceType> = None::<hdf5_pure_format::ReferenceType>;
+    let _: Option<hdf5_pure::ArrayType> = None::<hdf5_pure_core::ArrayType>;
+    let _: Option<hdf5_pure::ArrayType> = None::<hdf5_pure_format::ArrayType>;
+    let _: Option<hdf5_pure::VariableLengthSequenceType> =
+        None::<hdf5_pure_core::VariableLengthSequenceType>;
+    let _: Option<hdf5_pure::VariableLengthSequenceType> =
+        None::<hdf5_pure_format::VariableLengthSequenceType>;
     let _: Option<hdf5_pure::CharacterSet> = None::<hdf5_pure_core::CharacterSet>;
     let _: Option<hdf5_pure::StringPadding> = None::<hdf5_pure_core::StringPadding>;
     let _: Option<Dataspace> = None::<hdf5_pure_core::Dataspace>;
@@ -213,11 +228,11 @@ fn existing_error_signatures_and_shapes_compile() {
     fn display_and_clone<T: core::fmt::Display + Clone>(value: &T) -> String {
         value.clone().to_string()
     }
-    let datatype = Datatype::String {
-        size: 4,
-        padding: hdf5_pure::StringPadding::NullPad,
-        charset: hdf5_pure::CharacterSet::Utf8,
-    };
+    let datatype = Datatype::String(hdf5_pure::StringType::new(
+        const { NonZeroU32::new(4).unwrap() },
+        hdf5_pure::StringPadding::NullPad,
+        hdf5_pure::CharacterSet::Utf8,
+    ));
     assert_eq!(element_size(&datatype).unwrap().get(), datatype.type_size());
     assert_eq!(display_and_clone(&datatype), "string[4] utf8 null-pad");
     let fixed = FixedPointType::i16().layout();
@@ -237,8 +252,8 @@ fn existing_error_signatures_and_shapes_compile() {
         hdf5_pure_core::DatatypeByteOrder::BigEndian
     );
     assert_eq!(
-        hdf5_pure::ReferenceType::Object,
-        hdf5_pure_core::ReferenceType::Object
+        hdf5_pure::ReferenceKind::Object,
+        hdf5_pure_core::ReferenceKind::Object
     );
     assert_eq!(
         hdf5_pure::StringPadding::SpacePad,

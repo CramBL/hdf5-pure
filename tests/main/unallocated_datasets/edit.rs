@@ -1,3 +1,5 @@
+use core::num::NonZeroU32;
+
 use hdf5_pure::AttrValue;
 use hdf5_pure::DatasetBuilder;
 use hdf5_pure::Datatype;
@@ -8,6 +10,7 @@ use hdf5_pure::FillTime;
 use hdf5_pure::FormatError;
 use hdf5_pure::Layout;
 use hdf5_pure::MaxExtent;
+use hdf5_pure::StringType;
 use rstest::rstest;
 
 use super::support;
@@ -98,8 +101,7 @@ fn edited_schemas_reject_unrepresentable_shapes(
 #[case::large_chunk(|schema: &mut DatasetBuilder| { schema.with_dtype(hdf5_pure::make_u8_type()).with_chunks(&[65_536, 65_536]); }, Error::Format(FormatError::InvalidChunkGeometry("chunk logical byte size exceeds the reader's single-chunk allocation limit")))]
 #[case::maximum_shape(|schema: &mut DatasetBuilder| { schema.with_maxshape(&[MaxExtent::fixed(2).unwrap(), MaxExtent::fixed(4).unwrap()]); }, Error::Format(FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension")))]
 #[case::scalar_chunk(|schema: &mut DatasetBuilder| { schema.with_shape(&[]).with_chunks(&[]); }, Error::Format(FormatError::InvalidChunkGeometry("a scalar dataset cannot be chunked, filtered, or extensible")))]
-#[case::zero_width_type(|schema: &mut DatasetBuilder| { schema.with_dtype(Datatype::String { size: 0, padding: hdf5_pure::StringPadding::NullPad, charset: hdf5_pure::CharacterSet::Ascii }); }, Error::Format(FormatError::ZeroSizedDatatype { class: 3 }))]
-#[case::filter_type(|schema: &mut DatasetBuilder| { schema.with_dtype(Datatype::String { size: 4, padding: hdf5_pure::StringPadding::NullPad, charset: hdf5_pure::CharacterSet::Ascii }).with_scale_offset(hdf5_pure::ScaleOffset::Integer(0)); }, Error::Format(FormatError::FilterError("scale-offset requires an integer or floating-point scalar datatype with a definite (little/big endian) byte order".into())))]
+#[case::filter_type(|schema: &mut DatasetBuilder| { schema.with_dtype(Datatype::String(StringType::new(const { NonZeroU32::new(4).unwrap() }, hdf5_pure::StringPadding::NullPad, hdf5_pure::CharacterSet::Ascii))).with_scale_offset(hdf5_pure::ScaleOffset::Integer(0)); }, Error::Format(FormatError::FilterError("scale-offset requires an integer or floating-point scalar datatype with a definite (little/big endian) byte order".into())))]
 #[case::payload(|schema: &mut DatasetBuilder| { schema.with_i32_data(&[1, 2, 3]); }, Error::Format(FormatError::ConflictingDatasetStorage))]
 #[case::empty_payload(|schema: &mut DatasetBuilder| { schema.with_i32_data(&[]); }, Error::Format(FormatError::ConflictingDatasetStorage))]
 fn edited_schemas_reject_incompatible_settings(

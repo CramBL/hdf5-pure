@@ -136,7 +136,7 @@ use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::ReferenceType;
+use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::RelativeAddress;
 #[cfg(all(test, feature = "std"))]
 use hdf5_pure_core::VariableLengthStringType;
@@ -1388,18 +1388,19 @@ fn attr_bytes_are_position_independent(dt: &Datatype) -> bool {
         Datatype::FixedPoint(..)
         | Datatype::FloatingPoint(..)
         | Datatype::Time(..)
-        | Datatype::String { .. }
+        | Datatype::String(_)
         | Datatype::BitField(..)
-        | Datatype::Opaque { .. }
+        | Datatype::Opaque(_)
         | Datatype::Complex(_) => true,
-        Datatype::Compound { members, .. } => members
+        Datatype::Compound(compound) => compound
+            .members()
             .iter()
             .all(|m| attr_bytes_are_position_independent(m.datatype())),
-        Datatype::Array { base_type, .. } => attr_bytes_are_position_independent(base_type),
+        Datatype::Array(array) => attr_bytes_are_position_independent(array.base_type()),
         Datatype::Enumeration(datatype) => {
             attr_bytes_are_position_independent(datatype.base_type())
         }
-        Datatype::VariableLength(_) | Datatype::Reference { .. } | _ => false,
+        Datatype::VariableLength(_) | Datatype::Reference(_) | _ => false,
     }
 }
 
@@ -1537,27 +1538,20 @@ fn check_datatype(dt: &Datatype, owner: &str) -> Result<(), Error> {
         // rewriting each address to its target's new location. Region references
         // (which embed a dataspace selection in the global heap) and non-8-byte
         // object references are not reproduced yet.
-        Datatype::Reference {
-            ref_type: ReferenceType::Object,
-            size: 8,
-        } => Ok(()),
-        Datatype::Reference {
-            ref_type: ReferenceType::Object,
-            ..
-        } => bad("non-8-byte object reference"),
-        Datatype::Reference {
-            ref_type: ReferenceType::DatasetRegion,
-            ..
-        } => bad("dataset-region reference"),
-        Datatype::Reference { .. } => bad("unknown reference"),
-        Datatype::Compound { members, .. } => {
-            for m in members {
+        Datatype::Reference(reference) => match (reference.kind(), reference.size().get()) {
+            (ReferenceKind::Object, 8) => Ok(()),
+            (ReferenceKind::Object, _) => bad("non-8-byte object reference"),
+            (ReferenceKind::DatasetRegion, _) => bad("dataset-region reference"),
+            _ => bad("unknown reference"),
+        },
+        Datatype::Compound(compound) => {
+            for m in compound.members() {
                 check_datatype(m.datatype(), owner)?;
             }
             Ok(())
         }
         Datatype::Enumeration(datatype) => check_datatype(datatype.base_type(), owner),
-        Datatype::Array { base_type, .. } => check_datatype(base_type, owner),
+        Datatype::Array(array) => check_datatype(array.base_type(), owner),
         _ => bad("unknown class"),
     }
 }
@@ -1585,20 +1579,20 @@ fn check_vlen_base_type(dt: &Datatype, owner: &str) -> Result<(), Error> {
         Datatype::FixedPoint(..)
         | Datatype::FloatingPoint(..)
         | Datatype::Time(..)
-        | Datatype::String { .. }
+        | Datatype::String(_)
         | Datatype::BitField(..)
-        | Datatype::Opaque { .. }
+        | Datatype::Opaque(_)
         | Datatype::Complex(_) => Ok(()),
-        Datatype::Reference { .. } => bad("references"),
+        Datatype::Reference(_) => bad("references"),
         Datatype::VariableLength(_) => bad("variable-length elements"),
-        Datatype::Compound { members, .. } => {
-            for m in members {
+        Datatype::Compound(compound) => {
+            for m in compound.members() {
                 check_vlen_base_type(m.datatype(), owner)?;
             }
             Ok(())
         }
         Datatype::Enumeration(datatype) => check_vlen_base_type(datatype.base_type(), owner),
-        Datatype::Array { base_type, .. } => check_vlen_base_type(base_type, owner),
+        Datatype::Array(array) => check_vlen_base_type(array.base_type(), owner),
         _ => bad("unknown class"),
     }
 }
@@ -1608,10 +1602,7 @@ fn check_vlen_base_type(dt: &Datatype, owner: &str) -> Result<(), Error> {
 fn is_object_reference(dt: &Datatype) -> bool {
     matches!(
         dt,
-        Datatype::Reference {
-            ref_type: ReferenceType::Object,
-            ..
-        }
+        Datatype::Reference(reference) if reference.kind() == ReferenceKind::Object
     )
 }
 

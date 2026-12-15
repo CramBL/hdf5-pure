@@ -3,8 +3,10 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::num::NonZeroU32;
 
 use crate::datatype::byte_order::DatatypeByteOrder;
+use crate::datatype::compound::CompoundType;
 use crate::datatype::compound_member::CompoundMember;
 use crate::datatype::definition::Datatype;
 use crate::datatype::layout::{FixedPointType, FloatingPointLayout, FloatingPointType};
@@ -197,14 +199,15 @@ fn compound_parts<'a>(
     datatype: &'a Datatype,
     bytes: &[u8],
 ) -> Result<(&'a [CompoundMember], u32), FormatError> {
-    let Datatype::Compound { size, members } = datatype else {
+    let Datatype::Compound(compound) = datatype else {
         return Err(FormatError::TypeMismatch {
             expected: "Compound",
             actual: "non-Compound",
         });
     };
-    require_bytes(bytes, size_to_usize(*size)?)?;
-    Ok((members, *size))
+    let size = compound.size().get();
+    require_bytes(bytes, size_to_usize(size)?)?;
+    Ok((compound.members(), size))
 }
 
 fn reported_compound_size(bytes: &[u8]) -> u32 {
@@ -266,10 +269,8 @@ macro_rules! impl_compound_tuple {
                         target: "u32",
                     }
                 })?;
-                Ok(Datatype::Compound {
-                    size,
-                    members,
-                })
+                let size = NonZeroU32::new(size).ok_or(FormatError::InvalidCompoundSize)?;
+                Ok(Datatype::Compound(CompoundType::new(size, members)?))
             }
 
             fn encode(&self, output: &mut Vec<u8>) {

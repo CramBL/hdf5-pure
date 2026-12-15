@@ -1,6 +1,10 @@
 #![cfg(feature = "libhdf5")]
 
-use hdf5_pure::{CharacterSet, Datatype, File, FileBuilder, FixedAscii, LibVer, StringPadding};
+use core::num::NonZeroU32;
+
+use hdf5_pure::{
+    CharacterSet, Datatype, File, FileBuilder, FixedAscii, LibVer, StringPadding, StringType,
+};
 use libhdf5::types::{FixedAscii as NativeAscii, TypeDescriptor};
 use rstest::rstest;
 
@@ -66,11 +70,11 @@ fn typed_ascii_reads_libhdf5_files<const N: usize>(#[case] values: Vec<FixedAsci
     let dataset = file.dataset("values").unwrap();
     assert_eq!(
         dataset.datatype().unwrap(),
-        Datatype::String {
-            size: N as u32,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Ascii
-        }
+        Datatype::String(StringType::new(
+            NonZeroU32::new(N as u32).unwrap(),
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        ))
     );
     assert_eq!(dataset.read::<FixedAscii<N>>().unwrap(), values);
 }

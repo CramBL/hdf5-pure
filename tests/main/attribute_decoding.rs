@@ -3,7 +3,9 @@ use std::error::Error as StdError;
 use std::io::Cursor;
 
 use hdf5_pure::{AttrValue, Error, File, FileBuilder, FixedPointType, FormatError};
-use hdf5_pure::{CharacterSet, Datatype, DatatypeByteOrder, FloatingPointType, StringPadding};
+use hdf5_pure::{
+    CharacterSet, Datatype, DatatypeByteOrder, FloatingPointType, OpaqueType, StringPadding,
+};
 use hdf5_pure::{ReadSeekSource, Source};
 use hdf5_pure::{VariableLengthStringType, VariableLengthType};
 use rstest::rstest;
@@ -59,10 +61,9 @@ fn attrs_preserves_values_and_omits_only_unsupported_representations(
         DatatypeByteOrder::LittleEndian,
     ));
     let datatype = match value {
-        Value::Opaque => Datatype::Opaque {
-            size: 1,
-            tag: vec![],
-        },
+        Value::Opaque => Datatype::Opaque(OpaqueType::untagged(
+            const { core::num::NonZeroU32::new(1).unwrap() },
+        )),
         Value::ImpliedTail | Value::Null => Datatype::VariableLength(VariableLengthType::String(
             VariableLengthStringType::new(StringPadding::NullTerminate, CharacterSet::Utf8),
         )),

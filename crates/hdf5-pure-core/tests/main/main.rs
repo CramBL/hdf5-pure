@@ -3,6 +3,7 @@ mod complex;
 mod compound;
 mod dataspace;
 mod datatype_enums;
+mod datatype_payloads;
 mod enumeration;
 mod file_space_settings;
 mod fixed_ascii;

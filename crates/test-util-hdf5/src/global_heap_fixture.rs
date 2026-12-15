@@ -3,9 +3,11 @@
 use core::num::NonZeroU32;
 use std::path::Path;
 
+use hdf5_pure_core::ArrayType;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FillTime;
+use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::VariableLengthType;
@@ -243,18 +245,15 @@ pub fn with_integer(member: Datatype) -> Datatype {
 
 /// Returns an array datatype with two elements of `base_type`.
 pub fn array_of(base_type: Datatype) -> Datatype {
-    Datatype::Array {
-        base_type: Box::new(base_type),
-        dimensions: vec![2],
-    }
+    Datatype::Array(ArrayType::new(base_type, vec![2]).unwrap())
 }
 
 /// Returns an eight-byte object reference datatype.
 pub fn object_reference() -> Datatype {
-    Datatype::Reference {
-        size: 8,
-        ref_type: ReferenceType::Object,
-    }
+    Datatype::Reference(ReferenceType::new(
+        const { NonZeroU32::new(8).unwrap() },
+        ReferenceKind::Object,
+    ))
 }
 
 /// Returns a variable-length sequence of 32-bit integers.

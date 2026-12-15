@@ -422,11 +422,11 @@ mod tests {
 
     #[test]
     fn rejects_nonnumeric_datatype_with_class_name() {
-        let datatype = Datatype::String {
-            size: 4,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Ascii,
-        };
+        let datatype = Datatype::String(hdf5_pure_core::StringType::new(
+            const { core::num::NonZeroU32::new(4).unwrap() },
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        ));
         assert_eq!(
             NumericDecodePlan::try_from(&datatype).unwrap_err(),
             FormatError::TypeMismatch {
@@ -479,11 +479,11 @@ mod tests {
         let float = Datatype::FloatingPoint(FloatingPointType::ieee754_binary32(
             DatatypeByteOrder::LittleEndian,
         ));
-        let string = Datatype::String {
-            size: 4,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Ascii,
-        };
+        let string = Datatype::String(hdf5_pure_core::StringType::new(
+            const { core::num::NonZeroU32::new(4).unwrap() },
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        ));
         assert_eq!(numeric::datatype_class_name(&fixed), "FixedPoint");
         assert_eq!(numeric::datatype_class_name(&float), "FloatingPoint");
         assert_eq!(numeric::datatype_class_name(&string), "String");

@@ -5021,53 +5021,6 @@ mod tests {
         );
     }
 
-    #[rstest]
-    fn empty_chunked_reads_reject_zero_width_datatypes(#[values(false, true)] allocated: bool) {
-        let layout = DataLayout::Chunked {
-            flags: ChunkedLayoutFlags::NONE,
-            chunk_dimensions: vec![4, 1, 8],
-            index: ChunkIndexLayout::BTreeV1 {
-                address: allocated.then_some(RelativeAddress::new(0)),
-            },
-        };
-        let dataspace = Dataspace::simple(vec![0, 0], None).unwrap();
-        let datatype = Datatype::Array {
-            base_type: Box::new(make_f64_type()),
-            dimensions: vec![0],
-        };
-        let spec =
-            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
-        let source = BytesSource::new(b"");
-        let expected = FormatError::ZeroSizedDatatype {
-            class: ARRAY_DATATYPE_CLASS,
-        };
-        assert_eq!(
-            read_chunked_data_from_source(&source::zero_base_source(&source), spec, FORMAT_WIDTHS)
-                .unwrap_err(),
-            expected
-        );
-        assert_eq!(
-            read_chunked_data_cached_from_source(
-                &source::zero_base_source(&source),
-                spec,
-                FORMAT_WIDTHS,
-                &ChunkCache::new()
-            )
-            .unwrap_err(),
-            expected
-        );
-        assert_eq!(
-            read_chunked_data_cached(
-                source::zero_base_bytes(b""),
-                spec,
-                FORMAT_WIDTHS,
-                &ChunkCache::new()
-            )
-            .unwrap_err(),
-            expected
-        );
-    }
-
     #[cfg(target_pointer_width = "32")]
     #[test]
     fn whole_chunked_reads_reject_an_output_above_the_host_limit_before_reading() {
@@ -5939,12 +5892,6 @@ mod tests {
         assert!(plan_dense_grid(infos, dims, chunk_dims).is_none());
     }
 
-    /// The class field value for an array datatype.
-    ///
-    /// Defined in "The Datatype Message" of the [format specification, version 4.0][spec].
-    ///
-    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
-    const ARRAY_DATATYPE_CLASS: u8 = 10;
     // "The Data Storage - Filter Pipeline Message" in format specification, version 4.0,
     // defines pipeline message version 2.
     const FILTER_PIPELINE_VERSION: u8 = 2;

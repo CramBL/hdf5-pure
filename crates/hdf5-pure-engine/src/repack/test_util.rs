@@ -28,11 +28,11 @@ impl ExoticAttributes {
         [
             AttributeMessage {
                 name: "units".into(),
-                datatype: Datatype::String {
-                    size: 16,
-                    padding: StringPadding::NullTerminate,
-                    charset: CharacterSet::Ascii,
-                },
+                datatype: Datatype::String(hdf5_pure_core::StringType::new(
+                    const { core::num::NonZeroU32::new(16).unwrap() },
+                    StringPadding::NullTerminate,
+                    CharacterSet::Ascii,
+                )),
                 dataspace: Dataspace::scalar(),
                 raw_data: {
                     let mut v = b"m/s".to_vec();
@@ -43,11 +43,11 @@ impl ExoticAttributes {
             },
             AttributeMessage {
                 name: "spaced".into(),
-                datatype: Datatype::String {
-                    size: 8,
-                    padding: StringPadding::SpacePad,
-                    charset: CharacterSet::Utf8,
-                },
+                datatype: Datatype::String(hdf5_pure_core::StringType::new(
+                    const { core::num::NonZeroU32::new(8).unwrap() },
+                    StringPadding::SpacePad,
+                    CharacterSet::Utf8,
+                )),
                 dataspace: Dataspace::scalar(),
                 raw_data: b"ab      ".to_vec(),
                 datatype_location: hdf5_pure_format::__private::DatatypeLocation::Inline,

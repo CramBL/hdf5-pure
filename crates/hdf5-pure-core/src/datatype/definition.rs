@@ -1,22 +1,23 @@
-use alloc::boxed::Box;
-use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
+use super::array::ArrayType;
 use super::complex::ComplexType;
-use super::compound_member::CompoundMember;
+use super::compound::CompoundType;
 use super::enumeration::EnumerationType;
 use super::layout::{BitFieldType, FixedPointType, FloatingPointType, TimeType};
+use super::opaque::OpaqueType;
 use super::reference::ReferenceType;
-use super::string::{CharacterSet, StringPadding};
+use super::string::StringType;
 use super::variable_length::VariableLengthType;
 use crate::FormatError;
 
 /// The element datatype described by an HDF5 datatype message.
 ///
-/// [`type_size`](Self::type_size) gives the element size in bytes. The fixed-point,
-/// floating-point, time, and bit-field payloads contain checked sizes and bit ranges.
-/// Metadata for a numeric type wider than eight bytes or with an unsupported floating-point
-/// encoding is available even when numeric value conversions cannot decode its values.
+/// Every variant wraps a payload type with a checked size and class invariants, and each
+/// payload type converts into [`Datatype`] through [`From`]. [`type_size`](Self::type_size)
+/// returns the element size in bytes. Metadata for a numeric type wider than eight bytes or
+/// with an unsupported floating-point encoding is available even when numeric value
+/// conversions cannot decode its values.
 ///
 /// "The Datatype Message" of the [format specification, version 4.0][spec] defines datatype
 /// message versions 1 through 5. [`Complex`](Self::Complex) represents the homogeneous
@@ -33,54 +34,21 @@ pub enum Datatype {
     /// Time values (class 2).
     Time(TimeType),
     /// Fixed-length strings (class 3).
-    String {
-        /// Width of one string, in bytes.
-        size: u32,
-        /// Treatment of unused bytes.
-        padding: StringPadding,
-        /// Encoding of the string bytes.
-        charset: CharacterSet,
-    },
+    String(StringType),
     /// Bit fields (class 4).
     BitField(BitFieldType),
     /// Opaque data (class 5).
-    Opaque {
-        /// Size of one element, in bytes.
-        size: u32,
-        /// Application-defined logical tag bytes, excluding the terminator and padding.
-        ///
-        /// An empty tag denotes an untagged type. Writing accepts at most 247 bytes and rejects
-        /// embedded NULs. Non-ASCII bytes are preserved. Reading also accepts an aligned property
-        /// filled entirely by tag bytes. `H5O__dtype_encode_helper` writes that form for tags whose
-        /// logical length is a multiple of eight (H5Odtype.c, HDF5 2.2.0). A 248-byte tag can be read
-        /// but exceeds the writing limit.
-        tag: Vec<u8>,
-    },
+    Opaque(OpaqueType),
     /// Compound elements with named fields (class 6).
-    Compound {
-        /// Total size of one element, in bytes.
-        size: u32,
-        /// Named fields within an element.
-        members: Vec<CompoundMember>,
-    },
+    Compound(CompoundType),
     /// Object or dataset region references (class 7).
-    Reference {
-        /// Size of one reference, in bytes.
-        size: u32,
-        /// Kind of object or region referenced.
-        ref_type: ReferenceType,
-    },
+    Reference(ReferenceType),
     /// Enumerations with value widths checked by [`EnumerationType`] (class 8).
     Enumeration(EnumerationType),
     /// Variable-length sequences and strings (class 9).
     VariableLength(VariableLengthType),
     /// Fixed-size arrays (class 10).
-    Array {
-        /// Datatype of one array element.
-        base_type: Box<Datatype>,
-        /// Extent of each array dimension.
-        dimensions: Vec<u32>,
-    },
+    Array(ArrayType),
     /// Homogeneous rectangular complex numbers (class 11).
     Complex(ComplexType),
 }
@@ -96,20 +64,21 @@ impl Datatype {
             Datatype::FixedPoint(datatype) => datatype.size().get(),
             Datatype::FloatingPoint(datatype) => datatype.size().get(),
             Datatype::Time(datatype) => datatype.size().get(),
+            Datatype::String(datatype) => datatype.size().get(),
             Datatype::BitField(datatype) => datatype.size().get(),
-            Datatype::String { size, .. }
-            | Datatype::Opaque { size, .. }
-            | Datatype::Compound { size, .. }
-            | Datatype::Reference { size, .. } => *size,
+            Datatype::Opaque(datatype) => datatype.size().get(),
+            Datatype::Compound(datatype) => datatype.size().get(),
+            Datatype::Reference(datatype) => datatype.size().get(),
             Datatype::Enumeration(datatype) => datatype.size().get(),
             Datatype::VariableLength(_) => 16,
             Datatype::Complex(datatype) => datatype.size().get(),
-            Datatype::Array {
-                base_type,
-                dimensions,
-            } => {
-                let elem_count: u32 = dimensions.iter().copied().fold(1u32, u32::saturating_mul);
-                base_type.type_size().saturating_mul(elem_count)
+            Datatype::Array(datatype) => {
+                let elem_count: u32 = datatype
+                    .dimensions()
+                    .iter()
+                    .copied()
+                    .fold(1u32, u32::saturating_mul);
+                datatype.base_type().type_size().saturating_mul(elem_count)
             }
         }
     }
@@ -122,14 +91,14 @@ impl Datatype {
             Datatype::FixedPoint(..) => 0,
             Datatype::FloatingPoint(..) => 1,
             Datatype::Time(..) => 2,
-            Datatype::String { .. } => 3,
+            Datatype::String(..) => 3,
             Datatype::BitField(..) => 4,
-            Datatype::Opaque { .. } => 5,
-            Datatype::Compound { .. } => 6,
-            Datatype::Reference { .. } => 7,
+            Datatype::Opaque(..) => 5,
+            Datatype::Compound(..) => 6,
+            Datatype::Reference(..) => 7,
             Datatype::Enumeration(_) => 8,
             Datatype::VariableLength(_) => 9,
-            Datatype::Array { .. } => 10,
+            Datatype::Array(..) => 10,
             Datatype::Complex(_) => COMPLEX_CLASS,
         }
     }
@@ -147,20 +116,91 @@ impl Datatype {
             Self::FixedPoint(datatype) => Ok(datatype.size()),
             Self::FloatingPoint(datatype) => Ok(datatype.size()),
             Self::Time(datatype) => Ok(datatype.size()),
+            Self::String(datatype) => Ok(datatype.size()),
             Self::BitField(datatype) => Ok(datatype.size()),
+            Self::Opaque(datatype) => Ok(datatype.size()),
+            Self::Compound(datatype) => Ok(datatype.size()),
+            Self::Reference(datatype) => Ok(datatype.size()),
             Self::Enumeration(datatype) => Ok(datatype.size()),
             Self::Complex(datatype) => Ok(datatype.size()),
-            Self::String { .. }
-            | Self::Opaque { .. }
-            | Self::Compound { .. }
-            | Self::Reference { .. }
-            | Self::VariableLength(_)
-            | Self::Array { .. } => {
+            Self::VariableLength(_) | Self::Array(_) => {
                 NonZeroU32::new(self.type_size()).ok_or(FormatError::ZeroSizedDatatype {
                     class: self.class_code(),
                 })
             }
         }
+    }
+}
+
+impl From<FixedPointType> for Datatype {
+    fn from(datatype: FixedPointType) -> Self {
+        Self::FixedPoint(datatype)
+    }
+}
+
+impl From<FloatingPointType> for Datatype {
+    fn from(datatype: FloatingPointType) -> Self {
+        Self::FloatingPoint(datatype)
+    }
+}
+
+impl From<TimeType> for Datatype {
+    fn from(datatype: TimeType) -> Self {
+        Self::Time(datatype)
+    }
+}
+
+impl From<StringType> for Datatype {
+    fn from(datatype: StringType) -> Self {
+        Self::String(datatype)
+    }
+}
+
+impl From<BitFieldType> for Datatype {
+    fn from(datatype: BitFieldType) -> Self {
+        Self::BitField(datatype)
+    }
+}
+
+impl From<OpaqueType> for Datatype {
+    fn from(datatype: OpaqueType) -> Self {
+        Self::Opaque(datatype)
+    }
+}
+
+impl From<CompoundType> for Datatype {
+    fn from(datatype: CompoundType) -> Self {
+        Self::Compound(datatype)
+    }
+}
+
+impl From<ReferenceType> for Datatype {
+    fn from(datatype: ReferenceType) -> Self {
+        Self::Reference(datatype)
+    }
+}
+
+impl From<EnumerationType> for Datatype {
+    fn from(datatype: EnumerationType) -> Self {
+        Self::Enumeration(datatype)
+    }
+}
+
+impl From<VariableLengthType> for Datatype {
+    fn from(datatype: VariableLengthType) -> Self {
+        Self::VariableLength(datatype)
+    }
+}
+
+impl From<ArrayType> for Datatype {
+    fn from(datatype: ArrayType) -> Self {
+        Self::Array(datatype)
+    }
+}
+
+impl From<ComplexType> for Datatype {
+    fn from(datatype: ComplexType) -> Self {
+        Self::Complex(datatype)
     }
 }
 

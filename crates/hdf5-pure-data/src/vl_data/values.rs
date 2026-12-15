@@ -34,13 +34,10 @@ pub fn is_vlen_string_datatype(datatype: &Datatype) -> bool {
     };
     match kind {
         VariableLengthType::String(_) => true,
-        VariableLengthType::Sequence { element_type } => matches!(
-            element_type.as_ref(),
-            Datatype::String {
-                size: 1,
-                charset: CharacterSet::Ascii,
-                ..
-            }
+        VariableLengthType::Sequence(sequence) => matches!(
+            sequence.element_type(),
+            Datatype::String(string)
+                if string.size().get() == 1 && string.charset() == CharacterSet::Ascii
         ),
     }
 }

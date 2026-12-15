@@ -1,13 +1,16 @@
 //! Shared datatype definitions, checked layouts, and element sizing.
 
+pub(super) mod array;
 pub(super) mod byte_order;
 pub(super) mod complex;
+pub(super) mod compound;
 pub(super) mod compound_member;
 pub(super) mod definition;
 pub(super) mod enumeration;
 mod formatting;
 pub(super) mod layout;
 pub(super) mod member_name;
+pub(super) mod opaque;
 pub(super) mod reference;
 pub(super) mod stored_size;
 pub(super) mod string;

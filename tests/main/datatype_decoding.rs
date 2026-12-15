@@ -1,4 +1,6 @@
-use hdf5_pure::{Datatype, Error, File, FixedPointType, FormatError, VariableLengthType};
+use hdf5_pure::{
+    ArrayType, Datatype, Error, File, FixedPointType, FormatError, VariableLengthType,
+};
 use rstest::rstest;
 use test_util::datatype::leaf::{self, Leaf, Version};
 use test_util::datatype::{self, Class, VariableLengthSequence};
@@ -87,15 +89,11 @@ fn dataset_datatype_reads_a_narrow_legacy_sequence_member(
 ) {
     let file = File::from_bytes(legacy_compound::narrow_sequence_file(shape)).unwrap();
     let datatype = file.dataset("value").unwrap().datatype().unwrap();
-    let Datatype::Compound {
-        size: compound_size,
-        members,
-    } = datatype
-    else {
+    let Datatype::Compound(compound) = datatype else {
         panic!("expected a compound datatype, got {datatype:?}");
     };
-    let [member] = members.as_slice() else {
-        panic!("expected one member, got {members:?}");
+    let [member] = compound.members() else {
+        panic!("expected one member, got {:?}", compound.members());
     };
     let sequence = Datatype::VariableLength(VariableLengthType::sequence(Datatype::FixedPoint(
         FixedPointType::u8(),
@@ -103,15 +101,12 @@ fn dataset_datatype_reads_a_narrow_legacy_sequence_member(
     let expected = match shape {
         SequenceMemberShape::Scalar => sequence,
         SequenceMemberShape::ExplicitArray | SequenceMemberShape::ImplicitArray => {
-            Datatype::Array {
-                base_type: Box::new(sequence),
-                dimensions: vec![2],
-            }
+            Datatype::Array(ArrayType::new(sequence, vec![2]).unwrap())
         }
     };
     assert_eq!(
         (
-            compound_size,
+            compound.size().get(),
             member.name().as_str().unwrap(),
             member.byte_offset(),
             member.datatype()

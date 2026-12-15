@@ -1,4 +1,3 @@
-use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -231,42 +230,57 @@ fn byte_array_stored_element_encodes_and_decodes() {
 #[rstest]
 #[case::wrong_width(byte_array_datatype(2, DatatypeByteOrder::LittleEndian), "Array")]
 #[case::two_dimensions(
-    Datatype::Array {
-        base_type: Box::new(Datatype::FixedPoint(FixedPointType::u8())),
-        dimensions: vec![1, 3],
-    },
+    Datatype::Array(
+        hdf5_pure_core::ArrayType::new(
+            Datatype::FixedPoint(FixedPointType::u8()),
+            vec![1, 3],
+        )
+        .unwrap(),
+    ),
     "Array"
 )]
 #[case::signed_base(
-    Datatype::Array {
-        base_type: Box::new(Datatype::FixedPoint(FixedPointType::i8())),
-        dimensions: vec![3],
-    },
+    Datatype::Array(
+        hdf5_pure_core::ArrayType::new(
+            Datatype::FixedPoint(FixedPointType::i8()),
+            vec![3],
+        )
+        .unwrap(),
+    ),
     "Array"
 )]
 #[case::two_byte_base(
-    Datatype::Array {
-        base_type: Box::new(Datatype::FixedPoint(FixedPointType::u16())),
-        dimensions: vec![3],
-    },
+    Datatype::Array(
+        hdf5_pure_core::ArrayType::new(
+            Datatype::FixedPoint(FixedPointType::u16()),
+            vec![3],
+        )
+        .unwrap(),
+    ),
     "Array"
 )]
 #[case::narrow_precision(
-    Datatype::Array {
-        base_type: Box::new(Datatype::FixedPoint(
-            FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 0, 7).unwrap(),
-        )),
-        dimensions: vec![3],
-    },
+    Datatype::Array(
+        hdf5_pure_core::ArrayType::new(
+            Datatype::FixedPoint(
+                FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 0, 7).unwrap(),
+            ),
+            vec![3],
+        )
+        .unwrap(),
+    ),
     "Array"
 )]
 #[case::nonzero_bit_offset(
-    Datatype::Array {
-        base_type: Box::new(Datatype::FixedPoint(
-            FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 1, 7).unwrap(),
-        )),
-        dimensions: vec![3],
-    },
+    Datatype::Array(
+        hdf5_pure_core::ArrayType::new(
+            Datatype::FixedPoint(
+                FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 1, 7).unwrap(),
+            ),
+            vec![3],
+        )
+        .unwrap(),
+    ),
     "Array"
 )]
 #[case::non_array(Datatype::FixedPoint(FixedPointType::u8()), "FixedPoint")]
@@ -371,27 +385,27 @@ fn fixed_ascii_stored_element_encodes_and_decodes() {
 #[rstest]
 #[case::wrong_width(ascii_datatype(3), "String")]
 #[case::utf8(
-    Datatype::String {
-        size: 4,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Utf8,
-    },
+    Datatype::String(hdf5_pure_core::StringType::new(
+        const { core::num::NonZeroU32::new(4).unwrap() },
+        StringPadding::NullPad,
+        CharacterSet::Utf8,
+    )),
     "String"
 )]
 #[case::space_padded(
-    Datatype::String {
-        size: 4,
-        padding: StringPadding::SpacePad,
-        charset: CharacterSet::Ascii,
-    },
+    Datatype::String(hdf5_pure_core::StringType::new(
+        const { core::num::NonZeroU32::new(4).unwrap() },
+        StringPadding::SpacePad,
+        CharacterSet::Ascii,
+    )),
     "String"
 )]
 #[case::null_terminated(
-    Datatype::String {
-        size: 4,
-        padding: StringPadding::NullTerminate,
-        charset: CharacterSet::Ascii,
-    },
+    Datatype::String(hdf5_pure_core::StringType::new(
+        const { core::num::NonZeroU32::new(4).unwrap() },
+        StringPadding::NullTerminate,
+        CharacterSet::Ascii,
+    )),
     "String"
 )]
 #[case::non_string(Datatype::FixedPoint(FixedPointType::u32()), "FixedPoint")]
@@ -497,18 +511,19 @@ fn fixed_width_elements_reject_widths_exceeding_u32_max() {
 }
 
 fn byte_array_datatype(width: u32, order: DatatypeByteOrder) -> Datatype {
-    Datatype::Array {
-        base_type: Box::new(Datatype::FixedPoint(
-            FixedPointType::new(1, order, false, 0, 8).unwrap(),
-        )),
-        dimensions: vec![width],
-    }
+    Datatype::Array(
+        hdf5_pure_core::ArrayType::new(
+            Datatype::FixedPoint(FixedPointType::new(1, order, false, 0, 8).unwrap()),
+            vec![width],
+        )
+        .unwrap(),
+    )
 }
 
 fn ascii_datatype(width: u32) -> Datatype {
-    Datatype::String {
-        size: width,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Ascii,
-    }
+    Datatype::String(hdf5_pure_core::StringType::new(
+        core::num::NonZeroU32::new(width).unwrap(),
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ))
 }

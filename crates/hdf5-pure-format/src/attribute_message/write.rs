@@ -71,9 +71,10 @@ impl<'a> AttributeBody<'a> {
     /// Encodes an attribute whose variable-length values use two-byte heap addresses.
     ///
     /// ```
+    /// use core::num::NonZeroU32;
     /// use hdf5_pure_format::{
     ///     __private as format, Dataspace, Datatype, FormatError, LengthWidth, OffsetWidth,
-    ///     VariableLengthType,
+    ///     OpaqueType, VariableLengthType,
     /// };
     /// use format::{DecodePrefix, Encode};
     ///
@@ -83,10 +84,9 @@ impl<'a> AttributeBody<'a> {
     /// };
     /// let message = format::AttributeMessage {
     ///     name: "empty".into(),
-    ///     datatype: Datatype::VariableLength(VariableLengthType::sequence(Datatype::Opaque {
-    ///         size: 1,
-    ///         tag: vec![],
-    ///     })),
+    ///     datatype: Datatype::VariableLength(VariableLengthType::sequence(Datatype::Opaque(
+    ///         OpaqueType::untagged(NonZeroU32::new(1).unwrap()),
+    ///     ))),
     ///     dataspace: Dataspace::scalar(),
     ///     raw_data: vec![0; 10],
     ///     datatype_location: format::DatatypeLocation::Inline,
@@ -230,13 +230,15 @@ impl<'a> AttributeBody<'a> {
     /// # Examples
     ///
     /// ```
+    /// use core::num::NonZeroU32;
     /// use hdf5_pure_format::{
     ///     __private as format, Dataspace, Datatype, FormatError, LengthWidth, OffsetWidth,
+    ///     OpaqueType,
     /// };
     ///
     /// let message = format::AttributeMessage {
     ///     name: "é".into(),
-    ///     datatype: Datatype::Opaque { size: 1, tag: vec![] },
+    ///     datatype: Datatype::Opaque(OpaqueType::untagged(NonZeroU32::new(1).unwrap())),
     ///     dataspace: Dataspace::scalar(),
     ///     raw_data: vec![7],
     ///     datatype_location: format::DatatypeLocation::Inline,

@@ -629,10 +629,11 @@ fn holds_unlocated_address(datatype: &Datatype) -> bool {
         Datatype::VariableLength(kind) => {
             hdf5_pure_format::__private::datatype_holds_file_address(kind.base_type())
         }
-        Datatype::Compound { members, .. } => members
+        Datatype::Compound(compound) => compound
+            .members()
             .iter()
             .any(|member| holds_unlocated_address(member.datatype())),
-        Datatype::Array { base_type, .. } => holds_unlocated_address(base_type),
+        Datatype::Array(array) => holds_unlocated_address(array.base_type()),
         Datatype::Enumeration(datatype) => holds_unlocated_address(datatype.base_type()),
         _ => hdf5_pure_format::__private::datatype_holds_file_address(datatype),
     }

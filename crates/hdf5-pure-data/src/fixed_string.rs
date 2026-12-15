@@ -21,10 +21,12 @@ pub fn read_as_strings(src: &[u8], datatype: &Datatype) -> Result<Vec<String>, F
         reason = "Only fixed-length string datatypes decode as fixed-width strings"
     )]
     match datatype {
-        Datatype::String { size, padding, .. } => {
-            let Ok(size_usize) = usize::try_from(*size) else {
+        Datatype::String(string) => {
+            let size = string.size().get();
+            let padding = string.padding();
+            let Ok(size_usize) = usize::try_from(size) else {
                 return Err(FormatError::ValueTooLargeForPlatform {
-                    value: u64::from(*size),
+                    value: u64::from(size),
                     target: "usize",
                 });
             };
@@ -39,7 +41,7 @@ pub fn read_as_strings(src: &[u8], datatype: &Datatype) -> Result<Vec<String>, F
             }
             let mut result = Vec::with_capacity(src.len() / elem_size);
             for chunk in src.chunks_exact(elem_size.get()) {
-                result.push(decode_fixed_string(chunk, padding));
+                result.push(decode_fixed_string(chunk, &padding));
             }
             Ok(result)
         }
@@ -85,15 +87,16 @@ mod tests {
 
     use hdf5_pure_core::{
         CharacterSet, Datatype, DatatypeByteOrder, FixedPointType, FormatError, StringPadding,
+        StringType,
     };
     use rstest::rstest;
 
     fn fixed_string_datatype(size: u32, padding: StringPadding) -> Datatype {
-        Datatype::String {
-            size,
+        Datatype::String(StringType::new(
+            NonZeroU32::new(size).unwrap(),
             padding,
-            charset: CharacterSet::Utf8,
-        }
+            CharacterSet::Utf8,
+        ))
     }
 
     #[rstest]
@@ -127,16 +130,6 @@ mod tests {
         assert_eq!(
             super::read_as_strings(&[b'a', 0xFF, 0, 0], &datatype).unwrap(),
             vec!["a\u{FFFD}"]
-        );
-    }
-
-    #[test]
-    fn zero_element_width_returns_empty_vector() {
-        let datatype = fixed_string_datatype(0, StringPadding::NullPad);
-        assert!(
-            super::read_as_strings(b"ignored", &datatype)
-                .unwrap()
-                .is_empty()
         );
     }
 

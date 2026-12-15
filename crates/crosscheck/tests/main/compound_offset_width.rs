@@ -1,9 +1,14 @@
 #![cfg(feature = "libhdf5")]
 
+use core::num::NonZeroU32;
+
 use hdf5_pure::CharacterSet;
+use hdf5_pure::CompoundMember;
+use hdf5_pure::CompoundType as PureCompoundType;
 use hdf5_pure::CompoundTypeBuilder;
 use hdf5_pure::Datatype;
 use hdf5_pure::DatatypeByteOrder;
+use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FixedPointType;
@@ -26,22 +31,27 @@ fn libhdf5_reads_committed_compounds_with_narrow_file_offsets(
     #[case] width: OffsetWidth,
     #[case] tag_offset: u64,
 ) {
-    let mut datatype = CompoundTypeBuilder::with_size(17)
-        .field(
-            "v",
-            0,
-            Datatype::VariableLength(VariableLengthType::string(
-                StringPadding::NullTerminate,
-                CharacterSet::Ascii,
-            )),
+    let datatype = Datatype::Compound(
+        PureCompoundType::new(
+            const { NonZeroU32::new(17).unwrap() },
+            vec![
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"v"),
+                    0,
+                    Datatype::VariableLength(VariableLengthType::string(
+                        StringPadding::NullTerminate,
+                        CharacterSet::Ascii,
+                    )),
+                ),
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"tag"),
+                    tag_offset,
+                    Datatype::FixedPoint(FixedPointType::u8()),
+                ),
+            ],
         )
-        .u8_field("tag", 16)
-        .build()
-        .unwrap();
-    let Datatype::Compound { members, .. } = &mut datatype else {
-        panic!("expected a compound datatype, got {datatype:?}");
-    };
-    members[1].byte_offset = tag_offset;
+        .unwrap(),
+    );
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::Earliest, LibVer::V18);
     builder.with_offset_width(width);

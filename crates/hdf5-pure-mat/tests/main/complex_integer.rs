@@ -151,14 +151,15 @@ fn an_empty_array_keeps_its_component_class() {
 /// Assert a `{real, imag}` compound whose components are `size` bytes wide,
 /// `real` at offset 0 and `imag` at `size`.
 fn assert_compound_of(dt: &Datatype, size: u32, signed: bool) {
-    let Datatype::Compound {
-        size: total,
-        members,
-    } = dt
-    else {
+    let Datatype::Compound(compound) = dt else {
         panic!("expected a compound datatype, got {dt:?}");
     };
-    assert_eq!(*total, size * 2, "compound is two components wide");
+    let members = compound.members();
+    assert_eq!(
+        compound.size().get(),
+        size * 2,
+        "compound is two components wide"
+    );
     assert_eq!(members.len(), 2);
     assert_eq!(members[0].name().as_bytes(), b"real");
     assert_eq!(members[0].byte_offset(), 0);

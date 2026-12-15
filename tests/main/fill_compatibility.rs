@@ -1,6 +1,9 @@
+use core::num::NonZeroU32;
+
 use hdf5_pure::{
-    CharacterSet, DatasetBuilder, DatasetCreateProperties, Datatype, DatatypeByteOrder, Error,
-    File, FileBuilder, FixedAscii, FixedPointType, FormatError, H5Element, StringPadding,
+    ArrayType, CharacterSet, DatasetBuilder, DatasetCreateProperties, Datatype, DatatypeByteOrder,
+    Error, File, FileBuilder, FixedAscii, FixedPointType, FormatError, H5Element, StringPadding,
+    StringType,
 };
 use rstest::rstest;
 use test_util::datatype::Class;
@@ -182,18 +185,15 @@ fn set_fill<T: H5Element>(builder: &mut DatasetBuilder, properties: bool, value:
 }
 
 fn array(dimensions: Vec<u32>, base_type: Datatype) -> Datatype {
-    Datatype::Array {
-        dimensions,
-        base_type: Box::new(base_type),
-    }
+    Datatype::Array(ArrayType::new(base_type, dimensions).unwrap())
 }
 
 fn string(padding: StringPadding, charset: CharacterSet) -> Datatype {
-    Datatype::String {
-        size: 4,
+    Datatype::String(StringType::new(
+        const { NonZeroU32::new(4).unwrap() },
         padding,
         charset,
-    }
+    ))
 }
 
 fn error_format(error: Error) -> FormatError {

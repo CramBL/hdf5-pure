@@ -573,10 +573,10 @@ fn check_c_written(path: &Path) {
 fn check_compound(path: &Path) {
     let f = hdf5_pure::File::open(path).unwrap();
     let signal = f.dataset("signal").unwrap();
-    let hdf5_pure::Datatype::Compound { members, .. } = signal.datatype().unwrap() else {
+    let hdf5_pure::Datatype::Compound(compound) = signal.datatype().unwrap() else {
         panic!("signal is not a compound datatype");
     };
-    assert_eq!(members.len(), 2);
+    assert_eq!(compound.members().len(), 2);
     let bytes = signal.read_raw().unwrap();
     let (pairs, rest) = bytes.as_chunks::<8>();
     assert!(rest.is_empty(), "signal holds whole f64 values");

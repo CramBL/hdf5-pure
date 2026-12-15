@@ -1,9 +1,10 @@
+use core::num::NonZeroU32;
 use std::fmt::Debug;
 use std::path::Path;
 
 use hdf5_pure::{
     CharacterSet, DatasetBuilder, DatasetCreateProperties, Datatype, Error, File, FileBuilder,
-    FillTime, FixedAscii, H5Element, MaxExtent, RepackOptions, StringPadding,
+    FillTime, FixedAscii, H5Element, MaxExtent, RepackOptions, StringPadding, StringType,
 };
 use libhdf5::Datatype as NativeDatatype;
 use libhdf5::Extent as NativeExtent;
@@ -303,11 +304,11 @@ fn repack_preserves_source_string_fill_bytes(
     drop(builder);
     native.close().unwrap();
     hdf5_pure::repack(&source, &destination, &RepackOptions::default()).unwrap();
-    let expected_datatype = Datatype::String {
-        size: 4,
+    let expected_datatype = Datatype::String(StringType::new(
+        const { NonZeroU32::new(4).unwrap() },
         padding,
         charset,
-    };
+    ));
     assert_source_string(
         &source,
         &expected_datatype,

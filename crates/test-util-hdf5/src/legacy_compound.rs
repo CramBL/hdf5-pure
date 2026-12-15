@@ -12,6 +12,7 @@
 //! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
+use hdf5_pure_core::ArrayType;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::FixedPointType;
@@ -32,9 +33,10 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
     let datatype = dataset.datatype().unwrap();
     assert_eq!(datatype, array_compound(order));
     assert_eq!(datatype.type_size(), 16);
-    let Datatype::Compound { members, .. } = &datatype else {
+    let Datatype::Compound(compound) = &datatype else {
         panic!("expected compound, got {datatype:?}");
     };
+    let members = compound.members();
     assert_eq!(members[0].datatype().type_size(), 16);
     assert_eq!(dataset.shape().unwrap(), [1]);
     let raw = dataset.read_raw().unwrap();
@@ -70,20 +72,16 @@ impl H5Compound for ArrayRecord {
     }
 
     fn decode(datatype: &Datatype, bytes: &[u8]) -> Result<Self, FormatError> {
-        let Datatype::Compound { members, .. } = datatype else {
+        let Datatype::Compound(compound) = datatype else {
             return Err(FormatError::CompoundFieldTypeMismatch("arr".into()));
         };
-        let [member] = members.as_slice() else {
+        let [member] = compound.members() else {
             return Err(FormatError::CompoundFieldMissing("arr".into()));
         };
-        let Datatype::Array {
-            base_type,
-            dimensions,
-        } = member.datatype()
-        else {
+        let Datatype::Array(array) = member.datatype() else {
             return Err(FormatError::CompoundFieldTypeMismatch("arr".into()));
         };
-        if dimensions != &[4] || member.byte_offset() != 0 {
+        if array.dimensions() != [4] || member.byte_offset() != 0 {
             return Err(FormatError::CompoundFieldTypeMismatch("arr".into()));
         }
         let bytes: &[u8; 16] =
@@ -97,7 +95,7 @@ impl H5Compound for ArrayRecord {
             .as_chunks::<4>()
             .0
             .iter()
-            .map(|chunk| i32::decode_field(base_type, chunk))
+            .map(|chunk| i32::decode_field(array.base_type(), chunk))
             .collect::<Result<_, _>>()?;
         let values: [i32; 4] =
             values
@@ -115,12 +113,13 @@ fn array_compound(order: DatatypeByteOrder) -> Datatype {
         .field(
             "arr",
             0,
-            Datatype::Array {
-                base_type: Box::new(Datatype::FixedPoint(
-                    FixedPointType::new(4, order, true, 0, 32).unwrap(),
-                )),
-                dimensions: vec![4],
-            },
+            Datatype::Array(
+                ArrayType::new(
+                    Datatype::FixedPoint(FixedPointType::new(4, order, true, 0, 32).unwrap()),
+                    vec![4],
+                )
+                .unwrap(),
+            ),
         )
         .build()
         .unwrap()

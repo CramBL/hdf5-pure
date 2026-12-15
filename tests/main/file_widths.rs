@@ -1,3 +1,6 @@
+use core::num::NonZeroU32;
+
+use hdf5_pure::ArrayType;
 use hdf5_pure::Datatype;
 use hdf5_pure::Error;
 use hdf5_pure::File;
@@ -12,6 +15,7 @@ use hdf5_pure::LengthWidth;
 use hdf5_pure::LibVer;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::OffsetWidth;
+use hdf5_pure::ReferenceKind;
 use hdf5_pure::ReferenceType;
 use hdf5_pure::UserblockSize;
 use rstest::rstest;
@@ -902,20 +906,17 @@ fn narrow_reference_creation_is_rejected_before_sink_output(
 ) {
     let mut builder = FileBuilder::new();
     builder.with_offset_width(offsets);
-    let datatype = Datatype::Reference {
-        size: 8,
-        ref_type: ReferenceType::Object,
-    };
+    let datatype = Datatype::Reference(ReferenceType::new(
+        const { NonZeroU32::new(8).unwrap() },
+        ReferenceKind::Object,
+    ));
     match storage {
         ReferenceStorage::Committed => {
             builder.commit_datatype("reference", datatype);
         }
         ReferenceStorage::Nested => {
             builder.create_dataset("references").with_raw_data(
-                Datatype::Array {
-                    base_type: Box::new(datatype),
-                    dimensions: vec![1],
-                },
+                Datatype::Array(ArrayType::new(datatype, vec![1]).unwrap()),
                 vec![0; 8],
                 1,
             );
@@ -933,10 +934,10 @@ fn narrow_reference_creation_is_rejected_before_sink_output(
         }
         ReferenceStorage::Region => {
             builder.create_dataset("references").with_raw_data(
-                Datatype::Reference {
-                    size: 12,
-                    ref_type: ReferenceType::DatasetRegion,
-                },
+                Datatype::Reference(ReferenceType::new(
+                    const { NonZeroU32::new(12).unwrap() },
+                    ReferenceKind::DatasetRegion,
+                )),
                 vec![0; 12],
                 1,
             );

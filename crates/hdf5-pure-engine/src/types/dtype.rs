@@ -9,7 +9,7 @@ use hdf5_pure_core::__private::DISPLAY_MAX_MEMBERS;
 use hdf5_pure_core::__private::Dims;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeMemberName;
-use hdf5_pure_core::ReferenceType;
+use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::VariableLengthType;
 
 /// Simplified datatype enum for the high-level API.
@@ -130,10 +130,11 @@ pub fn classify_datatype(dt: &Datatype) -> DType {
             (8, false) => DType::U64,
             _ => DType::Other(Box::new(dt.clone())),
         },
-        Datatype::String { .. } => DType::String,
+        Datatype::String(_) => DType::String,
         Datatype::VariableLength(VariableLengthType::String(_)) => DType::VariableLengthString,
-        Datatype::Compound { members, .. } => {
-            let fields = members
+        Datatype::Compound(compound) => {
+            let fields = compound
+                .members()
                 .iter()
                 .map(|m| (m.name().clone(), classify_datatype(m.datatype())))
                 .collect();
@@ -147,14 +148,13 @@ pub fn classify_datatype(dt: &Datatype) -> DType {
                 .collect();
             DType::Enum(names)
         }
-        Datatype::Array {
-            base_type,
-            dimensions,
-        } => DType::Array(Box::new(classify_datatype(base_type)), dimensions.clone()),
-        Datatype::Reference {
-            ref_type: ReferenceType::Object,
-            ..
-        } => DType::ObjectReference,
+        Datatype::Array(array) => DType::Array(
+            Box::new(classify_datatype(array.base_type())),
+            array.dimensions().to_vec(),
+        ),
+        Datatype::Reference(reference) if reference.kind() == ReferenceKind::Object => {
+            DType::ObjectReference
+        }
         Datatype::Complex(_) => DType::Other(Box::new(dt.clone())),
         _ => DType::Other(Box::new(dt.clone())),
     }

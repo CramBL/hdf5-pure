@@ -1,7 +1,9 @@
-use hdf5_pure_core::CompoundMember;
+use core::num::NonZeroU32;
+
+use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::{
-    Datatype, DatatypeMemberName, EnumMember, EnumerationType, FormatError, ReferenceType,
-    VariableLengthType,
+    ArrayType, CompoundMember, CompoundType, Datatype, DatatypeMemberName, EnumMember,
+    EnumerationType, FormatError, ReferenceKind, ReferenceType, VariableLengthType,
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::read;
@@ -136,106 +138,44 @@ fn assert_encoded_capacity(datatype: &Datatype, width: OffsetWidth, expected: &[
     assert_eq!(output[1 + expected.len()..], [guard; 2]);
 }
 
-#[rstest]
-#[case::invalid_child(0, FormatError::InvalidOpaqueTagByte { offset: 0, byte: 0 })]
-#[case::invalid_range_and_child(4, FormatError::CompoundFieldOutOfBounds {
-    name: DatatypeMemberName::from(c"tagged"),
-    offset: 4,
-    field_size: 1,
-    compound_size: 4,
-})]
-fn compound_member_bounds_error_precedes_an_invalid_opaque_tag(
-    #[case] offset: u64,
-    #[case] expected: FormatError,
-) {
-    let datatype = Datatype::Compound {
-        size: 4,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"tagged"),
-            offset,
-            Datatype::Opaque {
-                size: 1,
-                tag: vec![0],
-            },
-        )],
-    };
+#[test]
+fn sequence_member_bounds_error_precedes_an_unencodable_base() {
+    let base = Datatype::Opaque(
+        core_private::opaque_from_decoded(NonZeroU32::MIN, vec![b'x'; 248]).unwrap(),
+    );
+    let datatype = Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(12).unwrap() },
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"sequence"),
+                0,
+                Datatype::VariableLength(VariableLengthType::sequence(base)),
+            )],
+        )
+        .unwrap(),
+    );
     assert_eq!(
         format::write::Datatype::new(&datatype, OffsetWidth::Eight).unwrap_err(),
-        expected,
-    );
-}
-
-#[test]
-fn sequence_member_bounds_error_precedes_an_invalid_base() {
-    let base = Datatype::Opaque {
-        size: 1,
-        tag: vec![0],
-    };
-    let datatype = Datatype::Compound {
-        size: 4,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"sequence"),
-            0,
-            Datatype::VariableLength(VariableLengthType::sequence(base)),
-        )],
-    };
-    assert_eq!(
-        format::write::Datatype::new(&datatype, OffsetWidth::Two).unwrap_err(),
         FormatError::CompoundFieldOutOfBounds {
             name: DatatypeMemberName::from(c"sequence"),
             offset: 0,
-            field_size: 10,
-            compound_size: 4,
+            field_size: 16,
+            compound_size: 12,
         },
     );
 }
 
 #[rstest]
-#[case::out_of_bounds_member(3, FormatError::CompoundFieldOutOfBounds {
-    name: DatatypeMemberName::from(c"array"),
-    offset: 0,
-    field_size: 6,
-    compound_size: 4,
-})]
-#[case::unrepresentable_array_size(u32::MAX, FormatError::LengthTooLarge {
-    length: 8_589_934_590,
-    length_size: 4,
-})]
-fn array_member_size_and_bounds_errors_precede_an_invalid_base(
-    #[case] dimension: u32,
-    #[case] expected: FormatError,
-) {
-    let datatype = Datatype::Compound {
-        size: 4,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"array"),
-            0,
-            Datatype::Array {
-                base_type: Box::new(Datatype::Opaque {
-                    size: 2,
-                    tag: vec![0],
-                }),
-                dimensions: vec![dimension],
-            },
-        )],
-    };
-    assert_eq!(
-        format::write::Datatype::new(&datatype, OffsetWidth::Eight).unwrap_err(),
-        expected,
-    );
-}
-
-#[rstest]
-#[case::object(ReferenceType::Object, [0; 3], 8)]
-#[case::region(ReferenceType::DatasetRegion, REGION_REFERENCE, 12)]
+#[case::object(ReferenceKind::Object, [0; 3], 8)]
+#[case::region(ReferenceKind::DatasetRegion, REGION_REFERENCE, 12)]
 fn datatype_canonical_recursive_preserves_legacy_reference_parents(
-    #[case] ref_type: ReferenceType,
+    #[case] ref_kind: ReferenceKind,
     #[case] flags: [u8; 3],
     #[case] size: u32,
     #[values(Wrapper::Sequence, Wrapper::Array, Wrapper::Compound)] wrapper: Wrapper,
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] width: OffsetWidth,
 ) {
-    let parent = Datatype::Reference { size, ref_type };
+    let parent = Datatype::Reference(ReferenceType::new(NonZeroU32::new(size).unwrap(), ref_kind));
     let bytes = datatype::header(Class::REFERENCE, Version::One.get(), flags, size);
     assert_eq!(
         format::serialize_datatype_with_offset_width(&wrapper.wrap(parent), width).unwrap(),
@@ -246,7 +186,6 @@ fn datatype_canonical_recursive_preserves_legacy_reference_parents(
 #[rstest]
 #[case::compound(EmptyModel::Compound)]
 #[case::enumeration(EmptyModel::Enumeration)]
-#[case::zero_array(EmptyModel::Array)]
 fn datatype_canonical_recursive_preserves_constructed_models_outside_checked_messages(
     #[case] model: EmptyModel,
     #[values(Wrapper::Sequence, Wrapper::Array, Wrapper::Compound)] wrapper: Wrapper,
@@ -663,18 +602,18 @@ enum Wrapper {
 impl Wrapper {
     fn wrap(self, parent: Datatype) -> Datatype {
         match self {
-            Self::Array => Datatype::Array {
-                base_type: Box::new(parent),
-                dimensions: vec![2, 3],
-            },
-            Self::Compound => Datatype::Compound {
-                size: 32,
-                members: vec![CompoundMember::new(
-                    DatatypeMemberName::from(c"field"),
-                    8,
-                    parent,
-                )],
-            },
+            Self::Array => Datatype::Array(ArrayType::new(parent, vec![2, 3]).unwrap()),
+            Self::Compound => Datatype::Compound(
+                CompoundType::new(
+                    const { NonZeroU32::new(32).unwrap() },
+                    vec![CompoundMember::new(
+                        DatatypeMemberName::from(c"field"),
+                        8,
+                        parent,
+                    )],
+                )
+                .unwrap(),
+            ),
             Self::Sequence => Datatype::VariableLength(VariableLengthType::sequence(parent)),
         }
     }
@@ -837,7 +776,6 @@ impl AtomicParent {
 
 #[derive(Clone, Copy, Debug)]
 enum EmptyModel {
-    Array,
     Compound,
     Enumeration,
 }
@@ -849,14 +787,9 @@ impl EmptyModel {
             .to_datatype()
             .unwrap();
         match self {
-            Self::Array => Datatype::Array {
-                base_type: Box::new(parent),
-                dimensions: vec![0],
-            },
-            Self::Compound => Datatype::Compound {
-                size: self.size(),
-                members: vec![],
-            },
+            Self::Compound => Datatype::Compound(
+                CompoundType::new(NonZeroU32::new(self.size()).unwrap(), vec![]).unwrap(),
+            ),
             Self::Enumeration => {
                 let Datatype::FixedPoint(base) = parent else {
                     panic!("expected fixed-point base, got {parent:?}");
@@ -869,7 +802,6 @@ impl EmptyModel {
     fn bytes(self) -> Vec<u8> {
         let integer = Leaf::Integer.bytes(Version::One);
         match self {
-            Self::Array => datatype::array(Version::Three.get(), [0; 3], 0, 1, &[0], &integer),
             Self::Compound => {
                 datatype::header(Class::COMPOUND, Version::Three.get(), [0; 3], self.size())
             }
@@ -880,16 +812,10 @@ impl EmptyModel {
     }
 
     fn size(self) -> u32 {
-        match self {
-            Self::Array => 0,
-            Self::Compound | Self::Enumeration => 4,
-        }
+        4
     }
     fn error(self) -> FormatError {
         match self {
-            Self::Array => FormatError::ZeroSizedDatatype {
-                class: Class::ARRAY.0,
-            },
             Self::Compound => FormatError::InvalidCompoundMemberCount { count: 0 },
             Self::Enumeration => FormatError::InvalidEnumerationMemberCount { count: 0 },
         }

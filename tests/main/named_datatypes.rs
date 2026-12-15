@@ -1,8 +1,10 @@
 //! Committed datatype inspection and in-place creation restrictions.
 
+use core::num::NonZeroU32;
 use std::collections::BTreeMap;
 
 use hdf5_pure::CompoundMember;
+use hdf5_pure::CompoundType;
 use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::{
     AttrValue, CharacterSet, DatasetBuilder, Datatype, DatatypeByteOrder, Error, File, FileBuilder,
@@ -224,24 +226,27 @@ fn independent_identity_files_have_complete_contents(
 }
 
 fn string_and_tag(tag_offset: u64) -> Datatype {
-    Datatype::Compound {
-        size: 17,
-        members: vec![
-            CompoundMember::new(
-                DatatypeMemberName::from(c"v"),
-                0,
-                Datatype::VariableLength(VariableLengthType::string(
-                    StringPadding::NullTerminate,
-                    CharacterSet::Ascii,
-                )),
-            ),
-            CompoundMember::new(
-                DatatypeMemberName::from(c"tag"),
-                tag_offset,
-                Datatype::FixedPoint(FixedPointType::u8()),
-            ),
-        ],
-    }
+    Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(17).unwrap() },
+            vec![
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"v"),
+                    0,
+                    Datatype::VariableLength(VariableLengthType::string(
+                        StringPadding::NullTerminate,
+                        CharacterSet::Ascii,
+                    )),
+                ),
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"tag"),
+                    tag_offset,
+                    Datatype::FixedPoint(FixedPointType::u8()),
+                ),
+            ],
+        )
+        .unwrap(),
+    )
 }
 
 fn string_and_tag_bytes(descriptor_size: u8, tag_offset: u64) -> Vec<u8> {

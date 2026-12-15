@@ -26,7 +26,7 @@ use crate::types::facade;
 
 #[rstest]
 #[case::numeric(Datatype::FixedPoint(FixedPointType::i16()), vec![], FormatError::DataSizeMismatch { expected: 2, actual: 0 })]
-#[case::fixed_string(Datatype::String { size: 2, padding: StringPadding::NullPad, charset: CharacterSet::Utf8 }, vec![0], FormatError::DataSizeMismatch { expected: 0, actual: 1 })]
+#[case::fixed_string(Datatype::String(hdf5_pure_core::StringType::new(const { core::num::NonZeroU32::new(2).unwrap() }, StringPadding::NullPad, CharacterSet::Utf8)), vec![0], FormatError::DataSizeMismatch { expected: 0, actual: 1 })]
 #[case::variable_length(Datatype::VariableLength(VariableLengthType::string(StringPadding::NullTerminate, CharacterSet::Utf8)), vec![0; 15], FormatError::UnexpectedEof { expected: 16, available: 15 })]
 fn attribute_map_decoding_returns_the_original_error_with_context(
     #[case] datatype: Datatype,
@@ -64,10 +64,9 @@ fn attribute_map_decoding_returns_sorted_keys_and_omits_unsupported_datatypes() 
     );
     zeta.name = "zeta".into();
     let mut unsupported = attribute(
-        Datatype::Opaque {
-            size: 1,
-            tag: Vec::new(),
-        },
+        Datatype::Opaque(hdf5_pure_core::OpaqueType::untagged(
+            core::num::NonZeroU32::MIN,
+        )),
         vec![0xAA],
         DataspaceType::Scalar,
     );

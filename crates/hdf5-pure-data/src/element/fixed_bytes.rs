@@ -1,11 +1,10 @@
 //! Fixed byte-array elements with matching HDF5 array datatypes.
 
-use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
-use hdf5_pure_core::{Datatype, FixedPointType, FormatError};
+use hdf5_pure_core::{ArrayType, Datatype, FixedPointType, FormatError};
 use hdf5_pure_format::__private::Narrow;
 
 use crate::numeric;
@@ -36,13 +35,9 @@ pub struct ByteArrayDecoder<const N: usize> {
 impl<const N: usize> ElementDecoder<[u8; N]> for ByteArrayDecoder<N> {
     fn parse_decoder(stored: &Datatype) -> Result<Self, FormatError> {
         let width = width::<N>()?;
-        let compatible = if let Datatype::Array {
-            base_type,
-            dimensions,
-        } = stored
-        {
-            dimensions.as_slice() == [width.get()]
-                && matches!(base_type.as_ref(), Datatype::FixedPoint(base)
+        let compatible = if let Datatype::Array(array) = stored {
+            array.dimensions() == [width.get()]
+                && matches!(array.base_type(), Datatype::FixedPoint(base)
                     if !base.signed() && base.size().get() == 1
                         && base.layout().bit_offset() == 0 && base.layout().bit_precision().get() == 8)
         } else {
@@ -84,10 +79,10 @@ impl<const N: usize> ElementDecoder<[u8; N]> for ByteArrayDecoder<N> {
 
 fn datatype<const N: usize>() -> Result<Datatype, FormatError> {
     let width = width::<N>()?;
-    Ok(Datatype::Array {
-        base_type: Box::new(Datatype::FixedPoint(FixedPointType::u8())),
-        dimensions: vec![width.get()],
-    })
+    Ok(Datatype::Array(ArrayType::new(
+        Datatype::FixedPoint(FixedPointType::u8()),
+        vec![width.get()],
+    )?))
 }
 
 fn width<const N: usize>() -> Result<NonZeroU32, FormatError> {

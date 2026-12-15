@@ -1,9 +1,12 @@
 #![cfg(feature = "libhdf5")]
 
+use core::num::NonZeroU32;
 use std::ffi::CString;
 
 use hdf5_pure::File;
+use hdf5_pure_core::ArrayType;
 use hdf5_pure_core::CompoundMember;
+use hdf5_pure_core::CompoundType as CoreCompoundType;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::{
@@ -202,19 +205,19 @@ fn ordinary_float_parser_reads_native_legacy_containers(
         },
     ));
     let expected = if array {
-        Datatype::Array {
-            base_type: Box::new(parent),
-            dimensions: vec![1],
-        }
+        Datatype::Array(ArrayType::new(parent, vec![1]).unwrap())
     } else {
-        Datatype::Compound {
-            size: 8,
-            members: vec![CompoundMember::new(
-                DatatypeMemberName::from(c"x"),
-                0,
-                parent,
-            )],
-        }
+        Datatype::Compound(
+            CoreCompoundType::new(
+                const { NonZeroU32::new(8).unwrap() },
+                vec![CompoundMember::new(
+                    DatatypeMemberName::from(c"x"),
+                    0,
+                    parent,
+                )],
+            )
+            .unwrap(),
+        )
     };
     let (decoded, consumed) = read::Datatype::parse_prefix(body).unwrap();
     let actual = decoded.into_datatype();

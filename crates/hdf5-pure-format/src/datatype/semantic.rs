@@ -63,7 +63,7 @@ pub fn serialize_datatype(datatype: &Datatype) -> Result<Vec<u8>, FormatError> {
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::{Datatype, FixedPointType, FormatError, VariableLengthType};
+/// use hdf5_pure_core::{ArrayType, Datatype, FixedPointType, FormatError, VariableLengthType};
 /// use hdf5_pure_format::__private::{
 ///     serialize_datatype_with_offset_width, DatatypeMessage, OffsetWidth,
 /// };
@@ -71,7 +71,7 @@ pub fn serialize_datatype(datatype: &Datatype) -> Result<Vec<u8>, FormatError> {
 /// let sequence = Datatype::VariableLength(VariableLengthType::sequence(
 ///     Datatype::FixedPoint(FixedPointType::u16()),
 /// ));
-/// let array = Datatype::Array { base_type: Box::new(sequence), dimensions: vec![2] };
+/// let array = Datatype::Array(ArrayType::new(sequence, vec![2])?);
 /// let bytes = serialize_datatype_with_offset_width(&array, OffsetWidth::Two)?;
 /// assert_eq!(&bytes[..8], &[0x3a, 0, 0, 0, 20, 0, 0, 0]);
 /// assert_eq!(&bytes[13..21], &[0x19, 0, 0, 0, 10, 0, 0, 0]);

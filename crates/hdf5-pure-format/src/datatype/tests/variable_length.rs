@@ -237,8 +237,8 @@ fn test_variable_length_sequence_f32() {
 
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
     match dt {
-        Datatype::VariableLength(VariableLengthType::Sequence { element_type }) => {
-            assert_eq!(element_type.type_size(), 4);
+        Datatype::VariableLength(VariableLengthType::Sequence(sequence)) => {
+            assert_eq!(sequence.element_type().type_size(), 4);
         }
         _ => panic!("expected VariableLength"),
     }

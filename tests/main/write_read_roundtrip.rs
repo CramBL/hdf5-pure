@@ -1,7 +1,10 @@
+use core::num::NonZeroU32;
+
 use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::H5Compound;
 use hdf5_pure::H5CompoundField;
+use hdf5_pure::OpaqueType;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
     AttrValue, CompoundTypeBuilder, DType, Datatype, Error, File, FileBuilder, FormatError,
@@ -311,10 +314,11 @@ fn roundtrip_compound_tuple_field_wise() {
     assert_eq!(ds.read_raw().unwrap().len(), values.len() * 13);
 
     match ds.datatype().unwrap() {
-        Datatype::Compound { size, members } => {
-            assert_eq!(size, 13);
+        Datatype::Compound(compound) => {
+            assert_eq!(compound.size().get(), 13);
             assert_eq!(
-                members
+                compound
+                    .members()
                     .iter()
                     .map(|member| (member.name().as_str().unwrap(), member.byte_offset()))
                     .collect::<Vec<_>>(),
@@ -414,37 +418,11 @@ fn chunked_builder_accepts_empty_extensible_dataset() {
     assert_eq!(ds.read_i32().unwrap(), Vec::<i32>::new());
 }
 
-/// A fixed-length string type of zero width — the shape of the datatype message
-/// that panicked the chunked reader in issue #268, here built by a caller rather
-/// than read from a file.
-fn zero_width_type() -> Datatype {
-    Datatype::String {
-        size: 0,
-        padding: hdf5_pure::StringPadding::NullPad,
-        charset: hdf5_pure::CharacterSet::Ascii,
-    }
-}
-
-/// The packed builder validates what its explicit sibling always validated: a
-/// compound of no fields, and one whose fields pack to no bytes, are the two
-/// cases `H5Tcreate(H5T_COMPOUND, ..)` refuses. It used to return them, and
-/// `CompoundTypeBuilder::new().build()` was the shortest route to a datatype
-/// that panicked the writer.
 #[test]
-fn packed_compound_builder_rejects_a_type_with_no_bytes() {
+fn packed_compound_builder_rejects_empty_compound() {
     assert!(matches!(
         CompoundTypeBuilder::new().build().unwrap_err(),
         FormatError::EmptyCompoundType
-    ));
-
-    // Not empty, but every field is zero-width, so the type still packs to
-    // nothing. This is the second guard, and only this case reaches it.
-    assert!(matches!(
-        CompoundTypeBuilder::new()
-            .field("a", zero_width_type())
-            .build()
-            .unwrap_err(),
-        FormatError::InvalidCompoundSize
     ));
 }
 
@@ -454,10 +432,9 @@ fn tuple_compound_size_overflow_reports_the_fixed_representation() {
 
     impl H5CompoundField for MaxWidthField {
         fn datatype() -> Result<Datatype, FormatError> {
-            Ok(Datatype::Opaque {
-                size: u32::MAX,
-                tag: Vec::new(),
-            })
+            Ok(Datatype::Opaque(OpaqueType::untagged(
+                const { NonZeroU32::new(u32::MAX).unwrap() },
+            )))
         }
 
         fn encode_field(&self, _output: &mut Vec<u8>) {
@@ -486,50 +463,6 @@ fn tuple_compound_size_overflow_reports_the_fixed_representation() {
         }
     );
     assert_eq!(err.to_string(), "value 4294967296 does not fit in \"u32\"");
-}
-
-/// Nothing occupies zero bytes per element, and the writers divide by the
-/// element size exactly as the readers do — the chunked splitter clamps a row
-/// copy to an element boundary with `% element_size`, which panicked outright.
-/// A caller-built `Datatype` never passes through the parse-side refusal, so
-/// every door into the writer refuses one itself (issue #268).
-#[test]
-fn a_zero_width_element_type_is_refused_by_every_write_path() {
-    // Chunked: the path that panicked. The element bytes are empty on purpose —
-    // four elements of zero width *is* zero bytes, so this satisfies the
-    // shape-versus-data check and reaches the chunk splitter, which is where the
-    // division by the element size lives. Supplying non-empty data instead would
-    // be refused earlier as a shape mismatch and never exercise it.
-    let mut chunked = FileBuilder::new();
-    chunked
-        .create_dataset("d")
-        .with_raw_data(zero_width_type(), Vec::new(), 4)
-        .with_chunks(&[2]);
-
-    // Contiguous: no panic, but it wrote a file this crate's own reader refuses.
-    let mut contiguous = FileBuilder::new();
-    contiguous
-        .create_dataset("d")
-        .with_raw_data(zero_width_type(), Vec::new(), 4);
-
-    // Committed: written as an object of its own, for datasets to name.
-    let mut committed = FileBuilder::new();
-    committed.commit_datatype("t", zero_width_type());
-    committed.create_dataset("d").with_i32_data(&[1]);
-
-    for (path, result) in [
-        ("chunked", chunked.finish()),
-        ("contiguous", contiguous.finish()),
-        ("committed", committed.finish()),
-    ] {
-        match result {
-            Err(Error::Format(FormatError::ZeroSizedDatatype { class: 3 })) => {}
-            other => panic!(
-                "{path}: expected ZeroSizedDatatype for class 3, got {:?}",
-                other.map(|b| b.len())
-            ),
-        }
-    }
 }
 
 #[test]

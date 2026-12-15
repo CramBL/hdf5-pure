@@ -1,4 +1,4 @@
-use hdf5_pure_core::{Datatype, ReferenceType};
+use hdf5_pure_core::{Datatype, ReferenceKind, ReferenceType};
 
 use super::header::{
     ARRAY_CLASS, COMPOUND_CLASS, DATATYPE_CLASS_MASK, ENUMERATION_CLASS, Header, REFERENCE_CLASS,
@@ -32,19 +32,20 @@ pub fn class_may_hold_object_address(class_and_version: u8) -> bool {
 /// references in a variable-length sequence's heap payload.
 pub fn datatype_holds_object_address(dt: &Datatype) -> bool {
     match dt {
-        Datatype::Reference { .. } => true,
-        Datatype::Compound { members, .. } => members
+        Datatype::Reference(_) => true,
+        Datatype::Compound(compound) => compound
+            .members()
             .iter()
             .any(|m| datatype_holds_object_address(m.datatype())),
-        Datatype::Array { base_type, .. } => datatype_holds_object_address(base_type),
+        Datatype::Array(array) => datatype_holds_object_address(array.base_type()),
         Datatype::Enumeration(datatype) => datatype_holds_object_address(datatype.base_type()),
         Datatype::VariableLength(kind) => datatype_holds_object_address(kind.base_type()),
         Datatype::FixedPoint(_)
         | Datatype::FloatingPoint(_)
         | Datatype::Time(_)
-        | Datatype::String { .. }
+        | Datatype::String(_)
         | Datatype::BitField(_)
-        | Datatype::Opaque { .. }
+        | Datatype::Opaque(_)
         | Datatype::Complex(_)
         | _ => false,
     }
@@ -60,18 +61,19 @@ pub fn datatype_holds_object_address(dt: &Datatype) -> bool {
 /// specifically.
 pub fn datatype_holds_file_address(dt: &Datatype) -> bool {
     match dt {
-        Datatype::VariableLength(_) | Datatype::Reference { .. } => true,
-        Datatype::Compound { members, .. } => members
+        Datatype::VariableLength(_) | Datatype::Reference(_) => true,
+        Datatype::Compound(compound) => compound
+            .members()
             .iter()
             .any(|m| datatype_holds_file_address(m.datatype())),
-        Datatype::Array { base_type, .. } => datatype_holds_file_address(base_type),
+        Datatype::Array(array) => datatype_holds_file_address(array.base_type()),
         Datatype::Enumeration(datatype) => datatype_holds_file_address(datatype.base_type()),
         Datatype::FixedPoint(_)
         | Datatype::FloatingPoint(_)
         | Datatype::Time(_)
-        | Datatype::String { .. }
+        | Datatype::String(_)
         | Datatype::BitField(_)
-        | Datatype::Opaque { .. }
+        | Datatype::Opaque(_)
         | Datatype::Complex(_)
         | _ => false,
     }
@@ -88,15 +90,15 @@ pub fn datatype_holds_file_address(dt: &Datatype) -> bool {
 pub(super) fn decode_reference(header: &Header) -> Result<Datatype, FormatError> {
     // `H5O__dtype_decode_helper` reads legacy kinds at every supported datatype message version
     // (`H5Odtype.c`, HDF5 2.2.0).
-    let ref_type = match header.flags[0] & REFERENCE_KIND_MASK {
-        OBJECT_REFERENCE_KIND => ReferenceType::Object,
-        REGION_REFERENCE_KIND => ReferenceType::DatasetRegion,
+    let kind = match header.flags[0] & REFERENCE_KIND_MASK {
+        OBJECT_REFERENCE_KIND => ReferenceKind::Object,
+        REGION_REFERENCE_KIND => ReferenceKind::DatasetRegion,
         kind => return Err(FormatError::InvalidReferenceType(kind)),
     };
-    Ok(Datatype::Reference {
-        size: stored_size::positive_size(header.class.code(), header.size)?.get(),
-        ref_type,
-    })
+    Ok(Datatype::Reference(ReferenceType::new(
+        stored_size::positive_size(header.class.code(), header.size)?,
+        kind,
+    )))
 }
 
 // "The Datatype Message" in format specification version 4.0 assigns bits 0 through 3

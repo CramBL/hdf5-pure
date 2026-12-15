@@ -464,12 +464,12 @@ fn filter_dispositions_can_be_matched_exhaustively(
 fn variable_length_kinds_and_string_metadata_are_public() {
     let sequence: hdf5_pure_core::VariableLengthType =
         hdf5_pure_format::VariableLengthType::sequence(hdf5_pure::make_u32_type());
-    let Datatype::VariableLength(VariableLengthType::Sequence { element_type }) =
+    let Datatype::VariableLength(VariableLengthType::Sequence(sequence)) =
         Datatype::VariableLength(sequence)
     else {
         panic!("expected a variable-length sequence");
     };
-    assert_eq!(*element_type, hdf5_pure::make_u32_type());
+    assert_eq!(sequence.element_type(), &hdf5_pure::make_u32_type());
 
     let string: hdf5_pure_core::VariableLengthStringType =
         hdf5_pure_format::VariableLengthStringType::new(

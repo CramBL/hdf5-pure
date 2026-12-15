@@ -729,6 +729,8 @@ pub use hdf5_pure_engine::{
 };
 
 #[doc(inline)]
+pub use hdf5_pure_core::ArrayType;
+#[doc(inline)]
 pub use hdf5_pure_core::BitFieldType;
 #[doc(inline)]
 pub use hdf5_pure_core::BitFieldTypeBuilder;
@@ -738,6 +740,8 @@ pub use hdf5_pure_core::CharacterSet;
 pub use hdf5_pure_core::ComplexType;
 #[doc(inline)]
 pub use hdf5_pure_core::CompoundMember;
+#[doc(inline)]
+pub use hdf5_pure_core::CompoundType;
 #[doc(inline)]
 pub use hdf5_pure_core::Dataspace;
 #[doc(inline)]
@@ -775,11 +779,19 @@ pub use hdf5_pure_core::MaxExtent;
 #[doc(inline)]
 pub use hdf5_pure_core::NumericDatatypeProperty;
 #[doc(inline)]
+pub use hdf5_pure_core::OpaqueType;
+#[doc(inline)]
+pub use hdf5_pure_core::ReferenceKind;
+#[doc(inline)]
 pub use hdf5_pure_core::ReferenceType;
 #[doc(inline)]
 pub use hdf5_pure_core::StringPadding;
 #[doc(inline)]
+pub use hdf5_pure_core::StringType;
+#[doc(inline)]
 pub use hdf5_pure_core::TimeType;
+#[doc(inline)]
+pub use hdf5_pure_core::VariableLengthSequenceType;
 #[doc(inline)]
 pub use hdf5_pure_core::VariableLengthStringType;
 #[doc(inline)]

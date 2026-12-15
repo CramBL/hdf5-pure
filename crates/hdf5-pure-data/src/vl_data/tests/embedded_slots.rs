@@ -1,4 +1,3 @@
-use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
@@ -63,14 +62,17 @@ fn a_top_level_vlen_is_its_own_slot() {
 
 #[test]
 fn compound_members_keep_their_own_element_size() {
-    let dt = Datatype::Compound {
-        size: 40,
-        members: vec![
-            member("label", 0, vlen_string()),
-            member("id", 16, i32_type()),
-            member("samples", 24, vlen_i32_sequence()),
-        ],
-    };
+    let dt = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            const { core::num::NonZeroU32::new(40).unwrap() },
+            vec![
+                member("label", 0, vlen_string()),
+                member("id", 16, i32_type()),
+                member("samples", 24, vlen_i32_sequence()),
+            ],
+        )
+        .unwrap(),
+    );
     assert_eq!(
         vlen_slots_in_element(&dt),
         Some(vec![(0..16, 1), (24..40, 4),])
@@ -79,23 +81,26 @@ fn compound_members_keep_their_own_element_size() {
 
 #[test]
 fn nested_compounds_and_arrays_are_walked() {
-    let inner = Datatype::Compound {
-        size: 20,
-        members: vec![member("id", 0, i32_type()), member("s", 4, vlen_string())],
-    };
-    let nested = Datatype::Compound {
-        size: 24,
-        members: vec![
-            member("n", 0, i32_type()),
-            member("inner", 4, inner.clone()),
-        ],
-    };
+    let inner = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            const { core::num::NonZeroU32::new(20).unwrap() },
+            vec![member("id", 0, i32_type()), member("s", 4, vlen_string())],
+        )
+        .unwrap(),
+    );
+    let nested = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            const { core::num::NonZeroU32::new(24).unwrap() },
+            vec![
+                member("n", 0, i32_type()),
+                member("inner", 4, inner.clone()),
+            ],
+        )
+        .unwrap(),
+    );
     assert_eq!(vlen_slots_in_element(&nested), Some(vec![(8..24, 1)]));
 
-    let array = Datatype::Array {
-        base_type: Box::new(inner),
-        dimensions: vec![3],
-    };
+    let array = Datatype::Array(hdf5_pure_core::ArrayType::new(inner, vec![3]).unwrap());
     assert_eq!(
         vlen_slots_in_element(&array),
         Some(vec![(4..20, 1), (24..40, 1), (44..60, 1),])
@@ -104,19 +109,20 @@ fn nested_compounds_and_arrays_are_walked() {
 
 #[test]
 fn a_datatype_too_small_for_its_own_references_is_rejected() {
-    let dt = Datatype::Compound {
-        size: 8,
-        members: vec![member("s", 0, vlen_string())],
-    };
+    let dt = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            const { core::num::NonZeroU32::new(12).unwrap() },
+            vec![member("s", 0, vlen_string())],
+        )
+        .unwrap(),
+    );
     assert_eq!(vlen_slots_in_element(&dt), None);
 }
 
 #[test]
 fn an_array_declaring_absurd_dimensions_is_rejected_not_walked() {
-    let dt = Datatype::Array {
-        base_type: Box::new(vlen_string()),
-        dimensions: vec![u32::MAX, u32::MAX],
-    };
+    let dt =
+        Datatype::Array(hdf5_pure_core::ArrayType::new(vlen_string(), vec![300_000_000]).unwrap());
     assert_eq!(vlen_slots_in_element(&dt), None);
 }
 
@@ -124,25 +130,13 @@ fn an_array_declaring_absurd_dimensions_is_rejected_not_walked() {
 fn nested_array_slots_require_a_complete_element() {
     let mut dt = vlen_string();
     for _ in 0..17 {
-        dt = Datatype::Array {
-            base_type: Box::new(dt),
-            dimensions: vec![2],
-        };
+        dt = Datatype::Array(hdf5_pure_core::ArrayType::new(dt, vec![2]).unwrap());
     }
     let slots = vl_data::embedded_vlen_slots(&dt).unwrap();
 
     assert_eq!(slots.len(), 1 << 17);
     assert_eq!(slots.element_size(), 16 * (1 << 17));
     assert_eq!(slots.slots_in(&[0; 16]).next(), None);
-}
-
-#[test]
-fn a_member_offset_beyond_the_address_space_is_rejected() {
-    let dt = Datatype::Compound {
-        size: 40,
-        members: vec![member("s", u64::MAX - 8, vlen_string())],
-    };
-    assert_eq!(vlen_slots_in_element(&dt), None);
 }
 
 #[rstest]
@@ -153,10 +147,7 @@ fn stored_array_slots_use_the_file_reference_width(
     #[case] element_size: usize,
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
 ) {
-    let datatype = Datatype::Array {
-        base_type: Box::new(datatype),
-        dimensions: vec![3],
-    };
+    let datatype = Datatype::Array(hdf5_pure_core::ArrayType::new(datatype, vec![3]).unwrap());
     let stride = 4 + usize::from(offsets.get()) + 4;
     assert_eq!(
         slots_in_element(format::embedded_vlen_slots(&datatype, offsets).unwrap()),
@@ -169,17 +160,15 @@ fn stored_array_slots_use_the_file_reference_width(
 }
 
 #[rstest]
-#[case::two(OffsetWidth::Two, 42_949_672_950)]
-#[case::four(OffsetWidth::Four, 51_539_607_540)]
-#[case::eight(OffsetWidth::Eight, 68_719_476_720)]
+#[case::four(OffsetWidth::Four, 360_000_000, 4_320_000_000)]
+#[case::eight(OffsetWidth::Eight, 300_000_000, 4_800_000_000)]
 fn unrepresentable_array_slots_return_the_field_error(
     #[case] offsets: OffsetWidth,
+    #[case] extent: u32,
     #[case] length: u64,
 ) {
-    let datatype = Datatype::Array {
-        base_type: Box::new(vlen_string()),
-        dimensions: vec![u32::MAX],
-    };
+    let datatype =
+        Datatype::Array(hdf5_pure_core::ArrayType::new(vlen_string(), vec![extent]).unwrap());
     assert_eq!(
         format::embedded_vlen_slots(&datatype, offsets).unwrap_err(),
         FormatError::LengthTooLarge {

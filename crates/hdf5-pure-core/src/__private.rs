@@ -10,7 +10,9 @@ pub use crate::address_range::NonEmptyRange;
 pub use crate::attr_value::attr_var_len_strings;
 pub use crate::attr_value::checked_fixed_width;
 pub use crate::dataspace::{DataspaceExt, DataspaceTypeExt, max_extent_from_length};
+pub use crate::datatype::compound::CheckedCompoundBuilder;
 pub use crate::datatype::enumeration::{enumeration_base_offsets, enumeration_from_stored_parts};
+pub use crate::datatype::opaque::opaque_from_decoded;
 pub use crate::datatype::stored_size::{
     DatatypeOffsets, array_type_size, stored_type_size, variable_length_descriptor_size,
 };

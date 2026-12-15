@@ -1,9 +1,9 @@
-use alloc::boxed::Box;
 use alloc::vec;
+use core::num::NonZeroU32;
 
 use hdf5_pure_core::{
-    CompoundMember, Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember, FixedPointType,
-    FormatError, ReferenceType, VariableLengthType,
+    ArrayType, CompoundMember, CompoundType, Datatype, DatatypeByteOrder, DatatypeMemberName,
+    EnumMember, FixedPointType, FormatError, ReferenceKind, ReferenceType, VariableLengthType,
 };
 use test_util::datatype as fixture;
 use test_util::datatype::containers::{self, EnumValue};
@@ -16,9 +16,11 @@ use super::super::semantic;
 
 #[test]
 fn class_predicate_admits_reference_holding_datatypes() {
-    let object_ref = || Datatype::Reference {
-        size: 8,
-        ref_type: ReferenceType::Object,
+    let object_ref = || {
+        Datatype::Reference(ReferenceType::new(
+            const { NonZeroU32::new(8).unwrap() },
+            ReferenceKind::Object,
+        ))
     };
     let i32_le = || {
         Datatype::FixedPoint(
@@ -29,27 +31,27 @@ fn class_predicate_admits_reference_holding_datatypes() {
         ("a bare object reference", object_ref()),
         (
             "a dataset-region reference",
-            Datatype::Reference {
-                size: 12,
-                ref_type: ReferenceType::DatasetRegion,
-            },
+            Datatype::Reference(ReferenceType::new(
+                const { NonZeroU32::new(12).unwrap() },
+                ReferenceKind::DatasetRegion,
+            )),
         ),
         (
             "a compound holding one",
-            Datatype::Compound {
-                size: 12,
-                members: vec![
-                    CompoundMember::new(DatatypeMemberName::from(c"r"), 0, object_ref()),
-                    CompoundMember::new(DatatypeMemberName::from(c"i"), 8, i32_le()),
-                ],
-            },
+            Datatype::Compound(
+                CompoundType::new(
+                    const { NonZeroU32::new(12).unwrap() },
+                    vec![
+                        CompoundMember::new(DatatypeMemberName::from(c"r"), 0, object_ref()),
+                        CompoundMember::new(DatatypeMemberName::from(c"i"), 8, i32_le()),
+                    ],
+                )
+                .unwrap(),
+            ),
         ),
         (
             "an array of them",
-            Datatype::Array {
-                base_type: Box::new(object_ref()),
-                dimensions: vec![2],
-            },
+            Datatype::Array(ArrayType::new(object_ref(), vec![2]).unwrap()),
         ),
         (
             "a variable length of them",
@@ -57,17 +59,23 @@ fn class_predicate_admits_reference_holding_datatypes() {
         ),
         (
             "one nested two deep",
-            Datatype::Array {
-                base_type: Box::new(Datatype::Compound {
-                    size: 8,
-                    members: vec![CompoundMember::new(
-                        DatatypeMemberName::from(c"r"),
-                        0,
-                        object_ref(),
-                    )],
-                }),
-                dimensions: vec![3],
-            },
+            Datatype::Array(
+                ArrayType::new(
+                    Datatype::Compound(
+                        CompoundType::new(
+                            const { NonZeroU32::new(8).unwrap() },
+                            vec![CompoundMember::new(
+                                DatatypeMemberName::from(c"r"),
+                                0,
+                                object_ref(),
+                            )],
+                        )
+                        .unwrap(),
+                    ),
+                    vec![3],
+                )
+                .unwrap(),
+            ),
         ),
     ];
     for (what, dt) in holds_an_address {
@@ -107,10 +115,10 @@ fn object_address_checks_recognize_enumerations_with_reference_bases() {
     };
     assert_eq!(
         enumeration.base_type(),
-        &Datatype::Reference {
-            size: 8,
-            ref_type: ReferenceType::Object,
-        }
+        &Datatype::Reference(ReferenceType::new(
+            const { NonZeroU32::new(8).unwrap() },
+            ReferenceKind::Object,
+        ))
     );
     assert_eq!(
         enumeration.members(),
@@ -125,16 +133,19 @@ fn object_address_checks_recognize_enumerations_with_reference_bases() {
 
 #[test]
 fn class_predicate_admits_compounds_with_integer_members() {
-    let ints = Datatype::Compound {
-        size: 8,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"a"),
-            0,
-            Datatype::FixedPoint(
-                FixedPointType::new(8, DatatypeByteOrder::LittleEndian, true, 0, 64).unwrap(),
-            ),
-        )],
-    };
+    let ints = Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(8).unwrap() },
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"a"),
+                0,
+                Datatype::FixedPoint(
+                    FixedPointType::new(8, DatatypeByteOrder::LittleEndian, true, 0, 64).unwrap(),
+                ),
+            )],
+        )
+        .unwrap(),
+    );
     assert!(!references::datatype_holds_object_address(&ints));
     assert!(
         references::class_may_hold_object_address(semantic::serialize_datatype(&ints).unwrap()[0]),
@@ -148,10 +159,10 @@ fn test_reference_object() {
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
     assert_eq!(
         dt,
-        Datatype::Reference {
-            size: 8,
-            ref_type: ReferenceType::Object,
-        }
+        Datatype::Reference(ReferenceType::new(
+            const { NonZeroU32::new(8).unwrap() },
+            ReferenceKind::Object,
+        ))
     );
 }
 
@@ -161,10 +172,10 @@ fn test_reference_region() {
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
     assert_eq!(
         dt,
-        Datatype::Reference {
-            size: 12,
-            ref_type: ReferenceType::DatasetRegion,
-        }
+        Datatype::Reference(ReferenceType::new(
+            const { NonZeroU32::new(12).unwrap() },
+            ReferenceKind::DatasetRegion,
+        ))
     );
 }
 

@@ -1,4 +1,3 @@
-use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -350,10 +349,7 @@ impl ComplexContainer {
                 expected.push(1);
                 expected.extend_from_slice(&2u32.to_le_bytes());
                 (
-                    Datatype::Array {
-                        base_type: Box::new(child),
-                        dimensions: vec![2],
-                    },
+                    Datatype::Array(hdf5_pure_core::ArrayType::new(child, vec![2]).unwrap()),
                     expected,
                 )
             }
@@ -366,17 +362,20 @@ impl ComplexContainer {
                 );
                 expected.extend_from_slice(b"value\0\0");
                 (
-                    Datatype::Compound {
-                        size: child_size + 1,
-                        members: vec![
-                            CompoundMember::new(DatatypeMemberName::from(c"value"), 0, child),
-                            CompoundMember::new(
-                                DatatypeMemberName::from(c"tag"),
-                                u64::from(child_size),
-                                fixtures::byte_member_type(),
-                            ),
-                        ],
-                    },
+                    Datatype::Compound(
+                        hdf5_pure_core::CompoundType::new(
+                            core::num::NonZeroU32::new(child_size + 1).unwrap(),
+                            vec![
+                                CompoundMember::new(DatatypeMemberName::from(c"value"), 0, child),
+                                CompoundMember::new(
+                                    DatatypeMemberName::from(c"tag"),
+                                    u64::from(child_size),
+                                    fixtures::byte_member_type(),
+                                ),
+                            ],
+                        )
+                        .unwrap(),
+                    ),
                     expected,
                 )
             }

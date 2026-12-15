@@ -1,6 +1,6 @@
 use hdf5_pure_core::{
     BitFieldType, CharacterSet, Datatype, DatatypeByteOrder, FixedPointType, FloatingPointType,
-    FormatError, MantissaNormalization, ReferenceType, StringPadding, TimeType,
+    FormatError, MantissaNormalization, ReferenceKind, ReferenceType, StringPadding, TimeType,
 };
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{
@@ -303,11 +303,11 @@ fn incomplete_complex_parent_properties_precede_invalid_flags() {
 }
 
 #[rstest]
-#[case::object(LegacyReference::Object, ReferenceType::Object)]
-#[case::dataset_region(LegacyReference::DatasetRegion, ReferenceType::DatasetRegion)]
+#[case::object(LegacyReference::Object, ReferenceKind::Object)]
+#[case::dataset_region(LegacyReference::DatasetRegion, ReferenceKind::DatasetRegion)]
 fn semantic_parser_accepts_and_retained_parser_rejects_legacy_references(
     #[case] fixture: LegacyReference,
-    #[case] ref_type: ReferenceType,
+    #[case] ref_kind: ReferenceKind,
     #[values(
         Version::One,
         Version::Two,
@@ -328,10 +328,10 @@ fn semantic_parser_accepts_and_retained_parser_rejects_legacy_references(
     assert_eq!(
         (decoded.into_datatype(), bytes_read),
         (
-            Datatype::Reference {
-                size: fixture.size(),
-                ref_type,
-            },
+            Datatype::Reference(ReferenceType::new(
+                core::num::NonZeroU32::new(fixture.size()).unwrap(),
+                ref_kind,
+            )),
             consumed,
         )
     );

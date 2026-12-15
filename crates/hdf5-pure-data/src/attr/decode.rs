@@ -89,12 +89,14 @@ pub fn decode_stored_attr_value(
                 scalar,
                 numeric.size().get(),
             )?,
-            Datatype::String { charset, size, .. } => {
+            Datatype::String(string) => {
                 let strings = fixed_string::read_as_strings(raw_data, datatype)?;
+                let charset = string.charset();
+                let size = string.size().get();
                 if scalar {
-                    decoded_fixed_string(one_or_empty(strings), *size, charset)?
+                    decoded_fixed_string(one_or_empty(strings), size, &charset)?
                 } else {
-                    decoded_fixed_string_array(strings, *size, charset)?
+                    decoded_fixed_string_array(strings, size, &charset)?
                 }
             }
             Datatype::VariableLength(kind) if vl_data::is_vlen_string_datatype(datatype) => {

@@ -1,12 +1,14 @@
 use alloc::vec;
 use alloc::vec::Vec;
+use core::num::NonZeroU32;
 
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DataspaceType;
 use hdf5_pure_core::{
     AttrValue, CharacterSet, Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember,
     EnumerationType, FixedPointType, FloatingPointLayout, FloatingPointType, FormatError,
-    OffsetWidth, StringPadding, VariableLengthStringType, VariableLengthType,
+    OffsetWidth, OpaqueType, StringPadding, StringType, VariableLengthStringType,
+    VariableLengthType,
 };
 use rstest::rstest;
 
@@ -21,7 +23,7 @@ use crate::attr::decode::{self, DecodedAttrValue, VlenStringShape};
 #[case::unsigned_element(Datatype::FixedPoint(FixedPointType::u16()), vec![0], 0, 1)]
 #[case::binary32_element(make_f32_type(), vec![0], 0, 1)]
 #[case::binary64_element(make_f64_type(), vec![0], 0, 1)]
-#[case::fixed_string(Datatype::String { size: 2, padding: StringPadding::NullPad, charset: CharacterSet::Utf8 }, vec![0], 0, 1)]
+#[case::fixed_string(Datatype::String(StringType::new(NonZeroU32::new(2).unwrap(), StringPadding::NullPad, CharacterSet::Utf8)), vec![0], 0, 1)]
 fn supported_decoding_errors_keep_their_original_fields(
     #[case] datatype: Datatype,
     #[case] raw: Vec<u8>,
@@ -68,7 +70,7 @@ fn a_truncated_variable_length_descriptor_reports_its_required_extent() {
 #[case::binary64(make_f64_type(), AttrValue::F64Array(vec![]))]
 #[case::variable_length_utf8(make_vlen_string_type(CharacterSet::Utf8), AttrValue::VarLenStringArray(vec![]))]
 #[case::variable_length_ascii(make_vlen_string_type(CharacterSet::Ascii), AttrValue::VarLenAsciiStringArray(vec![]))]
-#[case::fixed_string(Datatype::String { size: 2, padding: StringPadding::NullPad, charset: CharacterSet::Utf8 }, AttrValue::string_array_sized(vec![], 2).unwrap())]
+#[case::fixed_string(Datatype::String(StringType::new(NonZeroU32::new(2).unwrap(), StringPadding::NullPad, CharacterSet::Utf8)), AttrValue::string_array_sized(vec![], 2).unwrap())]
 fn empty_arrays_remain_decoded_values(
     #[case] datatype: Datatype,
     #[case] value: AttrValue,
@@ -90,7 +92,7 @@ fn empty_arrays_remain_decoded_values(
 }
 
 #[rstest]
-#[case::opaque(Datatype::Opaque { size: 1, tag: vec![] })]
+#[case::opaque(Datatype::Opaque(OpaqueType::untagged(NonZeroU32::MIN)))]
 #[case::wide_integer(Datatype::FixedPoint(FixedPointType::new(16, DatatypeByteOrder::LittleEndian, false, 0, 128).unwrap()))]
 #[case::wide_float(Datatype::FloatingPoint(FloatingPointType::from_layout(16, DatatypeByteOrder::LittleEndian, FloatingPointLayout::IEEE754_BINARY64).unwrap()))]
 #[case::non_string_vlen_sequence(Datatype::VariableLength(VariableLengthType::sequence(
@@ -141,11 +143,11 @@ fn unsigned_integer_narrowing_keeps_the_wider_fallback(
 #[test]
 fn a_slot_narrower_than_its_decoded_text_is_not_reported_as_padded() {
     let value = decode_raw(
-        Datatype::String {
-            size: 2,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Ascii,
-        },
+        Datatype::String(StringType::new(
+            NonZeroU32::new(2).unwrap(),
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        )),
         vec![0xB0, b'C'],
         vec![],
     )
@@ -209,11 +211,11 @@ fn an_unsigned_enum_attribute_keeps_its_base_signedness_and_width() {
 
 #[test]
 fn only_a_sequence_of_ascii_chars_claims_the_matlab_shape() {
-    let char_base = Datatype::String {
-        size: 1,
-        padding: StringPadding::NullTerminate,
-        charset: CharacterSet::Ascii,
-    };
+    let char_base = Datatype::String(StringType::new(
+        NonZeroU32::MIN,
+        StringPadding::NullTerminate,
+        CharacterSet::Ascii,
+    ));
     let int_base = Datatype::FixedPoint(
         FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 0, 8).unwrap(),
     );

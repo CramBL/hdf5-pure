@@ -1,9 +1,15 @@
+use core::num::NonZeroU32;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::CompoundMember;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DatatypeMemberName;
+
+use hdf5_pure_core::ArrayType;
+use hdf5_pure_core::CompoundType;
+use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_core::StringPadding;
+use hdf5_pure_core::StringType;
 
 use super::super::test_util as repack_test_util;
 use super::super::test_util::ExoticAttributes;
@@ -130,21 +136,24 @@ fn a_nested_address_makes_the_whole_datatype_position_dependent() {
         )
         .unwrap(),
     ));
-    let reference = Datatype::Reference {
-        size: 8,
-        ref_type: ReferenceType::Object,
+    let reference = Datatype::Reference(ReferenceType::new(
+        const { NonZeroU32::new(8).unwrap() },
+        ReferenceKind::Object,
+    ));
+    let compound_of = |member: Datatype| {
+        let size = NonZeroU32::new(8 + member.type_size()).unwrap();
+        Datatype::Compound(
+            CompoundType::new(
+                size,
+                vec![
+                    CompoundMember::new(DatatypeMemberName::from(c"plain"), 0, i32_type()),
+                    CompoundMember::new(DatatypeMemberName::from(c"nested"), 8, member),
+                ],
+            )
+            .unwrap(),
+        )
     };
-    let compound_of = |member: Datatype| Datatype::Compound {
-        size: 24,
-        members: vec![
-            CompoundMember::new(DatatypeMemberName::from(c"plain"), 0, i32_type()),
-            CompoundMember::new(DatatypeMemberName::from(c"nested"), 8, member),
-        ],
-    };
-    let array_of = |base: Datatype| Datatype::Array {
-        base_type: Box::new(base),
-        dimensions: vec![2, 3],
-    };
+    let array_of = |base: Datatype| Datatype::Array(ArrayType::new(base, vec![2, 3]).unwrap());
 
     for dependent in [
         vlen.clone(),
@@ -165,11 +174,11 @@ fn a_nested_address_makes_the_whole_datatype_position_dependent() {
 
     for independent in [
         i32_type(),
-        Datatype::String {
-            size: 8,
-            padding: hdf5_pure_core::StringPadding::NullPad,
-            charset: CharacterSet::Utf8,
-        },
+        Datatype::String(StringType::new(
+            const { NonZeroU32::new(8).unwrap() },
+            hdf5_pure_core::StringPadding::NullPad,
+            CharacterSet::Utf8,
+        )),
         compound_of(i32_type()),
         array_of(i32_type()),
         Datatype::Enumeration(
