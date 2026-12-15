@@ -3260,19 +3260,10 @@ impl File {
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn file_space_settings(&self) -> Result<Option<FileSpaceSettings>, Error> {
-        Ok(self.inner.parse_file_space_info()?.map(|info| {
-            let FileSpaceInfo {
-                strategy,
-                persist,
-                threshold,
-                page_size,
-                ..
-            } = info;
-            FileSpaceSettings::new(strategy)
-                .with_persistence(persist)
-                .with_threshold(threshold)
-                .with_page_size(page_size)
-        }))
+        Ok(self
+            .inner
+            .parse_file_space_info()?
+            .map(|info| info.settings()))
     }
 
     /// Returns the parsed File Space Info message, including its storage-layout fields.
@@ -3309,9 +3300,9 @@ impl File {
     /// # builder.write(&path)?;
     /// let file = File::open(&path)?;
     /// if let Some(info) = file.file_space_info()? {
-    ///     println!("EOA before managers: {:?}", info.eoa_pre_fsm);
-    ///     println!("manager addresses: {:?}", info.manager_addrs);
-    ///     println!("page-end metadata threshold: {}", info.page_end_meta_threshold);
+    ///     println!("EOA before managers: {:?}", info.eoa_pre_fsm());
+    ///     println!("manager addresses: {:?}", info.manager_addrs());
+    ///     println!("page-end metadata threshold: {:?}", info.page_end_meta_threshold());
     /// }
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
@@ -3417,7 +3408,7 @@ impl File {
         let Some(info) = self.inner.parse_file_space_info()? else {
             return Ok(None);
         };
-        if !info.persist {
+        if !info.persist() {
             return Ok(None);
         }
         let stored_eof = self

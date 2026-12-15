@@ -118,10 +118,10 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
     let (_, info) = WriteEngine::extension_fsinfo(&engine.image(), &engine.context)
         .unwrap()
         .unwrap();
-    assert_eq!(info.strategy, FileSpaceStrategy::Page);
-    assert_eq!(info.page_size.get(), page_size);
-    assert!(!info.persist);
-    assert!(info.manager_addrs.is_empty());
+    assert_eq!(info.strategy(), FileSpaceStrategy::Page);
+    assert_eq!(info.page_size().unwrap().get(), page_size);
+    assert!(!info.persist());
+    assert!(info.manager_addrs().is_empty());
 
     let boundary = engine
         .end_of_allocation()
@@ -492,7 +492,7 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
     drop(file);
     let file = File::open(&path).unwrap();
     assert_eq!(file.dataset("second").unwrap().read_u8().unwrap(), [11; 64]);
-    assert!(!file.file_space_info().unwrap().unwrap().persist);
+    assert!(!file.file_space_info().unwrap().unwrap().persist());
     assert_eq!(file.persisted_free_sections().unwrap(), None);
     assert_eq!(
         (file.superblock().eof_address().get() - userblock) % page_size,
@@ -1123,12 +1123,12 @@ impl WriteEngine {
         publication::assert_preserved_bytes(original, &bytes, sb_start, sb_len);
         let file = File::open(path).unwrap();
         failure.assert_page_datasets(&file, Some(("second", 11)));
-        assert!(!file.file_space_info().unwrap().unwrap().persist);
+        assert!(!file.file_space_info().unwrap().unwrap().persist());
         assert!(
             file.file_space_info()
                 .unwrap()
                 .unwrap()
-                .manager_addrs
+                .manager_addrs()
                 .is_empty()
         );
         assert_eq!(file.persisted_free_sections().unwrap(), None);
@@ -1178,12 +1178,12 @@ fn assert_interrupted_reopen(path: &Path, interrupted: &[u8], sync: SyncPolicy, 
         panic!("expected contiguous storage")
     };
     assert!(raw.get() >= boundary);
-    assert!(!file.file_space_info().unwrap().unwrap().persist);
+    assert!(!file.file_space_info().unwrap().unwrap().persist());
     assert!(
         file.file_space_info()
             .unwrap()
             .unwrap()
-            .manager_addrs
+            .manager_addrs()
             .is_empty()
     );
     assert_eq!(file.persisted_free_sections().unwrap(), None);

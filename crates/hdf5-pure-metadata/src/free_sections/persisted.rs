@@ -90,7 +90,7 @@ impl<M> PersistedManagers<M> {
         let mut manager_metadata_bytes = 0u64;
         let mut allocations = Vec::new();
         let mut tagged = Vec::new();
-        for (slot, &address) in info.manager_addrs.iter().enumerate() {
+        for (slot, &address) in info.manager_addrs().iter().enumerate() {
             let DecodedRelativeAddress::Defined(address) = address else {
                 continue;
             };
@@ -101,7 +101,7 @@ impl<M> PersistedManagers<M> {
                 section: None,
             };
             if let Some(previous) = info
-                .manager_addrs
+                .manager_addrs()
                 .iter()
                 .take(slot)
                 .position(|&other| other == DecodedRelativeAddress::Defined(address))
@@ -287,7 +287,7 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
             error
         })?;
         context.section = None;
-        let role = match (info.strategy, slot) {
+        let role = match (info.strategy(), slot) {
             (FileSpaceStrategy::FsmAggr, slot) if slot < NONPAGED_MANAGER_SLOTS => {
                 PersistedManagerRole::FsmAggr
             }

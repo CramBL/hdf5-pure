@@ -434,11 +434,12 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
     assert_eq!(slice_free, session_free);
 
     let slice_mgr =
-        free_space_manager::read_persisted_sections(slice_physical, &info.manager_addrs).unwrap();
+        free_space_manager::read_persisted_sections(slice_physical, info.manager_addrs()).unwrap();
     let custom_mgr =
-        free_space_manager::read_persisted_sections(custom_physical, &info.manager_addrs).unwrap();
+        free_space_manager::read_persisted_sections(custom_physical, info.manager_addrs()).unwrap();
     let session_mgr =
-        free_space_manager::read_persisted_sections(session_physical, &info.manager_addrs).unwrap();
+        free_space_manager::read_persisted_sections(session_physical, info.manager_addrs())
+            .unwrap();
     assert_eq!(slice_mgr, custom_mgr);
     assert_eq!(slice_mgr, session_mgr);
 

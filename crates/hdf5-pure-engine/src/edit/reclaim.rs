@@ -218,10 +218,10 @@ impl WriteEngine {
 
         let mut free_space_manager_space = Vec::new();
         if let Some((_, info)) = Self::extension_fsinfo(&self.image(), &self.context)? {
-            if info.persist {
+            if info.persist() {
                 let (_, blocks) = crate::free_space_manager::read_persisted_sections(
                     self.opened_source().physical_view(),
-                    &info.manager_addrs,
+                    info.manager_addrs(),
                 )?;
                 free_space_manager_space.extend(blocks);
             }

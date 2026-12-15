@@ -231,12 +231,12 @@ impl PhysicalStorage {
 
     /// Reads complete persistent-manager allocations and marks failed discovery incomplete.
     fn read_managers(&mut self, engine: &WriteEngine, info: FileSpaceInfo) {
-        if !info.persist {
+        if !info.persist() {
             return;
         }
         match free_space_manager::read_persisted_allocations(
             engine.opened_source().physical_view(),
-            &info.manager_addrs,
+            info.manager_addrs(),
         ) {
             Ok(ranges) => self
                 .file

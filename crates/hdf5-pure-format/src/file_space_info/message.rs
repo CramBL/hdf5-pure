@@ -1,6 +1,8 @@
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::FileSpaceInfoExt;
 use hdf5_pure_core::__private::FileSpaceInfoFields;
+use hdf5_pure_core::__private::FileSpaceInfoVersion1Fields;
 use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -16,33 +18,35 @@ use crate::width::OffsetWidth;
 
 /// Normalizes a parsed or constructed [`FileSpaceInfo`] into version 1 format.
 ///
-/// If `info` is already a version 1 message (`eoa_pre_fsm.is_some()`), returns `info` unchanged.
-/// If `info` is a version 0 message (`eoa_pre_fsm.is_none()`):
-/// - when `persist` is true: sets `eoa_pre_fsm` to `Some(DecodedRelativeAddress::Defined(eoa))`
-///   and pads the 6 version 0 manager addresses to 12 with [`DecodedRelativeAddress::Undefined`].
-/// - when `persist` is false: sets `eoa_pre_fsm` to `Some(DecodedRelativeAddress::Undefined)`
-///   and keeps 0 manager addresses.
+/// Returns `info` unchanged if it has version 1 fields. For a version 0 message, the result has
+/// [`FileSpacePageSize::DEFAULT`] and a page-end metadata threshold of 0, and the rest depends on
+/// `persist`:
+/// - true: `eoa` as the defined `eoa_pre_fsm`, and the 6 version 0 manager addresses padded to 12
+///   with [`DecodedRelativeAddress::Undefined`]
+/// - false: an undefined `eoa_pre_fsm` and no manager addresses
 pub fn normalize_file_space_info_to_v1(
     info: &FileSpaceInfo,
     eoa: RelativeAddress,
 ) -> FileSpaceInfo {
-    if info.eoa_pre_fsm.is_some() {
+    if info.version_1().is_some() {
         return info.clone();
     }
-    let (eoa_pre_fsm, manager_addrs) = if info.persist {
-        let mut addrs = info.manager_addrs.clone();
+    let (eoa_pre_fsm, manager_addrs) = if info.persist() {
+        let mut addrs = info.manager_addrs().to_vec();
         addrs.resize(NUM_FILE_FSM_MANAGERS, DecodedRelativeAddress::Undefined);
-        (Some(DecodedRelativeAddress::Defined(eoa)), addrs)
+        (DecodedRelativeAddress::Defined(eoa), addrs)
     } else {
-        (Some(DecodedRelativeAddress::Undefined), Vec::new())
+        (DecodedRelativeAddress::Undefined, Vec::new())
     };
     FileSpaceInfoFields {
-        strategy: info.strategy,
-        persist: info.persist,
-        threshold: info.threshold,
-        page_size: info.page_size,
-        page_end_meta_threshold: info.page_end_meta_threshold,
-        eoa_pre_fsm,
+        strategy: info.strategy(),
+        persist: info.persist(),
+        threshold: info.threshold(),
+        version_1: Some(FileSpaceInfoVersion1Fields {
+            page_size: FileSpacePageSize::DEFAULT,
+            page_end_meta_threshold: DEFAULT_PAGE_END_META_THRESHOLD,
+            eoa_pre_fsm,
+        }),
         manager_addrs,
     }
     .build()
@@ -55,9 +59,9 @@ impl DecodePrefix<'_> for FileSpaceInfo {
     /// Decodes a version 0 or 1 File Space Info body at the start of `input`.
     ///
     /// Reads lengths at `widths.lengths` and addresses at `widths.offsets`, returning the decoded
-    /// message with its consumed byte count and ignoring trailing bytes. For version 0,
-    /// `eoa_pre_fsm` is `None` and a persisting message stores six manager addresses. For version
-    /// 1, `eoa_pre_fsm` is `Some` and a persisting message stores twelve manager addresses.
+    /// message with its consumed byte count and ignoring trailing bytes. For version 0, the
+    /// message has no version 1 fields and a persisting message stores six manager addresses. For
+    /// version 1, the message has them and a persisting message stores twelve manager addresses.
     ///
     /// # Errors
     ///
@@ -115,9 +119,7 @@ fn parse_version_0(
         strategy: FileSpaceStrategy::FsmAggr,
         persist: false,
         threshold: DEFAULT_THRESHOLD,
-        page_size: FileSpacePageSize::DEFAULT,
-        page_end_meta_threshold: DEFAULT_PAGE_END_META_THRESHOLD,
-        eoa_pre_fsm: None,
+        version_1: None,
         manager_addrs: Vec::new(),
     };
     let fields = match strategy_code {
@@ -175,9 +177,11 @@ fn parse_version_1(
         strategy,
         persist,
         threshold,
-        page_size,
-        page_end_meta_threshold,
-        eoa_pre_fsm: Some(eoa_pre_fsm),
+        version_1: Some(FileSpaceInfoVersion1Fields {
+            page_size,
+            page_end_meta_threshold,
+            eoa_pre_fsm,
+        }),
         manager_addrs,
     }
     .build();

@@ -35,7 +35,7 @@ pub fn serialized_manager_padding(path: &Path) -> u64 {
         offsets: superblock.offset_size(),
         lengths: superblock.length_size(),
     };
-    info.manager_addrs
+    info.manager_addrs()
         .iter()
         .enumerate()
         .filter_map(|(slot, &addr)| match addr {
@@ -50,7 +50,7 @@ pub fn serialized_manager_padding(path: &Path) -> u64 {
             let used = usize::try_from(header.section_list_used()).unwrap();
             let list = &bytes[start..start + used];
             let sections = format::parse_section_info(widths, list, stored, &header).unwrap();
-            let class = match (info.strategy, slot) {
+            let class = match (info.strategy(), slot) {
                 (FileSpaceStrategy::Page, PAGE_SMALL_METADATA_SLOT | PAGE_SMALL_RAW_SLOT) => {
                     format::SECTION_CLASS_SMALL
                 }

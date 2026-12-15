@@ -370,7 +370,7 @@ fn in_memory_storage_rejects_corrupt_persisted_managers_under_strict_and_ignores
         .unwrap()
         .into_value();
     let (expected_slot, manager_addr) = info
-        .manager_addrs
+        .manager_addrs()
         .iter()
         .enumerate()
         .find_map(|(slot, addr)| match addr {

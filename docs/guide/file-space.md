@@ -359,8 +359,12 @@ session reservations.
 
 | Message version | Persistent manager slots | Pre-manager EOA | Page size |
 |---|---|---|---|
-| 0 | Six | Absent | Reported as `FileSpacePageSize::DEFAULT` |
+| 0 | Six | Absent | Absent |
 | 1 | Twelve | Present | Recorded value |
+
+The page-size, page-end threshold, and EOA getters return `None` for an absent field.
+[`FileSpaceInfo::settings`](crate::FileSpaceInfo::settings) reports the effective settings, with
+`FileSpacePageSize::DEFAULT` for a version 0 message.
 
 ## Paged files (`FileSpaceStrategy::Page`)
 
@@ -820,6 +824,7 @@ to a fallible optional owned value.
 |---|---|
 | `File::file_space_strategy() -> Option<FileSpaceStrategy>` | `file.file_space_settings()?`, then `FileSpaceSettings::strategy` |
 | `File::file_space_info() -> Option<&FileSpaceInfo>` | `File::file_space_info() -> Result<Option<FileSpaceInfo>, Error>` |
+| `FileSpaceInfo` fields | `FileSpaceInfo` getters of the same names, with `None` from `page_size`, `page_end_meta_threshold`, and `eoa_pre_fsm` for a version 0 message |
 | `File::persisted_free_space()` | `File::persisted_free_sections()` |
 | `File::space_accounting() -> Result<SpaceAccounting, Error>` | `File::reusable_space_stats()` for scalars or `File::reusable_free_sections()` for ranges |
 | `SpaceAccounting` | `ReusableSpaceStats` and typed section reports |

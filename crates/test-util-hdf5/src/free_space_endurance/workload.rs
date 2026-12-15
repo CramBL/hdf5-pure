@@ -6,7 +6,6 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
-use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -267,16 +266,14 @@ impl<'a> Context<'a> {
             iteration,
             physical,
         } = self;
-        let FileSpaceInfo {
-            strategy,
-            persist,
-            threshold,
-            page_size,
-            ..
-        } = file
+        let info = file
             .file_space_info()
             .unwrap()
             .unwrap_or_else(|| panic!("file-space creation settings must be present; {self}"));
+        let strategy = info.strategy();
+        let persist = info.persist();
+        let threshold = info.threshold();
+        let page_size = info.page_size();
         let stats = self.unwrap(file.reusable_space_stats());
         let reusable = self.unwrap(file.reusable_free_sections());
         assert_eq!(stats.reusable_free_bytes(), reusable.free_bytes(), "{self}");
@@ -286,7 +283,7 @@ impl<'a> Context<'a> {
             strategy,
             persist,
             threshold,
-            page_size: (strategy == FileSpaceStrategy::Page).then_some(page_size.get()),
+            page_size: (strategy == FileSpaceStrategy::Page).then(|| page_size.unwrap().get()),
             physical: *physical,
             logical_size,
             groups: self.unwrap(file.root().groups()).len(),

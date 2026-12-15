@@ -979,7 +979,7 @@ fn persistence_allocations(engine: &WriteEngine) -> (Vec<Extent>, Vec<Extent>) {
     let info = file.file_space_info().unwrap().unwrap();
     let (_, managers) = crate::free_space_manager::read_persisted_sections(
         engine.opened_source().physical_view(),
-        &info.manager_addrs,
+        info.manager_addrs(),
     )
     .unwrap();
     let mut owned = chunks.clone();
@@ -994,7 +994,7 @@ fn persistence_allocations(engine: &WriteEngine) -> (Vec<Extent>, Vec<Extent>) {
         )
         .unwrap()
     }));
-    let page = info.page_size.get();
+    let page = info.page_size().unwrap().get();
     for block in &owned {
         if block.len() < ByteLength::new(page) {
             assert_eq!(
@@ -1031,12 +1031,13 @@ fn fragmented_page_file_with_page(path: &Path, scale: FragmentedSections, page: 
         .map(|index| ((1 << 24) + index * 2, 1))
         .collect::<Vec<_>>();
     let eof = ((1 << 24) + count * 2).div_ceil(page) * page;
-    fixture.info.page_size = FileSpacePageSize::try_from(page).unwrap();
+    fixture.info.version_1.as_mut().unwrap().page_size = FileSpacePageSize::try_from(page).unwrap();
     fixture
         .bytes
         .resize(usize::try_from(count * 10 + 16_384).unwrap(), 0);
     fixture.manager(ManagerSlot::Metadata, &sections);
-    fixture.info.eoa_pre_fsm = Some(DecodedRelativeAddress::Defined(RelativeAddress::new(eof)));
+    fixture.info.version_1.as_mut().unwrap().eoa_pre_fsm =
+        DecodedRelativeAddress::Defined(RelativeAddress::new(eof));
     let mut image = fixture.write(path);
     superblock.set_eof_address(EofAddress::new(eof));
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)

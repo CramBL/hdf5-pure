@@ -221,9 +221,9 @@ fn aggregated_creation_streams_final_addresses(
     );
     if let Some(strategy) = strategy {
         let info = file.file_space_info().unwrap().unwrap();
-        assert_eq!((info.strategy, info.persist), (strategy, persistent));
+        assert_eq!((info.strategy(), info.persist()), (strategy, persistent));
         if !persistent {
-            assert_eq!(info.manager_addrs, []);
+            assert_eq!(info.manager_addrs(), []);
         }
     }
     let sections = file.persisted_free_sections().unwrap();

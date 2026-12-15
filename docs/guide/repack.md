@@ -98,7 +98,7 @@ repack(&input, &compact, &options)?;
 
 let file = File::open(&compact)?;
 assert_eq!(file.file_space_settings()?, Some(settings));
-assert!(file.file_space_info()?.unwrap().manager_addrs.is_empty());
+assert!(file.file_space_info()?.unwrap().manager_addrs().is_empty());
 assert_eq!(file.dataset("values")?.read_i32()?, [1, 2, 3]);
 # Ok::<(), hdf5_pure::Error>(())
 ```

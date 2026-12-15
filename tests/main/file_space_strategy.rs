@@ -11,6 +11,7 @@ use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::RelativeAddress;
 use hdf5_pure::UserblockSize;
 use hdf5_pure_core::__private::FileSpaceInfoFields;
+use hdf5_pure_core::__private::FileSpaceInfoVersion1Fields;
 use hdf5_pure_format::__private::DEFAULT_THRESHOLD;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
@@ -47,11 +48,11 @@ fn each_strategy_roundtrips(#[case] strategy: FileSpaceStrategy, #[case] thresho
         .file_space_info()
         .unwrap()
         .expect("file records a strategy");
-    assert_eq!(info.strategy, strategy);
-    assert!(!info.persist);
-    assert_eq!(info.threshold, threshold);
-    assert_eq!(info.page_size.get(), 8192);
-    assert!(info.manager_addrs.is_empty());
+    assert_eq!(info.strategy(), strategy);
+    assert!(!info.persist());
+    assert_eq!(info.threshold(), threshold);
+    assert_eq!(info.page_size().unwrap().get(), 8192);
+    assert!(info.manager_addrs().is_empty());
     let ext = f.superblock().superblock_extension_address();
     let offset_width = f.superblock().offset_size();
     assert!(matches!(ext, Some(a) if !a.is_undefined(offset_width)));
@@ -86,9 +87,11 @@ fn a_strategy_without_a_free_space_manager_records_neither_persistence_nor_a_thr
                 strategy,
                 persist: false,
                 threshold: DEFAULT_THRESHOLD,
-                page_size: FileSpacePageSize::DEFAULT,
-                page_end_meta_threshold: 0,
-                eoa_pre_fsm: Some(hdf5_pure::DecodedRelativeAddress::Undefined),
+                version_1: Some(FileSpaceInfoVersion1Fields {
+                    page_size: FileSpacePageSize::DEFAULT,
+                    page_end_meta_threshold: 0,
+                    eoa_pre_fsm: hdf5_pure::DecodedRelativeAddress::Undefined,
+                }),
                 manager_addrs: Vec::new(),
             }
             .build()
@@ -137,9 +140,9 @@ fn fsm_settings_record_a_custom_page_size() {
         .file_space_info()
         .unwrap()
         .expect("page size implies a strategy record");
-    assert_eq!(info.strategy, FileSpaceStrategy::FsmAggr);
-    assert_eq!(info.page_size.get(), 2048);
-    assert_eq!(info.threshold, 1); // default
+    assert_eq!(info.strategy(), FileSpaceStrategy::FsmAggr);
+    assert_eq!(info.page_size().unwrap().get(), 2048);
+    assert_eq!(info.threshold(), 1); // default
 }
 
 #[test]
@@ -229,10 +232,10 @@ fn persist_true_records_reusable_spare_on_a_fresh_file() {
         .file_space_info()
         .unwrap()
         .expect("file records a strategy");
-    assert_eq!(info.strategy, FileSpaceStrategy::FsmAggr);
-    assert!(info.persist, "persist flag is recorded");
+    assert_eq!(info.strategy(), FileSpaceStrategy::FsmAggr);
+    assert!(info.persist(), "persist flag is recorded");
     assert!(
-        info.manager_addrs
+        info.manager_addrs()
             .iter()
             .any(|&a| matches!(a, hdf5_pure::DecodedRelativeAddress::Defined(_)))
     );

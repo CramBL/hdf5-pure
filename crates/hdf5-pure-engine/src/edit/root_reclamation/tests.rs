@@ -331,7 +331,7 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     let root = file.superblock().root_group_address().get();
     let info = file.file_space_info().unwrap().unwrap();
     let manager = info
-        .manager_addrs
+        .manager_addrs()
         .iter()
         .find_map(|addr| match addr {
             DecodedRelativeAddress::Defined(addr) => Some(addr.get()),
@@ -439,7 +439,7 @@ fn empty_manager_recycling_recovers_exact_allocation_after_reopen() {
         file.file_space_info()
             .unwrap()
             .unwrap()
-            .manager_addrs
+            .manager_addrs()
             .iter()
             .all(|addr| *addr == DecodedRelativeAddress::Undefined)
     );

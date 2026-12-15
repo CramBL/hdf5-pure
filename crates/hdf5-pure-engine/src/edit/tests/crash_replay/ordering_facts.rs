@@ -417,7 +417,7 @@ impl Ownership {
             return ownership;
         };
         let info = body.decode::<FileSpaceInfo>(widths).unwrap().into_value();
-        if !info.persist {
+        if !info.persist() {
             return ownership;
         }
         let (report, metadata) = PersistedManagerSet::read(
@@ -449,7 +449,7 @@ impl Ownership {
             .into_iter()
             .map(|chunk| chunk.span),
         );
-        for address in &info.manager_addrs {
+        for address in info.manager_addrs() {
             let DecodedRelativeAddress::Defined(address) = address else {
                 continue;
             };

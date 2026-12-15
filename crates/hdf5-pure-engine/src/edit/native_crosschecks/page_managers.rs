@@ -88,7 +88,7 @@ pub(super) fn inspect(engine: &WriteEngine, page: u64) -> (u64, Vec<(u64, u64)>)
     .unwrap();
     let (sections, mut allocations) = free_space_manager::read_persisted_sections(
         engine.opened_source().physical_view(),
-        &info.manager_addrs,
+        info.manager_addrs(),
     )
     .unwrap();
     allocations.extend(chunks.into_iter().map(|chunk| chunk.span));

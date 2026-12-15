@@ -24,10 +24,10 @@ fn native_manager_allocation_visiting_matches_independent_capacity(#[case] geome
     let opened = engine.opened_source();
     let view = opened.physical_view();
     let (sections, owned) =
-        free_space_manager::read_persisted_sections(view, &info.manager_addrs).unwrap();
+        free_space_manager::read_persisted_sections(view, info.manager_addrs()).unwrap();
     assert!(!sections.is_empty());
     let visited =
-        free_space_manager::read_persisted_allocations(view, &info.manager_addrs).unwrap();
+        free_space_manager::read_persisted_allocations(view, info.manager_addrs()).unwrap();
     assert_eq!(visited, owned);
     assert_eq!(
         visited.iter().map(|range| range.length()).sum::<u64>(),

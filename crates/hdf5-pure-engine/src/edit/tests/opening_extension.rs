@@ -26,8 +26,8 @@ fn opening_extension_returns_file_space_info_and_allocation_error_from_version_1
     let facts = read_extension(header).unwrap();
     let (address, info) = facts.info.unwrap();
     assert_eq!(address, EXTENSION_ADDRESS);
-    assert!(info.persist);
-    assert_eq!(info.threshold, 7);
+    assert!(info.persist());
+    assert_eq!(info.threshold(), 7);
     let error = facts.allocations.unwrap_err();
     let Error::EditUnsupported(reason) = error else {
         panic!("expected EditUnsupported, got {error:?}")

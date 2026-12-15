@@ -623,8 +623,6 @@ mod tests {
     #[cfg(feature = "std")]
     use hdf5_pure_core::DecodedRelativeAddress;
     #[cfg(feature = "std")]
-    use hdf5_pure_core::FileSpacePageSize;
-    #[cfg(feature = "std")]
     use hdf5_pure_core::FileSpaceStrategy;
     #[cfg(feature = "std")]
     use hdf5_pure_format::__private as format;
@@ -981,7 +979,7 @@ mod tests {
     #[test]
     fn an_invalid_later_manager_prevents_a_completed_set() {
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let (mut bytes, mut info) = manager_file(widths, 0, 256, 32);
+        let (mut bytes, info) = manager_file(widths, 0, 256, 32);
         let (header, list) = format::serialize_free_space_manager(
             widths,
             &[StoredSection {
@@ -995,7 +993,9 @@ mod tests {
         .unwrap();
         bytes[512..594].copy_from_slice(&header);
         bytes[594..594 + list.len()].copy_from_slice(&list);
-        info.manager_addrs[7] = DecodedRelativeAddress::Defined(RelativeAddress::new(512));
+        let mut fields = FileSpaceInfoFields::from(info);
+        fields.manager_addrs[7] = DecodedRelativeAddress::Defined(RelativeAddress::new(512));
+        let info = fields.build();
         let error = PersistedManagerSet::read(
             &Acquisition {
                 bytes,
@@ -1079,9 +1079,7 @@ mod tests {
             strategy: FileSpaceStrategy::FsmAggr,
             persist: true,
             threshold: 1,
-            page_size: FileSpacePageSize::default(),
-            page_end_meta_threshold: 0,
-            eoa_pre_fsm: None,
+            version_1: None,
             manager_addrs,
         }
         .build();

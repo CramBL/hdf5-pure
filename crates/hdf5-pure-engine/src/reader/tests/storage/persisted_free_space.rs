@@ -169,7 +169,7 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
             .file_space_info()
             .unwrap()
             .unwrap()
-            .manager_addrs
+            .manager_addrs()
             .iter()
             .filter_map(|&addr| match addr {
                 hdf5_pure_core::DecodedRelativeAddress::Defined(stored) => Some(stored.get()),

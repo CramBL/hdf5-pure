@@ -332,10 +332,10 @@ impl Fixture {
         if let Some(persistence) = self.persistence() {
             let page = persistence.page_size();
             let info = file.file_space_info().unwrap().unwrap();
-            assert!(info.persist);
-            assert_eq!(info.threshold, 1);
+            assert!(info.persist());
+            assert_eq!(info.threshold(), 1);
             assert_eq!(
-                info.strategy,
+                info.strategy(),
                 if page.is_some() {
                     PureStrategy::Page
                 } else {
@@ -343,7 +343,7 @@ impl Fixture {
                 }
             );
             if let Some(page) = page {
-                assert_eq!(info.page_size.get(), page);
+                assert_eq!(info.page_size().unwrap().get(), page);
             }
         }
     }

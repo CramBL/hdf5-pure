@@ -359,11 +359,11 @@ fn opening_extension_reuses_one_source_pass_and_retains_only_facts(#[case] chunk
     assert_eq!(facts.info, control.info);
     let (address, info) = facts.info.unwrap();
     assert_eq!(address, fixture.root);
-    assert_eq!(info.strategy, FileSpaceStrategy::FsmAggr);
-    assert!(info.persist);
-    assert_eq!(info.threshold, 1);
+    assert_eq!(info.strategy(), FileSpaceStrategy::FsmAggr);
+    assert!(info.persist());
+    assert_eq!(info.threshold(), 1);
     assert_eq!(
-        info.manager_addrs,
+        info.manager_addrs(),
         vec![DecodedRelativeAddress::Undefined; info_bytes::VERSION_0_MANAGERS]
     );
     let allocations = facts.allocations.unwrap();
@@ -404,7 +404,7 @@ fn opening_extension_retains_the_editor_chunk_limit(#[case] chunks: usize, #[cas
     let context = fixture.opening_context();
     let source = BytesSource::new(&fixture.bytes);
     let facts = OpeningExtension::read(&source, &context).unwrap();
-    assert_eq!(facts.info.unwrap().1.threshold, 1);
+    assert_eq!(facts.info.unwrap().1.threshold(), 1);
     if rejected {
         let error = facts.allocations.unwrap_err();
         let Error::EditUnsupported(reason) = error else {
@@ -457,10 +457,10 @@ fn opening_without_retirement_facts_skips_owned_range_storage(
         SkippedFacts::NonPersistent => {
             let (at, info) = facts.info.unwrap();
             assert_eq!(at, fixture.ranges[0].start().get());
-            assert!(!info.persist);
-            assert_eq!(info.strategy, FileSpaceStrategy::Page);
-            assert_eq!(info.threshold, 9);
-            assert_eq!(info.page_size.get(), 4_096);
+            assert!(!info.persist());
+            assert_eq!(info.strategy(), FileSpaceStrategy::Page);
+            assert_eq!(info.threshold(), 9);
+            assert_eq!(info.page_size().unwrap().get(), 4_096);
         }
     }
     let ranges = facts.allocations.unwrap();
@@ -510,8 +510,8 @@ fn a_late_persisting_message_keeps_all_preceding_allocation_ranges(#[case] chunk
     let facts = OpeningExtension::read(&source, &fixture.context).unwrap();
     let (address, info) = facts.info.unwrap();
     assert_eq!(address, fixture.ranges[0].start().get());
-    assert!(info.persist);
-    assert_eq!(info.threshold, 7);
+    assert!(info.persist());
+    assert_eq!(info.threshold(), 7);
     assert_eq!(facts.allocations.unwrap(), fixture.ranges);
     assert_eq!(source.calls.get(), u64::try_from(chunks + 2).unwrap());
 }
@@ -609,7 +609,7 @@ fn previous_opening_extension(source: &impl Source, context: &FileContext) -> Op
                 .into_value()
         });
     drop(header);
-    let allocations = if info.as_ref().is_some_and(|info| info.persist) {
+    let allocations = if info.as_ref().is_some_and(|info| info.persist()) {
         read_oh_chunks(
             source,
             PhysicalAddress::new(address),

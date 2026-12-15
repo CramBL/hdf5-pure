@@ -567,10 +567,10 @@ fn recorded_settings_match_the_writer_configuration(
         .with_page_size(page_size);
     assert_eq!(file.file_space_settings().unwrap(), Some(expected));
     let info = file.file_space_info().unwrap().unwrap();
-    assert_eq!(info.strategy, expected.strategy());
-    assert_eq!(info.persist, expected.persist());
-    assert_eq!(info.threshold, expected.threshold());
-    assert_eq!(info.page_size, expected.page_size());
+    assert_eq!(info.strategy(), expected.strategy());
+    assert_eq!(info.persist(), expected.persist());
+    assert_eq!(info.threshold(), expected.threshold());
+    assert_eq!(info.page_size(), Some(expected.page_size()));
     assert_eq!(file.dataset("data").unwrap().read_i32().unwrap(), [1, 2, 3]);
 }
 

@@ -3002,7 +3002,7 @@ fn page_commit_memory_accounts_for_extension_reads(#[case] chunks: usize) {
 fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
     let file = File::open(path).unwrap();
     let mut superblock = file.superblock().clone();
-    let mut info = file.file_space_info().unwrap().unwrap();
+    let info = file.file_space_info().unwrap().unwrap();
     let widths = FormatWidths {
         offsets: superblock.offset_size(),
         lengths: superblock.length_size(),
@@ -3037,9 +3037,11 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
     superblock.set_superblock_extension_address(Some(RelativeAddress::new(
         u64::try_from(start).unwrap(),
     )));
-    info.eoa_pre_fsm = Some(hdf5_pure::DecodedRelativeAddress::Defined(
+    let mut fields = hdf5_pure_core::__private::FileSpaceInfoFields::from(info);
+    fields.version_1.as_mut().unwrap().eoa_pre_fsm = hdf5_pure::DecodedRelativeAddress::Defined(
         RelativeAddress::new(u64::try_from(end).unwrap()),
-    ));
+    );
+    let info = fields.build();
     let mut header = Header::new()
         .flags(flags)
         .message(Message::new(

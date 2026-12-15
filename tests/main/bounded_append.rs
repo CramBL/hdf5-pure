@@ -286,7 +286,7 @@ fn persisted_free_space_file_appends_and_finalizes() {
         Some(FileSpaceStrategy::FsmAggr)
     );
     assert!(
-        f.file_space_info().unwrap().unwrap().persist,
+        f.file_space_info().unwrap().unwrap().persist(),
         "the finalize keeps the persist flag set"
     );
     // The finalize freed the superseded extension + manager blocks, so the

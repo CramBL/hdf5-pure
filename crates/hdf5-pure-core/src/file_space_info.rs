@@ -142,6 +142,18 @@ pub enum FileSpaceStrategy {
     None,
 }
 
+impl fmt::Display for FileSpaceStrategy {
+    /// Formats the strategy as `fsm-aggr`, `page`, `aggr`, or `none`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::FsmAggr => "fsm-aggr",
+            Self::Page => "page",
+            Self::Aggr => "aggr",
+            Self::None => "none",
+        })
+    }
+}
+
 /// The raw fields of a File Space Info message in the superblock extension.
 ///
 /// This format-inspection view includes manager addresses and placement metadata. Use
@@ -150,52 +162,125 @@ pub enum FileSpaceStrategy {
 /// sections.
 ///
 /// A version 0 message has no page size, page-end metadata threshold, or EOA field for
-/// self-referential managers. The parser supplies [`FileSpacePageSize::DEFAULT`] and a page-end
-/// threshold of 0, and leaves [`eoa_pre_fsm`](Self::eoa_pre_fsm) as `None`. Persistent version 0
-/// messages have six manager slots, while version 1 has twelve. The message layouts are defined in
-/// "The File Space Info Message" of the [format specification, version 4.0][spec].
+/// self-referential managers, so [`page_size`](Self::page_size),
+/// [`page_end_meta_threshold`](Self::page_end_meta_threshold), and
+/// [`eoa_pre_fsm`](Self::eoa_pre_fsm) return `None`. Persistent version 0 messages have six
+/// manager slots, while version 1 has twelve. The message layouts are defined in "The File Space
+/// Info Message" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FileSpaceInfo {
-    /// The file-space management strategy.
-    pub strategy: FileSpaceStrategy,
-    /// Whether free space is persisted to disk across file close (the manager
-    /// addresses below are written only when this is set).
-    pub persist: bool,
-    /// Smallest free-space section size the managers track.
-    pub threshold: u64,
-    /// The recorded page size, or [`FileSpacePageSize::DEFAULT`] for a version 0 message.
-    pub page_size: FileSpacePageSize,
-    /// The page-end metadata threshold, or 0 for a version 0 message.
-    pub page_end_meta_threshold: u16,
-    /// The end of allocation recorded before allocating self-referential manager metadata, or
-    /// `None` for format version 0, which has no such field.
-    pub eoa_pre_fsm: Option<DecodedRelativeAddress>,
-    /// The addresses of the free-space manager headers, present only if [`persist`] is true. An
-    /// unused slot holds [`DecodedRelativeAddress::Undefined`].
-    /// A persistent version 0 message has six slots, and version 1 has twelve.
+    strategy: FileSpaceStrategy,
+    persist: bool,
+    threshold: u64,
+    version_1: Option<FileSpaceInfoVersion1Fields>,
+    manager_addrs: Vec<DecodedRelativeAddress>,
+}
+
+impl FileSpaceInfo {
+    /// Returns the strategy the message stores.
+    #[must_use]
+    pub const fn strategy(&self) -> FileSpaceStrategy {
+        self.strategy
+    }
+
+    /// Returns whether the message requests that free space persist across file close.
     ///
-    /// [`persist`]: Self::persist
-    pub manager_addrs: Vec<DecodedRelativeAddress>,
+    /// A version 1 message can set the flag under [`FileSpaceStrategy::Aggr`] and
+    /// [`FileSpaceStrategy::None`], which have no managers. [`settings`](Self::settings) reports
+    /// `false` for those strategies.
+    #[must_use]
+    pub const fn persist(&self) -> bool {
+        self.persist
+    }
+
+    /// Returns the smallest free-section size the managers track, in bytes.
+    ///
+    /// For a version 0 message under [`FileSpaceStrategy::Aggr`] or [`FileSpaceStrategy::None`],
+    /// the parser supplies 1 in place of the stored threshold.
+    /// [`settings`](Self::settings) reports 1 under both strategies for every version.
+    #[must_use]
+    pub const fn threshold(&self) -> u64 {
+        self.threshold
+    }
+
+    /// Returns the page size, or `None` for a version 0 message, which stores none.
+    #[must_use]
+    pub const fn page_size(&self) -> Option<FileSpacePageSize> {
+        match self.version_1 {
+            Some(fields) => Some(fields.page_size),
+            None => None,
+        }
+    }
+
+    /// Returns the smallest free-section size, in bytes, at the end of a page that the managers
+    /// track under paged aggregation, or `None` for a version 0 message.
+    #[must_use]
+    pub const fn page_end_meta_threshold(&self) -> Option<u16> {
+        match self.version_1 {
+            Some(fields) => Some(fields.page_end_meta_threshold),
+            None => None,
+        }
+    }
+
+    /// Returns the end of allocation before the self-referential managers allocate their header
+    /// and section info, or `None` for a version 0 message.
+    #[must_use]
+    pub const fn eoa_pre_fsm(&self) -> Option<DecodedRelativeAddress> {
+        match self.version_1 {
+            Some(fields) => Some(fields.eoa_pre_fsm),
+            None => None,
+        }
+    }
+
+    /// Returns the free-space manager header addresses of a persisting message.
+    ///
+    /// A version 0 message stores six slots and a version 1 message twelve, with
+    /// [`DecodedRelativeAddress::Undefined`] in an unused slot. A message that does not persist
+    /// stores none.
+    #[must_use]
+    pub fn manager_addrs(&self) -> &[DecodedRelativeAddress] {
+        &self.manager_addrs
+    }
+
+    /// Returns the effective settings of the message.
+    ///
+    /// Under [`FileSpaceStrategy::Aggr`] and [`FileSpaceStrategy::None`] the settings have
+    /// persistence disabled and threshold 1, whatever the message stores. A version 0 message
+    /// has [`FileSpacePageSize::DEFAULT`] as its page size.
+    #[must_use]
+    pub const fn settings(&self) -> FileSpaceSettings {
+        let page_size = match self.version_1 {
+            Some(fields) => fields.page_size,
+            None => FileSpacePageSize::DEFAULT,
+        };
+        FileSpaceSettings::new(self.strategy)
+            .with_persistence(self.persist)
+            .with_threshold(self.threshold)
+            .with_page_size(page_size)
+    }
+}
+
+impl From<&FileSpaceInfo> for FileSpaceSettings {
+    fn from(info: &FileSpaceInfo) -> Self {
+        info.settings()
+    }
 }
 
 /// The message fields a workspace crate supplies to construct a [`FileSpaceInfo`].
 ///
 /// Supply the recorded strategy parameters and manager addresses. Use [`FileSpaceSettings`]
 /// for the effective configuration.
+#[derive(Clone, Debug)]
 pub struct FileSpaceInfoFields {
     pub strategy: FileSpaceStrategy,
     /// Whether the free-space managers persist their sections across file close.
     pub persist: bool,
     /// The smallest free section the managers track, in bytes.
     pub threshold: u64,
-    pub page_size: FileSpacePageSize,
-    /// The smallest page-end free section the managers track under paged aggregation, in bytes.
-    pub page_end_meta_threshold: u16,
-    /// The end of allocation before allocating metadata for self-referential managers.
-    pub eoa_pre_fsm: Option<DecodedRelativeAddress>,
+    /// The fields that only a version 1 message has, or `None` for a version 0 message.
+    pub version_1: Option<FileSpaceInfoVersion1Fields>,
     /// The free-space manager header addresses when [`Self::persist`] is true.
     ///
     /// Use [`DecodedRelativeAddress::Undefined`] for unused slots.
@@ -204,25 +289,69 @@ pub struct FileSpaceInfoFields {
 
 impl FileSpaceInfoFields {
     /// Constructs a [`FileSpaceInfo`], retaining the recorded parameters and manager addresses.
+    #[must_use]
     pub fn build(self) -> FileSpaceInfo {
         let Self {
             strategy,
             persist,
             threshold,
-            page_size,
-            page_end_meta_threshold,
-            eoa_pre_fsm,
+            version_1,
             manager_addrs,
         } = self;
         FileSpaceInfo {
             strategy,
             persist,
             threshold,
-            page_size,
-            page_end_meta_threshold,
-            eoa_pre_fsm,
+            version_1,
             manager_addrs,
         }
+    }
+}
+
+impl From<FileSpaceInfo> for FileSpaceInfoFields {
+    fn from(info: FileSpaceInfo) -> Self {
+        let FileSpaceInfo {
+            strategy,
+            persist,
+            threshold,
+            version_1,
+            manager_addrs,
+        } = info;
+        Self {
+            strategy,
+            persist,
+            threshold,
+            version_1,
+            manager_addrs,
+        }
+    }
+}
+
+/// The fields of a File Space Info message that only version 1 has.
+///
+/// A [`FileSpaceInfoFields`] holds these in [`version_1`](FileSpaceInfoFields::version_1).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FileSpaceInfoVersion1Fields {
+    /// The page size the message stores under every strategy.
+    pub page_size: FileSpacePageSize,
+    /// The smallest page-end free section the managers track under paged aggregation, in bytes.
+    pub page_end_meta_threshold: u16,
+    /// The end of allocation before allocating metadata for self-referential managers.
+    pub eoa_pre_fsm: DecodedRelativeAddress,
+}
+
+/// Internal accessor of [`FileSpaceInfo`] shared across workspace crates.
+///
+/// Workspace crates import this trait from the hidden `__private` module, outside the supported
+/// public API.
+pub trait FileSpaceInfoExt {
+    /// Returns the version 1 fields, or `None` for a version 0 message.
+    fn version_1(&self) -> Option<FileSpaceInfoVersion1Fields>;
+}
+
+impl FileSpaceInfoExt for FileSpaceInfo {
+    fn version_1(&self) -> Option<FileSpaceInfoVersion1Fields> {
+        self.version_1
     }
 }
 
@@ -257,6 +386,7 @@ pub struct FileSpacePageSize(u64);
 
 impl FileSpacePageSize {
     /// Returns the page size in bytes.
+    #[must_use]
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -292,6 +422,19 @@ impl TryFrom<u64> for FileSpacePageSize {
         } else {
             Err(FormatError::InvalidFileSpacePageSize(page_size))
         }
+    }
+}
+
+impl From<FileSpacePageSize> for u64 {
+    fn from(size: FileSpacePageSize) -> Self {
+        size.0
+    }
+}
+
+impl fmt::Display for FileSpacePageSize {
+    /// Formats the page size as a decimal byte count.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
     }
 }
 

@@ -287,10 +287,10 @@ pub fn assert_native_after_edit(path: &Path, order: NumericOrder) {
 
 fn assert_persistence(file: &File) {
     let info = file.file_space_info().unwrap().unwrap();
-    assert_eq!(info.strategy, FileSpaceStrategy::Page);
-    assert!(info.persist);
-    assert_eq!(info.threshold, 1);
-    assert_eq!(info.page_size.get(), 4096);
+    assert_eq!(info.strategy(), FileSpaceStrategy::Page);
+    assert!(info.persist());
+    assert_eq!(info.threshold(), 1);
+    assert_eq!(info.page_size().unwrap().get(), 4096);
 }
 
 fn assert_root(file: &File, names: &[&str]) {

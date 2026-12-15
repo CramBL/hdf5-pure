@@ -741,8 +741,8 @@ impl Observation {
         let (extension, info) = WriteEngine::extension_fsinfo(&source, &context)
             .unwrap()
             .unwrap();
-        assert!(info.persist);
-        assert_eq!(info.threshold, threshold);
+        assert!(info.persist());
+        assert_eq!(info.threshold(), threshold);
         let (report, metadata) = PersistedManagerSet::read(
             bytes,
             ImageFormat::new(widths, addresses),
@@ -774,7 +774,8 @@ impl Observation {
                     })
                 }),
         );
-        let page_size = (info.strategy == FileSpaceStrategy::Page).then_some(info.page_size.get());
+        let page_size =
+            (info.strategy() == FileSpaceStrategy::Page).then(|| info.page_size().unwrap().get());
         let raw_free = Coverage::new(
             report
                 .managers()
@@ -793,7 +794,7 @@ impl Observation {
             .iter()
             .map(|range| Fact::new(AllocationKind::Manager, range.start().get(), range.length()))
             .collect::<Vec<_>>();
-        for address in &info.manager_addrs {
+        for address in info.manager_addrs() {
             let DecodedRelativeAddress::Defined(address) = address else {
                 continue;
             };
@@ -1265,11 +1266,10 @@ fn replace_free_sections(original: &[u8], coverage: &Coverage) -> Vec<u8> {
     let located = hdf5_pure_metadata::__private::superblock::read(original).unwrap();
     let mut superblock = located.superblock.clone();
     let context = FileContext::new(located).unwrap();
-    let (extension, mut info) =
-        WriteEngine::extension_fsinfo(&BytesSource::new(original), &context)
-            .unwrap()
-            .unwrap();
-    assert_eq!(info.strategy, FileSpaceStrategy::FsmAggr);
+    let (extension, info) = WriteEngine::extension_fsinfo(&BytesSource::new(original), &context)
+        .unwrap()
+        .unwrap();
+    assert_eq!(info.strategy(), FileSpaceStrategy::FsmAggr);
     let header_at = u64::try_from(bytes.len()).unwrap();
     let list_at = header_at + format::free_space_manager_header_len(context.widths());
     let sections = coverage
@@ -1290,8 +1290,10 @@ fn replace_free_sections(original: &[u8], coverage: &Coverage) -> Vec<u8> {
     .unwrap();
     bytes.extend(header);
     bytes.extend(list);
-    info.manager_addrs.fill(DecodedRelativeAddress::Undefined);
-    info.manager_addrs[0] = DecodedRelativeAddress::Defined(RelativeAddress::new(header_at));
+    let mut fields = hdf5_pure_core::__private::FileSpaceInfoFields::from(info);
+    fields.manager_addrs.fill(DecodedRelativeAddress::Undefined);
+    fields.manager_addrs[0] = DecodedRelativeAddress::Defined(RelativeAddress::new(header_at));
+    let info = fields.build();
     let encoded = format::write::FileSpaceInfo::new(context.widths(), &info)
         .unwrap()
         .to_bytes()

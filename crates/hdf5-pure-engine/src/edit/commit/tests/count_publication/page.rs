@@ -44,10 +44,10 @@ fn page_count_failures_distinguish_confirmed_restoration_from_quarantine(#[case]
     let info = reference.file_space_info().unwrap().unwrap();
     assert_eq!(
         (
-            info.strategy,
-            info.persist,
-            info.page_size.get(),
-            info.threshold
+            info.strategy(),
+            info.persist(),
+            info.page_size().unwrap().get(),
+            info.threshold()
         ),
         (FileSpaceStrategy::Page, false, PAGE as u64, 1)
     );

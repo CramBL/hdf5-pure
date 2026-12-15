@@ -730,9 +730,9 @@ pub(in crate::edit) fn assert_generic_large_sections(
         .unwrap()
         .expect("a persisting file");
     drop(opened);
-    assert_eq!(info.page_size.get(), PAGE);
+    assert_eq!(info.page_size().unwrap().get(), PAGE);
     let bytes = std::fs::read(path).unwrap();
-    let slot6 = info.manager_addrs[6];
+    let slot6 = info.manager_addrs()[6];
     assert_ne!(
         slot6,
         DecodedRelativeAddress::Undefined,
@@ -952,9 +952,9 @@ impl File {
             assert_eq!(size, expected_size);
         }
         let info = self.file_space_info().unwrap().unwrap();
-        assert_eq!(info.strategy, FileSpaceStrategy::Page);
-        assert!(info.persist);
-        assert_eq!(info.threshold, 1);
-        assert_eq!(info.page_size.get(), 4096);
+        assert_eq!(info.strategy(), FileSpaceStrategy::Page);
+        assert!(info.persist());
+        assert_eq!(info.threshold(), 1);
+        assert_eq!(info.page_size().unwrap().get(), 4096);
     }
 }

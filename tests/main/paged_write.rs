@@ -59,7 +59,7 @@ fn created_page_metadata_tail_survives_reopen_and_reuse(
     if attribute_len == 18 && (raw_len == 511 || raw_len == 513) {
         let file = File::open(&path).unwrap();
         assert_eq!(
-            file.file_space_info().unwrap().unwrap().manager_addrs[0],
+            file.file_space_info().unwrap().unwrap().manager_addrs()[0],
             DecodedRelativeAddress::Undefined
         );
         let pages = if raw_len == 511 { 2 } else { 3 };
@@ -178,9 +178,9 @@ fn paged_non_persist_is_aligned_without_managers() {
 
     let f = File::open(&path).unwrap();
     let info = f.file_space_info().unwrap().unwrap();
-    assert!(!info.persist);
+    assert!(!info.persist());
     assert!(
-        info.manager_addrs.is_empty(),
+        info.manager_addrs().is_empty(),
         "non-persist records no managers"
     );
     assert_eq!(f.persisted_free_sections().unwrap(), None);
@@ -204,8 +204,8 @@ fn paged_metadata_only() {
     assert_eq!(bytes.len() as u64 % PAGE, 0);
     let f = File::open(&path).unwrap();
     let info = f.file_space_info().unwrap().unwrap();
-    assert!(info.persist);
-    let Some(hdf5_pure::DecodedRelativeAddress::Defined(eoa)) = info.eoa_pre_fsm else {
+    assert!(info.persist());
+    let Some(hdf5_pure::DecodedRelativeAddress::Defined(eoa)) = info.eoa_pre_fsm() else {
         panic!("expected Defined eoa_pre_fsm");
     };
     assert_eq!(eoa.get() % PAGE, 0);
@@ -226,8 +226,8 @@ fn paged_chunked_roundtrip() {
 
     let f = File::open(&path).unwrap();
     let info = f.file_space_info().unwrap().unwrap();
-    assert!(info.persist);
-    let Some(hdf5_pure::DecodedRelativeAddress::Defined(eoa)) = info.eoa_pre_fsm else {
+    assert!(info.persist());
+    let Some(hdf5_pure::DecodedRelativeAddress::Defined(eoa)) = info.eoa_pre_fsm() else {
         panic!("expected Defined eoa_pre_fsm");
     };
     assert_eq!(eoa.get() % PAGE, 0);
@@ -258,7 +258,7 @@ fn paged_exact_page_multiple_large_block() {
     assert_eq!(f.dataset("exact").unwrap().read_i32().unwrap(), big);
     // No large fragment: the generic-large manager (slot 6) is undefined.
     assert_eq!(
-        f.file_space_info().unwrap().unwrap().manager_addrs[6],
+        f.file_space_info().unwrap().unwrap().manager_addrs()[6],
         hdf5_pure::DecodedRelativeAddress::Undefined
     );
 }
@@ -293,7 +293,7 @@ fn paged_groups_attrs_vlen() {
     assert_eq!(bytes.len() as u64 % PAGE, 0);
 
     let f = File::open(&path).unwrap();
-    assert!(f.file_space_info().unwrap().unwrap().persist);
+    assert!(f.file_space_info().unwrap().unwrap().persist());
     assert_eq!(
         f.dataset("temps").unwrap().read_f64().unwrap(),
         vec![1.0, 2.0, 3.0]

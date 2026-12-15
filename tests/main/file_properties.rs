@@ -168,9 +168,9 @@ fn create_properties_are_reusable_across_files() {
             .file_space_info()
             .unwrap()
             .expect("the strategy should be recorded in the superblock extension");
-        assert_eq!(info.strategy, FileSpaceStrategy::FsmAggr);
-        assert!(info.persist);
-        assert_eq!(info.threshold, 4);
+        assert_eq!(info.strategy(), FileSpaceStrategy::FsmAggr);
+        assert!(info.persist());
+        assert_eq!(info.threshold(), 4);
     }
 }
 
@@ -204,8 +204,8 @@ fn create_with_options_records_creation_properties() {
         .file_space_info()
         .unwrap()
         .expect("strategy should be recorded");
-    assert_eq!(info.strategy, FileSpaceStrategy::FsmAggr);
-    assert_eq!(info.threshold, 16);
+    assert_eq!(info.strategy(), FileSpaceStrategy::FsmAggr);
+    assert_eq!(info.threshold(), 16);
 }
 
 #[test]
@@ -571,7 +571,7 @@ fn creation_paths_preserve_page_size_configuration(
     assert_eq!(
         file.file_space_info()
             .unwrap()
-            .map(|info| (info.strategy, info.page_size)),
+            .map(|info| (info.strategy(), info.page_size().unwrap())),
         expected
     );
 
@@ -583,7 +583,7 @@ fn creation_paths_preserve_page_size_configuration(
     assert_eq!(
         file.file_space_info()
             .unwrap()
-            .map(|info| (info.strategy, info.page_size)),
+            .map(|info| (info.strategy(), info.page_size().unwrap())),
         expected
     );
 
@@ -593,7 +593,7 @@ fn creation_paths_preserve_page_size_configuration(
     assert_eq!(
         file.file_space_info()
             .unwrap()
-            .map(|info| (info.strategy, info.page_size)),
+            .map(|info| (info.strategy(), info.page_size().unwrap())),
         expected
     );
     file.close().unwrap();
