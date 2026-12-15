@@ -94,10 +94,10 @@ Scale-offset (HDF5 filter id 6) stores each chunk's values as offsets from that 
 
 | Mode | Datatype | Loss |
 |---|---|---|
-| [`ScaleOffset::Integer(minbits)`](crate::ScaleOffset::Integer) | signed / unsigned integers | lossless |
+| [`ScaleOffset::Integer(minbits)`](crate::ScaleOffset::Integer) | signed / unsigned integers | lossless for `0` or full datatype width, lossy for narrower explicit widths |
 | [`ScaleOffset::FloatDScale(decimals)`](crate::ScaleOffset::FloatDScale) | `f32` / `f64` | lossy, to `decimals` decimal digits |
 
-[`ScaleOffset::Integer(minbits)`](crate::ScaleOffset::Integer) is lossless for integer datasets. Pass `0` to let the encoder pick the minimum bit width per chunk, which is the usual choice. A positive value forces a fixed minimum bit width.
+[`ScaleOffset::Integer(minbits)`](crate::ScaleOffset::Integer) is lossless when `minbits` is `0` or equals the datatype's bit width. Pass `0` so the encoder computes the minimum bit width from each chunk's non-fill range, which is the usual choice. Passing a value equal to the datatype's bit width stores each chunk unchanged in pass-through mode. Passing a value between `1` and one less than the datatype's bit width packs offsets into that bit width, truncating high bits of offsets that do not fit. The writer rejects values greater than the datatype's bit width.
 
 ```rust
 # use hdf5_pure::FileBuilder;
@@ -105,7 +105,7 @@ Scale-offset (HDF5 filter id 6) stores each chunk's values as offsets from that 
 # let mut builder = FileBuilder::new();
 use hdf5_pure::ScaleOffset;
 
-// Integer mode is lossless. `0` lets the encoder pick the bit width per chunk.
+// Integer(0) is lossless: the encoder computes the bit width per chunk.
 builder
     .create_dataset("counts")
     .with_i32_data(&counts)

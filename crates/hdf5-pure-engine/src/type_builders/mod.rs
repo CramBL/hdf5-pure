@@ -1802,28 +1802,26 @@ impl DatasetBuilder {
         self
     }
 
-    /// Enable scale-offset compression (implies chunked if not already set).
+    /// Enables scale-offset compression, implying chunked storage if not already set.
     ///
-    /// Scale-offset stores each chunk's values as offsets from the chunk
-    /// minimum, packed into the fewest bits the chunk's range needs:
+    /// Scale-offset stores each chunk's values as offsets from the chunk minimum, packed into
+    /// fixed-width bit fields:
     ///
-    /// * [`ScaleOffset::Integer`] is **lossless** for integer datasets. Pass
-    ///   `0` to let the encoder choose the bit width per chunk (the usual
-    ///   choice).
-    /// * [`ScaleOffset::FloatDScale`] is **lossy** for float datasets: values
-    ///   are rounded to its decimal-digit precision before packing.
+    /// * [`ScaleOffset::Integer`] applies to integer datasets. Passing `0` is lossless and
+    ///   computes the minimum bit width from each chunk's non-fill range. Passing the
+    ///   datatype's full bit width is lossless pass-through. Passing a narrower positive width
+    ///   packs offsets into that bit width and truncates offsets that do not fit. Values above
+    ///   the datatype's bit width are rejected when the file is written.
+    /// * [`ScaleOffset::FloatDScale`] is lossy for floating-point datasets: the encoder rounds
+    ///   values to that decimal-digit precision before packing.
     ///
-    /// The datatype class/sign/byte-order are derived from the dataset's
-    /// datatype when the file is written, so the mode must match the data
-    /// (integer mode on `with_i*`/`with_u*` data, float mode on
-    /// `with_f32`/`with_f64` data) or `finish()` / `write()` returns a
-    /// [`FormatError`]. Scale-offset consumes the raw
-    /// elements itself, so it is mutually exclusive with
-    /// `with_zfp` and [`with_shuffle`](Self::with_shuffle).
-    /// Requesting either alongside it makes the write fail with a filter error,
-    /// while it may be followed by [`with_deflate`](Self::with_deflate) or
-    /// [`with_lzf`](Self::with_lzf). Files are readable by the reference HDF5
-    /// library (filter id 6) and vice versa.
+    /// The writer derives the datatype class, sign, and byte order from the dataset's datatype,
+    /// so `mode` must match the data (integer mode for integer data, float mode for `f32` or
+    /// `f64` data) or [`FileBuilder::finish`](crate::FileBuilder::finish) and
+    /// `FileBuilder::write` return [`Error::Format`](crate::Error::Format). Scale-offset is
+    /// mutually exclusive with `with_zfp` and [`with_shuffle`](Self::with_shuffle), and may be
+    /// followed by [`with_deflate`](Self::with_deflate) or [`with_lzf`](Self::with_lzf). Files
+    /// written with scale-offset (HDF5 filter ID 6) are interoperable with libhdf5.
     pub fn with_scale_offset(&mut self, mode: ScaleOffset) -> &mut Self {
         self.chunk_options
             .set_filter(FilterKind::scale_offset(mode));

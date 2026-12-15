@@ -217,6 +217,37 @@ fn a_repacked_scale_offset_filter_keeps_the_sources_fill_availability() {
     );
 }
 
+#[test]
+fn repack_rejects_lossy_explicit_integer_scale_offset_minbits() {
+    let ty = crate::scaleoffset::scale_offset_type_from_datatype(&Datatype::i32())
+        .expect("i32 is a scale-offset type");
+    let pipeline = FilterPipeline::new(
+        FILTER_PIPELINE_VERSION_TWO,
+        vec![FilterDescription {
+            filter_id: FILTER_SCALEOFFSET,
+            name: None,
+            flags: 0,
+            client_data: scaleoffset::build_cd_values(
+                ScaleOffset::Integer(8),
+                ty,
+                4,
+                16,
+                ScaleOffsetFill::Undefined,
+            )
+            .unwrap(),
+        }],
+    )
+    .unwrap();
+    let err = check_pipeline(Some(&pipeline), &ObjectPathBuf::parse("d")).unwrap_err();
+    let Error::RepackUnsupported(reason) = &err else {
+        panic!("expected RepackUnsupported, got {err:?}");
+    };
+    assert_eq!(
+        reason,
+        "dataset d: only lossless integer scale-offset can be repacked faithfully"
+    );
+}
+
 // A synthetic pipeline represents a combination rejected by the public builder.
 #[test]
 fn lzf_plus_deflate_pipeline_is_rejected() {

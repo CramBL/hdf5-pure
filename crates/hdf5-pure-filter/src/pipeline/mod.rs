@@ -8,8 +8,7 @@ use core::num::NonZeroU32;
 use hdf5_pure_core::__private::PipelineFilterMask;
 use hdf5_pure_core::DeflateLevel;
 #[cfg(test)]
-use hdf5_pure_core::FormatError;
-use hdf5_pure_core::ScaleOffset;
+use hdf5_pure_core::{FormatError, ScaleOffset};
 
 use crate::error::Error;
 use crate::lzf;
@@ -188,15 +187,15 @@ pub fn filters_reencodable(filters: &(impl FilterSteps + ?Sized)) -> bool {
 /// Returns whether the pipeline's filters guarantee preservation of element values through
 /// decoding and re-encoding.
 ///
-/// Integer scale-offset qualifies. Floating-point scale-offset, ZFP, and unknown filters do not.
-/// An empty pipeline qualifies.
+/// Integer scale-offset qualifies when its minimum bit width is `0` or equals the datatype's
+/// bit width. Narrower explicit integer scale-offset widths, floating-point scale-offset, ZFP,
+/// and unknown filters do not. An empty pipeline qualifies.
 pub fn filters_lossless(filters: &(impl FilterSteps + ?Sized)) -> bool {
     (0..filters.len()).all(|index| match filters.id(index) {
         FILTER_DEFLATE | FILTER_SHUFFLE | FILTER_FLETCHER32 | FILTER_LZF => true,
-        FILTER_SCALEOFFSET => matches!(
-            crate::scaleoffset::scale_offset_mode(filters.client_data(index)),
-            Some((ScaleOffset::Integer(_), _))
-        ),
+        FILTER_SCALEOFFSET => {
+            crate::scaleoffset::scale_offset_is_lossless(filters.client_data(index))
+        }
         _ => false,
     })
 }
@@ -2617,21 +2616,53 @@ mod tests {
     #[test]
     fn edit_classification_distinguishes_lossless_scale_offset() {
         let scalar = ScaleOffsetType::integer(false, ScaleOffsetByteOrder::LittleEndian);
-        let integer = crate::scaleoffset::build_cd_values(
+        let auto_integer = crate::scaleoffset::build_cd_values(
             ScaleOffset::Integer(0),
             scalar,
-            1,
+            4,
             4,
             ScaleOffsetFill::Undefined,
         )
         .unwrap();
-        let integer_pipeline = [Step {
+        let auto_integer_pipeline = [Step {
             id: FILTER_SCALEOFFSET,
             flags: 0,
-            data: integer,
+            data: auto_integer,
         }];
-        assert!(filters_reencodable(&integer_pipeline));
-        assert!(filters_lossless(&integer_pipeline));
+        assert!(filters_reencodable(&auto_integer_pipeline));
+        assert!(filters_lossless(&auto_integer_pipeline));
+
+        let full_width_integer = crate::scaleoffset::build_cd_values(
+            ScaleOffset::Integer(32),
+            scalar,
+            4,
+            4,
+            ScaleOffsetFill::Undefined,
+        )
+        .unwrap();
+        let full_width_pipeline = [Step {
+            id: FILTER_SCALEOFFSET,
+            flags: 0,
+            data: full_width_integer,
+        }];
+        assert!(filters_reencodable(&full_width_pipeline));
+        assert!(filters_lossless(&full_width_pipeline));
+
+        let truncated_integer = crate::scaleoffset::build_cd_values(
+            ScaleOffset::Integer(8),
+            scalar,
+            4,
+            4,
+            ScaleOffsetFill::Undefined,
+        )
+        .unwrap();
+        let truncated_pipeline = [Step {
+            id: FILTER_SCALEOFFSET,
+            flags: 0,
+            data: truncated_integer,
+        }];
+        assert!(filters_reencodable(&truncated_pipeline));
+        assert!(!filters_lossless(&truncated_pipeline));
 
         let scalar = ScaleOffsetType::floating(ScaleOffsetByteOrder::LittleEndian);
         let float = crate::scaleoffset::build_cd_values(

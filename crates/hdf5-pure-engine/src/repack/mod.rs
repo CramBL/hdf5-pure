@@ -1898,7 +1898,9 @@ fn check_pipeline(
                 // gaining one, which would re-encode every chunk a code point
                 // wider.
                 FILTER_SCALEOFFSET => match scaleoffset::scale_offset_mode(&f.client_data) {
-                    Some((mode @ ScaleOffset::Integer(_), fill)) => {
+                    Some((mode @ ScaleOffset::Integer(_), fill))
+                        if scaleoffset::scale_offset_is_lossless(&f.client_data) =>
+                    {
                         FilterKind::ScaleOffset(mode, fill)
                     }
                     _ => {

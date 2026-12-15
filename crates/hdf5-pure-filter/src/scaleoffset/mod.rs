@@ -1,6 +1,7 @@
 //! Encodes and decodes chunks with the HDF5 Scale-Offset filter (filter ID 6).
 //!
-//! Integer mode packs offsets from each chunk's minimum without loss. Float D-scale mode
+//! Integer mode packs offsets from each chunk's minimum, losslessly with automatic bit-width
+//! selection (`0`) or at an explicit fixed bit width. Float D-scale mode
 //! rounds values to a decimal scale before packing. An encoded chunk has a 21-byte header
 //! followed by offsets packed most significant bit first. A full-width integer scale factor
 //! passes the input through without a header. The dataset's byte order applies to element bytes,
@@ -140,7 +141,8 @@ pub enum ScaleOffsetFill<'a> {
 /// # Errors
 ///
 /// Returns [`Error::ScaleOffset`] if the mode does not match the scalar class, the element size
-/// is outside `1..=8`, or the supplied fill value has the wrong length.
+/// is outside `1..=8`, `mode` is [`ScaleOffset::Integer`] with a minimum bit width wider than
+/// `size * 8`, or the supplied fill value has the wrong length.
 pub fn build_cd_values(
     mode: ScaleOffset,
     ty: ScaleOffsetType,
@@ -172,6 +174,14 @@ pub fn build_cd_values(
         return Err(Error::ScaleOffset(format!(
             "scaleoffset: unsupported datatype size {size}"
         )));
+    }
+    if let ScaleOffset::Integer(minbits) = mode {
+        let type_bits = size * 8;
+        if minbits > type_bits {
+            return Err(Error::ScaleOffset(format!(
+                "scaleoffset: requested minimum bit width {minbits} exceeds the {type_bits}-bit datatype"
+            )));
+        }
     }
 
     let mut cd = vec![0u32; TOTAL_NPARMS];
@@ -229,6 +239,21 @@ pub fn scale_offset_mode(cd_values: &[u32]) -> Option<(ScaleOffset, FillAvailabi
         _ => return None,
     };
     Some((mode, fill))
+}
+
+/// Returns whether stored scale-offset parameters encode integer data without loss.
+///
+/// Returns `true` for integer mode with a valid element size in `1..=8` bytes and a minimum
+/// bit width of `0` (automatic) or `size * 8` (pass-through). Returns `false` for narrower
+/// explicit integer widths, floating-point modes, and malformed parameters.
+pub fn scale_offset_is_lossless(cd_values: &[u32]) -> bool {
+    let Some((ScaleOffset::Integer(minbits), _)) = scale_offset_mode(cd_values) else {
+        return false;
+    };
+    let Some(&size) = cd_values.get(PARM_SIZE) else {
+        return false;
+    };
+    (1..=8).contains(&size) && (minbits == 0 || minbits == size * 8)
 }
 
 /// Parses the scalar metadata and mode of a stored scale-offset filter.
@@ -305,7 +330,7 @@ pub fn parse_scale_offset_parameters(values: &[u32]) -> Result<Option<ScaleOffse
 /// Decoded scale-offset parameters shared by the compress and decompress paths.
 struct Parms {
     scale_type: u32,
-    scale_factor: i32,
+    scale_factor: u32,
     nelmts: usize,
     class: u32,
     size: usize,
@@ -343,19 +368,19 @@ impl Parms {
                 "scaleoffset: bad byte order".to_string(),
             ));
         }
-        #[expect(
-            clippy::cast_possible_wrap,
-            reason = "the filter reinterprets the u32 parameter as a signed 32-bit scale factor"
-        )]
         Ok(Parms {
             scale_type: cd[PARM_SCALETYPE],
-            scale_factor: cd[PARM_SCALEFACTOR] as i32,
+            scale_factor: cd[PARM_SCALEFACTOR],
             nelmts: to_usize(u64::from(cd[PARM_NELMTS]))?,
             class,
             size,
             order,
             filavail: cd[PARM_FILAVAIL],
         })
+    }
+
+    fn dscale(&self) -> i32 {
+        i32::from_ne_bytes(self.scale_factor.to_ne_bytes())
     }
 
     /// Bit mask covering the datatype's full width.
@@ -390,18 +415,13 @@ fn integer_scale_factor_is_full_width(p: &Parms) -> Result<bool, Error> {
         reason = "p.size is validated to 1..=8, so p.size * 8 is 8..=64 and fits in u32"
     )]
     let type_bits = (p.size * 8) as u32;
-    #[expect(
-        clippy::cast_possible_wrap,
-        reason = "type_bits is 8..=64, so it fits in a non-negative i32"
-    )]
-    let type_bits_i = type_bits as i32;
-    if p.scale_factor > type_bits_i {
+    if p.scale_factor > type_bits {
         return Err(Error::ScaleOffset(format!(
             "scaleoffset: requested minimum bit width {} exceeds the {type_bits}-bit datatype",
             p.scale_factor
         )));
     }
-    Ok(p.scale_factor == type_bits_i)
+    Ok(p.scale_factor == type_bits)
 }
 
 /// Decodes a chunk into element bytes in the dataset's byte order.
@@ -716,11 +736,129 @@ fn precompress_integer(
         }
     });
 
-    let (min, max) = match filval {
+    let (minbits, min, minval) = if p.scale_factor > 0 {
+        let min = min_integer(p.nelmts, &read_as_i128, filval);
+        let minval = encode_integer_minval(min, signed);
+        (p.scale_factor, min, minval)
+    } else {
+        let (min, max) = min_max_integer(p.nelmts, &read_as_i128, filval);
+        let minval = encode_integer_minval(min, signed);
+
+        // Overflow guard mirrors `H5Z_scaleoffset_check_{1,2}` in
+        // `H5Zscaleoffset.c`, HDF5 2.2.0: a span within two
+        // of the full range can't gain from packing, so store at full precision.
+        //
+        // The reference reaches this by an early `return` from the precompress
+        // function, which skips the `*minval = min` its packed paths end with  -  so
+        // the header carries the zero the caller initialized, not the chunk's
+        // minimum.
+        //
+        // With one exception, and it is an accident of the reference's own source
+        // because of a reference implementation difference: `signed char` is the one type `H5Z__scaleoffset_
+        // precompress_i` hand-expands without the
+        // `H5Z_scaleoffset_check_2` macro, and the expansion assigns `*minval` in
+        // its fill-*undefined* early return and not in its fill-defined one. So a
+        // 1-byte signed chunk with no fill value carries the minimum here where
+        // every other combination carries zero.
+        //
+        // A decoder ignores `minval` once `minbits` is the full width, so none of
+        // this changes what any reader returns. it is what writing the same bytes
+        // as the reference costs.
+        let width_max: u128 = p.width_mask() as u128;
+        let spread = (max - min) as u128;
+        if spread > width_max.saturating_sub(2) {
+            let schar_quirk = signed && p.size == 1 && filval.is_none();
+            return (full_bits, if schar_quirk { minval } else { 0 }, Vec::new());
+        }
+
+        // `span` is the reference's `max - min + 1`. a defined fill value costs one
+        // more code point for the reserved fill code. The guard above leaves room for both:
+        // `spread <= width_max - 2` makes `spread + 2 <= width_max`.
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the guard above returns early unless spread <= width_max - 2, and width_max <= u64::MAX, so spread + 2 fits in u64"
+        )]
+        let span = (spread as u64) + 1;
+        let minbits = ceil_log2(if filval.is_some() { span + 1 } else { span });
+        // Unlike the spread guard above, this return is reached with `min` computed,
+        // and the reference's trailing `*minval = min` does run here  -  the two
+        // full-precision returns carry different headers.
+        //
+        // The `>=` comparison skips building offsets that
+        // `compress` would discard: it applies the same `minbits >= full_bits` test
+        // to the value returned here and emits the chunk raw either way, so
+        // loosening this one changes nothing but wasted work.
+        if minbits >= full_bits {
+            return (full_bits, minval, Vec::new());
+        }
+        (minbits, min, minval)
+    };
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "each non-fill offset (value - min) is in 0..=width_max <= u64::MAX, so it fits in u64"
+    )]
+    let offsets = match filval {
+        None => (0..p.nelmts)
+            .map(|i| (read_as_i128(i) - min) as u64)
+            .collect(),
+        Some(fv) => {
+            let sentinel = sentinel(minbits);
+            (0..p.nelmts)
+                .map(|i| {
+                    let v = read_as_i128(i);
+                    if v == fv { sentinel } else { (v - min) as u64 }
+                })
+                .collect()
+        }
+    };
+    (minbits, minval, offsets)
+}
+
+fn min_integer(nelmts: usize, read_as_i128: &impl Fn(usize) -> i128, filval: Option<i128>) -> i128 {
+    match filval {
+        None => {
+            let mut min = read_as_i128(0);
+            for i in 1..nelmts {
+                let v = read_as_i128(i);
+                if v < min {
+                    min = v;
+                }
+            }
+            min
+        }
+        Some(fv) => {
+            let mut min = 0i128;
+            let mut seen = false;
+            for i in 0..nelmts {
+                let v = read_as_i128(i);
+                if v == fv {
+                    continue;
+                }
+                if !seen {
+                    min = v;
+                    seen = true;
+                    continue;
+                }
+                if v < min {
+                    min = v;
+                }
+            }
+            min
+        }
+    }
+}
+
+fn min_max_integer(
+    nelmts: usize,
+    read_as_i128: &impl Fn(usize) -> i128,
+    filval: Option<i128>,
+) -> (i128, i128) {
+    match filval {
         None => {
             let first = read_as_i128(0);
             let (mut min, mut max) = (first, first);
-            for i in 1..p.nelmts {
+            for i in 1..nelmts {
                 let v = read_as_i128(i);
                 if v < min {
                     min = v;
@@ -732,12 +870,9 @@ fn precompress_integer(
             (min, max)
         }
         Some(fv) => {
-            // `H5Z_scaleoffset_max_min_1` in `H5Zscaleoffset.c`, HDF5 2.2.0:
-            // skip fill values, and leave both
-            // bounds at zero when every element is one.
             let (mut min, mut max) = (0i128, 0i128);
             let mut seen = false;
-            for i in 0..p.nelmts {
+            for i in 0..nelmts {
                 let v = read_as_i128(i);
                 if v == fv {
                     continue;
@@ -757,85 +892,19 @@ fn precompress_integer(
             }
             (min, max)
         }
-    };
+    }
+}
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "min is an element value read from at most 8 bytes (p.size 1..=8), so it fits in i64/u64 despite the i128 accumulator type"
-    )]
-    let minval = if signed {
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "min is an element value read from at most 8 bytes (p.size 1..=8), so it fits in i64/u64 despite the i128 accumulator type"
+)]
+fn encode_integer_minval(min: i128, signed: bool) -> u64 {
+    if signed {
         (min as i64) as u64
     } else {
         min as u64
-    };
-
-    // Overflow guard mirrors `H5Z_scaleoffset_check_{1,2}` in
-    // `H5Zscaleoffset.c`, HDF5 2.2.0: a span within two
-    // of the full range can't gain from packing, so store at full precision.
-    //
-    // The reference reaches this by an early `return` from the precompress
-    // function, which skips the `*minval = min` its packed paths end with  -  so
-    // the header carries the zero the caller initialized, not the chunk's
-    // minimum.
-    //
-    // With one exception, and it is an accident of the reference's own source
-    // because of a reference implementation difference: `signed char` is the one type `H5Z__scaleoffset_
-    // precompress_i` hand-expands without the
-    // `H5Z_scaleoffset_check_2` macro, and the expansion assigns `*minval` in
-    // its fill-*undefined* early return and not in its fill-defined one. So a
-    // 1-byte signed chunk with no fill value carries the minimum here where
-    // every other combination carries zero.
-    //
-    // A decoder ignores `minval` once `minbits` is the full width, so none of
-    // this changes what any reader returns. it is what writing the same bytes
-    // as the reference costs.
-    let width_max: u128 = p.width_mask() as u128;
-    let spread = (max - min) as u128;
-    if spread > width_max.saturating_sub(2) {
-        let schar_quirk = signed && p.size == 1 && filval.is_none();
-        return (full_bits, if schar_quirk { minval } else { 0 }, Vec::new());
     }
-
-    // `span` is the reference's `max - min + 1`. a defined fill value costs one
-    // more code point for the reserved fill code. The guard above leaves room for both:
-    // `spread <= width_max - 2` makes `spread + 2 <= width_max`.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the guard above returns early unless spread <= width_max - 2, and width_max <= u64::MAX, so spread + 2 fits in u64"
-    )]
-    let span = (spread as u64) + 1;
-    let minbits = ceil_log2(if filval.is_some() { span + 1 } else { span });
-    // Unlike the spread guard above, this return is reached with `min` computed,
-    // and the reference's trailing `*minval = min` does run here  -  the two
-    // full-precision returns carry different headers.
-    //
-    // The `>=` comparison skips building offsets that
-    // `compress` would discard: it applies the same `minbits >= full_bits` test
-    // to the value returned here and emits the chunk raw either way, so
-    // loosening this one changes nothing but wasted work.
-    if minbits >= full_bits {
-        return (full_bits, minval, Vec::new());
-    }
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "each offset (value - min) is at most spread <= width_max <= u64::MAX, so it fits in u64"
-    )]
-    let offsets = match filval {
-        None => (0..p.nelmts)
-            .map(|i| (read_as_i128(i) - min) as u64)
-            .collect(),
-        Some(fv) => {
-            let sentinel = sentinel(minbits);
-            (0..p.nelmts)
-                .map(|i| {
-                    let v = read_as_i128(i);
-                    if v == fv { sentinel } else { (v - min) as u64 }
-                })
-                .collect()
-        }
-    };
-    (minbits, minval, offsets)
 }
 
 // --- float (D-scale) reconstruction / pre-compression ---------------------
@@ -849,7 +918,7 @@ fn reconstruct_float(
     cd: &[u32],
 ) -> Result<(), Error> {
     let sentinel = sentinel(minbits);
-    let decimals = p.scale_factor;
+    let decimals = p.dscale();
     let filval = if p.filavail == FILL_DEFINED {
         Some(read_fill_bits(cd, p.size)?)
     } else {
@@ -916,7 +985,7 @@ fn precompress_float(input: &[u8], p: &Parms, filval: Option<u64>) -> (u32, u64,
     // no intermediate `Vec<f32>` or `Vec<f64>`. `min_scaled = min * pow` is hoisted
     // out of the per-element loop so we don't recompute the same product N
     // times  -  bit-identical to the previous `v * pow - min * pow`.
-    let decimals = p.scale_factor;
+    let decimals = p.dscale();
     #[expect(
         clippy::cast_possible_truncation,
         reason = "p.size is validated to 1..=8, so p.size * 8 is 8..=64 and fits in u32"
