@@ -279,9 +279,9 @@ pub(in crate::datatype) enum AtomicProperties<'a> {
         /// The width of one string in bytes.
         size: u32,
         /// The treatment of unused bytes.
-        padding: &'a StringPadding,
+        padding: StringPadding,
         /// The encoding of the string bytes.
-        charset: &'a CharacterSet,
+        charset: CharacterSet,
     },
     /// Bitfield precision, padding, and byte order.
     BitField(&'a BitFieldType),
@@ -393,8 +393,8 @@ impl AtomicProperties<'_> {
                 charset,
                 size: _,
             } => [
-                string::padding_code(padding)
-                    | (string::charset_code(charset) << STRING_CHARSET_SHIFT),
+                string::padding_code(*padding)
+                    | (string::charset_code(*charset) << STRING_CHARSET_SHIFT),
                 0,
                 0,
             ],

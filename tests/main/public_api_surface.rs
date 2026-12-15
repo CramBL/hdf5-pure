@@ -484,8 +484,8 @@ fn variable_length_kinds_and_string_metadata_are_public() {
     else {
         panic!("expected a variable-length string");
     };
-    assert_eq!(string.padding(), &StringPadding::SpacePad);
-    assert_eq!(string.charset(), &CharacterSet::Utf8);
+    assert_eq!(string.padding(), StringPadding::SpacePad);
+    assert_eq!(string.charset(), CharacterSet::Utf8);
     assert_eq!(string.base_type(), &hdf5_pure::make_u8_type());
 }
 

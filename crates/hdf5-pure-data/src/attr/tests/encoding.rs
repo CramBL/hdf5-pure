@@ -212,8 +212,7 @@ fn encode_fixed_string_values_builds_datatype_and_padded_bytes(
         Some(width) => core_private::checked_fixed_width(values, width).unwrap(),
         None => fixed_string::derived_string_width(values),
     };
-    let (datatype, raw) =
-        encode::encode_fixed_string_values(values, width, charset.clone()).unwrap();
+    let (datatype, raw) = encode::encode_fixed_string_values(values, width, charset).unwrap();
     assert_eq!(
         datatype,
         Datatype::String {

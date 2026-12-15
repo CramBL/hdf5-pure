@@ -222,8 +222,8 @@ fn test_variable_length_string_utf8() {
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
     match dt {
         Datatype::VariableLength(VariableLengthType::String(string)) => {
-            assert_eq!(string.padding(), &StringPadding::NullTerminate);
-            assert_eq!(string.charset(), &CharacterSet::Utf8);
+            assert_eq!(string.padding(), StringPadding::NullTerminate);
+            assert_eq!(string.charset(), CharacterSet::Utf8);
             assert_eq!(string.base_type().type_size(), 1);
         }
         _ => panic!("expected VariableLength"),

@@ -99,13 +99,7 @@ fn owned_links_round_trip_raw_names_targets_and_creation_indexes(
     #[values(CharacterSet::Ascii, CharacterSet::Utf8)] charset: CharacterSet,
     #[values(None, Some(19))] creation_order: Option<u64>,
 ) {
-    let link = OwnedLink::new(
-        vec![0xff, b'x'],
-        charset.clone(),
-        target.clone(),
-        creation_order,
-    )
-    .unwrap();
+    let link = OwnedLink::new(vec![0xff, b'x'], charset, target.clone(), creation_order).unwrap();
     let encoded = link.serialize(width).unwrap();
     assert_eq!(encoded.len(), link.encoded_len(width).unwrap());
     let parsed = OwnedLink::parse(&encoded, width).unwrap();

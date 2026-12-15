@@ -209,7 +209,7 @@ impl<'a> Link<'a> {
     }
 
     pub(crate) fn charset(&self) -> Option<CharacterSet> {
-        self.fields.charset.clone()
+        self.fields.charset
     }
 
     pub(crate) fn target(&self) -> LinkTargetView<'a> {
@@ -474,7 +474,7 @@ fn write_field<'a>(output: &'a mut [u8], bytes: &[u8]) -> &'a mut [u8] {
 }
 
 fn canonical_charset(charset: &CharacterSet) -> Option<CharacterSet> {
-    (*charset != CharacterSet::Ascii).then(|| charset.clone())
+    (*charset != CharacterSet::Ascii).then_some(*charset)
 }
 
 // "The Link Message" of the format specification, version 4.0, defines these extents.

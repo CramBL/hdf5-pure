@@ -424,7 +424,7 @@ impl OwnedLink {
 
     /// Returns the name's character-set marker.
     pub fn charset(&self) -> CharacterSet {
-        self.charset.clone()
+        self.charset
     }
 
     /// Returns the name bytes without character decoding.
@@ -546,7 +546,7 @@ impl StoredLink for OwnedLink {
         self.creation_order
     }
     fn charset_field(&self) -> Option<CharacterSet> {
-        self.explicit_charset.then(|| self.charset.clone())
+        self.explicit_charset.then_some(self.charset)
     }
 }
 

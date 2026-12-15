@@ -42,7 +42,7 @@ pub(super) enum ContainerProperties<'a> {
     VariableLength {
         base_type: Description<'a>,
         /// Padding and character set for a string, or none for a sequence.
-        string: Option<(&'a StringPadding, &'a CharacterSet)>,
+        string: Option<(StringPadding, CharacterSet)>,
     },
     Array {
         base_type: Description<'a>,
@@ -216,8 +216,8 @@ impl ContainerProperties<'_> {
                 let flags = match string {
                     Some((padding, charset)) => [
                         VARIABLE_LENGTH_STRING
-                            | (string::padding_code(padding) << VARIABLE_LENGTH_PADDING_SHIFT),
-                        string::charset_code(charset),
+                            | (string::padding_code(*padding) << VARIABLE_LENGTH_PADDING_SHIFT),
+                        string::charset_code(*charset),
                         0,
                     ],
                     None => [VARIABLE_LENGTH_SEQUENCE, 0, 0],
