@@ -1,3 +1,4 @@
+use alloc::string::String;
 #[cfg(test)]
 use alloc::vec;
 use alloc::vec::Vec;
@@ -7,6 +8,7 @@ use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private::PipelineFilterMask;
 use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::FilterId;
 #[cfg(test)]
 use hdf5_pure_core::{FormatError, ScaleOffset};
 
@@ -38,6 +40,11 @@ pub trait FilterStep {
     fn flags(&self) -> u16;
     /// Returns the filter's client data values in their stored order.
     fn client_data(&self) -> &[u32];
+
+    /// Returns the filter name recorded in the pipeline message, if present.
+    fn name(&self) -> Option<&str> {
+        None
+    }
 
     /// Returns whether this filter is marked optional for output.
     fn optional(&self) -> bool {
@@ -79,6 +86,15 @@ pub trait FilterSteps {
     ///
     /// The slice, array, and vector implementations panic if `index` is at least [`Self::len`].
     fn client_data(&self, index: usize) -> &[u32];
+
+    /// Returns the filter name recorded in the pipeline message at `index`, if present.
+    ///
+    /// # Panics
+    ///
+    /// The slice, array, and vector implementations panic if `index` is at least [`Self::len`].
+    fn name(&self, _index: usize) -> Option<&str> {
+        None
+    }
 }
 
 impl<T: FilterStep> FilterSteps for [T] {
@@ -93,6 +109,9 @@ impl<T: FilterStep> FilterSteps for [T] {
     }
     fn client_data(&self, index: usize) -> &[u32] {
         self[index].client_data()
+    }
+    fn name(&self, index: usize) -> Option<&str> {
+        self[index].name()
     }
 }
 
@@ -109,6 +128,9 @@ impl<T: FilterStep, const N: usize> FilterSteps for [T; N] {
     fn client_data(&self, index: usize) -> &[u32] {
         self[index].client_data()
     }
+    fn name(&self, index: usize) -> Option<&str> {
+        self[index].name()
+    }
 }
 
 impl<T: FilterStep> FilterSteps for Vec<T> {
@@ -123,6 +145,9 @@ impl<T: FilterStep> FilterSteps for Vec<T> {
     }
     fn client_data(&self, index: usize) -> &[u32] {
         self[index].client_data()
+    }
+    fn name(&self, index: usize) -> Option<&str> {
+        self[index].name()
     }
 }
 
@@ -295,15 +320,6 @@ impl FilterScratch {
         });
         self.spare = spare;
         result
-    }
-
-    #[cfg(not(any(feature = "deflate", feature = "fast-deflate")))]
-    fn deflate_decompress<'a>(
-        &mut self,
-        _current: FilterBuffer<'a>,
-        _max_output: Option<usize>,
-    ) -> Result<FilterBuffer<'a>, Error> {
-        Err(Error::UnsupportedFilter(FILTER_DEFLATE))
     }
 
     #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -482,14 +498,25 @@ fn decompress_with(
                     // in its first client value. Metadata blocks are untyped byte sequences, so an
                     // active shuffle filter of any width other than one byte is rejected.
                     if filters.client_data(i) != [1] {
-                        return Err(Error::UnsupportedFilter(FILTER_SHUFFLE));
+                        return Err(Error::UnsupportedFilter {
+                            id: FilterId::Shuffle,
+                            name: filters.name(i).map(String::from),
+                        });
                     }
                     current
                 }
             },
             FILTER_DEFLATE => {
-                let cap = pipeline.inner_output_cap(scratch, expected, i, target)?;
-                scratch.deflate_decompress(current, cap)?
+                #[cfg(not(any(feature = "deflate", feature = "fast-deflate")))]
+                return Err(Error::UnsupportedFilter {
+                    id: FilterId::Deflate,
+                    name: filters.name(i).map(String::from),
+                });
+                #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+                {
+                    let cap = pipeline.inner_output_cap(scratch, expected, i, target)?;
+                    scratch.deflate_decompress(current, cap)?
+                }
             }
             FILTER_LZF => {
                 let cap = pipeline.inner_output_cap(scratch, expected, i, target)?;
@@ -512,7 +539,10 @@ fn decompress_with(
                     )?
                 }
                 DecodeTarget::Metadata(_) => {
-                    return Err(Error::UnsupportedFilter(FILTER_SCALEOFFSET));
+                    return Err(Error::UnsupportedFilter {
+                        id: FilterId::ScaleOffset,
+                        name: filters.name(i).map(String::from),
+                    });
                 }
             },
             #[cfg(feature = "zfp")]
@@ -524,10 +554,19 @@ fn decompress_with(
                     current.replace(&mut scratch.spare, output)
                 }
                 DecodeTarget::Metadata(_) => {
-                    return Err(Error::UnsupportedFilter(FILTER_ZFP));
+                    return Err(Error::UnsupportedFilter {
+                        id: FilterId::Zfp,
+                        name: filters.name(i).map(String::from),
+                    });
                 }
             },
-            other => return Err(Error::UnsupportedFilter(other)),
+            other => {
+                let id = FilterId::try_from(other).map_err(Error::Pipeline)?;
+                return Err(Error::UnsupportedFilter {
+                    id,
+                    name: filters.name(i).map(String::from),
+                });
+            }
         };
     }
 
@@ -624,7 +663,10 @@ impl<'a, F: FilterSteps + ?Sized> MaskedFilters<'a, F> {
             FILTER_SCALEOFFSET => match target {
                 DecodeTarget::Chunk(_) => in_size.saturating_add(scaleoffset::HEADER_LEN),
                 DecodeTarget::Metadata(_) => {
-                    return Err(Error::UnsupportedFilter(FILTER_SCALEOFFSET));
+                    return Err(Error::UnsupportedFilter {
+                        id: FilterId::ScaleOffset,
+                        name: self.filters.name(index).map(String::from),
+                    });
                 }
             },
             // Deflate can slightly expand incompressible input (zlib "stored" blocks
@@ -636,7 +678,12 @@ impl<'a, F: FilterSteps + ?Sized> MaskedFilters<'a, F> {
                 DecodeTarget::Chunk(ctx) => scratch
                     .zfp_settings(ctx, self.filters.client_data(index), index)?
                     .encoded_bytes(),
-                DecodeTarget::Metadata(_) => return Err(Error::UnsupportedFilter(FILTER_ZFP)),
+                DecodeTarget::Metadata(_) => {
+                    return Err(Error::UnsupportedFilter {
+                        id: FilterId::Zfp,
+                        name: self.filters.name(index).map(String::from),
+                    });
+                }
             },
             _ => in_size,
         })
@@ -693,8 +740,19 @@ pub fn compress_chunk_with(
                         .map_err(|_error| Error::InvalidDeflateLevel { level })?,
                     None => DeflateLevel::Six,
                 };
-                let output = deflate_compress(scratch, current.as_slice(), level)?;
-                current.replace(&mut scratch.spare, output)
+                #[cfg(not(any(feature = "deflate", feature = "fast-deflate")))]
+                {
+                    let _ = level;
+                    return Err(Error::UnsupportedFilter {
+                        id: FilterId::Deflate,
+                        name: filters.name(i).map(String::from),
+                    });
+                }
+                #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+                {
+                    let output = deflate_compress(scratch, current.as_slice(), level)?;
+                    current.replace(&mut scratch.spare, output)
+                }
             }
             FILTER_LZF => current.materialize(&mut scratch.spare, |input, output| {
                 lzf::compress_into(input, output);
@@ -714,7 +772,13 @@ pub fn compress_chunk_with(
                     .compress(current.as_slice())?;
                 current.replace(&mut scratch.spare, output)
             }
-            other => return Err(Error::UnsupportedFilter(other)),
+            other => {
+                let id = FilterId::try_from(other).map_err(Error::Pipeline)?;
+                return Err(Error::UnsupportedFilter {
+                    id,
+                    name: filters.name(i).map(String::from),
+                });
+            }
         };
     }
     Ok(current.into_owned())
@@ -727,15 +791,6 @@ fn deflate_compress(
     level: DeflateLevel,
 ) -> Result<Vec<u8>, Error> {
     deflate::compress(&mut scratch.encoder, data, level)
-}
-
-#[cfg(not(any(feature = "deflate", feature = "fast-deflate")))]
-fn deflate_compress(
-    _scratch: &mut FilterScratch,
-    _data: &[u8],
-    _level: DeflateLevel,
-) -> Result<Vec<u8>, Error> {
-    Err(Error::UnsupportedFilter(FILTER_DEFLATE))
 }
 
 fn unshuffle_n<const N: usize>(data: &[u8], result: &mut [u8], num_elements: usize) {
@@ -2797,7 +2852,10 @@ mod tests {
         let ctx = MetadataFilterContext { decoded_size: 8 };
         assert_eq!(
             decompress_metadata(&[1, 2, 3, 4, 5, 6, 7, 8], &steps, ctx, 0),
-            Err(Error::UnsupportedFilter(FILTER_SHUFFLE))
+            Err(Error::UnsupportedFilter {
+                id: FilterId::Shuffle,
+                name: None,
+            })
         );
     }
 
@@ -2835,7 +2893,10 @@ mod tests {
         );
         assert_eq!(
             decompress_metadata(&lzf_encoded, &steps, ctx, 0b010),
-            Err(Error::UnsupportedFilter(40000))
+            Err(Error::UnsupportedFilter {
+                id: FilterId::try_from(40000).unwrap(),
+                name: None,
+            })
         );
     }
 
@@ -2908,7 +2969,10 @@ mod tests {
         }];
         assert_eq!(
             decompress_metadata(&payload, &scale_offset_only, ctx, 0),
-            Err(Error::UnsupportedFilter(FILTER_SCALEOFFSET))
+            Err(Error::UnsupportedFilter {
+                id: FilterId::ScaleOffset,
+                name: None,
+            })
         );
 
         let scale_offset_then_lzf = [
@@ -2925,7 +2989,10 @@ mod tests {
         ];
         assert_eq!(
             decompress_metadata(&lzf_encoded, &scale_offset_then_lzf, ctx, 0),
-            Err(Error::UnsupportedFilter(FILTER_SCALEOFFSET))
+            Err(Error::UnsupportedFilter {
+                id: FilterId::ScaleOffset,
+                name: None,
+            })
         );
 
         #[cfg(feature = "zfp")]
@@ -2937,7 +3004,10 @@ mod tests {
             }];
             assert_eq!(
                 decompress_metadata(&payload, &zfp_only, ctx, 0),
-                Err(Error::UnsupportedFilter(FILTER_ZFP))
+                Err(Error::UnsupportedFilter {
+                    id: FilterId::Zfp,
+                    name: None,
+                })
             );
 
             let zfp_then_lzf = [
@@ -2954,7 +3024,10 @@ mod tests {
             ];
             assert_eq!(
                 decompress_metadata(&lzf_encoded, &zfp_then_lzf, ctx, 0),
-                Err(Error::UnsupportedFilter(FILTER_ZFP))
+                Err(Error::UnsupportedFilter {
+                    id: FilterId::Zfp,
+                    name: None,
+                })
             );
         }
     }

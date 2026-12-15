@@ -5,7 +5,7 @@ use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
 use hdf5_pure_core::{
-    BaseAddress, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
+    BaseAddress, FilterId, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
     RelativeAddress,
 };
 use hdf5_pure_format::__private::{
@@ -1526,7 +1526,7 @@ fn a_filter_without_a_decoder_makes_the_heap_an_unsupported_owner() {
     assert_eq!(
         collect_storage(&file),
         Err(FractalHeapStorageError::UnsupportedFilter(
-            test_data::FILTER_BZIP2
+            FilterId::try_from(test_data::FILTER_BZIP2).unwrap()
         ))
     );
 }

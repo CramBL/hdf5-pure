@@ -393,6 +393,7 @@ impl AppendBuffer {
 mod tests {
     use alloc::vec;
 
+    use hdf5_pure_core::FilterId;
     use rstest::rstest;
 
     use super::*;
@@ -625,7 +626,10 @@ mod tests {
             .overwrite(&mut spare, |_, output| {
                 output.resize(4);
                 output.as_mut_slice().copy_from_slice(&[1, 2, 3, 4]);
-                produced.ok_or(Error::UnsupportedFilter(40000))
+                produced.ok_or(Error::UnsupportedFilter {
+                    id: FilterId::try_from(40000).unwrap(),
+                    name: None,
+                })
             })
             .err()
             .unwrap();
@@ -636,7 +640,10 @@ mod tests {
                     "filter output count exceeds its writable window".into(),
                 ))
             } else {
-                Error::UnsupportedFilter(40000)
+                Error::UnsupportedFilter {
+                    id: FilterId::try_from(40000).unwrap(),
+                    name: None,
+                }
             }
         );
         assert_eq!(spare.initialized_len(), 16);
@@ -783,11 +790,20 @@ mod tests {
         let error = buffer
             .materialize(&mut spare, |_, output| {
                 output.extend_from_slice(&[7, 8]);
-                Err(Error::UnsupportedFilter(40000))
+                Err(Error::UnsupportedFilter {
+                    id: FilterId::try_from(40000).unwrap(),
+                    name: None,
+                })
             })
             .err()
             .unwrap();
-        assert_eq!(error, Error::UnsupportedFilter(40000));
+        assert_eq!(
+            error,
+            Error::UnsupportedFilter {
+                id: FilterId::try_from(40000).unwrap(),
+                name: None,
+            }
+        );
         assert_eq!(input, [1, 2, 3, 4]);
         assert_eq!(spare.initialized_len(), 2);
         assert_eq!(spare.as_ptr(), pointer);

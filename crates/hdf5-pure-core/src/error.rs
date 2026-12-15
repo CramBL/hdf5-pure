@@ -9,7 +9,7 @@ use core::num::NonZeroUsize;
 use core::str::Utf8Error;
 
 use crate::{
-    DatatypeByteOrder, DatatypeMemberName, FileSpacePageSize, FloatingPointField,
+    DatatypeByteOrder, DatatypeMemberName, FileSpacePageSize, FilterId, FloatingPointField,
     FloatingPointLayout, NumericDatatypeProperty,
 };
 
@@ -1733,8 +1733,13 @@ pub enum FormatError {
     /// not recognize (only 1, 2, and 3 are defined). The payload is the version
     /// byte found.
     UnsupportedFillValueVersion(u8),
-    /// Unsupported filter ID.
-    UnsupportedFilter(u16),
+    /// A filter in a pipeline has no available encoder or decoder.
+    UnsupportedFilter {
+        /// The identifier of the unsupported filter.
+        id: FilterId,
+        /// The filter name recorded in the pipeline message, if present.
+        name: Option<String>,
+    },
     /// A filtered fractal heap holds an object or structure that this crate does not decode or
     /// encode, such as a huge object.
     UnsupportedFilteredHeapObject,
@@ -3229,9 +3234,15 @@ impl fmt::Display for FormatError {
             Self::InvalidFilterPipelineVersion(v) => {
                 write!(f, "invalid filter pipeline version: {v}")
             }
-            Self::UnsupportedFilter(id) => {
-                write!(f, "unsupported filter: {id}")
-            }
+            Self::UnsupportedFilter { id, name } => match id.name() {
+                Some(known) => write!(f, "unsupported filter: {known} (id {})", id.get()),
+                None => match name.as_deref().filter(|s| !s.is_empty()) {
+                    Some(recorded) => {
+                        write!(f, "unsupported filter: {recorded:?} (id {})", id.get())
+                    }
+                    None => write!(f, "unsupported filter: {}", id.get()),
+                },
+            },
             Self::FilterError(msg) => {
                 write!(f, "filter error: {msg}")
             }
@@ -3866,7 +3877,7 @@ impl Error for FormatError {
             | Self::UnsupportedExternalStorage
             | Self::UnsupportedFileSpaceInfoVersion(..)
             | Self::UnsupportedFillValueVersion(..)
-            | Self::UnsupportedFilter(..)
+            | Self::UnsupportedFilter { .. }
             | Self::UnsupportedFilteredHeapObject
             | Self::UnsupportedFloatingPointLayout { .. }
             | Self::UnsupportedFractalHeapIdVersion(..)

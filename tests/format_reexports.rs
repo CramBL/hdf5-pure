@@ -18,7 +18,6 @@ use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FillTime;
-#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure::FilterId;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure::FilterParameters;
@@ -349,8 +348,18 @@ fn public_member_accessors_remain_callable() {
 
 #[test]
 fn filter_errors_convert_to_the_public_error() {
-    let filter_error: FormatError = hdf5_pure_filter::__private::Error::UnsupportedFilter(1).into();
-    assert_eq!(filter_error, FormatError::UnsupportedFilter(1));
+    let filter_error: FormatError = hdf5_pure_filter::__private::Error::UnsupportedFilter {
+        id: FilterId::Deflate,
+        name: None,
+    }
+    .into();
+    assert_eq!(
+        filter_error,
+        FormatError::UnsupportedFilter {
+            id: FilterId::Deflate,
+            name: None,
+        }
+    );
 }
 
 #[test]

@@ -5,7 +5,7 @@ use core::cell::RefCell;
 
 use hdf5_pure_core::__private::{FileRange, FileRegion, PipelineFilterMask, ReadAt};
 use hdf5_pure_core::{
-    BaseAddress, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
+    BaseAddress, FilterId, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
     RelativeAddress,
 };
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -695,7 +695,10 @@ fn a_filtered_block_without_a_decoder_is_rejected(
         heap.reader(AccessMode::ReadOnly)
             .read(parse_id(&heap.header, &id))
             .unwrap_err(),
-        FormatError::UnsupportedFilter(unsupported)
+        FormatError::UnsupportedFilter {
+            id: FilterId::try_from(unsupported).unwrap(),
+            name: None,
+        }
     );
 }
 
@@ -950,7 +953,10 @@ fn filtered_huge_objects_reject_unsupported_active_filters(
     assert_eq!(
         heap.read(backend, HugeObjectReadLimits::UNLIMITED)
             .unwrap_err(),
-        FormatError::UnsupportedFilter(expected)
+        FormatError::UnsupportedFilter {
+            id: FilterId::try_from(expected).unwrap(),
+            name: None,
+        }
     );
 }
 
@@ -1158,7 +1164,10 @@ fn huge_object_budgets_apply_before_payload_reads(
             available: heap.image.len().to_u64(),
         }
     } else {
-        FormatError::UnsupportedFilter(test_data::FILTER_BZIP2)
+        FormatError::UnsupportedFilter {
+            id: FilterId::try_from(test_data::FILTER_BZIP2).unwrap(),
+            name: None,
+        }
     };
     assert_eq!(result.unwrap_err(), expected);
     let payload_read = source
@@ -1635,7 +1644,10 @@ fn huge_deflate_objects_require_the_decoder_feature(#[values(false, true)] direc
     assert_eq!(
         heap.read(ReadBackend::Streaming, HugeObjectReadLimits::UNLIMITED)
             .unwrap_err(),
-        FormatError::UnsupportedFilter(FILTER_DEFLATE)
+        FormatError::UnsupportedFilter {
+            id: FilterId::Deflate,
+            name: None,
+        }
     );
 }
 
@@ -1899,7 +1911,10 @@ fn direct_block_decoding_uses_metadata_filters_for_lzf_shuffle_and_masks() {
             payload.len().to_u64(),
         )
         .unwrap_err(),
-        FormatError::UnsupportedFilter(FILTER_SHUFFLE)
+        FormatError::UnsupportedFilter {
+            id: FilterId::Shuffle,
+            name: None,
+        }
     );
     assert_eq!(
         decode_direct_block(
