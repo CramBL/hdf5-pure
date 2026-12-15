@@ -9,7 +9,6 @@ use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
@@ -573,9 +572,7 @@ fn finite_staged_commits_preserve_native_values(
     };
     if paged {
         let mut builder = FileBuilder::new();
-        builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-        );
+        builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
         let dataset = builder.create_dataset("values");
         dataset
             .with_u32_data(&(1..=u32::try_from(index.initial()).unwrap()).collect::<Vec<_>>())

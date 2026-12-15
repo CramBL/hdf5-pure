@@ -21,7 +21,6 @@
 use std::path::Path;
 
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileAccessProperties;
@@ -44,7 +43,7 @@ use crate::file_space;
 pub fn session(path: &Path) -> File {
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(1),
     );

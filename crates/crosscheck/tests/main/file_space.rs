@@ -744,7 +744,7 @@ fn large_page_manager_lists_survive_reference_library_mutation(#[case] repacked:
     let source = directory.path().join("collections.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::try_from(521).unwrap()),
     );
@@ -880,7 +880,7 @@ fn paged_manager_capacity_survives_reference_library_mutation(
         let mut builder = FileBuilder::new();
         builder
             .with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page)
+                FileSpaceSettings::page()
                     .with_persistence(true)
                     .with_threshold(threshold)
                     .with_page_size(FileSpacePageSize::try_from(page).unwrap()),
@@ -1519,7 +1519,7 @@ fn write_nonpersistent_page_origin(path: &Path, page_size: u64, userblock: u64, 
         let mut builder = FileBuilder::new();
         builder
             .with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page)
+                FileSpaceSettings::page()
                     .with_page_size(FileSpacePageSize::try_from(page_size).unwrap()),
             )
             .with_userblock(UserblockSize::try_from(userblock).unwrap());
@@ -1732,10 +1732,10 @@ fn recorded_settings_are_equivalent_for_rust_and_libhdf5_files(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("recorded-settings.h5");
     let page_size = FileSpacePageSize::try_from(8192).unwrap();
-    let expected = FileSpaceSettings::new(strategy)
-        .with_persistence(persist)
-        .with_threshold(threshold)
-        .with_page_size(page_size);
+    let expected = file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(persist).with_threshold(threshold)
+    })
+    .with_page_size(page_size);
     if c_origin {
         let c_strategy = match strategy {
             FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page => CStrategy::FreeSpaceManager {
@@ -1852,7 +1852,8 @@ fn c_library_reads_our_strategy() {
         let mut b = FileBuilder::new();
         b.create_dataset("d").with_i32_data(&[10, 20, 30]);
         b.with_file_space_settings(
-            FileSpaceSettings::new(ours).with_page_size(FileSpacePageSize::DEFAULT),
+            file_space::build_settings(ours, |managed| managed)
+                .with_page_size(FileSpacePageSize::DEFAULT),
         );
         b.write(&path).unwrap();
 
@@ -1887,7 +1888,9 @@ fn libhdf5_reads_the_requested_page_size(
     let path = dir.path().join("bound.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("d").with_i32_data(&[10, 20, 30]);
-    b.with_file_space_settings(FileSpaceSettings::new(strategy).with_page_size(page_size));
+    b.with_file_space_settings(
+        file_space::build_settings(strategy, |managed| managed).with_page_size(page_size),
+    );
     b.write(&path).unwrap();
 
     let f = libhdf5::File::open(&path).unwrap();
@@ -2217,9 +2220,7 @@ fn c_library_reads_managers_we_placed_mid_file() {
     // what it leaves however the free list fragments.
     b.create_dataset("big").with_i32_data(&[7; 4000]);
     b.create_dataset("c").with_i32_data(&[3; 100]);
-    b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
     let mut sizes = Vec::new();
     {
@@ -2354,9 +2355,7 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
             .create_dataset(&format!("keep{index}"))
             .with_i32_data(&[9; 4]);
     }
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.write(&path).unwrap();
 
     let open = || {
@@ -3672,7 +3671,7 @@ fn a_version_0_strategy_reads_as_libhdf5_maps_it(
     );
     assert_eq!(
         f.file_space_settings().unwrap(),
-        Some(FileSpaceSettings::new(strategy).with_threshold(threshold))
+        Some(file_space::build_settings(strategy, |managed| managed.with_threshold(threshold)))
     );
     assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), vec![1, 2, 3]);
 }
@@ -3729,7 +3728,7 @@ fn assert_version_0_free_space_reads_as_libhdf5_reads_it(
     let (version_0_managers, _) = version_1
         .manager_addrs()
         .split_at(file_space_info::VERSION_0_MANAGERS);
-    let settings = Some(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true));
+    let settings = Some(FileSpaceSettings::fsm_aggr().with_persistence(true).build());
     assert_eq!(f.file_space_settings().unwrap(), settings);
     let streamed = File::open(&path).unwrap();
     assert_eq!(streamed.file_space_settings().unwrap(), settings);
@@ -3971,9 +3970,7 @@ fn libhdf5_reads_relocated_persisted_free_space_and_writes_to_the_file(
     builder.create_dataset("a").with_i32_data(&[1; 100]);
     builder.create_dataset("b").with_i32_data(&[2; 400]);
     builder.create_dataset("c").with_i32_data(&[3; 100]);
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.write(&path).unwrap();
     let stamped = Userblock::read(&path, usize::try_from(userblock).unwrap());
 
@@ -4163,7 +4160,7 @@ fn libhdf5_reads_and_writes_our_edited_paged_file(#[values(0, PAGE_SIZE)] userbl
     builder.create_dataset("b").with_i32_data(&[2; 400]);
     builder.create_dataset("c").with_i32_data(&[3; 100]);
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::try_from(PAGE_SIZE).unwrap()),
     );
@@ -4319,7 +4316,7 @@ fn c_library_reads_our_fresh_persisting_file(#[case] threshold: u64, #[case] has
     let mut b = FileBuilder::new();
     b.create_dataset("d").with_i32_data(&[1, 2, 3]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(threshold),
     );
@@ -4666,7 +4663,7 @@ fn c_library_reads_our_paged_file_after_free_space_reuse() {
             .with_chunks(&[1024]);
         b.create_dataset("ceiling").with_f64_data(&kept);
         b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_threshold(0)
                 .with_page_size(FileSpacePageSize::DEFAULT),
@@ -4780,7 +4777,7 @@ fn c_library_reads_our_paged_file_after_a_cross_page_type_claim() {
             .with_chunks(&[1024]);
         b.create_dataset("ceiling").with_f64_data(&kept);
         b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_threshold(0)
                 .with_page_size(FileSpacePageSize::DEFAULT),
@@ -4955,7 +4952,7 @@ fn c_library_reads_our_paged_file_after_group_churn() {
 
     let mut b = FileBuilder::new();
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(16384).unwrap()),
@@ -5086,9 +5083,9 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
     ] {
         let path = dir.path().join(format!("ours_released_{label}.h5"));
         let mut b = FileBuilder::new();
-        let settings = FileSpaceSettings::new(strategy)
-            .with_persistence(true)
-            .with_threshold(0);
+        let settings = file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(true).with_threshold(0)
+        });
         b.with_file_space_settings(if paged {
             settings.with_page_size(FileSpacePageSize::try_from(16384).unwrap())
         } else {
@@ -5199,7 +5196,7 @@ fn c_library_reads_our_file_after_an_append_reused_free_space(#[case] paged: boo
 
     let path = dir.path().join(format!("ours_append_reuse_{label}.h5"));
     let mut b = FileBuilder::new();
-    let settings = FileSpaceSettings::new(strategy).with_persistence(true);
+    let settings = file_space::build_settings(strategy, |managed| managed.with_persistence(true));
     b.with_file_space_settings(if paged {
         settings.with_page_size(FileSpacePageSize::try_from(16384).unwrap())
     } else {
@@ -5611,7 +5608,7 @@ fn a_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocation_for
     b.create_dataset("c").with_i32_data(&[3; 100]);
     Unlimited::new("u", &[4; 64], 64).add_to(&mut b);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(THRESHOLD_ABOVE_EVERY_EXTENT),
     );
@@ -5737,7 +5734,7 @@ fn a_dropped_extent_of_whole_pages_that_ends_the_file_is_given_back_for_libhdf5(
     b.create_dataset("a").with_i32_data(&[1; EXTENT_ELEMENTS]);
     b.create_dataset("l").with_i32_data(&[2; 2 * PAGE_ELEMENTS]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(THRESHOLD_ABOVE_EVERY_EXTENT)
             .with_page_size(FileSpacePageSize::try_from(PAGE_SIZE).unwrap()),
@@ -5776,7 +5773,7 @@ fn a_dropped_extent_of_whole_pages_below_an_appended_tail_stays_tracked_for_libh
     b.create_dataset("l")
         .with_i32_data(&vec![2; 2 * page_size as usize / size_of::<i32>()]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(THRESHOLD_ABOVE_EVERY_EXTENT)
             .with_page_size(FileSpacePageSize::try_from(page_size).unwrap()),
@@ -5923,7 +5920,7 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     let mut b = FileBuilder::new();
     b.create_dataset("a").with_i32_data(&[1; PAGE_ELEMENTS]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(THRESHOLD_ABOVE_EVERY_EXTENT),
     );

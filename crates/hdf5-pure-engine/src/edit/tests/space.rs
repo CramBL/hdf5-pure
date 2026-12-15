@@ -56,6 +56,7 @@ use test_util::allocation;
 use test_util::btree::v2 as btree_v2;
 use test_util::fractal_heap;
 use test_util::widths::Widths;
+use test_util_hdf5::file_space;
 use test_util_hdf5::file_space::persisted::ManagerSlot;
 
 use super::common;
@@ -266,9 +267,7 @@ fn array_store_allocations_reuse_partial_pages_of_the_requested_class(
     let path = dir.path().join("page_reuse.h5");
     let mut builder = FileBuilder::new();
     builder.create_dataset("keep").with_i32_data(&[1, 2, 3, 4]);
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let before = engine.space.paged_sections().unwrap();
@@ -407,7 +406,7 @@ fn dense_attribute_storage_is_classified_by_its_stored_pages(#[values(0, 512)] u
     group.set_attr("huge1", AttrValue::AsciiString("y".repeat(70_000)));
     builder.add_group(group.finish());
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(DENSE_ATTRIBUTE_PAGE_SIZE).unwrap()),
@@ -934,7 +933,7 @@ fn page_zero_classification_is_relative_to_the_base_address(#[values(0, 512)] us
     b.with_userblock(UserblockSize::try_from(userblock).unwrap());
     b.create_dataset("d").with_i32_data(&[1; 100]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::MIN),
     );
@@ -979,7 +978,7 @@ fn chunk_index_classes_keep_each_complete_allocation_and_its_run_proof(
     builder.create_dataset("d").with_i32_data(&[1; 100]);
     if paged {
         builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_page_size(FileSpacePageSize::MIN),
         );
@@ -1111,7 +1110,7 @@ fn unprovable_index_classes_do_not_build_a_payload_boundary_index(
     let mut builder = FileBuilder::new();
     builder.create_dataset("d").with_i32_data(&[1; 100]);
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::MIN),
     );
@@ -1165,7 +1164,7 @@ fn paged_open_seeds_each_manager_by_slot(
         .with_i32_data(&(0..1000).collect::<Vec<i32>>())
         .with_shape(&[1000]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::DEFAULT),
@@ -1243,7 +1242,7 @@ fn padding_a_tail_page_of_unknown_type_records_nothing() {
             .with_i32_data(&(0..1000).collect::<Vec<i32>>())
             .with_shape(&[1000]);
         b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_threshold(0)
                 .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
@@ -1319,7 +1318,7 @@ fn a_paged_allocation_only_crosses_page_types_over_whole_free_pages() {
             .with_i32_data(&(0..4000).collect::<Vec<i32>>())
             .with_shape(&[4000]);
         b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_threshold(0)
                 .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
@@ -1453,7 +1452,7 @@ fn a_reuse_only_tail_rewrite_that_cannot_place_itself_writes_nothing() {
         .with_i32_data(&(0..400).collect::<Vec<i32>>())
         .with_shape(&[400]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );
@@ -1505,7 +1504,7 @@ fn flat_tail_reservation_reduces_a_section_to_a_storable_size() {
         .with_i32_data(&vec![0; 16_384])
         .with_shape(&[16_384]);
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );
@@ -1574,7 +1573,7 @@ fn a_flat_tail_takes_exactly_the_extent_it_records() {
         .with_i32_data(&(0..4000).collect::<Vec<i32>>())
         .with_shape(&[4000]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );
@@ -1676,7 +1675,7 @@ fn paged_tail_allocation_releases_unused_page_bytes() {
         .with_i32_data(&(0..4000).collect::<Vec<i32>>())
         .with_shape(&[4000]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
@@ -1729,7 +1728,7 @@ fn deleted_chunk_index_is_freed_into_a_raw_manager() {
             .with_chunks(&[50]);
     }
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(page).unwrap()),
@@ -1797,7 +1796,7 @@ fn failed_paged_commit_leaves_the_free_lists_untouched() {
         .with_i32_data(&(0..200).collect::<Vec<i32>>())
         .with_shape(&[200]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::DEFAULT),
@@ -1859,8 +1858,7 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
     b.create_dataset("b").with_i32_data(&[2; 400]);
     b.create_dataset("c").with_i32_data(&[3; 100]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(strategy)
-            .with_persistence(true)
+        file_space::build_settings(strategy, |managed| managed.with_persistence(true))
             .with_page_size(FileSpacePageSize::DEFAULT),
     );
     b.write(&path).unwrap();
@@ -1940,7 +1938,7 @@ fn a_failed_commit_leaves_no_reusable_span_the_image_names() {
         .with_vlen_strings(&["seed-one", "seed-two"]);
     b.create_dataset("big").with_u8_data(&vec![0x5A; 40960]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );
@@ -2003,7 +2001,7 @@ fn a_commit_after_an_append_preserves_published_raw_page_tails() {
     let p = dir.path().join("paged_interleave.h5");
     let mut b = crate::writer::FileBuilder::new();
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
@@ -2085,7 +2083,7 @@ fn inplace_appends_keep_new_index_allocations_in_metadata_pages() {
     let p = dir.path().join("paged_raw.h5");
     let mut b = crate::writer::FileBuilder::new();
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
@@ -2262,7 +2260,7 @@ fn chunk_index_classes_use_independent_snapshot_and_payload_facts(
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.create_dataset("d").with_i32_data(&[1; 100]);
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::MIN),
     );
@@ -2428,9 +2426,9 @@ fn write_dense_attribute_owner(path: &Path, huge_attrs: usize, strategy: FileSpa
     builder
         .create_dataset("keep")
         .with_i32_data(&(0..1024).collect::<Vec<_>>());
-    let settings = FileSpaceSettings::new(strategy)
-        .with_persistence(true)
-        .with_threshold(0);
+    let settings = file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true).with_threshold(0)
+    });
     builder.with_file_space_settings(if strategy == FileSpaceStrategy::Page {
         settings.with_page_size(FileSpacePageSize::try_from(DENSE_ATTRIBUTE_PAGE_SIZE).unwrap())
     } else {

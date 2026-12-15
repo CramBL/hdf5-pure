@@ -1,7 +1,7 @@
 use hdf5_pure_core::__private::OBJECT_HEADER_MESSAGE_MAX;
 use hdf5_pure_core::{
-    AttrValue, ComplexType, Datatype, DatatypeByteOrder, FileSpaceSettings, FileSpaceStrategy,
-    FloatingPointType, FormatError, MessageType,
+    AttrValue, ComplexType, Datatype, DatatypeByteOrder, FileSpaceSettings, FloatingPointType,
+    FormatError, MessageType,
 };
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeContext;
@@ -549,7 +549,7 @@ fn replacement_writer(
 fn attribute_writer(paged: bool) -> FileWriter {
     let mut writer = FileWriter::new();
     if paged {
-        writer.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page));
+        writer.with_file_space_settings(FileSpaceSettings::page());
     }
     writer.commit_datatype("integer_type", Datatype::i32());
     writer.commit_datatype(

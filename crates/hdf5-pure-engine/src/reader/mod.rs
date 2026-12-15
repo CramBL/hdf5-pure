@@ -3235,7 +3235,7 @@ impl File {
     /// # let path = directory.path().join("settings.h5");
     /// # let mut builder = FileBuilder::new();
     /// # builder.with_file_space_settings(
-    /// #     FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+    /// #     FileSpaceSettings::fsm_aggr()
     /// #         .with_persistence(true)
     /// #         .with_threshold(128),
     /// # );
@@ -3287,13 +3287,13 @@ impl File {
     ///
     /// ```
     /// use hdf5_pure_engine::File;
-    /// # use hdf5_pure_core::{FileSpaceSettings, FileSpaceStrategy};
+    /// # use hdf5_pure_core::FileSpaceSettings;
     /// # use hdf5_pure_engine::FileBuilder;
     /// # let directory = tempfile::tempdir()?;
     /// # let path = directory.path().join("raw-file-space-info.h5");
     /// # let mut builder = FileBuilder::new();
     /// # builder.with_file_space_settings(
-    /// #     FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+    /// #     FileSpaceSettings::fsm_aggr()
     /// #         .with_persistence(true),
     /// # );
     /// # builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
@@ -3343,7 +3343,7 @@ impl File {
     /// Absence of persistence and configured persistence with zero sections are distinct:
     ///
     /// ```
-    /// use hdf5_pure_core::{FileSpaceSettings, FileSpaceStrategy};
+    /// use hdf5_pure_core::FileSpaceSettings;
     /// use hdf5_pure_engine::{File, FileBuilder};
     ///
     /// let file = File::from_bytes(FileBuilder::new().finish()?)?;
@@ -3351,7 +3351,7 @@ impl File {
     ///
     /// let mut builder = FileBuilder::new();
     /// builder.with_file_space_settings(
-    ///     FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+    ///     FileSpaceSettings::fsm_aggr()
     ///         .with_persistence(true),
     /// );
     /// let file = File::from_bytes(builder.finish()?)?;
@@ -3366,14 +3366,14 @@ impl File {
     /// and compares the combined count with the manager counts:
     ///
     /// ```
-    /// # use hdf5_pure_core::{FileSpaceSettings, FileSpaceStrategy};
+    /// # use hdf5_pure_core::FileSpaceSettings;
     /// # use hdf5_pure_engine::{File, FileBuilder};
     /// use hdf5_pure_core::RelativeAddress;
     /// # let directory = tempfile::tempdir()?;
     /// # let path = directory.path().join("free-sections.h5");
     /// # let mut builder = FileBuilder::new();
     /// # builder.with_file_space_settings(
-    /// #     FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+    /// #     FileSpaceSettings::fsm_aggr()
     /// #         .with_persistence(true),
     /// # );
     /// # builder.create_dataset("a").with_i32_data(&[1; 100]);
@@ -3448,13 +3448,13 @@ impl File {
     /// # Examples
     ///
     /// ```
-    /// # use hdf5_pure_core::{FileSpaceSettings, FileSpaceStrategy};
+    /// # use hdf5_pure_core::FileSpaceSettings;
     /// # use hdf5_pure_engine::{File, FileBuilder};
     /// use hdf5_pure_core::PhysicalAddress;
     /// # let directory = tempfile::tempdir()?;
     /// # let path = directory.path().join("reusable-sections.h5");
     /// # let mut builder = FileBuilder::new();
-    /// # builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr));
+    /// # builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
     /// # builder.create_dataset("a").with_i32_data(&[1; 100]);
     /// # builder.create_dataset("b").with_i32_data(&[2; 400]);
     /// # builder.create_dataset("c").with_i32_data(&[3; 100]);

@@ -838,7 +838,7 @@ pub(crate) fn create_would_refuse_reopen(
             return Some(
                 "a page buffer on a paged file requires persisted free space, so creating one \
                  this way would write the file and then fail to open it; enable \
-                 with_persistence(true) on FileSpaceSettings, or drop the page buffer",
+                 with_persistence(true) on FileSpaceSettings::page(), or drop the page buffer",
             );
         }
         // The version-3 counterpart. It used to need none: a page buffer required
@@ -1622,8 +1622,8 @@ impl WriteEngine {
                 "a page buffer on a paged file needs its free space persisted: staged commits \
                  without persisted free space require ordered publication without page \
                  buffering; recreate the file with \
-                 with_file_space_settings(FileSpaceSettings::new(\
-                 FileSpaceStrategy::Page).with_persistence(true)), or drop the \
+                 with_file_space_settings(FileSpaceSettings::page()\
+                 .with_persistence(true)), or drop the \
                  page buffer",
             ));
         }

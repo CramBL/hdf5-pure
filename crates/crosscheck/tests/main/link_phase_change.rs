@@ -39,6 +39,8 @@ use libhdf5::plist::group_create::LinkPhaseChange as NativeLinkPhaseChange;
 use rstest::rstest;
 use test_util_hdf5::dense_links;
 #[cfg(feature = "__libhdf5-1.10")]
+use test_util_hdf5::file_space;
+#[cfg(feature = "__libhdf5-1.10")]
 use test_util_hdf5::reader::ReadBackend;
 
 #[cfg(feature = "__libhdf5-1.10")]
@@ -73,9 +75,10 @@ fn repack_retains_native_link_policy(
         Some((max_compact, min_dense)),
     );
     let source = backend.open(&source_path).unwrap();
-    let options = RepackOptions::new().with_file_space_settings(
-        FileSpaceSettings::new(strategy).with_persistence(strategy != FileSpaceStrategy::None),
-    );
+    let options = RepackOptions::new()
+        .with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(true)
+        }));
     hdf5_pure::repack_to_path(&source, &destination, &options).unwrap();
     source.close().unwrap();
     let native = libhdf5::File::open(&destination).unwrap();
@@ -191,7 +194,7 @@ fn created_link_storage_matches_the_configured_native_policy(
     #[case] count: usize,
     #[values(Target::Root, Target::Nested)] target: Target,
     #[values(false, true)] streaming: bool,
-    #[values(None, Some(FileSpaceSettings::new(FileSpaceStrategy::None)), Some(FileSpaceSettings::new(FileSpaceStrategy::Aggr)), Some(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true)), Some(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true)))]
+    #[values(None, Some(FileSpaceSettings::none()), Some(FileSpaceSettings::aggr()), Some(FileSpaceSettings::fsm_aggr().with_persistence(true).build()), Some(FileSpaceSettings::page().with_persistence(true).build()))]
     settings: Option<FileSpaceSettings>,
     #[values(UserblockSize::NONE, UserblockSize::try_from(4096).unwrap())] userblock: UserblockSize,
 ) {
@@ -294,9 +297,8 @@ fn created_policy_survives_edit_boundaries_and_symbolic_links(
     let mut properties =
         FileCreateProperties::new().with_userblock(UserblockSize::try_from(4096).unwrap());
     if paged {
-        properties = properties.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-        );
+        properties = properties
+            .with_file_space_settings(FileSpaceSettings::page().with_persistence(true).build());
     }
     let mut builder = FileBuilder::new();
     match target {

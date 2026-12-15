@@ -28,6 +28,7 @@ use test_util_hdf5::attr;
 use test_util_hdf5::dataset;
 use test_util_hdf5::dataset::FiniteChunkIndex;
 use test_util_hdf5::file;
+use test_util_hdf5::file_space;
 use test_util_hdf5::file_space_oracle;
 use test_util_hdf5::numeric::ByteOrder;
 use test_util_hdf5::object_copy::{self, ReferenceSite};
@@ -420,9 +421,14 @@ fn nonpersistent_page_and_userblock_preserve_narrow_native_values_and_domains(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("staged-only.h5");
     let (settings, base) = match layout {
-        StagedOnlyLayout::NonpersistentPage => {
-            (settings(FileSpaceStrategy::Page).with_persistence(false), 0)
-        }
+        StagedOnlyLayout::NonpersistentPage => (
+            FileSpaceSettings::page()
+                .with_persistence(false)
+                .with_threshold(1)
+                .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+                .build(),
+            0,
+        ),
         StagedOnlyLayout::Userblock => (settings(FileSpaceStrategy::FsmAggr), 512),
     };
     create_with_base(
@@ -1021,13 +1027,10 @@ impl Index {
 }
 
 fn settings(strategy: FileSpaceStrategy) -> FileSpaceSettings {
-    FileSpaceSettings::new(strategy)
-        .with_persistence(matches!(
-            strategy,
-            FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page
-        ))
-        .with_threshold(1)
-        .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+    file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true).with_threshold(1)
+    })
+    .with_page_size(FileSpacePageSize::try_from(512).unwrap())
 }
 
 fn create(

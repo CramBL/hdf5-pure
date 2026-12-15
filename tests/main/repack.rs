@@ -34,6 +34,7 @@ use test_util::object_header::v2;
 use test_util::widths::Widths;
 use test_util::{superblock, temp};
 use test_util_hdf5::dataset::{Filter, Unlimited};
+use test_util_hdf5::file_space;
 
 /// A variable-length attribute survives a repack still variable-length.
 ///
@@ -633,7 +634,7 @@ fn repack_reads_source_file_space_settings_only_without_an_override(
     let (src, dst) = (dir.path().join("src.h5"), dir.path().join("dst.h5"));
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
-    b.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page));
+    b.with_file_space_settings(FileSpaceSettings::page());
     b.write(&src).unwrap();
     let extension = {
         let file = File::open(&src).unwrap();
@@ -656,7 +657,7 @@ fn repack_reads_source_file_space_settings_only_without_an_override(
     );
 
     if override_settings {
-        let settings = FileSpaceSettings::new(FileSpaceStrategy::None);
+        let settings = FileSpaceSettings::none();
         hdf5_pure::repack(
             &src,
             &dst,
@@ -703,10 +704,10 @@ fn preserves_effective_file_space_settings(
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
     b.create_dataset("drop_me").with_f64_data(&vec![0.0; 1000]);
-    let settings = FileSpaceSettings::new(strategy)
-        .with_persistence(persist)
-        .with_threshold(4)
-        .with_page_size(FileSpacePageSize::try_from(8192).unwrap());
+    let settings = file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(persist).with_threshold(4)
+    })
+    .with_page_size(FileSpacePageSize::try_from(8192).unwrap());
     b.with_file_space_settings(settings);
     b.write(&src).unwrap();
 
@@ -723,21 +724,21 @@ fn preserves_effective_file_space_settings(
 
 #[test]
 fn file_space_override_replaces_the_previous_option() {
-    let settings = FileSpaceSettings::new(FileSpaceStrategy::None);
+    let settings = FileSpaceSettings::none();
     assert_eq!(RepackOptions::new().file_space_settings(), None);
     let options = RepackOptions::new()
-        .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page))
+        .with_file_space_settings(FileSpaceSettings::page())
         .with_file_space_settings(settings);
     assert_eq!(options.file_space_settings(), Some(settings));
 }
 
 #[rstest]
 #[case::absent(None, None)]
-#[case::absent_overridden(None, Some(FileSpaceSettings::new(FileSpaceStrategy::None)))]
-#[case::page_to_none(Some(FileSpaceSettings::new(FileSpaceStrategy::Page)), Some(FileSpaceSettings::new(FileSpaceStrategy::None).with_persistence(true).with_threshold(0)))]
-#[case::page_to_aggr(Some(FileSpaceSettings::new(FileSpaceStrategy::Page)), Some(FileSpaceSettings::new(FileSpaceStrategy::Aggr).with_persistence(true).with_threshold(0)))]
-#[case::page_to_fsm(Some(FileSpaceSettings::new(FileSpaceStrategy::Page)), Some(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true).with_threshold(0)))]
-#[case::fsm_to_page(Some(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)), Some(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true).with_threshold(0)))]
+#[case::absent_overridden(None, Some(FileSpaceSettings::none()))]
+#[case::page_to_none(Some(FileSpaceSettings::page().build()), Some(FileSpaceSettings::none()))]
+#[case::page_to_aggr(Some(FileSpaceSettings::page().build()), Some(FileSpaceSettings::aggr()))]
+#[case::page_to_fsm(Some(FileSpaceSettings::page().build()), Some(FileSpaceSettings::fsm_aggr().with_persistence(true).with_threshold(0).build()))]
+#[case::fsm_to_page(Some(FileSpaceSettings::fsm_aggr().build()), Some(FileSpaceSettings::page().with_persistence(true).with_threshold(0).build()))]
 fn output_settings_follow_the_override_then_source_then_builder_default(
     #[case] source_settings: Option<FileSpaceSettings>,
     #[case] override_settings: Option<FileSpaceSettings>,
@@ -785,10 +786,11 @@ fn persistent_page_output_supports_strict_editing(#[case] page_size: Option<u64>
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("src.h5");
     let dst = dir.path().join("dst.h5");
-    let source_settings = FileSpaceSettings::new(FileSpaceStrategy::Page)
+    let source_settings = FileSpaceSettings::page()
         .with_persistence(true)
         .with_threshold(0)
-        .with_page_size(FileSpacePageSize::try_from(16_384).unwrap());
+        .with_page_size(FileSpacePageSize::try_from(16_384).unwrap())
+        .build();
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(source_settings);
     builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
@@ -828,12 +830,12 @@ fn persistent_page_output_supports_strict_editing(#[case] page_size: Option<u64>
 }
 
 #[rstest]
-#[case::fsm(FileSpaceStrategy::FsmAggr)]
-#[case::page(FileSpaceStrategy::Page)]
-#[case::aggr(FileSpaceStrategy::Aggr)]
-#[case::none(FileSpaceStrategy::None)]
+#[case::fsm(FileSpaceSettings::fsm_aggr().build())]
+#[case::page(FileSpaceSettings::page().build())]
+#[case::aggr(FileSpaceSettings::aggr())]
+#[case::none(FileSpaceSettings::none())]
 fn incompatible_file_space_bounds_fail_before_output(
-    #[case] strategy: FileSpaceStrategy,
+    #[case] settings: FileSpaceSettings,
     #[values(false, true)] into_writer: bool,
 ) {
     let path = test_util::temp::temp_path("destination.h5");
@@ -841,7 +843,7 @@ fn incompatible_file_space_bounds_fail_before_output(
     builder.create_dataset("d").with_i32_data(&[1, 2, 3]);
     let source = File::from_bytes(builder.finish().unwrap()).unwrap();
     let options = RepackOptions::new()
-        .with_file_space_settings(FileSpaceSettings::new(strategy))
+        .with_file_space_settings(settings)
         .with_libver_bounds(LibVer::Earliest, LibVer::V18);
     let mut bytes = Vec::new();
     let error = if into_writer {

@@ -8,7 +8,6 @@ use std::sync::atomic::Ordering;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_format::__private::ChunkIndexLayout;
@@ -46,7 +45,7 @@ fn measure(entries: u64, chunks: u32) -> Measured {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("bounded.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::None));
+    builder.with_file_space_settings(FileSpaceSettings::none());
     builder
         .create_dataset("d")
         .with_i32_data(&[0])

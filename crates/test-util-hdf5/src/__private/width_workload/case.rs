@@ -8,7 +8,6 @@ use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FilterId;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FormatError;
@@ -242,13 +241,14 @@ impl Case {
     ///
     /// The PAGE size is [`FileSpacePageSize::MIN`].
     pub fn settings(&self) -> FileSpaceSettings {
-        FileSpaceSettings::new(match self.strategy {
-            PersistedStrategy::FsmAggr => FileSpaceStrategy::FsmAggr,
-            PersistedStrategy::Page => FileSpaceStrategy::Page,
-        })
+        match self.strategy {
+            PersistedStrategy::FsmAggr => FileSpaceSettings::fsm_aggr(),
+            PersistedStrategy::Page => FileSpaceSettings::page(),
+        }
         .with_persistence(true)
         .with_threshold(1)
         .with_page_size(FileSpacePageSize::MIN)
+        .build()
     }
 
     /// Returns access settings for editing and metadata reads.

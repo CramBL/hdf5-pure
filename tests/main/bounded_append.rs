@@ -391,7 +391,7 @@ fn paged_non_persist_rejects_immediate_append_and_commits_staged_append() {
     let p = dir.path().join("paged_plain.h5");
     let mut b = FileBuilder::new();
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::DEFAULT),
     );
@@ -406,7 +406,7 @@ fn paged_non_persist_rejects_immediate_append_and_commits_staged_append() {
     };
     assert_eq!(
         actual,
-        "in-place append is not supported on a paged file (H5F_FSPACE_STRATEGY_PAGE) without persisted free space; recreate the file with with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true))"
+        "in-place append is not supported on a paged file (H5F_FSPACE_STRATEGY_PAGE) without persisted free space; recreate the file with with_file_space_settings(FileSpaceSettings::page().with_persistence(true))"
     );
     ds.append_staged(|append| {
         append.append_i32(&[4, 5]);

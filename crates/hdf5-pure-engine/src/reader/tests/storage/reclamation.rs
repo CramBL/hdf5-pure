@@ -12,6 +12,7 @@ use rstest::rstest;
 use test_util::range;
 use test_util::temp;
 use test_util_hdf5::dataset::{Filter, Unlimited};
+use test_util_hdf5::file_space;
 
 use crate::edit::SpaceOwnership;
 use crate::reader::test_util as reader_test_util;
@@ -26,7 +27,9 @@ fn edited_storage_partitions_every_byte_across_close_and_reopen(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("partition.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true)
+    }));
     builder.create_dataset("first").with_u8_data(&[7; 8_192]);
     builder.create_dataset("hole").with_u8_data(&[9; 8_192]);
     builder.create_dataset("last").with_u8_data(&[11; 8_192]);
@@ -85,7 +88,7 @@ fn isolated_deletion_classifies_exactly_the_bytes_admitted_by_the_threshold(
     let path = directory.path().join("threshold.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(persist)
             .with_threshold(threshold),
     );
@@ -126,7 +129,7 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
     let mut b = FileBuilder::new();
     b.create_dataset("seed").with_i32_data(&[0i32; 4]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
     );
@@ -221,9 +224,7 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
             .create_dataset(&format!("keep{index}"))
             .with_i32_data(&[9i32; 4]);
     }
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.write(&path).unwrap();
 
     let open = || {
@@ -401,9 +402,9 @@ fn a_relocating_overwrite_reclaims_the_old_header_with_its_storage() {
 
 fn churn_fixture(path: &Path, strategy: FileSpaceStrategy) -> File {
     let mut b = FileBuilder::new();
-    let settings = FileSpaceSettings::new(strategy)
-        .with_persistence(true)
-        .with_threshold(0);
+    let settings = file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true).with_threshold(0)
+    });
     b.with_file_space_settings(if strategy == FileSpaceStrategy::Page {
         settings.with_page_size(FileSpacePageSize::try_from(RECLAIM_PAGE).unwrap())
     } else {

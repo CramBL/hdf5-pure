@@ -823,7 +823,6 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use hdf5_pure_core::FileSpaceSettings;
-    use hdf5_pure_core::FileSpaceStrategy;
     use hdf5_pure_core::MaxExtent;
     use rstest::rstest;
     use test_util::disk_log::{self, DiskOp, IoEvent, IoOutcome, Recording};
@@ -1183,9 +1182,7 @@ mod tests {
     fn create_persistent(path: &Path, values: &[i32], chunk: u64) {
         // Persistence lets the writer restore allocator state after a failed content write.
         let mut builder = FileBuilder::new();
-        builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-        );
+        builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
         builder
             .create_dataset("d")
             .with_i32_data(values)

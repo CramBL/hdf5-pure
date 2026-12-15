@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileCreateProperties;
 use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
     CompactReversion, Error, File, FileBuilder, FormatError, LinkPhaseChange, ReadSeekSource,
@@ -325,9 +324,8 @@ fn configured_group_headers_match_between_buffered_and_streaming_output(
             .with_userblock(UserblockSize::try_from(4096).unwrap())
             .with_root_group_link_phase_change(policy);
         if paged {
-            properties = properties.with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-            );
+            properties = properties
+                .with_file_space_settings(FileSpaceSettings::page().with_persistence(true).build());
         }
         let mut builder = FileBuilder::new();
         builder.with_create_properties(properties);

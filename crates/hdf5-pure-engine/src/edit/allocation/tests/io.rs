@@ -4,7 +4,6 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_space::__private::AllocationClass;
 use rstest::rstest;
@@ -209,9 +208,7 @@ fn failed_provisional_tail_truncation_blocks_later_publication() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("failed-tail-restoration.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder
         .create_dataset("values")
         .with_i32_data(&[0, 1, 2, 3]);

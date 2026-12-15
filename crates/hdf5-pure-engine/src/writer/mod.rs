@@ -373,7 +373,10 @@ impl FileBuilder {
     /// assert_eq!(&bytes[..4], b"\x89HDF");
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
-    pub fn with_file_space_settings(&mut self, settings: FileSpaceSettings) -> &mut Self {
+    pub fn with_file_space_settings(
+        &mut self,
+        settings: impl Into<FileSpaceSettings>,
+    ) -> &mut Self {
         self.writer.with_file_space_settings(settings);
         self
     }

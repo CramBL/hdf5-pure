@@ -12,6 +12,7 @@ use hdf5_pure_space::__private::{
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp};
 use test_util::snapshot::text::{Report, Value};
+use test_util_hdf5::file_space;
 
 use crate::FileBuilder;
 use crate::edit::block::{BlockRequest, EncodingDependency};
@@ -50,9 +51,9 @@ fn foundation_reservations_preserve_capacity_geometry_and_contents(
     };
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(base).unwrap());
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(strategy).with_persistence(strategy == FileSpaceStrategy::Page),
-    );
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(strategy == FileSpaceStrategy::Page)
+    }));
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);
     engine.aggregation = None;
@@ -248,7 +249,7 @@ fn raw_aggregate_initializes_unused_capacity_to_zero() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("aggregate.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Aggr));
+    builder.with_file_space_settings(FileSpaceSettings::aggr());
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);
     let start = engine.image.len();

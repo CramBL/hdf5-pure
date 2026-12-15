@@ -7,12 +7,12 @@ use std::path::Path;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::DeflateLevel;
-use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
 use rstest::rstest;
 use test_util::disk_log::{self, FailurePoint, IoEvent, IoOutcome};
+use test_util_hdf5::file_space;
 
 use crate::File;
 use crate::FileAccessProperties;
@@ -459,7 +459,7 @@ fn write_appendable(
     strategy: FileSpaceStrategy,
 ) {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
     let dataset = builder.create_dataset("values");
     dataset
         .with_i32_data(&(0..initial).collect::<Vec<_>>())

@@ -56,11 +56,12 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
     let original = reader_test_util::open(&original_path, backend).unwrap();
     assert_eq!(
         original.file_space_settings().unwrap().unwrap(),
-        FileSpaceSettings::new(match strategy {
-            PersistedStrategy::FsmAggr => FileSpaceStrategy::FsmAggr,
-            PersistedStrategy::Page => FileSpaceStrategy::Page,
-        })
+        match strategy {
+            PersistedStrategy::FsmAggr => FileSpaceSettings::fsm_aggr(),
+            PersistedStrategy::Page => FileSpaceSettings::page(),
+        }
         .with_persistence(true)
+        .build()
     );
     let persisted = original.persisted_free_sections().unwrap().unwrap();
     let mut persisted_pairs: Vec<_> = persisted

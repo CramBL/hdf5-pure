@@ -3,7 +3,6 @@ use std::path::Path;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_metadata::__private::chunk_index;
@@ -41,10 +40,11 @@ fn page_arrays_preserve_complete_allocations_through_reopen_and_edits(
     let directory = tempfile::tempdir().unwrap();
     let initial = directory.path().join("initial.h5");
     let output = directory.path().join("output.h5");
-    let settings = FileSpaceSettings::new(FileSpaceStrategy::Page)
+    let settings = FileSpaceSettings::page()
         .with_persistence(true)
         .with_threshold(1)
-        .with_page_size(FileSpacePageSize::try_from(page).unwrap());
+        .with_page_size(FileSpacePageSize::try_from(page).unwrap())
+        .build();
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(settings);
     builder.with_userblock(UserblockSize::try_from(page).unwrap());

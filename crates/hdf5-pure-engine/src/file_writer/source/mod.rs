@@ -1917,7 +1917,6 @@ mod tests {
     #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     use hdf5_pure_core::DeflateLevel;
     use hdf5_pure_core::FileSpaceSettings;
-    use hdf5_pure_core::FileSpaceStrategy;
     use hdf5_pure_core::MaxExtent;
     use hdf5_pure_core::PhysicalAddress;
     use hdf5_pure_core::RelativeAddress;
@@ -2156,8 +2155,8 @@ mod tests {
 
     #[rstest]
     #[case::classic(None)]
-    #[case::persistent(Some(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true)))]
-    #[case::page(Some(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true)))]
+    #[case::persistent(Some(FileSpaceSettings::fsm_aggr().with_persistence(true).build()))]
+    #[case::page(Some(FileSpaceSettings::page().with_persistence(true).build()))]
     fn empty_index_emission_uses_retained_geometry(
         #[case] settings: Option<FileSpaceSettings>,
         #[values(8, 9, 32, 128)] count: usize,
@@ -2239,9 +2238,7 @@ mod tests {
                     unallocated: false,
                     loads: Arc::clone(&loads),
                 },
-                paged.then_some(
-                    FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-                ),
+                paged.then_some(FileSpaceSettings::page().with_persistence(true).build()),
                 None,
                 LibVer::V110,
             )
@@ -2410,10 +2407,10 @@ mod tests {
 
     #[rstest]
     #[case::classic(None)]
-    #[case::direct(Some(FileSpaceSettings::new(FileSpaceStrategy::None)))]
-    #[case::persistent(Some(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true)))]
-    #[case::page(Some(FileSpaceSettings::new(FileSpaceStrategy::Page)))]
-    #[case::persistent_page(Some(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true)))]
+    #[case::direct(Some(FileSpaceSettings::none()))]
+    #[case::persistent(Some(FileSpaceSettings::fsm_aggr().with_persistence(true).build()))]
+    #[case::page(Some(FileSpaceSettings::page().build()))]
+    #[case::persistent_page(Some(FileSpaceSettings::page().with_persistence(true).build()))]
     fn array_descriptors_preserve_payload_reads_and_values(
         #[case] settings: Option<FileSpaceSettings>,
         #[values(false, true)] encoded: bool,
@@ -2534,9 +2531,7 @@ mod tests {
         let (plan, measured) = allocation::measure(region, || {
             Plan::new(
                 source,
-                paged.then_some(
-                    FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-                ),
+                paged.then_some(FileSpaceSettings::page().with_persistence(true).build()),
                 None,
                 LibVer::V110,
             )

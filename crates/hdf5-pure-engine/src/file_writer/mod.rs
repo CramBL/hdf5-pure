@@ -882,8 +882,11 @@ impl FileWriter {
     }
 
     /// Sets the complete file-space configuration for the emitted File Space Info message.
-    pub fn with_file_space_settings(&mut self, settings: FileSpaceSettings) -> &mut Self {
-        self.file_space_settings = Some(settings);
+    pub fn with_file_space_settings(
+        &mut self,
+        settings: impl Into<FileSpaceSettings>,
+    ) -> &mut Self {
+        self.file_space_settings = Some(settings.into());
         self
     }
 

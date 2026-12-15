@@ -5,7 +5,6 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{self as format, Encode};
 use hdf5_pure_space::__private::AllocationClass;
@@ -116,7 +115,7 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
         .create_dataset("guard")
         .with_u8_data(&vec![0x5a; 8_192]);
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(1),
     );
@@ -206,7 +205,7 @@ fn failed_attribute_io_preserves_original_allocations(
         .create_dataset("guard")
         .with_u8_data(&vec![0x5a; 8_192]);
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(persistent)
             .with_threshold(1),
     );

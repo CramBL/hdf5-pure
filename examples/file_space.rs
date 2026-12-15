@@ -13,20 +13,32 @@
 use std::error::Error as StdError;
 use std::path::Path;
 
-use hdf5_pure::{File, FileBuilder, FileSpaceSettings, FileSpaceStrategy};
+use hdf5_pure::{File, FileBuilder, FileSpaceSettings};
 
 fn main() -> Result<(), Box<dyn StdError>> {
     let dir = tempfile::tempdir()?;
-    for (filename, strategy, persist) in [
-        ("managed.h5", FileSpaceStrategy::FsmAggr, true),
-        ("paged.h5", FileSpaceStrategy::Page, true),
-        ("control.h5", FileSpaceStrategy::FsmAggr, false),
+    for (filename, settings) in [
+        (
+            "managed.h5",
+            FileSpaceSettings::fsm_aggr().with_persistence(true).build(),
+        ),
+        (
+            "paged.h5",
+            FileSpaceSettings::page().with_persistence(true).build(),
+        ),
+        (
+            "control.h5",
+            FileSpaceSettings::fsm_aggr()
+                .with_persistence(false)
+                .build(),
+        ),
     ] {
-        println!("\n{strategy:?}, persistence = {persist}");
-        replace_dataset_across_sessions(
-            &dir.path().join(filename),
-            FileSpaceSettings::new(strategy).with_persistence(persist),
-        )?;
+        println!(
+            "\n{}, persistence = {}",
+            settings.strategy(),
+            settings.persist()
+        );
+        replace_dataset_across_sessions(&dir.path().join(filename), settings)?;
     }
     Ok(())
 }

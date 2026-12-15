@@ -10,7 +10,7 @@ use super::support::{self, SparseWriter};
 fn small_paged_collections_can_place_metadata_above_four_gibibytes() {
     let mut writer = FileWriter::new();
     writer.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::MAX),
     );
@@ -66,7 +66,7 @@ fn paged_global_heaps_use_pages_disjoint_from_object_headers(
 ) {
     let mut writer = FileWriter::new();
     writer.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::try_from(page_size).unwrap()),
     );

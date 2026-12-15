@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure_core::{AttrValue, FileSpaceSettings, FileSpaceStrategy};
+use hdf5_pure_core::{AttrValue, FileSpaceSettings};
 use hdf5_pure_engine::{File, FileBuilder};
 
 use crate::dataset::Unlimited;
@@ -45,10 +45,10 @@ pub fn prepare(path: &Path, strategy: PersistedStrategy) -> (File, Vec<Range<u64
     let paged = matches!(strategy, PersistedStrategy::Page);
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(match strategy {
-            PersistedStrategy::FsmAggr => FileSpaceStrategy::FsmAggr,
-            PersistedStrategy::Page => FileSpaceStrategy::Page,
-        })
+        match strategy {
+            PersistedStrategy::FsmAggr => FileSpaceSettings::fsm_aggr(),
+            PersistedStrategy::Page => FileSpaceSettings::page(),
+        }
         .with_persistence(true)
         .with_threshold(0),
     );

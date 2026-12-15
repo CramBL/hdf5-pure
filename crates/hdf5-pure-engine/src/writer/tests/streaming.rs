@@ -12,6 +12,7 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_io::__private::{EmissionError, IoWriter};
 use test_util::superblock;
+use test_util_hdf5::file_space;
 
 use super::super::*;
 use crate::Error;
@@ -36,9 +37,9 @@ fn mixed_reservations_stream_identically(
     let build = |produced_calls: &Calls, chunk_calls: &Calls| {
         let mut builder = FileBuilder::new();
         if let Some((strategy, persist)) = strategy {
-            builder.with_file_space_settings(
-                FileSpaceSettings::new(strategy).with_persistence(persist),
-            );
+            builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+                managed.with_persistence(persist)
+            }));
         }
         builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
         if userblock != 0 {
@@ -168,11 +169,9 @@ fn aggregated_creation_streams_final_addresses(
     let build = || {
         let mut builder = FileBuilder::new();
         if let Some(strategy) = strategy {
-            builder.with_file_space_settings(
-                FileSpaceSettings::new(strategy)
-                    .with_persistence(persist)
-                    .with_threshold(9),
-            );
+            builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+                managed.with_persistence(persist).with_threshold(9)
+            }));
         }
         builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
         match workload {
@@ -317,8 +316,9 @@ fn aggregated_creation_reports_provider_errors(
 ) {
     let mut builder = FileBuilder::new();
     if let Some(strategy) = strategy {
-        builder
-            .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(persist));
+        builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(persist)
+        }));
     }
     let calls = Calls::default();
     builder
@@ -368,8 +368,9 @@ fn aggregated_creation_reports_sink_errors(
     }
     let mut builder = FileBuilder::new();
     if let Some(strategy) = strategy {
-        builder
-            .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(persist));
+        builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(persist)
+        }));
     }
     builder.create_dataset("data").with_u8_data(&[17; 19]);
     let error = builder.finish_to(BrokenOutput).unwrap_err();
@@ -948,7 +949,7 @@ fn a_produced_dataset_is_placed_correctly_in_a_paged_file() {
     let build = |produced: bool| {
         let mut b = FileBuilder::new();
         b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_page_size(FileSpacePageSize::DEFAULT),
         );

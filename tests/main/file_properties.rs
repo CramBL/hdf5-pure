@@ -9,6 +9,7 @@ use hdf5_pure::{
     FileLocking, FileSpaceStrategy, FormatError, LibVer,
 };
 use test_util::superblock;
+use test_util_hdf5::file_space;
 
 fn write_chunked(path: &std::path::Path) {
     let mut b = FileBuilder::new();
@@ -113,10 +114,11 @@ fn create_properties_match_the_individual_setters() {
     let properties = FileCreateProperties::new()
         .with_userblock(UserblockSize::MIN)
         .with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+            FileSpaceSettings::fsm_aggr()
                 .with_persistence(true)
                 .with_threshold(8)
-                .with_page_size(FileSpacePageSize::DEFAULT),
+                .with_page_size(FileSpacePageSize::DEFAULT)
+                .build(),
         );
 
     let from_value = {
@@ -129,7 +131,7 @@ fn create_properties_match_the_individual_setters() {
         let mut b = FileBuilder::new();
         b.with_userblock(UserblockSize::MIN);
         b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+            FileSpaceSettings::fsm_aggr()
                 .with_persistence(true)
                 .with_threshold(8)
                 .with_page_size(FileSpacePageSize::DEFAULT),
@@ -149,9 +151,10 @@ fn create_properties_match_the_individual_setters() {
 fn create_properties_are_reusable_across_files() {
     fn shared_layout() -> FileCreateProperties {
         FileCreateProperties::new().with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+            FileSpaceSettings::fsm_aggr()
                 .with_persistence(true)
-                .with_threshold(4),
+                .with_threshold(4)
+                .build(),
         )
     }
 
@@ -184,9 +187,10 @@ fn create_with_options_records_creation_properties() {
     let file = File::create_with_options(
         &path,
         FileCreateProperties::new().with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+            FileSpaceSettings::fsm_aggr()
                 .with_persistence(true)
-                .with_threshold(16),
+                .with_threshold(16)
+                .build(),
         ),
         FileAccessProperties::new().with_locking(FileLocking::Disabled),
     )
@@ -231,8 +235,9 @@ fn create_with_default_options_matches_create() {
 fn const_creation_properties_distinguish_unset_and_explicit_default_page_sizes() {
     const DEFAULT: FileCreateProperties = FileCreateProperties::new();
     const WITH_PAGE: FileCreateProperties = DEFAULT.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
-            .with_page_size(FileSpacePageSize::DEFAULT),
+        FileSpaceSettings::fsm_aggr()
+            .with_page_size(FileSpacePageSize::DEFAULT)
+            .build(),
     );
     assert_eq!(DEFAULT.file_space_settings(), None);
     assert_eq!(
@@ -270,7 +275,7 @@ fn create_properties_reset_the_properties_they_do_not_carry() {
     let mut b = FileBuilder::new();
     b.with_libver_bounds(LibVer::Earliest, LibVer::V18);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(8)
             .with_page_size(FileSpacePageSize::DEFAULT),
@@ -537,10 +542,12 @@ fn creation_paths_preserve_page_size_configuration(
 ) {
     let mut properties = FileCreateProperties::new();
     if strategy.is_some() || page_size.is_some() {
-        properties = properties.with_file_space_settings(
-            FileSpaceSettings::new(strategy.unwrap_or(FileSpaceStrategy::FsmAggr))
-                .with_page_size(page_size.unwrap_or(FileSpacePageSize::DEFAULT)),
-        );
+        let settings =
+            file_space::build_settings(strategy.unwrap_or(FileSpaceStrategy::FsmAggr), |managed| {
+                managed
+            })
+            .with_page_size(page_size.unwrap_or(FileSpacePageSize::DEFAULT));
+        properties = properties.with_file_space_settings(settings);
     }
     assert_eq!(
         properties
@@ -551,8 +558,7 @@ fn creation_paths_preserve_page_size_configuration(
     let build = || {
         let mut builder = FileBuilder::new();
         builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
-                .with_page_size(FileSpacePageSize::MAX),
+            FileSpaceSettings::fsm_aggr().with_page_size(FileSpacePageSize::MAX),
         );
         builder.with_create_properties(properties);
         builder

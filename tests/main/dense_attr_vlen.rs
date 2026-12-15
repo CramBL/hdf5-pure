@@ -14,7 +14,7 @@
 
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::{AttrValue, File, FileBuilder, FileSpaceStrategy};
+use hdf5_pure::{AttrValue, File, FileBuilder};
 use test_util::fractal_heap;
 use test_util_hdf5::attr;
 
@@ -55,7 +55,7 @@ fn a_paged_file_stores_variable_length_attributes_densely_too() {
     let expected = ["one", "two"];
     let mut builder = root_with_vlen(12, &expected);
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::DEFAULT),
     );
@@ -169,7 +169,7 @@ fn chunked_variable_length_elements_coexist_with_dense_attributes() {
             .with_chunks(&[3]);
         if paged {
             builder.with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page)
+                FileSpaceSettings::page()
                     .with_persistence(true)
                     .with_page_size(FileSpacePageSize::DEFAULT),
             );

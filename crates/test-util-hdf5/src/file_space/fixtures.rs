@@ -21,6 +21,7 @@ use super::inspect;
 #[cfg(feature = "__libhdf5-1.10")]
 use super::persisted::PersistedStrategy;
 use crate::dataset::Unlimited;
+use crate::file_space;
 
 /// Creates a writable session after committing deletions of `holes` alternating datasets.
 ///
@@ -37,7 +38,9 @@ pub fn fragmented_session(path: &Path, strategy: FileSpaceStrategy, holes: usize
         .and_then(|count| count.checked_add(1))
         .expect("the fixture object count fits usize");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true)
+    }));
     builder.write(path).unwrap();
     let file = File::open_rw_with_options(
         path,
@@ -79,11 +82,9 @@ pub fn write_strategy_triplet(
         .create_dataset("b")
         .with_i32_data(&[2; STRATEGY_DELETED_ELEMENTS]);
     builder.create_dataset("c").with_i32_data(&[3; 100]);
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(strategy)
-            .with_persistence(persist)
-            .with_threshold(threshold),
-    );
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(persist).with_threshold(threshold)
+    }));
     builder.write(path).unwrap();
 }
 
@@ -205,9 +206,7 @@ pub fn write_interior_hole_source(path: &Path, persist: bool) {
     builder.create_dataset("big").with_i32_data(&[7; 400]);
     builder.create_dataset("c").with_i32_data(&[3; 100]);
     if persist {
-        builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-        );
+        builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     }
     builder.write(path).unwrap();
 }
@@ -222,7 +221,7 @@ pub fn write_persisting_unlimited_i32(path: &Path, len: i32, chunk: u64, thresho
     let data: Vec<i32> = (0..len).collect();
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(threshold),
     );

@@ -6,8 +6,6 @@ use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::FileSpaceSettings;
-#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_metadata::__private::ObjectId;
@@ -162,7 +160,7 @@ fn unaccounted_objects_append_no_owned_allocations(#[case] failure: ObjectFailur
 fn chunk_storage_uses_encoded_lengths_and_keeps_index_allocations(#[case] filtered: bool) {
     let path = test_util::temp::temp_path("chunk-object-storage.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page));
+    builder.with_file_space_settings(FileSpaceSettings::page());
     let dataset = builder.create_dataset("d");
     dataset.with_i32_data(&[0; 256]).with_chunks(&[64]);
     if filtered {

@@ -43,15 +43,20 @@ Enough reusable bytes in total do not guarantee that a particular write will fit
 
 ## Configuring file-space management
 
-Start with a strategy, then set persistence, threshold, and page size:
+Start with a strategy constructor. [`FileSpaceSettings::fsm_aggr`](crate::FileSpaceSettings::fsm_aggr)
+and [`FileSpaceSettings::page`](crate::FileSpaceSettings::page) return a
+[`ManagedFileSpaceSettings`](crate::ManagedFileSpaceSettings) with setters for persistence,
+threshold, and page size, and its [`build`](crate::ManagedFileSpaceSettings::build) returns the
+settings:
 
 ```rust
-use hdf5_pure::{FileCreateProperties, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy};
+use hdf5_pure::{FileCreateProperties, FileSpacePageSize, FileSpaceSettings};
 
 let page_size = FileSpacePageSize::try_from(8192)?;
-let settings = FileSpaceSettings::new(FileSpaceStrategy::Page)
+let settings = FileSpaceSettings::page()
     .with_persistence(true)
-    .with_page_size(page_size);
+    .with_page_size(page_size)
+    .build();
 let properties = FileCreateProperties::new().with_file_space_settings(settings);
 assert_eq!(
     properties.file_space_settings().map(|settings| settings.page_size()),
@@ -76,15 +81,17 @@ and page size through `H5Pset_file_space_strategy` and `H5Pset_file_space_page_s
 
 ### Applying the settings
 
-Pass the settings directly to a [`FileBuilder`](crate::FileBuilder):
+Pass the settings directly to a [`FileBuilder`](crate::FileBuilder). It and
+[`RepackOptions`](crate::RepackOptions) also accept a
+[`ManagedFileSpaceSettings`](crate::ManagedFileSpaceSettings) without `build`:
 
 ```rust
-use hdf5_pure::{File, FileBuilder, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy};
+use hdf5_pure::{File, FileBuilder, FileSpacePageSize, FileSpaceSettings};
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("out.h5");
 
 let page_size = FileSpacePageSize::try_from(6144)?;
-let settings = FileSpaceSettings::new(FileSpaceStrategy::Page).with_page_size(page_size);
+let settings = FileSpaceSettings::page().with_page_size(page_size).build();
 
 let mut builder = FileBuilder::new();
 builder.with_file_space_settings(settings);
@@ -107,8 +114,10 @@ Applying creation properties replaces earlier creation options. If the supplied 
 file-space settings unset, applying them clears an earlier file-space setting too.
 
 [`Aggr`](crate::FileSpaceStrategy::Aggr) and [`None`](crate::FileSpaceStrategy::None) have no
-free-space managers. Their effective settings always have persistence disabled and threshold 1.
-Page size is retained under every strategy, but affects allocation only under
+free-space managers. Their settings always have persistence disabled and threshold 1, and
+[`FileSpaceSettings::aggr`](crate::FileSpaceSettings::aggr) and
+[`FileSpaceSettings::none`](crate::FileSpaceSettings::none) return them with no persistence or
+threshold setter. Page size is retained under every strategy, but affects allocation only under
 [`Page`](crate::FileSpaceStrategy::Page).
 
 `H5Pset_file_space_strategy` likewise ignores persistence and threshold for strategies without
@@ -178,8 +187,8 @@ An uncertain publication prevents that cleanup. Reopening starts with no active 
 
 ## The threshold parameter
 
-[`FileSpaceSettings::with_threshold`](crate::FileSpaceSettings::with_threshold) sets the
-free-section admission threshold in bytes. The default is 1. Zero is accepted.
+[`ManagedFileSpaceSettings::with_threshold`](crate::ManagedFileSpaceSettings::with_threshold)
+sets the free-section admission threshold in bytes. The default is 1. Zero is accepted.
 The writer records the threshold under `FsmAggr` and `Page`.
 
 Under `FsmAggr` and persistent `Page`, a freed region at least as large as the threshold is tracked.
@@ -228,7 +237,7 @@ use hdf5_pure::File;
 # let path = dir.path().join("live_session.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.with_file_space_settings(
-#     hdf5_pure::FileSpaceSettings::new(hdf5_pure::FileSpaceStrategy::FsmAggr)
+#     hdf5_pure::FileSpaceSettings::fsm_aggr()
 #         .with_persistence(true),
 # );
 # builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
@@ -321,7 +330,7 @@ use hdf5_pure::File;
 # let path = dir.path().join("out.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.with_file_space_settings(
-#     hdf5_pure::FileSpaceSettings::new(hdf5_pure::FileSpaceStrategy::Page)
+#     hdf5_pure::FileSpaceSettings::page()
 #         .with_page_size(hdf5_pure::FileSpacePageSize::try_from(8192)?),
 # );
 # builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
@@ -406,7 +415,7 @@ use hdf5_pure::{File, FileBuilder, FileSpacePageSize, FileSpaceSettings, FileSpa
 
 let mut builder = FileBuilder::new();
 builder.with_file_space_settings(
-    FileSpaceSettings::new(FileSpaceStrategy::Page)
+    FileSpaceSettings::page()
         .with_persistence(true)
         .with_threshold(0)
         .with_page_size(FileSpacePageSize::DEFAULT),
@@ -546,13 +555,13 @@ If no reusable sections remain, the persistence flag is still recorded, with und
 Create a temporary dataset, delete it, and inspect the persisted free regions after closing:
 
 ```rust
-use hdf5_pure::{File, FileBuilder, FileSpaceSettings, FileSpaceStrategy};
+use hdf5_pure::{File, FileBuilder, FileSpaceSettings};
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("managed.h5");
 
 let mut builder = FileBuilder::new();
 builder.with_file_space_settings(
-    FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
+    FileSpaceSettings::fsm_aggr().with_persistence(true),
 );
 builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
 builder.write(&path)?;
@@ -810,11 +819,16 @@ The split creation methods are removed:
 | `FileBuilder::with_file_space_strategy` | `FileBuilder::with_file_space_settings` |
 | `FileBuilder::with_file_space_page_size` | `FileSpaceSettings::with_page_size`, then apply the value |
 
-For page-size-only configuration, use [`FileSpaceSettings::new`](crate::FileSpaceSettings::new)
-with [`FsmAggr`](crate::FileSpaceStrategy::FsmAggr), then
-[`with_page_size`](crate::FileSpaceSettings::with_page_size).
+For page-size-only configuration, use
+[`FileSpaceSettings::fsm_aggr`](crate::FileSpaceSettings::fsm_aggr), then
+[`with_page_size`](crate::ManagedFileSpaceSettings::with_page_size).
 The settings getter returns normalized effective values.
 The removed getters returned separately requested values.
+
+A strategy constructor replaces `FileSpaceSettings::new`. `fsm_aggr` and `page` return a
+[`ManagedFileSpaceSettings`](crate::ManagedFileSpaceSettings), which has
+`with_persistence` and `with_threshold`, and `aggr` and `none` return
+[`FileSpaceSettings`](crate::FileSpaceSettings) without them.
 
 Recorded-settings and raw-message inspection distinguish absence from parse failure.
 The raw accessor was public before 0.47.0. Its return type changes from an optional borrowed value

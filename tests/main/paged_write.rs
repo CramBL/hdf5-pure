@@ -9,7 +9,6 @@ use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::PhysicalAddress;
 use hdf5_pure::VlenStringReadOptions;
 use rstest::rstest;
@@ -167,7 +166,7 @@ fn paged_non_persist_is_aligned_without_managers() {
     let mut b = FileBuilder::new();
     b.create_dataset("d").with_i32_data(&data);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
     );
@@ -193,7 +192,7 @@ fn paged_metadata_only() {
     let path = temp::repo_temp_path("pure_paged_b1_meta.h5");
     let mut b = FileBuilder::new();
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
@@ -245,7 +244,7 @@ fn paged_exact_page_multiple_large_block() {
     let mut b = FileBuilder::new();
     b.create_dataset("exact").with_i32_data(&big);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
@@ -282,7 +281,7 @@ fn paged_groups_attrs_vlen() {
     grp.create_dataset("readings").with_i32_data(&[10, 20, 30]);
     b.add_group(grp.finish());
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),

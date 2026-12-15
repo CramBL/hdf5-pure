@@ -18,6 +18,7 @@ use test_util::allocation_oracle::Coverage;
 use test_util::allocation_oracle::Interval;
 use test_util::disk_log;
 use test_util::disk_log::DiskOp;
+use test_util_hdf5::file_space;
 
 use super::super::CHUNK;
 use super::super::Fact;
@@ -451,9 +452,9 @@ impl Space {
 }
 
 fn settings(strategy: FileSpaceStrategy, threshold: u64) -> FileSpaceSettings {
-    FileSpaceSettings::new(strategy)
-        .with_persistence(true)
-        .with_threshold(threshold)
+    file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true).with_threshold(threshold)
+    })
 }
 
 /// The scratch payload size for threshold cases, including a partial PAGE allocation.

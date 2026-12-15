@@ -10,7 +10,6 @@ use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
 use hdf5_pure::PersistedFreeSpacePolicy;
 use hdf5_pure::PhysicalAddress;
@@ -487,9 +486,7 @@ fn strict_persisted_open_accepts_absent_or_empty_persistence(#[values(false, tru
     let path = temp::temp_path("empty.h5");
     let mut builder = FileBuilder::new();
     if persist {
-        builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-        );
+        builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     }
     builder.write(&path).unwrap();
     let file = File::open_rw_with_options(
@@ -586,9 +583,7 @@ fn paged_manager_tail_survives_reopen(#[case] userblock: u64) {
     let path = dir.path().join("paged.h5");
     let mut builder = userblock_builder(userblock);
     builder.create_dataset("a").with_i32_data(&[1; 100]);
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     for i in 0..60 {
@@ -1028,12 +1023,12 @@ impl Strategy {
         match self {
             Self::FsmAggr => {
                 builder.with_file_space_settings(
-                    FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(persist),
+                    FileSpaceSettings::fsm_aggr().with_persistence(persist),
                 );
             }
             Self::Page => {
                 builder.with_file_space_settings(
-                    FileSpaceSettings::new(FileSpaceStrategy::Page)
+                    FileSpaceSettings::page()
                         .with_persistence(persist)
                         .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
                 );

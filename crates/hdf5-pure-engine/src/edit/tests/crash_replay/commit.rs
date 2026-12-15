@@ -9,7 +9,6 @@ use crate::edit::{AppendBuilder, AppendTarget, SyncPolicy, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::file_lock::FileLocking;
 use crate::file_space_info::FileSpacePageSize;
-use crate::file_space_info::FileSpaceStrategy;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
@@ -66,7 +65,7 @@ fn commit_base(path: &Path, paged: bool) {
     let mut b = FileBuilder::new();
     if paged {
         b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_page_size(FileSpacePageSize::DEFAULT),
         );

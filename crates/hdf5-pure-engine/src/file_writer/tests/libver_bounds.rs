@@ -123,15 +123,12 @@ fn content_the_older_format_cannot_carry_is_rejected(
                 .with_chunks(&[10]);
         }
         OlderFormatContent::Paged => {
-            fw.with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-            );
+            fw.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
             fw.create_dataset("d").with_i32_data(&[1]);
         }
         OlderFormatContent::Fsm => {
             fw.with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
-                    .with_page_size(FileSpacePageSize::DEFAULT),
+                FileSpaceSettings::fsm_aggr().with_page_size(FileSpacePageSize::DEFAULT),
             );
             fw.create_dataset("d").with_i32_data(&[1]);
         }

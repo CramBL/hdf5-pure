@@ -178,7 +178,7 @@ fn engine(
     let size = FileSpacePageSize::try_from(page).unwrap();
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(1)
             .with_page_size(size),

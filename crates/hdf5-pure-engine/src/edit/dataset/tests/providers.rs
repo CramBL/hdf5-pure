@@ -202,7 +202,7 @@ fn failed_staged_chunk_copy_restores_original_free_space_before_publication() {
     let path = directory.path().join("copy-failure.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(1),
     );
@@ -337,7 +337,7 @@ fn engine() -> (tempfile::TempDir, WriteEngine, Vec<Extent>) {
     let path = directory.path().join("provider.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::MIN),
     );

@@ -42,7 +42,7 @@ fn libhdf5_recovers_and_reuses_new_file_aggregate_spare(
     let path = directory.path().join("persisted.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(threshold),
     );
@@ -150,11 +150,9 @@ fn libhdf5_reads_and_edits_an_aggregated_creation(
     let path = directory.path().join("created.h5");
     let mut builder = FileBuilder::new();
     if let Some(strategy) = strategy {
-        builder.with_file_space_settings(
-            FileSpaceSettings::new(strategy)
-                .with_persistence(persist)
-                .with_threshold(9),
-        );
+        builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(persist).with_threshold(9)
+        }));
     }
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.set_attr("huge", AttrValue::AsciiString("h".repeat(70_000)));

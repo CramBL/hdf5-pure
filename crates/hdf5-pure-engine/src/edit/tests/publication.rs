@@ -21,6 +21,7 @@ use rstest::rstest;
 use test_util::disk_log;
 use test_util::identity::Fixture as IdentityFixture;
 use test_util_hdf5::assertion::StatusOpen;
+use test_util_hdf5::file_space;
 use test_util_hdf5::identity;
 use test_util_hdf5::reader::ReadBackend;
 
@@ -56,7 +57,7 @@ fn failed_chunk_reservations_preserve_the_published_tree_and_reusable_space() {
     builder
         .with_offset_width(OffsetWidth::Two)
         .with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_threshold(1)
                 .with_page_size(FileSpacePageSize::try_from(512).unwrap()),
@@ -155,7 +156,7 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
         .with_vlen_strings(&["old", "values"]);
     builder.create_dataset("refs").with_path_references(&[""]);
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );
@@ -461,7 +462,7 @@ fn failed_commit_restores_heap_collection_ownership_records() {
     b.create_dataset("labels")
         .with_vlen_strings(&["seed-one", "seed-two"]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );
@@ -535,9 +536,7 @@ fn a_failed_commit_that_reused_free_space_leaves_the_file_intact() {
     b.create_dataset("ceiling")
         .with_i32_data(&ceiling)
         .with_shape(&[500]);
-    b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
@@ -601,7 +600,7 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
     let mut b = FileBuilder::new();
     b.create_dataset("nums").with_i32_data(&[1, 2, 3]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );
@@ -909,9 +908,7 @@ fn bounded_persist_append_without_finalize_is_readable() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("persist_crash.h5");
     let mut b = crate::writer::FileBuilder::new();
-    b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.create_dataset("d")
         .with_i32_data(&(0..6).collect::<Vec<i32>>())
         .with_shape(&[6])
@@ -946,7 +943,7 @@ fn bounded_paged_reopen_after_publication_stays_aligned_and_readable() {
     let p = dir.path().join("paged_crash.h5");
     let mut b = crate::writer::FileBuilder::new();
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::DEFAULT),
@@ -1164,7 +1161,7 @@ fn page_buffer_budget_controls_writes_within_publication_batches(
         use crate::writer::FileBuilder;
         let mut b = FileBuilder::new();
         b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_page_size(FileSpacePageSize::DEFAULT),
         );
@@ -1258,7 +1255,7 @@ fn a_page_buffer_marks_a_userblock_file_without_repointing_its_root(
     b.with_userblock(UserblockSize::try_from(4096).unwrap());
     if paged {
         b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_page_size(FileSpacePageSize::DEFAULT),
         );
@@ -1361,9 +1358,10 @@ fn a_page_buffer_below_the_gather_budget_writes_the_same_file() {
         let file = crate::reader::File::create_with_options(
             path,
             crate::FileCreateProperties::new().with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page)
+                FileSpaceSettings::page()
                     .with_persistence(true)
-                    .with_page_size(FileSpacePageSize::try_from(16 * 1024).unwrap()),
+                    .with_page_size(FileSpacePageSize::try_from(16 * 1024).unwrap())
+                    .build(),
             ),
             crate::FileAccessProperties::new()
                 .with_sync_policy(SyncPolicy::OnClose)
@@ -1570,9 +1568,7 @@ fn finalize_persist_has_nothing_left_to_write() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("persisting.h5");
     let mut b = FileBuilder::new();
-    b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.create_dataset("t0")
         .with_i32_data(&(0..256).collect::<Vec<_>>())
         .with_shape(&[256])
@@ -1822,15 +1818,15 @@ fn sync_policy_governs_the_persisting_and_flag_barriers() {
         b.create_dataset("victim")
             .with_f64_data(&[1.5f64; 64])
             .with_shape(&[64]);
-        b.with_file_space_settings(
-            FileSpaceSettings::new(strategy)
+        b.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed
                 .with_persistence(true)
                 .with_threshold(if strategy == FileSpaceStrategy::Page {
                     0
                 } else {
                     1
-                }),
-        );
+                })
+        }));
         b.write(&path).unwrap();
 
         let syncs = Arc::new(AtomicU64::new(0));
@@ -1985,7 +1981,7 @@ fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
         .with_chunks(&[512])
         .with_deflate(DeflateLevel::Six);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );
@@ -2031,7 +2027,7 @@ fn a_commit_does_not_replay_a_journal_it_did_not_write() {
     let mut b = FileBuilder::new();
     b.create_dataset("nums").with_i32_data(&[1, 2, 3]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );
@@ -2093,7 +2089,7 @@ fn a_rollback_orders_the_values_it_puts_back(
     let mut b = FileBuilder::new();
     b.create_dataset("nums").with_i32_data(&[1, 2, 3]);
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );

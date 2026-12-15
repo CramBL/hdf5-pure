@@ -6,7 +6,6 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpacePageSize;
 #[cfg(test)]
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_space::__private::Extent;
@@ -61,9 +60,7 @@ fn header_classification_uses_stored_alignment_and_preserves_physical_extents(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("userblock.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.create_dataset("keep").with_i32_data(&[7; 64]);
     builder.write(&path).unwrap();
     userblock::prepend(&path, &[0xA5; 512]);
@@ -117,7 +114,7 @@ fn deleting_a_small_header_preserves_metadata_reuse(#[values(512, 4_096, 8_192)]
     let path = dir.path().join("small_header.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::try_from(page).unwrap()),
     );

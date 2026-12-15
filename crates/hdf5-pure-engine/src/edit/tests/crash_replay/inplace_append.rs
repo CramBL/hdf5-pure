@@ -7,7 +7,6 @@ use super::support::{self, CHUNK, ROUND, ROUNDS, Recording, Verdict, WARMUP};
 use crate::edit::{AppendBuilder, AppendTarget, SyncPolicy, WriteEngine};
 use crate::error::Error;
 use crate::file_lock::FileLocking;
-use crate::file_space_info::FileSpaceStrategy;
 use crate::object_path::ObjectPathBuf;
 use crate::writer::FileBuilder;
 
@@ -198,9 +197,7 @@ fn warmed_shuffled_base(path: &Path) {
 /// commit inside the recorded window.
 fn warmed_base_with_a_persisted_hole(path: &Path) {
     let mut b = FileBuilder::new();
-    b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.create_dataset("d")
         .with_i32_data(&[0i32])
         .with_shape(&[1])

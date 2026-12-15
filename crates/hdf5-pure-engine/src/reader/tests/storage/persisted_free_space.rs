@@ -4,7 +4,6 @@ use std::path::Path;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
@@ -346,12 +345,12 @@ impl Strategy {
         match self {
             Self::FsmAggr => {
                 builder.with_file_space_settings(
-                    FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(persist),
+                    FileSpaceSettings::fsm_aggr().with_persistence(persist),
                 );
             }
             Self::Page => {
                 builder.with_file_space_settings(
-                    FileSpaceSettings::new(FileSpaceStrategy::Page)
+                    FileSpaceSettings::page()
                         .with_persistence(persist)
                         .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
                 );

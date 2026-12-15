@@ -2,7 +2,6 @@
 
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
@@ -90,9 +89,7 @@ fn empty_append_operations_preserve_issued_bytes(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("schema.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     let dataset = builder.create_dataset("schema");
     if unallocated {
         dataset.with_unallocated_storage(Datatype::i32(), &[0]);

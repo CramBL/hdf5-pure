@@ -2,10 +2,11 @@ use std::path::Path;
 
 use hdf5_pure::{
     AppendOptions, Chunk, DatasetCreateProperties, DeflateLevel, File, FileAccessProperties,
-    FileBuilder, FileSpaceSettings, FileSpaceStrategy, LossyTailReencoding, MaxExtent,
-    PartialEdgeFiltering, ScaleOffset, SyncPolicy,
+    FileBuilder, FileSpaceStrategy, LossyTailReencoding, MaxExtent, PartialEdgeFiltering,
+    ScaleOffset, SyncPolicy,
 };
 use rstest::rstest;
+use test_util_hdf5::file_space;
 
 #[rstest]
 #[case::typed(EntryPoint::Typed)]
@@ -260,7 +261,9 @@ enum Encoding {
 
 fn create(path: &Path, strategy: FileSpaceStrategy, encoding: Encoding, values: &[f64]) {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true)
+    }));
     let dataset = builder.create_dataset("d");
     dataset
         .with_f64_data(values)

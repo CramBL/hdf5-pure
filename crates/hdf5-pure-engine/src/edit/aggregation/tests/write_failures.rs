@@ -1,9 +1,9 @@
 use std::io::Error as IoError;
 use std::io::ErrorKind;
 
-use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use rstest::rstest;
+use test_util_hdf5::file_space;
 
 use super::super::WriteEngine;
 use crate::FileLocking;
@@ -29,7 +29,7 @@ fn failed_staged_write_restores_aggregate_state(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("failed.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
     builder.create_dataset("keep").with_i32_data(&[7]);
     builder.write(&path).unwrap();
     let end = std::fs::metadata(&path).unwrap().len();
@@ -60,7 +60,7 @@ fn failed_staged_write_restores_existing_aggregate_state(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rollback_reserve.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
     builder.write(&path).unwrap();
     let start = std::fs::metadata(&path).unwrap().len();
     let mut engine = WriteEngine::open_torn_writes(&path, start + 64..start + 128).unwrap();
@@ -97,7 +97,7 @@ fn failed_publish_keeps_consumed_aggregate_space(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("publish.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_torn_writes(&path, 0..48).unwrap();
     let original = engine.aggregation;
@@ -133,7 +133,7 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("transient.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
     builder.create_dataset("keep").with_i32_data(&[41]);
     builder.write(&path).unwrap();
     let mut engine =

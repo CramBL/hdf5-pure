@@ -11,7 +11,6 @@
 
 use core::num::NonZeroU32;
 
-use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FixedPointType;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
@@ -20,6 +19,7 @@ use hdf5_pure::{
 };
 
 use rstest::rstest;
+use test_util_hdf5::file_space;
 use test_util_hdf5::{dataset::Unlimited, fixtures};
 
 /// The names of the datasets the file's first stored reference resolves to,
@@ -350,7 +350,9 @@ fn references_are_repointed_on_a_userblock_file() {
 fn reference_survives_on(path: &std::path::Path, strategy: Option<FileSpaceStrategy>) {
     let mut b = FileBuilder::new();
     if let Some(strategy) = strategy {
-        b.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+        b.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(true)
+        }));
     }
     fixtures::reference_target_group(&mut b);
     b.create_dataset("refs").with_path_references(&["g"]);

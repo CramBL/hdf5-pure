@@ -8,12 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `FileSpaceInfo::settings` returns the effective `FileSpaceSettings` of a recorded
+  message ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `FileSpacePageSize` converts into `u64`, and it and `FileSpaceStrategy` implement
+  `Display` ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `FileBuilder::with_file_space_settings` and `RepackOptions::with_file_space_settings` accept a
+  `ManagedFileSpaceSettings` without a `build`
+  call ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - `ChunkCacheConfig::is_enabled` reports whether decompressed chunk or chunk-index caching is
-  enabled.
+  enabled ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - `MetadataCacheConfig::with_max_bytes` sets the total metadata-cache byte budget while clamping
-  the entry cap.
+  the entry cap ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - `FreeSections::iter` and its emptiness and `IntoIterator` methods support direct iteration over
-  free sections.
+  free sections ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - `FilterId::name` returns the canonical lowercase name of a named filter variant in `const`
   contexts, `FilterId` implements `Display`, and the filter identifier types implement lossless
   `From` conversions ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
@@ -117,18 +124,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `FileSpaceInfo` replaces its public fields with getters, and its page size and
+  page-end metadata threshold become
+  optional ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- **Breaking:** `FileSpaceSettings::new` is replaced by a constructor per strategy, and
+  `with_persistence` and `with_threshold` move to
+  `ManagedFileSpaceSettings` ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - **Breaking:** `PersistedFreeSections` replaces its combined free-section container with direct
-  section iteration, emptiness, count, and free-byte accessors across its managers.
-- **Breaking:** `FreeSpaceManagerRole` is marked `#[non_exhaustive]` and implements `Display`.
+  section iteration, emptiness, count, and free-byte accessors across its
+  managers ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- **Breaking:** `FreeSpaceManagerRole` is marked `#[non_exhaustive]` and implements
+  `Display` ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - **Breaking:** `AddressRange` and the free-section types bound their address type parameter with
-  `Address` on the type definitions.
+  `Address` on the type definitions ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - **Breaking:** `Layout::Contiguous` replaces its optional `u64` address field with
   `ContiguousStorage` to distinguish allocated, external, and unallocated storage, and
   `Layout::Chunked` adds a partial-edge filtering policy field. Staged datasets report their
-  planned layout, chunk shape, and chunk index before commit.
+  planned layout, chunk shape, and chunk index before
+  commit ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - **Breaking:** `Chunk` replaces its public fields with accessors returning borrowed coordinates,
-  a `PhysicalAddress`, and a byte count, storing coordinates up to rank 4 inline.
-- **Breaking:** `ChunkFilterView` inspection methods take `self` by value.
+  a `PhysicalAddress`, and a byte count, storing coordinates up to rank 4
+  inline ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- **Breaking:** `ChunkFilterView` inspection methods take `self` by
+  value ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - **Breaking:** `Filter::parameters` replaces its borrowed return type with a value and is `const`
   ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - **Breaking:** `FilterParameters` implements `Copy`, replaces its scale-offset wrapper payload
@@ -210,9 +228,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
 - `ChunkCacheStats::misses` and its derived lookup and hit-rate accessors exclude chunks counted
-  as oversize.
+  as oversize ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - Pure constructors, builder setters, and accessors on `ChunkCacheConfig` and the related
-  metadata-cache and free-section types are marked `#[must_use]`.
+  metadata-cache and free-section types are marked
+  `#[must_use]` ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - `Dataset::filters` reads filter identifiers directly from the filter pipeline message without
   validating filter client data ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - Scale-offset integer encoding (`ScaleOffset::Integer`) honors explicit positive minimum bit

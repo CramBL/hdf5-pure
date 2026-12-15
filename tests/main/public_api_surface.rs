@@ -384,16 +384,29 @@ fn userblock_properties_use_the_public_domain_type() {
 
 #[test]
 fn creation_properties_use_public_file_space_settings() {
-    use hdf5_pure::{FileCreateProperties, FileSpacePageSize};
+    use hdf5_pure::{
+        FileCreateProperties, FileSpacePageSize, ManagedFileSpaceSettings, RepackOptions,
+    };
 
     let _: fn(&mut FileBuilder, FileSpaceSettings) -> &mut FileBuilder =
         FileBuilder::with_file_space_settings;
+    let _: fn(&mut FileBuilder, ManagedFileSpaceSettings) -> &mut FileBuilder =
+        FileBuilder::with_file_space_settings;
     let _: fn(FileCreateProperties, FileSpaceSettings) -> FileCreateProperties =
         FileCreateProperties::with_file_space_settings;
+    let _: fn(RepackOptions, FileSpaceSettings) -> RepackOptions =
+        RepackOptions::with_file_space_settings;
+    let _: fn(RepackOptions, ManagedFileSpaceSettings) -> RepackOptions =
+        RepackOptions::with_file_space_settings;
     let _: fn(&FileCreateProperties) -> Option<FileSpaceSettings> =
         FileCreateProperties::file_space_settings;
-    let settings = FileSpaceSettings::default().with_page_size(FileSpacePageSize::DEFAULT);
-    let properties = FileCreateProperties::new().with_file_space_settings(settings);
+    let managed: ManagedFileSpaceSettings = FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_threshold(16)
+        .with_page_size(FileSpacePageSize::DEFAULT);
+    let settings: FileSpaceSettings = managed.into();
+    assert_eq!(settings, managed.build());
+    let properties = FileCreateProperties::new().with_file_space_settings(managed.build());
     assert_eq!(properties.file_space_settings(), Some(settings));
 
     let _: fn(&hdf5_pure::FileSpaceInfo) -> hdf5_pure::FileSpaceStrategy =

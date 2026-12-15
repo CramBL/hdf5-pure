@@ -8,7 +8,6 @@ use std::sync::atomic::Ordering;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::write;
@@ -70,9 +69,10 @@ fn paged_creation_bounds_metadata_and_reads_each_payload_once(
     #[case] region: &'static str,
     #[case] control_region: &'static str,
 ) {
-    let settings = FileSpaceSettings::new(FileSpaceStrategy::Page)
+    let settings = FileSpaceSettings::page()
         .with_persistence(persist)
-        .with_page_size(FileSpacePageSize::try_from(512).unwrap());
+        .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+        .build();
     let reads = Arc::new(AtomicUsize::new(0));
     let names: Vec<_> = (0..count).map(|index| format!("d{index:06}")).collect();
     let mut writer = FileWriter::new();

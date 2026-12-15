@@ -12,6 +12,7 @@ use test_util::object_header::Message as FixtureMessage;
 use test_util::object_header::MessageType as FixtureType;
 use test_util::object_header::v2::Header;
 use test_util::widths::Widths;
+use test_util_hdf5::file_space;
 
 use super::super::*;
 use super::support::{self, SparseWriter};
@@ -161,9 +162,8 @@ fn group_link_representation_matches_child_count(
 #[case::nested(true)]
 fn dense_link_addresses_exceed_four_gibibytes(#[case] nested: bool) {
     let mut writer = link_writer(9, nested, Some(FileSpaceStrategy::Page), 0);
-    writer.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_page_size(FileSpacePageSize::MAX),
-    );
+    writer
+        .with_file_space_settings(FileSpaceSettings::page().with_page_size(FileSpacePageSize::MAX));
     for name in ["first", "second", "third"] {
         writer.set_root_attr(name, support::unshared_string(name));
     }
@@ -202,12 +202,9 @@ fn link_writer(
 ) -> FileWriter {
     let mut writer = FileWriter::new();
     if let Some(strategy) = strategy {
-        writer.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(
-            matches!(
-                strategy,
-                FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page
-            ),
-        ));
+        writer.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(true)
+        }));
     }
     if userblock != 0 {
         writer.with_userblock(UserblockSize::try_from(userblock).unwrap());

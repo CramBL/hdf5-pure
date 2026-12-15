@@ -128,6 +128,9 @@ fn core_types_keep_their_original_paths() {
     let _: Option<MaxExtent> = None::<hdf5_pure_format::MaxExtent>;
     let _: Option<hdf5_pure::FileSpaceInfo> = None::<hdf5_pure_core::FileSpaceInfo>;
     let _: Option<hdf5_pure::FileSpaceInfo> = None::<hdf5_pure_format::FileSpaceInfo>;
+    let _: Option<hdf5_pure::FileSpaceSettings> = None::<hdf5_pure_core::FileSpaceSettings>;
+    let _: Option<hdf5_pure::ManagedFileSpaceSettings> =
+        None::<hdf5_pure_core::ManagedFileSpaceSettings>;
     let _: Option<hdf5_pure::FileSpaceStrategy> = None::<hdf5_pure_core::FileSpaceStrategy>;
     let _: Option<hdf5_pure::OffsetWidth> = None::<hdf5_pure_core::OffsetWidth>;
     let _: Option<hdf5_pure::OffsetWidth> = None::<hdf5_pure_format::OffsetWidth>;

@@ -342,15 +342,16 @@ impl RepackOptions {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::{FileSpaceSettings, FileSpaceStrategy};
+    /// use hdf5_pure_core::FileSpaceSettings;
     /// use hdf5_pure_engine::RepackOptions;
     ///
-    /// let settings = FileSpaceSettings::new(FileSpaceStrategy::None);
+    /// let settings = FileSpaceSettings::none();
     /// let options = RepackOptions::new().with_file_space_settings(settings);
     /// assert_eq!(options.file_space_settings(), Some(settings));
     /// ```
-    pub fn with_file_space_settings(mut self, settings: FileSpaceSettings) -> Self {
-        self.file_space_settings = Some(settings);
+    #[must_use]
+    pub fn with_file_space_settings(mut self, settings: impl Into<FileSpaceSettings>) -> Self {
+        self.file_space_settings = Some(settings.into());
         self
     }
 

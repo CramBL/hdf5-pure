@@ -3,7 +3,6 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use test_util::disk_log;
 use test_util::disk_log::DiskOp;
@@ -265,7 +264,7 @@ pub(super) fn record(
     let deferred = match fixture {
         Fixture::AppendOnly => {
             let mut builder = FileBuilder::new();
-            builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::None));
+            builder.with_file_space_settings(FileSpaceSettings::none());
             builder
                 .create_dataset("d")
                 .with_i32_data(&[0, 1, 2, 3])

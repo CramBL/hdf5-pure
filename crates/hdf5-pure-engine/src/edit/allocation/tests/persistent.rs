@@ -3,7 +3,6 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
@@ -474,12 +473,13 @@ pub(super) enum PersistentStrategy {
 
 impl PersistentStrategy {
     fn settings(self) -> FileSpaceSettings {
-        FileSpaceSettings::new(match self {
-            Self::Flat => FileSpaceStrategy::FsmAggr,
-            Self::Page => FileSpaceStrategy::Page,
-        })
+        match self {
+            Self::Flat => FileSpaceSettings::fsm_aggr(),
+            Self::Page => FileSpaceSettings::page(),
+        }
         .with_persistence(true)
         .with_threshold(1)
+        .build()
     }
 }
 

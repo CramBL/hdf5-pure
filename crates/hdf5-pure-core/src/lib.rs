@@ -145,6 +145,7 @@ pub use file_space_info::FileSpaceInfo;
 pub use file_space_info::FileSpacePageSize;
 pub use file_space_info::FileSpaceSettings;
 pub use file_space_info::FileSpaceStrategy;
+pub use file_space_info::ManagedFileSpaceSettings;
 pub use fill_time::FillTime;
 pub use filter_id::CustomFilterId;
 pub use filter_id::FilterId;

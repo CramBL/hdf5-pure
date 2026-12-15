@@ -11,9 +11,7 @@
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::SuperblockStatusFlags;
-use hdf5_pure::{
-    File, FileAccessProperties, FileBuilder, FileLocking, FileSpaceStrategy, WriteMarkPolicy,
-};
+use hdf5_pure::{File, FileAccessProperties, FileBuilder, FileLocking, WriteMarkPolicy};
 use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 
 use test_util::superblock;
@@ -168,7 +166,7 @@ fn from_bytes_reads_a_flagged_file() {
 fn build_paged(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::DEFAULT),
     );

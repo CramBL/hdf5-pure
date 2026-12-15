@@ -26,7 +26,7 @@ fn large_page_reservations_preserve_padding_and_buffering_limits(
     let page_size = FileSpacePageSize::try_from(page).unwrap();
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(page_size),
     );
@@ -148,7 +148,7 @@ fn large_page_commit_bounds_padding_allocations() {
     let path = directory.path().join("padding.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::try_from(PAGE as u64).unwrap()),
     );

@@ -95,7 +95,7 @@ proptest! {
         for (i, data) in datasets.iter().enumerate() {
             b.create_dataset(&format!("d{i}")).with_i32_data(data);
         }
-        b.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(persist).with_threshold(threshold).with_page_size(FileSpacePageSize::try_from(page_size).unwrap()));
+        b.with_file_space_settings(file_space::build_settings(strategy, |managed| managed.with_persistence(persist).with_threshold(threshold)).with_page_size(FileSpacePageSize::try_from(page_size).unwrap()));
         b.write(&path).unwrap();
 
         // hdf5-pure reads its own datasets back, and reports its tracked free space.
@@ -161,7 +161,7 @@ proptest! {
             let mut b = FileBuilder::new();
             let data: Vec<i32> = (0..chunk_size as i32).collect();
             Unlimited::new("d", &data, chunk_size as u64).add_to(&mut b);
-            b.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true).with_threshold(0).with_page_size(FileSpacePageSize::try_from(page_size).unwrap()));
+            b.with_file_space_settings(FileSpaceSettings::page().with_persistence(true).with_threshold(0).with_page_size(FileSpacePageSize::try_from(page_size).unwrap()));
             b.write(&path).unwrap();
         }
 
@@ -241,7 +241,7 @@ proptest! {
         for (i, values) in data.iter().enumerate() {
             b.create_dataset(&format!("d{i}")).with_i32_data(values);
         }
-        b.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(persist).with_threshold(threshold));
+        b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(persist).with_threshold(threshold));
         b.write(&path).unwrap();
 
         let dropped = {

@@ -21,6 +21,7 @@ use hdf5_pure::UserblockSize;
 use rstest::rstest;
 use test_util::superblock::{VERSION_2, VERSION_3, v2};
 use test_util::widths::Widths;
+use test_util_hdf5::file_space;
 
 #[rstest]
 #[case::version_two(LibVer::V18, VERSION_2, OffsetWidth::Two, LengthWidth::Four)]
@@ -175,10 +176,9 @@ fn creation_returns_an_editable_handle_at_independent_widths(
         FileCreateProperties::new()
             .with_offset_width(offsets)
             .with_length_width(lengths)
-            .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(matches!(
-                strategy,
-                FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page
-            ))),
+            .with_file_space_settings(file_space::build_settings(strategy, |managed| {
+                managed.with_persistence(true)
+            })),
         FileAccessProperties::new(),
     )
     .unwrap();
@@ -257,9 +257,8 @@ fn creation_supports_nonpersistent_page_and_userblock_widths(
         .with_offset_width(offsets)
         .with_length_width(lengths);
     let properties = match layout {
-        CreationLayout::NonpersistentPage => properties.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(false),
-        ),
+        CreationLayout::NonpersistentPage => properties
+            .with_file_space_settings(FileSpaceSettings::page().with_persistence(false).build()),
         CreationLayout::Userblock => {
             properties.with_userblock(UserblockSize::try_from(512).unwrap())
         }
@@ -305,7 +304,7 @@ fn staged_length_failures_preserve_published_content(
         FileCreateProperties::new()
             .with_offset_width(offsets)
             .with_length_width(lengths)
-            .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::None)),
+            .with_file_space_settings(FileSpaceSettings::none()),
         FileAccessProperties::new(),
     )
     .unwrap();
@@ -737,7 +736,7 @@ fn oversized_commit_reservations_preserve_the_published_root(#[case] lengths: Le
     builder
         .with_offset_width(OffsetWidth::Two)
         .with_length_width(lengths)
-        .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::None));
+        .with_file_space_settings(FileSpaceSettings::none());
     builder.create_dataset("kept").with_u8_data(&[11, 13]);
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
@@ -788,7 +787,7 @@ fn mismatched_cross_file_copies_preserve_the_destination(
         FileCreateProperties::new()
             .with_offset_width(offsets)
             .with_length_width(lengths)
-            .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::None)),
+            .with_file_space_settings(FileSpaceSettings::none()),
         FileAccessProperties::new(),
     )
     .unwrap();
@@ -868,7 +867,7 @@ fn unrepresentable_creation_settings_are_rejected_before_sink_output(
         builder
             .with_length_width(LengthWidth::Two)
             .with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page)
+                FileSpaceSettings::page()
                     .with_page_size(FileSpacePageSize::try_from(65_536).unwrap()),
             );
     }

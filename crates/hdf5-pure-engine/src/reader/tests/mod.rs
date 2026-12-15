@@ -98,7 +98,7 @@ fn page_publication_failure_preserves_dataset_order_after_retry() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("publication.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page));
+    builder.with_file_space_settings(FileSpaceSettings::page());
     builder.create_dataset("keep").with_u8_data(&[7; 64]);
     builder.write(&path).unwrap();
     let file = File::open_page_publication_failure(
@@ -153,7 +153,7 @@ fn page_publication_snapshot_preserves_buffered_and_issued_states() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("snapshot.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page));
+    builder.with_file_space_settings(FileSpaceSettings::page());
     builder.create_dataset("keep").with_u8_data(&[7; 64]);
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();
@@ -207,9 +207,7 @@ fn buffered_replacement_failure_keeps_landed_prefix_and_live_storage(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("buffered-retirement-failure.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder
         .create_dataset("d")
         .with_i32_data(&[0, 1, 2])
@@ -362,7 +360,7 @@ fn sync_completes_pending_page_publication_and_refreshes_handles(
     let path = dir.path().join("sync_page.h5");
     let mut builder = FileBuilder::new();
     builder
-        .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page))
+        .with_file_space_settings(FileSpaceSettings::page())
         .with_userblock(UserblockSize::try_from(userblock).unwrap());
     if userblock > 0 {
         builder.with_userblock_content(b"preserve this userblock through explicit sync");
@@ -614,7 +612,7 @@ fn failed_page_recovery_sync_preserves_handle_revisions_and_staged_edits(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("failed_sync.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page));
+    builder.with_file_space_settings(FileSpaceSettings::page());
     builder.create_dataset("keep").with_u8_data(&[7; 64]);
     builder.write(&path).unwrap();
     let file = File::open_page_publication_failure(&path, failure, sync, gathered).unwrap();
@@ -727,7 +725,7 @@ fn version_zero_file_space_eoa_is_invariant_under_relocation(
     builder
         .with_userblock(UserblockSize::try_from(stored_base as u64).unwrap())
         .with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+            FileSpaceSettings::fsm_aggr()
                 .with_persistence(true)
                 .with_threshold(64),
         );
@@ -767,9 +765,10 @@ fn version_zero_file_space_eoa_is_invariant_under_relocation(
     assert_eq!(
         file.file_space_settings().unwrap(),
         Some(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+            FileSpaceSettings::fsm_aggr()
                 .with_persistence(true)
                 .with_threshold(64)
+                .build()
         )
     );
     assert_eq!(info.page_size(), None);
@@ -3158,7 +3157,7 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
         let mut b = FileBuilder::new();
         if paged {
             b.with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page)
+                FileSpaceSettings::page()
                     .with_persistence(true)
                     .with_page_size(FileSpacePageSize::try_from(16 * 1024).unwrap()),
             );
@@ -3283,7 +3282,7 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
     let no_persist = dir.path().join("no_persist.h5");
     let mut b = FileBuilder::new();
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_page_size(FileSpacePageSize::DEFAULT),
+        FileSpaceSettings::page().with_page_size(FileSpacePageSize::DEFAULT),
     );
     b.create_dataset("d")
         .with_i32_data(&[1, 2, 3, 4])
@@ -3298,8 +3297,8 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
                 "a page buffer on a paged file needs its free space persisted: staged \
                  commits without persisted free space require ordered publication without \
                  page buffering; recreate the file with \
-                 with_file_space_settings(FileSpaceSettings::new(\
-                 FileSpaceStrategy::Page).with_persistence(true)), or drop \
+                 with_file_space_settings(FileSpaceSettings::page()\
+                 .with_persistence(true)), or drop \
                  the page buffer"
             ))
         ),
@@ -3311,7 +3310,7 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(16 * 1024).unwrap());
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::try_from(16 * 1024).unwrap()),
     );
@@ -3359,7 +3358,7 @@ fn default_access_properties_open_without_a_page_buffer(#[case] mode: DefaultOpe
     let mut builder = FileBuilder::new();
     if matches!(mode, DefaultOpen::Paged) {
         builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_page_size(FileSpacePageSize::try_from(16 * 1024).unwrap()),
         );
@@ -3410,10 +3409,10 @@ fn default_access_properties_open_without_a_page_buffer(#[case] mode: DefaultOpe
 )]
 #[case::nonpersistent_page(
     crate::FileCreateProperties::new().with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(false),
+        FileSpaceSettings::page().with_persistence(false).build(),
     ),
     1 << 20, SyncPolicy::OnClose,
-    "a page buffer on a paged file requires persisted free space, so creating one this way would write the file and then fail to open it; enable with_persistence(true) on FileSpaceSettings, or drop the page buffer",
+    "a page buffer on a paged file requires persisted free space, so creating one this way would write the file and then fail to open it; enable with_persistence(true) on FileSpaceSettings::page(), or drop the page buffer",
 )]
 fn create_with_options_rejects_a_page_buffer_it_could_not_reopen_with(
     #[case] create: crate::FileCreateProperties,
@@ -3466,9 +3465,10 @@ fn create_with_options_accepts_a_supported_page_buffer(
 
 fn paged_create_properties(page_size: FileSpacePageSize) -> crate::FileCreateProperties {
     crate::FileCreateProperties::new().with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
-            .with_page_size(page_size),
+            .with_page_size(page_size)
+            .build(),
     )
 }
 
@@ -3490,9 +3490,7 @@ fn close_and_drop_force_their_barrier_under_every_policy() {
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
         // The persisting fixture requires manager settlement during ordinary teardown.
-        b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-        );
+        b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
         b.write(&path).unwrap();
 
         let syncs = Arc::new(AtomicU64::new(0));

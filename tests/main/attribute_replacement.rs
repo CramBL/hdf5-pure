@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::{AttrValue, File, FileBuilder, FileSpaceStrategy};
+use hdf5_pure::{AttrValue, File, FileBuilder};
 use rstest::rstest;
 
 #[rstest]
@@ -15,7 +15,7 @@ fn replaced_attributes_discard_unresolved_committed_paths(
 ) {
     let mut builder = FileBuilder::new();
     if paged {
-        builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page));
+        builder.with_file_space_settings(FileSpaceSettings::page());
     }
     builder.set_attr("first", AttrValue::VarLenString("preserved".into()));
     builder.set_attr_committed("replace", AttrValue::I32(7), "missing_type");

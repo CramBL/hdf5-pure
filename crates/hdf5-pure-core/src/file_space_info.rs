@@ -11,6 +11,11 @@ use crate::quantity::ByteLength;
 /// [`FileSpaceStrategy::Aggr`] and [`FileSpaceStrategy::None`] have no free-space managers,
 /// so their persistence flag is always `false` and their threshold is always 1.
 ///
+/// Each strategy has a constructor. [`FileSpaceSettings::aggr`] and [`FileSpaceSettings::none`]
+/// return the settings, which have no persistence or threshold setter.
+/// [`FileSpaceSettings::fsm_aggr`] and [`FileSpaceSettings::page`] return a
+/// [`ManagedFileSpaceSettings`] with a setter for each.
+///
 /// libhdf5 configures these properties with `H5Pset_file_space_strategy` and
 /// `H5Pset_file_space_page_size`. [`FileSpaceInfo`] provides the raw on-disk message fields.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -22,9 +27,135 @@ pub struct FileSpaceSettings {
 }
 
 impl FileSpaceSettings {
-    /// Creates settings for `strategy` with persistence disabled, threshold 1, and
+    /// Returns a [`ManagedFileSpaceSettings`] for [`FileSpaceStrategy::FsmAggr`], the default
+    /// strategy.
+    ///
+    /// The settings start with persistence disabled, threshold 1, and
     /// [`FileSpacePageSize::DEFAULT`].
-    pub const fn new(strategy: FileSpaceStrategy) -> Self {
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::{FileSpaceSettings, FileSpaceStrategy};
+    ///
+    /// let settings = FileSpaceSettings::fsm_aggr()
+    ///     .with_persistence(true)
+    ///     .with_threshold(64)
+    ///     .build();
+    /// assert_eq!(settings.strategy(), FileSpaceStrategy::FsmAggr);
+    /// assert!(settings.persist());
+    /// assert_eq!(settings.threshold(), 64);
+    /// ```
+    #[must_use]
+    pub const fn fsm_aggr() -> ManagedFileSpaceSettings {
+        ManagedFileSpaceSettings(Self::with_defaults(FileSpaceStrategy::FsmAggr))
+    }
+
+    /// Returns a [`ManagedFileSpaceSettings`] for [`FileSpaceStrategy::Page`].
+    ///
+    /// The settings start with persistence disabled, threshold 1, and
+    /// [`FileSpacePageSize::DEFAULT`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy, FormatError};
+    ///
+    /// let settings = FileSpaceSettings::page()
+    ///     .with_persistence(true)
+    ///     .with_page_size(FileSpacePageSize::try_from(8192)?)
+    ///     .build();
+    /// assert_eq!(settings.strategy(), FileSpaceStrategy::Page);
+    /// assert_eq!(settings.page_size().get(), 8192);
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    #[must_use]
+    pub const fn page() -> ManagedFileSpaceSettings {
+        ManagedFileSpaceSettings(Self::with_defaults(FileSpaceStrategy::Page))
+    }
+
+    /// Returns settings for [`FileSpaceStrategy::Aggr`].
+    ///
+    /// The strategy has no free-space managers, so the settings have persistence disabled and
+    /// threshold 1, and no setter changes either. [`with_page_size`](Self::with_page_size)
+    /// records a page size.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::{FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy};
+    ///
+    /// let settings = FileSpaceSettings::aggr().with_page_size(FileSpacePageSize::MAX);
+    /// assert_eq!(settings.strategy(), FileSpaceStrategy::Aggr);
+    /// assert!(!settings.persist());
+    /// assert_eq!(settings.threshold(), 1);
+    /// ```
+    ///
+    /// Persistence is not available:
+    ///
+    /// ```compile_fail,E0599
+    /// use hdf5_pure_core::FileSpaceSettings;
+    ///
+    /// let settings = FileSpaceSettings::aggr().with_persistence(true);
+    /// ```
+    #[must_use]
+    pub const fn aggr() -> Self {
+        Self::with_defaults(FileSpaceStrategy::Aggr)
+    }
+
+    /// Returns settings for [`FileSpaceStrategy::None`].
+    ///
+    /// Like [`aggr`](Self::aggr), the settings have persistence disabled and threshold 1.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::{FileSpaceSettings, FileSpaceStrategy};
+    ///
+    /// let settings = FileSpaceSettings::none();
+    /// assert_eq!(settings.strategy(), FileSpaceStrategy::None);
+    /// assert!(!settings.persist());
+    /// assert_eq!(settings.threshold(), 1);
+    /// ```
+    #[must_use]
+    pub const fn none() -> Self {
+        Self::with_defaults(FileSpaceStrategy::None)
+    }
+
+    /// Sets the recorded page size, which affects allocation under [`FileSpaceStrategy::Page`].
+    ///
+    /// Retains `size` under every strategy.
+    #[must_use]
+    pub const fn with_page_size(mut self, size: FileSpacePageSize) -> Self {
+        self.page_size = size;
+        self
+    }
+
+    /// Returns the strategy for managing file space.
+    #[must_use]
+    pub const fn strategy(&self) -> FileSpaceStrategy {
+        self.strategy
+    }
+
+    /// Returns whether free-space managers persist their sections across file close.
+    #[must_use]
+    pub const fn persist(&self) -> bool {
+        self.persist
+    }
+
+    /// Returns the minimum free-section size for manager tracking, in bytes.
+    #[must_use]
+    pub const fn threshold(&self) -> u64 {
+        self.threshold.get()
+    }
+
+    /// Returns the recorded page size, including under strategies that allocate without pages.
+    #[must_use]
+    pub const fn page_size(&self) -> FileSpacePageSize {
+        self.page_size
+    }
+
+    const fn with_defaults(strategy: FileSpaceStrategy) -> Self {
         Self {
             strategy,
             persist: false,
@@ -33,65 +164,14 @@ impl FileSpaceSettings {
         }
     }
 
-    /// Sets whether free-space managers persist their sections across file close.
-    ///
-    /// Ignores `persist` for [`FileSpaceStrategy::Aggr`] and [`FileSpaceStrategy::None`].
-    pub const fn with_persistence(mut self, persist: bool) -> Self {
-        self.persist = match self.strategy {
-            FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page => persist,
-            FileSpaceStrategy::Aggr | FileSpaceStrategy::None => false,
-        };
-        self
-    }
-
-    /// Sets the minimum free-section size, in bytes, for manager tracking.
-    ///
-    /// Accepts zero. Ignores `threshold` for [`FileSpaceStrategy::Aggr`] and
-    /// [`FileSpaceStrategy::None`].
-    pub const fn with_threshold(mut self, threshold: u64) -> Self {
-        self.threshold = match self.strategy {
-            FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page => ByteLength::new(threshold),
-            FileSpaceStrategy::Aggr | FileSpaceStrategy::None => Self::DEFAULT_THRESHOLD,
-        };
-        self
-    }
-
-    /// Sets the recorded page size, which affects allocation under [`FileSpaceStrategy::Page`].
-    ///
-    /// Retains `size` under every strategy.
-    pub const fn with_page_size(mut self, size: FileSpacePageSize) -> Self {
-        self.page_size = size;
-        self
-    }
-
-    /// Returns the strategy for managing file space.
-    pub const fn strategy(&self) -> FileSpaceStrategy {
-        self.strategy
-    }
-
-    /// Returns whether free-space managers persist their sections across file close.
-    pub const fn persist(&self) -> bool {
-        self.persist
-    }
-
-    /// Returns the minimum free-section size for manager tracking, in bytes.
-    pub const fn threshold(&self) -> u64 {
-        self.threshold.get()
-    }
-
-    /// Returns the recorded page size, including under strategies that allocate without pages.
-    pub const fn page_size(&self) -> FileSpacePageSize {
-        self.page_size
-    }
-
     /// The threshold for newly constructed settings and strategies without managers.
     const DEFAULT_THRESHOLD: ByteLength = ByteLength::new(1);
 }
 
 impl Default for FileSpaceSettings {
-    /// Returns [`Self::new`] with [`FileSpaceStrategy::FsmAggr`].
+    /// Returns [`Self::fsm_aggr`] built with default settings.
     fn default() -> Self {
-        Self::new(FileSpaceStrategy::FsmAggr)
+        Self::fsm_aggr().build()
     }
 }
 
@@ -109,6 +189,62 @@ impl fmt::Debug for FileSpaceSettings {
             .field("threshold", &threshold.get())
             .field("page_size", page_size)
             .finish()
+    }
+}
+
+/// Settings for a strategy with free-space managers, before they are built.
+///
+/// [`FileSpaceSettings::fsm_aggr`] and [`FileSpaceSettings::page`] return this type, the only one
+/// with persistence and threshold setters. [`build`](Self::build) returns the
+/// [`FileSpaceSettings`]. A function that takes `impl Into<FileSpaceSettings>` accepts this value
+/// without `build`.
+///
+/// # Examples
+///
+/// ```
+/// use hdf5_pure_core::FileSpaceSettings;
+///
+/// let managed = FileSpaceSettings::fsm_aggr().with_persistence(true);
+/// let settings: FileSpaceSettings = managed.into();
+/// assert_eq!(settings, managed.build());
+/// ```
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ManagedFileSpaceSettings(FileSpaceSettings);
+
+impl ManagedFileSpaceSettings {
+    /// Sets whether free-space managers persist their sections across file close.
+    #[must_use]
+    pub const fn with_persistence(mut self, persist: bool) -> Self {
+        self.0.persist = persist;
+        self
+    }
+
+    /// Sets the minimum free-section size, in bytes, for manager tracking.
+    ///
+    /// Accepts zero.
+    #[must_use]
+    pub const fn with_threshold(mut self, threshold: u64) -> Self {
+        self.0.threshold = ByteLength::new(threshold);
+        self
+    }
+
+    /// Sets the recorded page size, which affects allocation under [`FileSpaceStrategy::Page`].
+    #[must_use]
+    pub const fn with_page_size(mut self, size: FileSpacePageSize) -> Self {
+        self.0.page_size = size;
+        self
+    }
+
+    /// Returns the [`FileSpaceSettings`] with the values set so far.
+    #[must_use]
+    pub const fn build(self) -> FileSpaceSettings {
+        self.0
+    }
+}
+
+impl From<ManagedFileSpaceSettings> for FileSpaceSettings {
+    fn from(settings: ManagedFileSpaceSettings) -> Self {
+        settings.build()
     }
 }
 
@@ -255,10 +391,20 @@ impl FileSpaceInfo {
             Some(fields) => fields.page_size,
             None => FileSpacePageSize::DEFAULT,
         };
-        FileSpaceSettings::new(self.strategy)
-            .with_persistence(self.persist)
-            .with_threshold(self.threshold)
-            .with_page_size(page_size)
+        match self.strategy {
+            FileSpaceStrategy::FsmAggr => FileSpaceSettings::fsm_aggr()
+                .with_persistence(self.persist)
+                .with_threshold(self.threshold)
+                .with_page_size(page_size)
+                .build(),
+            FileSpaceStrategy::Page => FileSpaceSettings::page()
+                .with_persistence(self.persist)
+                .with_threshold(self.threshold)
+                .with_page_size(page_size)
+                .build(),
+            FileSpaceStrategy::Aggr => FileSpaceSettings::aggr().with_page_size(page_size),
+            FileSpaceStrategy::None => FileSpaceSettings::none().with_page_size(page_size),
+        }
     }
 }
 

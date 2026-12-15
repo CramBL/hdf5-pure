@@ -12,7 +12,7 @@
 
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::{File, FileBuilder, FileSpaceStrategy};
+use hdf5_pure::{File, FileBuilder};
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 
 use test_util_hdf5::assertion;
@@ -24,7 +24,7 @@ fn build(path: &std::path::Path, paged: bool) {
     let mut b = FileBuilder::new();
     if paged {
         b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_page_size(FileSpacePageSize::DEFAULT),
         );

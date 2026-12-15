@@ -355,9 +355,7 @@ fn metadata_only_page_space_keeps_one_compound_payload_request() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("metadata-only.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);
     let start = engine.append(&[13; 64]).unwrap();

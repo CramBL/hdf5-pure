@@ -29,7 +29,6 @@ use hdf5_pure::CompoundType;
 use hdf5_pure::CompoundTypeBuilder;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FixedPointType;
 use hdf5_pure::StringPadding;
 use hdf5_pure::StringType;
@@ -1267,9 +1266,7 @@ fn dense_attributes_resolve_committed_and_global_heap_references_through_relocat
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(4096).unwrap());
     if page {
-        builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-        );
+        builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     }
     builder.commit_datatype(
         "text",

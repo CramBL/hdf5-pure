@@ -17,6 +17,7 @@ use rstest::rstest;
 use test_util::file_space_info;
 use test_util::object_header;
 use test_util::widths::Widths;
+use test_util_hdf5::file_space;
 use test_util_hdf5::reader::ReadBackend;
 
 use crate::ContiguousStorage;
@@ -43,8 +44,9 @@ fn persistence_configuration_is_distinct_from_empty_sections(
 ) {
     let mut builder = FileBuilder::new();
     if let Some((strategy, persist)) = strategy {
-        builder
-            .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(persist));
+        builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(persist)
+        }));
     }
     let bytes = builder.finish().unwrap();
     let file = if streaming {
@@ -52,8 +54,9 @@ fn persistence_configuration_is_distinct_from_empty_sections(
     } else {
         File::from_bytes(bytes).unwrap()
     };
-    let settings = strategy
-        .map(|(strategy, persist)| FileSpaceSettings::new(strategy).with_persistence(persist));
+    let settings = strategy.map(|(strategy, persist)| {
+        file_space::build_settings(strategy, |managed| managed.with_persistence(persist))
+    });
     assert_eq!(file.file_space_settings().unwrap(), settings);
     assert_eq!(
         file.file_space_info().unwrap().is_some(),
@@ -98,7 +101,9 @@ fn reusable_space_stats_match_session_transitions(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("summary-state.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(persist));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(persist)
+    }));
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder
         .create_dataset("log")
@@ -165,7 +170,9 @@ fn stored_and_reusable_views_have_distinct_coordinates(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("free-sections.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true)
+    }));
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.create_dataset("a").with_i32_data(&[1; 100]);
     builder.create_dataset("b").with_i32_data(&[2; 400]);
@@ -233,9 +240,7 @@ fn reusable_sections_follow_commits_and_immediate_appends() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("session-timing.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder
         .create_dataset("log")
         .with_i32_data(&[1; 4_096])
@@ -336,7 +341,7 @@ fn assert_current_file_space_metadata(file: &File) -> u64 {
     );
     assert_eq!(
         file.file_space_settings().unwrap(),
-        Some(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true))
+        Some(FileSpaceSettings::fsm_aggr().with_persistence(true).build())
     );
     snapshot
         .superblock()
@@ -359,9 +364,7 @@ fn malformed_file_space_info_is_reported(
     #[values(false, true)] streaming: bool,
 ) {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("malformed-fsinfo.h5");
@@ -407,7 +410,7 @@ fn invalid_file_space_metadata_returns_the_format_error(
     #[values(false, true)] streaming: bool,
 ) {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr));
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
     builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
     let mut bytes = builder.finish().unwrap();
     let extension = usize::try_from(
@@ -456,7 +459,7 @@ fn an_extension_without_file_space_info_has_no_recorded_settings(
     #[values(false, true)] streaming: bool,
 ) {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr));
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
     let mut bytes = builder.finish().unwrap();
     let extension = usize::try_from(
         File::from_bytes(bytes.clone())
@@ -485,7 +488,7 @@ fn an_extension_without_file_space_info_has_no_recorded_settings(
 #[test]
 fn unreadable_extension_returns_a_source_error_without_preventing_dataset_reads() {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr));
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
     builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
     let bytes = builder.finish().unwrap();
     let extension = File::from_bytes(bytes.clone())
@@ -546,10 +549,10 @@ fn recorded_settings_match_the_writer_configuration(
     let page_size = FileSpacePageSize::try_from(page_size).unwrap();
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(strategy)
-            .with_persistence(persist)
-            .with_threshold(threshold)
-            .with_page_size(page_size),
+        file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(persist).with_threshold(threshold)
+        })
+        .with_page_size(page_size),
     );
     if userblock {
         builder.with_userblock(UserblockSize::try_from(8192).unwrap());
@@ -561,10 +564,10 @@ fn recorded_settings_match_the_writer_configuration(
     } else {
         File::from_bytes(bytes).unwrap()
     };
-    let expected = FileSpaceSettings::new(strategy)
-        .with_persistence(persist)
-        .with_threshold(threshold)
-        .with_page_size(page_size);
+    let expected = file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(persist).with_threshold(threshold)
+    })
+    .with_page_size(page_size);
     assert_eq!(file.file_space_settings().unwrap(), Some(expected));
     let info = file.file_space_info().unwrap().unwrap();
     assert_eq!(info.strategy(), expected.strategy());
@@ -584,9 +587,7 @@ fn corrupted_manager_checksums_return_the_decode_error(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("corrupt-manager-checksum.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.with_userblock(UserblockSize::try_from(512).unwrap());
     builder.create_dataset("a").with_i32_data(&[1; 100]);
     builder.create_dataset("b").with_i32_data(&[2; 400]);
@@ -665,7 +666,9 @@ fn relocated_sources_preserve_stored_section_coordinates(
     let relocated_path = directory.path().join("relocated-free-sections.h5");
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(u64::try_from(encoded_base).unwrap()).unwrap());
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true)
+    }));
     builder.create_dataset("a").with_i32_data(&[1; 100]);
     builder.create_dataset("b").with_i32_data(&[2; 400]);
     builder.create_dataset("c").with_i32_data(&[3; 100]);
@@ -679,7 +682,7 @@ fn relocated_sources_preserve_stored_section_coordinates(
     let expected_settings = original.file_space_settings().unwrap();
     assert_eq!(
         expected_settings,
-        Some(FileSpaceSettings::new(strategy).with_persistence(true))
+        Some(file_space::build_settings(strategy, |managed| managed.with_persistence(true)))
     );
     original.close().unwrap();
     assert!(expected.section_count() > 0);

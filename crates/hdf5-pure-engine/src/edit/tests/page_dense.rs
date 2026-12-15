@@ -157,7 +157,7 @@ fn engine() -> (tempfile::TempDir, WriteEngine, u64) {
     let page = FileSpacePageSize::try_from(PAGE).unwrap();
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(page),
     );

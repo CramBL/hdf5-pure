@@ -11,7 +11,6 @@ use crate::edit::WriteEngine;
 use crate::error::Error;
 use crate::file_lock::FileLocking;
 use crate::file_space_info::FileSpacePageSize;
-use crate::file_space_info::FileSpaceStrategy;
 use crate::object_path::ObjectPath;
 use crate::source::OriginalSource;
 
@@ -57,7 +56,7 @@ pub(super) fn gather_fixture(path: &std::path::Path, tables: usize, paged: bool)
     let mut b = FileBuilder::new();
     if paged {
         b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_page_size(FileSpacePageSize::try_from(16 * 1024).unwrap()),
         );

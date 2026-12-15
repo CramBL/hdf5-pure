@@ -5,7 +5,6 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpacePageSize;
-use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
@@ -20,6 +19,7 @@ use rstest::rstest;
 use test_util::allocation;
 use test_util::disk_log;
 use test_util::disk_log::DiskOp;
+use test_util_hdf5::file_space;
 
 use super::{AppendCursor, ReservationPlan};
 use crate::FileBuilder;
@@ -798,9 +798,10 @@ fn engine_with_page(
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.with_file_space_settings(
-        FileSpaceSettings::new(strategy)
-            .with_persistence(strategy == FileSpaceStrategy::Page)
-            .with_page_size(page_size),
+        file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(strategy == FileSpaceStrategy::Page)
+        })
+        .with_page_size(page_size),
     );
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);

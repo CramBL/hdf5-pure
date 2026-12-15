@@ -7,7 +7,6 @@ use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_engine::File;
@@ -96,10 +95,10 @@ impl PersistedImage {
     pub fn new(path: &Path, strategy: PersistedStrategy, threshold: u64) -> Self {
         let mut builder = FileBuilder::new();
         builder.with_file_space_settings(
-            FileSpaceSettings::new(match strategy {
-                PersistedStrategy::FsmAggr => FileSpaceStrategy::FsmAggr,
-                PersistedStrategy::Page => FileSpaceStrategy::Page,
-            })
+            match strategy {
+                PersistedStrategy::FsmAggr => FileSpaceSettings::fsm_aggr(),
+                PersistedStrategy::Page => FileSpaceSettings::page(),
+            }
             .with_persistence(true)
             .with_threshold(threshold),
         );

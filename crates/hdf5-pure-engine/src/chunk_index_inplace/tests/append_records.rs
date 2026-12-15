@@ -5,7 +5,6 @@ use std::path::Path;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
@@ -42,7 +41,7 @@ fn retry_records_all_referenced_ea_blocks(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("ea.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::None));
+    builder.with_file_space_settings(FileSpaceSettings::none());
     let dataset = builder
         .create_dataset("d")
         .with_i32_data(&(0..start).collect::<Vec<_>>())
@@ -233,7 +232,7 @@ fn replay_lossy_ea_append(
     let path = directory.path().join("lossy.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(1),
     );

@@ -48,7 +48,7 @@ The file's file-space strategy gates which edit operations a session supports:
 | File-space strategy | Staged edits + [`commit`](crate::File::commit) | Immediate append |
 | --- | --- | --- |
 | None recorded, or [`FsmAggr`](crate::FileSpaceStrategy::FsmAggr) with `persist = false` | Yes | Yes |
-| [`Aggr`](crate::FileSpaceStrategy::Aggr) / [`None`](crate::FileSpaceStrategy::None), with persistence ignored | Yes | Yes |
+| [`Aggr`](crate::FileSpaceStrategy::Aggr) / [`None`](crate::FileSpaceStrategy::None) | Yes | Yes |
 | [`FsmAggr`](crate::FileSpaceStrategy::FsmAggr) with `persist = true` | Yes: freed space is recorded on disk | Yes: managers rewritten at [`close`](crate::File::close) |
 | [`Page`](crate::FileSpaceStrategy::Page) with `persist = true` | Yes: page-aware commit, per-page-type managers rewritten | Yes: appends stay page-homogeneous |
 | [`Page`](crate::FileSpaceStrategy::Page) with `persist = false` | Yes, in fresh typed pages, with the restrictions below | Rejected |
