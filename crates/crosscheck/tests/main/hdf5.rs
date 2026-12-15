@@ -790,7 +790,8 @@ fn crosscheck_compound_f64_pairs() {
         .f64_field("real")
         .f64_field("imag")
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let pairs = [(1.0f64, 2.0f64), (3.0, 4.0), (5.0, 6.0)];
     let mut raw = Vec::new();
     for (r, i) in &pairs {
@@ -824,13 +825,15 @@ fn c_library_reads_explicit_offset_compound() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("padded_compound.h5");
 
-    let datatype = CompoundTypeBuilder::with_size(32)
-        .i8_field("0", 0)
-        .u64_field("1", 8)
-        .f32_field("2", 16)
-        .f64_field("3", 24)
-        .build()
-        .unwrap();
+    let datatype =
+        CompoundTypeBuilder::with_size(const { core::num::NonZeroU32::new(32).unwrap() })
+            .i8_field("0", 0)
+            .u64_field("1", 8)
+            .f32_field("2", 16)
+            .f64_field("3", 24)
+            .build()
+            .unwrap()
+            .into();
     let expected = [
         PaddedTuple(-4, 17, 2.5, -1.5),
         PaddedTuple(8, u64::MAX, -1.25, 6.25),
@@ -923,16 +926,17 @@ fn c_library_reads_nested_explicit_compound() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nested_compound.h5");
 
-    let inner = CompoundTypeBuilder::with_size(16)
+    let inner = CompoundTypeBuilder::with_size(const { core::num::NonZeroU32::new(16).unwrap() })
         .i8_field("0", 0)
         .u64_field("1", 8)
         .build()
         .unwrap();
-    let outer = CompoundTypeBuilder::with_size(24)
+    let outer = CompoundTypeBuilder::with_size(const { core::num::NonZeroU32::new(24).unwrap() })
         .field("0", 0, inner)
         .f32_field("1", 16)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let expected = [
         NestedOuter(NestedInner(-1, 100), 2.0),
         NestedOuter(NestedInner(6, 200), -3.0),

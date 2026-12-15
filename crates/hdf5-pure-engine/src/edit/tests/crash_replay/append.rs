@@ -55,7 +55,8 @@ fn append_keeps_the_published_extent_at_each_completed_write(
             .i32_field("count")
             .i32_field("difference")
             .build()
-            .unwrap();
+            .unwrap()
+            .into();
         dataset.with_compound_data(datatype, payload.encode(0..initial), initial as u64);
     } else {
         dataset.with_i32_data(&(0..initial).collect::<Vec<_>>());

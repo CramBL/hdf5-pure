@@ -3,6 +3,7 @@ use alloc::vec::Vec;
 use core::ffi::CStr;
 use core::num::NonZeroU32;
 
+use super::compound_builder::{CompoundTypeBuilder, ExplicitCompoundTypeBuilder};
 use super::compound_member::CompoundMember;
 use super::definition::Datatype;
 use super::member_name::DatatypeMemberName;
@@ -24,6 +25,22 @@ pub struct CompoundType {
 }
 
 impl CompoundType {
+    /// Starts a builder for a tightly packed compound datatype.
+    ///
+    /// Equivalent to [`CompoundTypeBuilder::new`].
+    #[must_use]
+    pub const fn builder() -> CompoundTypeBuilder {
+        CompoundTypeBuilder::new()
+    }
+
+    /// Starts a builder for a compound datatype with an explicit element size and field offsets.
+    ///
+    /// Equivalent to [`CompoundTypeBuilder::with_size`].
+    #[must_use]
+    pub const fn with_size(size: NonZeroU32) -> ExplicitCompoundTypeBuilder {
+        CompoundTypeBuilder::with_size(size)
+    }
+
     /// Constructs a compound datatype with the supplied element size and members.
     ///
     /// Member bounds and overlaps are checked using the minimum two-byte offset width for any
@@ -93,6 +110,19 @@ impl CompoundType {
     #[must_use]
     pub fn members(&self) -> &[CompoundMember] {
         &self.members
+    }
+
+    pub(super) fn from_checked_parts(
+        size: NonZeroU32,
+        members: Vec<CompoundMember>,
+    ) -> Result<Self, FormatError> {
+        if u16::try_from(members.len()).is_err() {
+            return Err(FormatError::ValueTooLargeForRepresentation {
+                value: members.len() as u64,
+                target: "u16",
+            });
+        }
+        Ok(Self { size, members })
     }
 }
 
@@ -230,7 +260,7 @@ struct MemberExtent {
     index: usize,
 }
 
-fn check_unique_member_names(members: &[CompoundMember]) -> Result<(), FormatError> {
+pub(super) fn check_unique_member_names(members: &[CompoundMember]) -> Result<(), FormatError> {
     let mut names = BTreeSet::new();
     for member in members {
         if !names.insert(member.name().as_bytes()) {

@@ -109,7 +109,7 @@ impl H5Compound for ArrayRecord {
 }
 
 fn array_compound(order: DatatypeByteOrder) -> Datatype {
-    CompoundTypeBuilder::with_size(16)
+    CompoundTypeBuilder::with_size(const { core::num::NonZeroU32::new(16).unwrap() })
         .field(
             "arr",
             0,
@@ -123,4 +123,5 @@ fn array_compound(order: DatatypeByteOrder) -> Datatype {
         )
         .build()
         .unwrap()
+        .into()
 }

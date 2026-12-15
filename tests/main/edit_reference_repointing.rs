@@ -239,7 +239,7 @@ fn a_reference_inside_a_compound_element_is_repointed() {
     };
     let mut element = address.to_le_bytes().to_vec();
     element.extend_from_slice(&7i32.to_le_bytes());
-    let compound = CompoundTypeBuilder::with_size(12)
+    let compound = CompoundTypeBuilder::with_size(const { NonZeroU32::new(12).unwrap() })
         .field(
             "target",
             0,
@@ -256,7 +256,8 @@ fn a_reference_inside_a_compound_element_is_repointed() {
             ),
         )
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     {
         let session = File::open_rw(&path).unwrap();
         session

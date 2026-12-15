@@ -99,11 +99,12 @@ fn primitive_and_compound_produced_datasets_match_materialized_bytes_across_fina
     let complex_pairs: Vec<(f64, f64)> = (0..11)
         .map(|i| (i as f64 * 1.25, -(i as f64) * 0.75))
         .collect();
-    let complex_dt = CompoundTypeBuilder::new()
+    let complex_dt: Datatype = CompoundTypeBuilder::new()
         .f64_field("real")
         .f64_field("imag")
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
 
     let mut materialized = FileBuilder::new();
     materialized
@@ -573,16 +574,18 @@ fn with_data_producer_rejects_non_self_contained_datatypes_without_callbacks() {
         const { NonZeroU32::new(12).unwrap() },
         ReferenceKind::DatasetRegion,
     ));
-    let compound_vl = CompoundTypeBuilder::new()
+    let compound_vl: Datatype = CompoundTypeBuilder::new()
         .i32_field("id")
         .field("text", vl_string.clone())
         .build()
-        .unwrap();
-    let compound_ref = CompoundTypeBuilder::new()
+        .unwrap()
+        .into();
+    let compound_ref: Datatype = CompoundTypeBuilder::new()
         .i32_field("id")
         .field("ptr", obj_ref.clone())
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let array_vl = Datatype::Array(ArrayType::new(compound_vl.clone(), vec![2]).unwrap());
     let array_ref = Datatype::Array(ArrayType::new(region_ref.clone(), vec![2]).unwrap());
 

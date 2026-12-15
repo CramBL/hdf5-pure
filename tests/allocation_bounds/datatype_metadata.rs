@@ -273,14 +273,12 @@ fn compound_bounds_errors_copy_the_rejected_name_once(
 #[test]
 fn explicit_compound_build_reuses_the_member_storage() {
     let count = 256;
-    let mut builder = CompoundTypeBuilder::with_size(count);
+    let mut builder = CompoundTypeBuilder::with_size(core::num::NonZeroU32::new(count).unwrap());
     for offset in 0..count {
         builder = builder.u8_field(format!("m{offset}"), u64::from(offset));
     }
-    let (datatype, measured) = allocation::measure("explicit_compound_build", || builder.build());
-    let Datatype::Compound(compound) = datatype.unwrap() else {
-        panic!("expected a compound datatype");
-    };
+    let (compound, measured) = allocation::measure("explicit_compound_build", || builder.build());
+    let compound = compound.unwrap();
     assert_eq!(compound.size().get(), count);
     assert_eq!(compound.members().len(), usize::try_from(count).unwrap());
     assert_eq!(measured.live_bytes, 0, "{measured}");
@@ -402,7 +400,9 @@ impl Shape {
                 Datatype::Array(hdf5_pure::ArrayType::new(base, vec![1]).unwrap())
             }),
             Self::Compound(width) => {
-                let mut builder = CompoundTypeBuilder::with_size(u32::try_from(width * 4).unwrap());
+                let mut builder = CompoundTypeBuilder::with_size(
+                    core::num::NonZeroU32::new(u32::try_from(width * 4).unwrap()).unwrap(),
+                );
                 for index in 0..width {
                     builder = builder.field(
                         format!("field{index:04}"),
@@ -410,7 +410,7 @@ impl Shape {
                         Datatype::i32(),
                     );
                 }
-                builder.build().unwrap()
+                builder.build().unwrap().into()
             }
         }
     }

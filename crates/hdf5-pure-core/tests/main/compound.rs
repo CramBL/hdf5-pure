@@ -1,8 +1,9 @@
 use core::num::NonZeroU32;
 
 use hdf5_pure_core::{
-    CompoundMember, CompoundType, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
-    FloatingPointType, FormatError, H5Compound, H5CompoundField, VlenStringReadOptions,
+    CompoundMember, CompoundType, CompoundTypeBuilder, Datatype, DatatypeByteOrder,
+    DatatypeMemberName, FixedPointType, FloatingPointType, FormatError, H5Compound,
+    H5CompoundField, OffsetWidth, OpaqueType, VariableLengthType, VlenStringReadOptions,
 };
 
 #[test]
@@ -111,4 +112,153 @@ fn vlen_string_read_options_defaults_and_limits_round_trip() {
         .with_max_payload_bytes(1024);
     assert_eq!(bounded.max_elements(), Some(16));
     assert_eq!(bounded.max_payload_bytes(), Some(1024));
+}
+
+#[test]
+fn compound_type_builder_rejects_duplicate_field_names() {
+    let err = CompoundType::builder()
+        .i32_field("x")
+        .f64_field("x")
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        err,
+        FormatError::DuplicateCompoundField(DatatypeMemberName::from(c"x"))
+    );
+}
+
+#[test]
+fn compound_type_builder_rejects_offset_overflow_past_u32() {
+    let max_field = OpaqueType::untagged(const { NonZeroU32::new(u32::MAX).unwrap() });
+    let err = CompoundType::builder()
+        .field("first", max_field)
+        .u8_field("overflow")
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        err,
+        FormatError::ValueTooLargeForRepresentation {
+            value: u64::from(u32::MAX) + 1,
+            target: "u32",
+        }
+    );
+}
+
+#[test]
+fn compound_type_builder_packs_vlen_fields_for_selected_offset_width() {
+    let vlen = VariableLengthType::sequence(Datatype::u8());
+    let builder = CompoundTypeBuilder::default()
+        .field("id", FixedPointType::i32())
+        .field("items", vlen)
+        .field("tail", FloatingPointType::f64());
+
+    let four_byte = builder
+        .clone()
+        .build_for_offset_width(OffsetWidth::Four)
+        .unwrap();
+    assert_eq!(four_byte.size().get(), 4 + 12 + 8);
+    assert_eq!(
+        four_byte
+            .members()
+            .iter()
+            .map(CompoundMember::byte_offset)
+            .collect::<Vec<_>>(),
+        vec![0, 4, 16]
+    );
+
+    let eight_byte = builder.build().unwrap();
+    assert_eq!(eight_byte.size().get(), 4 + 16 + 8);
+    assert_eq!(
+        eight_byte
+            .members()
+            .iter()
+            .map(CompoundMember::byte_offset)
+            .collect::<Vec<_>>(),
+        vec![0, 4, 20]
+    );
+}
+
+#[test]
+fn explicit_compound_builder_checks_vlen_bounds_for_selected_offset_width() {
+    let vlen = VariableLengthType::sequence(Datatype::u8());
+    let builder = CompoundType::with_size(const { NonZeroU32::new(16).unwrap() })
+        .field("id", 0, FixedPointType::i32())
+        .field("items", 4, vlen);
+
+    let four_byte = builder
+        .clone()
+        .build_for_offset_width(OffsetWidth::Four)
+        .unwrap();
+    assert_eq!(four_byte.size().get(), 16);
+    assert_eq!(four_byte.members()[1].byte_offset(), 4);
+
+    let err = builder.build().unwrap_err();
+    assert_eq!(
+        err,
+        FormatError::CompoundFieldOutOfBounds {
+            name: DatatypeMemberName::from(c"items"),
+            offset: 4,
+            field_size: 16,
+            compound_size: 16,
+        }
+    );
+}
+
+#[test]
+fn explicit_compound_builder_reports_errors_in_declaration_order() {
+    let nul_first = CompoundType::with_size(const { NonZeroU32::new(8).unwrap() })
+        .field(b"bad\0name", 0, FixedPointType::u32())
+        .field("out_of_bounds", 6, FixedPointType::u32())
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        nul_first,
+        FormatError::DatatypeMemberNameContainsNul { index: 3 }
+    );
+
+    let bounds_first = CompoundType::with_size(const { NonZeroU32::new(8).unwrap() })
+        .field("out_of_bounds", 6, FixedPointType::u32())
+        .field(b"bad\0name", 0, FixedPointType::u32())
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        bounds_first,
+        FormatError::CompoundFieldOutOfBounds {
+            name: DatatypeMemberName::from(c"out_of_bounds"),
+            offset: 6,
+            field_size: 4,
+            compound_size: 8,
+        }
+    );
+
+    let nul_between_valid_fields = CompoundType::with_size(const { NonZeroU32::new(12).unwrap() })
+        .u32_field("first", 0)
+        .u32_field(b"mid\0", 4)
+        .u32_field("last", 8)
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        nul_between_valid_fields,
+        FormatError::DatatypeMemberNameContainsNul { index: 3 }
+    );
+}
+
+#[test]
+fn compound_builders_accept_nested_compound_and_implement_debug() {
+    let inner = CompoundType::builder()
+        .field("a", FixedPointType::u16())
+        .field("b", FixedPointType::u16())
+        .build()
+        .unwrap();
+    let packed_builder = CompoundType::builder().field("inner", inner.clone());
+    assert!(!format!("{packed_builder:?}").is_empty());
+    let packed = packed_builder.build().unwrap();
+    assert_eq!(packed.size().get(), 4);
+
+    let explicit_builder =
+        CompoundType::with_size(const { NonZeroU32::new(8).unwrap() }).field("inner", 4, inner);
+    assert!(!format!("{explicit_builder:?}").is_empty());
+    let explicit = explicit_builder.build().unwrap();
+    assert_eq!(explicit.size().get(), 8);
+    assert_eq!(explicit.members()[0].byte_offset(), 4);
 }

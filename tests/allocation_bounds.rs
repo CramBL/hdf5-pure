@@ -2556,12 +2556,13 @@ fn prepared_attribute_body_allocates_only_for_owned_output(
 fn writing_a_large_referenced_datatype_has_bounded_allocations() {
     const MEMBER_COUNT: u32 = 512;
     const BYTE_BUDGET: u64 = 325 * 1024;
-    let datatype = (0..MEMBER_COUNT)
+    let datatype: Datatype = (0..MEMBER_COUNT)
         .fold(CompoundTypeBuilder::new(), |builder, index| {
             builder.u32_field(format!("record_member_with_a_long_name_{index:03}"))
         })
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let data: Vec<_> = (0..MEMBER_COUNT).flat_map(u32::to_le_bytes).collect();
     let mut builder = FileBuilder::new();
     builder.commit_datatype("schema", datatype.clone());

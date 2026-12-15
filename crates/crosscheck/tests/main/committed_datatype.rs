@@ -1552,7 +1552,7 @@ struct NestedRecord {
 #[cfg(target_endian = "little")]
 fn nested_record_type() -> Datatype {
     let inner = Datatype::Array(ArrayType::new(Datatype::i32(), vec![2]).unwrap());
-    CompoundTypeBuilder::with_size(20)
+    CompoundTypeBuilder::with_size(const { core::num::NonZeroU32::new(20).unwrap() })
         .field(
             "values",
             0,
@@ -1561,6 +1561,7 @@ fn nested_record_type() -> Datatype {
         .field("tail", 16, Datatype::i32())
         .build()
         .unwrap()
+        .into()
 }
 
 #[cfg(target_endian = "little")]
