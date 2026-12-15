@@ -964,7 +964,7 @@ impl WriteEngine {
         gathered: bool,
         barriers: &Arc<Mutex<Vec<BarrierRecord>>>,
     ) -> Self {
-        let mut engine = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+        let mut engine = Self::open_imaged(path, FileLocking::Enabled, |handle, len| {
             let inner = BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,

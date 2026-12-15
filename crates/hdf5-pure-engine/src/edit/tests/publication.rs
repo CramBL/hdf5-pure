@@ -793,7 +793,7 @@ fn open_rejection_precedes_image_construction() {
 
     for path in [&flagged, &ancient] {
         let built = std::cell::Cell::new(false);
-        let err = match WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |h, len| {
+        let err = match WriteEngine::open_imaged(path, FileLocking::Enabled, |h, len| {
             built.set(true);
             Ok(WriteEngine::handle_image(
                 h,

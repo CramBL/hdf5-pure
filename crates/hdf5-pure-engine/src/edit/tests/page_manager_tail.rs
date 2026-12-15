@@ -636,7 +636,7 @@ fn a_page_publication_reads_each_protected_extension_chunk_once() {
     fragmented_page_file(&path, FragmentedSections::Continued);
     let reads = Arc::new(AtomicU64::new(0));
     let calls = Arc::new(AtomicU64::new(0));
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
+    let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
         let image = WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled());
         Ok(Box::new(
             CountingImage::new(image, reads.clone(), Arc::default()).with_read_calls(calls.clone()),

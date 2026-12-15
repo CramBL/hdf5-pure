@@ -205,7 +205,7 @@ fn open_counted(path: &Path, budget: usize) -> (File, Reads) {
     let reads = Reads::default();
     let mut engine = WriteEngine::open_prepared(
         path,
-        Some(FileLocking::Enabled),
+        FileLocking::Enabled,
         PersistedFreeSpacePolicy::Tolerant,
         |file, length| {
             let image = WriteEngine::handle_image(file, length, MetadataCacheConfig::disabled());

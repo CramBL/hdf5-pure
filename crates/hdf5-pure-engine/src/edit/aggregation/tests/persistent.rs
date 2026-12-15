@@ -231,7 +231,7 @@ fn persistent_settlement_failure_preserves_publication_order(
     write_file(&path, 0);
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
+    let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
         Ok(Box::new(FailingImage {
             inner: BufferedStorage::new(
                 LoggedStore::new(handle),
@@ -349,7 +349,7 @@ fn ownership_publication_failure_preserves_known_free_space(
     write_file(&path, 0);
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
+    let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
         Ok(Box::new(FailingImage {
             inner: BufferedStorage::new(
                 LoggedStore::new(handle),
@@ -421,7 +421,7 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
     write_file(&path, 0);
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
+    let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
         Ok(Box::new(FailingImage {
             inner: BufferedStorage::new(
                 LoggedStore::new(handle),

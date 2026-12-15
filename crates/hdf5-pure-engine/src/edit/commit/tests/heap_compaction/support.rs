@@ -225,7 +225,7 @@ pub(super) fn open_unbuffered(
     path: &Path,
     build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
 ) -> File {
-    let mut engine = WriteEngine::open_imaged(path, Some(FileLocking::Disabled), build).unwrap();
+    let mut engine = WriteEngine::open_imaged(path, FileLocking::Disabled, build).unwrap();
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();

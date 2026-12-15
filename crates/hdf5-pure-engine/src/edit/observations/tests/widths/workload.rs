@@ -357,7 +357,7 @@ fn open_counted(
 ) -> File {
     let mut engine = WriteEngine::open_imaged_with_policy(
         path,
-        Some(FileLocking::Enabled),
+        FileLocking::Enabled,
         PersistedFreeSpacePolicy::Strict,
         |handle, len| {
             Ok(Box::new(

@@ -138,10 +138,20 @@ impl FileInner {
     /// `properties` (its [`FileLocking`](crate::file_lock::FileLocking) policy governs the OS file
     /// lock held for the file's life, and its chunk cache is the file-wide default).
     fn open_rw<P: AsRef<Path>>(path: P, properties: FileAccessProperties) -> Result<Self, Error> {
+        let file = file_lock::open_exclusive(path.as_ref(), properties.locking)?;
+        Self::edit_locked(file, path.as_ref(), properties)
+    }
+
+    /// Opens an editing session on `file`, to which the caller has applied the locking policy.
+    fn edit_locked(
+        file: FileBackend,
+        path: &Path,
+        properties: FileAccessProperties,
+    ) -> Result<Self, Error> {
         let session = WriteEngine::open_rw_prepared(
-            path.as_ref(),
+            file,
+            path,
             properties.metadata_cache,
-            properties.locking,
             properties.persisted_free_space_policy,
         )?;
         Self::from_opening_session(session, properties)
@@ -181,7 +191,8 @@ impl FileInner {
             ));
         }
         let session = WriteEngine::open_swmr_prepared(
-            path,
+            FileBackend::open_rw(path.as_ref())?,
+            path.as_ref(),
             properties.metadata_cache,
             properties.sync_policy,
         )?;

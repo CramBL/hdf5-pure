@@ -360,7 +360,7 @@ pub(in crate::edit) fn open_counted_engine_with_bytes(
     bytes: Arc<AtomicU64>,
 ) -> (WriteEngine, Arc<AtomicU64>) {
     let calls = Arc::new(AtomicU64::new(0));
-    let engine = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+    let engine = WriteEngine::open_imaged(path, FileLocking::Enabled, |handle, len| {
         Ok(Box::new(
             CountingImage::new(
                 WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled()),
@@ -382,7 +382,7 @@ pub(in crate::edit) fn open_counted_engine_with_bytes(
 ///
 /// Panics if the fixture cannot be opened for editing.
 pub(crate) fn open_observed_engine(path: &Path, reads: Arc<Mutex<Vec<FileRange>>>) -> WriteEngine {
-    let mut session = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+    let mut session = WriteEngine::open_imaged(path, FileLocking::Enabled, |handle, len| {
         let image = WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled());
         Ok(Box::new(
             CountingImage::new(image, Arc::default(), Arc::default()).with_read_ranges(reads),

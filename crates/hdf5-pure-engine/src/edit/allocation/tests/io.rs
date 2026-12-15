@@ -307,7 +307,7 @@ fn open(
     failure: Failure,
     events: &Arc<Mutex<Vec<Event>>>,
 ) -> WriteEngine {
-    let mut engine = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+    let mut engine = WriteEngine::open_imaged(path, FileLocking::Enabled, |handle, len| {
         let inner = BufferedStorage::new(
             LoggedStore::new(handle),
             len,
