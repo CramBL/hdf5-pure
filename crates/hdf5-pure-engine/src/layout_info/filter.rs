@@ -255,6 +255,7 @@ pub enum FilterId {
 
 impl FilterId {
     /// Returns the identifier encoded in the filter pipeline message.
+    #[must_use]
     pub const fn get(self) -> u16 {
         match self {
             Self::Deflate => FILTER_DEFLATE,
@@ -270,7 +271,8 @@ impl FilterId {
     }
 
     /// Returns the registered filter name, or [`None`] for [`Custom`](Self::Custom).
-    pub(super) fn name(self) -> Option<&'static str> {
+    #[must_use]
+    pub const fn name(self) -> Option<&'static str> {
         Some(match self {
             Self::Deflate => "deflate",
             Self::Shuffle => "shuffle",
@@ -315,6 +317,7 @@ pub struct CustomFilterId(u16);
 
 impl CustomFilterId {
     /// Returns the identifier encoded in the filter pipeline message.
+    #[must_use]
     pub const fn get(self) -> u16 {
         self.0
     }
