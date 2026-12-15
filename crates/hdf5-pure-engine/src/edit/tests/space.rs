@@ -179,7 +179,7 @@ fn strict_persisted_failure_precedes_image_construction() {
     let built = std::cell::Cell::new(false);
     let Err(error) = WriteEngine::open_imaged_with_policy(
         &path,
-        Some(FileLocking::Enabled),
+        FileLocking::Enabled,
         PersistedFreeSpacePolicy::Strict,
         |handle, len| {
             built.set(true);

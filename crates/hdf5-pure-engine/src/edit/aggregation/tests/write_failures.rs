@@ -136,20 +136,19 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
     builder.create_dataset("keep").with_i32_data(&[41]);
     builder.write(&path).unwrap();
-    let mut engine =
-        WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, length| {
-            Ok(Box::new(TransientPublicationImage {
-                inner: BufferedStorage::new(
-                    LoggedStore::new(handle),
-                    length,
-                    MetadataCacheConfig::disabled(),
-                ),
-                failure,
-                publication_written: false,
-                failed: false,
-            }))
-        })
-        .unwrap();
+    let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, length| {
+        Ok(Box::new(TransientPublicationImage {
+            inner: BufferedStorage::new(
+                LoggedStore::new(handle),
+                length,
+                MetadataCacheConfig::disabled(),
+            ),
+            failure,
+            publication_written: false,
+            failed: false,
+        }))
+    })
+    .unwrap();
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();

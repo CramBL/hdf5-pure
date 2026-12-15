@@ -246,7 +246,7 @@ fn failed_partial_descriptor_batch_preserves_prior_references() {
 
     let expected = FormatError::Source("injected descriptor read failure".into());
     let fault = expected.clone();
-    let engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
+    let engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
         Ok(Box::new(
             CountingImage::new(
                 WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled()),

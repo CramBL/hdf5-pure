@@ -92,6 +92,18 @@ pub fn acquire_exclusive(
         .map_err(|error| map_lock_error(error, path))
 }
 
+/// Opens `path` for reading and writing, and locks it as [`acquire_exclusive`] does.
+///
+/// # Errors
+///
+/// Returns [`Error::Io`] if opening `path` fails, or the errors of [`acquire_exclusive`].
+#[cfg(feature = "fs")]
+pub fn open_exclusive(path: &Path, requested: FileLocking) -> Result<FileBackend, Error> {
+    let file = FileBackend::open_rw(path).map_err(Error::Io)?;
+    acquire_exclusive(&file, requested, path)?;
+    Ok(file)
+}
+
 #[cfg(feature = "fs")]
 fn map_lock_error(error: LockError, path: &Path) -> Error {
     match error {
@@ -358,10 +370,9 @@ pub fn check_status_flags(
 /// documented by `File::clear_status_flags`.
 #[cfg(feature = "fs")]
 pub fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
-    let mut file = FileBackend::open_rw(path).map_err(Error::Io)?;
     // With locking enabled, a conflicting lock prevents clearing flags. A SWMR writer runs
     // without a lock, so the caller must ensure that it has stopped.
-    acquire_exclusive(&file, FileLocking::Enabled, path)?;
+    let mut file = open_exclusive(path, FileLocking::Enabled)?;
     let len = file.refresh_len().map_err(Error::Io)?;
     let probe = ProbingSource::new(&file, len);
     let LocatedSuperblock {

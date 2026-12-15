@@ -1,8 +1,9 @@
 //! Filesystem-backed [`WriteEngine`] opening methods.
 //!
-//! These constructors open a [`FileBackend`] at a [`Path`], acquire any requested OS advisory lock
-//! through [`file_lock`], and delegate metadata parsing and session setup to
-//! [`WriteEngine::open_prepared_storage`].
+//! The path constructors open a [`FileBackend`] at a [`Path`] and acquire any requested OS advisory
+//! lock through [`file_lock`]. [`WriteEngine::open_rw_prepared`] and
+//! [`WriteEngine::open_swmr_prepared`] take a [`FileBackend`] that the caller has opened. All of
+//! them delegate metadata parsing and session setup to [`WriteEngine::open_prepared_storage`].
 
 use alloc::boxed::Box;
 #[cfg(test)]
@@ -25,7 +26,9 @@ use super::PersistedFreeSpacePolicy;
 use super::SyncPolicy;
 use super::WriteEngine;
 use crate::error::Error;
-use crate::file_lock::{self, FileLocking};
+use crate::file_lock;
+#[cfg(any(test, doc))]
+use crate::file_lock::FileLocking;
 #[cfg(test)]
 use crate::image::CountingImage;
 #[cfg(test)]
@@ -58,7 +61,7 @@ impl WriteEngine {
     /// `open_imaged`.
     #[cfg(any(test, doc))]
     pub fn open_with_locking<P: AsRef<Path>>(path: P, locking: FileLocking) -> Result<Self, Error> {
-        Self::open_imaged(path.as_ref(), Some(locking), |handle, len| {
+        Self::open_imaged(path.as_ref(), locking, |handle, len| {
             Ok(Self::handle_image(
                 handle,
                 len,
@@ -81,7 +84,7 @@ impl WriteEngine {
     ) -> Result<OpeningSession, Error> {
         Self::open_prepared(
             path,
-            Some(FileLocking::Enabled),
+            FileLocking::Enabled,
             PersistedFreeSpacePolicy::Strict,
             |handle, len| {
                 Ok(Box::new(
@@ -108,7 +111,7 @@ impl WriteEngine {
         failure: PagePublicationFailure,
         gathered: bool,
     ) -> Result<Self, Error> {
-        let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+        let mut session = Self::open_imaged(path, FileLocking::Enabled, |handle, len| {
             let inner = BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
@@ -145,7 +148,7 @@ impl WriteEngine {
     /// Returns the acquisition, metadata, and backing errors of [`open_imaged`](Self::open_imaged).
     #[cfg(test)]
     pub(crate) fn open_torn_writes(path: &Path, fails: Range<u64>) -> Result<Self, Error> {
-        Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+        Self::open_imaged(path, FileLocking::Enabled, |handle, len| {
             Ok(Box::new(TornWriteImage::new(
                 BufferedStorage::new(
                     LoggedStore::new(handle),
@@ -171,7 +174,7 @@ impl WriteEngine {
         path: &Path,
         read_bytes: Arc<AtomicU64>,
     ) -> Result<Self, Error> {
-        let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+        let mut session = Self::open_imaged(path, FileLocking::Enabled, |handle, len| {
             Ok(Box::new(CountingImage::new(
                 Self::handle_image(handle, len, MetadataCacheConfig::disabled()),
                 read_bytes,
@@ -198,7 +201,7 @@ impl WriteEngine {
         policy: SyncPolicy,
         syncs: Arc<AtomicU64>,
     ) -> Result<Self, Error> {
-        let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+        let mut session = Self::open_imaged(path, FileLocking::Enabled, |handle, len| {
             Ok(Box::new(CountingImage::new(
                 Self::handle_image(handle, len, MetadataCacheConfig::disabled()),
                 Arc::default(),
@@ -226,24 +229,30 @@ impl WriteEngine {
         locking: FileLocking,
         policy: PersistedFreeSpacePolicy,
     ) -> Result<Self, Error> {
-        Self::open_rw_prepared(path, cache, locking, policy).map(OpeningSession::into_engine)
+        let file = file_lock::open_exclusive(path, locking)?;
+        Self::open_rw_prepared(file, path, cache, policy).map(OpeningSession::into_engine)
     }
 
     /// Opens a handle-backed writable session with pending extension facts.
     ///
+    /// The caller has applied the locking policy to `file`.
+    ///
     /// # Errors
     ///
-    /// Returns acquisition, metadata, and backing errors from
-    /// [`open_prepared`](Self::open_prepared).
+    /// Returns the metadata and backing errors of [`open_prepared`](Self::open_prepared).
     pub(crate) fn open_rw_prepared(
+        file: FileBackend,
         path: &Path,
         cache: MetadataCacheConfig,
-        locking: FileLocking,
         policy: PersistedFreeSpacePolicy,
     ) -> Result<OpeningSession, Error> {
-        let mut opened = Self::open_prepared(path, Some(locking), policy, |handle, len| {
-            Ok(Self::handle_image(handle, len, cache))
-        })?;
+        let mut opened = Self::open_prepared_file(
+            file,
+            path,
+            policy,
+            OpeningBuffering::OperationGathered,
+            |handle, len| Ok(Self::handle_image(handle, len, cache)),
+        )?;
         opened.session.batched_appends = true;
         Ok(opened)
     }
@@ -262,13 +271,19 @@ impl WriteEngine {
         path: P,
         sync_policy: SyncPolicy,
     ) -> Result<Self, Error> {
-        Self::open_swmr_prepared(path, MetadataCacheConfig::default(), sync_policy)
-            .map(OpeningSession::into_engine)
+        let path = path.as_ref();
+        Self::open_swmr_prepared(
+            FileBackend::open_rw(path)?,
+            path,
+            MetadataCacheConfig::default(),
+            sync_policy,
+        )
+        .map(OpeningSession::into_engine)
     }
 
     /// Opens a bounded SWMR writer and invalidates opening facts before writing status flags.
     ///
-    /// Disables OS locking and reads through positioned I/O with `cache`. Leaves
+    /// Leaves `file` unlocked and reads through positioned I/O with `cache`. Leaves
     /// [`batched_appends`](Self::batched_appends) disabled so each append call publishes in one
     /// step. Reader construction reads shared-message metadata after the flag write.
     ///
@@ -278,15 +293,18 @@ impl WriteEngine {
     /// no userblock, no persisted free space, and no nonpersistent PAGE allocation. Returns
     /// opening errors from [`open_prepared`](Self::open_prepared) and publication errors from
     /// [`set_consistency_flags`](Self::set_consistency_flags).
-    pub(crate) fn open_swmr_prepared<P: AsRef<Path>>(
-        path: P,
+    pub(crate) fn open_swmr_prepared(
+        file: FileBackend,
+        path: &Path,
         cache: MetadataCacheConfig,
         sync_policy: SyncPolicy,
     ) -> Result<OpeningSession, Error> {
-        let mut opened = Self::open_prepared(
-            path.as_ref(),
-            None,
+        // Gathered writes could reach a concurrent SWMR reader out of order.
+        let mut opened = Self::open_prepared_file(
+            file,
+            path,
             PersistedFreeSpacePolicy::Tolerant,
+            OpeningBuffering::Unbuffered,
             |handle, len| Ok(Self::handle_image(handle, len, cache)),
         )?;
         let session = &mut opened.session;
@@ -351,10 +369,10 @@ impl WriteEngine {
     #[cfg(any(test, doc))]
     pub(super) fn open_imaged(
         path: &Path,
-        lock: Option<FileLocking>,
+        locking: FileLocking,
         build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
     ) -> Result<Self, Error> {
-        Self::open_imaged_with_policy(path, lock, PersistedFreeSpacePolicy::Tolerant, build)
+        Self::open_imaged_with_policy(path, locking, PersistedFreeSpacePolicy::Tolerant, build)
     }
 
     /// Parses opening metadata before constructing the editing image.
@@ -375,11 +393,11 @@ impl WriteEngine {
     #[cfg(any(test, doc))]
     pub(super) fn open_imaged_with_policy(
         path: &Path,
-        lock: Option<FileLocking>,
+        locking: FileLocking,
         policy: PersistedFreeSpacePolicy,
         build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
     ) -> Result<Self, Error> {
-        Self::open_prepared(path, lock, policy, build).map(OpeningSession::into_engine)
+        Self::open_prepared(path, locking, policy, build).map(OpeningSession::into_engine)
     }
 
     /// Parses opening metadata before constructing the editing image and pending handoff.
@@ -397,25 +415,29 @@ impl WriteEngine {
     /// a strict manager read or parse failure. Returns [`Error::Format`] for invalid opening
     /// metadata or address arithmetic. Other failures are the errors of `build` and backing
     /// configuration.
+    #[cfg(any(test, doc))]
     pub(super) fn open_prepared(
         path: &Path,
-        lock: Option<FileLocking>,
+        locking: FileLocking,
         policy: PersistedFreeSpacePolicy,
         build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
     ) -> Result<OpeningSession, Error> {
-        let file = FileBackend::open_rw(path).map_err(Error::Io)?;
-        // Acquire the exclusive lock before reading or mutating. The retained `file` holds it for
-        // the session's life.
-        if let Some(policy) = lock {
-            file_lock::acquire_exclusive(&file, policy, path)?;
-        }
-        // Gather writes only for non-SWMR sessions. `lock = None` is the SWMR writer, whose
-        // concurrent readers observe the order its writes become visible in.
-        let buffering = if lock.is_some() {
-            OpeningBuffering::OperationGathered
-        } else {
-            OpeningBuffering::Unbuffered
-        };
+        Self::open_prepared_file(
+            file_lock::open_exclusive(path, locking)?,
+            path,
+            policy,
+            OpeningBuffering::OperationGathered,
+            build,
+        )
+    }
+
+    fn open_prepared_file(
+        file: FileBackend,
+        path: &Path,
+        policy: PersistedFreeSpacePolicy,
+        buffering: OpeningBuffering,
+        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
+    ) -> Result<OpeningSession, Error> {
         Self::open_prepared_storage(
             file,
             file_lock::OpenTarget::path(path),

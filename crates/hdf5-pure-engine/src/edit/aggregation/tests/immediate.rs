@@ -305,7 +305,7 @@ fn failed_immediate_append_preserves_consumed_space(
     let header = state.ea_addr.get() + HEADER_STATISTICS_OFFSET;
     let dimension = state.dimension_offset();
     drop(engine);
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
+    let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
         Ok(Box::new(FailureImage {
             inner: BufferedStorage::new(
                 LoggedStore::new(handle),
@@ -409,7 +409,7 @@ fn failed_commit_restores_spare_returned_during_refill() {
     let path = directory.path().join("failed_refill.h5");
     FileBuilder::new().write(&path).unwrap();
     let start = std::fs::metadata(&path).unwrap().len();
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
+    let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
         Ok(Box::new(FailureImage {
             inner: BufferedStorage::new(
                 LoggedStore::new(handle),

@@ -31,7 +31,7 @@ fn strict_persisted_later_failure_precedes_allocator_construction() {
     let built = std::cell::Cell::new(false);
     let Err(error) = WriteEngine::open_imaged_with_policy(
         &path,
-        Some(FileLocking::Enabled),
+        FileLocking::Enabled,
         PersistedFreeSpacePolicy::Strict,
         |handle, len| {
             built.set(true);

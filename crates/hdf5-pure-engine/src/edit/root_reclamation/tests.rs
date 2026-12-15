@@ -220,7 +220,7 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
         .unwrap()
         .get();
     drop(file);
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
+    let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
         Ok(Box::new(FailingImage {
             inner: BufferedStorage::new(
                 LoggedStore::new(handle),
@@ -346,7 +346,7 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
         manager
     };
     drop(file);
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
+    let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
         Ok(Box::new(FailingImage {
             inner: BufferedStorage::new(
                 LoggedStore::new(handle),

@@ -304,7 +304,7 @@ struct Reads {
 
 /// Opens an unbuffered engine with read counters and the image metadata cache disabled.
 fn open(path: &Path, reads: Arc<AtomicU64>, calls: Arc<AtomicU64>) -> WriteEngine {
-    let mut engine = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+    let mut engine = WriteEngine::open_imaged(path, FileLocking::Enabled, |handle, len| {
         let image = WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled());
         Ok(Box::new(
             CountingImage::new(image, reads, Arc::default()).with_read_calls(calls),
