@@ -779,6 +779,8 @@ pub use hdf5_pure_core::MaxExtent;
 #[doc(inline)]
 pub use hdf5_pure_core::NumericDatatypeProperty;
 #[doc(inline)]
+pub use hdf5_pure_core::NumericKind;
+#[doc(inline)]
 pub use hdf5_pure_core::OpaqueType;
 #[doc(inline)]
 pub use hdf5_pure_core::ReferenceKind;

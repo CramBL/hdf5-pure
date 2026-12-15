@@ -1,10 +1,14 @@
 use core::num::NonZeroU32;
 
 use super::array::ArrayType;
+use super::byte_order::DatatypeByteOrder;
 use super::complex::ComplexType;
 use super::compound::CompoundType;
 use super::enumeration::EnumerationType;
-use super::layout::{BitFieldType, FixedPointType, FloatingPointType, TimeType};
+use super::layout::{
+    BitFieldType, FixedPointType, FloatingPointLayout, FloatingPointType, TimeType,
+};
+use super::numeric_kind::NumericKind;
 use super::opaque::OpaqueType;
 use super::reference::ReferenceType;
 use super::stored_size;
@@ -144,6 +148,90 @@ impl Datatype {
                     })?;
                 NonZeroU32::new(total)
             }
+        }
+    }
+
+    /// Classifies this datatype as a standard numeric scalar kind.
+    ///
+    /// Returns `Some` for little-endian or big-endian IEEE 754 binary32 and binary64
+    /// floating-point datatypes and full-width, zero-offset 8-, 16-, 32-, and 64-bit signed and
+    /// unsigned integers, ignoring padding-bit flags. Returns `None` for VAX byte order, binary16
+    /// or non-IEEE floating-point layouts, partial-precision, shifted, or non-standard-width
+    /// integers, and every non-numeric datatype class.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::{
+    ///     Datatype, DatatypeByteOrder, FixedPointType, FloatingPointType, NumericKind,
+    /// };
+    ///
+    /// let float = Datatype::from(FloatingPointType::ieee754_binary64(
+    ///     DatatypeByteOrder::BigEndian,
+    /// ));
+    /// assert_eq!(float.numeric_kind(), Some(NumericKind::F64));
+    ///
+    /// let partial = Datatype::from(
+    ///     FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 24).unwrap(),
+    /// );
+    /// assert_eq!(partial.numeric_kind(), None);
+    /// ```
+    #[must_use]
+    pub const fn numeric_kind(&self) -> Option<NumericKind> {
+        match self {
+            Self::FixedPoint(numeric) => {
+                if !matches!(
+                    numeric.byte_order(),
+                    DatatypeByteOrder::LittleEndian | DatatypeByteOrder::BigEndian
+                ) {
+                    return None;
+                }
+                let layout = numeric.layout();
+                if layout.bit_offset() != 0 {
+                    return None;
+                }
+                match (
+                    numeric.size().get(),
+                    layout.bit_precision().get(),
+                    layout.signed(),
+                ) {
+                    (1, 8, true) => Some(NumericKind::I8),
+                    (2, 16, true) => Some(NumericKind::I16),
+                    (4, 32, true) => Some(NumericKind::I32),
+                    (8, 64, true) => Some(NumericKind::I64),
+                    (1, 8, false) => Some(NumericKind::U8),
+                    (2, 16, false) => Some(NumericKind::U16),
+                    (4, 32, false) => Some(NumericKind::U32),
+                    (8, 64, false) => Some(NumericKind::U64),
+                    _ => None,
+                }
+            }
+            Self::FloatingPoint(numeric) => {
+                if !matches!(
+                    numeric.byte_order(),
+                    DatatypeByteOrder::LittleEndian | DatatypeByteOrder::BigEndian
+                ) {
+                    return None;
+                }
+                match (
+                    numeric.size().get(),
+                    numeric.with_padding(false, false, false).layout(),
+                ) {
+                    (4, FloatingPointLayout::IEEE754_BINARY32) => Some(NumericKind::F32),
+                    (8, FloatingPointLayout::IEEE754_BINARY64) => Some(NumericKind::F64),
+                    _ => None,
+                }
+            }
+            Self::Time(_)
+            | Self::String(_)
+            | Self::BitField(_)
+            | Self::Opaque(_)
+            | Self::Compound(_)
+            | Self::Reference(_)
+            | Self::Enumeration(_)
+            | Self::VariableLength(_)
+            | Self::Array(_)
+            | Self::Complex(_) => None,
         }
     }
 }

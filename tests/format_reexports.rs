@@ -30,6 +30,7 @@ use hdf5_pure::H5Element;
 use hdf5_pure::Layout;
 use hdf5_pure::LengthWidth;
 use hdf5_pure::MaxExtent;
+use hdf5_pure::NumericKind;
 use hdf5_pure::Object;
 use hdf5_pure::OffsetWidth;
 use hdf5_pure::RepackOptions;
@@ -100,6 +101,7 @@ fn core_types_keep_their_original_paths() {
     let _: Option<hdf5_pure::FixedPointLayout> = None::<hdf5_pure_core::FixedPointLayout>;
     let _: Option<hdf5_pure::FloatingPointLayout> = None::<hdf5_pure_core::FloatingPointLayout>;
     let _: Option<hdf5_pure::DatatypeByteOrder> = None::<hdf5_pure_core::DatatypeByteOrder>;
+    let _: Option<NumericKind> = None::<hdf5_pure_core::NumericKind>;
     let _: Option<hdf5_pure::StringType> = None::<hdf5_pure_core::StringType>;
     let _: Option<hdf5_pure::StringType> = None::<hdf5_pure_format::StringType>;
     let _: Option<hdf5_pure::OpaqueType> = None::<hdf5_pure_core::OpaqueType>;

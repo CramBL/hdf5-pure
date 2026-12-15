@@ -11,6 +11,7 @@ mod fixed_ascii;
 mod format_errors;
 mod metadata_bytes;
 mod numeric_builders;
+mod numeric_kind;
 mod ranges;
 mod source;
 mod superblock;
