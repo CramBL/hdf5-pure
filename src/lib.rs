@@ -744,6 +744,8 @@ pub use hdf5_pure_core::CompoundMember;
 #[doc(inline)]
 pub use hdf5_pure_core::CompoundType;
 #[doc(inline)]
+pub use hdf5_pure_core::CompoundTypeBuilder;
+#[doc(inline)]
 pub use hdf5_pure_core::Dataspace;
 #[doc(inline)]
 pub use hdf5_pure_core::DataspaceType;
@@ -756,7 +758,11 @@ pub use hdf5_pure_core::DatatypeMemberName;
 #[doc(inline)]
 pub use hdf5_pure_core::EnumMember;
 #[doc(inline)]
+pub use hdf5_pure_core::EnumTypeBuilder;
+#[doc(inline)]
 pub use hdf5_pure_core::EnumerationType;
+#[doc(inline)]
+pub use hdf5_pure_core::ExplicitCompoundTypeBuilder;
 #[doc(inline)]
 pub use hdf5_pure_core::FillTime;
 #[doc(inline)]
@@ -801,12 +807,9 @@ pub use hdf5_pure_core::VariableLengthStringType;
 pub use hdf5_pure_core::VariableLengthType;
 
 #[doc(inline)]
-pub use hdf5_pure_engine::{
-    CompoundTypeBuilder, DatasetBuilder, EnumTypeBuilder, ExplicitCompoundTypeBuilder,
-    FinishedGroup, GroupBuilder,
-};
-#[doc(inline)]
 pub use hdf5_pure_engine::{DatasetBlock, DatasetDataProducer};
+#[doc(inline)]
+pub use hdf5_pure_engine::{DatasetBuilder, FinishedGroup, GroupBuilder};
 #[doc(inline)]
 #[expect(
     deprecated,

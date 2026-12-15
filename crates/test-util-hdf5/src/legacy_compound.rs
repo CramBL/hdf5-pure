@@ -13,13 +13,13 @@
 //! ```
 
 use hdf5_pure_core::ArrayType;
+use hdf5_pure_core::CompoundTypeBuilder;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::H5Compound;
 use hdf5_pure_core::H5CompoundField;
-use hdf5_pure_engine::CompoundTypeBuilder;
 use hdf5_pure_engine::File;
 
 /// Asserts `data` has one compound element with the complete `arr` array and its values.

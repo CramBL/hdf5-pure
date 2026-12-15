@@ -30,7 +30,7 @@ use crate::{File, LibVer};
 #[test]
 fn inline_attribute_writer_preserves_checked_enumeration_members() {
     let mut writer = FileWriter::new();
-    let datatype = crate::EnumTypeBuilder::u8_based()
+    let datatype = hdf5_pure_core::EnumTypeBuilder::u8_based()
         .u8_value("first", 1)
         .u8_value("last", 2)
         .build()
