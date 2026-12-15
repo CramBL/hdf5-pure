@@ -5,9 +5,9 @@
 use std::path::Path;
 
 use hdf5_pure::{
-    ArrayType, AttrValue, ComplexType, CompoundTypeBuilder, DType, Datatype, DatatypeByteOrder,
-    Error, File, FileAccessProperties, FileBuilder, FileLocking, FloatingPointType, FormatError,
-    LibVer, OffsetWidth, RepackOptions, VariableLengthType,
+    ArrayType, AttrValue, ComplexType, CompoundTypeBuilder, Datatype, DatatypeByteOrder, Error,
+    File, FileAccessProperties, FileBuilder, FileLocking, FloatingPointType, FormatError, LibVer,
+    OffsetWidth, RepackOptions, VariableLengthType,
 };
 use libhdf5::Datatype as NativeDatatype;
 use libhdf5::file::LibraryVersion;
@@ -296,7 +296,8 @@ fn native_complex_preserves_native_dataset_and_attribute_values(
     {
         let file = File::open(&source).unwrap();
         let dataset = file.dataset("values").unwrap();
-        assert_eq!(dataset.datatype().unwrap(), expected);
+        let datatype = dataset.datatype().unwrap();
+        assert_eq!(datatype, expected);
         assert_eq!(
             dataset.shape().unwrap(),
             [u64::try_from(shape.count()).unwrap()]
@@ -311,10 +312,7 @@ fn native_complex_preserves_native_dataset_and_attribute_values(
             [("values".into(), expected.clone())].into()
         );
         if matches!(shape, FixedShape::Native) {
-            assert_eq!(
-                dataset.dtype().unwrap(),
-                DType::Other(Box::new(expected.clone()))
-            );
+            assert_eq!(datatype.numeric_kind(), None);
             let error = dataset.read_f64().unwrap_err();
             let Error::Format(FormatError::TypeMismatch { expected, actual }) = &error else {
                 panic!("{error:?}");
