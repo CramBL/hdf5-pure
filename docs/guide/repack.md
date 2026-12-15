@@ -18,7 +18,7 @@ output size also depends on its allocation policy.
 
 ## Basic usage
 
-[`repack(src, dst, &RepackOptions)`](crate::repack()) reads every object of `src` not excluded by the options and writes them into a fresh, compact file at `dst`.
+[`repack(src, dst, &RepackOptions)`](crate::repack()) reads every object of `src` not excluded by the options and writes them into a fresh, compact file at `dst`, replacing any file already there.
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -114,7 +114,7 @@ policy requires a format newer than the explicit
 
 Unknown optional object-header messages follow the source's read-only semantics. A message flagged only as mandatory for a decoder with write access may be omitted when the object is rebuilt. [`RepackOptions::reject_unknown_messages_only_a_writer_must_understand`](crate::RepackOptions::reject_unknown_messages_only_a_writer_must_understand) turns that case into an error instead. Messages mandatory for every decoder are rejected. See the [compatibility guide](crate::_guide::compatibility#unknown-metadata) for the support matrix.
 
-Fidelity checks and drop-path validation run before output bytes are written. Dataset chunk bytes are streamed from the source during the final write, so an I/O error while reading a chunk or writing the destination can leave a partial `dst`. Remove it before retrying.
+Fidelity checks and drop-path validation run before output bytes are written. Dataset chunk bytes are streamed from the source during the final write. The writer locks `dst` and truncates it before the first byte, so an I/O error while reading a chunk or writing the destination leaves a partial `dst` in place of its previous contents. A lock that another handle holds leaves `dst` unchanged.
 
 ### What it reproduces
 

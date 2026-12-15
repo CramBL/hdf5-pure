@@ -14,6 +14,9 @@ include = ["/src/**", "/LICENSE-*", "/README.md"]
 hdf5-pure-core.workspace = true
 hdf5-pure-io = { workspace = true, features = ["std"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
 [dev-dependencies]
 insta.workspace = true
 rstest.workspace = true

@@ -97,11 +97,14 @@ pub enum Error {
     /// rejected. Reads through surviving handles still work. Re-open the file to
     /// modify it again.
     FileClosed,
-    /// An exclusive OS advisory lock could not be acquired for editing or clearing superblock flags.
+    /// An exclusive OS advisory lock could not be acquired for editing, for writing a whole file,
+    /// or for clearing superblock flags.
     ///
-    /// The operating system releases the lock when the holding process exits. Locking can be
-    /// disabled per editing open with [`FileLocking::Disabled`](crate::FileLocking::Disabled) or
-    /// globally with `HDF5_USE_FILE_LOCKING=FALSE`. The payload describes the lock conflict.
+    /// A whole-file write such as `File::create` or `FileBuilder::write` returns it before it
+    /// truncates the file, which stays unchanged. The operating system releases the lock when the
+    /// holding process exits. Locking can be disabled per editing open with
+    /// [`FileLocking::Disabled`](crate::FileLocking::Disabled) or globally with
+    /// `HDF5_USE_FILE_LOCKING=FALSE`. The payload describes the lock conflict.
     FileLocked(String),
     /// The superblock status flags mark the file as open for writing.
     ///

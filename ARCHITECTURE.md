@@ -17,7 +17,7 @@ and README for exact dependencies, optional features, and crate scope.
 | `hdf5-pure-metadata` | Metadata interpretation, traversal, resolution, and structural planning |
 | `hdf5-pure-data` | Stored-value processing, selection, chunk planning, and output assembly |
 | `hdf5-pure-io` | Portable storage I/O traits, caching, emission, and mutable byte images |
-| `hdf5-pure-fs` | OS file backends, deferred file creation, and advisory file locking |
+| `hdf5-pure-fs` | OS file backends, file identity, and advisory file locking |
 | `hdf5-pure-engine` | Portable HDF5 file reading, writing, editing, caching, durability, and repacking engine |
 | `hdf5-pure-mat` | Portable MATLAB v7.3 (`.mat`) conventions on top of HDF5 |
 | `hdf5-pure` | The stable public facade |

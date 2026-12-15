@@ -948,9 +948,12 @@ impl MatBuilder {
             .map_err(|error| Self::attribute_failure(&stash, error))
     }
 
-    /// Finalizes the MAT v7.3 file and writes it to `path`.
+    /// Finalizes the MAT v7.3 file and writes it to `path`, replacing any file there.
     ///
-    /// Produces a file identical to [`finish`](Self::finish).
+    /// Produces a file identical to [`finish`](Self::finish). The call takes an exclusive lock on
+    /// `path` before it truncates it, so a lock that another handle holds leaves an existing file
+    /// untouched. A failure after the truncation leaves a partial file and loses the previous
+    /// contents.
     ///
     /// # Errors
     ///
@@ -958,6 +961,9 @@ impl MatBuilder {
     ///   while [`Options::libver`] is older than [`LibVer::V110`].
     /// - Returns the first [`MatError`] returned by a [`DataProducer`], or
     ///   [`MatError::BlockSizeMismatch`] if a producer writes an unexpected byte count.
+    /// - Returns [`MatError::Hdf5`] containing
+    ///   [`Error::FileLocked`](hdf5_pure_engine::Error::FileLocked) if another handle holds a
+    ///   conflicting lock on `path`.
     /// - Returns [`MatError::Hdf5`] if HDF5 serialization or filesystem I/O fails, or
     ///   [`MatError::Custom`] if a struct or pending cell target remains open.
     ///

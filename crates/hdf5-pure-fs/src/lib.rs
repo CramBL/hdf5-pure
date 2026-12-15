@@ -1,4 +1,4 @@
-//! HDF5 filesystem storage: OS file backends, deferred file creation, and advisory file locking.
+//! HDF5 filesystem storage: OS file backends, file identity, and advisory file locking.
 //!
 //! Requires `std` and performs operating-system file I/O.
 //!
@@ -44,9 +44,11 @@
     )
 )]
 
-mod deferred_file_writer;
 mod file_backend;
 mod lock;
+mod regular_file;
+#[cfg(windows)]
+mod windows_file;
 
 #[doc(hidden)]
 pub mod __private;
