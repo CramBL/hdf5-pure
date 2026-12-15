@@ -272,7 +272,10 @@ fn lifecycle_operations_require_pending_allocation_confirmation(
         "reference publication precedes allocation ownership publication"
     );
     assert_eq!(engine.disk_bytes().unwrap(), before);
-    assert!(engine.has_staged_edits());
+    assert_eq!(
+        engine.has_staged_edits(),
+        !matches!(operation, Completion::Commit)
+    );
     let publication = engine.store().publish_allocations().unwrap();
     let allocation = publication.confirm(allocation).unwrap();
     operation.apply(&mut engine).unwrap();

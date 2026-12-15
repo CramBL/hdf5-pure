@@ -15,7 +15,7 @@ use crate::source::MetadataCacheConfig;
 use crate::{Error, File, HeapCompactionState};
 
 #[test]
-fn preflight_heap_read_failure_preserves_staging_for_retry() {
+fn preflight_heap_read_failure_discards_the_batch_and_allows_another() {
     let directory = tempfile::tempdir().unwrap();
     let source = HeapReadSource::prepare(directory.path());
     let (file, armed) = source.open_with_fault(|read, _| {
@@ -28,9 +28,10 @@ fn preflight_heap_read_failure_preserves_staging_for_retry() {
     assert!(failed.events.is_empty());
     assert_eq!(file.disk_bytes().unwrap(), source.original);
     assert_eq!(file.reusable_free_sections().unwrap(), original_free);
-    assert!(file.has_staged_edits());
+    assert!(!file.has_staged_edits());
     support::assert_original_values(&file);
 
+    support::stage(&file);
     file.commit().unwrap();
     source.assert_closed_and_reopened(file, source.parents.len());
 }

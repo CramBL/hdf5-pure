@@ -247,7 +247,7 @@ pub enum Error {
     /// A `Dataset` / `Group` handle onto a staged creation was
     /// used after that creation was **withdrawn**, so it refers to nothing: the path
     /// in the payload was staged when the handle was made, and this session has
-    /// since dropped that staging without committing it.
+    /// since dropped that staging without publishing it.
     ///
     /// `Group::delete` of an object staged in the same session is what
     /// withdraws one - including the second `delete` of a delete-then-create
@@ -256,6 +256,9 @@ pub enum Error {
     /// whatever the file holds at that path, because that object is precisely
     /// the one the session is removing. It reports this instead, and a fresh
     /// lookup by name is how to reach whatever the path means now.
+    ///
+    /// A `File::commit` that fails before it publishes withdraws every staged
+    /// creation too, since it discards the staged edits.
     ///
     /// Only a handle *born* onto a staged creation can report it. One opened
     /// onto an object in the file refers to that object however the staged set
@@ -415,7 +418,8 @@ impl fmt::Display for Error {
             Error::StagingWithdrawn(path) => write!(
                 f,
                 "this handle was made onto the staged creation of \"{path}\", and that staging \
-                 was withdrawn before any commit; look the path up again to reach what it means now"
+                 was withdrawn without being published; look the path up again to reach what it \
+                 means now"
             ),
             Error::FileClosed => write!(
                 f,

@@ -53,52 +53,44 @@ pub(in crate::edit::commit) struct PreparedEditInventory {
 
 impl PreparedEditInventory {
     /// Prepares counts and captures original storage only when heap candidates require it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the planning error if the staged edits cannot be applied.
     pub(in crate::edit::commit) fn prepare(
         engine: &mut WriteEngine,
         staged: StagedEdits,
-    ) -> InventoryPreparation {
-        let plan = engine.plan_commit(&staged);
-        Self::from_plan(engine, staged, plan)
-    }
-
-    fn from_plan(
-        engine: &WriteEngine,
-        staged: StagedEdits,
-        plan: Result<(CommitPlan, Option<OriginalPreparation>), Error>,
-    ) -> InventoryPreparation {
-        match plan {
-            Ok((mut plan, original)) => {
-                let (staged, writes) = staged.into_apply();
-                let mut overwrites = OverwritePayloads { writes };
-                plan.release_chunk_inputs(&mut overwrites);
-                let prepared = PreparedCommit {
-                    plan,
-                    staged,
-                    overwrites,
-                };
-                match original {
-                    Some(OriginalPreparation {
-                        original,
-                        dispositions,
-                        storage,
-                        collections,
-                        references,
-                        reclamation,
-                    }) => InventoryPreparation::Tree(Self {
-                        prepared,
-                        original,
-                        dispositions,
-                        storage,
-                        collections,
-                        references,
-                        reclamation,
-                        session: engine.context.allocations.session(),
-                    }),
-                    None => InventoryPreparation::Direct(prepared),
-                }
-            }
-            Err(error) => InventoryPreparation::Rejected { staged, error },
-        }
+    ) -> Result<InventoryPreparation, Error> {
+        let (mut plan, original) = engine.plan_commit(&staged)?;
+        let (staged, writes) = staged.into_apply();
+        let mut overwrites = OverwritePayloads { writes };
+        plan.release_chunk_inputs(&mut overwrites);
+        let prepared = PreparedCommit {
+            plan,
+            staged,
+            overwrites,
+        };
+        let Some(original) = original else {
+            return Ok(InventoryPreparation::Direct(prepared));
+        };
+        let OriginalPreparation {
+            original,
+            dispositions,
+            storage,
+            collections,
+            references,
+            reclamation,
+        } = original;
+        Ok(InventoryPreparation::Tree(Self {
+            prepared,
+            original,
+            dispositions,
+            storage,
+            collections,
+            references,
+            reclamation,
+            session: engine.context.allocations.session(),
+        }))
     }
 
     /// Places the owned edits and pairs the result with their original observations.
@@ -172,7 +164,7 @@ impl PreparedEditInventory {
     }
 }
 
-/// The planning outcome, with owned application inputs or rejected staging.
+/// The planning outcome, with owned application inputs.
 #[allow(
     clippy::large_enum_variant,
     reason = "preparation returns its owned inputs without an additional allocation"
@@ -180,8 +172,6 @@ impl PreparedEditInventory {
 pub(in crate::edit::commit) enum InventoryPreparation {
     /// Prepared edits that do not need captured storage evidence.
     Direct(PreparedCommit),
-    /// The original staged set and the planning error.
-    Rejected { staged: StagedEdits, error: Error },
     /// Prepared tree edits paired with their original observations.
     Tree(PreparedEditInventory),
 }

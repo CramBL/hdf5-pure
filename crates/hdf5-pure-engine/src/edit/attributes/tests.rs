@@ -289,23 +289,7 @@ fn root_attribute_edit_rejects_a_corrupted_header_checksum() {
     }) if expected == computed ^ 1 && actual == computed),
         "{error:?}"
     );
-    let removals: Vec<_> = engine
-        .staged
-        .group_attrs()
-        .iter()
-        .map(|(path, operation)| {
-            let AttrOp::Remove { name } = operation else {
-                panic!("expected a staged removal");
-            };
-            (path.clone(), name.clone())
-        })
-        .collect();
-    assert_eq!(
-        removals,
-        (0..4)
-            .map(|index| (ObjectPathBuf::root(), format!("a{index}")))
-            .collect::<Vec<_>>()
-    );
+    assert!(!engine.has_staged_edits());
     assert_eq!(engine.disk_bytes().unwrap(), bytes);
     drop(engine);
     assert_eq!(std::fs::read(path).unwrap(), bytes);

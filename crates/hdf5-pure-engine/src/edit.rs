@@ -276,7 +276,7 @@
 #![allow(clippy::self_named_module_files)]
 
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 #[cfg(all(test, feature = "std"))]
 use alloc::vec;
@@ -653,7 +653,8 @@ pub struct WriteEngine {
     /// successfully *into the dead header*, growing its dataspace while the live
     /// dataset stayed put, and report `Ok`. A path is re-resolved on every append
     /// and so survives a commit; a raw address does not, so it is refused once one
-    /// has run.
+    /// has run. A commit rolled back before publication restores the value this
+    /// had, since it moves no header.
     committed: bool,
     /// Object-header address for each path an in-place append has resolved in
     /// this session. A single `Dataset::append` asks for the target's geometry
@@ -706,8 +707,8 @@ pub struct WriteEngine {
     /// [`refuse_mid_batch`](Self::refuse_mid_batch) can keep
     /// [`StagedEdits::rewind`]'s truncation an exact undo.
     staging_batch: bool,
-    /// How many times this session's staged set has been *consumed* by a commit
-    /// rather than handed back to it.
+    /// How many times the staged set has left this session, consumed by a commit
+    /// or discarded.
     ///
     /// It is what tells a handle born onto a staged creation
     /// ([`staged_generation`](Self::staged_generation)) which of two things has
@@ -717,12 +718,17 @@ pub struct WriteEngine {
     /// the same way is what let such a handle silently retarget onto whatever
     /// the file held at that path.
     ///
-    /// Advanced by [`commit`](Self::commit) alone, on exactly the path where the
-    /// set does not go back: a commit that succeeds, and one that fails past its
-    /// publish (whose objects are in the file). A commit refused before its
-    /// first write restores the set and leaves this alone, so the handles it
-    /// concerns stay pending and the batch can be committed again.
+    /// Every [`commit`](Self::commit) advances it. A commit that fails before
+    /// its publish discards the staged set, and so does
+    /// [`discard_staged_edits`](Self::discard_staged_edits): both also record the
+    /// generation they end in `discarded_generations`.
     staged_generation: u64,
+    /// The generations whose staged set a commit that failed before its publish, or a discard,
+    /// dropped.
+    ///
+    /// A handle born in one of them names nothing, where a handle born in any
+    /// other earlier generation addresses the file.
+    discarded_generations: BTreeSet<u64>,
     /// Superblock status flags this session raised on the file and holds for its
     /// lifetime — the SWMR pair, or the page buffer's crash mark — or `0` when it
     /// holds none.
@@ -1516,6 +1522,7 @@ impl WriteEngine {
             page_publication_superblocks: None,
             staging_batch: false,
             staged_generation: 0,
+            discarded_generations: BTreeSet::new(),
             held_status_flags: SuperblockStatusFlags::new(),
             sync_policy: SyncPolicy::Always,
         };

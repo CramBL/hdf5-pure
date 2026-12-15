@@ -81,9 +81,7 @@ fn a_link_longer_than_a_link_message_is_rejected() {
 }
 
 #[rstest]
-fn oversized_new_links_leave_legacy_groups_available_for_retry(
-    #[values("/", "/parent")] group_path: &str,
-) {
+fn oversized_new_links_leave_legacy_groups_editable(#[values("/", "/parent")] group_path: &str) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("legacy-limit.h5");
     let native = file::libhdf5_create_earliest(&path);
@@ -138,7 +136,7 @@ fn oversized_new_links_leave_legacy_groups_available_for_retry(
     );
     assert_eq!(session.group_inspection_snapshot().unwrap(), before);
     assert_eq!(session.page_publication_snapshot().unwrap(), before);
-    group.delete(&name).unwrap();
+    group.create_group("retained").unwrap();
     session.commit().unwrap();
     drop(group);
     drop(session);

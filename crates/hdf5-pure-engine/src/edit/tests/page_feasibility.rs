@@ -527,8 +527,7 @@ fn reference_updates_are_rejected_before_publication() {
     let original = fs::read(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     stage_byte_dataset(&mut engine, "added", 9);
-    assert_preflight_refusal(&mut engine);
-    assert_preflight_refusal(&mut engine);
+    assert_preflight_rejection(&mut engine);
     drop(engine);
     assert_eq!(fs::read(&path).unwrap(), original);
     let file = File::open(&path).unwrap();
@@ -601,8 +600,7 @@ fn prospective_reference_storage_is_rejected_before_mutation(#[case] operation: 
             }
         }
     }
-    assert_preflight_refusal(&mut engine);
-    assert_preflight_refusal(&mut engine);
+    assert_preflight_rejection(&mut engine);
     drop(engine);
     assert_eq!(fs::read(&path).unwrap(), original);
 }
@@ -616,8 +614,7 @@ enum PendingPageEdit {
     Reference,
 }
 
-fn assert_preflight_refusal(engine: &mut WriteEngine) {
-    let mark = engine.staged.snapshot();
+fn assert_preflight_rejection(engine: &mut WriteEngine) {
     disk_log::start();
     let error = engine.commit().unwrap_err();
     assert!(
@@ -631,8 +628,7 @@ fn assert_preflight_refusal(engine: &mut WriteEngine) {
         ),
         "{error:?}"
     );
-    assert!(engine.has_staged_edits());
-    assert!(engine.staged.snapshot() == mark);
+    assert!(!engine.has_staged_edits());
     assert!(!engine.publication.attempted());
     assert!(engine.space.reusable_sections().next().is_none());
     assert!(disk_log::take().is_empty());
@@ -842,7 +838,7 @@ const SUPERBLOCK_ROOT_END: usize = 44;
 #[rstest]
 #[case::barrier(Failure::RepeatedPublishedSync)]
 #[case::read(Failure::PublishedRead)]
-fn failed_publication_recovery_preserves_staged_edits(
+fn failed_publication_recovery_discards_staged_edits_only_in_a_commit(
     #[case] failure: Failure,
     #[values(false, true)] gathered: bool,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
@@ -865,8 +861,8 @@ fn failed_publication_recovery_preserves_staged_edits(
         );
     }
     stage_byte_dataset(&mut engine, "second", 11);
-    assert_recovery_preserves_staging(&mut engine, failure, explicit_sync);
-    assert_recovery_preserves_staging(&mut engine, failure, explicit_sync);
+    assert_recovery_fails(&mut engine, failure, explicit_sync);
+    assert_recovery_fails(&mut engine, failure, explicit_sync);
     assert_eq!(
         barriers.lock().unwrap().last().unwrap().durable,
         explicit_sync || matches!(sync, SyncPolicy::Always),
@@ -917,11 +913,7 @@ fn explicit_sync_clears_pending_page_publication_and_preserves_staged_edits(
     Failure::AfterDrain.assert_page_datasets(&File::open(&path).unwrap(), None);
 }
 
-fn assert_recovery_preserves_staging(
-    engine: &mut WriteEngine,
-    failure: Failure,
-    explicit_sync: bool,
-) {
+fn assert_recovery_fails(engine: &mut WriteEngine, failure: Failure, explicit_sync: bool) {
     let mark = engine.staged.snapshot();
     disk_log::start();
     let error = if explicit_sync {
@@ -941,7 +933,8 @@ fn assert_recovery_preserves_staging(
         (_, error) => panic!("expected injected PAGE recovery failure, got {error:?}"),
     }
     assert!(engine.publication.attempted());
-    assert!(engine.staged.snapshot() == mark);
+    assert_eq!(engine.has_staged_edits(), explicit_sync);
+    assert!(!explicit_sync || engine.staged.snapshot() == mark);
     assert!(engine.space.reusable_sections().next().is_none());
     assert!(disk_log::take().is_empty());
 }
@@ -1048,11 +1041,12 @@ impl WriteEngine {
         replay
     }
 
-    /// Checks that a publication mismatch preserves staged edits and issues no writes.
+    /// Checks that a publication mismatch issues no writes, that a sync leaves staged edits
+    /// pending, and that a commit discards them.
     fn assert_page_publication_rejected(&mut self) {
         stage_byte_dataset(self, "second", 11);
-        self.assert_page_recovery_rejected(false);
         self.assert_page_recovery_rejected(true);
+        self.assert_page_recovery_rejected(false);
     }
 
     fn assert_page_recovery_rejected(&mut self, explicit_sync: bool) {
@@ -1071,7 +1065,8 @@ impl WriteEngine {
             "{error:?}"
         );
         assert_eq!(self.context.superblock(), &before);
-        assert!(self.staged.snapshot() == mark);
+        assert_eq!(self.has_staged_edits(), explicit_sync);
+        assert!(!explicit_sync || self.staged.snapshot() == mark);
         assert!(self.space.reusable_sections().next().is_none());
         assert!(disk_log::take().is_empty());
     }

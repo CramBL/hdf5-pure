@@ -426,7 +426,7 @@ pub(super) fn assert_quarantined(file: &File, after: &[u8]) {
             "{error:?}"
         );
     }
-    assert!(file.has_staged_edits());
+    assert!(!file.has_staged_edits());
     assert!(disk_log::finish().events.is_empty());
     assert_eq!(file.disk_bytes().unwrap(), after);
 }

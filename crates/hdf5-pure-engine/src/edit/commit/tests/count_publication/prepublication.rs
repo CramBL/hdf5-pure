@@ -131,7 +131,7 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure
             matches!(error, Error::AllocationPublicationUncertain),
             "{error:?}"
         );
-        assert!(file.has_staged_edits());
+        assert!(!file.has_staged_edits());
         assert!(disk_log::finish().events.is_empty());
         assert_eq!(file.disk_bytes().unwrap(), after);
         drop(file);

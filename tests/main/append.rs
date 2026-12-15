@@ -128,11 +128,9 @@ fn append_scale_offset_f64() {
 /// `append_staged` — nothing is staged, the file is left as it was, and the same
 /// dataset grows from a chunk-aligned length (issue #407).
 ///
-/// The refusal is at the call rather than at the commit because a preflight
-/// refusal is permanent for the session: `commit` puts the staged set back, so
-/// the append is still there at the next one, and `close` runs a commit and
-/// returns its `Err` — taking every edit staged beside it out with it. The last
-/// part of this test is that other edits survive.
+/// `append_staged` rejects the rewrite at the call. A commit that rejected it
+/// would discard every edit staged beside it, and `close` runs a commit and
+/// returns its `Err`. The last part of this test is that other edits survive.
 #[test]
 fn a_staged_append_onto_a_lossy_partial_tail_is_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -178,8 +176,8 @@ fn a_staged_append_onto_a_lossy_partial_tail_is_refused() {
             actual,
             "this dataset's filter pipeline is lossy (ZFP, or float D-scale scale-offset), and its length is not a whole multiple of the chunk length: growing that trailing chunk would decode and re-encode values that are already committed, changing them. Append whole chunks from a chunk-aligned length instead"
         );
-        // Nothing was staged by the refused call, so the session still commits —
-        // and closes, which is what a commit-time refusal took away.
+        // Nothing was staged by the rejected call, so the session still commits
+        // and closes.
         s.close().unwrap();
     }
     let reopened = File::open(&path).unwrap();

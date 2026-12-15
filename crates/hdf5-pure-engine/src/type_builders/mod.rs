@@ -437,14 +437,6 @@ pub(crate) const VL_REF_SIZE: usize = 16;
 /// dataset's data, and the builder's `data` field is where
 /// they live. Carrying them in both places cost a copy of every reference in the
 /// dataset for a field nothing read afterwards (issue #228).
-///
-/// `Clone` is for the overwrite path, whose plan is built from a *borrowed*
-/// staged edit: the staged set has to survive a rejected commit intact (issue
-/// #316), so the plan cannot move the staging out of it. The copy is of the
-/// heap collections (the string bytes themselves, not the fixed-width element
-/// references beside them) and is made once per staged variable-length
-/// overwrite.
-#[derive(Clone)]
 pub struct VlStringStaging {
     /// The serialized global heap collections holding the non-null objects, in
     /// the order their objects appear. Empty when there are no such objects.

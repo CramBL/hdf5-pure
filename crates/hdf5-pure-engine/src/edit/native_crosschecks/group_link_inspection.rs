@@ -70,7 +70,7 @@ fn filtered_compact_transitions_reject_mutation_before_writing(
         ),
         "{error:?}"
     );
-    assert!(session.has_staged_edits());
+    assert!(!session.has_staged_edits());
     assert_eq!(session.group_inspection_snapshot().unwrap(), original);
     assert_eq!(session.page_publication_snapshot().unwrap(), original);
     assert_eq!(session.disk_bytes().unwrap(), original);

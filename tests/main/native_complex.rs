@@ -58,8 +58,13 @@ fn native_complex_editing_applies_ceilings_to_new_datasets(
         .unwrap();
     if let Some(ceiling) = ceiling {
         assert_content_ceiling(file.commit().unwrap_err(), ceiling);
-        assert_eq!(dataset.datatype().unwrap(), datatype);
-        assert_content_ceiling(file.commit().unwrap_err(), ceiling);
+        let error = dataset.datatype().unwrap_err();
+        let expected = if nested { "group/value" } else { "value" };
+        assert!(
+            matches!(&error, Error::StagingWithdrawn(withdrawn) if withdrawn == expected),
+            "{error:?}"
+        );
+        file.commit().unwrap();
     } else {
         file.commit().unwrap();
         assert_eq!(dataset.datatype().unwrap(), datatype);
