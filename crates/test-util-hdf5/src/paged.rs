@@ -108,7 +108,7 @@ pub fn write_metadata_tail(
     let mut builder = FileBuilder::new();
     builder
         .with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_threshold(threshold)
                 .with_page_size(FileSpacePageSize::try_from(page).unwrap()),
@@ -263,7 +263,7 @@ pub fn assert_pages_homogeneous(path: &Path, page: u64, datasets: &[&str]) {
 
 fn configure(builder: &mut FileBuilder, page_size: u64, persist: bool) {
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(persist)
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(page_size).unwrap()),

@@ -232,7 +232,7 @@ pub fn libhdf5_create_v110_with_widths(
 ///     OffsetWidth::Four,
 ///     LengthWidth::Two,
 ///     0,
-///     FileSpaceSettings::new(FileSpaceStrategy::None),
+///     FileSpaceSettings::none(),
 /// );
 /// let sizes = file.create_plist()?.get_sizes()?;
 /// assert_eq!(sizes.sizeof_addr, Sizeof::Bytes4);

@@ -27,9 +27,7 @@ fn complete_object_headers_use_checked_block_placement(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("headers.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.write(&path).unwrap();
     if base != 0 {
         userblock::prepend(&path, &vec![0xA5; usize::try_from(base).unwrap()]);
@@ -112,7 +110,7 @@ fn flat_object_header_placement_keeps_the_current_tail() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("flat.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::None));
+    builder.with_file_space_settings(FileSpaceSettings::none());
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);
     engine.append(&[13; 7]).unwrap();

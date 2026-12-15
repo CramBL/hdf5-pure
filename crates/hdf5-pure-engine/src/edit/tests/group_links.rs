@@ -859,7 +859,7 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
     }
     builder.create_dataset("payload").with_i32_data(&[7; 4096]);
     builder.with_file_space_settings(
-        hdf5_pure_core::FileSpaceSettings::new(hdf5_pure_core::FileSpaceStrategy::FsmAggr)
+        hdf5_pure_core::FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );

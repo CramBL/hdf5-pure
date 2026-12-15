@@ -5,6 +5,7 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_space::__private::AllocationClass;
 use rstest::rstest;
 use test_util::disk_log;
+use test_util_hdf5::file_space;
 
 use crate::chunk_index_inplace::Store;
 use crate::image::WriteBuffering;
@@ -224,7 +225,9 @@ fn persistent_stream_failures_restore_prior_root_allocator_and_eof(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("restore-emission.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true)
+    }));
     builder.create_dataset("live").with_i32_data(&[2, 3, 5]);
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);

@@ -143,7 +143,7 @@ use crate::link_phase_change::LinkPhaseChange;
 /// | HDF5 property (C API) | `hdf5-pure` | Status | Behavior |
 /// |---|---|---|---|
 /// | `H5Pset_sizes` | [`with_offset_width`](Self::with_offset_width), [`with_length_width`](Self::with_length_width) | **Genuine** (2 / 4 / 8 bytes) | Independent address and length widths, defaulting to 8 / 8. Sixteen-byte widths are unsupported. |
-/// | `H5Pset_file_space_strategy` | [`new`][space-new] | **Genuine** | Allocation strategy |
+/// | `H5Pset_file_space_strategy` | [`fsm_aggr`][space-fsm], [`page`][space-page], [`aggr`][space-aggr], [`none`][space-none] | **Genuine** | Allocation strategy |
 /// | `persist` flag | [`with_persistence`][space-persist] | **Genuine** | Manager persistence |
 /// | `threshold` | [`with_threshold`][space-threshold] | **Genuine** | Section admission |
 /// | `H5Pset_file_space_page_size` | [`with_page_size`][page] | **Genuine/Recorded** | Paging |
@@ -155,9 +155,12 @@ use crate::link_phase_change::LinkPhaseChange;
 /// | `H5Pset_link_phase_change` (`gcpl`) | [`with_root_group_link_phase_change`](Self::with_root_group_link_phase_change) | **Genuine** | Sets root link thresholds. `GroupBuilder::with_link_phase_change` sets each nested group's thresholds. |
 /// | `H5Pset_est_link_info` (`gcpl`) | none | **Unsupported** | New groups use default entry estimates. |
 ///
-/// [space-new]: FileSpaceSettings::new
-/// [space-persist]: FileSpaceSettings::with_persistence
-/// [space-threshold]: FileSpaceSettings::with_threshold
+/// [space-fsm]: FileSpaceSettings::fsm_aggr
+/// [space-page]: FileSpaceSettings::page
+/// [space-aggr]: FileSpaceSettings::aggr
+/// [space-none]: FileSpaceSettings::none
+/// [space-persist]: hdf5_pure_core::ManagedFileSpaceSettings::with_persistence
+/// [space-threshold]: hdf5_pure_core::ManagedFileSpaceSettings::with_threshold
 /// [page]: FileSpaceSettings::with_page_size
 ///
 /// ## Compliance and known limits
@@ -186,13 +189,14 @@ use crate::link_phase_change::LinkPhaseChange;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::{FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy, FormatError};
+/// use hdf5_pure_core::{FileSpacePageSize, FileSpaceSettings, FormatError};
 /// use hdf5_pure_engine::FileCreateProperties;
 ///
-/// let settings = FileSpaceSettings::new(FileSpaceStrategy::Page)
+/// let settings = FileSpaceSettings::page()
 ///     .with_persistence(true)
 ///     .with_threshold(128)
-///     .with_page_size(FileSpacePageSize::try_from(8192)?);
+///     .with_page_size(FileSpacePageSize::try_from(8192)?)
+///     .build();
 /// let properties = FileCreateProperties::new().with_file_space_settings(settings);
 /// assert_eq!(properties.file_space_settings(), Some(settings));
 /// # Ok::<(), FormatError>(())
@@ -294,8 +298,13 @@ impl FileCreateProperties {
     /// Passing [`FileSpaceSettings::default`] requests a recorded File Space Info message.
     /// The writer omits this message when the settings are left unset by [`Self::new`].
     ///
+    /// Call [`ManagedFileSpaceSettings::build`](hdf5_pure_core::ManagedFileSpaceSettings::build)
+    /// on settings from [`FileSpaceSettings::fsm_aggr`] or [`FileSpaceSettings::page`] first, since
+    /// this method is `const` and takes the built value.
+    ///
     /// The writer requires the HDF5 1.10 format when settings are configured. It checks the
     /// format bound and constraints between settings when writing.
+    #[must_use]
     #[doc(alias = "H5Pset_file_space_strategy")]
     #[doc(alias = "H5Pset_file_space_page_size")]
     pub const fn with_file_space_settings(mut self, settings: FileSpaceSettings) -> Self {

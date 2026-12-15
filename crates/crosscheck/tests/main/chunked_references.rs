@@ -5,7 +5,6 @@ use hdf5_pure::Datatype;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
-use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FilterMask;
 use hdf5_pure::MaxExtent;
@@ -19,6 +18,7 @@ use libhdf5::ReferencedObject;
 use libhdf5::types::IntSize;
 use libhdf5::types::TypeDescriptor;
 use rstest::rstest;
+use test_util_hdf5::file_space;
 
 #[rstest]
 #[case::single_chunk(&[6], None)]
@@ -43,7 +43,9 @@ fn c_resolves_chunked_path_references_and_reads_chunk_records(
     let path = dir.path().join("references.h5");
     let mut builder = FileBuilder::new();
     builder
-        .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true))
+        .with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(true)
+        }))
         .with_userblock(userblock);
     let dataset = builder
         .create_dataset("refs")

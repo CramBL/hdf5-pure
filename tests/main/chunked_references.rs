@@ -5,7 +5,6 @@ use hdf5_pure::DeflateLevel;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
-use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FilterMask;
 use hdf5_pure::FormatError;
@@ -17,6 +16,7 @@ use hdf5_pure::UserblockSize;
 #[cfg(feature = "provenance")]
 use hdf5_pure::VerifyResult;
 use rstest::rstest;
+use test_util_hdf5::file_space;
 
 #[rstest]
 #[case::single_chunk(Index::Single)]
@@ -41,7 +41,7 @@ fn chunked_references_resolve_every_target(
     let mut builder = FileBuilder::new();
     builder
         .with_userblock(userblock)
-        .with_file_space_settings(FileSpaceSettings::new(strategy));
+        .with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
     let references = builder.create_dataset("refs").with_path_references(&[
         "later",
         "nested/data",

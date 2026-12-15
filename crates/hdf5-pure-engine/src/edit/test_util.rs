@@ -15,7 +15,6 @@ use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpacePageSize;
-use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FloatingPointType;
@@ -40,6 +39,7 @@ use test_util::disk_log::DiskOp;
 use test_util::object_header::v2;
 use test_util::object_header::v2::HeaderFlags;
 use test_util::object_header::{Message, MessageFlags as FixtureFlags, MessageType as FixtureType};
+use test_util_hdf5::file_space;
 
 use crate::ContiguousStorage;
 use crate::FileBuilder;
@@ -165,10 +165,10 @@ pub(in crate::edit) fn append_with_variable_length_siblings(
         .with_offset_width(widths.offsets)
         .with_length_width(widths.lengths)
         .with_file_space_settings(
-            FileSpaceSettings::new(strategy)
-                .with_persistence(true)
-                .with_threshold(1)
-                .with_page_size(FileSpacePageSize::try_from(512).unwrap()),
+            file_space::build_settings(strategy, |managed| {
+                managed.with_persistence(true).with_threshold(1)
+            })
+            .with_page_size(FileSpacePageSize::try_from(512).unwrap()),
         );
     let labels = vec!["alpha".to_string(), String::new(), "ζ".to_string()];
     builder.set_attr("labels", AttrValue::VarLenStringArray(labels.clone()));

@@ -22,6 +22,7 @@ use test_util_hdf5::dense_links;
 use test_util_hdf5::dense_links::GroupOrder;
 use test_util_hdf5::exotic_attributes;
 use test_util_hdf5::file;
+use test_util_hdf5::file_space;
 
 use super::test_util::ExoticAttributes;
 use crate::ChunkIndex;
@@ -91,7 +92,7 @@ fn whole_file_page_arrays_match_native_page_buffered_values(
     } else {
         let mut builder = FileBuilder::new();
         builder.with_userblock(userblock).with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_threshold(1)
                 .with_page_size(page_size),
@@ -238,7 +239,9 @@ fn reconstructed_link_policies_keep_counters_across_edits_and_empty_reconstructi
         .link_phase_change()
         .unwrap();
     let options = RepackOptions::new()
-        .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+        .with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(true)
+        }));
     super::repack_to_path(&source, &destination, &options).unwrap();
     source.close().unwrap();
     let file = File::open(&destination).unwrap();
@@ -425,7 +428,9 @@ fn repack_preserves_complete_link_metadata(
         expected.retain(|link| link.name() != b"child");
     }
     let options = RepackOptions::new()
-        .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+        .with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(true)
+        }));
     let options = if drop_child {
         options.drop_path(&format!("{group_path}/child"))
     } else {

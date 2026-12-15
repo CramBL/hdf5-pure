@@ -2,8 +2,8 @@ use std::fmt::Debug;
 use std::path::Path;
 
 use hdf5_pure::{
-    AttrValue, DatasetBuilder, File, FileAccessProperties, FileBuilder, FileSpaceSettings,
-    FileSpaceStrategy, FillTime, FixedAscii, H5Element, Layout, MaxExtent, SyncPolicy,
+    AttrValue, DatasetBuilder, File, FileAccessProperties, FileBuilder, FileSpaceStrategy,
+    FillTime, FixedAscii, H5Element, Layout, MaxExtent, SyncPolicy,
 };
 use libhdf5::Extent;
 use libhdf5::H5Type;
@@ -15,6 +15,7 @@ use libhdf5::types::TypeDescriptor;
 use rstest::rstest;
 use test_util_hdf5::dataset::AppendMode;
 use test_util_hdf5::file;
+use test_util_hdf5::file_space;
 
 use super::support::{self, Creation};
 
@@ -165,7 +166,9 @@ fn typed_fixed_elements_initialize_and_append_batches<T, N>(
         }
     };
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true)
+    }));
     match creation {
         Creation::Buffered | Creation::Streaming => {
             configure(builder.create_dataset("schema"));

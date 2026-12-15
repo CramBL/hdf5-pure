@@ -2,7 +2,6 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
@@ -142,7 +141,7 @@ fn staged_reservations_use_classic_windows(
     let path = directory.path().join("windows.h5");
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Aggr));
+    builder.with_file_space_settings(FileSpaceSettings::aggr());
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let start = engine.image.len();
@@ -173,7 +172,7 @@ fn aggregate_tail_release_preserves_committed_data() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("close.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Aggr));
+    builder.with_file_space_settings(FileSpaceSettings::aggr());
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_rw(
         &path,
@@ -232,7 +231,7 @@ fn overflowing_aggregate_reservation_keeps_state(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("overflow.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Aggr));
+    builder.with_file_space_settings(FileSpaceSettings::aggr());
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let state = engine.aggregation;
@@ -251,7 +250,7 @@ fn immediate_growth_keeps_previous_reserves_disjoint() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("interleaved.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Aggr));
+    builder.with_file_space_settings(FileSpaceSettings::aggr());
     builder
         .create_dataset("append")
         .with_i32_data(&[1, 2, 3, 4])

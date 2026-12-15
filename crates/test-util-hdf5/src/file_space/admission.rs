@@ -10,7 +10,6 @@ use std::time::Instant;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_engine::File;
@@ -154,11 +153,11 @@ impl Chain {
 
     fn write_pure(self, path: &Path) {
         let mut builder = FileBuilder::new();
-        builder.with_file_space_settings(
-            FileSpaceSettings::new(self.strategy())
+        builder.with_file_space_settings(file_space::build_settings(self.strategy(), |managed| {
+            managed
                 .with_persistence(true)
-                .with_threshold(self.threshold()),
-        );
+                .with_threshold(self.threshold())
+        }));
         if matches!(self, Self::Page) {
             builder.create_dataset("anchor").with_u64_data(&vec![
                 0;

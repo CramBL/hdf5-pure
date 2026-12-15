@@ -2,13 +2,13 @@ use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::FileSpacePageSize;
-use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_space::__private::{Extent, PageTransition, PageType, SessionSpace};
 use rstest::rstest;
 use test_util::disk_log;
+use test_util_hdf5::file_space;
 
 use crate::FileBuilder;
 use crate::edit::WriteEngine;
@@ -126,9 +126,10 @@ fn engine(strategy: FileSpaceStrategy, base: u64) -> (tempfile::TempDir, WriteEn
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(base).unwrap());
     builder.with_file_space_settings(
-        FileSpaceSettings::new(strategy)
-            .with_persistence(strategy == FileSpaceStrategy::Page)
-            .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
+        file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(strategy == FileSpaceStrategy::Page)
+        })
+        .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
     );
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);

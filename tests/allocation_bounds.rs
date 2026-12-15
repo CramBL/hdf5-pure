@@ -239,7 +239,7 @@ fn measure_partial_replacements(
     region: &'static str,
 ) -> allocation::Measured {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr));
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
     builder
         .create_dataset("d")
         .with_i32_data(&[1])
@@ -387,10 +387,10 @@ fn measure_persistent_appends(
     let initial = chunks * CHUNK;
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(strategy)
-            .with_persistence(true)
-            .with_threshold(4096)
-            .with_page_size(FileSpacePageSize::try_from(8192).unwrap()),
+        file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(true).with_threshold(4096)
+        })
+        .with_page_size(FileSpacePageSize::try_from(8192).unwrap()),
     );
     let target = builder.create_dataset("d");
     if initial == 0 {
@@ -1927,7 +1927,7 @@ fn gathering_writes_does_not_recopy_what_it_holds() {
     let path = dir.path().join("buffered.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::DEFAULT),
     );
@@ -2002,7 +2002,7 @@ fn a_page_buffer_does_not_recopy_what_it_holds_across_operations() {
     let path = dir.path().join("page_buffered.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::DEFAULT),
     );
@@ -2134,7 +2134,7 @@ fn open_rw_of_a_persisting_fsm_file_does_not_allocate_the_file() {
     let data: Vec<u64> = (0..(CHUNK_ELEMS * CHUNKS) as u64).collect();
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );
@@ -2365,7 +2365,7 @@ fn encoded_chunk_finish_avoids_a_payload_sized_assembly_allocation(
         .map(|value| value.to_le_bytes()[0])
         .collect();
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
     let dataset = builder.create_dataset("encoded");
     dataset.with_u8_data(&data).with_chunks(&[65_536]);
     if filtered {
@@ -2964,9 +2964,7 @@ fn page_commit_memory_accounts_for_extension_reads(#[case] chunks: usize) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("padded-extension.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.create_dataset("keep").with_i32_data(&[1, 2, 3, 4]);
     builder.write(&path).unwrap();
     let capacity = pad_page_extension(&path, chunks);
@@ -3083,7 +3081,7 @@ fn large_page_small_creation_bounds_padding_allocation(#[case] page: u64) {
     let path = directory.path().join("large-page-padding.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::try_from(page).unwrap()),
     );

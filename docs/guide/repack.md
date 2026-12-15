@@ -85,14 +85,14 @@ omits free-space managers. The output remains writable.
 # let compact = dir.path().join("compact.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.with_file_space_settings(
-#     hdf5_pure::FileSpaceSettings::new(hdf5_pure::FileSpaceStrategy::Page)
+#     hdf5_pure::FileSpaceSettings::page()
 #         .with_persistence(true),
 # );
 # builder.create_dataset("values").with_i32_data(&[1, 2, 3]);
 # builder.write(&input)?;
-use hdf5_pure::{File, FileSpaceSettings, FileSpaceStrategy, RepackOptions, repack};
+use hdf5_pure::{File, FileSpaceSettings, RepackOptions, repack};
 
-let settings = FileSpaceSettings::new(FileSpaceStrategy::None);
+let settings = FileSpaceSettings::none();
 let options = RepackOptions::new().with_file_space_settings(settings);
 repack(&input, &compact, &options)?;
 

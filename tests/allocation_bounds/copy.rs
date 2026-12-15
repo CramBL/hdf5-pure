@@ -2,8 +2,8 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure::{
-    AttrValue, ChunkIndex, File, FileAccessProperties, FileBuilder, FileSpaceSettings,
-    FileSpaceStrategy, Layout, LengthWidth, OffsetWidth, SyncPolicy,
+    AttrValue, ChunkIndex, File, FileAccessProperties, FileBuilder, FileSpaceSettings, Layout,
+    LengthWidth, OffsetWidth, SyncPolicy,
 };
 use hdf5_pure_format::__private::{AccessMode, FormatWidths, ParsedObjectHeaderPrefix};
 use rstest::rstest;
@@ -127,7 +127,7 @@ fn builder(widths: FormatWidths) -> FileBuilder {
     builder
         .with_offset_width(widths.offsets)
         .with_length_width(widths.lengths)
-        .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::None));
+        .with_file_space_settings(FileSpaceSettings::none());
     builder
 }
 

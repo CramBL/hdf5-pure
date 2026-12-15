@@ -3,7 +3,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::Source;
 use rstest::rstest;
@@ -21,8 +20,8 @@ use crate::source::BytesSource;
 #[rstest]
 #[case::fixed(false, None)]
 #[case::extensible(true, None)]
-#[case::fixed_page(false, Some(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true)))]
-#[case::extensible_page(true, Some(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true)))]
+#[case::fixed_page(false, Some(FileSpaceSettings::page().with_persistence(true).build()))]
+#[case::extensible_page(true, Some(FileSpaceSettings::page().with_persistence(true).build()))]
 fn array_descriptors_read_metadata_before_fetching_each_payload_once(
     #[case] unlimited: bool,
     #[case] settings: Option<FileSpaceSettings>,

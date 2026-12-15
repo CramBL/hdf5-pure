@@ -21,7 +21,7 @@ use hdf5_pure::DeflateLevel;
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::UserblockSize;
-use hdf5_pure::{AttrValue, File, FileBuilder, FileSpaceStrategy, MaxExtent};
+use hdf5_pure::{AttrValue, File, FileBuilder, MaxExtent};
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use libhdf5::types::VarLenUnicode;
 use rstest::rstest;
@@ -183,9 +183,7 @@ fn c_library_reads_paged_chunked_vlen_strings() {
     b.create_dataset("labels")
         .with_vlen_strings(&data.iter().map(String::as_str).collect::<Vec<_>>())
         .with_chunks(&[5]);
-    b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-    );
+    b.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     b.write(&path).unwrap();
 
     assert_both_read(&path, "labels", &data);
@@ -502,7 +500,7 @@ fn paged_global_heap_references_survive_creation_edit_and_reopen(
     let path = dir.path().join("paged_global_heaps.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(persist)
             .with_page_size(FileSpacePageSize::try_from(page_size).unwrap()),
     );

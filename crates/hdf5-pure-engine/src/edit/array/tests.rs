@@ -370,7 +370,7 @@ fn extensible_array_emission_keeps_one_block_buffer(#[case] count: usize) {
     let path = directory.path().join("array-working-set.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::MIN),
     );
@@ -510,7 +510,7 @@ fn failed_staged_array_writes_restore_reusable_state_and_predecessor_values(#[ca
     let path = directory.path().join("staged-array-failure.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(1)
             .with_page_size(FileSpacePageSize::MIN),
@@ -626,7 +626,7 @@ fn engine(page: u64, base: u64) -> (tempfile::TempDir, WriteEngine) {
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(base).unwrap());
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(1)
             .with_page_size(FileSpacePageSize::try_from(page).unwrap()),

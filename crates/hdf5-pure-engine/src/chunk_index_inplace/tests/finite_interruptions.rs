@@ -4,7 +4,6 @@ use std::io::ErrorKind;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::FormatWidths;
@@ -31,9 +30,10 @@ pub(super) fn allocated(widths: FormatWidths, maximum: u64, filtered: bool) -> V
 }
 
 pub(super) fn storage_settings() -> FileSpaceSettings {
-    FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+    FileSpaceSettings::fsm_aggr()
         .with_persistence(true)
         .with_threshold(1)
+        .build()
 }
 
 pub(super) fn chunk_storage(chunk: &Chunk) -> AddressRange<PhysicalAddress> {

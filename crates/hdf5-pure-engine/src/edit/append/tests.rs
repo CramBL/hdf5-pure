@@ -213,7 +213,7 @@ fn engine(base: u64) -> (tempfile::TempDir, WriteEngine) {
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(base).unwrap());
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_page_size(page),
     );

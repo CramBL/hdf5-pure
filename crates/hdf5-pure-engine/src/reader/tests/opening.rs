@@ -353,9 +353,7 @@ fn reader_construction_reloads_after_an_opening_write(#[case] page_buffer: usize
 fn public_file_space_queries_observe_publication_after_opening() {
     let path = temp::temp_path("fresh-file-space-query.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder
         .create_dataset("keep")
         .with_i32_data(&[11, 22, 33, 44]);
@@ -579,9 +577,7 @@ struct Fixture {
 impl Fixture {
     fn new(version: HeaderVersion, chunks: usize) -> Self {
         let mut builder = FileBuilder::new();
-        builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-        );
+        builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
         builder
             .create_dataset("keep")
             .with_i32_data(&[11, 22, 33, 44]);

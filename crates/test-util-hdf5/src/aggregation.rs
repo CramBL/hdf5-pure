@@ -3,11 +3,12 @@
 
 use std::path::Path;
 
-use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileAccessProperties;
 use hdf5_pure_engine::FileCreateProperties;
+
+use crate::file_space;
 
 /// A sequence of creations and deletions in the root group of a new file.
 #[derive(Clone, Copy, Debug)]
@@ -52,7 +53,9 @@ pub fn create_file(path: &Path, strategy: FileSpaceStrategy, persist: bool) -> F
     File::create_with_options(
         path,
         FileCreateProperties::new()
-            .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(persist)),
+            .with_file_space_settings(file_space::build_settings(strategy, |managed| {
+                managed.with_persistence(persist)
+            })),
         FileAccessProperties::default(),
     )
     .unwrap()

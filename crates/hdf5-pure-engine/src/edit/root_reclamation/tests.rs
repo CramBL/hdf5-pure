@@ -5,7 +5,6 @@ use std::io::ErrorKind;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
@@ -43,7 +42,7 @@ fn fixed_width_root_updates_reach_stable_physical_length(
     let path = directory.path().join("root.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(threshold),
     );
@@ -134,7 +133,7 @@ fn ordinary_root_relocation_remains_available(#[case] threshold: u64, #[case] va
     let path = directory.path().join("relocated.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(threshold),
     );
@@ -157,7 +156,7 @@ fn root_reclamation_skips_reference_bearing_files() {
     let path = directory.path().join("reference.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(u64::MAX),
     );
@@ -201,7 +200,7 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
     let path = directory.path().join("failure.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(u64::MAX),
     );
@@ -314,7 +313,7 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     let path = directory.path().join("manager-failure.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(4_096),
     );
@@ -408,7 +407,7 @@ fn empty_manager_recycling_recovers_exact_allocation_after_reopen() {
     let path = directory.path().join("empty-manager.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(4_096),
     );

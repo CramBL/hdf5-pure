@@ -10,6 +10,7 @@ pub mod fragmentation;
 mod inspect;
 pub mod persisted;
 pub mod publication;
+mod settings;
 
 pub use self::fixtures::{
     STRATEGY_DELETED_ELEMENTS, STRATEGY_DELETED_LEN, fragmented_session,
@@ -25,3 +26,4 @@ pub use self::inspect::libhdf5_free_sections;
 pub use self::inspect::{
     assert_eof_matches_physical_size, contiguous_extent, raw_extents, serialized_manager_padding,
 };
+pub use self::settings::build_settings;

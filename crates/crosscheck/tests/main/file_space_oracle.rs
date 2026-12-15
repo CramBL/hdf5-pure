@@ -10,7 +10,6 @@ use std::io::Write as _;
 use std::panic;
 use std::path::Path;
 
-use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FreeSpaceManagerRole;
 use hdf5_pure::{File, FileBuilder, FileSpacePageSize, FileSpaceStrategy, UserblockSize};
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
@@ -147,11 +146,9 @@ fn rust_created_files_without_datasets_have_expected_manager_metadata(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rust-empty-managers.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(strategy)
-            .with_persistence(true)
-            .with_threshold(65_535),
-    );
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true).with_threshold(65_535)
+    }));
     builder.with_userblock(UserblockSize::try_from(base).unwrap());
     builder.write(&path).unwrap();
     let report = File::open(&path)
@@ -281,10 +278,10 @@ fn edits_by_both_libraries_preserve_matching_free_sections(
     } else {
         let mut builder = FileBuilder::new();
         builder.with_file_space_settings(
-            FileSpaceSettings::new(strategy)
-                .with_persistence(persist)
-                .with_threshold(threshold)
-                .with_page_size(FileSpacePageSize::try_from(4096).unwrap()),
+            file_space::build_settings(strategy, |managed| {
+                managed.with_persistence(persist).with_threshold(threshold)
+            })
+            .with_page_size(FileSpacePageSize::try_from(4096).unwrap()),
         );
         if base != 0 {
             builder.with_userblock(UserblockSize::try_from(base).unwrap());
@@ -379,7 +376,9 @@ fn records_stored_eof_separately_from_trailing_bytes(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("trailing_bytes.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true)
+    }));
     if base != 0 {
         builder.with_userblock(UserblockSize::try_from(base).unwrap());
     }

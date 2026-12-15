@@ -343,14 +343,13 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
     };
 
     use super::OpenedSource;
-    use crate::file_space_info::FileSpaceStrategy;
     use crate::free_sections::PersistedFreeSections;
     use crate::free_sections::PersistedFreeSectionsExt;
     use crate::free_space_manager;
     use crate::object_path::ObjectPath;
     use crate::writer::FileBuilder;
 
-    let settings = FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true);
+    let settings = FileSpaceSettings::fsm_aggr().with_persistence(true).build();
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(settings);
     builder.with_userblock(UserblockSize::try_from(base).unwrap());

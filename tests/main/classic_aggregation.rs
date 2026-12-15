@@ -24,7 +24,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
     let path = directory.path().join("persistent.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(threshold),
     );
@@ -224,7 +224,7 @@ fn staged_aggr_allocations_reuse_session_windows(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("session.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Aggr));
+    builder.with_file_space_settings(FileSpaceSettings::aggr());
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.write(&path).unwrap();
     let mut file = File::open_rw(&path).unwrap();

@@ -8,7 +8,6 @@ use std::sync::Arc;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::RelativeAddress;
@@ -102,9 +101,7 @@ fn active_spare_is_excluded_until_persistent_settlement(#[values(0, 512)] userbl
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settlement.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.write(&path).unwrap();
     let mut engine = open_engine(&path);
@@ -171,9 +168,7 @@ fn persistent_staged_edits_and_immediate_appends_survive_reopen(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("lifecycle.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder
         .create_dataset("values")
         .with_u8_data(&vec![7; chunk])
@@ -305,7 +300,7 @@ fn abandoned_persistent_spare_uses_threshold(#[case] threshold: u64, #[case] tra
     let path = directory.path().join("threshold.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(threshold),
     );
@@ -660,9 +655,7 @@ fn stage_dataset(engine: &mut WriteEngine, path: &str, value: u8) {
 
 fn write_file(path: &Path, userblock: u64) {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.create_dataset("scratch").with_u8_data(&[7; 4096]);
     builder.create_dataset("keep").with_u8_data(&[11; 4096]);

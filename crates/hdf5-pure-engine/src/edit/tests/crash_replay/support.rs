@@ -13,6 +13,7 @@ use hdf5_pure_format::__private::ExtensibleArrayHeaderLocator;
 use hdf5_pure_format::__private::FormatWidths;
 use test_util::disk_log::{self, DiskOp};
 use test_util::object_header::v2;
+use test_util_hdf5::file_space;
 
 use crate::chunk_index_inplace::test_allocations::BlockAllocations;
 use crate::edit::{AppendBuilder, AppendTarget, SyncPolicy, WriteEngine};
@@ -274,11 +275,11 @@ pub(super) fn deferred_base_with_creation(
 ) -> usize {
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(if paged {
-            FileSpaceStrategy::Page
+        if paged {
+            FileSpaceSettings::page()
         } else {
-            FileSpaceStrategy::FsmAggr
-        })
+            FileSpaceSettings::fsm_aggr()
+        }
         .with_persistence(true),
     );
     let configure = |dataset: &mut DatasetBuilder| {
@@ -484,12 +485,12 @@ pub(super) fn warmed_base_padded(
     let mut b = FileBuilder::new();
     if paged {
         b.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_page_size(FileSpacePageSize::DEFAULT),
         );
     } else if let Some(strategy) = strategy {
-        b.with_file_space_settings(FileSpaceSettings::new(strategy));
+        b.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
     }
     {
         let d = b.create_dataset("d");

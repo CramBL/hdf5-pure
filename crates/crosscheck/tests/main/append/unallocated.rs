@@ -3,7 +3,7 @@ use std::path::Path;
 
 use hdf5_pure::{
     Dataset, DatasetBuilder, DeflateLevel, Error, File, FileAccessProperties, FileBuilder,
-    FileSpaceSettings, FileSpaceStrategy, MaxExtent, SyncPolicy,
+    FileSpaceSettings, MaxExtent, SyncPolicy,
 };
 use rstest::rstest;
 use test_util::extensible_array;
@@ -340,11 +340,11 @@ impl Creation {
         };
         let mut builder = FileBuilder::new();
         builder.with_file_space_settings(
-            FileSpaceSettings::new(if paged {
-                FileSpaceStrategy::Page
+            if paged {
+                FileSpaceSettings::page()
             } else {
-                FileSpaceStrategy::FsmAggr
-            })
+                FileSpaceSettings::fsm_aggr()
+            }
             .with_persistence(true),
         );
         match self {

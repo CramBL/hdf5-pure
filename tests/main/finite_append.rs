@@ -10,6 +10,7 @@ use hdf5_pure::Layout;
 use rstest::rstest;
 use test_util_hdf5::dataset;
 use test_util_hdf5::dataset::FiniteChunkIndex;
+use test_util_hdf5::file_space;
 
 #[rstest]
 #[case::none(FileSpaceStrategy::None)]
@@ -32,10 +33,7 @@ fn finite_chunk_appends_preserve_extents_after_reopening(
     let path = directory.path().join("finite.h5");
     dataset::write_finite_chunked_i32(
         &path,
-        FileSpaceSettings::new(strategy).with_persistence(matches!(
-            strategy,
-            FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page
-        )),
+        file_space::build_settings(strategy, |managed| managed.with_persistence(true)),
         filtered,
         index,
     );

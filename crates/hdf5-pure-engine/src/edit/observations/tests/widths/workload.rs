@@ -3,7 +3,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use hdf5_pure_core::FileSpacePageSize;
-use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
@@ -15,6 +14,7 @@ use tempfile::TempDir;
 use test_util::allocation;
 use test_util::disk_log;
 use test_util::disk_log::IoEvent;
+use test_util_hdf5::file_space;
 
 use crate::ChunkIndex;
 use crate::ContiguousStorage;
@@ -55,10 +55,10 @@ pub(super) fn run(
 ) -> Fixture {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("fragmented.h5");
-    let settings = FileSpaceSettings::new(strategy)
-        .with_persistence(true)
-        .with_threshold(1)
-        .with_page_size(FileSpacePageSize::try_from(512).unwrap());
+    let settings = file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true).with_threshold(1)
+    })
+    .with_page_size(FileSpacePageSize::try_from(512).unwrap());
     let mut builder = FileBuilder::new();
     builder
         .with_offset_width(widths.offsets)

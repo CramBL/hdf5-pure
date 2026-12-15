@@ -15,7 +15,6 @@ use hdf5_pure_core::Datatype;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::ChunkIndexLayout;
@@ -48,8 +47,8 @@ use crate::type_builders::GroupBuilderExt;
 
 #[rstest]
 #[case::classic(None)]
-#[case::persistent(Some(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true)))]
-#[case::page(Some(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true)))]
+#[case::persistent(Some(FileSpaceSettings::fsm_aggr().with_persistence(true).build()))]
+#[case::page(Some(FileSpaceSettings::page().with_persistence(true).build()))]
 fn empty_index_source_output_reads_back_datasets_and_extensible_arrays(
     #[case] settings: Option<FileSpaceSettings>,
     #[values(8, 9, 32, 128)] count: usize,
@@ -165,10 +164,10 @@ fn dense_attribute_source_output_reads_back_all_groups_and_attributes(#[case] co
 
 #[rstest]
 #[case::classic(None)]
-#[case::direct(Some(FileSpaceSettings::new(FileSpaceStrategy::None)))]
-#[case::persistent(Some(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true)))]
-#[case::page(Some(FileSpaceSettings::new(FileSpaceStrategy::Page)))]
-#[case::persistent_page(Some(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true)))]
+#[case::direct(Some(FileSpaceSettings::none()))]
+#[case::persistent(Some(FileSpaceSettings::fsm_aggr().with_persistence(true).build()))]
+#[case::page(Some(FileSpaceSettings::page().build()))]
+#[case::persistent_page(Some(FileSpaceSettings::page().with_persistence(true).build()))]
 fn array_descriptor_source_output_reads_back_chunked_dataset(
     #[case] settings: Option<FileSpaceSettings>,
     #[values(false, true)] encoded: bool,
@@ -223,7 +222,7 @@ fn multi_chunk_array_descriptor_source_reads_back_all_values(
             chunks,
             chunk_elements: 128,
         },
-        paged.then_some(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true)),
+        paged.then_some(FileSpaceSettings::page().with_persistence(true).build()),
         None,
         LibVer::V110,
     )

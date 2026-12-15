@@ -31,7 +31,7 @@ fn userblock_file(path: &std::path::Path) {
 /// Writes a non-persistent PAGE file with a single chunked dataset.
 fn paged_nonpersist_file(path: &std::path::Path) {
     let mut b = FileBuilder::new();
-    b.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page).with_threshold(0));
+    b.with_file_space_settings(FileSpaceSettings::page().with_threshold(0));
     Unlimited::new("d", &[1i32, 2, 3], 3).add_to(&mut b);
     b.write(path).unwrap();
 }
@@ -171,7 +171,7 @@ fn open_rw_commits_staged_edits_to_a_nonpersistent_page_file_with_a_userblock() 
     let path = dir.path().join("ub_paged.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(4096).unwrap());
-    b.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page).with_threshold(0));
+    b.with_file_space_settings(FileSpaceSettings::page().with_threshold(0));
     b.create_dataset("d")
         .with_i32_data(&[1, 2, 3])
         .with_shape(&[3]);
@@ -283,8 +283,7 @@ fn create_with_options_commits_to_nonpersistent_page_and_userblock_files_and_rej
     let paged = dir.path().join("paged.h5");
     let file = File::create_with_options(
         &paged,
-        FileCreateProperties::new()
-            .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page)),
+        FileCreateProperties::new().with_file_space_settings(FileSpaceSettings::page().build()),
         FileAccessProperties::new(),
     )
     .unwrap();
@@ -345,8 +344,7 @@ fn create_with_options_commits_to_nonpersistent_page_and_userblock_files_and_rej
     let rejected_nonpersistent = dir.path().join("rejected_nonpersistent_page_buffer.h5");
     let err = File::create_with_options(
         &rejected_nonpersistent,
-        FileCreateProperties::new()
-            .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page)),
+        FileCreateProperties::new().with_file_space_settings(FileSpaceSettings::page().build()),
         FileAccessProperties::new()
             .with_sync_policy(SyncPolicy::OnClose)
             .with_page_buffer_size(4096),
@@ -354,7 +352,7 @@ fn create_with_options_commits_to_nonpersistent_page_and_userblock_files_and_rej
     .unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
         err,
-        "a page buffer on a paged file requires persisted free space, so creating one this way would write the file and then fail to open it; enable with_persistence(true) on FileSpaceSettings, or drop the page buffer",
+        "a page buffer on a paged file requires persisted free space, so creating one this way would write the file and then fail to open it; enable with_persistence(true) on FileSpaceSettings::page(), or drop the page buffer",
     );
     assert!(!rejected_nonpersistent.exists());
 }
@@ -421,9 +419,10 @@ fn paged_userblock_properties(userblock: u64) -> FileCreateProperties {
     FileCreateProperties::new()
         .with_userblock(UserblockSize::try_from(userblock).unwrap())
         .with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
-                .with_page_size(FileSpacePageSize::DEFAULT),
+                .with_page_size(FileSpacePageSize::DEFAULT)
+                .build(),
         )
 }
 
@@ -432,7 +431,7 @@ fn paged_userblock_properties(userblock: u64) -> FileCreateProperties {
 fn fsm_persisting_file(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     b.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );
@@ -490,9 +489,10 @@ fn create_with_options_of_a_persisting_fsm_file_appends_and_reopens() {
     let file = File::create_with_options(
         &path,
         FileCreateProperties::new().with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+            FileSpaceSettings::fsm_aggr()
                 .with_persistence(true)
-                .with_threshold(0),
+                .with_threshold(0)
+                .build(),
         ),
         FileAccessProperties::new(),
     )
@@ -528,48 +528,38 @@ fn create_with_options_of_a_persisting_fsm_file_appends_and_reopens() {
 #[rstest::rstest]
 #[case::default(FileCreateProperties::new())]
 #[case::fsm_aggr_persisting(FileCreateProperties::new().with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+                FileSpaceSettings::fsm_aggr()
                     .with_persistence(true)
-                    .with_threshold(0),
+                    .with_threshold(0).build(),
             ))]
 #[case::fsm_aggr_transient(FileCreateProperties::new().with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_threshold(0),
+                FileSpaceSettings::fsm_aggr().with_threshold(0).build(),
             ))]
-#[case::aggr_persisting(FileCreateProperties::new().with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Aggr)
-                    .with_persistence(true)
-                    .with_threshold(0),
+#[case::aggr(FileCreateProperties::new().with_file_space_settings(
+                FileSpaceSettings::aggr(),
             ))]
-#[case::aggr_transient(FileCreateProperties::new().with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Aggr).with_threshold(0),
-            ))]
-#[case::none_persisting(FileCreateProperties::new().with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::None)
-                    .with_persistence(true)
-                    .with_threshold(0),
-            ))]
-#[case::none_transient(FileCreateProperties::new().with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::None).with_threshold(0),
+#[case::none(FileCreateProperties::new().with_file_space_settings(
+                FileSpaceSettings::none(),
             ))]
 #[case::page_persisting(FileCreateProperties::new().with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page)
+                FileSpaceSettings::page()
                     .with_persistence(true)
                     .with_threshold(0)
-                    .with_page_size(FileSpacePageSize::DEFAULT),
+                    .with_page_size(FileSpacePageSize::DEFAULT).build(),
             ))]
 #[case::page_transient(FileCreateProperties::new().with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page)
+                FileSpaceSettings::page()
                     .with_threshold(0)
-                    .with_page_size(FileSpacePageSize::DEFAULT),
+                    .with_page_size(FileSpacePageSize::DEFAULT).build(),
             ))]
 #[case::userblock(FileCreateProperties::new().with_userblock(UserblockSize::MIN))]
 #[case::page_persisting_userblock(FileCreateProperties::new()
                 .with_userblock(UserblockSize::try_from(4096).unwrap())
                 .with_file_space_settings(
-                    FileSpaceSettings::new(FileSpaceStrategy::Page)
+                    FileSpaceSettings::page()
                         .with_persistence(true)
                         .with_threshold(0)
-                        .with_page_size(FileSpacePageSize::DEFAULT),
+                        .with_page_size(FileSpacePageSize::DEFAULT).build(),
                 ))]
 #[case::libver_1_8(FileCreateProperties::new().with_libver_bounds(LibVer::Earliest, LibVer::V18))]
 fn create_with_options_reopens_read_write_for_every_creation_property_case(

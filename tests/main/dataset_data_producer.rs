@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 use hdf5_pure::{
     ArrayType, AttrValue, CharacterSet, ComplexType, CompoundTypeBuilder, DatasetBlock,
     DatasetBuilder, DatasetCreateProperties, DatasetDataProducer, Datatype, DeflateLevel, Error,
-    File, FileBuilder, FileSpaceSettings, FileSpaceStrategy, FinishedGroup, FloatingPointType,
-    FormatError, GroupBuilder, LengthWidth, LibVer, MaxExtent, OffsetWidth, PartialEdgeFiltering,
-    ReferenceKind, ReferenceType, ScaleOffset, StringPadding, VariableLengthType,
+    File, FileBuilder, FileSpaceSettings, FinishedGroup, FloatingPointType, FormatError,
+    GroupBuilder, LengthWidth, LibVer, MaxExtent, OffsetWidth, PartialEdgeFiltering, ReferenceKind,
+    ReferenceType, ScaleOffset, StringPadding, VariableLengthType,
 };
 use rstest::rstest;
 
@@ -298,13 +298,13 @@ fn paged_and_libver_18_files_support_produced_datasets() {
     let values: Vec<f64> = (0..50).map(|i| i as f64 * 0.5 - 10.0).collect();
 
     let mut mat_paged = FileBuilder::new();
-    mat_paged.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page));
+    mat_paged.with_file_space_settings(FileSpaceSettings::page());
     mat_paged.create_dataset("d").with_f64_data(&values);
     let expected_paged = mat_paged.finish().unwrap();
 
     let blocks = Arc::new(Mutex::new(Vec::new()));
     let mut prod_paged = FileBuilder::new();
-    prod_paged.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page));
+    prod_paged.with_file_space_settings(FileSpaceSettings::page());
     prod_paged
         .create_dataset("d")
         .with_data_producer(

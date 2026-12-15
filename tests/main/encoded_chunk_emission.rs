@@ -8,13 +8,13 @@ use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpacePageSize;
-use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::PartialEdgeFiltering;
 use hdf5_pure::UserblockSize;
 use rstest::rstest;
+use test_util_hdf5::file_space;
 
 #[rstest]
 #[case::single(&[32], &[32], None)]
@@ -45,8 +45,7 @@ fn buffered_and_streaming_encoded_chunks_have_identical_bytes(
     let build = || {
         let mut builder = FileBuilder::new();
         builder.with_file_space_settings(
-            FileSpaceSettings::new(strategy)
-                .with_persistence(true)
+            file_space::build_settings(strategy, |managed| managed.with_persistence(true))
                 .with_page_size(FileSpacePageSize::try_from(512).unwrap()),
         );
         if userblock {

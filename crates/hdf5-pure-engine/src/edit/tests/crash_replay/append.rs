@@ -42,9 +42,7 @@ fn append_keeps_the_published_extent_at_each_completed_write(
     };
     let mut builder = FileBuilder::new();
     if paged {
-        builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-        );
+        builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     }
     let dataset = builder
         .create_dataset("d")

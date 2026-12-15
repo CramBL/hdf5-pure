@@ -17,6 +17,7 @@ use rstest::rstest;
 use test_util::disk_log;
 use test_util::disk_log::IoEvent;
 use test_util::disk_log::IoOutcome;
+use test_util_hdf5::file_space;
 
 use super::super::test_util::{Creation, prepared};
 use crate::File;
@@ -60,8 +61,7 @@ fn creation_preserves_consecutive_bytes_and_complete_placement(
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(base).unwrap());
     builder.with_file_space_settings(
-        FileSpaceSettings::new(strategy)
-            .with_persistence(true)
+        file_space::build_settings(strategy, |managed| managed.with_persistence(true))
             .with_page_size(FileSpacePageSize::try_from(512).unwrap()),
     );
     builder.create_dataset("kept").with_i32_data(&[31; 32]);
@@ -139,7 +139,7 @@ fn creation_write_failures_restore_reuse_without_publishing(
     let path = directory.path().join("failure.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
+        FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(1),
     );

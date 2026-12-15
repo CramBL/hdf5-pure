@@ -6,7 +6,6 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MetadataCacheConfig;
 use hdf5_pure_core::PhysicalAddress;
 use rstest::rstest;
@@ -127,7 +126,7 @@ fn candidate_free_public_commits_skip_unrelated_payload_reads(#[case] edit: Edit
 fn repeated_public_commits_read_untouched_headers_only_when_needed(#[case] references: bool) {
     let path = test_util::temp::temp_path("reference-walk-commit-reads.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::None));
+    builder.with_file_space_settings(FileSpaceSettings::none());
     let probe = builder.create_dataset("probe");
     if references {
         probe.with_path_references(&[""]);

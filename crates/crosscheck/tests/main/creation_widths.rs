@@ -11,7 +11,6 @@ use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileCreateProperties;
 use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
 use hdf5_pure::Layout as DiskLayout;
 use hdf5_pure::LengthWidth;
@@ -446,14 +445,10 @@ fn file_builder(
     match space {
         Space::Default => {}
         Space::FsmAggr => {
-            builder.with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-            );
+            builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
         }
         Space::Page => {
-            builder.with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-            );
+            builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
         }
     }
     builder.commit_datatype("integer_type", Datatype::i32());
@@ -537,9 +532,7 @@ fn userblocks_unallocated_storage_and_large_attributes_preserve_widths(
         .with_userblock(UserblockSize::try_from(base).unwrap())
         .with_userblock_content(b"wrapper");
     if paged {
-        builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-        );
+        builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     }
     builder
         .create_dataset("values")

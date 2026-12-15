@@ -258,6 +258,7 @@ mod tests {
     use hdf5_pure_space::__private::{Extent, FreeClass, PageType};
     use rstest::rstest;
     use test_util::disk_log;
+    use test_util_hdf5::file_space;
 
     use super::ChunkAllocation;
     use super::ProvenRetirementBatch;
@@ -743,7 +744,9 @@ mod tests {
 
     fn create_reuse_source(path: &Path, strategy: FileSpaceStrategy) {
         let mut builder = FileBuilder::new();
-        builder.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+        builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(true)
+        }));
         builder
             .create_dataset("d")
             .with_i32_data(&[0, 1, 2])
@@ -758,9 +761,8 @@ mod tests {
 
     fn create_partial_tail(path: &Path, filtered: bool, persistent: bool) {
         let mut builder = FileBuilder::new();
-        builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(persistent),
-        );
+        builder
+            .with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(persistent));
         let dataset = builder.create_dataset("d");
         dataset
             .with_i32_data(&[0, 1, 2])

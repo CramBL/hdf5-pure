@@ -21,6 +21,7 @@ use test_util::extensible_array;
 use test_util::object_header::MessageType as FixtureMessage;
 use test_util::object_header::v2;
 use test_util_hdf5::dataset::AppendMode;
+use test_util_hdf5::file_space;
 
 use super::support::SchemaCreation;
 
@@ -45,7 +46,7 @@ fn first_and_subsequent_appends_materialize_deferred_indexes(
     let path = directory.path().join("first.h5");
     creation.write(
         &path,
-        FileSpaceSettings::new(strategy).with_persistence(true),
+        file_space::build_settings(strategy, |managed| managed.with_persistence(true)),
         |target| {
             target
                 .with_unallocated_storage_for::<i32>(&[0])
@@ -196,7 +197,7 @@ fn empty_append_operations_preserve_index_storage(
     let path = directory.path().join("schema.h5");
     creation.write(
         &path,
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
+        FileSpaceSettings::fsm_aggr().with_persistence(true).build(),
         |dataset| {
             if unallocated {
                 dataset.with_unallocated_storage_for::<i32>(&[0]);

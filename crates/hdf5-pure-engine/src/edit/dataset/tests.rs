@@ -5,7 +5,6 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::LengthWidth;
@@ -139,7 +138,7 @@ fn empty_page_creation_reserves_only_defined_index_storage(
     let path = directory.path().join("empty-created.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(persist)
             .with_page_size(FileSpacePageSize::try_from(page).unwrap()),
     );
@@ -259,7 +258,7 @@ fn staged_page_creation_preserves_values_and_complete_index_allocations(
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(base.base()).unwrap());
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(1)
             .with_page_size(FileSpacePageSize::try_from(page).unwrap()),
@@ -331,7 +330,7 @@ fn failed_page_creation_preserves_reusable_state_and_existing_values(
     let path = directory.path().join("creation-failure.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(1),
     );
@@ -407,9 +406,7 @@ fn page_creation_emits_retained_chunks_without_an_aggregate_payload_buffer(#[cas
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("creation-memory.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_rw(
         &path,

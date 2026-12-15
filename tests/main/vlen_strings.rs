@@ -1,5 +1,4 @@
 use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::{Error, File, FormatError, VlenStringReadOptions};
 use test_util::global_heap;
 use test_util::widths::Widths;
@@ -179,9 +178,7 @@ fn paged_vlen_dataset_spans_multiple_heap_collections() {
     let values = labels(SPLIT_COUNT);
     let refs: Vec<&str> = values.iter().map(String::as_str).collect();
     let mut builder = hdf5_pure::FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.create_dataset("labels").with_vlen_strings(&refs);
     builder.write(&path).unwrap();
 
@@ -275,7 +272,7 @@ fn paged_string_attributes_share_one_heap_collection() {
     let path = dir.path().join("paged.h5");
     let mut builder = hdf5_pure::FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page)
+        FileSpaceSettings::page()
             .with_persistence(true)
             .with_threshold(1),
     );

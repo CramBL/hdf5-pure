@@ -26,6 +26,7 @@ use test_util_hdf5::dataset;
 use test_util_hdf5::dataset::AppendMode;
 use test_util_hdf5::dataset::FiniteChunkIndex;
 use test_util_hdf5::file;
+use test_util_hdf5::file_space;
 use test_util_hdf5::file_space_oracle;
 use test_util_hdf5::numeric::ByteOrder;
 
@@ -53,10 +54,7 @@ fn public_finite_chunk_publication_matches_native_values_and_managers(
     let path = directory.path().join("public-single.h5");
     dataset::write_finite_chunked_i32(
         &path,
-        FileSpaceSettings::new(strategy).with_persistence(matches!(
-            strategy,
-            FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page
-        )),
+        file_space::build_settings(strategy, |managed| managed.with_persistence(true)),
         filtered,
         index,
     );
@@ -196,7 +194,7 @@ fn deferred_fixed_arrays_preserve_complete_page_metadata_allocations(
     } else {
         let mut builder = FileBuilder::new();
         builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_page_size(page)
                 .with_persistence(true),
         );

@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use rstest::rstest;
 use test_util_hdf5::aggregation;
 use test_util_hdf5::aggregation::Object;
 use test_util_hdf5::aggregation::Step;
 use test_util_hdf5::aggregation::Workload;
+use test_util_hdf5::file_space;
 
 use super::report;
 use crate::File;
@@ -157,7 +157,9 @@ fn create_file(path: &Path, strategy: FileSpaceStrategy, persist: bool) -> File 
     File::create_with_options(
         path,
         FileCreateProperties::new()
-            .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(persist)),
+            .with_file_space_settings(file_space::build_settings(strategy, |managed| {
+                managed.with_persistence(persist)
+            })),
         FileAccessProperties::default(),
     )
     .unwrap()

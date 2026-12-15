@@ -2,12 +2,12 @@ use std::fs;
 use std::io::ErrorKind;
 
 use hdf5_pure_core::FileSpacePageSize;
-use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::RelativeAddress;
 use rstest::rstest;
 use test_util::disk_log;
+use test_util_hdf5::file_space;
 
 use crate::{Error, File, FileAccessProperties, FileBuilder, SyncPolicy};
 
@@ -22,10 +22,10 @@ fn unpublished_append_restores_space_before_a_larger_retry(
     let path = directory.path().join("append-rollback.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(strategy)
-            .with_page_size(FileSpacePageSize::try_from(PAGE_BYTES).unwrap())
-            .with_persistence(true)
-            .with_threshold(1),
+        file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(true).with_threshold(1)
+        })
+        .with_page_size(FileSpacePageSize::try_from(PAGE_BYTES).unwrap()),
     );
     builder
         .create_dataset("values")

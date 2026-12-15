@@ -5,9 +5,10 @@ use hdf5_pure::FileBuilder;
 use hdf5_pure::FileCreateProperties;
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
 use hdf5_pure::LibVer;
+use hdf5_pure::ManagedFileSpaceSettings;
+use hdf5_pure::RepackOptions;
 use hdf5_pure::UserblockSize;
 use rstest::rstest;
 
@@ -15,7 +16,7 @@ use rstest::rstest;
 fn creation_properties_distinguish_absent_and_explicit_default_settings() {
     const ABSENT: FileCreateProperties = FileCreateProperties::new();
     const EXPLICIT: FileCreateProperties =
-        ABSENT.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr));
+        ABSENT.with_file_space_settings(FileSpaceSettings::fsm_aggr().build());
     assert_eq!(ABSENT.file_space_settings(), None);
     assert_eq!(
         EXPLICIT.file_space_settings(),
@@ -36,27 +37,19 @@ fn creation_properties_distinguish_absent_and_explicit_default_settings() {
 }
 
 #[rstest]
-#[case::fsm_zero(FileSpaceStrategy::FsmAggr, false, 0, 512, 0)]
-#[case::fsm_default(FileSpaceStrategy::FsmAggr, false, 1, 4096, 0)]
-#[case::fsm_persistent(FileSpaceStrategy::FsmAggr, true, 128, 8192, 8192)]
-#[case::fsm_irregular(FileSpaceStrategy::FsmAggr, true, 0, 3000, 512)]
-#[case::page_zero(FileSpaceStrategy::Page, false, 0, 4096, 0)]
-#[case::page_small(FileSpaceStrategy::Page, true, 1, 512, 512)]
-#[case::page_persistent(FileSpaceStrategy::Page, true, 128, 8192, 8192)]
-#[case::aggr(FileSpaceStrategy::Aggr, true, 0, 8192, 512)]
-#[case::none(FileSpaceStrategy::None, true, 128, 8192, 512)]
+#[case::fsm_zero(FileSpaceSettings::fsm_aggr().with_persistence(false).with_threshold(0).with_page_size(FileSpacePageSize::try_from(512).unwrap()).build(), 0)]
+#[case::fsm_default(FileSpaceSettings::fsm_aggr().with_persistence(false).with_threshold(1).with_page_size(FileSpacePageSize::try_from(4096).unwrap()).build(), 0)]
+#[case::fsm_persistent(FileSpaceSettings::fsm_aggr().with_persistence(true).with_threshold(128).with_page_size(FileSpacePageSize::try_from(8192).unwrap()).build(), 8192)]
+#[case::fsm_irregular(FileSpaceSettings::fsm_aggr().with_persistence(true).with_threshold(0).with_page_size(FileSpacePageSize::try_from(3000).unwrap()).build(), 512)]
+#[case::page_zero(FileSpaceSettings::page().with_persistence(false).with_threshold(0).with_page_size(FileSpacePageSize::try_from(4096).unwrap()).build(), 0)]
+#[case::page_small(FileSpaceSettings::page().with_persistence(true).with_threshold(1).with_page_size(FileSpacePageSize::try_from(512).unwrap()).build(), 512)]
+#[case::page_persistent(FileSpaceSettings::page().with_persistence(true).with_threshold(128).with_page_size(FileSpacePageSize::try_from(8192).unwrap()).build(), 8192)]
+#[case::aggr(FileSpaceSettings::aggr().with_page_size(FileSpacePageSize::try_from(8192).unwrap()), 512)]
+#[case::none(FileSpaceSettings::none().with_page_size(FileSpacePageSize::try_from(8192).unwrap()), 512)]
 fn settings_have_identical_creation_paths(
-    #[case] strategy: FileSpaceStrategy,
-    #[case] persist: bool,
-    #[case] threshold: u64,
-    #[case] page_size: u64,
+    #[case] settings: FileSpaceSettings,
     #[case] userblock: u64,
 ) {
-    let page_size = FileSpacePageSize::try_from(page_size).unwrap();
-    let settings = FileSpaceSettings::new(strategy)
-        .with_persistence(persist)
-        .with_threshold(threshold)
-        .with_page_size(page_size);
     let properties = FileCreateProperties::new()
         .with_file_space_settings(settings)
         .with_userblock(UserblockSize::try_from(userblock).unwrap());
@@ -95,6 +88,29 @@ fn settings_have_identical_creation_paths(
     assert_eq!(file.file_space_settings().unwrap(), Some(settings));
 }
 
+#[rstest]
+#[case::fsm_aggr(FileSpaceSettings::fsm_aggr())]
+#[case::page(FileSpaceSettings::page())]
+fn builder_and_repack_setters_accept_managed_settings_without_an_explicit_build(
+    #[case] managed: ManagedFileSpaceSettings,
+) {
+    let managed = managed
+        .with_persistence(true)
+        .with_threshold(16)
+        .with_page_size(FileSpacePageSize::try_from(8192).unwrap());
+    let expected = Some(managed.build());
+    assert_eq!(
+        RepackOptions::new()
+            .with_file_space_settings(managed)
+            .file_space_settings(),
+        expected
+    );
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(managed);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    assert_eq!(file.file_space_settings().unwrap(), expected);
+}
+
 #[test]
 fn default_settings_roundtrip_with_a_custom_page_size() {
     let size = FileSpacePageSize::try_from(8192).unwrap();
@@ -103,17 +119,16 @@ fn default_settings_roundtrip_with_a_custom_page_size() {
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     assert_eq!(
         file.file_space_settings().unwrap(),
-        Some(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_page_size(size))
+        Some(FileSpaceSettings::fsm_aggr().with_page_size(size).build())
     );
 }
 
 #[test]
 fn creation_properties_replace_and_clear_settings() {
-    let original = FileSpaceSettings::new(FileSpaceStrategy::Page)
+    let original = FileSpaceSettings::page()
         .with_persistence(true)
         .with_page_size(FileSpacePageSize::try_from(8192).unwrap());
-    let replacement =
-        FileSpaceSettings::new(FileSpaceStrategy::None).with_page_size(FileSpacePageSize::MIN);
+    let replacement = FileSpaceSettings::none().with_page_size(FileSpacePageSize::MIN);
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(original);
     builder
@@ -130,13 +145,13 @@ fn creation_properties_replace_and_clear_settings() {
 }
 
 #[rstest]
-#[case::fsm(FileSpaceStrategy::FsmAggr)]
-#[case::page(FileSpaceStrategy::Page)]
-#[case::aggr(FileSpaceStrategy::Aggr)]
-#[case::none(FileSpaceStrategy::None)]
-fn settings_require_the_1_10_format(#[case] strategy: FileSpaceStrategy) {
+#[case::fsm(FileSpaceSettings::fsm_aggr().build())]
+#[case::page(FileSpaceSettings::page().build())]
+#[case::aggr(FileSpaceSettings::aggr())]
+#[case::none(FileSpaceSettings::none())]
+fn settings_require_the_1_10_format(#[case] settings: FileSpaceSettings) {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy));
+    builder.with_file_space_settings(settings);
     builder.with_libver_bounds(LibVer::Earliest, LibVer::V18);
     let error = builder.finish().unwrap_err();
     let Error::Format(FormatError::LibverTooOldForContent {
@@ -159,8 +174,7 @@ fn create_with_options_opens_nonpersistent_page_and_commits_staged_edits() {
     let path = directory.path().join("bounded.h5");
     let file = File::create_with_options(
         &path,
-        FileCreateProperties::new()
-            .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page)),
+        FileCreateProperties::new().with_file_space_settings(FileSpaceSettings::page().build()),
         FileAccessProperties::new(),
     )
     .unwrap();

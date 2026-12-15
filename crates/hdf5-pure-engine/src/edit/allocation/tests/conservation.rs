@@ -1160,11 +1160,11 @@ fn pure_fixture_with_threshold(
 ) -> Coverage {
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(if paged {
-            FileSpaceStrategy::Page
+        if paged {
+            FileSpaceSettings::page()
         } else {
-            FileSpaceStrategy::FsmAggr
-        })
+            FileSpaceSettings::fsm_aggr()
+        }
         .with_persistence(true)
         .with_threshold(threshold),
     );

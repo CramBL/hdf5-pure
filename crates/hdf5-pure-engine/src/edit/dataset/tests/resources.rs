@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MetadataCacheConfig;
 use rstest::rstest;
@@ -40,11 +39,11 @@ fn fragmented_creation_bounds_complete_operation_storage_and_io(
     let hole_size = payload / 8;
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(if paged {
-            FileSpaceStrategy::Page
+        if paged {
+            FileSpaceSettings::page()
         } else {
-            FileSpaceStrategy::FsmAggr
-        })
+            FileSpaceSettings::fsm_aggr()
+        }
         .with_persistence(true),
     );
     for index in 0..16 {
@@ -252,14 +251,11 @@ fn small_creation_bounds_allocation_and_places_complete_chunks(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("cheap.h5");
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(if reuse {
-            FileSpaceStrategy::FsmAggr
-        } else {
-            FileSpaceStrategy::None
-        })
-        .with_persistence(true),
-    );
+    builder.with_file_space_settings(if reuse {
+        FileSpaceSettings::fsm_aggr().with_persistence(true).build()
+    } else {
+        FileSpaceSettings::none()
+    });
     builder
         .create_dataset("scratch")
         .with_u8_data(&vec![13; 65_536]);

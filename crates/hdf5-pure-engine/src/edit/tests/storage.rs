@@ -30,6 +30,7 @@ use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::object_header;
 use hdf5_pure_metadata::__private::superblock;
 use rstest::rstest;
+use test_util_hdf5::file_space;
 
 use crate::data_read;
 use crate::edit::{AppendBuilder, AppendTarget, PersistedFreeSpacePolicy, SyncPolicy, WriteEngine};
@@ -215,7 +216,9 @@ fn in_memory_storage_recovers_persisted_free_space_across_reopen(
     #[case] strategy: FileSpaceStrategy,
 ) {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+        managed.with_persistence(true)
+    }));
     builder.create_dataset("keep").with_i32_data(&[1, 2, 3, 4]);
     builder
         .create_dataset("reclaim")
@@ -265,9 +268,7 @@ fn in_memory_storage_recovers_persisted_free_space_across_reopen(
 #[test]
 fn in_memory_storage_page_buffer_sets_and_clears_status_flags_and_flushes_on_close() {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.create_dataset("seed").with_i32_data(&[1, 2, 3]);
     let initial = builder.finish().unwrap();
 
@@ -331,9 +332,7 @@ fn in_memory_storage_page_buffer_sets_and_clears_status_flags_and_flushes_on_clo
 #[test]
 fn in_memory_storage_rejects_corrupt_persisted_managers_under_strict_and_ignores_under_tolerant() {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(
-        FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-    );
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.create_dataset("keep").with_i32_data(&[1]);
     builder
         .create_dataset("reclaim")

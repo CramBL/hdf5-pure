@@ -6,8 +6,6 @@ use hdf5_pure::DatatypeByteOrder;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 #[cfg(feature = "__libhdf5-1.10")]
-use hdf5_pure::FileSpaceSettings;
-#[cfg(feature = "__libhdf5-1.10")]
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FixedPointType;
 use hdf5_pure::LibVer;
@@ -19,6 +17,8 @@ use rstest::rstest;
 use test_util_hdf5::dense_links;
 use test_util_hdf5::dense_links::ChildObservation;
 use test_util_hdf5::dense_links::Producer;
+#[cfg(feature = "__libhdf5-1.10")]
+use test_util_hdf5::file_space;
 
 #[rstest]
 #[case::below_threshold(MAX_COMPACT_LINKS - 1)]
@@ -52,8 +52,9 @@ fn libhdf5_reads_dense_links_under_file_space_strategies(
     #[values("/", "parent/group")] group_path: &str,
 ) {
     crosscheck(100, userblock, true, producer, group_path, |builder| {
-        builder
-            .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(persist));
+        builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(persist)
+        }));
     });
 }
 

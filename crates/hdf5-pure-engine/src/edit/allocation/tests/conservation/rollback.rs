@@ -10,7 +10,6 @@ use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_format::__private::AccessMode;
@@ -342,11 +341,11 @@ pub(super) fn force_tail(path: &Path) {
 fn fixture(path: &Path, paged: bool, deferred: bool, encoding: Encoding) {
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(
-        FileSpaceSettings::new(if paged {
-            FileSpaceStrategy::Page
+        if paged {
+            FileSpaceSettings::page()
         } else {
-            FileSpaceStrategy::FsmAggr
-        })
+            FileSpaceSettings::fsm_aggr()
+        }
         .with_page_size(FileSpacePageSize::try_from(PAGE_BYTES).unwrap())
         .with_persistence(true)
         .with_threshold(1),

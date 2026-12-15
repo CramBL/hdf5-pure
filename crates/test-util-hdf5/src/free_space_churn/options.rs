@@ -5,7 +5,6 @@ use std::path::Path;
 
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileBuilder;
@@ -105,13 +104,12 @@ impl Strategy {
     pub(super) fn configure(self, builder: &mut FileBuilder) {
         match self {
             Self::FsmAggr => {
-                builder.with_file_space_settings(
-                    FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true),
-                );
+                builder
+                    .with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
             }
             Self::Page => {
                 builder.with_file_space_settings(
-                    FileSpaceSettings::new(FileSpaceStrategy::Page)
+                    FileSpaceSettings::page()
                         .with_persistence(true)
                         .with_page_size(FileSpacePageSize::try_from(PAGE_BYTES).unwrap()),
                 );

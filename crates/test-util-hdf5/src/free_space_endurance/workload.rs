@@ -7,7 +7,6 @@ use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpacePageSize;
-use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
@@ -56,8 +55,7 @@ fn run_endurance_inner(
 ) -> String {
     let path = temp::temp_path("free_space_endurance.h5");
     let mut builder = FileBuilder::new();
-    let settings =
-        FileSpaceSettings::new(strategy).with_persistence(strategy != FileSpaceStrategy::None);
+    let settings = file_space::build_settings(strategy, |managed| managed.with_persistence(true));
     builder.with_file_space_settings(if strategy == FileSpaceStrategy::Page {
         settings.with_page_size(FileSpacePageSize::try_from(4_096).unwrap())
     } else {

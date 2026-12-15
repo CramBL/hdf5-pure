@@ -24,6 +24,7 @@ use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use rstest::rstest;
 
 use test_util_hdf5::chunk_filter;
+use test_util_hdf5::file_space;
 use test_util_hdf5::{absence, assertion, file, fixtures};
 
 use crate::test_util::hard_link_graphs::RepeatedObjectGraph;
@@ -115,15 +116,16 @@ fn repack_rebuilds_a_native_persistent_page_files_allocation_policy(
         native.unlink("drop_me").unwrap();
         native.close().unwrap();
     }
-    let source_settings = FileSpaceSettings::new(FileSpaceStrategy::Page)
+    let source_settings = FileSpaceSettings::page()
         .with_persistence(true)
         .with_threshold(0)
-        .with_page_size(FileSpacePageSize::try_from(16_384).unwrap());
+        .with_page_size(FileSpacePageSize::try_from(16_384).unwrap())
+        .build();
     let expected = strategy.map_or(source_settings, |strategy| {
-        FileSpaceSettings::new(strategy)
-            .with_persistence(true)
-            .with_threshold(0)
-            .with_page_size(FileSpacePageSize::try_from(8192).unwrap())
+        file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(true).with_threshold(0)
+        })
+        .with_page_size(FileSpacePageSize::try_from(8192).unwrap())
     });
     let source = File::open(&src).unwrap();
     assert_eq!(source.file_space_settings().unwrap(), Some(source_settings));
@@ -244,7 +246,9 @@ fn repack_policy_overrides_preserve_native_encoded_chunks_with_skipped_filters(
     assert_eq!(original.len(), 2);
     assert!(original.iter().all(|(_, mask, _)| *mask == 0x8000_0002));
     let options = RepackOptions::new()
-        .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true));
+        .with_file_space_settings(file_space::build_settings(strategy, |managed| {
+            managed.with_persistence(true)
+        }));
     hdf5_pure::repack(&src, &dst, &options).unwrap();
     assert_eq!(encoded_chunks(&dst, "d"), original);
     let source = File::open(&src).unwrap();
@@ -350,7 +354,9 @@ fn repack_roundtrips_c_vlen_string_dataset(#[case] strategy: Option<FileSpaceStr
     // A VL-string dataset the C library wrote must now round-trip faithfully.
     let options = strategy.map_or_else(RepackOptions::new, |strategy| {
         RepackOptions::new()
-            .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true))
+            .with_file_space_settings(file_space::build_settings(strategy, |managed| {
+                managed.with_persistence(true)
+            }))
     });
     hdf5_pure::repack(&src, &dst, &options).unwrap();
 
@@ -592,7 +598,9 @@ fn repack_roundtrips_c_object_reference_dataset(#[case] strategy: Option<FileSpa
 
     let options = strategy.map_or_else(RepackOptions::new, |strategy| {
         RepackOptions::new()
-            .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(true))
+            .with_file_space_settings(file_space::build_settings(strategy, |managed| {
+                managed.with_persistence(true)
+            }))
     });
     hdf5_pure::repack(&src, &dst, &options).unwrap();
 
@@ -2740,7 +2748,9 @@ fn repack_preserves_native_metadata_trees_with_empty_and_populated_datasets(
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("native.h5");
     let output_path = directory.path().join("repacked.h5");
-    let settings = strategy.map(|strategy| FileSpaceSettings::new(strategy).with_persistence(true));
+    let settings = strategy.map(|strategy| {
+        file_space::build_settings(strategy, |managed| managed.with_persistence(true))
+    });
     let values: Vec<i32> = (0..8).collect();
     write_native_metadata_tree(&source_path, strategy, &values);
     hdf5_pure::repack(

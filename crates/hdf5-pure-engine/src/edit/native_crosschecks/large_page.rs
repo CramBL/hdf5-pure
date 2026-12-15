@@ -2,7 +2,6 @@ use std::path::Path;
 
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FileSpaceStrategy;
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp};
 use test_util_hdf5::{file_space_oracle, large_page};
@@ -140,7 +139,7 @@ fn build(path: &Path, native: bool) {
     } else {
         let mut builder = FileBuilder::new();
         builder.with_file_space_settings(
-            FileSpaceSettings::new(FileSpaceStrategy::Page)
+            FileSpaceSettings::page()
                 .with_persistence(true)
                 .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
         );
