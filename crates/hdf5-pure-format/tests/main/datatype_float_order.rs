@@ -78,21 +78,23 @@ fn ordinary_float_parser_applies_order_rules_in_every_context(
             return;
         }
     };
-    let component = FloatingPointType::new(
-        8,
-        order,
-        MantissaNormalization::LeadingOne,
-        63,
-        3,
-        61,
-        52,
-        11,
-        3,
-        49,
-        1023,
-    )
-    .unwrap()
-    .with_padding(true, true, true);
+    let component = FloatingPointType::builder()
+        .size(8)
+        .byte_order(order)
+        .mantissa_normalization(MantissaNormalization::LeadingOne)
+        .sign_location(63)
+        .bit_offset(3)
+        .bit_precision(61)
+        .exponent_location(52)
+        .exponent_size(11)
+        .mantissa_location(3)
+        .mantissa_size(49)
+        .exponent_bias(1023)
+        .low_padding(true)
+        .high_padding(true)
+        .internal_padding(true)
+        .build()
+        .unwrap();
     let datatype = Datatype::FloatingPoint(component);
     let expected = match context {
         Context::Direct => datatype,

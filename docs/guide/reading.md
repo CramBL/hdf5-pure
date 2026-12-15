@@ -137,9 +137,7 @@ assert_eq!(integer.layout().bit_precision().get(), 12);
 
 let fixed = Datatype::FixedPoint(integer);
 let signed = Datatype::FixedPoint(FixedPointType::i32());
-let floating = Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
-    DatatypeByteOrder::LittleEndian,
-));
+let floating = Datatype::FloatingPoint(FloatingPointType::f64());
 
 fn significant_bits(datatype: &Datatype) -> Option<u16> {
     match datatype {

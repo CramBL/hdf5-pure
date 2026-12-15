@@ -398,20 +398,20 @@ fn reads_only_supported_c_floats(
         pure_order(big_endian)
     };
     let size = if wide { 8 } else { 4 };
-    let numeric = FloatingPointType::new(
-        size,
-        byte_order,
-        normalization,
-        sign_location,
-        layout.bit_offset(),
-        layout.bit_precision().get(),
-        layout.exponent_location(),
-        layout.exponent_size(),
-        mantissa_location,
-        mantissa_size,
-        exponent_bias,
-    )
-    .unwrap();
+    let numeric = FloatingPointType::builder()
+        .size(size)
+        .byte_order(byte_order)
+        .mantissa_normalization(normalization)
+        .sign_location(sign_location)
+        .bit_offset(layout.bit_offset())
+        .bit_precision(layout.bit_precision().get())
+        .exponent_location(layout.exponent_location())
+        .exponent_size(layout.exponent_size())
+        .mantissa_location(mantissa_location)
+        .mantissa_size(mantissa_size)
+        .exponent_bias(exponent_bias)
+        .build()
+        .unwrap();
     let layout = numeric.layout();
     let stored = Datatype::FloatingPoint(numeric);
     assert_eq!(dataset.datatype().unwrap(), stored);

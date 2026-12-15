@@ -344,8 +344,8 @@ mod tests {
 
     use hdf5_pure_core::{
         CharacterSet, Datatype, DatatypeByteOrder, EnumerationType, FixedPointType,
-        FloatingPointLayout, FloatingPointType, FormatError, MantissaNormalization, StringPadding,
-        VariableLengthStringType, VariableLengthType,
+        FloatingPointLayout, FloatingPointType, FloatingPointTypeBuilder, FormatError,
+        MantissaNormalization, StringPadding, VariableLengthStringType, VariableLengthType,
     };
     use rstest::rstest;
 
@@ -438,22 +438,52 @@ mod tests {
         )
     }
 
+    fn binary32_builder() -> FloatingPointTypeBuilder {
+        FloatingPointType::builder()
+            .size(4)
+            .byte_order(DatatypeByteOrder::LittleEndian)
+            .mantissa_normalization(MantissaNormalization::ImpliedLeadingOne)
+            .sign_location(31)
+            .bit_offset(0)
+            .bit_precision(32)
+            .exponent_location(23)
+            .exponent_size(8)
+            .mantissa_location(0)
+            .mantissa_size(23)
+            .exponent_bias(127)
+    }
+
+    fn binary64_builder() -> FloatingPointTypeBuilder {
+        FloatingPointType::builder()
+            .size(8)
+            .byte_order(DatatypeByteOrder::LittleEndian)
+            .mantissa_normalization(MantissaNormalization::ImpliedLeadingOne)
+            .sign_location(63)
+            .bit_offset(0)
+            .bit_precision(64)
+            .exponent_location(52)
+            .exponent_size(11)
+            .mantissa_location(0)
+            .mantissa_size(52)
+            .exponent_bias(1023)
+    }
+
     fn wide_float() -> Datatype {
         Datatype::FloatingPoint(
-            FloatingPointType::new(
-                16,
-                DatatypeByteOrder::LittleEndian,
-                MantissaNormalization::LeadingOne,
-                79,
-                0,
-                80,
-                64,
-                15,
-                0,
-                64,
-                16383,
-            )
-            .unwrap(),
+            FloatingPointType::builder()
+                .size(16)
+                .byte_order(DatatypeByteOrder::LittleEndian)
+                .mantissa_normalization(MantissaNormalization::LeadingOne)
+                .sign_location(79)
+                .bit_offset(0)
+                .bit_precision(80)
+                .exponent_location(64)
+                .exponent_size(15)
+                .mantissa_location(0)
+                .mantissa_size(64)
+                .exponent_bias(16383)
+                .build()
+                .unwrap(),
         )
     }
 
@@ -560,17 +590,17 @@ mod tests {
     }
 
     #[rstest]
-    #[case::bias32(FloatingPointType::new(4, DatatypeByteOrder::LittleEndian, MantissaNormalization::ImpliedLeadingOne, 31, 0, 32, 23, 8, 0, 23, 128).unwrap())]
-    #[case::bias64(FloatingPointType::new(8, DatatypeByteOrder::LittleEndian, MantissaNormalization::ImpliedLeadingOne, 63, 0, 64, 52, 11, 0, 52, 1024).unwrap())]
-    #[case::offset(FloatingPointType::new(5, DatatypeByteOrder::LittleEndian, MantissaNormalization::ImpliedLeadingOne, 32, 1, 32, 24, 8, 1, 23, 127).unwrap())]
-    #[case::precision(FloatingPointType::new(4, DatatypeByteOrder::LittleEndian, MantissaNormalization::ImpliedLeadingOne, 30, 0, 31, 22, 8, 0, 22, 127).unwrap())]
-    #[case::exponent_location(FloatingPointType::new(4, DatatypeByteOrder::LittleEndian, MantissaNormalization::ImpliedLeadingOne, 31, 0, 32, 22, 8, 0, 22, 127).unwrap())]
-    #[case::exponent_size(FloatingPointType::new(4, DatatypeByteOrder::LittleEndian, MantissaNormalization::ImpliedLeadingOne, 31, 0, 32, 23, 7, 0, 23, 127).unwrap())]
-    #[case::mantissa_location(FloatingPointType::new(4, DatatypeByteOrder::LittleEndian, MantissaNormalization::ImpliedLeadingOne, 31, 0, 32, 23, 8, 1, 22, 127).unwrap())]
-    #[case::mantissa_size(FloatingPointType::new(4, DatatypeByteOrder::LittleEndian, MantissaNormalization::ImpliedLeadingOne, 31, 0, 32, 23, 8, 0, 22, 127).unwrap())]
-    #[case::sign(FloatingPointType::new(4, DatatypeByteOrder::LittleEndian, MantissaNormalization::ImpliedLeadingOne, 30, 0, 32, 23, 7, 0, 23, 127).unwrap())]
-    #[case::unnormalized(FloatingPointType::new(4, DatatypeByteOrder::LittleEndian, MantissaNormalization::Unnormalized, 31, 0, 32, 23, 8, 0, 23, 127).unwrap())]
-    #[case::leading_one(FloatingPointType::new(4, DatatypeByteOrder::LittleEndian, MantissaNormalization::LeadingOne, 31, 0, 32, 23, 8, 0, 23, 127).unwrap())]
+    #[case::bias32(binary32_builder().exponent_bias(128).build().unwrap())]
+    #[case::bias64(binary64_builder().exponent_bias(1024).build().unwrap())]
+    #[case::offset(binary32_builder().size(5).sign_location(32).bit_offset(1).exponent_location(24).mantissa_location(1).build().unwrap())]
+    #[case::precision(binary32_builder().sign_location(30).bit_precision(31).exponent_location(22).mantissa_size(22).build().unwrap())]
+    #[case::exponent_location(binary32_builder().exponent_location(22).mantissa_size(22).build().unwrap())]
+    #[case::exponent_size(binary32_builder().exponent_size(7).build().unwrap())]
+    #[case::mantissa_location(binary32_builder().mantissa_location(1).mantissa_size(22).build().unwrap())]
+    #[case::mantissa_size(binary32_builder().mantissa_size(22).build().unwrap())]
+    #[case::sign(binary32_builder().sign_location(30).exponent_size(7).build().unwrap())]
+    #[case::unnormalized(binary32_builder().mantissa_normalization(MantissaNormalization::Unnormalized).build().unwrap())]
+    #[case::leading_one(binary32_builder().mantissa_normalization(MantissaNormalization::LeadingOne).build().unwrap())]
     #[case::size(FloatingPointType::from_layout(5, DatatypeByteOrder::LittleEndian, FloatingPointLayout::IEEE754_BINARY32).unwrap())]
     fn rejects_unsupported_float_layouts(
         #[case] numeric: FloatingPointType,

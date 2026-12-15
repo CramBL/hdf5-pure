@@ -58,6 +58,7 @@ pub struct FloatingPointTypeBuilder {
 
 impl FloatingPointTypeBuilder {
     /// Creates an incomplete description with zero padding.
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             size: None,
@@ -78,18 +79,21 @@ impl FloatingPointTypeBuilder {
     }
 
     /// Sets the number of bytes occupied by one element.
+    #[must_use]
     pub const fn size(mut self, size: u32) -> Self {
         self.size = Some(size);
         self
     }
 
     /// Sets the order of bytes within each element.
+    #[must_use]
     pub const fn byte_order(mut self, byte_order: DatatypeByteOrder) -> Self {
         self.byte_order = Some(byte_order);
         self
     }
 
     /// Sets how the most significant mantissa bit is represented.
+    #[must_use]
     pub const fn mantissa_normalization(
         mut self,
         mantissa_normalization: MantissaNormalization,
@@ -99,60 +103,70 @@ impl FloatingPointTypeBuilder {
     }
 
     /// Sets the sign bit's position, counting from the least significant bit.
+    #[must_use]
     pub const fn sign_location(mut self, sign_location: u8) -> Self {
         self.sign_location = Some(sign_location);
         self
     }
 
     /// Sets the first significant bit, counting from the least significant bit.
+    #[must_use]
     pub const fn bit_offset(mut self, bit_offset: u16) -> Self {
         self.bit_offset = Some(bit_offset);
         self
     }
 
     /// Sets the number of significant bits in each element.
+    #[must_use]
     pub const fn bit_precision(mut self, bit_precision: u16) -> Self {
         self.bit_precision = Some(bit_precision);
         self
     }
 
     /// Sets the exponent field's first bit, counting from the least significant bit.
+    #[must_use]
     pub const fn exponent_location(mut self, exponent_location: u8) -> Self {
         self.exponent_location = Some(exponent_location);
         self
     }
 
     /// Sets the number of bits occupied by the exponent field.
+    #[must_use]
     pub const fn exponent_size(mut self, exponent_size: u8) -> Self {
         self.exponent_size = Some(exponent_size);
         self
     }
 
     /// Sets the mantissa field's first bit, counting from the least significant bit.
+    #[must_use]
     pub const fn mantissa_location(mut self, mantissa_location: u8) -> Self {
         self.mantissa_location = Some(mantissa_location);
         self
     }
 
     /// Sets the number of bits occupied by the mantissa field.
+    #[must_use]
     pub const fn mantissa_size(mut self, mantissa_size: u8) -> Self {
         self.mantissa_size = Some(mantissa_size);
         self
     }
 
     /// Sets the bias applied to the stored exponent.
+    #[must_use]
     pub const fn exponent_bias(mut self, exponent_bias: u32) -> Self {
         self.exponent_bias = Some(exponent_bias);
         self
     }
 
     /// Sets the padding value below the significant range, with `true` representing one.
+    #[must_use]
     pub const fn low_padding(mut self, low_padding: bool) -> Self {
         self.low_padding = low_padding;
         self
     }
 
     /// Sets the padding value above the significant range, with `true` representing one.
+    #[must_use]
     pub const fn high_padding(mut self, high_padding: bool) -> Self {
         self.high_padding = high_padding;
         self
@@ -161,6 +175,7 @@ impl FloatingPointTypeBuilder {
     /// Sets the padding value between the sign, exponent, and mantissa fields.
     ///
     /// Pass `true` for one or `false` for zero.
+    #[must_use]
     pub const fn internal_padding(mut self, internal_padding: bool) -> Self {
         self.internal_padding = internal_padding;
         self
@@ -192,7 +207,7 @@ impl FloatingPointTypeBuilder {
             high_padding,
             internal_padding,
         } = self;
-        Ok(FloatingPointType::new(
+        Ok(FloatingPointType::from_parts(
             size.ok_or(FormatError::MissingNumericDatatypeProperty {
                 class: FLOATING_POINT_CLASS,
                 property: NumericDatatypeProperty::Size,
