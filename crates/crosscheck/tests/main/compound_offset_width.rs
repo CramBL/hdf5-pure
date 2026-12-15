@@ -171,11 +171,12 @@ fn pure_reader_reads_c_compound_offset_widths(#[case] size: u32) {
 
 fn compound_type(size: u32, byte_order: DatatypeByteOrder) -> Datatype {
     let member = Datatype::FixedPoint(FixedPointType::new(1, byte_order, false, 0, 8).unwrap());
-    CompoundTypeBuilder::with_size(size)
+    CompoundTypeBuilder::with_size(core::num::NonZeroU32::new(size).unwrap())
         .field("first", 0, member.clone())
         .field("last", u64::from(size - 1), member)
         .build()
         .unwrap()
+        .into()
 }
 
 fn compound_descriptor(size: usize) -> TypeDescriptor {

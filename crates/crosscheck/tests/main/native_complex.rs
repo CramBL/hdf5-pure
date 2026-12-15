@@ -651,15 +651,14 @@ impl FixedShape {
             Self::Array => pure_array(base, 2),
             Self::ArrayCompound => pure_array(pure_compound(pure_array(base, 2)), 1),
             Self::Compound => pure_compound(base),
-            Self::MatlabCompound => CompoundTypeBuilder::with_size(2 * float.size().get())
-                .field("real", 0, Datatype::FloatingPoint(float))
-                .field(
-                    "imag",
-                    u64::from(float.size().get()),
-                    Datatype::FloatingPoint(float),
-                )
-                .build()
-                .unwrap(),
+            Self::MatlabCompound => CompoundTypeBuilder::with_size(
+                core::num::NonZeroU32::new(2 * float.size().get()).unwrap(),
+            )
+            .field("real", 0, float)
+            .field("imag", u64::from(float.size().get()), float)
+            .build()
+            .unwrap()
+            .into(),
             Self::Native => base,
         }
     }
@@ -812,10 +811,11 @@ fn pure_array(base: Datatype, count: u32) -> Datatype {
 }
 
 fn pure_compound(base: Datatype) -> Datatype {
-    CompoundTypeBuilder::with_size(base.stored_size(OffsetWidth::Eight).unwrap().get())
+    CompoundTypeBuilder::with_size(base.stored_size(OffsetWidth::Eight).unwrap())
         .field("value", 0, base)
         .build()
         .unwrap()
+        .into()
 }
 
 fn native_component() -> Component {

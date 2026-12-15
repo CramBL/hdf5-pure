@@ -260,18 +260,17 @@ impl Shape {
         );
         match self {
             Self::Array => Datatype::Array(ArrayType::new(base, vec![2]).unwrap()),
-            Self::Compound => CompoundTypeBuilder::with_size(5)
+            Self::Compound => CompoundTypeBuilder::with_size(const { NonZeroU32::new(5).unwrap() })
                 .field("blob", 0, base)
                 .field(
                     "next",
                     4,
-                    Datatype::Opaque(
-                        OpaqueType::new(const { NonZeroU32::new(1).unwrap() }, b"NEXT".to_vec())
-                            .unwrap(),
-                    ),
+                    OpaqueType::new(const { NonZeroU32::new(1).unwrap() }, b"NEXT".to_vec())
+                        .unwrap(),
                 )
                 .build()
-                .unwrap(),
+                .unwrap()
+                .into(),
             Self::Opaque => base,
         }
     }

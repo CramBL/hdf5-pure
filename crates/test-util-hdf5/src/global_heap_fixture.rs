@@ -242,6 +242,7 @@ pub fn with_integer(member: Datatype) -> Datatype {
         .field("v", member)
         .build()
         .unwrap()
+        .into()
 }
 
 /// Returns an array datatype with two elements of `base_type`.

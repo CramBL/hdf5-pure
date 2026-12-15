@@ -478,16 +478,18 @@ mod tests {
             const { core::num::NonZeroU32::new(12).unwrap() },
             ReferenceKind::DatasetRegion,
         ));
-        let compound_vl = CompoundTypeBuilder::new()
+        let compound_vl: Datatype = CompoundTypeBuilder::new()
             .i32_field("id")
             .field("label", vl_string.clone())
             .build()
-            .unwrap();
-        let compound_ref = CompoundTypeBuilder::new()
+            .unwrap()
+            .into();
+        let compound_ref: Datatype = CompoundTypeBuilder::new()
             .i32_field("id")
             .field("target", obj_ref.clone())
             .build()
-            .unwrap();
+            .unwrap()
+            .into();
         let array_of_compound_vl =
             Datatype::Array(ArrayType::new(compound_vl.clone(), vec![2]).unwrap());
         let array_of_ref = Datatype::Array(ArrayType::new(region_ref.clone(), vec![3]).unwrap());

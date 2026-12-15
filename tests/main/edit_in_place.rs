@@ -4767,7 +4767,7 @@ fn a_datatype_mixing_locatable_and_unlocatable_references_is_refused(#[case] sec
     let inner = write_reference_fixture(&path);
     let before = std::fs::read(&path).unwrap();
 
-    let dt = CompoundTypeBuilder::with_size(24)
+    let dt: Datatype = CompoundTypeBuilder::with_size(const { NonZeroU32::new(24).unwrap() })
         .field(
             "locatable",
             0,
@@ -4778,7 +4778,8 @@ fn a_datatype_mixing_locatable_and_unlocatable_references_is_refused(#[case] sec
         )
         .field("other", 8, second)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     // The locatable reference is null. The unsupported member contains the deleted object's address.
     let mut element = vec![0u8; 24];
     element[8..16].copy_from_slice(&inner.to_le_bytes());

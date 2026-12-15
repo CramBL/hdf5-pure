@@ -237,12 +237,13 @@ fn roundtrip_u64_dataset() {
 
 #[test]
 fn compound_dataset_preserves_byte_names_in_dtype() {
-    let datatype = CompoundTypeBuilder::new()
+    let datatype: Datatype = CompoundTypeBuilder::new()
         .u8_field(b"\xff")
         .u8_field(b"\xfe")
         .u16_field("\u{fffd}")
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
@@ -285,7 +286,7 @@ fn packed_compound_builder_rejects_nul_in_a_field_name() {
 #[test]
 fn explicit_compound_builder_rejects_nul_in_a_field_name() {
     assert_eq!(
-        CompoundTypeBuilder::with_size(1)
+        CompoundTypeBuilder::with_size(const { NonZeroU32::new(1).unwrap() })
             .u8_field(b"\xff\0", 0)
             .build()
             .unwrap_err(),
@@ -299,7 +300,8 @@ fn roundtrip_compound_complex64() {
         .f64_field("real")
         .f64_field("imag")
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
 
     let values: Vec<(f64, f64)> = vec![(1.0, 2.0), (3.0, 4.0)];
     let mut raw = Vec::new();
@@ -361,12 +363,13 @@ fn roundtrip_compound_tuple_field_wise() {
 
 #[test]
 fn padded_compound_decodes_without_using_tuple_layout() {
-    let datatype = CompoundTypeBuilder::with_size(24)
+    let datatype = CompoundTypeBuilder::with_size(const { NonZeroU32::new(24).unwrap() })
         .i8_field("0", 0)
         .u64_field("1", 8)
         .f32_field("2", 16)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
 
     let values = [(-3i8, 42u64, 1.5f32), (9, u64::MAX, -2.25)];
     let mut raw = vec![0u8; values.len() * 24];
@@ -499,7 +502,7 @@ fn tuple_compound_size_overflow_reports_the_fixed_representation() {
 
 #[test]
 fn explicit_compound_builder_rejects_invalid_layouts() {
-    let err = CompoundTypeBuilder::with_size(8)
+    let err = CompoundTypeBuilder::with_size(const { NonZeroU32::new(8).unwrap() })
         .u64_field("a", 0)
         .u32_field("b", 6)
         .build()
@@ -514,7 +517,7 @@ fn explicit_compound_builder_rejects_invalid_layouts() {
         }
     );
 
-    let err = CompoundTypeBuilder::with_size(16)
+    let err = CompoundTypeBuilder::with_size(const { NonZeroU32::new(16).unwrap() })
         .u64_field("a", 0)
         .u64_field("b", 4)
         .build()
@@ -527,7 +530,7 @@ fn explicit_compound_builder_rejects_invalid_layouts() {
         } if first.as_bytes() == b"a" && second.as_bytes() == b"b"
     ));
 
-    let err = CompoundTypeBuilder::with_size(16)
+    let err = CompoundTypeBuilder::with_size(const { NonZeroU32::new(16).unwrap() })
         .u64_field("a", 0)
         .u64_field("a", 8)
         .build()
@@ -540,17 +543,18 @@ fn explicit_compound_builder_rejects_invalid_layouts() {
 
 #[test]
 fn nested_compound_type_mismatch_shows_hierarchical_path() {
-    let inner_mismatched = CompoundTypeBuilder::with_size(16)
+    let inner_mismatched = CompoundTypeBuilder::with_size(const { NonZeroU32::new(16).unwrap() })
         .i8_field("0", 0)
         .f64_field("1", 8) // mismatch: expected u64, got f64
         .build()
         .unwrap();
 
-    let outer = CompoundTypeBuilder::with_size(24)
+    let outer = CompoundTypeBuilder::with_size(const { NonZeroU32::new(24).unwrap() })
         .field("0", 0, inner_mismatched)
         .f32_field("1", 16)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
 
     let raw = vec![0u8; 24];
     let mut builder = FileBuilder::new();

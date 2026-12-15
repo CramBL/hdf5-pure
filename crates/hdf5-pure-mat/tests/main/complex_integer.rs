@@ -428,7 +428,8 @@ fn an_unlabelled_complex_integer_array_is_not_decoded_as_double() {
         .field("real", Datatype::i64())
         .field("imag", Datatype::i64())
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let mut raw = Vec::new();
     for (re, im) in [(1i64, -1i64), (2, -2)] {
         raw.extend_from_slice(&re.to_le_bytes());

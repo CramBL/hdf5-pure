@@ -667,19 +667,19 @@ fn datatype(component: Component, container: Container) -> Datatype {
     match container {
         Container::Native => native,
         Container::Array => Datatype::Array(ArrayType::new(native, vec![2]).unwrap()),
-        Container::Compound => CompoundTypeBuilder::with_size(native.fixed_size().unwrap().get())
+        Container::Compound => CompoundTypeBuilder::with_size(native.fixed_size().unwrap())
             .field("value", 0, native)
             .build()
-            .unwrap(),
-        Container::MatlabCompound => CompoundTypeBuilder::with_size(component.size().get() * 2)
-            .field("real", 0, Datatype::FloatingPoint(component))
-            .field(
-                "imag",
-                u64::from(component.size().get()),
-                Datatype::FloatingPoint(component),
-            )
-            .build()
-            .unwrap(),
+            .unwrap()
+            .into(),
+        Container::MatlabCompound => CompoundTypeBuilder::with_size(
+            core::num::NonZeroU32::new(component.size().get() * 2).unwrap(),
+        )
+        .field("real", 0, component)
+        .field("imag", u64::from(component.size().get()), component)
+        .build()
+        .unwrap()
+        .into(),
     }
 }
 

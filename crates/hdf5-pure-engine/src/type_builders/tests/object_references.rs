@@ -27,7 +27,8 @@ fn chunked_reference_patches_preserve_embedded_values(#[case] embedded: bool) {
             .field("marker", Datatype::i32())
             .field("reference", type_builders::make_object_reference_type())
             .build()
-            .unwrap();
+            .unwrap()
+            .into();
         let raw = [7i32, 11, 13]
             .into_iter()
             .flat_map(|value| value.to_le_bytes().into_iter().chain([0; 8]))

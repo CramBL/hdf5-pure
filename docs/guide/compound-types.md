@@ -65,14 +65,16 @@ assert_eq!(raw.len(), 3 * 13);
 For records that are not plain numeric tuples, [`with_compound_data(datatype, raw_data, num_elements)`](crate::DatasetBuilder::with_compound_data) writes an explicit [`Datatype`](crate::Datatype) together with the matching little-endian record bytes. You build the layout with [`CompoundTypeBuilder`](crate::CompoundTypeBuilder), and [`CompoundTypeBuilder::with_size`](crate::CompoundTypeBuilder::with_size) switches to an `H5Tinsert`-style layout where you place each field at an explicit byte offset (allowing padding between fields):
 
 ```rust
-use hdf5_pure::CompoundTypeBuilder;
+use core::num::NonZeroU32;
+use hdf5_pure::{CompoundTypeBuilder, Datatype};
 
 // A 16-byte record: an i32 at offset 0, then an f64 at offset 8 (4 bytes of
 // padding between them).
-let datatype = CompoundTypeBuilder::with_size(16)
+let compound = CompoundTypeBuilder::with_size(NonZeroU32::new(16).unwrap())
     .i32_field("id", 0)
     .f64_field("value", 8)
     .build()?;
+let datatype = Datatype::from(compound);
 # assert!(matches!(datatype, hdf5_pure::Datatype::Compound(ref c) if c.size().get() == 16));
 # Ok::<(), hdf5_pure::FormatError>(())
 ```
