@@ -429,6 +429,40 @@ fn compound_dataset_with_fixed_ascii_field_roundtrips() {
     assert_eq!(ds.read_compound::<(FixedAscii<8>, f64)>().unwrap(), values);
 }
 
+#[test]
+fn compound_dataset_with_array_and_fixed_ascii_array_fields_roundtrips() {
+    type Record = ([i32; 3], [[f32; 2]; 3], [FixedAscii<4>; 2]);
+    let values: [Record; 2] = [
+        (
+            [1, -2, 3],
+            [[1.0, 2.0], [-3.5, 4.25], [0.0, 5.5]],
+            [
+                FixedAscii::<4>::new("ab").unwrap(),
+                FixedAscii::<4>::new("cdef").unwrap(),
+            ],
+        ),
+        (
+            [i32::MIN, 0, i32::MAX],
+            [[-1.0, -2.0], [3.0, 4.0], [5.0, 6.0]],
+            [
+                FixedAscii::<4>::new("").unwrap(),
+                FixedAscii::<4>::new("z").unwrap(),
+            ],
+        ),
+    ];
+
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("arrays")
+        .with_compound_values(&values)
+        .unwrap();
+    let bytes = builder.finish().unwrap();
+
+    let file = File::from_bytes(bytes).unwrap();
+    let ds = file.dataset("arrays").unwrap();
+    assert_eq!(ds.read_compound::<Record>().unwrap(), values);
+}
+
 #[rstest::rstest]
 #[case::empty_shape(&dataset::INVALID_GEOMETRY_CASES[0], "a zero-element dataset must be given explicit chunk dimensions (its shape has none to derive)")]
 #[case::chunk_rank(&dataset::INVALID_GEOMETRY_CASES[1], "chunk dimensions must have the same rank as the dataset shape")]

@@ -7709,11 +7709,19 @@ the same commit to replace it",
         Ok(out)
     }
 
-    /// Decode all elements of a compound dataset field by field.
+    /// Decodes all elements of a compound dataset field by field.
     ///
-    /// Built-in implementations support numeric tuples with one through twelve
-    /// fields. Decoding uses the file's field offsets rather than Rust's tuple
-    /// memory layout, so padded compound records are supported safely.
+    /// Built-in implementations support tuples of one through twelve
+    /// [`hdf5_pure_core::H5CompoundField`] values, including numeric primitives,
+    /// [`hdf5_pure_core::FixedAscii`], fixed-size arrays, and nested tuples. Decoding reads each
+    /// field at the byte offset declared in the file's datatype, supporting padded compound
+    /// records without inspecting Rust's tuple memory layout.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the dataset datatype is not a compatible compound type or its
+    /// raw bytes do not match the element size, or propagates errors from reading the dataset
+    /// metadata and raw bytes.
     pub fn read_compound<T: H5Compound>(&self) -> Result<Vec<T>, Error> {
         let datatype = self.datatype()?;
         data::require_compound_size(&datatype)?;

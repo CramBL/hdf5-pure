@@ -6,9 +6,9 @@ The patterns on this page come from [`examples/compound_types.rs`](https://githu
 $ cargo run --example compound_types
 ```
 
-## Numeric tuples as compound records
+## Tuples as compound records
 
-[`with_compound_values(&[tuple])`](crate::DatasetBuilder::with_compound_values) encodes a slice of numeric tuples field by field. Each field is written one at a time, so the on-disk layout does not depend on Rust's tuple layout, and no struct or tuple padding is copied into the file. Built-in implementations support numeric tuples with one through twelve fields. Field names are position-derived: `"0"`, `"1"`, `"2"`, and so on.
+[`with_compound_values(&[tuple])`](crate::DatasetBuilder::with_compound_values) encodes a slice of [`H5Compound`](crate::H5Compound) values field by field. Each field is written one at a time, so the on-disk layout does not depend on Rust's tuple layout, and no struct or tuple padding is copied into the file. Built-in implementations support tuples with one through twelve [`H5CompoundField`](crate::H5CompoundField) fields, including numeric primitives, [`FixedAscii`](crate::FixedAscii), fixed-size arrays `[T; N]`, and nested tuples. Field names are position-derived: `"0"`, `"1"`, `"2"`, and so on.
 
 ```rust
 use hdf5_pure::{File, FileBuilder};
@@ -62,7 +62,7 @@ assert_eq!(raw.len(), 3 * 13);
 
 ## Arbitrary compound layouts
 
-For records that are not plain numeric tuples, [`with_compound_data(datatype, raw_data, num_elements)`](crate::DatasetBuilder::with_compound_data) writes an explicit [`Datatype`](crate::Datatype) together with the matching little-endian record bytes. You build the layout with [`CompoundTypeBuilder`](crate::CompoundTypeBuilder), and [`CompoundTypeBuilder::with_size`](crate::CompoundTypeBuilder::with_size) switches to an `H5Tinsert`-style layout where you place each field at an explicit byte offset (allowing padding between fields):
+For records that do not use the built-in tuple layout, [`with_compound_data(datatype, raw_data, num_elements)`](crate::DatasetBuilder::with_compound_data) writes an explicit [`Datatype`](crate::Datatype) together with the matching little-endian record bytes. You build the layout with [`CompoundTypeBuilder`](crate::CompoundTypeBuilder), and [`CompoundTypeBuilder::with_size`](crate::CompoundTypeBuilder::with_size) switches to an `H5Tinsert`-style layout where you place each field at an explicit byte offset (allowing padding between fields):
 
 ```rust
 use core::num::NonZeroU32;
