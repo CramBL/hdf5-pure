@@ -1,3 +1,4 @@
+use hdf5_pure::ContiguousStorage;
 #[expect(
     deprecated,
     reason = "verifies deprecated DType classification of native complex datatypes"
@@ -66,7 +67,7 @@ fn native_complex_editing_applies_ceilings_to_new_datasets(
         assert_eq!(
             dataset.layout().unwrap(),
             Layout::Contiguous {
-                address: None,
+                storage: ContiguousStorage::Unallocated,
                 size: u64::from(datatype.stored_size(OffsetWidth::Eight).unwrap().get())
             }
         );
@@ -525,7 +526,7 @@ fn native_complex_creation_honors_explicit_content_ceilings(
                 assert_eq!(
                     dataset.layout().unwrap(),
                     Layout::Contiguous {
-                        address: None,
+                        storage: ContiguousStorage::Unallocated,
                         size: u64::from(datatype.stored_size(OffsetWidth::Eight).unwrap().get()),
                     },
                 );
@@ -632,7 +633,7 @@ fn native_complex_repack_honors_explicit_content_ceilings(
                 assert_eq!(
                     dataset.layout().unwrap(),
                     Layout::Contiguous {
-                        address: None,
+                        storage: ContiguousStorage::Unallocated,
                         size: u64::from(datatype.stored_size(OffsetWidth::Eight).unwrap().get()),
                     }
                 );

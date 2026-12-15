@@ -1,6 +1,7 @@
 use core::num::NonZeroU32;
 
 use hdf5_pure::AttrValue;
+use hdf5_pure::ContiguousStorage;
 use hdf5_pure::DatasetBuilder;
 use hdf5_pure::Datatype;
 use hdf5_pure::Error;
@@ -67,7 +68,7 @@ fn edited_schemas_read_fill_without_element_storage(
         assert_eq!(
             dataset.layout().unwrap(),
             Layout::Contiguous {
-                address: None,
+                storage: ContiguousStorage::Unallocated,
                 size: shape.iter().product::<u64>() * 4,
             }
         );

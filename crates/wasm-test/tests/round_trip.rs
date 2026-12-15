@@ -1,5 +1,6 @@
 #![cfg(target_arch = "wasm32")]
 
+use hdf5_pure::ContiguousStorage;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
@@ -17,7 +18,7 @@ fn reads_back_a_contiguous_dataset() {
 
     let layout = dataset.layout().unwrap();
     let Layout::Contiguous {
-        address: Some(_),
+        storage: ContiguousStorage::Allocated(_),
         size,
     } = &layout
     else {

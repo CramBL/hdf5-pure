@@ -19,6 +19,7 @@ use test_util::object_header;
 use test_util::widths::Widths;
 use test_util_hdf5::reader::ReadBackend;
 
+use crate::ContiguousStorage;
 use crate::Error;
 use crate::File;
 use crate::FileAccessProperties;
@@ -252,14 +253,14 @@ fn reusable_sections_follow_commits_and_immediate_appends() {
     let opening_extension = assert_current_file_space_metadata(&file);
     let layout = file.dataset("scratch").unwrap().layout().unwrap();
     let Layout::Contiguous {
-        address: Some(start),
+        storage: ContiguousStorage::Allocated(start),
         size,
     } = layout
     else {
         panic!("{layout:?}");
     };
     assert_eq!(size, 65_536);
-    let scratch = start..start + size;
+    let scratch = start.get()..start.get() + size;
     let intersections = |report: &FreeSections<PhysicalAddress>| {
         report
             .sections()
@@ -305,13 +306,13 @@ fn reusable_sections_follow_commits_and_immediate_appends() {
     assert_current_file_space_metadata(&file);
     let layout = file.dataset("replacement").unwrap().layout().unwrap();
     let Layout::Contiguous {
-        address: Some(address),
+        storage: ContiguousStorage::Allocated(address),
         size,
     } = layout
     else {
         panic!("{layout:?}");
     };
-    assert!(address <= opening_extension && opening_extension < address + size);
+    assert!(address.get() <= opening_extension && opening_extension < address.get() + size);
     assert_eq!(
         file.dataset("replacement").unwrap().read_i32().unwrap(),
         [3; 32]

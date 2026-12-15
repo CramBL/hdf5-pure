@@ -13,9 +13,10 @@ use hdf5_pure_format::__private::AccessMode;
 use super::attributes::AttrOp;
 use super::copy::CopyTree;
 use super::{AppendBuilder, FlatDataset, WriteEngine};
-use crate::chunked_write::FilterSpec;
+use crate::chunked_write::{self, FilterSpec, PartialEdgeFiltering, StorageAllocation};
 use crate::dataset_request::ValueOverwrite;
 use crate::error::Error;
+use crate::layout_info::{ChunkIndex, ContiguousStorage, Layout};
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::source::OriginalSource;
 
@@ -162,11 +163,18 @@ impl WriteEngine {
             return None;
         }
         let fd = self.staged.dataset_at(path)?;
+        let chunked =
+            (fd.chunk_options.is_chunked() || fd.maxshape.is_some()).then(|| StagedChunkedMeta {
+                chunk_shape: fd.chunk_options.resolve_chunk_dims(fd.ds.dimensions()),
+                allocation: fd.storage.allocation(),
+                partial_edge_filtering: fd.chunk_options.partial_edge_filtering.unwrap_or_default(),
+            });
         Some(StagedMeta {
             datatype: fd.dt.clone(),
             dimensions: fd.ds.dimensions().to_vec(),
             maxshape: fd.ds.extensible_max_dimensions().map(<[MaxExtent]>::to_vec),
-            chunked: fd.chunk_options.is_chunked() || fd.maxshape.is_some(),
+            extent: fd.extent,
+            chunked,
             filters: fd.chunk_options.filters.clone(),
         })
     }
@@ -711,10 +719,52 @@ pub(crate) struct StagedMeta {
     pub(crate) dimensions: Vec<u64>,
     /// The maximum shape, or `None` for a fixed shape as in [`crate::Dataset::maxshape`].
     pub(crate) maxshape: Option<Vec<MaxExtent>>,
-    /// Whether the prepared options select chunked storage.
-    pub(crate) chunked: bool,
+    pub(crate) extent: u64,
+    pub(crate) chunked: Option<StagedChunkedMeta>,
     /// Configured filters and optional flags in pipeline order.
     pub(crate) filters: Vec<FilterSpec>,
+}
+
+impl StagedMeta {
+    pub(crate) fn chunk_index(&self) -> Result<Option<ChunkIndex>, Error> {
+        let Some(chunked) = &self.chunked else {
+            return Ok(None);
+        };
+        chunked_write::planned_chunk_index(
+            &self.dimensions,
+            &chunked.chunk_shape,
+            self.maxshape.as_deref(),
+            chunked.allocation,
+        )
+        .map(Some)
+        .map_err(Error::from)
+    }
+
+    pub(crate) fn layout(self) -> Result<Layout, Error> {
+        let Some(chunked) = self.chunked else {
+            return Ok(Layout::Contiguous {
+                storage: ContiguousStorage::Unallocated,
+                size: self.extent,
+            });
+        };
+        let index = chunked_write::planned_chunk_index(
+            &self.dimensions,
+            &chunked.chunk_shape,
+            self.maxshape.as_deref(),
+            chunked.allocation,
+        )?;
+        Ok(Layout::Chunked {
+            chunk_shape: chunked.chunk_shape,
+            index,
+            partial_edge_filtering: chunked.partial_edge_filtering,
+        })
+    }
+}
+
+pub(crate) struct StagedChunkedMeta {
+    pub(crate) chunk_shape: Vec<u64>,
+    pub(crate) allocation: StorageAllocation,
+    pub(crate) partial_edge_filtering: PartialEdgeFiltering,
 }
 
 /// An operation accepted by the staged-set mutation interface.

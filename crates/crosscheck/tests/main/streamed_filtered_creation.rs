@@ -147,7 +147,8 @@ fn filtered_creation_matches_c_written_chunks_and_streaming_output(
         dataset.layout().unwrap(),
         Layout::Chunked {
             chunk_shape: chunk_shape.to_vec(),
-            index
+            index,
+            partial_edge_filtering: edges,
         }
     );
     let records = dataset.chunks().unwrap();

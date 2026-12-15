@@ -100,6 +100,7 @@ use crate::LinkPhaseChange;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
 use crate::chunked_read::ChunkRead;
+use crate::chunked_write::{PartialEdgeFiltering, PartialEdgeFilteringExt};
 use crate::data_read;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendGeometry;
@@ -127,7 +128,9 @@ use crate::free_sections::FreeSections;
 use crate::free_sections::PersistedFreeSections;
 use crate::free_sections::PersistedFreeSectionsExt;
 use crate::free_sections::ReusableSpaceStats;
-use crate::layout_info::{Chunk, ChunkExt, ChunkIndex, ChunkIndexExt, Filter, FilterExt, Layout};
+use crate::layout_info::{
+    Chunk, ChunkExt, ChunkIndex, ChunkIndexExt, ContiguousStorage, Filter, FilterExt, Layout,
+};
 use crate::libver::LibVer;
 use crate::link_phase_change::LinkPhaseChangeExt;
 use crate::object_path::{LinkName, LinkNameBuf, ObjectPath, ObjectPathBuf};
@@ -5446,7 +5449,7 @@ impl Dataset {
     /// A partial tail stored under lossy filters (ZFP or float D-scale scale-offset) cannot
     /// grow through this call, because re-encoding it could change committed values. Use
     /// [`append_with_options`](Self::append_with_options) to permit such a rewrite. Under
-    /// [`PartialEdgeFiltering::Skip`](crate::PartialEdgeFiltering::Skip), partial tails stay
+    /// [`PartialEdgeFiltering::Skip`], partial tails stay
     /// unfiltered and can grow. With a lossy pipeline, the writer filters a tail when it
     /// becomes complete, after publishing the new extent. The editor retires the original
     /// allocation after confirming its raw replacement, and the intermediate raw allocation after
@@ -5948,7 +5951,7 @@ impl Dataset {
     /// This overwrites element bytes and nothing else, so a builder asking for
     /// more than that is refused by **this call**, before anything is staged:
     /// chunking, filters, an extensible shape,
-    /// a [`PartialEdgeFiltering`](crate::PartialEdgeFiltering) policy, an attribute, a fill
+    /// a [`PartialEdgeFiltering`] policy, an attribute, a fill
     /// value, and [`with_path_references`](DatasetBuilder::with_path_references), whose
     /// element bytes are placeholder addresses only a newly created dataset can
     /// resolve. Set those when the dataset is created.
@@ -6011,7 +6014,7 @@ impl Dataset {
     /// An append that grows a partial tail stored under lossy filters (ZFP or float D-scale
     /// scale-offset) is rejected before any changes are staged. Use
     /// [`append_staged_with_options`](Self::append_staged_with_options) to permit it. Under
-    /// [`PartialEdgeFiltering::Skip`](crate::PartialEdgeFiltering::Skip), partial tails stay
+    /// [`PartialEdgeFiltering::Skip`], partial tails stay
     /// unfiltered and can grow. With a lossy pipeline, the writer filters a tail when complete.
     /// Configure the appended elements through `build` on the
     /// [`AppendBuilder`]; repeated calls within the builder concatenate in
@@ -6309,27 +6312,32 @@ the same commit to replace it",
     /// not chunked. A staged dataset returns the storage its builder selected.
     pub fn is_chunked(&self) -> bool {
         if let Ok(Some(meta)) = self.staged_meta() {
-            return meta.chunked;
+            return meta.chunked.is_some();
         }
         matches!(self.data_layout(), Ok(DataLayout::Chunked { .. }))
     }
 
-    /// The dataset's chunk dimensions (one per dataset rank), or `Ok(None)` when
-    /// the dataset is not chunked. The element-size dimension the on-disk layout
-    /// appends is stripped, so the result lines up with
-    /// [`shape`](Self::shape) / [`maxshape`](Self::maxshape).
+    /// Returns the dataset's chunk dimensions, one per rank, or `Ok(None)` if not chunked.
+    ///
+    /// Strips the trailing element-size dimension from the on-disk layout so the returned vector
+    /// aligns with [`shape`](Self::shape) and [`maxshape`](Self::maxshape). For a staged dataset,
+    /// returns the resolved chunk dimensions configured on its builder.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the data-layout message or dataspace cannot be parsed.
+    /// Propagates errors from resolving the dataset or reading its metadata.
     pub fn chunk_shape(&self) -> Result<Option<Vec<u64>>, Error> {
+        if let Some(meta) = self.staged_meta()? {
+            return Ok(meta.chunked.map(|chunked| chunked.chunk_shape));
+        }
         let DataLayout::Chunked {
             chunk_dimensions, ..
         } = self.data_layout()?
         else {
             return Ok(None);
         };
-        let rank = self.dataspace()?.dimensions().len();
-        if chunk_dimensions.len() <= rank {
-            return Ok(None);
-        }
-        Ok(Some(chunk_dimensions[..rank].to_vec()))
+        self.strip_element_dimension(&chunk_dimensions)
     }
 
     /// Returns the filter identifiers in application order.
@@ -6361,50 +6369,78 @@ the same commit to replace it",
             .map_err(Error::from)
     }
 
-    /// How and where this dataset's raw data is stored: compact, contiguous,
-    /// chunked, or virtual.
+    /// Returns how and where this dataset's raw data is stored: compact, contiguous, chunked, or
+    /// virtual.
     ///
     /// Classifies on-disk storage layout while omitting on-disk encoding artifacts such as
-    /// message version numbers and chunk-index addresses. For chunk index details, see
-    /// [`chunk_index`](Self::chunk_index). For per-chunk addresses, stored sizes, and filter
-    /// masks, see [`chunks`](Self::chunks). For pipeline filters, see
+    /// message version numbers and chunk-index addresses. A contiguous dataset with an external
+    /// data files message reports [`ContiguousStorage::External`]. A chunked dataset includes its
+    /// [`PartialEdgeFiltering`] policy.
+    ///
+    /// A staged contiguous dataset reports [`ContiguousStorage::Unallocated`] with its planned
+    /// byte extent until [`File::commit`] allocates storage. A staged chunked dataset reports its
+    /// resolved chunk shape, planned [`ChunkIndex`], and configured [`PartialEdgeFiltering`]
+    /// policy.
+    ///
+    /// For chunk index details, see [`chunk_index`](Self::chunk_index). For per-chunk addresses,
+    /// stored sizes, and filter masks, see [`chunks`](Self::chunks). For pipeline filters, see
     /// [`filter_pipeline`](Self::filter_pipeline).
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if the data-layout message, or the dataspace a
-    /// chunked dataset's chunk shape comes from, cannot be parsed.
+    /// Returns [`Error::Format`] if the data-layout message, dataspace, or staged chunk-index
+    /// parameters cannot be parsed. Propagates errors from resolving the dataset or reading its
+    /// metadata.
     pub fn layout(&self) -> Result<Layout, Error> {
+        if let Some(meta) = self.staged_meta()? {
+            return meta.layout();
+        }
         Ok(match self.data_layout()? {
             DataLayout::Compact { data } => Layout::Compact {
                 size: data.len() as u64,
             },
-            DataLayout::Contiguous { address, size } => Layout::Contiguous {
-                address: self.absolute_address(address)?,
-                size,
-            },
-            DataLayout::Chunked { index, .. } => Layout::Chunked {
-                // Reuse `chunk_shape` so the two accessors can never disagree on
-                // how the element-size dimension is stripped.
-                chunk_shape: self.chunk_shape()?.unwrap_or_default(),
+            DataLayout::Contiguous { address, size } => {
+                let storage = if self.has_external_storage()? {
+                    ContiguousStorage::External
+                } else {
+                    match self.absolute_address(address)? {
+                        Some(addr) => ContiguousStorage::Allocated(addr),
+                        None => ContiguousStorage::Unallocated,
+                    }
+                };
+                Layout::Contiguous { storage, size }
+            }
+            DataLayout::Chunked {
+                flags,
+                chunk_dimensions,
+                index,
+                ..
+            } => Layout::Chunked {
+                chunk_shape: self
+                    .strip_element_dimension(&chunk_dimensions)?
+                    .unwrap_or_default(),
                 index: ChunkIndex::from_layout(index),
+                partial_edge_filtering: PartialEdgeFiltering::from_layout_flags(flags),
             },
             DataLayout::Virtual => Layout::Virtual,
         })
     }
 
-    /// The [`ChunkIndex`] kind of this chunked dataset, or `Ok(None)` when the
-    /// dataset is not chunked.
+    /// Returns the [`ChunkIndex`] kind of this chunked dataset, or `Ok(None)` if not chunked.
     ///
-    /// A convenience shortcut for the `index` of [`Layout::Chunked`], for the
-    /// common up-front append-eligibility check
-    /// ([`ChunkIndex::supports_inplace_append`]). Complements
-    /// [`maxshape`](Self::maxshape) and [`chunk_shape`](Self::chunk_shape).
+    /// A shortcut for the `index` of [`Layout::Chunked`], useful for checking append eligibility
+    /// with [`ChunkIndex::supports_inplace_append`]. Complements [`maxshape`](Self::maxshape) and
+    /// [`chunk_shape`](Self::chunk_shape). For a staged chunked dataset, returns the index kind
+    /// the writer will emit on [`File::commit`].
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if the data-layout message cannot be parsed.
+    /// Returns [`Error::Format`] if the data-layout message or staged chunk-index parameters
+    /// cannot be parsed. Propagates errors from resolving the dataset or reading its metadata.
     pub fn chunk_index(&self) -> Result<Option<ChunkIndex>, Error> {
+        if let Some(meta) = self.staged_meta()? {
+            return meta.chunk_index();
+        }
         match self.data_layout()? {
             DataLayout::Chunked { index, .. } => Ok(Some(ChunkIndex::from_layout(index))),
             _ => Ok(None),
@@ -6494,15 +6530,26 @@ the same commit to replace it",
             .map_err(Error::from)
     }
 
+    fn strip_element_dimension(&self, chunk_dimensions: &[u64]) -> Result<Option<Vec<u64>>, Error> {
+        let rank = self.dataspace()?.dimensions().len();
+        if chunk_dimensions.len() <= rank {
+            return Ok(None);
+        }
+        Ok(Some(chunk_dimensions[..rank].to_vec()))
+    }
+
     /// Returns the absolute file position of `address`, and `None` where a layout message stores
     /// the undefined address.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the sum exceeds `u64`.
-    fn absolute_address(&self, address: Option<RelativeAddress>) -> Result<Option<u64>, Error> {
+    fn absolute_address(
+        &self,
+        address: Option<RelativeAddress>,
+    ) -> Result<Option<PhysicalAddress>, Error> {
         match address {
-            Some(stored) => Ok(Some(self.file.address_map().to_physical(stored)?.get())),
+            Some(stored) => Ok(Some(self.file.address_map().to_physical(stored)?)),
             None => Ok(None),
         }
     }

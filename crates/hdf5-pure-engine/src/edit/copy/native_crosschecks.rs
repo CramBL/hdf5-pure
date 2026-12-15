@@ -206,7 +206,8 @@ fn assert_copy_geometry(path: &Path, group: &str, widths: FormatWidths, fixture:
             dataset.layout().unwrap(),
             Layout::Chunked {
                 index,
-                chunk_shape: vec![chunk]
+                chunk_shape: vec![chunk],
+                partial_edge_filtering: crate::PartialEdgeFiltering::Apply,
             }
         );
     }
@@ -215,8 +216,8 @@ fn assert_copy_geometry(path: &Path, group: &str, widths: FormatWidths, fixture:
     assert_eq!(
         dataset.layout().unwrap(),
         Layout::Contiguous {
-            address: None,
-            size: 12
+            storage: crate::ContiguousStorage::Unallocated,
+            size: 12,
         }
     );
     drop(dataset);

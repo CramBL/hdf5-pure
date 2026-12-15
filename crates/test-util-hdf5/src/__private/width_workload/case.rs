@@ -20,12 +20,14 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::VariableLengthType;
 use hdf5_pure_engine::ChunkIndex;
+use hdf5_pure_engine::ContiguousStorage;
 use hdf5_pure_engine::Dataset;
 use hdf5_pure_engine::Error;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileAccessProperties;
 use hdf5_pure_engine::FileBuilder;
 use hdf5_pure_engine::Layout;
+use hdf5_pure_engine::PartialEdgeFiltering;
 use hdf5_pure_engine::PersistedFreeSpacePolicy;
 use hdf5_pure_engine::SyncPolicy;
 
@@ -377,6 +379,7 @@ impl Case {
                     Index::Extensible => ChunkIndex::ExtensibleArray,
                     Index::Finite => ChunkIndex::FixedArray,
                 },
+                partial_edge_filtering: PartialEdgeFiltering::Apply,
             }
         );
         let single = file.dataset("data/single").unwrap();
@@ -403,6 +406,7 @@ impl Case {
             Layout::Chunked {
                 chunk_shape: vec![4],
                 index: ChunkIndex::SingleChunk,
+                partial_edge_filtering: PartialEdgeFiltering::Apply,
             }
         );
         let contiguous = file.dataset("data/contiguous").unwrap();
@@ -540,7 +544,7 @@ impl Case {
                 let dataset = group.dataset(&link_name)?;
                 let length = match dataset.layout()? {
                     Layout::Contiguous {
-                        address: Some(_),
+                        storage: ContiguousStorage::Allocated(_),
                         size,
                     } => size,
                     Layout::Chunked { .. } => dataset

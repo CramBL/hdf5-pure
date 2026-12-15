@@ -1347,8 +1347,8 @@ fn zero_element_shape_without_data_is_accepted() {
                     assert_eq!(
                         ds.layout().unwrap(),
                         hdf5_pure::Layout::Contiguous {
-                            address: None,
-                            size: 0
+                            storage: hdf5_pure::ContiguousStorage::Unallocated,
+                            size: 0,
                         },
                         "{case}"
                     );

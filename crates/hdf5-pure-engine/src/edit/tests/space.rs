@@ -784,14 +784,14 @@ fn deleting_a_compact_group_with_symbolic_links_reclaims_its_hard_linked_subtree
         .into_iter()
         .map(|dataset_path| {
             let crate::Layout::Contiguous {
-                address: Some(data_addr),
+                storage: crate::ContiguousStorage::Allocated(data_addr),
                 size,
             } = reader.dataset(dataset_path).unwrap().layout().unwrap()
             else {
                 panic!("{dataset_path:?} stores its data contiguously");
             };
             (
-                FileRange::new(PhysicalAddress::new(data_addr), size).unwrap(),
+                FileRange::new(data_addr, size).unwrap(),
                 FreeClass::Page(PageType::Raw),
             )
         })

@@ -967,12 +967,13 @@ fn region_reads_fetch_only_intersecting_payload(#[case] chunked: bool) {
         )
     } else {
         let hdf5_pure::Layout::Contiguous {
-            address: Some(address),
+            storage: hdf5_pure::ContiguousStorage::Allocated(address),
             size,
         } = dataset.layout().unwrap()
         else {
             panic!("expected allocated contiguous layout")
         };
+        let address = address.get();
         (
             vec![(address + 2218 * 4, 12), (address + 2346 * 4, 12)],
             std::iter::once(address..address + size).collect(),

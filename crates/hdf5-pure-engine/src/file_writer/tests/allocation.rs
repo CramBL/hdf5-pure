@@ -17,6 +17,7 @@ use test_util::allocation;
 
 use super::super::{FileWriter, WIDTHS};
 use super::support;
+use crate::ContiguousStorage;
 use crate::DatasetBlock;
 use crate::DatasetDataProducer;
 use crate::File;
@@ -115,7 +116,7 @@ fn paged_creation_bounds_metadata_and_reads_each_payload_once(
         assert_eq!(dataset.shape().unwrap(), [4]);
         let layout = dataset.layout().unwrap();
         let Layout::Contiguous {
-            address: Some(_),
+            storage: ContiguousStorage::Allocated(_),
             size,
         } = layout
         else {

@@ -25,6 +25,7 @@ use test_util_hdf5::identity;
 use test_util_hdf5::reader::ReadBackend;
 
 use super::common;
+use crate::ContiguousStorage;
 use crate::Layout;
 use crate::PersistedFreeSpacePolicy;
 use crate::edit::AppendBuilder;
@@ -69,7 +70,7 @@ fn failed_chunk_reservations_preserve_the_published_tree_and_reusable_space() {
     )
     .unwrap();
     let Layout::Contiguous {
-        address: Some(hole),
+        storage: ContiguousStorage::Allocated(hole),
         size,
     } = file.dataset("hole").unwrap().layout().unwrap()
     else {
@@ -86,7 +87,7 @@ fn failed_chunk_reservations_preserve_the_published_tree_and_reusable_space() {
         })
     };
     assert!(
-        reusable(hole, size),
+        reusable(hole.get(), size),
         "deleted allocation is absent from {free:?}"
     );
 
@@ -162,13 +163,13 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
     let references = {
         let file = File::open(&path).unwrap();
         let Layout::Contiguous {
-            address: Some(address),
+            storage: ContiguousStorage::Allocated(address),
             size,
         } = file.dataset("refs").unwrap().layout().unwrap()
         else {
             panic!("expected allocated contiguous reference storage");
         };
-        address..address + size
+        address.get()..address.get() + size
     };
     let mut engine = if published {
         WriteEngine::open_torn_writes(&path, references).unwrap()
@@ -671,9 +672,9 @@ fn failed_fast_path_commit_reports_partial_rollback() {
         let f = crate::reader::File::open(&path).unwrap();
         match f.dataset("victim").unwrap().layout().unwrap() {
             crate::Layout::Contiguous {
-                address: Some(a),
+                storage: ContiguousStorage::Allocated(a),
                 size,
-            } => a..a + size,
+            } => a.get()..a.get() + size,
             other => panic!("expected a contiguous victim: {other:?}"),
         }
     };
@@ -723,9 +724,9 @@ fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
         let f = crate::reader::File::open(&path).unwrap();
         match f.dataset("refs").unwrap().layout().unwrap() {
             crate::Layout::Contiguous {
-                address: Some(a),
+                storage: ContiguousStorage::Allocated(a),
                 size,
-            } => a..a + size,
+            } => a.get()..a.get() + size,
             other => panic!("expected a contiguous reference dataset: {other:?}"),
         }
     };
@@ -2040,8 +2041,9 @@ fn a_commit_does_not_replay_a_journal_it_did_not_write() {
         let f = crate::reader::File::open(&path).unwrap();
         match f.dataset("nums").unwrap().layout().unwrap() {
             crate::Layout::Contiguous {
-                address: Some(a), ..
-            } => a,
+                storage: ContiguousStorage::Allocated(a),
+                ..
+            } => a.get(),
             other => panic!("expected a contiguous dataset: {other:?}"),
         }
     };

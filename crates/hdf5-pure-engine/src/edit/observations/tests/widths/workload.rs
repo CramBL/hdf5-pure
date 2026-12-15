@@ -17,11 +17,13 @@ use test_util::disk_log;
 use test_util::disk_log::IoEvent;
 
 use crate::ChunkIndex;
+use crate::ContiguousStorage;
 use crate::File;
 use crate::FileAccessProperties;
 use crate::FileBuilder;
 use crate::FileLocking;
 use crate::Layout;
+use crate::PartialEdgeFiltering;
 use crate::PersistedFreeSpacePolicy;
 use crate::SyncPolicy;
 use crate::edit::WriteEngine;
@@ -86,7 +88,8 @@ pub(super) fn run(
         file.dataset("d").unwrap().layout().unwrap(),
         Layout::Chunked {
             chunk_shape: vec![16],
-            index: ChunkIndex::FixedArray
+            index: ChunkIndex::FixedArray,
+            partial_edge_filtering: PartialEdgeFiltering::Apply,
         }
     );
     let dead = (0..holes)
@@ -98,9 +101,9 @@ pub(super) fn run(
                 .unwrap()
             {
                 Layout::Contiguous {
-                    address: Some(address),
+                    storage: ContiguousStorage::Allocated(address),
                     size,
-                } => (address, size),
+                } => (address.get(), size),
                 layout => panic!("expected contiguous hole storage, got {layout:?}"),
             }
         })
@@ -227,7 +230,8 @@ pub(super) fn run(
             replacement.layout().unwrap(),
             Layout::Chunked {
                 chunk_shape: vec![4],
-                index: ChunkIndex::FixedArray
+                index: ChunkIndex::FixedArray,
+                partial_edge_filtering: PartialEdgeFiltering::Apply,
             }
         );
         assert_eq!(replacement.read_i32().unwrap(), values);

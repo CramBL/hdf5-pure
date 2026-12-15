@@ -46,6 +46,7 @@ use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FloatingPointType;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_engine::ContiguousStorage;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AccessMode;
@@ -85,9 +86,16 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
     assert_eq!(root.datasets().unwrap(), [path]);
     let dataset = file.dataset(path).unwrap();
     assert_eq!(dataset.shape().unwrap(), [3]);
-    assert!(
-        matches!(dataset.layout().unwrap(), Layout::Contiguous { address: Some(_), size } if size == match fixture { Fixture::Dataset => 24, Fixture::Root => 12 })
-    );
+    assert!(matches!(
+        dataset.layout().unwrap(),
+        Layout::Contiguous {
+            storage: ContiguousStorage::Allocated(_),
+            size,
+        } if size == match fixture {
+            Fixture::Dataset => 24,
+            Fixture::Root => 12,
+        }
+    ));
     let (attributes, datatypes) = match fixture {
         Fixture::Dataset => {
             assert!(root.attrs().unwrap().is_empty());

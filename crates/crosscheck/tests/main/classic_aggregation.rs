@@ -657,14 +657,14 @@ fn libhdf5_fsm_file_reuses_deleted_storage_before_aggregate_spare(
         .unwrap();
     file.commit().unwrap();
     let Layout::Contiguous {
-        address: Some(address),
+        storage: hdf5_pure::ContiguousStorage::Allocated(address),
         size,
     } = file.dataset("replacement").unwrap().layout().unwrap()
     else {
         panic!("expected contiguous replacement");
     };
     assert_eq!(size, 3072);
-    assert!(free_start <= address && address + size <= free_start + free_size);
+    assert!(free_start <= address.get() && address.get() + size <= free_start + free_size);
     let before_chunks = file.dataset("values").unwrap().chunks().unwrap();
     assert_eq!(before_chunks.len(), 1);
     assert_eq!(before_chunks[0].storage_size, 4);

@@ -1,7 +1,7 @@
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FilterId;
 use hdf5_pure_core::MaxExtent;
-use hdf5_pure_engine::{ChunkIndex, File, Layout};
+use hdf5_pure_engine::{ChunkIndex, File, Layout, PartialEdgeFiltering};
 
 use crate::dataset::{self, Filter, Unlimited};
 
@@ -28,6 +28,7 @@ fn a_created_dataset_is_unlimited_and_grows_by_either_append() {
         Layout::Chunked {
             chunk_shape: vec![2],
             index: ChunkIndex::ExtensibleArray,
+            partial_edge_filtering: PartialEdgeFiltering::Apply,
         }
     );
     assert_eq!(

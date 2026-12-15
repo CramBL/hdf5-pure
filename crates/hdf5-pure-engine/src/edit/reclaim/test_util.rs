@@ -28,7 +28,7 @@ use test_util_hdf5::storage;
 
 use super::WriteEngine;
 use crate::source::{PhysicalBytes, StoredBytes};
-use crate::{File, FreeSections, Layout};
+use crate::{ContiguousStorage, File, FreeSections, Layout};
 
 /// Stored allocations and live reusable sections in a controlled fixture.
 ///
@@ -108,12 +108,10 @@ pub(crate) fn storage_snapshot(
                 fixture.header(address, true);
                 match dataset.layout().unwrap() {
                     Layout::Contiguous {
-                        address: Some(address),
+                        storage: ContiguousStorage::Allocated(address),
                         size,
                     } if size != 0 => {
-                        fixture
-                            .raw
-                            .push(AddressRange::new(PhysicalAddress::new(address), size).unwrap());
+                        fixture.raw.push(AddressRange::new(address, size).unwrap());
                     }
                     Layout::Chunked { .. } => {
                         fixture

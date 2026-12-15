@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use hdf5_pure::CompoundMember;
 use hdf5_pure::CompoundType;
+use hdf5_pure::ContiguousStorage;
 use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::{
     AttrValue, CharacterSet, DatasetBuilder, Datatype, DatatypeByteOrder, Error, File, FileBuilder,
@@ -52,7 +53,7 @@ fn file_builder_writes_committed_compounds_at_the_file_offset_width(
     assert_eq!(
         dataset.layout().unwrap(),
         Layout::Contiguous {
-            address: None,
+            storage: ContiguousStorage::Unallocated,
             size: 51,
         }
     );

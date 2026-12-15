@@ -33,6 +33,7 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_engine::ChunkIndex;
+use hdf5_pure_engine::ContiguousStorage;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FreeSpaceManagerRole;
 use hdf5_pure_engine::Layout;
@@ -79,8 +80,8 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
     assert!(matches!(
         keep.layout().unwrap(),
         Layout::Contiguous {
-            address: Some(_),
-            size: 16
+            storage: ContiguousStorage::Allocated(_),
+            size: 16,
         }
     ));
     assert_persistence(file);

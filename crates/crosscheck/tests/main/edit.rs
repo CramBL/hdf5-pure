@@ -57,8 +57,11 @@ fn mixed_overwrites_preserve_native_values_after_payload_transfer(#[case] layout
         assert_eq!(strings.read_string().unwrap(), ["old", "values", "here"]);
         match (layout, strings.layout().unwrap()) {
             (CLayout::Compact, Layout::Compact { size }) => assert!(size > 0),
-            (CLayout::Contiguous, Layout::Contiguous { address, size }) => {
-                assert!(address.is_some());
+            (CLayout::Contiguous, Layout::Contiguous { storage, size }) => {
+                assert!(matches!(
+                    storage,
+                    hdf5_pure::ContiguousStorage::Allocated(_)
+                ));
                 assert!(size > 0);
             }
             (CLayout::Chunked, Layout::Chunked { .. }) => {
@@ -2151,7 +2154,10 @@ fn a_never_written_dataset_is_copied_as_the_storage_it_never_had() {
         assert!(
             matches!(
                 before.dataset("d").unwrap().layout().unwrap(),
-                hdf5_pure::Layout::Contiguous { address: None, .. }
+                hdf5_pure::Layout::Contiguous {
+                    storage: hdf5_pure::ContiguousStorage::Unallocated,
+                    ..
+                }
             ),
             "the fixture is meant to be a never-written dataset"
         );
@@ -2169,7 +2175,10 @@ fn a_never_written_dataset_is_copied_as_the_storage_it_never_had() {
         assert!(
             matches!(
                 ds.layout().unwrap(),
-                hdf5_pure::Layout::Contiguous { address: None, .. }
+                hdf5_pure::Layout::Contiguous {
+                    storage: hdf5_pure::ContiguousStorage::Unallocated,
+                    ..
+                }
             ),
             "{name}: the copy materialized storage the source never had: {:?}",
             ds.layout().unwrap()
@@ -2244,7 +2253,10 @@ fn a_never_written_dataset_is_copied_as_the_storage_it_never_had() {
     assert!(
         matches!(
             ds.layout().unwrap(),
-            hdf5_pure::Layout::Contiguous { address: None, .. }
+            hdf5_pure::Layout::Contiguous {
+                storage: hdf5_pure::ContiguousStorage::Unallocated,
+                ..
+            }
         ),
         "the cross-file copy materialized storage the source never had: {:?}",
         ds.layout().unwrap()
@@ -2320,7 +2332,10 @@ fn a_never_written_reference_dataset_copies_beside_a_delete() {
         assert!(
             matches!(
                 ds.layout().unwrap(),
-                hdf5_pure::Layout::Contiguous { address: None, .. }
+                hdf5_pure::Layout::Contiguous {
+                    storage: hdf5_pure::ContiguousStorage::Unallocated,
+                    ..
+                }
             ),
             "{label}: the copy materialized storage the source never had: {:?}",
             ds.layout().unwrap()

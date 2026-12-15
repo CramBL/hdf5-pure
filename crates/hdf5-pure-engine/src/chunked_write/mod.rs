@@ -16,6 +16,7 @@ pub use self::options::{
 use self::plan::DEFAULT_WIDTHS;
 #[cfg(test)]
 use self::plan::MAX_UNUSED_INDEX_BYTES;
+pub(crate) use self::plan::planned_chunk_index;
 pub use self::plan::{
     ChunkArrayGeometry, ChunkArrayKind, ChunkIndexKind, ChunkedHeader, ChunkedLayout,
     ChunkedMeasure, CompressedChunkSet, EmptyChunkIndex, PlannedChunkIndex, chunk_index_len,

@@ -626,7 +626,8 @@ pub use hdf5_pure_engine::{
 pub use hdf5_pure_core::{CustomFilterId, FilterId};
 #[doc(inline)]
 pub use hdf5_pure_engine::{
-    Chunk, ChunkFilterView, ChunkIndex, Filter, FilterDisposition, FilterParameters, Layout,
+    Chunk, ChunkFilterView, ChunkIndex, ContiguousStorage, Filter, FilterDisposition,
+    FilterParameters, Layout,
 };
 
 #[doc(inline)]

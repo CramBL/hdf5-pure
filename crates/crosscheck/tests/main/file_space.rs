@@ -2257,12 +2257,13 @@ fn c_library_reads_managers_we_placed_mid_file() {
         .collect();
     assert!(!managers.is_empty(), "the file has free space to record");
     let Layout::Contiguous {
-        address: Some(above),
+        storage: hdf5_pure::ContiguousStorage::Allocated(above),
         ..
     } = ours.dataset("above").unwrap().layout().unwrap()
     else {
         panic!("`above` is a contiguous dataset with allocated storage");
     };
+    let above = above.get();
     for m in &managers {
         assert!(
             *m < above,
@@ -6088,9 +6089,9 @@ fn object_extent(file_path: &Path, object_path: &str) -> Range<u64> {
     let file = File::open(file_path).unwrap();
     match file.dataset(object_path).unwrap().layout().unwrap() {
         Layout::Contiguous {
-            address: Some(address),
+            storage: hdf5_pure::ContiguousStorage::Allocated(address),
             size,
-        } => address..address + size,
+        } => address.get()..address.get() + size,
         Layout::Compact { .. } => header_extent(file_path, &file, object_path),
         layout => panic!("expected contiguous or compact storage, got {layout:?}"),
     }

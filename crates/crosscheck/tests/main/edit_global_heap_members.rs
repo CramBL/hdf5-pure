@@ -384,14 +384,14 @@ fn distinct_heap_members_remain_reclaimable_after_partial_edit_and_reopen(
     assert_lifecycle_values(&path, &expected, Some(&payload));
     let file = File::open(&path).unwrap();
     let Layout::Contiguous {
-        address: Some(address),
+        storage: hdf5_pure::ContiguousStorage::Allocated(address),
         size,
     } = file.dataset("reuse").unwrap().layout().unwrap()
     else {
         panic!("reused payload is not allocated contiguous storage");
     };
     assert_eq!(size, capacity);
-    let reused = FileRange::new(PhysicalAddress::new(address), size).unwrap();
+    let reused = FileRange::new(address, size).unwrap();
     assert!(
         reused.start() < parent.end() && parent.start() < reused.end(),
         "{reused:?} did not reuse {parent:?}"

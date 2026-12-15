@@ -52,7 +52,7 @@ use crate::source::OriginalSource;
 use crate::source::SourceReader;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::writer::FileBuilder;
-use crate::{FileLocking, Layout, SyncPolicy};
+use crate::{ContiguousStorage, FileLocking, Layout, SyncPolicy};
 
 #[rstest]
 #[case::plain(4096, 0, 0, SyncPolicy::Always)]
@@ -92,7 +92,7 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
     fs::write(&path, &original).unwrap();
     let file = File::from_bytes(original.clone()).unwrap();
     let Layout::Contiguous {
-        address: Some(old_raw),
+        storage: ContiguousStorage::Allocated(old_raw),
         size: old_raw_len,
     } = file.dataset("keep").unwrap().layout().unwrap()
     else {
@@ -157,7 +157,7 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
             .into_iter()
             .map(|range| (range, FreeClass::Page(PageType::Meta)))
             .chain([(
-                FileRange::new(PhysicalAddress::new(old_raw), old_raw_len).unwrap(),
+                FileRange::new(old_raw, old_raw_len).unwrap(),
                 FreeClass::Page(PageType::Raw),
             )])
             .collect(),
@@ -1171,12 +1171,13 @@ fn assert_interrupted_reopen(path: &Path, interrupted: &[u8], sync: SyncPolicy, 
     let file = File::open(path).unwrap();
     failure.assert_page_datasets(&file, Some(("reopened", 23)));
     let Layout::Contiguous {
-        address: Some(raw), ..
+        storage: ContiguousStorage::Allocated(raw),
+        ..
     } = file.dataset("reopened").unwrap().layout().unwrap()
     else {
         panic!("expected contiguous storage")
     };
-    assert!(raw >= boundary);
+    assert!(raw.get() >= boundary);
     assert!(!file.file_space_info().unwrap().unwrap().persist);
     assert!(
         file.file_space_info()

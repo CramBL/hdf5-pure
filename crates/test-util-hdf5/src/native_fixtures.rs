@@ -39,6 +39,7 @@ use hdf5_pure_core::FileSpaceStrategy as PureStrategy;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FloatingPointType;
 use hdf5_pure_engine::ChunkIndex;
+use hdf5_pure_engine::ContiguousStorage;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::Layout;
 use libhdf5::Dataset as NativeDataset;
@@ -312,10 +313,10 @@ impl Fixture {
             assert!(dataset.filter_pipeline().unwrap().is_empty());
             if name != "victim" {
                 assert_eq!(dataset.chunk_shape().unwrap(), None);
-                let Layout::Contiguous { address, size } = dataset.layout().unwrap() else {
+                let Layout::Contiguous { storage, size } = dataset.layout().unwrap() else {
                     panic!("expected contiguous storage for {name:?}");
                 };
-                assert!(address.is_some());
+                assert!(matches!(storage, ContiguousStorage::Allocated(_)));
                 assert_eq!(
                     size,
                     match self {

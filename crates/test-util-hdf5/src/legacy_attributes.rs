@@ -57,6 +57,7 @@ use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_core::VariableLengthStringType;
 use hdf5_pure_core::VariableLengthType;
+use hdf5_pure_engine::ContiguousStorage;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AttributeContext;
@@ -499,7 +500,7 @@ fn assert_attributes(
 
 fn assert_contiguous(layout: &Layout, expected: u64) {
     let Layout::Contiguous {
-        address: Some(_),
+        storage: ContiguousStorage::Allocated(_),
         size,
     } = layout
     else {

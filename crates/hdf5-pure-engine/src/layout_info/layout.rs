@@ -8,9 +8,11 @@ use hdf5_pure_core::__private::Dims;
 use hdf5_pure_core::__private::PipelineFilterMask;
 use hdf5_pure_core::FilterMask;
 use hdf5_pure_core::FormatError;
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 
 use super::Filter;
+use crate::PartialEdgeFiltering;
 
 /// How a dataset's raw data is arranged on disk.
 ///
@@ -34,10 +36,8 @@ pub enum Layout {
     },
     /// Stored as one contiguous run of bytes.
     Contiguous {
-        /// Absolute file offset of the first byte, or `None` when storage has
-        /// not been allocated yet (a fixed-shape dataset that was never
-        /// written). In that case `size` is the extent that *would* be written.
-        address: Option<u64>,
+        /// Where the contiguous run is stored, or whether it is unallocated.
+        storage: ContiguousStorage,
         /// The length of the run in bytes.
         size: u64,
     },
@@ -52,10 +52,29 @@ pub enum Layout {
         /// The index that maps chunk coordinates to file addresses, which
         /// governs append eligibility (see [`ChunkIndex`]).
         index: ChunkIndex,
+        /// Whether partial edge chunks pass through the filter pipeline.
+        partial_edge_filtering: PartialEdgeFiltering,
     },
     /// A virtual dataset whose data is mapped from other datasets. Only the
     /// classification is exposed. The source mappings are not decoded.
     Virtual,
+}
+
+/// The backing storage state of a [`Layout::Contiguous`] dataset.
+///
+/// Distinguishes in-file allocation, external file storage, and unallocated storage. External
+/// storage is declared by an external data files message, defined in "The Data Storage - External
+/// Data Files Message" of the [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_external
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ContiguousStorage {
+    /// Stored inside this HDF5 file at the given [`PhysicalAddress`].
+    Allocated(PhysicalAddress),
+    /// Stored in external files declared by an external data files message.
+    External,
+    /// Not allocated in the file. Reading an unallocated committed dataset returns its fill value.
+    Unallocated,
 }
 
 /// The kind of index a chunked dataset uses to locate its chunks.
@@ -302,14 +321,22 @@ impl fmt::Display for Layout {
         match self {
             Self::Compact { size } => write!(f, "compact ({size} bytes)"),
             Self::Contiguous {
-                address: Some(address),
+                storage: ContiguousStorage::Allocated(address),
                 size,
-            } => write!(f, "contiguous ({size} bytes at 0x{address:x})"),
+            } => write!(f, "contiguous ({size} bytes at 0x{:x})", address.get()),
             Self::Contiguous {
-                address: None,
+                storage: ContiguousStorage::Unallocated,
                 size,
             } => write!(f, "contiguous ({size} bytes, unallocated)"),
-            Self::Chunked { chunk_shape, index } => {
+            Self::Contiguous {
+                storage: ContiguousStorage::External,
+                size,
+            } => write!(f, "contiguous ({size} bytes, external)"),
+            Self::Chunked {
+                chunk_shape,
+                index,
+                partial_edge_filtering: _,
+            } => {
                 write!(f, "chunked ({}, {index} index)", Dims(chunk_shape))
             }
             Self::Virtual => f.write_str("virtual"),

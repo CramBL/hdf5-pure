@@ -5489,7 +5489,10 @@ fn same_size_raw_overwrites_keep_the_root_and_contiguous_storage(#[case] vlen: b
     let layout = dataset.layout().unwrap();
     assert!(matches!(
         layout,
-        hdf5_pure::Layout::Contiguous { address: Some(_), size }
+        hdf5_pure::Layout::Contiguous {
+            storage: hdf5_pure::ContiguousStorage::Allocated(_),
+            size,
+        }
             if size == u64::try_from(replacement.len()).unwrap()
     ));
     assert_eq!(dataset.shape().unwrap(), [1]);
@@ -6589,7 +6592,10 @@ fn a_zero_element_dataset_copies_as_the_storage_it_never_had() {
         assert!(
             matches!(
                 f.dataset("empty").unwrap().layout().unwrap(),
-                hdf5_pure::Layout::Contiguous { address: None, .. }
+                hdf5_pure::Layout::Contiguous {
+                    storage: hdf5_pure::ContiguousStorage::Unallocated,
+                    ..
+                }
             ),
             "the fixture is meant to store nothing"
         );
@@ -6609,7 +6615,10 @@ fn a_zero_element_dataset_copies_as_the_storage_it_never_had() {
     assert!(
         matches!(
             copied.layout().unwrap(),
-            hdf5_pure::Layout::Contiguous { address: None, .. }
+            hdf5_pure::Layout::Contiguous {
+                storage: hdf5_pure::ContiguousStorage::Unallocated,
+                ..
+            }
         ),
         "the copy materialized storage the source never had: {:?}",
         copied.layout().unwrap()

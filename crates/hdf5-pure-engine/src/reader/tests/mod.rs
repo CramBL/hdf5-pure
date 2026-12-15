@@ -1318,6 +1318,7 @@ fn reading_never_moves_the_file_on() {
         Layout::Chunked {
             chunk_shape: vec![4],
             index: ChunkIndex::ExtensibleArray,
+            partial_edge_filtering: PartialEdgeFiltering::Apply,
         }
     );
     assert_eq!(file.root().groups().unwrap(), vec!["g"]);

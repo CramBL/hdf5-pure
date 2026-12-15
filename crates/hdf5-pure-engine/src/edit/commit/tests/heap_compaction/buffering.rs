@@ -8,7 +8,9 @@ use test_util::disk_log::{
 };
 
 use super::support::{self, HeapWrite};
-use crate::{Error, File, FileAccessProperties, HeapCompactionState, Layout, SyncPolicy};
+use crate::{
+    ContiguousStorage, Error, File, FileAccessProperties, HeapCompactionState, Layout, SyncPolicy,
+};
 
 #[test]
 fn session_buffered_heap_write_failure_drains_the_remaining_published_write() {
@@ -41,7 +43,7 @@ fn session_buffered_heap_write_failure_drains_the_remaining_published_write() {
     commit.assert_restored_parent_write(&failed, boundary + 1);
 
     let Layout::Contiguous {
-        address: Some(address),
+        storage: ContiguousStorage::Allocated(address),
         size: 4,
     } = commit.file.dataset("numbers").unwrap().layout().unwrap()
     else {
@@ -52,7 +54,7 @@ fn session_buffered_heap_write_failure_drains_the_remaining_published_write() {
     let DiskOp::Write { offset, bytes } = &commit.recording.operations[operation] else {
         panic!("expected the published batch's remaining write");
     };
-    let number = usize::try_from(address.checked_sub(*offset).unwrap()).unwrap();
+    let number = usize::try_from(address.get().checked_sub(*offset).unwrap()).unwrap();
     assert_eq!(&bytes[number..number + 4], &23_i32.to_le_bytes());
     support::assert_issued_write(
         &failed,
