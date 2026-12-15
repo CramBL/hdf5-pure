@@ -3,7 +3,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
+use hdf5_pure_core::CustomFilterId;
 use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::FilterId;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::ScaleOffset;
 use hdf5_pure_filter::__private::{
@@ -12,9 +14,7 @@ use hdf5_pure_filter::__private::{
 use hdf5_pure_format::__private::FilterDescription;
 use rstest::rstest;
 
-use super::super::{
-    CustomFilterId, Filter, FilterExt, FilterId, FilterParameters, ScaleOffsetParameters,
-};
+use super::super::{Filter, FilterExt, FilterParameters, ScaleOffsetParameters};
 
 #[rstest]
 #[case::deflate(1, FilterId::Deflate)]

@@ -8,6 +8,7 @@ use core::num::NonZeroUsize;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FillTime;
+use hdf5_pure_core::FilterId;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::ScaleOffset;
 #[cfg(feature = "zfp")]
@@ -35,7 +36,6 @@ use super::StorageAllocation;
 use super::zfp;
 use crate::error::FormatError;
 use crate::filter_pipeline::RetainedFilterPipeline;
-use crate::layout_info::FilterId;
 use crate::scaleoffset::{self, FillAvailability};
 
 /// A filter and its caller-selected parameters.

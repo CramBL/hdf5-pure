@@ -5,6 +5,7 @@ use core::num::NonZeroUsize;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FillTime;
+use hdf5_pure_core::FilterId;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::ScaleOffset;
 use hdf5_pure_data::__private::FillPattern;
@@ -21,7 +22,6 @@ use super::super::PartialEdgeFiltering;
 use super::super::PartialEdgeFilteringExt;
 use super::support;
 use crate::error::FormatError;
-use crate::layout_info::FilterId;
 use crate::scaleoffset::FillAvailability;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 

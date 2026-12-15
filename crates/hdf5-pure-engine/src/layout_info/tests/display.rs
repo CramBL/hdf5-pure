@@ -1,10 +1,10 @@
 use alloc::sync::Arc;
 
+#[cfg(feature = "zfp")]
+use hdf5_pure_core::FilterId;
 use hdf5_pure_filter::__private::H5Z_FLAG_OPTIONAL;
 use hdf5_pure_format::__private::FilterDescription;
 
-#[cfg(feature = "zfp")]
-use super::super::FilterId;
 use super::super::{Chunk, ChunkExt, ChunkIndex, Filter, FilterDisposition, FilterExt, Layout};
 
 #[test]
