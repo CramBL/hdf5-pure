@@ -5,7 +5,7 @@
 //!
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
 
-use core::num::NonZeroU32;
+use core::num::{NonZeroU16, NonZeroU32};
 
 use hdf5_pure_core::{
     BitFieldType, CharacterSet, Datatype, DatatypeByteOrder, FixedPointType, FloatingPointType,
@@ -401,10 +401,7 @@ impl AtomicProperties<'_> {
                 0,
             ],
             Self::BitField(datatype) => {
-                output.write(&bit_range(
-                    datatype.bit_offset(),
-                    datatype.bit_precision().get(),
-                ));
+                output.write(&bit_range(datatype.bit_offset(), datatype.bit_precision()));
                 [
                     binary_order_bit(datatype.byte_order())
                         | padding_bits(datatype.low_padding(), datatype.high_padding()),
@@ -468,9 +465,9 @@ impl AtomicProperties<'_> {
     }
 }
 
-fn bit_range(offset: u16, precision: u16) -> [u8; BIT_RANGE_SIZE] {
+fn bit_range(offset: u16, precision: NonZeroU16) -> [u8; BIT_RANGE_SIZE] {
     let [offset_low, offset_high] = offset.to_le_bytes();
-    let [precision_low, precision_high] = precision.to_le_bytes();
+    let [precision_low, precision_high] = precision.get().to_le_bytes();
     [offset_low, offset_high, precision_low, precision_high]
 }
 

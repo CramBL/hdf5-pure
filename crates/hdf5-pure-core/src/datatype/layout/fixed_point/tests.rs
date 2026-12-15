@@ -1,3 +1,5 @@
+use core::num::NonZeroU16;
+
 use rstest::rstest;
 
 use super::{FIXED_POINT_CLASS, FixedPointType};
@@ -46,11 +48,12 @@ fn accepts_fixed_point_range(
     let numeric = FixedPointType::new(size, order, signed, offset, precision).unwrap();
     assert_eq!(numeric.size().get(), size);
     assert_eq!(numeric.byte_order(), order);
+    assert_eq!(numeric.signed(), signed);
     assert_eq!(
         (
             numeric.layout().signed(),
             numeric.layout().bit_offset(),
-            numeric.layout().bit_precision()
+            numeric.layout().bit_precision().get()
         ),
         (signed, offset, precision)
     );
@@ -92,4 +95,40 @@ fn rejects_vax_fixed_point_byte_order() {
             byte_order: DatatypeByteOrder::Vax,
         }
     );
+}
+
+#[test]
+fn fixed_point_signed_and_bit_precision_evaluate_in_const_context() {
+    const SIGNED_CONSTRUCTORS: [(FixedPointType, u16); 4] = [
+        (FixedPointType::i8(), 8),
+        (FixedPointType::i16(), 16),
+        (FixedPointType::i32(), 32),
+        (FixedPointType::i64(), 64),
+    ];
+    const UNSIGNED_CONSTRUCTORS: [(FixedPointType, u16); 4] = [
+        (FixedPointType::u8(), 8),
+        (FixedPointType::u16(), 16),
+        (FixedPointType::u32(), 32),
+        (FixedPointType::u64(), 64),
+    ];
+    const I32_SIGNED: bool = FixedPointType::i32().signed();
+    const U32_SIGNED: bool = FixedPointType::u32().signed();
+    const I16_PRECISION: NonZeroU16 = FixedPointType::i16().layout().bit_precision();
+
+    const {
+        assert!(I32_SIGNED);
+        assert!(!U32_SIGNED);
+        assert!(I16_PRECISION.get() == 16);
+    }
+
+    for (datatype, bits) in SIGNED_CONSTRUCTORS {
+        assert!(datatype.signed());
+        assert_eq!(datatype.signed(), datatype.layout().signed());
+        assert_eq!(datatype.layout().bit_precision().get(), bits);
+    }
+    for (datatype, bits) in UNSIGNED_CONSTRUCTORS {
+        assert!(!datatype.signed());
+        assert_eq!(datatype.signed(), datatype.layout().signed());
+        assert_eq!(datatype.layout().bit_precision().get(), bits);
+    }
 }

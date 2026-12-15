@@ -26,7 +26,7 @@ impl NumericDecodePlan {
         let layout = datatype.layout();
         let signed = layout.signed();
         let bit_offset = layout.bit_offset();
-        let precision = layout.precision();
+        let precision = layout.bit_precision();
         let width = match (element_size.get(), bit_offset, precision.get()) {
             (1, 0, 8) => Some(StandardWidth::OneByte),
             (2, 0, 16) => Some(StandardWidth::TwoBytes),

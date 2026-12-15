@@ -404,7 +404,7 @@ fn reads_only_supported_c_floats(
         normalization,
         sign_location,
         layout.bit_offset(),
-        layout.bit_precision(),
+        layout.bit_precision().get(),
         layout.exponent_location(),
         layout.exponent_size(),
         mantissa_location,

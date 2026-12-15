@@ -50,14 +50,17 @@ impl TimeType {
     }
 
     /// Returns the number of bytes occupied by one element.
+    #[must_use]
     pub const fn size(self) -> NonZeroU32 {
         self.size
     }
     /// Returns the order of bytes within each element.
+    #[must_use]
     pub const fn byte_order(self) -> DatatypeByteOrder {
         self.byte_order
     }
     /// Returns the number of significant bits in each element.
+    #[must_use]
     pub const fn bit_precision(self) -> NonZeroU16 {
         self.bit_precision
     }

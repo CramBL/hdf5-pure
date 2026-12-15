@@ -22,6 +22,7 @@ impl BitFieldType {
     /// Creates an incomplete bit-field description with zero padding.
     ///
     /// See [`BitFieldTypeBuilder`] for the required properties and an example.
+    #[must_use]
     pub const fn builder() -> BitFieldTypeBuilder {
         BitFieldTypeBuilder::new()
     }
@@ -85,6 +86,7 @@ impl BitFieldType {
     /// assert!(datatype.high_padding());
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
+    #[must_use]
     pub const fn with_padding(mut self, low: bool, high: bool) -> Self {
         self.low_padding = low;
         self.high_padding = high;
@@ -92,28 +94,34 @@ impl BitFieldType {
     }
 
     /// Returns the padding bit below the significant range, with `true` representing one.
+    #[must_use]
     pub const fn low_padding(self) -> bool {
         self.low_padding
     }
 
     /// Returns the padding bit above the significant range, with `true` representing one.
+    #[must_use]
     pub const fn high_padding(self) -> bool {
         self.high_padding
     }
 
     /// Returns the number of bytes occupied by one element.
+    #[must_use]
     pub const fn size(self) -> NonZeroU32 {
         self.size
     }
     /// Returns the order of bytes within each element.
+    #[must_use]
     pub const fn byte_order(self) -> DatatypeByteOrder {
         self.byte_order
     }
     /// Returns the position of the first significant bit, counting from the least significant bit.
+    #[must_use]
     pub const fn bit_offset(self) -> u16 {
         self.bit_offset
     }
     /// Returns the number of significant bits in each element.
+    #[must_use]
     pub const fn bit_precision(self) -> NonZeroU16 {
         self.bit_precision
     }

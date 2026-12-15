@@ -94,9 +94,9 @@ fn integer_order(
 ) -> Result<DatatypeByteOrder, FormatError> {
     if let Datatype::FixedPoint(numeric) = datatype
         && numeric.size().get() == size
-        && numeric.layout().signed() == signed
+        && numeric.signed() == signed
         && numeric.layout().bit_offset() == 0
-        && u32::from(numeric.layout().bit_precision()) == size * 8
+        && u32::from(numeric.layout().bit_precision().get()) == size * 8
     {
         return Ok(numeric.byte_order());
     }

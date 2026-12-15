@@ -120,13 +120,13 @@ impl FloatingPointType {
         let size = NonZeroU32::new(size).ok_or(FormatError::ZeroSizedDatatype {
             class: FLOATING_POINT_CLASS,
         })?;
-        if u64::from(layout.bit_offset()) + u64::from(layout.bit_precision())
+        if u64::from(layout.bit_offset()) + u64::from(layout.bit_precision().get())
             > u64::from(size.get()) * 8
         {
             return Err(FormatError::InvalidFloatingPointRange {
                 size: size.get(),
                 bit_offset: layout.bit_offset(),
-                bit_precision: layout.bit_precision(),
+                bit_precision: layout.bit_precision().get(),
             });
         }
         Ok(Self {
@@ -217,7 +217,7 @@ pub struct FloatingPointLayout {
     /// The first significant bit within each element.
     bit_offset: u16,
     /// The number of significant bits within each element.
-    bit_precision: u16,
+    bit_precision: NonZeroU16,
     /// The first bit of the exponent field.
     exponent_location: u8,
     /// The number of exponent bits.
@@ -232,11 +232,13 @@ pub struct FloatingPointLayout {
 
 impl FloatingPointLayout {
     /// Returns the padding bit below the significant range, with `true` representing one.
+    #[must_use]
     pub const fn low_padding(self) -> bool {
         self.low_padding
     }
 
     /// Returns the padding bit above the significant range, with `true` representing one.
+    #[must_use]
     pub const fn high_padding(self) -> bool {
         self.high_padding
     }
@@ -244,6 +246,7 @@ impl FloatingPointLayout {
     /// Returns the padding bit between the sign, exponent, and mantissa fields.
     ///
     /// `true` represents one and `false` represents zero.
+    #[must_use]
     pub const fn internal_padding(self) -> bool {
         self.internal_padding
     }
@@ -266,8 +269,8 @@ impl FloatingPointLayout {
         mantissa_size: u8,
         exponent_bias: u32,
     ) -> Result<Self, FormatError> {
-        let bit_precision = bit_precision.get();
-        let end = u32::from(bit_offset) + u32::from(bit_precision);
+        let bit_precision_bits = bit_precision.get();
+        let end = u32::from(bit_offset) + u32::from(bit_precision_bits);
         for (field, location, size) in [
             (FloatingPointField::Sign, sign_location, 1),
             (
@@ -290,7 +293,7 @@ impl FloatingPointLayout {
                     location,
                     size,
                     bit_offset,
-                    bit_precision,
+                    bit_precision: bit_precision_bits,
                 });
             }
         }
@@ -350,38 +353,47 @@ impl FloatingPointLayout {
     }
 
     /// Returns the representation of the most significant mantissa bit.
+    #[must_use]
     pub const fn mantissa_normalization(self) -> MantissaNormalization {
         self.mantissa_normalization
     }
     /// Returns the sign bit's position, counting from the least significant bit.
+    #[must_use]
     pub const fn sign_location(self) -> u8 {
         self.sign_location
     }
     /// Returns the position of the first significant bit, counting from the least significant bit.
+    #[must_use]
     pub const fn bit_offset(self) -> u16 {
         self.bit_offset
     }
     /// Returns the number of bits in the significant bit range.
-    pub const fn bit_precision(self) -> u16 {
+    #[must_use]
+    pub const fn bit_precision(self) -> NonZeroU16 {
         self.bit_precision
     }
     /// Returns the exponent field's first bit, counting from the least significant bit.
+    #[must_use]
     pub const fn exponent_location(self) -> u8 {
         self.exponent_location
     }
     /// Returns the number of bits occupied by the exponent field.
+    #[must_use]
     pub const fn exponent_size(self) -> u8 {
         self.exponent_size
     }
     /// Returns the mantissa field's first bit, counting from the least significant bit.
+    #[must_use]
     pub const fn mantissa_location(self) -> u8 {
         self.mantissa_location
     }
     /// Returns the number of bits occupied by the mantissa field.
+    #[must_use]
     pub const fn mantissa_size(self) -> u8 {
         self.mantissa_size
     }
     /// Returns the bias applied to the stored exponent.
+    #[must_use]
     pub const fn exponent_bias(self) -> u32 {
         self.exponent_bias
     }
@@ -394,7 +406,7 @@ impl FloatingPointLayout {
         mantissa_normalization: MantissaNormalization::ImpliedLeadingOne,
         sign_location: 31,
         bit_offset: 0,
-        bit_precision: 32,
+        bit_precision: PRECISION_32,
         exponent_location: 23,
         exponent_size: 8,
         mantissa_location: 0,
@@ -409,7 +421,7 @@ impl FloatingPointLayout {
         mantissa_normalization: MantissaNormalization::ImpliedLeadingOne,
         sign_location: 63,
         bit_offset: 0,
-        bit_precision: 64,
+        bit_precision: PRECISION_64,
         exponent_location: 52,
         exponent_size: 11,
         mantissa_location: 0,
@@ -450,6 +462,9 @@ pub(super) const FLOATING_POINT_CLASS: u8 = 1;
 
 const BINARY32_SIZE: NonZeroU32 = NonZeroU32::new(4).unwrap();
 const BINARY64_SIZE: NonZeroU32 = NonZeroU32::new(8).unwrap();
+
+const PRECISION_32: NonZeroU16 = NonZeroU16::new(32).unwrap();
+const PRECISION_64: NonZeroU16 = NonZeroU16::new(64).unwrap();
 
 #[cfg(test)]
 #[path = "tests.rs"]

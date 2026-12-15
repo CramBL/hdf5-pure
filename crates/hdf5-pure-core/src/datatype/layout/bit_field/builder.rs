@@ -37,6 +37,7 @@ pub struct BitFieldTypeBuilder {
 
 impl BitFieldTypeBuilder {
     /// Creates an incomplete description with zero padding.
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             size: None,
@@ -49,36 +50,42 @@ impl BitFieldTypeBuilder {
     }
 
     /// Sets the number of bytes occupied by one element.
+    #[must_use]
     pub const fn size(mut self, size: u32) -> Self {
         self.size = Some(size);
         self
     }
 
     /// Sets the order of bytes within each element.
+    #[must_use]
     pub const fn byte_order(mut self, byte_order: DatatypeByteOrder) -> Self {
         self.byte_order = Some(byte_order);
         self
     }
 
     /// Sets the first significant bit, counting from the least significant bit.
+    #[must_use]
     pub const fn bit_offset(mut self, bit_offset: u16) -> Self {
         self.bit_offset = Some(bit_offset);
         self
     }
 
     /// Sets the number of significant bits in each element.
+    #[must_use]
     pub const fn bit_precision(mut self, bit_precision: u16) -> Self {
         self.bit_precision = Some(bit_precision);
         self
     }
 
     /// Sets the padding value below the significant range, with `true` representing one.
+    #[must_use]
     pub const fn low_padding(mut self, low_padding: bool) -> Self {
         self.low_padding = low_padding;
         self
     }
 
     /// Sets the padding value above the significant range, with `true` representing one.
+    #[must_use]
     pub const fn high_padding(mut self, high_padding: bool) -> Self {
         self.high_padding = high_padding;
         self
