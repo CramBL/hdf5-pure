@@ -2,7 +2,7 @@
 //! downstream caller confirm their chunk-cache tuning is taking effect, without
 //! reaching into crate internals.
 
-use hdf5_pure::{ChunkCacheConfig, File, FileAccessProperties, FileBuilder};
+use hdf5_pure::{ChunkCacheConfig, File, FileAccessProperties, FileBuilder, MetadataCacheConfig};
 use test_util_hdf5::dataset::Unlimited;
 
 fn chunked_file_bytes() -> Vec<u8> {
@@ -255,10 +255,50 @@ fn a_chunk_larger_than_the_byte_budget_is_counted_apart_from_rejections() {
 
     let stats = ds.chunk_cache_stats();
     assert_eq!(stats.cached_chunks(), 0);
+    assert_eq!(stats.hits(), 0);
+    assert_eq!(stats.misses(), 0);
+    assert_eq!(stats.lookups(), 0);
+    assert_eq!(stats.hit_rate(), None);
     assert_eq!(stats.oversize_chunks(), 8);
     // Not folded into `rejections`: more slots would not admit any of them.
     assert_eq!(stats.rejections(), 0);
     assert_eq!(stats.evictions(), 0);
+}
+
+#[test]
+fn chunk_cache_config_is_enabled_reflects_data_and_index_settings() {
+    assert!(ChunkCacheConfig::new().is_enabled());
+    assert!(!ChunkCacheConfig::disabled().is_enabled());
+    assert!(ChunkCacheConfig::new().with_index_cache(false).is_enabled());
+    assert!(ChunkCacheConfig::new().with_max_bytes(0).is_enabled());
+    assert!(ChunkCacheConfig::new().with_max_slots(0).is_enabled());
+    assert!(
+        !ChunkCacheConfig::new()
+            .with_max_bytes(0)
+            .with_index_cache(false)
+            .is_enabled()
+    );
+    assert!(
+        !ChunkCacheConfig::new()
+            .with_max_slots(0)
+            .with_index_cache(false)
+            .is_enabled()
+    );
+}
+
+#[test]
+fn metadata_cache_config_with_max_bytes_updates_budget_and_clamps_entry_cap() {
+    let shrunk = MetadataCacheConfig::new(4096).with_max_bytes(1024);
+    assert_eq!(shrunk.max_bytes(), 1024);
+    assert_eq!(shrunk.max_entry_bytes(), 1024);
+    assert!(shrunk.is_enabled());
+
+    let grown = MetadataCacheConfig::new(1024)
+        .with_max_entry_bytes(256)
+        .with_max_bytes(8192);
+    assert_eq!(grown.max_bytes(), 8192);
+    assert_eq!(grown.max_entry_bytes(), 256);
+    assert!(grown.is_enabled());
 }
 
 #[test]

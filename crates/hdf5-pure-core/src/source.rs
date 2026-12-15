@@ -321,6 +321,7 @@ impl MetadataCacheConfig {
     ///
     /// The default entry cap is the smaller of 64 KiB and the total byte budget. Use
     /// [`with_max_entry_bytes`](Self::with_max_entry_bytes) to change the entry cap.
+    #[must_use]
     pub const fn new(max_bytes: usize) -> Self {
         let max_entry_bytes = if max_bytes < DEFAULT_METADATA_CACHE_MAX_ENTRY_BYTES {
             max_bytes
@@ -334,6 +335,7 @@ impl MetadataCacheConfig {
     }
 
     /// Returns a configuration that disables metadata caching.
+    #[must_use]
     pub const fn disabled() -> Self {
         Self {
             max_bytes: 0,
@@ -341,24 +343,41 @@ impl MetadataCacheConfig {
         }
     }
 
+    /// Sets the total metadata-cache byte budget.
+    ///
+    /// Clamps [`max_entry_bytes`](Self::max_entry_bytes) to `max_bytes` if the entry cap exceeds
+    /// the new budget.
+    #[must_use]
+    pub const fn with_max_bytes(mut self, max_bytes: usize) -> Self {
+        self.max_bytes = max_bytes;
+        if self.max_entry_bytes > max_bytes {
+            self.max_entry_bytes = max_bytes;
+        }
+        self
+    }
+
     /// Sets the maximum size of a single metadata read admitted to the cache.
+    #[must_use]
     pub const fn with_max_entry_bytes(mut self, max_entry_bytes: usize) -> Self {
         self.max_entry_bytes = max_entry_bytes;
         self
     }
 
     /// Returns the total metadata-cache byte budget.
+    #[must_use]
     pub const fn max_bytes(&self) -> usize {
         self.max_bytes
     }
 
     /// Returns the maximum size of one cached metadata entry.
+    #[must_use]
     pub const fn max_entry_bytes(&self) -> usize {
         self.max_entry_bytes
     }
 
     /// Returns `true` if both [`max_bytes`](Self::max_bytes) and
     /// [`max_entry_bytes`](Self::max_entry_bytes) are nonzero.
+    #[must_use]
     pub const fn is_enabled(&self) -> bool {
         self.max_bytes > 0 && self.max_entry_bytes > 0
     }
@@ -390,11 +409,13 @@ pub struct MetadataCacheStats {
 
 impl MetadataCacheStats {
     /// Returns the number of metadata reads served from the cache.
+    #[must_use]
     pub const fn hits(&self) -> u64 {
         self.hits
     }
 
     /// Returns the number of eligible metadata reads absent from the cache.
+    #[must_use]
     pub const fn misses(&self) -> u64 {
         self.misses
     }
@@ -403,11 +424,13 @@ impl MetadataCacheStats {
     ///
     /// These reads are included in [`reads`](Self::reads) and excluded from
     /// [`misses`](Self::misses) and [`hit_rate`](Self::hit_rate).
+    #[must_use]
     pub const fn oversize_reads(&self) -> u64 {
         self.oversize_reads
     }
 
     /// Returns the number of entries evicted to satisfy [`MetadataCacheConfig::max_bytes`].
+    #[must_use]
     pub const fn evictions(&self) -> u64 {
         self.evictions
     }
@@ -418,6 +441,7 @@ impl MetadataCacheStats {
     /// Returns zero for a non-SWMR read-only session. Increasing the byte budget does not prevent
     /// invalidation when in-place writes overwrite cached metadata or a SWMR reader clears the
     /// cache on `hdf5_pure::File::refresh` or a metadata checksum mismatch.
+    #[must_use]
     pub const fn invalidations(&self) -> u64 {
         self.invalidations
     }
@@ -425,6 +449,7 @@ impl MetadataCacheStats {
     /// Returns the number of cached entries.
     ///
     /// Dividing [`bytes`](Self::bytes) by this count gives the mean retained capacity per entry.
+    #[must_use]
     pub const fn entries(&self) -> usize {
         self.entries
     }
@@ -433,6 +458,7 @@ impl MetadataCacheStats {
     ///
     /// Compare against [`MetadataCacheConfig::max_bytes`]. Owners held outside the cache may keep
     /// allocations alive after eviction. Ownership bookkeeping is excluded.
+    #[must_use]
     pub const fn bytes(&self) -> usize {
         self.bytes
     }
@@ -440,6 +466,7 @@ impl MetadataCacheStats {
     /// Returns the sum of hits, misses, and reads too large to admit.
     ///
     /// [`hit_rate`](Self::hit_rate) excludes reads too large to admit from its denominator.
+    #[must_use]
     pub const fn reads(&self) -> u64 {
         self.hits
             .saturating_add(self.misses)
@@ -449,6 +476,7 @@ impl MetadataCacheStats {
     /// Returns the fraction of eligible metadata reads served from the cache.
     ///
     /// Returns `None` before the first eligible read. Reads too large to admit are excluded.
+    #[must_use]
     pub fn hit_rate(&self) -> Option<f64> {
         let eligible = self.hits.saturating_add(self.misses);
         if eligible == 0 {
@@ -535,6 +563,7 @@ mod tests {
 
     use rstest::rstest;
 
+    use super::MetadataCacheConfig;
     use super::Source;
     use crate::address::PhysicalAddress;
     use crate::error::FormatError;
@@ -650,6 +679,43 @@ mod tests {
 
         assert_eq!(read_metadata_via_trait(&source), vec![0xAB; 3]);
         assert_eq!(source.metadata_reads.get(), 1);
+    }
+
+    #[rstest]
+    #[case::shrink_clamps_entry_cap(MetadataCacheConfig::new(4096), 1024, 1024, 1024, true)]
+    #[case::shrink_to_zero_disables(MetadataCacheConfig::new(4096), 0, 0, 0, false)]
+    #[case::shrink_below_explicit_entry_cap_clamps(
+        MetadataCacheConfig::new(4096).with_max_entry_bytes(8192),
+        2048,
+        2048,
+        2048,
+        true
+    )]
+    #[case::grow_preserves_entry_cap(
+        MetadataCacheConfig::new(1024).with_max_entry_bytes(256),
+        8192,
+        8192,
+        256,
+        true
+    )]
+    #[case::grow_from_disabled_preserves_zero_entry_cap(
+        MetadataCacheConfig::disabled(),
+        4096,
+        4096,
+        0,
+        false
+    )]
+    fn metadata_cache_config_with_max_bytes_clamps_entry_cap(
+        #[case] initial: MetadataCacheConfig,
+        #[case] new_max_bytes: usize,
+        #[case] expected_max_bytes: usize,
+        #[case] expected_max_entry_bytes: usize,
+        #[case] expected_enabled: bool,
+    ) {
+        let updated = initial.with_max_bytes(new_max_bytes);
+        assert_eq!(updated.max_bytes(), expected_max_bytes);
+        assert_eq!(updated.max_entry_bytes(), expected_max_entry_bytes);
+        assert_eq!(updated.is_enabled(), expected_enabled);
     }
 
     struct ReadCountingSource {
