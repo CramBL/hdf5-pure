@@ -918,7 +918,10 @@ fn emit_dataset(
             try_plan_dense_chunks(source_chunks, &dims, &chunk_dims)
         {
             let maxshape = dataspace.extensible_max_dimensions();
-            let elem_size = hdf5_pure_format::__private::element_size_usize(&datatype)?;
+            let elem_size = hdf5_pure_format::__private::stored_element_size_usize(
+                &datatype,
+                file.superblock().offset_size(),
+            )?;
             // Stream the chunks from the source at write time rather than reading
             // them all now: the provider holds a chunk source and fetches one
             // chunk at a time, so a huge dataset never sits in memory.

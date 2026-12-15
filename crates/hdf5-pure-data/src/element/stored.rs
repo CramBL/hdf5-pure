@@ -2,6 +2,7 @@
 
 use alloc::vec::Vec;
 use core::mem;
+use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private::FixedAsciiWidth;
 use hdf5_pure_core::{
@@ -127,7 +128,7 @@ impl<T: NumericReadTarget> ElementDecoder<T> for NumericDecoder<T> {
     }
 
     fn decoded_width(datatype: &Datatype) -> u32 {
-        datatype.type_size()
+        datatype.fixed_size().map_or(0, NonZeroU32::get)
     }
 
     fn decode_scalar(&self, raw: &[u8]) -> Result<T, FormatError> {
@@ -192,7 +193,7 @@ impl<const N: usize> ElementDecoder<FixedAscii<N>> for AsciiDecoder<N> {
     }
 
     fn decoded_width(datatype: &Datatype) -> u32 {
-        datatype.type_size()
+        datatype.fixed_size().map_or(0, NonZeroU32::get)
     }
 
     fn decode_scalar(&self, raw: &[u8]) -> Result<FixedAscii<N>, FormatError> {

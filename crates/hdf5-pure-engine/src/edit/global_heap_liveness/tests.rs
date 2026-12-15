@@ -43,7 +43,7 @@ fn parsed_attributes_collect_each_embedded_reference(
     #[case] slots: &[usize],
     #[values(UserblockSize::NONE, UserblockSize::MIN)] base: UserblockSize,
 ) {
-    let stride = usize::try_from(datatype.type_size()).unwrap();
+    let stride = usize::try_from(datatype.stored_size(OffsetWidth::Eight).unwrap().get()).unwrap();
     let mut raw = vec![0; stride * 2];
     let mut expected = BTreeSet::from([7]);
     for element in 0..2 {
@@ -100,7 +100,10 @@ fn parsed_attributes_distinguish_absent_and_unsupported_references(
     #[case] complete: bool,
 ) {
     let mut raw = global_heap::reference(5, 4_096, 1, Widths::EIGHT);
-    raw.resize(usize::try_from(datatype.type_size()).unwrap(), 0);
+    raw.resize(
+        usize::try_from(datatype.stored_size(OffsetWidth::Eight).unwrap().get()).unwrap(),
+        0,
+    );
     let attribute = parsed_attribute(datatype, 1, raw);
     with_engine(UserblockSize::NONE, |engine| {
         let mut referenced = BTreeSet::from([7]);

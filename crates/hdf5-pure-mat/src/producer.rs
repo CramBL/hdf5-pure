@@ -424,7 +424,10 @@ pub(crate) fn plan_blocking(total: u64, element_size: usize) -> Result<Blocking,
     reason = "complex_pair_datatype is called with 1..=8-byte numeric components so two disjoint fields at 0 and width always form a valid compound"
 )]
 fn complex_pair_datatype(component: Datatype) -> Datatype {
-    let width = component.type_size();
+    let width = component
+        .fixed_size()
+        .expect("complex component is fixed-size")
+        .get();
     let size = NonZeroU32::new(width * 2).expect("component size is nonzero");
     Datatype::Compound(
         CompoundType::new(

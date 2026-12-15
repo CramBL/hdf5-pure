@@ -287,7 +287,7 @@ fn typed_unallocated_storage_preserves_supported_file_versions<T>(
         schema.layout().unwrap(),
         Layout::Contiguous {
             address: None,
-            size: 3 * u64::from(T::datatype().unwrap().type_size()),
+            size: 3 * u64::from(T::datatype().unwrap().fixed_size().unwrap().get()),
         }
     );
 }

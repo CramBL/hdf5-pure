@@ -201,7 +201,11 @@ impl FixedIndex {
         {
             return Err(Error::AppendUnsupported(LOSSY_TAIL_REFUSAL));
         }
-        let context = filters::chunk_context_from_datatype(spatial, datatype)?;
+        let context = filters::chunk_context_from_datatype(
+            spatial,
+            datatype,
+            file.format().widths().offsets,
+        )?;
         let mut scratch = FilterScratch::new();
         let live_prefix = tail
             .filter(|_| partial != 0)

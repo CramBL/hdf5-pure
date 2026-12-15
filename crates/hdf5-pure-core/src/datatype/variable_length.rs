@@ -3,7 +3,7 @@ use alloc::boxed::Box;
 use super::definition::Datatype;
 use super::layout::FixedPointType;
 use super::string::{CharacterSet, StringPadding};
-use crate::FormatError;
+use crate::{FormatError, OffsetWidth};
 
 /// A variable-length sequence or string.
 ///
@@ -28,7 +28,7 @@ use crate::FormatError;
 /// let VariableLengthType::Sequence(sequence) = sequence else {
 ///     panic!("expected a sequence");
 /// };
-/// assert_eq!(sequence.element_type().type_size(), 1);
+/// assert_eq!(sequence.element_type().fixed_size().unwrap().get(), 1);
 ///
 /// let datatype = Datatype::VariableLength(VariableLengthType::string(
 ///     StringPadding::NullTerminate,
@@ -126,7 +126,7 @@ impl VariableLengthStringType {
     /// let string = VariableLengthStringType::new(StringPadding::SpacePad, CharacterSet::Ascii);
     /// assert_eq!(string.padding(), StringPadding::SpacePad);
     /// assert_eq!(string.charset(), CharacterSet::Ascii);
-    /// assert_eq!(string.base_type().type_size(), 1);
+    /// assert_eq!(string.base_type().fixed_size().unwrap().get(), 1);
     /// ```
     #[must_use]
     pub fn new(padding: StringPadding, charset: CharacterSet) -> Self {
@@ -143,7 +143,8 @@ impl VariableLengthStringType {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::ZeroSizedDatatype`] if `base_type` occupies zero bytes per element.
+    /// Returns [`FormatError::LengthTooLarge`] if `base_type`'s stored size at
+    /// [`OffsetWidth::Two`] exceeds [`u32::MAX`].
     ///
     /// # Examples
     ///
@@ -173,7 +174,7 @@ impl VariableLengthStringType {
         base_type: Datatype,
     ) -> Result<Self, FormatError> {
         // H5O__dtype_decode_helper in H5Odtype.c, libhdf5 1.14.6, rejects a zero-sized datatype.
-        base_type.element_size()?;
+        let _ = base_type.stored_size(OffsetWidth::Two)?;
         Ok(Self {
             padding,
             charset,

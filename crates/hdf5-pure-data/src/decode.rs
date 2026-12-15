@@ -345,7 +345,8 @@ mod tests {
     use hdf5_pure_core::{
         CharacterSet, Datatype, DatatypeByteOrder, EnumerationType, FixedPointType,
         FloatingPointLayout, FloatingPointType, FloatingPointTypeBuilder, FormatError,
-        MantissaNormalization, StringPadding, VariableLengthStringType, VariableLengthType,
+        MantissaNormalization, OffsetWidth, StringPadding, VariableLengthStringType,
+        VariableLengthType,
     };
     use rstest::rstest;
 
@@ -834,7 +835,7 @@ mod tests {
             .unwrap(),
         ));
         assert_eq!(
-            vlen.type_size(),
+            vlen.stored_size(OffsetWidth::Eight).unwrap().get(),
             16,
             "the premise: it looks like a wide one"
         );

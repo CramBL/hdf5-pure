@@ -404,7 +404,13 @@ fn the_collections_of_each_kind_of_reference_are_reclaimed_and_reused_for_raw_da
         .iter()
         .map(|_| fixture.collection(&objects[..count]))
         .collect();
-    let mut element = vec![0; datatype.type_size() as usize];
+    let mut element = vec![
+        0;
+        datatype
+            .stored_size(hdf5_pure::OffsetWidth::Eight)
+            .unwrap()
+            .get() as usize
+    ];
     let elements: Vec<u8> = (1..=u32::try_from(count).unwrap())
         .flat_map(|index| {
             for (&slot, &collection) in slots.iter().zip(&collections) {

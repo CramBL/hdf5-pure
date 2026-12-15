@@ -154,7 +154,7 @@ pub fn make_vlen_string_type(charset: CharacterSet) -> Datatype {
 ///     .i32_field("id")
 ///     .f64_field("value")
 ///     .build()?;
-/// # assert_eq!(dt.type_size(), 12);
+/// # assert_eq!(dt.fixed_size().unwrap().get(), 12);
 /// # Ok::<(), hdf5_pure_core::FormatError>(())
 /// ```
 pub struct CompoundTypeBuilder {
@@ -228,7 +228,7 @@ impl CompoundTypeBuilder {
         let mut offset = 0u64;
         let mut members = Vec::with_capacity(self.fields.len());
         for (name, dt) in self.fields {
-            let sz = dt.type_size();
+            let sz = dt.stored_size(OffsetWidth::Eight)?.get();
             members.push(CompoundMember::new(
                 DatatypeMemberName::try_from(name)?,
                 offset,
@@ -269,7 +269,7 @@ impl Default for CompoundTypeBuilder {
 ///     .i32_field("id", 0)
 ///     .f64_field("value", 8)
 ///     .build()?;
-/// # assert_eq!(dt.type_size(), 16);
+/// # assert_eq!(dt.fixed_size().unwrap().get(), 16);
 /// # Ok::<(), hdf5_pure_core::FormatError>(())
 /// ```
 pub struct ExplicitCompoundTypeBuilder {
@@ -370,9 +370,9 @@ impl ExplicitCompoundTypeBuilder {
             {
                 return Err(FormatError::DuplicateCompoundField(field.name().clone()));
             }
-            let field_size = field.datatype().type_size();
+            let field_size = field.datatype().stored_size(OffsetWidth::Eight)?.get();
             let end = field.byte_offset().checked_add(u64::from(field_size));
-            if field_size == 0 || end.is_none_or(|end| end > u64::from(self.size)) {
+            if end.is_none_or(|end| end > u64::from(self.size)) {
                 return Err(FormatError::CompoundFieldOutOfBounds {
                     name: field.name().clone(),
                     offset: field.byte_offset(),
@@ -389,7 +389,8 @@ impl ExplicitCompoundTypeBuilder {
         // just below, and stability preserves declaration order in that error.
         self.fields.sort_by_key(CompoundMember::byte_offset);
         for fields in self.fields.windows(2) {
-            let first_end = fields[0].byte_offset() + u64::from(fields[0].datatype().type_size());
+            let first_end = fields[0].byte_offset()
+                + u64::from(fields[0].datatype().stored_size(OffsetWidth::Eight)?.get());
             if first_end > fields[1].byte_offset() {
                 return Err(FormatError::CompoundFieldOverlap {
                     first: fields[0].name().clone(),
@@ -436,7 +437,7 @@ impl CompoundTypeBuilder {
 ///     .value("Green", 1)
 ///     .value("Blue", 2)
 ///     .build()?;
-/// # assert_eq!(dt.type_size(), 4);
+/// # assert_eq!(dt.fixed_size().unwrap().get(), 4);
 /// # Ok::<(), hdf5_pure_core::FormatError>(())
 /// ```
 pub struct EnumTypeBuilder {
@@ -1859,8 +1860,8 @@ impl DatasetBuilder {
 
     /// Safely encode a slice of compound values field by field.
     ///
-    /// Encodes elements using the datatype returned by [`H5Compound::datatype`]. Each element
-    /// appends exactly [`Datatype::type_size`] bytes. Built-in numeric tuple implementations
+    /// Encodes elements using the datatype returned by [`H5Compound::datatype`], appending
+    /// [`Datatype::stored_size`] bytes per element. Built-in numeric tuple implementations
     /// encode fields in little-endian byte order. User-defined implementations follow their
     /// datatype's layout and size requirements. No Rust struct or tuple padding is copied
     /// into the file.
@@ -2617,11 +2618,9 @@ impl DatasetBuilderExt for DatasetBuilder {
                 actual: "VariableLength string",
             });
         }
-        let Some(element_size) = NonZeroUsize::new(base_type.type_size() as usize) else {
-            return Err(FormatError::VlDataError(
-                "non-string VL base type has zero size".into(),
-            ));
-        };
+        let element_size = base_type
+            .stored_size(OffsetWidth::Eight)?
+            .narrow::<NonZeroUsize>()?;
         self.stage_vlen_elements(datatype, elements, element_size)?;
         Ok(self)
     }

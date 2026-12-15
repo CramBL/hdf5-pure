@@ -355,11 +355,11 @@ fn numeric_datatype_payloads_and_accessors_are_public() {
     let bit_field = BitFieldType::new(1, DatatypeByteOrder::LittleEndian, 4, 4).unwrap();
     let bit_field_precision: NonZeroU16 = bit_field.bit_precision();
     assert_eq!(bit_field_precision.get(), 4);
-    assert_eq!(Datatype::BitField(bit_field).type_size(), 1);
+    assert_eq!(Datatype::BitField(bit_field).fixed_size().unwrap().get(), 1);
     let time = TimeType::new(8, DatatypeByteOrder::LittleEndian, 64).unwrap();
     let time_precision: NonZeroU16 = time.bit_precision();
     assert_eq!(time_precision.get(), 64);
-    assert_eq!(Datatype::Time(time).type_size(), 8);
+    assert_eq!(Datatype::Time(time).fixed_size().unwrap().get(), 8);
 }
 
 #[test]

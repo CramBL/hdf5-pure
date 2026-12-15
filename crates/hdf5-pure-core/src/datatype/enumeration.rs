@@ -265,11 +265,11 @@ pub fn enumeration_from_stored_parts(
     offsets: DatatypeOffsets,
     members: Vec<EnumMember>,
 ) -> Result<EnumerationType, FormatError> {
-    let base_size = offsets.stored_type_size(&base_type)?;
-    if base_size != size.get() {
+    let base_size = offsets.stored_size(&base_type)?;
+    if base_size != size {
         return Err(FormatError::EnumBaseSizeMismatch {
             size: size.get(),
-            base_size,
+            base_size: base_size.get(),
         });
     }
     EnumerationType::from_parts(base_type, size, members, offsets)

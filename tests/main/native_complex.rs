@@ -2,7 +2,7 @@ use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::{
     ArrayType, AttrValue, ComplexType, CompoundTypeBuilder, DType, Datatype, DatatypeByteOrder,
     Error, File, FileAccessProperties, FileBuilder, FloatingPointType, FormatError, Layout, LibVer,
-    MaxExtent, MessageType, RepackOptions, VariableLengthType,
+    MaxExtent, MessageType, OffsetWidth, RepackOptions, VariableLengthType,
 };
 use hdf5_pure_format::__private::{AccessMode, AttributeContext, FormatWidths, read};
 use rstest::rstest;
@@ -62,7 +62,7 @@ fn native_complex_editing_applies_ceilings_to_new_datasets(
             dataset.layout().unwrap(),
             Layout::Contiguous {
                 address: None,
-                size: u64::from(datatype.type_size())
+                size: u64::from(datatype.stored_size(OffsetWidth::Eight).unwrap().get())
             }
         );
     }
@@ -205,12 +205,12 @@ fn native_complex_public_inspection_preserves_type_and_extent(
     assert_eq!(dataset.shape().unwrap(), [container.count()]);
     assert_eq!(
         dataset.element_size().unwrap(),
-        u64::from(expected.type_size())
+        u64::from(expected.fixed_size().unwrap().get())
     );
     assert_eq!(dataset.read_raw().unwrap(), component.values());
     assert_eq!(
         dataset.read_raw_rows(0, 1).unwrap(),
-        component.values()[..usize::try_from(expected.type_size()).unwrap()]
+        component.values()[..usize::try_from(expected.fixed_size().unwrap().get()).unwrap()]
     );
     assert_eq!(
         dataset.read_raw_region(&[0], &[1]).unwrap(),
@@ -509,7 +509,7 @@ fn native_complex_creation_honors_explicit_content_ceilings(
                     dataset.layout().unwrap(),
                     Layout::Contiguous {
                         address: None,
-                        size: u64::from(datatype.type_size()),
+                        size: u64::from(datatype.stored_size(OffsetWidth::Eight).unwrap().get()),
                     },
                 );
             }
@@ -616,7 +616,7 @@ fn native_complex_repack_honors_explicit_content_ceilings(
                     dataset.layout().unwrap(),
                     Layout::Contiguous {
                         address: None,
-                        size: u64::from(datatype.type_size()),
+                        size: u64::from(datatype.stored_size(OffsetWidth::Eight).unwrap().get()),
                     }
                 );
             }
@@ -650,7 +650,7 @@ fn datatype(component: Component, container: Container) -> Datatype {
     match container {
         Container::Native => native,
         Container::Array => Datatype::Array(ArrayType::new(native, vec![2]).unwrap()),
-        Container::Compound => CompoundTypeBuilder::with_size(native.type_size())
+        Container::Compound => CompoundTypeBuilder::with_size(native.fixed_size().unwrap().get())
             .field("value", 0, native)
             .build()
             .unwrap(),

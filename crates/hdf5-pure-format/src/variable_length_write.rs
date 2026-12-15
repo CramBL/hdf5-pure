@@ -95,7 +95,7 @@ pub fn narrow_variable_length_references(
     if !layout.has_references() {
         return Ok(());
     }
-    let source_size = datatype.element_size()?.get().to_usize()?;
+    let source_size = datatype.stored_size(OffsetWidth::Eight)?.get().to_usize()?;
     if !raw.len().is_multiple_of(source_size) {
         return Err(FormatError::DataSizeMismatch {
             expected: source_size,
@@ -224,7 +224,7 @@ impl ElementLayout {
                         return Err(FormatError::CompoundFieldOutOfBounds {
                             name: member.name().clone(),
                             offset: member.byte_offset(),
-                            field_size: member.datatype().type_size(),
+                            field_size: member.datatype().stored_size(OffsetWidth::Eight)?.get(),
                             compound_size: size,
                         });
                     }
@@ -245,7 +245,7 @@ impl ElementLayout {
             | Datatype::Enumeration(_)
             | Datatype::Complex(_)
             | _ => {
-                let size = datatype.type_size().to_usize()?;
+                let size = datatype.stored_size(offsets)?.get().to_usize()?;
                 (size, size, ElementKind::Fixed)
             }
         };

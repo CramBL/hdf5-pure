@@ -148,7 +148,7 @@ fn external_data_storage_still_reports_its_metadata() {
             size: 64
         }
     ));
-    assert_eq!(d.datatype().unwrap().type_size(), 4);
+    assert_eq!(d.datatype().unwrap().fixed_size().unwrap().get(), 4);
 }
 
 #[test]

@@ -141,7 +141,8 @@ fn a_nested_address_makes_the_whole_datatype_position_dependent() {
         ReferenceKind::Object,
     ));
     let compound_of = |member: Datatype| {
-        let size = NonZeroU32::new(8 + member.type_size()).unwrap();
+        let size =
+            NonZeroU32::new(8 + member.stored_size(OffsetWidth::Eight).unwrap().get()).unwrap();
         Datatype::Compound(
             CompoundType::new(
                 size,

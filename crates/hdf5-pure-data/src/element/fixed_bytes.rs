@@ -53,7 +53,7 @@ impl<const N: usize> ElementDecoder<[u8; N]> for ByteArrayDecoder<N> {
     }
 
     fn decoded_width(datatype: &Datatype) -> u32 {
-        datatype.type_size()
+        datatype.fixed_size().map_or(0, NonZeroU32::get)
     }
 
     fn decode_scalar(&self, raw: &[u8]) -> Result<[u8; N], FormatError> {

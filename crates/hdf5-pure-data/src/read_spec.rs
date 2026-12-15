@@ -4,7 +4,6 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::__private::ElementSize;
@@ -35,7 +34,7 @@ pub struct RawReadSpec<'a> {
     /// Logical dataset byte length derived from the dataspace and datatype.
     byte_len: DatasetByteLen,
     /// Stored bytes per element at the selected file offset width.
-    element_size: u32,
+    element_size: NonZeroU32,
 }
 
 impl<'a> RawReadSpec<'a> {
@@ -83,8 +82,8 @@ impl<'a> RawReadSpec<'a> {
         fill: FillPattern<'a>,
         offset_width: OffsetWidth,
     ) -> Result<Self, FormatError> {
-        let element_size = core_private::stored_type_size(datatype, offset_width)?;
-        let byte_len = DatasetByteLen::parse(dataspace, element_size)?;
+        let element_size = datatype.stored_size(offset_width)?;
+        let byte_len = DatasetByteLen::parse(dataspace, element_size.get())?;
         let storage = RawReadStorage::parse(layout, byte_len, !dataspace.is_empty())?;
         Ok(Self {
             storage,
@@ -102,18 +101,21 @@ impl<'a> RawReadSpec<'a> {
     ///
     /// Production readers use [`Self::parse_with_offset_width`].
     pub fn plain(layout: &'a DataLayout, dataspace: &'a Dataspace, datatype: &'a Datatype) -> Self {
+        let element_size = datatype
+            .stored_size(OffsetWidth::Eight)
+            .unwrap_or(NonZeroU32::MIN);
         Self {
             storage: RawReadStorage::plain(layout),
             dataspace,
             datatype,
             pipeline: None,
             fill: FillPattern::ZERO,
-            element_size: datatype.type_size(),
+            element_size,
             byte_len: DatasetByteLen(ByteLength::new(
                 dataspace
                     .num_elements()
                     .unwrap_or(u64::MAX)
-                    .saturating_mul(u64::from(datatype.type_size())),
+                    .saturating_mul(u64::from(element_size.get())),
             )),
         }
     }
@@ -122,17 +124,17 @@ impl<'a> RawReadSpec<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::ZeroSizedDatatype`] if the datatype occupies zero bytes.
+    /// Never returns an error because construction establishes a nonzero element width.
     pub fn element_size(&self) -> Result<NonZeroU32, FormatError> {
-        NonZeroU32::new(self.element_size).map_or_else(|| self.datatype.element_size(), Ok)
+        Ok(self.element_size)
     }
 
     /// Returns the stored element width for a materialized host buffer.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Self::element_size`], or [`FormatError::ValueTooLargeForPlatform`]
-    /// if the element width exceeds the target's [`usize`] range.
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the element width exceeds the
+    /// target's [`usize`] range.
     pub fn element_size_usize(&self) -> Result<NonZeroUsize, FormatError> {
         self.element_size()?.narrow()
     }

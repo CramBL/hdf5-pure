@@ -2,6 +2,7 @@ use core::num::NonZeroUsize;
 
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_data::__private::FillPattern;
 
 use super::FlatDataset;
@@ -128,7 +129,12 @@ pub(super) fn prepared(creation: Creation, filtered: bool) -> CompressedChunkSet
     } = super::flatten_dataset(file_writer::WIDTHS, builder, LinkNameBuf::new("d").unwrap())
         .unwrap();
     let dimensions = chunk_options.resolve_chunk_dims(ds.dimensions());
-    let context = hdf5_pure_data::__private::chunk_context_from_datatype(&dimensions, &dt).unwrap();
+    let context = hdf5_pure_data::__private::chunk_context_from_datatype(
+        &dimensions,
+        &dt,
+        OffsetWidth::Eight,
+    )
+    .unwrap();
     let element = NonZeroUsize::new(usize::try_from(context.element_size.get()).unwrap()).unwrap();
     chunked_write::compress_chunks(
         file_writer::WIDTHS,

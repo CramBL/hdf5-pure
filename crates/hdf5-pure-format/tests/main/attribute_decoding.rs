@@ -385,7 +385,7 @@ fn datatype_screening_precedes_dataspace_acquisition(
     let screened = Cell::new(0);
     let mut screen = |datatype: &Datatype| {
         screened.set(screened.get() + 1);
-        assert_eq!(datatype.type_size(), 8);
+        assert_eq!(datatype.fixed_size().unwrap().get(), 8);
         verdict.clone()
     };
     let resolver = Bodies::none();
@@ -427,7 +427,7 @@ fn datatype_inspection_stops_after_the_datatype_field(
     let inspection =
         AttributeMessage::parse_datatype_resolving(&input[..end], WIDTHS, &Bodies::none()).unwrap();
     assert_eq!(inspection.inspected_len(), end);
-    assert_eq!(inspection.into_value().type_size(), 8);
+    assert_eq!(inspection.into_value().fixed_size().unwrap().get(), 8);
     assert_eq!(
         AttributeMessage::parse_datatype_resolving(&input[..end - 1], WIDTHS, &Bodies::none())
             .unwrap_err(),

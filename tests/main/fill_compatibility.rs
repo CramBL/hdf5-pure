@@ -83,7 +83,7 @@ fn incompatible_fill_is_rejected_before_output_or_staging(
             builder
                 .with_raw_data(
                     datatype.clone(),
-                    vec![0; datatype.type_size() as usize * count as usize],
+                    vec![0; datatype.fixed_size().unwrap().get() as usize * count as usize],
                     count,
                 )
                 .with_shape(dims);

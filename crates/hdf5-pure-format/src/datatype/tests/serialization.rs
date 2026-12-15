@@ -128,7 +128,7 @@ fn canonical_nested_array_sizes_preserve_constructed_models() {
         expected_size,
         DATATYPE_VERSION_THREE,
     );
-    assert_eq!(datatype.type_size(), expected_size);
+    assert_eq!(datatype.fixed_size().unwrap().get(), expected_size);
     assert_eq!(semantic::serialize_datatype(&datatype).unwrap(), expected);
 }
 
@@ -397,7 +397,8 @@ fn variable_length_datatype_sizes_follow_offset_width(
             .get(),
         size
     );
-    assert_eq!(datatype.type_size(), 16);
+    assert_eq!(datatype.fixed_size(), None);
+    assert_eq!(datatype.stored_size(OffsetWidth::Eight).unwrap().get(), 16);
     let compound = Datatype::Compound(
         CompoundType::new(
             const { NonZeroU32::new(32).unwrap() },

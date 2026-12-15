@@ -268,7 +268,7 @@ fn assert_pure_schema<T: H5Element + Debug + PartialEq>(
             Layout::Contiguous {
                 address: None,
                 size: u64::try_from(schema.elements()).unwrap()
-                    * u64::from(T::datatype().unwrap().type_size()),
+                    * u64::from(T::datatype().unwrap().fixed_size().unwrap().get()),
             }
         );
     }

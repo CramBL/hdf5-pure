@@ -188,7 +188,7 @@ fn compound_v1_array_dimensions(
     assert_eq!(members.len(), 1);
     assert_eq!(members[0].name().as_bytes(), b"arr");
     assert_eq!(members[0].byte_offset(), u64::from(offset));
-    assert_eq!(members[0].datatype().type_size(), footprint);
+    assert_eq!(members[0].datatype().fixed_size().unwrap().get(), footprint);
     let Datatype::Array(array) = members[0].datatype() else {
         panic!("expected array, got {:?}", members[0].datatype());
     };

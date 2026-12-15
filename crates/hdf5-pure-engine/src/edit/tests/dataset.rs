@@ -16,6 +16,7 @@ use hdf5_pure_core::FloatingPointLayout;
 use hdf5_pure_core::FloatingPointType;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
+use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::VariableLengthStringType;
@@ -504,8 +505,12 @@ fn a_chunked_overwrite_stores_its_partial_edge_chunks_raw_under_the_layout_flag(
                 filters::compress_chunk(
                     logical,
                     &pipeline,
-                    hdf5_pure_data::__private::chunk_context_from_datatype(chunk_dims, &dt)
-                        .unwrap(),
+                    hdf5_pure_data::__private::chunk_context_from_datatype(
+                        chunk_dims,
+                        &dt,
+                        OffsetWidth::Eight,
+                    )
+                    .unwrap(),
                 )
                 .unwrap()
             };

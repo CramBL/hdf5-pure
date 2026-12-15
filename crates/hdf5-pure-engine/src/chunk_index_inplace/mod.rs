@@ -2195,7 +2195,8 @@ pub(crate) fn plan_ea_append<F: Store>(
         }
     }
 
-    let ctx = filters::chunk_context_from_datatype(spatial, datatype)?;
+    let ctx =
+        filters::chunk_context_from_datatype(spatial, datatype, file.format().widths().offsets)?;
     let mut scratch = FilterScratch::new();
     let (live_prefix, predecessor) = if has_partial {
         let (bytes, reference) = loc.read_live_tail(file, &mut scratch, pipeline, ctx)?;
@@ -2286,7 +2287,7 @@ pub(crate) fn plan_initial_ea_append(
     }
     .dense_prefix_stats(num_chunks)?;
     let fields = AppendFields::new(widths, new_elems, stats)?;
-    let ctx = filters::chunk_context_from_datatype(spatial, datatype)?;
+    let ctx = filters::chunk_context_from_datatype(spatial, datatype, widths.offsets)?;
     let EncodedAppendChunks {
         chunks,
         completed_tail,

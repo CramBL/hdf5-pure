@@ -38,7 +38,7 @@ macro_rules! numeric_stored_element_test {
 
             assert_eq!(
                 <<$ty as StoredElement>::Decoder as ElementDecoder<$ty>>::decoded_width(&datatype),
-                datatype.type_size()
+                datatype.fixed_size().unwrap().get()
             );
 
             let decoder =

@@ -8,9 +8,7 @@ pub use self::references::{
 };
 pub use self::semantic::{serialize_datatype, serialize_datatype_with_offset_width};
 pub use self::slots::{EmbeddedReferenceSlots, embedded_reference_slots};
-pub use self::stored_size::{
-    element_size_usize, stored_element_size, stored_element_size_usize, stored_type_size,
-};
+pub use self::stored_size::{stored_element_size, stored_element_size_usize};
 pub use self::variable_length::datatype_holds_variable_length;
 
 pub(crate) mod byte_order;

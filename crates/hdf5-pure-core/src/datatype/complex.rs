@@ -55,7 +55,7 @@ impl ComplexType {
     /// let complex = ComplexType::new(component)?;
     /// assert_eq!(complex.component(), component);
     /// assert_eq!(complex.size().get(), 8);
-    /// assert_eq!(Datatype::Complex(complex).type_size(), 8);
+    /// assert_eq!(Datatype::Complex(complex).fixed_size().unwrap().get(), 8);
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
     pub fn new(component: FloatingPointType) -> Result<Self, FormatError> {

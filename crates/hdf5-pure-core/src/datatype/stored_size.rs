@@ -1,3 +1,5 @@
+use core::num::NonZeroU32;
+
 use super::definition::Datatype;
 use crate::{FormatError, OffsetWidth};
 
@@ -65,25 +67,9 @@ impl DatatypeOffsets {
     ///
     /// Returns [`FormatError::Internal`] if the required descriptor width is absent, or
     /// [`FormatError::LengthTooLarge`] if an array size exceeds the datatype size field.
-    pub(super) fn stored_type_size(self, datatype: &Datatype) -> Result<u32, FormatError> {
-        stored_type_size_with_offsets(datatype, self.element)
+    pub(super) fn stored_size(self, datatype: &Datatype) -> Result<NonZeroU32, FormatError> {
+        stored_size_with_offsets(datatype, self.element)
     }
-}
-
-/// Returns the size in bytes of one stored element, including zero-sized types.
-///
-/// Uses `offset_width` for variable-length descriptors and computes array sizes recursively.
-/// Uses [`Datatype::type_size`] for other types, including the retained width of an enumeration.
-///
-/// # Errors
-///
-/// Returns [`FormatError::LengthTooLarge`] if an array size exceeds the four-byte datatype
-/// size field.
-pub fn stored_type_size(
-    datatype: &Datatype,
-    offset_width: OffsetWidth,
-) -> Result<u32, FormatError> {
-    stored_type_size_with_offsets(datatype, Some(offset_width))
 }
 
 /// Returns the stored element size in bytes.
@@ -95,31 +81,35 @@ pub fn stored_type_size(
 ///
 /// Returns [`FormatError::Internal`] if a required offset width is absent, or
 /// [`FormatError::LengthTooLarge`] if an array size exceeds the four-byte datatype size field.
-fn stored_type_size_with_offsets(
+pub(super) fn stored_size_with_offsets(
     datatype: &Datatype,
     offset_width: Option<OffsetWidth>,
-) -> Result<u32, FormatError> {
+) -> Result<NonZeroU32, FormatError> {
     match datatype {
+        Datatype::FixedPoint(datatype) => Ok(datatype.size()),
+        Datatype::FloatingPoint(datatype) => Ok(datatype.size()),
+        Datatype::Time(datatype) => Ok(datatype.size()),
+        Datatype::String(datatype) => Ok(datatype.size()),
+        Datatype::BitField(datatype) => Ok(datatype.size()),
+        Datatype::Opaque(datatype) => Ok(datatype.size()),
+        Datatype::Compound(datatype) => Ok(datatype.size()),
+        Datatype::Reference(datatype) => Ok(datatype.size()),
+        Datatype::Enumeration(datatype) => Ok(datatype.size()),
+        Datatype::Complex(datatype) => Ok(datatype.size()),
         Datatype::VariableLength(_) => {
             let offset_width = offset_width.ok_or_else(|| {
                 FormatError::Internal("missing the stored variable-length descriptor width".into())
             })?;
-            Ok(variable_length_descriptor_size(offset_width))
+            NonZeroU32::new(variable_length_descriptor_size(offset_width)).ok_or_else(|| {
+                FormatError::Internal("variable-length descriptor size is zero".into())
+            })
         }
-        Datatype::Array(datatype) => array_type_size(
-            stored_type_size_with_offsets(datatype.base_type(), offset_width)?,
-            datatype.dimensions(),
-        ),
-        Datatype::FixedPoint(_)
-        | Datatype::FloatingPoint(_)
-        | Datatype::Time(_)
-        | Datatype::String(_)
-        | Datatype::BitField(_)
-        | Datatype::Opaque(_)
-        | Datatype::Compound(_)
-        | Datatype::Reference(_)
-        | Datatype::Enumeration(_)
-        | Datatype::Complex(_) => Ok(datatype.type_size()),
+        Datatype::Array(datatype) => {
+            let base_size = stored_size_with_offsets(datatype.base_type(), offset_width)?;
+            let size = array_type_size(base_size.get(), datatype.dimensions())?;
+            NonZeroU32::new(size)
+                .ok_or_else(|| FormatError::Internal("array datatype has zero stored size".into()))
+        }
     }
 }
 

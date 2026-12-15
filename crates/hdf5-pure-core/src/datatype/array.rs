@@ -37,7 +37,7 @@ impl ArrayType {
     ///
     /// let array = ArrayType::new(FixedPointType::i32().into(), vec![2, 3])?;
     /// assert_eq!(array.dimensions(), &[2, 3]);
-    /// assert_eq!(Datatype::from(array).type_size(), 24);
+    /// assert_eq!(Datatype::from(array).fixed_size().unwrap().get(), 24);
     /// # Ok::<(), FormatError>(())
     /// ```
     pub fn new(base_type: Datatype, dimensions: Vec<u32>) -> Result<Self, FormatError> {
@@ -53,8 +53,8 @@ impl ArrayType {
         if dimensions.contains(&0) {
             return Err(FormatError::ZeroSizedDatatype { class: ARRAY_CLASS });
         }
-        let base_size = stored_size::stored_type_size(&base_type, OffsetWidth::Two)?;
-        let _ = stored_size::array_type_size(base_size, &dimensions)?;
+        let base_size = base_type.stored_size(OffsetWidth::Two)?;
+        let _ = stored_size::array_type_size(base_size.get(), &dimensions)?;
         Ok(Self {
             base_type: Box::new(base_type),
             dimensions,

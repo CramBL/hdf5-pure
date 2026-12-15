@@ -1164,13 +1164,14 @@ impl FileWriter {
         /// Returns [`FormatError::ZeroSizedDatatype`] if a datatype has zero element width.
         /// Propagates datatype-size and link-name errors.
         fn flatten_committed(
+            offset_width: OffsetWidth,
             types: Vec<CommittedDatatype>,
             committed: &mut Vec<CtFlat>,
         ) -> Result<Vec<usize>, FormatError> {
             types
                 .into_iter()
                 .map(|ct| {
-                    ct.datatype.element_size()?;
+                    let _ = ct.datatype.stored_size(offset_width)?;
                     committed.push(CtFlat {
                         name: link_name(ct.name)?,
                         dt: ct.datatype,
@@ -1204,7 +1205,7 @@ impl FileWriter {
                 committed_datatype_targets: attr_committed_datatype_targets,
                 heaps: patches,
             } = PreparedAttributes::with_widths(widths, &attrs, attr_heap)?;
-            let committed_idx = flatten_committed(group_committed, committed)?;
+            let committed_idx = flatten_committed(widths.offsets, group_committed, committed)?;
             let mut ds_idx = Vec::new();
             for db in datasets {
                 ds_idx.push(flatten_dataset(widths, db, all_ds, ds_vl, attr_heap)?);
@@ -1235,7 +1236,8 @@ impl FileWriter {
         // share collections, as libhdf5 shares them across objects.
         let mut attr_heap = SharedHeapCollections::new();
 
-        let root_committed_indices = flatten_committed(self.root_committed, &mut committed)?;
+        let root_committed_indices =
+            flatten_committed(widths.offsets, self.root_committed, &mut committed)?;
 
         for db in self.root_datasets {
             root_ds_indices.push(flatten_dataset(

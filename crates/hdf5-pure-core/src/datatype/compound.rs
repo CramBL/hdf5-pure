@@ -6,7 +6,6 @@ use core::num::NonZeroU32;
 use super::compound_member::CompoundMember;
 use super::definition::Datatype;
 use super::member_name::DatatypeMemberName;
-use super::stored_size;
 use crate::{FormatError, OffsetWidth};
 
 /// A compound datatype with a positive element size and checked, non-overlapping members.
@@ -58,7 +57,7 @@ impl CompoundType {
     /// let compound = CompoundType::new(NonZeroU32::new(16).unwrap(), members)?;
     /// assert_eq!(compound.size().get(), 16);
     /// assert_eq!(compound.members().len(), 2);
-    /// assert_eq!(Datatype::from(compound).type_size(), 16);
+    /// assert_eq!(Datatype::from(compound).fixed_size().unwrap().get(), 16);
     /// # Ok::<(), FormatError>(())
     /// ```
     pub fn new(size: NonZeroU32, members: Vec<CompoundMember>) -> Result<Self, FormatError> {
@@ -71,10 +70,7 @@ impl CompoundType {
         check_unique_member_names(&members)?;
         let mut extents = CompoundExtentTracker::new(size);
         for (index, member) in members.iter().enumerate() {
-            let field_size = stored_size::stored_type_size(member.datatype(), OffsetWidth::Two)?;
-            let field_size = NonZeroU32::new(field_size).ok_or_else(|| {
-                FormatError::Internal("compound member has zero stored size".into())
-            })?;
+            let field_size = member.datatype().stored_size(OffsetWidth::Two)?;
             extents.insert(member.byte_offset(), field_size, index, |member_index| {
                 members
                     .get(member_index)
