@@ -71,18 +71,52 @@ fn deflate_preserves_typed_level(
 #[case::chunks(FilterAccessor::Chunks)]
 #[case::filters(FilterAccessor::Filters)]
 #[case::pipeline(FilterAccessor::Pipeline)]
-fn filter_accessors_report_malformed_metadata(
+fn filter_accessors_report_malformed_pipeline_headers(
     #[case] accessor: FilterAccessor,
     #[values(
-        MalformedFilter::MissingDeflateParameter,
-        MalformedFilter::InvalidDeflateLevel,
-        MalformedFilter::ZeroShuffleSize,
         MalformedFilter::ReservedFlags,
         MalformedFilter::ReservedId,
         MalformedFilter::UnknownVersion
     )]
     malformed: MalformedFilter,
 ) {
+    let (dataset, expected) = dataset_with_malformed_filter(malformed);
+    assert_eq!(accessor.format_error(&dataset), expected);
+}
+
+#[rstest]
+#[case::chunks(FilterAccessor::Chunks)]
+#[case::pipeline(FilterAccessor::Pipeline)]
+fn filter_pipeline_and_chunks_report_malformed_client_data(
+    #[case] accessor: FilterAccessor,
+    #[values(
+        MalformedFilter::MissingDeflateParameter,
+        MalformedFilter::InvalidDeflateLevel,
+        MalformedFilter::ZeroShuffleSize
+    )]
+    malformed: MalformedFilter,
+) {
+    let (dataset, expected) = dataset_with_malformed_filter(malformed);
+    assert_eq!(accessor.format_error(&dataset), expected);
+}
+
+#[rstest]
+#[case::missing_deflate_parameter(MalformedFilter::MissingDeflateParameter, FilterId::Deflate)]
+#[case::invalid_deflate_level(MalformedFilter::InvalidDeflateLevel, FilterId::Deflate)]
+#[case::zero_shuffle_size(MalformedFilter::ZeroShuffleSize, FilterId::Shuffle)]
+fn dataset_filters_returns_ids_despite_malformed_client_data(
+    #[case] malformed: MalformedFilter,
+    #[case] expected_id: FilterId,
+) {
+    let (dataset, expected_err) = dataset_with_malformed_filter(malformed);
+    assert_eq!(dataset.filters().unwrap(), [expected_id]);
+    assert_eq!(
+        FilterAccessor::Pipeline.format_error(&dataset),
+        expected_err
+    );
+}
+
+fn dataset_with_malformed_filter(malformed: MalformedFilter) -> (Dataset, FormatError) {
     let (id, values, expected) = match malformed {
         MalformedFilter::InvalidDeflateLevel => {
             (1, vec![10], FormatError::InvalidDeflateLevel { level: 10 })
@@ -131,7 +165,7 @@ fn filter_accessors_report_malformed_metadata(
     }
     replace_pipeline(&mut bytes, &body);
     let dataset = File::from_bytes(bytes).unwrap().dataset("data").unwrap();
-    assert_eq!(accessor.format_error(&dataset), expected);
+    (dataset, expected)
 }
 
 #[rstest]
