@@ -52,7 +52,6 @@ pub use crate::object_path::LinkNameBuf;
 pub use crate::object_path::ObjectPath;
 pub use crate::object_path::ObjectTarget;
 pub use crate::scaleoffset::FillAvailability;
-pub use crate::scaleoffset::ScaleOffsetExt;
 pub use crate::scaleoffset::ScaleOffsetFill;
 pub use crate::scaleoffset::ScaleOffsetType;
 pub use crate::scaleoffset::build_cd_values;

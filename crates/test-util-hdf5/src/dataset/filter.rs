@@ -1,8 +1,8 @@
 //! Filter pipeline definitions and builder helpers for dataset fixtures.
 
 use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::ScaleOffset;
 use hdf5_pure_engine::DatasetBuilder;
-use hdf5_pure_engine::ScaleOffset;
 
 /// One stage of a dataset filter pipeline.
 ///

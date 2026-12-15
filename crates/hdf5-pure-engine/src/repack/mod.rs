@@ -138,6 +138,7 @@ use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::RelativeAddress;
+use hdf5_pure_core::ScaleOffset;
 #[cfg(all(test, feature = "std"))]
 use hdf5_pure_core::VariableLengthStringType;
 #[cfg(all(test, feature = "std"))]
@@ -178,7 +179,7 @@ use crate::reader::File;
 use crate::reader::RawChunkSource;
 use crate::repack::objects::Placement;
 use crate::repack::objects::SourceObjects;
-use crate::scaleoffset::{self, ScaleOffset};
+use crate::scaleoffset;
 use crate::type_builders::{
     DatasetBuilder, DatasetBuilderExt, FinishedGroupExt, GroupBuilder, GroupBuilderExt,
     ObjectRefPatch, ObjectRefTarget, VlStringElement,

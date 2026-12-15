@@ -8,6 +8,7 @@ use core::num::NonZeroU32;
 use hdf5_pure_core::__private::EscapedName;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FormatError;
+use hdf5_pure_core::ScaleOffset;
 use hdf5_pure_filter::__private::{
     FILTER_DEFLATE, FILTER_FLETCHER32, FILTER_LZF, FILTER_NBIT, FILTER_RESERVED,
     FILTER_SCALEOFFSET, FILTER_SHUFFLE, FILTER_SZIP, FILTER_ZFP, H5Z_FLAG_OPTIONAL,
@@ -16,8 +17,6 @@ use hdf5_pure_format::__private::FilterDescription;
 
 #[cfg(doc)]
 use super::Chunk;
-use crate::ScaleOffset;
-use crate::scaleoffset::ScaleOffsetExt;
 
 /// An immutable description of a filter inspected in a dataset's pipeline.
 ///
@@ -196,9 +195,7 @@ impl FilterParameters {
             FilterId::ScaleOffset => {
                 let mode = hdf5_pure_filter::__private::parse_scale_offset_parameters(values)?;
                 match mode {
-                    Some(mode) => Self::ScaleOffset(ScaleOffsetParameters {
-                        mode: ScaleOffset::from_filter_mode(mode),
-                    }),
+                    Some(mode) => Self::ScaleOffset(ScaleOffsetParameters { mode }),
                     None => Self::Opaque,
                 }
             }

@@ -31,7 +31,6 @@ pub use crate::pipeline::filters_lossless;
 pub use crate::pipeline::filters_reencodable;
 pub use crate::pipeline::first_filter_conflict;
 pub use crate::scaleoffset::FillAvailability;
-pub use crate::scaleoffset::ScaleOffset;
 pub use crate::scaleoffset::ScaleOffsetByteOrder;
 pub use crate::scaleoffset::ScaleOffsetFill;
 pub use crate::scaleoffset::ScaleOffsetType;

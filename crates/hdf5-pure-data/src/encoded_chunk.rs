@@ -806,10 +806,9 @@ fn pipeline_is_lossy(pipeline: &FilterPipeline) -> bool {
 mod tests {
     use hdf5_pure_core::{
         Datatype, DatatypeByteOrder, FillTime, FloatingPointLayout, FloatingPointType, OffsetWidth,
+        ScaleOffset,
     };
-    use hdf5_pure_filter::__private::{
-        FILTER_SCALEOFFSET, FILTER_SHUFFLE, FillAvailability, ScaleOffset,
-    };
+    use hdf5_pure_filter::__private::{FILTER_SCALEOFFSET, FILTER_SHUFFLE, FillAvailability};
     use hdf5_pure_format::__private::{
         DONT_FILTER_PARTIAL_BOUND_CHUNKS, FILTER_PIPELINE_VERSION_TWO, FilterDescription,
     };

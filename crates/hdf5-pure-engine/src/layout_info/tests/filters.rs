@@ -5,6 +5,7 @@ use core::num::NonZeroU32;
 
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FormatError;
+use hdf5_pure_core::ScaleOffset;
 use hdf5_pure_filter::__private::{
     FILTER_DEFLATE, FILTER_FLETCHER32, FILTER_SCALEOFFSET, FILTER_SHUFFLE, H5Z_FLAG_OPTIONAL,
 };
@@ -14,7 +15,6 @@ use rstest::rstest;
 use super::super::{
     CustomFilterId, Filter, FilterExt, FilterId, FilterParameters, ScaleOffsetParameters,
 };
-use crate::ScaleOffset;
 
 #[rstest]
 #[case::deflate(1, FilterId::Deflate)]

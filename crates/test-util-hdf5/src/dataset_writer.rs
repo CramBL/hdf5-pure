@@ -4,11 +4,11 @@ use std::path::Path;
 
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::ScaleOffset;
 use hdf5_pure_engine::DatasetBuilder;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileBuilder;
 use hdf5_pure_engine::H5Element;
-use hdf5_pure_engine::ScaleOffset;
 
 /// A path through which `hdf5-pure` creates a dataset in a new file.
 #[derive(Clone, Copy, Debug)]

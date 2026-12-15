@@ -2,11 +2,11 @@
 
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FillTime;
+use hdf5_pure_core::ScaleOffset;
 #[cfg(feature = "zfp")]
 use hdf5_pure_core::ZfpRate;
 
 use crate::PartialEdgeFiltering;
-use crate::ScaleOffset;
 use crate::chunked_write::ChunkOptions;
 use crate::chunked_write::FilterKind;
 use crate::dataset_request::StagedFill;

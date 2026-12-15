@@ -11,7 +11,7 @@ use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::FormatError;
+use hdf5_pure_core::{FormatError, ScaleOffset};
 
 use crate::error::Error;
 use crate::pipeline::FILTER_SCALEOFFSET;
@@ -58,20 +58,6 @@ const FILL_DEFINED: u32 = 1;
 /// A chunk that cannot be packed more tightly stores its input after this header, so encoding
 /// expands the input by at most this many bytes.
 pub(crate) const HEADER_LEN: usize = 21;
-
-/// Selects integer packing or decimal scaling for a chunk.
-#[allow(clippy::exhaustive_enums)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ScaleOffset {
-    /// Packs integer offsets without loss.
-    ///
-    /// Zero selects the bit width from each chunk's range. A value equal to the datatype's bit
-    /// width stores the chunk unchanged. Other values are recorded in the filter parameters.
-    /// The encoder selects a width that preserves every value in the chunk.
-    Integer(u32),
-    /// Rounds floating-point values to `decimals` decimal places before packing.
-    FloatDScale(i32),
-}
 
 /// Selects the byte order of scalar elements passed to the filter.
 #[allow(clippy::exhaustive_enums)]

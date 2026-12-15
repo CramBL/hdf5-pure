@@ -1,6 +1,7 @@
 #![cfg(feature = "zfp")]
 
 use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::ScaleOffset;
 use hdf5_pure_core::ZfpRate;
 use hdf5_pure_data::__private::FillPattern;
 use rstest::rstest;
@@ -8,7 +9,7 @@ use rstest::rstest;
 use super::super::FilterKind;
 use super::support;
 use crate::error::FormatError;
-use crate::scaleoffset::{FillAvailability, ScaleOffset};
+use crate::scaleoffset::FillAvailability;
 
 #[rstest]
 #[case::scale_offset(

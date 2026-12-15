@@ -9,6 +9,7 @@ use hdf5_pure_core::__private::PipelineFilterMask;
 use hdf5_pure_core::DeflateLevel;
 #[cfg(test)]
 use hdf5_pure_core::FormatError;
+use hdf5_pure_core::ScaleOffset;
 
 use crate::error::Error;
 use crate::lzf;
@@ -16,7 +17,6 @@ use crate::pipeline::buffer::{FilterBuffer, InitializedBuffer};
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::pipeline::deflate::{ZlibDecoder, ZlibEncoder};
 use crate::scaleoffset;
-use crate::scaleoffset::ScaleOffset;
 use crate::scaleoffset::ScaleOffsetType;
 #[cfg(feature = "zfp")]
 use crate::zfp::ZfpElementType;
