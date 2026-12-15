@@ -1,93 +1,117 @@
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use super::definition::Datatype;
+use super::byte_order::DatatypeByteOrder;
 use super::enumeration::{EnumMember, EnumerationType};
+use super::layout::FixedPointType;
 use super::member_name::DatatypeMemberName;
 use crate::FormatError;
 
-/// Builder for constructing HDF5 enumeration datatypes over an integer base type.
+/// Builder for constructing HDF5 enumeration datatypes over a [`FixedPointType`] base.
 ///
-/// Start with [`i32_based`](Self::i32_based) or [`u8_based`](Self::u8_based), or with
-/// [`with_base`](Self::with_base) for any other integer type. Add members with
-/// [`value(name, i32)`](Self::value), [`u8_value(name, u8)`](Self::u8_value),
-/// [`i64_value(name, i64)`](Self::i64_value) for a value wider than an `i32`, or
-/// [`raw_value(name, bytes)`](Self::raw_value) for one wider than an `i64`. Then call
-/// [`build`](Self::build).
+/// Start with [`new`](Self::new) or [`EnumerationType::builder`] for any fixed-point base, or
+/// with [`i32_based`](Self::i32_based) or [`u8_based`](Self::u8_based) for common bases. Add
+/// members with the typed integer methods ([`i8_value`](Self::i8_value) through
+/// [`u64_value`](Self::u64_value)) or with [`raw_value`](Self::raw_value) for pre-encoded bytes,
+/// then call [`build`](Self::build).
 ///
-/// Pass names as strings or byte slices. [`build`](Self::build) preserves the name bytes and
-/// rejects embedded NUL bytes.
+/// Typed integer methods encode each value into the base type's bit offset, bit precision,
+/// padding bits, signedness, and byte order on [`build`](Self::build). Pass names as strings or
+/// byte slices. [`build`](Self::build) preserves the name bytes and rejects embedded NUL bytes.
 ///
 /// # Examples
 ///
 /// ```rust
 /// use hdf5_pure_core::EnumTypeBuilder;
 ///
-/// let dt = EnumTypeBuilder::i32_based()
-///     .value("Red", 0)
-///     .value("Green", 1)
-///     .value("Blue", 2)
+/// let enumeration = EnumTypeBuilder::i32_based()
+///     .i32_value("Red", 0)
+///     .i32_value("Green", 1)
+///     .i32_value("Blue", 2)
 ///     .build()?;
-/// # assert_eq!(dt.fixed_size().unwrap().get(), 4);
+/// # assert_eq!(enumeration.size().get(), 4);
 /// # Ok::<(), hdf5_pure_core::FormatError>(())
 /// ```
+#[derive(Clone, Debug)]
 pub struct EnumTypeBuilder {
-    base_type: Datatype,
+    base_type: FixedPointType,
     members: Vec<(Vec<u8>, PendingEnumValue)>,
 }
 
-/// A member value awaiting the base type's width, resolved by
-/// [`EnumTypeBuilder::build`].
+#[derive(Clone, Debug)]
 enum PendingEnumValue {
-    /// An integer, encoded little-endian into the base type's size at build.
-    Int(i64),
-    /// Raw little-endian bytes, which must already match the base type's size.
+    Int(i128),
     Raw(Vec<u8>),
 }
 
 impl EnumTypeBuilder {
-    /// Create a new enum builder with i32 base type.
-    pub fn i32_based() -> Self {
-        Self::with_base(Datatype::i32())
-    }
-
-    /// Create a new enum builder with u8 base type.
-    pub fn u8_based() -> Self {
-        Self::with_base(Datatype::u8())
-    }
-
-    /// Creates an enum builder with a fixed-point base, such as
-    /// [`Datatype::u16`] or [`Datatype::i64`].
-    ///
-    /// [`build`](Self::build) returns [`FormatError::EnumBaseNotInteger`] if
-    /// `base_type` is not fixed point.
-    pub fn with_base(base_type: Datatype) -> Self {
+    /// Starts an enumeration builder over `base_type`.
+    #[must_use]
+    pub const fn new(base_type: FixedPointType) -> Self {
         Self {
             base_type,
             members: Vec::new(),
         }
     }
 
-    /// Adds a named value, encoded little-endian into the base type's width.
-    ///
-    /// [`build`](Self::build) returns [`FormatError::EnumMemberValueRange`] if the value is out
-    /// of range or the base is wider than eight bytes.
-    pub fn value(self, name: impl AsRef<[u8]>, val: i32) -> Self {
-        self.i64_value(name, i64::from(val))
+    /// Starts an enumeration builder over a little-endian `i32` base type.
+    #[must_use]
+    pub const fn i32_based() -> Self {
+        Self::new(FixedPointType::i32())
     }
 
-    /// Adds a named value from a `u8`.
+    /// Starts an enumeration builder over a `u8` base type.
+    #[must_use]
+    pub const fn u8_based() -> Self {
+        Self::new(FixedPointType::u8())
+    }
+
+    /// Adds a named `i8` value, encoded into the base type's layout on [`build`](Self::build).
+    #[must_use]
+    pub fn i8_value(self, name: impl AsRef<[u8]>, val: i8) -> Self {
+        self.push_int(name, i128::from(val))
+    }
+
+    /// Adds a named `i16` value, encoded into the base type's layout on [`build`](Self::build).
+    #[must_use]
+    pub fn i16_value(self, name: impl AsRef<[u8]>, val: i16) -> Self {
+        self.push_int(name, i128::from(val))
+    }
+
+    /// Adds a named `i32` value, encoded into the base type's layout on [`build`](Self::build).
+    #[must_use]
+    pub fn i32_value(self, name: impl AsRef<[u8]>, val: i32) -> Self {
+        self.push_int(name, i128::from(val))
+    }
+
+    /// Adds a named `i64` value, encoded into the base type's layout on [`build`](Self::build).
+    #[must_use]
+    pub fn i64_value(self, name: impl AsRef<[u8]>, val: i64) -> Self {
+        self.push_int(name, i128::from(val))
+    }
+
+    /// Adds a named `u8` value, encoded into the base type's layout on [`build`](Self::build).
+    #[must_use]
     pub fn u8_value(self, name: impl AsRef<[u8]>, val: u8) -> Self {
-        self.value(name, i32::from(val))
+        self.push_int(name, i128::from(val))
     }
 
-    /// Adds a named value from an `i64`, encoded little-endian at the base type's width.
-    ///
-    /// [`build`](Self::build) returns [`FormatError::EnumMemberValueRange`] if
-    /// the value is out of range or the base is wider than eight bytes.
-    pub fn i64_value(mut self, name: impl AsRef<[u8]>, val: i64) -> Self {
-        self.members
-            .push((name.as_ref().to_vec(), PendingEnumValue::Int(val)));
-        self
+    /// Adds a named `u16` value, encoded into the base type's layout on [`build`](Self::build).
+    #[must_use]
+    pub fn u16_value(self, name: impl AsRef<[u8]>, val: u16) -> Self {
+        self.push_int(name, i128::from(val))
+    }
+
+    /// Adds a named `u32` value, encoded into the base type's layout on [`build`](Self::build).
+    #[must_use]
+    pub fn u32_value(self, name: impl AsRef<[u8]>, val: u32) -> Self {
+        self.push_int(name, i128::from(val))
+    }
+
+    /// Adds a named `u64` value, encoded into the base type's layout on [`build`](Self::build).
+    #[must_use]
+    pub fn u64_value(self, name: impl AsRef<[u8]>, val: u64) -> Self {
+        self.push_int(name, i128::from(val))
     }
 
     /// Adds a named value from its encoded bytes.
@@ -95,6 +119,7 @@ impl EnumTypeBuilder {
     /// Pass the bytes in the base type's byte order. [`build`](Self::build)
     /// returns [`FormatError::EnumMemberValueSize`] if `bytes` has a different
     /// length than the base type's size.
+    #[must_use]
     pub fn raw_value(mut self, name: impl AsRef<[u8]>, bytes: &[u8]) -> Self {
         self.members.push((
             name.as_ref().to_vec(),
@@ -107,23 +132,20 @@ impl EnumTypeBuilder {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::EnumBaseNotInteger`] if the base is not fixed point, or
-    /// [`FormatError::EnumMemberValueSize`] if an encoded value has a different byte length
-    /// than the base. Returns [`FormatError::EnumMemberValueRange`] if an integer value
-    /// is out of range or the base is wider than eight bytes.
-    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the base width does not fit in
-    /// [`usize`] and [`FormatError::DatatypeMemberNameContainsNul`] if a name contains a NUL byte.
-    pub fn build(self) -> Result<Datatype, FormatError> {
-        let Datatype::FixedPoint(base_type) = self.base_type else {
-            return Err(FormatError::EnumBaseNotInteger);
-        };
-        let size = base_type.size().get();
+    /// Returns [`FormatError::EnumMemberValueSize`] if a raw value has a different byte length
+    /// than the base type, [`FormatError::EnumMemberValueRange`] if an integer value is out of
+    /// range for the base type's precision and signedness,
+    /// [`FormatError::UnsupportedVaxByteOrder`] if an integer value is encoded for a VAX
+    /// byte-order base type, [`FormatError::ValueTooLargeForPlatform`] if the base width does not
+    /// fit in [`usize`], or [`FormatError::DatatypeMemberNameContainsNul`] if a name contains a
+    /// NUL byte.
+    pub fn build(self) -> Result<EnumerationType, FormatError> {
+        let size = self.base_type.size().get();
         let width =
             usize::try_from(size).map_err(|_error| FormatError::ValueTooLargeForPlatform {
                 value: u64::from(size),
                 target: "usize",
             })?;
-        let signed = base_type.layout().signed();
 
         let mut members = Vec::with_capacity(self.members.len());
         for (name, pending) in self.members {
@@ -136,42 +158,100 @@ impl EnumTypeBuilder {
                     bytes
                 }
                 PendingEnumValue::Int(value) => {
-                    let bytes = value.to_le_bytes();
-                    let Some(bytes) = bytes
-                        .get(..width)
-                        .filter(|_| int_fits(value, width, signed))
-                    else {
-                        return Err(FormatError::EnumMemberValueRange(name, value, size));
-                    };
-                    bytes.to_vec()
+                    encode_fixed_point_member(self.base_type, width, value, &name)?
                 }
             };
             members.push(EnumMember::new(name, value));
         }
 
-        Ok(Datatype::Enumeration(EnumerationType::new(
-            base_type, members,
-        )?))
+        EnumerationType::new(self.base_type, members)
+    }
+
+    fn push_int(mut self, name: impl AsRef<[u8]>, value: i128) -> Self {
+        self.members
+            .push((name.as_ref().to_vec(), PendingEnumValue::Int(value)));
+        self
     }
 }
 
-/// Whether `v` is representable in `width` bytes under `signed`.
-fn int_fits(v: i64, width: usize, signed: bool) -> bool {
-    if width == 0 {
-        return false;
+fn encode_fixed_point_member(
+    base_type: FixedPointType,
+    width: usize,
+    value: i128,
+    name: &DatatypeMemberName,
+) -> Result<Vec<u8>, FormatError> {
+    let layout = base_type.layout();
+    let precision = layout.bit_precision().get();
+    if !fits_fixed_point(value, layout.signed(), precision) {
+        return Err(FormatError::EnumMemberValueRange(
+            name.clone(),
+            Box::new(value),
+            base_type.size().get(),
+        ));
     }
-    if width >= 8 {
-        // Every `i64` fits eight signed bytes. An unsigned eight-byte base needs
-        // a non-negative value (larger magnitudes need `raw_value`).
-        return signed || v >= 0;
+
+    let sig_start = u64::from(layout.bit_offset());
+    let sig_end = sig_start + u64::from(precision);
+    let low_padding = layout.low_padding();
+    let high_padding = layout.high_padding();
+    let unsigned_bits = value.cast_unsigned();
+
+    let mut bytes = Vec::with_capacity(width);
+    for byte_idx in 0..base_type.size().get() {
+        let bit_base = u64::from(byte_idx) * 8;
+        let byte = if bit_base + 8 <= sig_start {
+            if low_padding { 0xFF } else { 0x00 }
+        } else if bit_base >= sig_end {
+            if high_padding { 0xFF } else { 0x00 }
+        } else {
+            let mut acc = 0u8;
+            for bit_in_byte in 0u8..8 {
+                let bit = bit_base + u64::from(bit_in_byte);
+                let is_one = if bit < sig_start {
+                    low_padding
+                } else if bit < sig_end {
+                    let value_bit = bit - sig_start;
+                    if value_bit < 128 {
+                        ((unsigned_bits >> value_bit) & 1) != 0
+                    } else {
+                        value < 0
+                    }
+                } else {
+                    high_padding
+                };
+                if is_one {
+                    acc |= 1u8 << bit_in_byte;
+                }
+            }
+            acc
+        };
+        bytes.push(byte);
     }
-    let bits = width * 8;
+
+    match base_type.byte_order() {
+        DatatypeByteOrder::LittleEndian => {}
+        DatatypeByteOrder::BigEndian => bytes.reverse(),
+        DatatypeByteOrder::Vax => return Err(FormatError::UnsupportedVaxByteOrder),
+    }
+    Ok(bytes)
+}
+
+fn fits_fixed_point(value: i128, signed: bool, precision: u16) -> bool {
     if signed {
-        let min = -(1i64 << (bits - 1));
-        let max = (1i64 << (bits - 1)) - 1;
-        (min..=max).contains(&v)
+        if precision >= 128 {
+            return true;
+        }
+        let min = -(1i128 << (precision - 1));
+        let max = (1i128 << (precision - 1)) - 1;
+        (min..=max).contains(&value)
     } else {
-        let max = (1i64 << bits) - 1;
-        (0..=max).contains(&v)
+        if value < 0 {
+            return false;
+        }
+        if precision >= 127 {
+            return true;
+        }
+        let max = (1i128 << precision) - 1;
+        value <= max
     }
 }

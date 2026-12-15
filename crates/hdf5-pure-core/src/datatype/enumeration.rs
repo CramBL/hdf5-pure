@@ -4,6 +4,7 @@ use core::fmt;
 use core::num::NonZeroU32;
 
 use super::definition::Datatype;
+use super::enumeration_builder::EnumTypeBuilder;
 use super::layout::FixedPointType;
 use super::member_name::DatatypeMemberName;
 use super::stored_size::DatatypeOffsets;
@@ -152,6 +153,14 @@ pub struct EnumerationType {
 }
 
 impl EnumerationType {
+    /// Starts a builder for an enumeration over `base_type`.
+    ///
+    /// Equivalent to [`EnumTypeBuilder::new`].
+    #[must_use]
+    pub const fn builder(base_type: FixedPointType) -> EnumTypeBuilder {
+        EnumTypeBuilder::new(base_type)
+    }
+
     /// Constructs an enumeration with a fixed-point base.
     ///
     /// Pass each value in the base type's byte order. Preserves the supplied bytes and

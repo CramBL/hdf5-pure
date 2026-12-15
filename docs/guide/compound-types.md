@@ -140,45 +140,42 @@ Several other structured dataset kinds round out the type system. [Element types
 | [`with_array_data(base_type, array_dims, raw_data, num_elements)`](crate::DatasetBuilder::with_array_data) | Fixed-size array elements |
 | [`with_path_references(paths)`](crate::DatasetBuilder::with_path_references) | Object references, resolved by path |
 
-Use [`EnumTypeBuilder::i32_based()`](crate::EnumTypeBuilder::i32_based) or [`EnumTypeBuilder::u8_based()`](crate::EnumTypeBuilder::u8_based) to construct an enumeration. Add named values with [`value(name, val)`](crate::EnumTypeBuilder::value) or [`u8_value(name, val)`](crate::EnumTypeBuilder::u8_value), and finish with [`build()`](crate::EnumTypeBuilder::build). Pass names as strings or byte slices. The builder checks for embedded NUL bytes and values that exceed the base type's range.
+Use [`EnumTypeBuilder::i32_based()`](crate::EnumTypeBuilder::i32_based) or [`EnumTypeBuilder::u8_based()`](crate::EnumTypeBuilder::u8_based) to construct an enumeration. Add named values with the typed integer methods such as [`i32_value(name, val)`](crate::EnumTypeBuilder::i32_value) or [`u8_value(name, val)`](crate::EnumTypeBuilder::u8_value), and finish with [`build()`](crate::EnumTypeBuilder::build). Pass names as strings or byte slices. The builder checks for embedded NUL bytes and values that exceed the base type's range.
 
 ```rust
 # use hdf5_pure::FileBuilder;
 # let mut builder = FileBuilder::new();
 use hdf5_pure::EnumTypeBuilder;
 
-let datatype = EnumTypeBuilder::i32_based()
-    .value("Red", 0)
-    .value("Green", 1)
-    .value("Blue", 2)
+let enumeration = EnumTypeBuilder::i32_based()
+    .i32_value("Red", 0)
+    .i32_value("Green", 1)
+    .i32_value("Blue", 2)
     .build()?;
 
 builder
     .create_dataset("colors")
-    .with_enum_i32_data(datatype, &[0, 1, 2, 1]);
+    .with_enum_i32_data(enumeration.into(), &[0, 1, 2, 1]);
 # let file = hdf5_pure::File::from_bytes(builder.finish()?)?;
 # assert_eq!(file.dataset("colors")?.read_i32()?, vec![0, 1, 2, 1]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-For any other integer base type, use [`EnumTypeBuilder::with_base(datatype)`](crate::EnumTypeBuilder::with_base): the enumeration's element size comes from the base type, and [`value(name, val)`](crate::EnumTypeBuilder::value) encodes into that width:
+For any other fixed-point base type, use [`EnumTypeBuilder::new(base_type)`](crate::EnumTypeBuilder::new): the enumeration's element size comes from the [`FixedPointType`](crate::FixedPointType) base, and the typed value methods encode into its layout:
 
 ```rust
-use hdf5_pure::{Datatype, EnumTypeBuilder};
+use hdf5_pure::{EnumTypeBuilder, FixedPointType};
 
-let datatype = EnumTypeBuilder::with_base(Datatype::u16())
-    .value("Low", 1)
-    .value("High", 40_000)
+let enumeration = EnumTypeBuilder::new(FixedPointType::u16())
+    .u16_value("Low", 1)
+    .u16_value("High", 40_000)
     .build()?;
-let Datatype::Enumeration(enumeration) = datatype else {
-    panic!("expected an enumeration");
-};
 assert_eq!(enumeration.size().get(), 2);
 assert_eq!(enumeration.members()[1].value(), 40_000u16.to_le_bytes());
 # Ok::<(), hdf5_pure::FormatError>(())
 ```
 
-[`raw_value(name, bytes)`](crate::EnumTypeBuilder::raw_value) takes a member's encoded bytes in the base type's byte order. Use it to reproduce stored bytes or supply a value outside the integer builder methods' range. [`build()`](crate::EnumTypeBuilder::build) requires a fixed-point base and checks each member's value.
+[`raw_value(name, bytes)`](crate::EnumTypeBuilder::raw_value) takes a member's encoded bytes in the base type's byte order. Use it to reproduce stored bytes or supply a value outside the integer builder methods' range. [`build()`](crate::EnumTypeBuilder::build) checks each member's value against the base type.
 
 Decoded enumerations retain the stored base datatype, including supported floating-point bases. [`EnumerationType::base_type`](crate::EnumerationType::base_type) and [`EnumerationType::members`](crate::EnumerationType::members) expose the base and the stored members.
 

@@ -2,8 +2,8 @@ use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private;
 use hdf5_pure_core::{
-    Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember, EnumerationType, FixedPointType,
-    FormatError, OffsetWidth, VariableLengthType,
+    Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember, EnumTypeBuilder, EnumerationType,
+    FixedPointType, FormatError, OffsetWidth, VariableLengthType,
 };
 use rstest::rstest;
 
@@ -145,4 +145,199 @@ fn enumeration_equality_ignores_private_base_offsets() {
         __private::enumeration_base_offsets(&decoded)
     );
     assert_eq!(constructed, decoded);
+}
+
+#[test]
+fn enum_builder_encodes_three_byte_big_endian_offset_member() {
+    let base = FixedPointType::new(3, DatatypeByteOrder::BigEndian, false, 2, 20).unwrap();
+    let enumeration = EnumerationType::builder(base)
+        .u32_value("one", 1)
+        .u32_value("max", (1 << 20) - 1)
+        .build()
+        .unwrap();
+    assert_eq!(enumeration.members()[0].value(), [0, 0, 4]);
+    assert_eq!(enumeration.members()[1].value(), [0x3F, 0xFF, 0xFC]);
+}
+
+#[test]
+fn enum_builder_checks_sub_byte_bit_precision_bounds() {
+    let base = FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 4, 4).unwrap();
+    let mut builder = EnumTypeBuilder::new(base);
+    for value in 0u8..=15 {
+        builder = builder.u8_value(format!("v{value}"), value);
+    }
+    let enumeration = builder.build().unwrap();
+    for (index, member) in enumeration.members().iter().enumerate() {
+        let expected = u8::try_from(index).unwrap() << 4;
+        assert_eq!(member.value(), [expected]);
+    }
+
+    let err = EnumTypeBuilder::new(base)
+        .u8_value("overflow", 16)
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        err,
+        FormatError::EnumMemberValueRange(DatatypeMemberName::from(c"overflow"), Box::new(16), 1)
+    );
+}
+
+#[test]
+fn enum_builder_encodes_signed_sub_byte_offset_members_and_checks_bounds() {
+    let base = FixedPointType::new(1, DatatypeByteOrder::LittleEndian, true, 2, 4).unwrap();
+    let enumeration = EnumTypeBuilder::new(base)
+        .i8_value("min", -8)
+        .i8_value("minus_one", -1)
+        .i8_value("zero", 0)
+        .i8_value("max", 7)
+        .build()
+        .unwrap();
+    assert_eq!(enumeration.members()[0].value(), [0b0010_0000]);
+    assert_eq!(enumeration.members()[1].value(), [0b0011_1100]);
+    assert_eq!(enumeration.members()[2].value(), [0b0000_0000]);
+    assert_eq!(enumeration.members()[3].value(), [0b0001_1100]);
+
+    let underflow = EnumTypeBuilder::new(base)
+        .i8_value("underflow", -9)
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        underflow,
+        FormatError::EnumMemberValueRange(DatatypeMemberName::from(c"underflow"), Box::new(-9), 1)
+    );
+
+    let overflow = EnumTypeBuilder::new(base)
+        .i8_value("overflow", 8)
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        overflow,
+        FormatError::EnumMemberValueRange(DatatypeMemberName::from(c"overflow"), Box::new(8), 1)
+    );
+}
+
+#[rstest]
+#[case::little_endian_signed(DatatypeByteOrder::LittleEndian, true)]
+#[case::big_endian_signed(DatatypeByteOrder::BigEndian, true)]
+#[case::little_endian_unsigned(DatatypeByteOrder::LittleEndian, false)]
+#[case::big_endian_unsigned(DatatypeByteOrder::BigEndian, false)]
+fn enum_builder_encodes_sixteen_byte_integer_bases(
+    #[case] byte_order: DatatypeByteOrder,
+    #[case] signed: bool,
+) {
+    let base = FixedPointType::new(16, byte_order, signed, 0, 128).unwrap();
+    let mut builder = EnumTypeBuilder::new(base).i64_value("one", 1);
+    if signed {
+        builder = builder.i64_value("minus_two", -2);
+    }
+    let enumeration = builder.build().unwrap();
+
+    let expected_one = if byte_order == DatatypeByteOrder::BigEndian {
+        1i128.to_be_bytes()
+    } else {
+        1i128.to_le_bytes()
+    };
+    assert_eq!(enumeration.members()[0].value(), expected_one);
+
+    if signed {
+        let expected_neg = if byte_order == DatatypeByteOrder::BigEndian {
+            (-2i128).to_be_bytes()
+        } else {
+            (-2i128).to_le_bytes()
+        };
+        assert_eq!(enumeration.members()[1].value(), expected_neg);
+    }
+}
+
+#[test]
+fn enum_builder_u64_value_supports_u64_max_on_unsigned_and_rejects_on_signed() {
+    let unsigned = EnumerationType::builder(FixedPointType::u64())
+        .u64_value("max", u64::MAX)
+        .build()
+        .unwrap();
+    assert_eq!(unsigned.members()[0].value(), u64::MAX.to_le_bytes());
+
+    let err = EnumerationType::builder(FixedPointType::i64())
+        .u64_value("max", u64::MAX)
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        err,
+        FormatError::EnumMemberValueRange(
+            DatatypeMemberName::from(c"max"),
+            Box::new(i128::from(u64::MAX)),
+            8,
+        )
+    );
+}
+
+#[rstest]
+#[case::no_padding(false, false, 0b0001_0100)]
+#[case::low_padding(true, false, 0b0001_0111)]
+#[case::high_padding(false, true, 0b1101_0100)]
+#[case::both_padding(true, true, 0b1101_0111)]
+fn enum_builder_applies_low_and_high_padding_bits(
+    #[case] low_padding: bool,
+    #[case] high_padding: bool,
+    #[case] expected: u8,
+) {
+    let base = FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 2, 4)
+        .unwrap()
+        .with_padding(low_padding, high_padding);
+    let enumeration = EnumTypeBuilder::new(base)
+        .u8_value("five", 0b0101)
+        .build()
+        .unwrap();
+    assert_eq!(enumeration.members()[0].value(), [expected]);
+}
+
+#[rstest]
+#[case::little_endian(DatatypeByteOrder::LittleEndian, [0x01, 0x02, 0x03])]
+#[case::big_endian(DatatypeByteOrder::BigEndian, [0x03, 0x02, 0x01])]
+fn enum_builder_raw_value_preserves_bytes_and_checks_length(
+    #[case] byte_order: DatatypeByteOrder,
+    #[case] raw: [u8; 3],
+) {
+    let base = FixedPointType::new(3, byte_order, false, 0, 24).unwrap();
+    let enumeration = EnumTypeBuilder::new(base)
+        .raw_value("exact", &raw)
+        .build()
+        .unwrap();
+    assert_eq!(enumeration.members()[0].value(), raw);
+
+    let err = EnumTypeBuilder::new(base)
+        .raw_value("short", &[0x01, 0x02])
+        .build()
+        .unwrap_err();
+    assert_eq!(
+        err,
+        FormatError::EnumMemberValueSize(DatatypeMemberName::from(c"short"), 3, 2)
+    );
+}
+
+#[test]
+fn enum_builder_typed_setters_clone_and_debug_work() {
+    let base = FixedPointType::i64();
+    let builder = EnumTypeBuilder::new(base)
+        .i8_value("i8", -1)
+        .i16_value("i16", -2)
+        .i32_value("i32", -3)
+        .i64_value("i64", i64::MIN)
+        .u8_value("u8", 1)
+        .u16_value("u16", 2)
+        .u32_value("u32", 3)
+        .u64_value("u64", i64::MAX as u64);
+    assert!(!format!("{builder:?}").is_empty());
+
+    let cloned = builder.clone().build().unwrap();
+    let original = builder.build().unwrap();
+    assert_eq!(cloned, original);
+    assert_eq!(original.members()[0].value(), (-1i64).to_le_bytes());
+    assert_eq!(original.members()[1].value(), (-2i64).to_le_bytes());
+    assert_eq!(original.members()[2].value(), (-3i64).to_le_bytes());
+    assert_eq!(original.members()[3].value(), i64::MIN.to_le_bytes());
+    assert_eq!(original.members()[4].value(), 1i64.to_le_bytes());
+    assert_eq!(original.members()[5].value(), 2i64.to_le_bytes());
+    assert_eq!(original.members()[6].value(), 3i64.to_le_bytes());
+    assert_eq!(original.members()[7].value(), i64::MAX.to_le_bytes());
 }

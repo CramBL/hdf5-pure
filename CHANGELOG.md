@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `CompoundType::builder` and the matching explicit-size and offset-width builder methods
+  construct validated `CompoundType` values from `hdf5-pure-core`, including `no_std` builds with
+  `alloc`.
+- `EnumerationType::builder` and the typed integer member setters on `EnumTypeBuilder` construct
+  validated `EnumerationType` values over any `FixedPointType` from `hdf5-pure-core`.
 - `Datatype::numeric_kind` classifies a standard little-endian or big-endian IEEE 754 binary32 or
   binary64 or full-width integer datatype into a `NumericKind` variant in `const` contexts
   ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
@@ -93,6 +98,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `CompoundTypeBuilder::with_size` replaces `u32` with `NonZeroU32`, and
+  `CompoundTypeBuilder::build` and its explicit-offset counterpart return `CompoundType`.
+- **Breaking:** `EnumTypeBuilder::build` returns `EnumerationType`, and
+  `FormatError::EnumMemberValueRange` replaces its `i64` member value with `Box<i128>`.
 - **Breaking:** `CompoundType` is renamed to `H5Compound`, and `CompoundField` to
   `H5CompoundField` ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - **Breaking:** `Datatype` wraps its string, opaque, compound, reference, and array variants and
@@ -186,6 +195,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- **Breaking:** `EnumTypeBuilder::with_base` and `EnumTypeBuilder::value` are removed.
 - **Breaking:** `Datatype::type_size` and `Datatype::element_size` are removed
   ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - **Breaking:** `FixedPointLayout::precision` is removed
@@ -211,6 +221,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `EnumTypeBuilder::build` ignoring bit offset, bit precision, padding bits, and byte order
+  when encoding integer enumeration members, and panicking on fixed-point bases wider than eight
+  bytes.
 - Fixed `Dataset::dtype` classifying 4- and 8-byte VAX or non-IEEE floating-point datatypes and
   partial-precision or shifted integer datatypes as standard `DType` numeric variants
   ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).

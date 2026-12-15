@@ -61,11 +61,12 @@ fn c_reads_i32_enum_extrema() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("enum.h5");
     let datatype = EnumTypeBuilder::i32_based()
-        .value("min", i32::MIN)
-        .value("zero", 0)
-        .value("max", i32::MAX)
+        .i32_value("min", i32::MIN)
+        .i32_value("zero", 0)
+        .i32_value("max", i32::MAX)
         .build()
-        .unwrap();
+        .unwrap()
+        .into();
     let values = [i32::MIN, 0, i32::MAX];
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::Earliest, LibVer::V18);
