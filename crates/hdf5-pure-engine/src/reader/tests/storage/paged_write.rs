@@ -46,7 +46,7 @@ fn created_page_metadata_tail_is_owned(
     if attribute_len == 18 && (raw_len == 511 || raw_len == 513) {
         let file = File::open(&path).unwrap();
         assert_eq!(
-            file.file_space_info().unwrap().unwrap().manager_addrs[0],
+            file.file_space_info().unwrap().unwrap().manager_addrs()[0],
             DecodedRelativeAddress::Undefined
         );
         let pages = if raw_len == 511 { 2 } else { 3 };

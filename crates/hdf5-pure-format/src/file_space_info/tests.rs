@@ -2,6 +2,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileSpaceInfoFields;
+use hdf5_pure_core::__private::FileSpaceInfoVersion1Fields;
 use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -116,19 +117,21 @@ fn normalizing_version_0_sets_end_of_allocation_and_twelve_manager_slots() {
     );
     let normalized =
         message::normalize_file_space_info_to_v1(&raw_persistent, RelativeAddress::new(0x4000));
+    assert_eq!(normalized.page_size(), Some(FileSpacePageSize::DEFAULT));
+    assert_eq!(normalized.page_end_meta_threshold(), Some(0));
     assert_eq!(
-        normalized.eoa_pre_fsm,
+        normalized.eoa_pre_fsm(),
         Some(DecodedRelativeAddress::Defined(RelativeAddress::new(
             0x4000
         )))
     );
-    assert_eq!(normalized.manager_addrs.len(), 12);
+    assert_eq!(normalized.manager_addrs().len(), 12);
     assert_eq!(
-        normalized.manager_addrs[0],
+        normalized.manager_addrs()[0],
         DecodedRelativeAddress::Defined(RelativeAddress::new(619))
     );
     assert!(
-        normalized.manager_addrs[1..]
+        normalized.manager_addrs()[1..]
             .iter()
             .all(|a| *a == DecodedRelativeAddress::Undefined)
     );
@@ -137,10 +140,15 @@ fn normalizing_version_0_sets_end_of_allocation_and_twelve_manager_slots() {
     let norm_non_persistent =
         message::normalize_file_space_info_to_v1(&raw_non_persistent, RelativeAddress::new(0x4000));
     assert_eq!(
-        norm_non_persistent.eoa_pre_fsm,
+        norm_non_persistent.page_size(),
+        Some(FileSpacePageSize::DEFAULT)
+    );
+    assert_eq!(norm_non_persistent.page_end_meta_threshold(), Some(0));
+    assert_eq!(
+        norm_non_persistent.eoa_pre_fsm(),
         Some(DecodedRelativeAddress::Undefined)
     );
-    assert!(norm_non_persistent.manager_addrs.is_empty());
+    assert!(norm_non_persistent.manager_addrs().is_empty());
 }
 
 #[test]
@@ -157,9 +165,7 @@ fn a_version_0_message_is_read_at_the_widths_of_its_file() {
             strategy: FileSpaceStrategy::FsmAggr,
             persist: true,
             threshold: 64,
-            page_size: FileSpacePageSize::DEFAULT,
-            page_end_meta_threshold: 0,
-            eoa_pre_fsm: None,
+            version_1: None,
             manager_addrs: vec![
                 DecodedRelativeAddress::Defined(RelativeAddress::new(0x0841)),
                 DecodedRelativeAddress::Undefined,
@@ -238,8 +244,9 @@ fn rejects_bad_strategy_code() {
 #[case::minimum(512)]
 #[case::maximum(1 << 30)]
 fn a_page_size_at_a_bound_round_trips(#[case] page_size: u64) {
-    let mut info = non_persistent(FileSpaceStrategy::FsmAggr);
-    info.page_size = FileSpacePageSize::try_from(page_size).unwrap();
+    let mut fields = FileSpaceInfoFields::from(non_persistent(FileSpaceStrategy::FsmAggr));
+    fields.version_1.as_mut().unwrap().page_size = FileSpacePageSize::try_from(page_size).unwrap();
+    let info = fields.build();
 
     let bytes = write::FileSpaceInfo::new(widths(8, 8), &info)
         .unwrap()
@@ -280,9 +287,11 @@ fn a_body_with_fewer_than_twelve_managers_returns_unexpected_eof() {
         strategy: FileSpaceStrategy::FsmAggr,
         persist: true,
         threshold: 1,
-        page_size: FileSpacePageSize::DEFAULT,
-        page_end_meta_threshold: 0,
-        eoa_pre_fsm: Some(DecodedRelativeAddress::Undefined),
+        version_1: Some(FileSpaceInfoVersion1Fields {
+            page_size: FileSpacePageSize::DEFAULT,
+            page_end_meta_threshold: 0,
+            eoa_pre_fsm: DecodedRelativeAddress::Undefined,
+        }),
         manager_addrs: vec![DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS],
     }
     .build();
@@ -318,34 +327,34 @@ fn the_undefined_end_of_allocation_is_all_ones_at_the_offset_width(#[case] offse
 
 #[rstest]
 #[case::end_of_allocation(
-    |info: &mut FileSpaceInfo| info.eoa_pre_fsm = Some(DecodedRelativeAddress::Defined(RelativeAddress::new(0x1_0000_0000))),
+    |fields: &mut FileSpaceInfoFields| fields.version_1.as_mut().unwrap().eoa_pre_fsm = DecodedRelativeAddress::Defined(RelativeAddress::new(0x1_0000_0000)),
     FormatError::AddressTooLarge { address: 0x1_0000_0000, offset_size: 4 },
 )]
 #[case::manager_address(
-    |info: &mut FileSpaceInfo| info.manager_addrs[1] = DecodedRelativeAddress::Defined(RelativeAddress::new(0x1_0000_0000)),
+    |fields: &mut FileSpaceInfoFields| fields.manager_addrs[1] = DecodedRelativeAddress::Defined(RelativeAddress::new(0x1_0000_0000)),
     FormatError::AddressTooLarge { address: 0x1_0000_0000, offset_size: 4 },
 )]
 #[case::page_size(
-    |info: &mut FileSpaceInfo| info.page_size = FileSpacePageSize::try_from(0x1_0000).unwrap(),
+    |fields: &mut FileSpaceInfoFields| fields.version_1.as_mut().unwrap().page_size = FileSpacePageSize::try_from(0x1_0000).unwrap(),
     FormatError::LengthTooLarge { length: 0x1_0000, length_size: 2 },
 )]
 fn a_value_wider_than_its_field_returns_an_error(
-    #[case] widen: fn(&mut FileSpaceInfo),
+    #[case] widen: fn(&mut FileSpaceInfoFields),
     #[case] expected: FormatError,
 ) {
-    let mut info = FileSpaceInfoFields {
+    let mut fields = FileSpaceInfoFields {
         strategy: FileSpaceStrategy::FsmAggr,
         persist: true,
         threshold: 1,
-        page_size: FileSpacePageSize::DEFAULT,
-        page_end_meta_threshold: 0,
-        eoa_pre_fsm: Some(DecodedRelativeAddress::Defined(RelativeAddress::new(
-            0x2000,
-        ))),
+        version_1: Some(FileSpaceInfoVersion1Fields {
+            page_size: FileSpacePageSize::DEFAULT,
+            page_end_meta_threshold: 0,
+            eoa_pre_fsm: DecodedRelativeAddress::Defined(RelativeAddress::new(0x2000)),
+        }),
         manager_addrs: vec![DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS],
-    }
-    .build();
-    widen(&mut info);
+    };
+    widen(&mut fields);
+    let info = fields.build();
 
     assert_eq!(
         write::FileSpaceInfo::new(widths(4, 2), &info),
@@ -374,24 +383,25 @@ fn serializing_file_space_info_with_defined_sentinel_collision_fails(
     #[case] in_eoa: bool,
     #[case] sentinel: u64,
 ) {
-    let mut info = FileSpaceInfoFields {
+    let mut fields = FileSpaceInfoFields {
         strategy: FileSpaceStrategy::FsmAggr,
         persist: true,
         threshold: 1,
-        page_size: FileSpacePageSize::DEFAULT,
-        page_end_meta_threshold: 0,
-        eoa_pre_fsm: Some(DecodedRelativeAddress::Undefined),
+        version_1: Some(FileSpaceInfoVersion1Fields {
+            page_size: FileSpacePageSize::DEFAULT,
+            page_end_meta_threshold: 0,
+            eoa_pre_fsm: DecodedRelativeAddress::Undefined,
+        }),
         manager_addrs: vec![DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS],
-    }
-    .build();
+    };
 
     if in_eoa {
-        info.eoa_pre_fsm = Some(DecodedRelativeAddress::Defined(RelativeAddress::new(
-            sentinel,
-        )));
+        fields.version_1.as_mut().unwrap().eoa_pre_fsm =
+            DecodedRelativeAddress::Defined(RelativeAddress::new(sentinel));
     } else {
-        info.manager_addrs[0] = DecodedRelativeAddress::Defined(RelativeAddress::new(sentinel));
+        fields.manager_addrs[0] = DecodedRelativeAddress::Defined(RelativeAddress::new(sentinel));
     }
+    let info = fields.build();
 
     let widths = FormatWidths {
         offsets: offset_width,
@@ -443,9 +453,11 @@ fn version_1_fields_preserve_independent_widths_and_unaligned_suffixes(
         strategy: FileSpaceStrategy::None,
         persist,
         threshold: 0x1234,
-        page_size: FileSpacePageSize::try_from(513).unwrap(),
-        page_end_meta_threshold: 0xabcd,
-        eoa_pre_fsm: Some(DecodedRelativeAddress::Defined(RelativeAddress::new(0x42))),
+        version_1: Some(FileSpaceInfoVersion1Fields {
+            page_size: FileSpacePageSize::try_from(513).unwrap(),
+            page_end_meta_threshold: 0xabcd,
+            eoa_pre_fsm: DecodedRelativeAddress::Defined(RelativeAddress::new(0x42)),
+        }),
         manager_addrs: managers,
     }
     .build();
@@ -527,18 +539,24 @@ fn file_space_info_parsers_report_manager_list_eof_from_the_body_start(
     for index in 0..count {
         fixture_bytes::push_uint(&mut body, index as u64, usize::from(offset_size));
     }
-    let mut expected = if version == VERSION_0 {
-        version_0_raw(FileSpaceStrategy::FsmAggr, true, 0x1234, Vec::new())
+    let mut expected_fields = if version == VERSION_0 {
+        FileSpaceInfoFields::from(version_0_raw(
+            FileSpaceStrategy::FsmAggr,
+            true,
+            0x1234,
+            Vec::new(),
+        ))
     } else {
-        let mut info = non_persistent(FileSpaceStrategy::Page);
-        info.persist = true;
-        info.threshold = 0x1234;
-        info.page_size = FileSpacePageSize::try_from(513).unwrap();
-        info
+        let mut fields = FileSpaceInfoFields::from(non_persistent(FileSpaceStrategy::Page));
+        fields.persist = true;
+        fields.threshold = 0x1234;
+        fields.version_1.as_mut().unwrap().page_size = FileSpacePageSize::try_from(513).unwrap();
+        fields
     };
-    expected.manager_addrs = (0..count)
+    expected_fields.manager_addrs = (0..count)
         .map(|index| DecodedRelativeAddress::Defined(RelativeAddress::new(index as u64)))
         .collect();
+    let expected = expected_fields.build();
     let widths = widths(offset_size, length_size);
     let complete_len = body.len();
     body.extend_from_slice(&[0xf6, 0x17]);
@@ -609,44 +627,45 @@ fn file_space_info_parsers_report_manager_list_eof_from_the_supplied_subslice(
 }
 
 #[rstest]
-#[case::version(|info: &mut FileSpaceInfo| {
-    info.eoa_pre_fsm = None;
-    info.manager_addrs.clear();
-    info.threshold = u64::MAX;
+#[case::version(|fields: &mut FileSpaceInfoFields| {
+    fields.version_1 = None;
+    fields.manager_addrs.clear();
+    fields.threshold = u64::MAX;
 }, FormatError::UnsupportedFileSpaceInfoVersion(0))]
-#[case::manager_count(|info: &mut FileSpaceInfo| {
-    info.manager_addrs.clear();
-    info.threshold = u64::MAX;
+#[case::manager_count(|fields: &mut FileSpaceInfoFields| {
+    fields.manager_addrs.clear();
+    fields.threshold = u64::MAX;
 }, FormatError::InvalidFreeSpaceManager(
     "a persisting version 1 message requires 12 manager addresses, but 0 were provided".into()
 ))]
-#[case::excess_manager_count(|info: &mut FileSpaceInfo| {
-    info.manager_addrs.push(DecodedRelativeAddress::Undefined);
-    info.threshold = u64::MAX;
+#[case::excess_manager_count(|fields: &mut FileSpaceInfoFields| {
+    fields.manager_addrs.push(DecodedRelativeAddress::Undefined);
+    fields.threshold = u64::MAX;
 }, FormatError::InvalidFreeSpaceManager(
     "a persisting version 1 message requires 12 manager addresses, but 13 were provided".into()
 ))]
-#[case::threshold(|info: &mut FileSpaceInfo| {
-    info.threshold = u64::MAX;
-    info.page_size = FileSpacePageSize::MAX;
-    info.eoa_pre_fsm = Some(DecodedRelativeAddress::Defined(RelativeAddress::new(u64::MAX)));
+#[case::threshold(|fields: &mut FileSpaceInfoFields| {
+    fields.threshold = u64::MAX;
+    fields.version_1.as_mut().unwrap().page_size = FileSpacePageSize::MAX;
+    fields.version_1.as_mut().unwrap().eoa_pre_fsm = DecodedRelativeAddress::Defined(RelativeAddress::new(u64::MAX));
 }, FormatError::LengthTooLarge { length: u64::MAX, length_size: 2 })]
-#[case::page_size(|info: &mut FileSpaceInfo| {
-    info.page_size = FileSpacePageSize::MAX;
-    info.eoa_pre_fsm = Some(DecodedRelativeAddress::Defined(RelativeAddress::new(u64::MAX)));
+#[case::page_size(|fields: &mut FileSpaceInfoFields| {
+    fields.version_1.as_mut().unwrap().page_size = FileSpacePageSize::MAX;
+    fields.version_1.as_mut().unwrap().eoa_pre_fsm = DecodedRelativeAddress::Defined(RelativeAddress::new(u64::MAX));
 }, FormatError::LengthTooLarge { length: 1 << 30, length_size: 2 })]
-#[case::end_of_allocation(|info: &mut FileSpaceInfo| {
-    info.eoa_pre_fsm = Some(DecodedRelativeAddress::Defined(RelativeAddress::new(0xffff)));
-    info.manager_addrs[0] = DecodedRelativeAddress::Defined(RelativeAddress::new(u64::MAX));
+#[case::end_of_allocation(|fields: &mut FileSpaceInfoFields| {
+    fields.version_1.as_mut().unwrap().eoa_pre_fsm = DecodedRelativeAddress::Defined(RelativeAddress::new(0xffff));
+    fields.manager_addrs[0] = DecodedRelativeAddress::Defined(RelativeAddress::new(u64::MAX));
 }, FormatError::DefinedAddressIsUndefined { address: 0xffff, offset_size: 2 })]
 fn version_1_writer_preserves_error_precedence(
-    #[case] change: fn(&mut FileSpaceInfo),
+    #[case] change: fn(&mut FileSpaceInfoFields),
     #[case] expected: FormatError,
 ) {
-    let mut info = non_persistent(FileSpaceStrategy::Aggr);
-    info.persist = true;
-    info.manager_addrs = vec![DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS];
-    change(&mut info);
+    let mut fields = FileSpaceInfoFields::from(non_persistent(FileSpaceStrategy::Aggr));
+    fields.persist = true;
+    fields.manager_addrs = vec![DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS];
+    change(&mut fields);
+    let info = fields.build();
     assert_eq!(
         write::FileSpaceInfo::new(widths(2, 2), &info),
         Err(expected)
@@ -655,10 +674,11 @@ fn version_1_writer_preserves_error_precedence(
 
 #[test]
 fn nonpersistent_version_1_ignores_unused_manager_addresses() {
-    let mut info = non_persistent(FileSpaceStrategy::None);
-    info.manager_addrs = vec![DecodedRelativeAddress::Defined(RelativeAddress::new(
+    let mut fields = FileSpaceInfoFields::from(non_persistent(FileSpaceStrategy::None));
+    fields.manager_addrs = vec![DecodedRelativeAddress::Defined(RelativeAddress::new(
         u64::MAX,
     ))];
+    let info = fields.build();
     let expected = test_util::file_space_info::non_persistent_version_1(
         test_util::widths::Widths::new(2, 2),
         3,
@@ -770,9 +790,11 @@ fn version_1_values() -> impl Strategy<Value = (FormatWidths, FileSpaceInfo)> {
                                 strategy,
                                 persist,
                                 threshold,
-                                page_size: FileSpacePageSize::try_from(page_size).unwrap(),
-                                page_end_meta_threshold,
-                                eoa_pre_fsm: Some(eoa),
+                                version_1: Some(FileSpaceInfoVersion1Fields {
+                                    page_size: FileSpacePageSize::try_from(page_size).unwrap(),
+                                    page_end_meta_threshold,
+                                    eoa_pre_fsm: eoa,
+                                }),
                                 manager_addrs: if persist {
                                     managers.to_vec()
                                 } else {
@@ -790,33 +812,27 @@ fn reference_version_1(
     FormatWidths { offsets, lengths }: FormatWidths,
     info: &FileSpaceInfo,
 ) -> Vec<u8> {
-    let FileSpaceInfo {
-        strategy,
-        persist,
-        threshold,
-        page_size,
-        page_end_meta_threshold,
-        eoa_pre_fsm,
-        manager_addrs,
-        ..
-    } = info;
-    let strategy = match strategy {
+    let strategy = match info.strategy() {
         FileSpaceStrategy::FsmAggr => 0,
         FileSpaceStrategy::Page => 1,
         FileSpaceStrategy::Aggr => 2,
         FileSpaceStrategy::None => 3,
     };
-    let mut bytes = vec![1, strategy, u8::from(*persist)];
-    fixture_bytes::push_uint(&mut bytes, *threshold, usize::from(lengths.get()));
-    fixture_bytes::push_uint(&mut bytes, page_size.get(), usize::from(lengths.get()));
-    bytes.extend_from_slice(&page_end_meta_threshold.to_le_bytes());
+    let mut bytes = vec![1, strategy, u8::from(info.persist())];
+    fixture_bytes::push_uint(&mut bytes, info.threshold(), usize::from(lengths.get()));
+    fixture_bytes::push_uint(
+        &mut bytes,
+        info.page_size().unwrap().get(),
+        usize::from(lengths.get()),
+    );
+    bytes.extend_from_slice(&info.page_end_meta_threshold().unwrap().to_le_bytes());
     fixture_bytes::push_address(
         &mut bytes,
-        address_bits(eoa_pre_fsm.unwrap()),
+        address_bits(info.eoa_pre_fsm().unwrap()),
         usize::from(offsets.get()),
     );
-    if *persist {
-        for address in manager_addrs {
+    if info.persist() {
+        for address in info.manager_addrs() {
             fixture_bytes::push_address(
                 &mut bytes,
                 address_bits(*address),
@@ -851,9 +867,7 @@ fn version_0_raw(
         strategy,
         persist,
         threshold,
-        page_size: FileSpacePageSize::DEFAULT,
-        page_end_meta_threshold: 0,
-        eoa_pre_fsm: None,
+        version_1: None,
         manager_addrs,
     }
     .build()
@@ -864,9 +878,11 @@ fn non_persistent(strategy: FileSpaceStrategy) -> FileSpaceInfo {
         strategy,
         persist: false,
         threshold: 1,
-        page_size: FileSpacePageSize::DEFAULT,
-        page_end_meta_threshold: 0,
-        eoa_pre_fsm: Some(DecodedRelativeAddress::Undefined),
+        version_1: Some(FileSpaceInfoVersion1Fields {
+            page_size: FileSpacePageSize::DEFAULT,
+            page_end_meta_threshold: 0,
+            eoa_pre_fsm: DecodedRelativeAddress::Undefined,
+        }),
         manager_addrs: Vec::new(),
     }
     .build()

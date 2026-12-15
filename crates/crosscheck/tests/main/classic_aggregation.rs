@@ -321,7 +321,7 @@ fn libhdf5_persists_no_free_space_manager_under_aggr() {
     let file = File::open(&path).unwrap();
     let info = file.file_space_info().unwrap().unwrap();
     assert_eq!(
-        (info.strategy, info.persist, info.manager_addrs.as_slice()),
+        (info.strategy(), info.persist(), info.manager_addrs()),
         (FileSpaceStrategy::Aggr, false, [].as_slice())
     );
     assert_eq!(file.persisted_free_sections().unwrap(), None);

@@ -46,10 +46,10 @@ fn native_extension_opening_facts_retain_complete_allocations(#[case] fixture: F
     let context = FileContext::new(superblock::read(bytes.as_slice()).unwrap()).unwrap();
     let facts = OpeningExtension::read(&source, &context).unwrap();
     let (address, info) = facts.info.unwrap();
-    assert!(info.persist);
-    assert_eq!(info.threshold, 1);
+    assert!(info.persist());
+    assert_eq!(info.threshold(), 1);
     assert_eq!(
-        info.page_size.get(),
+        info.page_size().unwrap().get(),
         match fixture {
             Fixture::GenericLarge => 512,
             Fixture::PagedIndex => 4_096,

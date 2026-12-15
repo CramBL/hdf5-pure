@@ -584,12 +584,12 @@ fn assert_sync_page_state(file: &File, second: bool) {
         file.dataset("group/child").unwrap().read_u8().unwrap(),
         [31; 64]
     );
-    assert!(!file.file_space_info().unwrap().unwrap().persist);
+    assert!(!file.file_space_info().unwrap().unwrap().persist());
     assert!(
         file.file_space_info()
             .unwrap()
             .unwrap()
-            .manager_addrs
+            .manager_addrs()
             .is_empty()
     );
     if matches!(&file.inner.backend, Backend::Edit(_)) {
@@ -772,16 +772,18 @@ fn version_zero_file_space_eoa_is_invariant_under_relocation(
                 .with_threshold(64)
         )
     );
-    assert_eq!(info.eoa_pre_fsm, None);
-    assert_eq!(info.strategy, FileSpaceStrategy::FsmAggr);
-    assert!(info.persist);
-    assert_eq!(info.threshold, 64);
+    assert_eq!(info.page_size(), None);
+    assert_eq!(info.page_end_meta_threshold(), None);
+    assert_eq!(info.eoa_pre_fsm(), None);
+    assert_eq!(info.strategy(), FileSpaceStrategy::FsmAggr);
+    assert!(info.persist());
+    assert_eq!(info.threshold(), 64);
     assert_eq!(
-        info.manager_addrs.len(),
+        info.manager_addrs().len(),
         file_space_info::VERSION_0_MANAGERS
     );
     assert!(
-        info.manager_addrs
+        info.manager_addrs()
             .iter()
             .all(|&a| a == DecodedRelativeAddress::Undefined)
     );

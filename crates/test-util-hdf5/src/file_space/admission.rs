@@ -491,7 +491,7 @@ impl Fixture {
         );
         let info = reopened.file_space_info().unwrap().unwrap();
         assert_eq!(
-            (info.strategy, info.persist, info.threshold),
+            (info.strategy(), info.persist(), info.threshold()),
             (chain.strategy(), true, chain.threshold())
         );
         reopened.close().unwrap();

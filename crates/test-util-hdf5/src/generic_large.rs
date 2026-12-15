@@ -125,10 +125,10 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder, state: State) {
     };
     assert_eq!(root.attrs().unwrap(), expected);
     let info = file.file_space_info().unwrap().unwrap();
-    assert_eq!(info.strategy, FileSpaceStrategy::Page);
-    assert!(info.persist);
-    assert_eq!(info.threshold, 1);
-    assert_eq!(info.page_size.get(), PAGE);
+    assert_eq!(info.strategy(), FileSpaceStrategy::Page);
+    assert!(info.persist());
+    assert_eq!(info.threshold(), 1);
+    assert_eq!(info.page_size().unwrap().get(), PAGE);
     if matches!(state, State::Deleted) {
         assert!(root.datasets().unwrap().is_empty());
         return;

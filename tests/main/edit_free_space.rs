@@ -614,7 +614,7 @@ fn persisted_chunked_reclaim_is_disjoint_and_reusable() {
     file_space::assert_eof_matches_physical_size(&path);
 
     let f = File::open(&path).unwrap();
-    assert!(f.file_space_info().unwrap().unwrap().persist);
+    assert!(f.file_space_info().unwrap().unwrap().persist());
     let free = f.persisted_free_sections().unwrap().unwrap();
     let mut sections: Vec<_> = free.sections().copied().collect();
     sections.sort_by_key(|section| section.address());
@@ -649,7 +649,7 @@ fn persisted_free_space_survives_reopen_and_is_reused() {
             .map(|settings| settings.strategy()),
         Some(FileSpaceStrategy::FsmAggr)
     );
-    assert!(f.file_space_info().unwrap().unwrap().persist);
+    assert!(f.file_space_info().unwrap().unwrap().persist());
     let free = f.persisted_free_sections().unwrap().unwrap();
     let total = free.free_bytes();
     assert!(
@@ -689,7 +689,7 @@ fn persisted_free_space_survives_reopen_and_is_reused() {
     assert_eq!(f.dataset("a").unwrap().read_i32().unwrap(), vec![1; 100]);
     assert_eq!(f.dataset("c").unwrap().read_i32().unwrap(), vec![3; 100]);
     // Persistence remains armed: the file still records its free space on disk.
-    assert!(f.file_space_info().unwrap().unwrap().persist);
+    assert!(f.file_space_info().unwrap().unwrap().persist());
 }
 
 #[test]
@@ -746,7 +746,7 @@ fn a_version_0_message_s_persisted_free_space_is_recovered_and_reused() {
         )
     };
     let (version_0_managers, unused) = version_1
-        .manager_addrs
+        .manager_addrs()
         .split_at(file_space_info::VERSION_0_MANAGERS);
     assert_eq!(
         unused,
@@ -766,7 +766,7 @@ fn a_version_0_message_s_persisted_free_space_is_recovered_and_reused() {
         &file_space_info::version_0(
             Widths::EIGHT,
             file_space_info::ALL_PERSIST,
-            version_1.threshold,
+            version_1.threshold(),
             &v0_raw_managers,
         ),
     );
@@ -779,9 +779,7 @@ fn a_version_0_message_s_persisted_free_space_is_recovered_and_reused() {
                 strategy: FileSpaceStrategy::FsmAggr,
                 persist: true,
                 threshold: 1,
-                page_size: FileSpacePageSize::DEFAULT,
-                page_end_meta_threshold: 0,
-                eoa_pre_fsm: None,
+                version_1: None,
                 manager_addrs: version_0_managers.to_vec(),
             }
             .build()
@@ -819,7 +817,7 @@ fn a_version_0_message_s_persisted_free_space_is_recovered_and_reused() {
     assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), vec![9; 300]);
     assert_eq!(f.dataset("a").unwrap().read_i32().unwrap(), vec![1; 100]);
     assert_eq!(f.dataset("c").unwrap().read_i32().unwrap(), vec![3; 100]);
-    assert!(f.file_space_info().unwrap().unwrap().persist);
+    assert!(f.file_space_info().unwrap().unwrap().persist());
 }
 
 #[test]
@@ -854,7 +852,7 @@ fn persisted_managers_stay_consistent_across_many_commits() {
         // Free regions never overlap and the file remains valid after each round.
         file_space::assert_eof_matches_physical_size(&path);
         let f = File::open(&path).unwrap();
-        assert!(f.file_space_info().unwrap().unwrap().persist);
+        assert!(f.file_space_info().unwrap().unwrap().persist());
         let free = f.persisted_free_sections().unwrap().unwrap();
         let mut sections: Vec<_> = free.sections().copied().collect();
         sections.sort_by_key(|section| section.address());
@@ -1513,7 +1511,7 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
             .file_space_info()
             .unwrap()
             .expect("a persisting file records its managers")
-            .manager_addrs
+            .manager_addrs()
             .iter()
             .filter_map(|&a| match a {
                 hdf5_pure::DecodedRelativeAddress::Defined(addr) => Some(addr.get()),
@@ -1791,7 +1789,7 @@ fn a_persisting_commit_tail_is_placed_in_free_space() {
             .file_space_info()
             .unwrap()
             .expect("a persisting file records its managers")
-            .manager_addrs
+            .manager_addrs()
             .iter()
             .filter_map(|&a| match a {
                 hdf5_pure::DecodedRelativeAddress::Defined(addr) => Some(addr.get()),

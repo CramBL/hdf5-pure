@@ -89,7 +89,7 @@ fn legacy_extension_allocation_errors_preserve_recovery_policy(
     let mut fixture = PersistedImage::new(&path, PersistedStrategy::FsmAggr, 1);
     let section = if invalid_manager { EOF - 16 } else { SECTION };
     fixture.manager(ManagerSlot::Metadata, &[(section, 32)]);
-    let info = fixture.info.clone();
+    let info = fixture.info.clone().build();
     let mut bytes = fixture.write(&path);
     let located = hdf5_pure_metadata::__private::superblock::read(&bytes[..]).unwrap();
     let mut superblock = located.superblock;

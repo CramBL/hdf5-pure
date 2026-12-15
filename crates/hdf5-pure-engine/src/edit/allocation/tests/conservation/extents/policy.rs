@@ -76,15 +76,15 @@ fn append_publication_preserves_configured_section_threshold(
     engine.finalize_persist().unwrap();
     drop(engine);
     let initial = Space::read(&fs::read(&path).unwrap());
-    assert_eq!(initial.info.threshold, threshold);
-    assert_eq!(initial.info.strategy, strategy);
+    assert_eq!(initial.info.threshold(), threshold);
+    assert_eq!(initial.info.strategy(), strategy);
     let data = (0..CHUNK)
         .map(|value| i32::try_from(value).unwrap())
         .collect::<Vec<_>>();
     WritePath::Immediate.append(&path, &data);
     let bytes = fs::read(&path).unwrap();
     let after = Space::read(&bytes);
-    assert_eq!(after.info.threshold, threshold);
+    assert_eq!(after.info.threshold(), threshold);
     if threshold == 1 {
         assert!(
             !after.free.intersection(&hole).is_empty(),

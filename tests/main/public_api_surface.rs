@@ -395,6 +395,27 @@ fn creation_properties_use_public_file_space_settings() {
     let settings = FileSpaceSettings::default().with_page_size(FileSpacePageSize::DEFAULT);
     let properties = FileCreateProperties::new().with_file_space_settings(settings);
     assert_eq!(properties.file_space_settings(), Some(settings));
+
+    let _: fn(&hdf5_pure::FileSpaceInfo) -> hdf5_pure::FileSpaceStrategy =
+        hdf5_pure::FileSpaceInfo::strategy;
+    let _: fn(&hdf5_pure::FileSpaceInfo) -> bool = hdf5_pure::FileSpaceInfo::persist;
+    let _: fn(&hdf5_pure::FileSpaceInfo) -> u64 = hdf5_pure::FileSpaceInfo::threshold;
+    let _: fn(&hdf5_pure::FileSpaceInfo) -> Option<FileSpacePageSize> =
+        hdf5_pure::FileSpaceInfo::page_size;
+    let _: fn(&hdf5_pure::FileSpaceInfo) -> Option<u16> =
+        hdf5_pure::FileSpaceInfo::page_end_meta_threshold;
+    let _: fn(&hdf5_pure::FileSpaceInfo) -> Option<hdf5_pure::DecodedRelativeAddress> =
+        hdf5_pure::FileSpaceInfo::eoa_pre_fsm;
+    let _: fn(&hdf5_pure::FileSpaceInfo) -> &[hdf5_pure::DecodedRelativeAddress] =
+        hdf5_pure::FileSpaceInfo::manager_addrs;
+    let _: fn(&hdf5_pure::FileSpaceInfo) -> FileSpaceSettings = hdf5_pure::FileSpaceInfo::settings;
+    let _: fn(&hdf5_pure::FileSpaceInfo) -> FileSpaceSettings = |info| info.into();
+    let _: fn(FileSpacePageSize) -> u64 = u64::from;
+    assert_eq!(FileSpacePageSize::DEFAULT.to_string(), "4096");
+    assert_eq!(
+        hdf5_pure::FileSpaceStrategy::FsmAggr.to_string(),
+        "fsm-aggr"
+    );
 }
 
 #[cfg(feature = "zfp")]

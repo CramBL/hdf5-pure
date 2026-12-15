@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
+use hdf5_pure_core::__private::FileSpaceInfoFields;
 use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::EofAddress;
-use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::RelativeAddress;
@@ -77,7 +77,7 @@ pub struct PersistedImage {
     /// The complete physical file image, including edited manager bytes.
     pub bytes: Vec<u8>,
     /// The file-space message serialized by [`write`](Self::write).
-    pub info: FileSpaceInfo,
+    pub info: FileSpaceInfoFields,
     original_info: Vec<u8>,
     superblock: Superblock,
     extension: (usize, usize),
@@ -105,7 +105,7 @@ impl PersistedImage {
         );
         builder.write(path).unwrap();
         let file = File::open(path).unwrap();
-        let mut info = file.file_space_info().unwrap().unwrap();
+        let info = file.file_space_info().unwrap().unwrap();
         let mut superblock = file.superblock().clone();
         let mut bytes = std::fs::read(path).unwrap();
         assert_eq!(
@@ -132,6 +132,7 @@ impl PersistedImage {
         assert_eq!(chunks.len(), 1);
         let range = chunks[0];
         drop(file);
+        let mut info = FileSpaceInfoFields::from(info);
         info.manager_addrs.fill(DecodedRelativeAddress::Undefined);
         superblock.set_eof_address(EofAddress::new(EOF));
         bytes.resize(usize::try_from(EOF).unwrap(), 0);
@@ -187,6 +188,7 @@ impl PersistedImage {
             offsets: superblock.offset_size(),
             lengths: superblock.length_size(),
         };
+        let info = info.build();
         let payload = format::write::FileSpaceInfo::new(widths, &info)
             .unwrap()
             .to_bytes()

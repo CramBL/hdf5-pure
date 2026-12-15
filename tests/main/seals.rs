@@ -14,10 +14,10 @@
 //! this file fails to compile. Adding a variant later needs no change here — the
 //! `_` simply keeps covering it — so the guard costs nothing to carry.
 //!
-//! **Structs and sealed enum *variants*** have no equivalent positive signal (a
-//! sealed struct cannot be constructed or destructured from here at all, and a
-//! redundant `..` is not linted), so their seals are asserted against the source
-//! text instead. Crude, but it fails loudly on deletion, which is the whole job.
+//! **Sealed enum *variants*** have no equivalent positive signal (a pattern needs
+//! `..` while the seal is present, and a redundant `..` is not linted), so their
+//! seals are asserted against the source text instead. Crude, but it fails loudly
+//! on deletion, which is the whole job.
 //!
 //! `compile_fail` doctests were the obvious alternative and are a trap: rustdoc
 //! ignores the `E0004`-style error-code pin, so such a test passes when the
@@ -36,8 +36,7 @@
 )]
 use hdf5_pure::DType;
 use hdf5_pure::{
-    AttrValue, Datatype, FileSpaceInfo, FreeSpaceManagerRole, LibVer, Object, ReferenceKind,
-    SyncPolicy, TimeType,
+    AttrValue, Datatype, FreeSpaceManagerRole, LibVer, Object, ReferenceKind, SyncPolicy, TimeType,
 };
 
 /// Every sealed enum, matched over its full variant set plus a `_` arm. This
@@ -198,42 +197,27 @@ fn sealed_in_source(file: &str, decl: &str) -> bool {
         .any(|l| l.trim() == "#[non_exhaustive]")
 }
 
-/// The sealed structs, asserted against the source text. A sealed struct cannot
-/// be constructed or destructured from an external crate at all, so there is no
-/// expression that compiles only while the seal is present — unlike the enums
-/// above, this has to read the declaration.
 #[test]
-fn sealed_structs_keep_their_attribute() {
-    // Named so a rename breaks the build here rather than silently skipping the
-    // assertion below.
-    fn _live(info: &FileSpaceInfo) -> usize {
-        info.manager_addrs.len()
-    }
-
-    let expected = [(
-        "crates/hdf5-pure-core/src/file_space_info.rs",
-        "pub struct FileSpaceInfo {",
-    )];
-
-    for (file, decl) in expected {
-        assert!(
-            sealed_in_source(file, decl),
-            "`{decl}` in {file} lost its #[non_exhaustive]: adding a field to it is now a \
-             breaking change for every caller. Restore the attribute, or drop this entry and \
-             record the break in CHANGELOG.md."
-        );
-    }
+fn file_space_info_fields_stay_private() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let src = std::fs::read_to_string(root.join("crates/hdf5-pure-core/src/file_space_info.rs"))
+        .expect("cannot read crates/hdf5-pure-core/src/file_space_info.rs");
+    let struct_block = extract_top_level_block(&src, "pub struct FileSpaceInfo {")
+        .expect("pub struct FileSpaceInfo block missing");
+    assert!(
+        !struct_block.iter().any(|line| line.contains("pub ")),
+        "FileSpaceInfo fields must remain private"
+    );
 }
 
-/// The sealed *variants*, which are a stronger claim than a sealed struct: their
-/// seal is what stops an [`AttrValue`] being written by hand past the checked
-/// constructor that is supposed to be the only way to build one (issue #359).
-/// Lose it and a caller can declare a width too small for the value beside it,
-/// which the infallible write path has no way to refuse.
+/// The sealed *variants*: their seal is what stops an [`AttrValue`] being written
+/// by hand past the checked constructor that is supposed to be the only way to
+/// build one (issue #359). Lose it and a caller can declare a width too small for
+/// the value beside it, which the infallible write path has no way to reject.
 ///
-/// Asserted against the source text for the same reason as the structs: a
-/// pattern needs `..` while the seal is present, and keeps compiling with a
-/// redundant `..` once it is gone, so nothing here can test it positively.
+/// Asserted against the source text because a pattern needs `..` while the seal
+/// is present, and keeps compiling with a redundant `..` once it is gone, so
+/// nothing here can test it positively.
 #[test]
 fn sealed_variants_keep_their_attribute() {
     // Named so a rename breaks the build here rather than silently skipping the

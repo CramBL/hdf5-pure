@@ -155,7 +155,7 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
             .file_space_info()
             .unwrap()
             .expect("a persisting file records its managers")
-            .manager_addrs
+            .manager_addrs()
             .iter()
             .filter_map(|&a| match a {
                 hdf5_pure_core::DecodedRelativeAddress::Defined(addr) => Some(addr.get()),

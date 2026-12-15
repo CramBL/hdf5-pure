@@ -5,7 +5,6 @@ use std::path::Path;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
-use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
@@ -138,16 +137,9 @@ fn persisted_free_space_is_not_reused_under_a_strategy_without_a_free_space_mana
             file.persisted_free_sections().unwrap().unwrap(),
         )
     };
-    let relabeled = FileSpaceInfoFields {
-        strategy,
-        persist: info.persist,
-        threshold: info.threshold,
-        page_size: info.page_size,
-        page_end_meta_threshold: info.page_end_meta_threshold,
-        eoa_pre_fsm: info.eoa_pre_fsm,
-        manager_addrs: info.manager_addrs,
-    }
-    .build();
+    let mut fields = FileSpaceInfoFields::from(info);
+    fields.strategy = strategy;
+    let relabeled = fields.build();
     file_space_info::replace_message(
         &path,
         extension,
@@ -239,9 +231,7 @@ fn editing_a_non_persisting_version_0_file_reuses_a_deleted_extent() {
                 strategy: FileSpaceStrategy::FsmAggr,
                 persist: false,
                 threshold: 1,
-                page_size: FileSpacePageSize::DEFAULT,
-                page_end_meta_threshold: 0,
-                eoa_pre_fsm: None,
+                version_1: None,
                 manager_addrs: Vec::new(),
             }
             .build()
@@ -275,9 +265,7 @@ fn editing_a_non_persisting_version_0_file_reuses_a_deleted_extent() {
                 strategy: FileSpaceStrategy::FsmAggr,
                 persist: false,
                 threshold: 1,
-                page_size: FileSpacePageSize::DEFAULT,
-                page_end_meta_threshold: 0,
-                eoa_pre_fsm: None,
+                version_1: None,
                 manager_addrs: Vec::new(),
             }
             .build()

@@ -159,10 +159,10 @@ fn repack_rebuilds_a_native_persistent_page_files_allocation_policy(
     if expected.persist() {
         let free = output.persisted_free_sections().unwrap().unwrap();
         assert!(!free.managers().is_empty());
-        assert_ne!(output_info.manager_addrs, source_info.manager_addrs);
-        assert_ne!(output_info.eoa_pre_fsm, source_info.eoa_pre_fsm);
+        assert_ne!(output_info.manager_addrs(), source_info.manager_addrs());
+        assert_ne!(output_info.eoa_pre_fsm(), source_info.eoa_pre_fsm());
     } else {
-        assert!(output_info.manager_addrs.is_empty());
+        assert!(output_info.manager_addrs().is_empty());
         assert_eq!(output.persisted_free_sections().unwrap(), None);
         if expected.strategy() == FileSpaceStrategy::None {
             assert!(std::fs::metadata(&dst).unwrap().len() < expected.page_size().get());

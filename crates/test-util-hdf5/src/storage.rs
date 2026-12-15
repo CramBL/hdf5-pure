@@ -107,7 +107,7 @@ pub fn manager_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<PhysicalAd
         offsets: superblock.offset_size(),
         lengths: superblock.length_size(),
     };
-    info.manager_addrs
+    info.manager_addrs()
         .iter()
         .filter_map(|address| match address {
             DecodedRelativeAddress::Defined(address) => Some(*address),
@@ -387,7 +387,7 @@ pub fn assert_no_managers(file: &File) {
     let info = file.file_space_info().unwrap();
     if let Some(info) = &info {
         assert!(
-            info.manager_addrs
+            info.manager_addrs()
                 .iter()
                 .all(|address| *address == DecodedRelativeAddress::Undefined)
         );
@@ -402,7 +402,7 @@ pub fn assert_no_managers(file: &File) {
         }
         Err(Error::ReadOnly) => {
             let report = file.persisted_free_sections().unwrap();
-            assert_eq!(report.is_some(), info.is_some_and(|info| info.persist));
+            assert_eq!(report.is_some(), info.is_some_and(|info| info.persist()));
             if let Some(report) = report {
                 assert_eq!(report.section_count(), 0);
                 assert_eq!(report.free_bytes(), 0);

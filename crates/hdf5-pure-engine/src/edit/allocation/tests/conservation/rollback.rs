@@ -324,10 +324,12 @@ pub(super) fn force_tail(path: &Path) {
         hdf5_pure_metadata::__private::superblock::read(bytes.as_slice()).unwrap(),
     )
     .unwrap();
-    let (extension, mut info) = WriteEngine::extension_fsinfo(&BytesSource::new(&bytes), &context)
+    let (extension, info) = WriteEngine::extension_fsinfo(&BytesSource::new(&bytes), &context)
         .unwrap()
         .unwrap();
-    info.manager_addrs.fill(DecodedRelativeAddress::Undefined);
+    let mut fields = hdf5_pure_core::__private::FileSpaceInfoFields::from(info);
+    fields.manager_addrs.fill(DecodedRelativeAddress::Undefined);
+    let info = fields.build();
     let encoded = super::format::write::FileSpaceInfo::new(context.widths(), &info)
         .unwrap()
         .to_bytes()

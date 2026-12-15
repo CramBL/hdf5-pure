@@ -106,7 +106,7 @@ pub fn assert_persisted_sections(path: &Path) {
     let configured = reader
         .file_space_info()
         .unwrap()
-        .is_some_and(|info| info.persist);
+        .is_some_and(|info| info.persist());
     assert_eq!(report.is_some(), configured, "persistence; {path:?}");
     let boundary =
         reader.superblock().eof_address().get() - reader.superblock().base_address().get();
@@ -212,7 +212,7 @@ fn c_manager_metadata_bytes(file: &libhdf5::File) -> libhdf5::Result<u64> {
 fn assert_manager_sections(file: &File, report: &PersistedFreeSections, bytes: &[u8]) {
     let info = file.file_space_info().unwrap().unwrap();
     let defined = info
-        .manager_addrs
+        .manager_addrs()
         .iter()
         .enumerate()
         .filter_map(|(slot, &address)| match address {
@@ -233,7 +233,7 @@ fn assert_manager_sections(file: &File, report: &PersistedFreeSections, bytes: &
         lengths: file.superblock().length_size(),
     };
     for manager in report.managers() {
-        let expected_role = match info.strategy {
+        let expected_role = match info.strategy() {
             FileSpaceStrategy::FsmAggr => FSM_AGGR_ROLES.get(manager.slot()),
             FileSpaceStrategy::Page => PAGE_ROLES.get(manager.slot()),
             FileSpaceStrategy::Aggr | FileSpaceStrategy::None => None,

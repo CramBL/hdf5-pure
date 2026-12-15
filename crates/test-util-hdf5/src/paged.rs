@@ -185,10 +185,10 @@ pub fn assert_consistent(path: &Path, page_size: u64) {
         Some(FileSpaceStrategy::Page)
     );
     let info = file.file_space_info().unwrap().expect("records a strategy");
-    assert!(info.persist, "still persisting");
-    assert_eq!(info.page_size.get(), page_size);
+    assert!(info.persist(), "still persisting");
+    assert_eq!(info.page_size().unwrap().get(), page_size);
     assert_eq!(
-        info.eoa_pre_fsm,
+        info.eoa_pre_fsm(),
         Some(hdf5_pure_core::DecodedRelativeAddress::Defined(
             RelativeAddress::new(eoa)
         )),

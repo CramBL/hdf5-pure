@@ -99,20 +99,20 @@ fn extension_facts_preserve_independent_message_results(
         ),
         _ => {
             let info = facts.file_space.unwrap().unwrap();
-            assert_eq!(info.strategy, FileSpaceStrategy::FsmAggr);
-            assert!(info.persist);
-            assert_eq!(info.threshold, 7);
+            assert_eq!(info.strategy(), FileSpaceStrategy::FsmAggr);
+            assert!(info.persist());
+            assert_eq!(info.threshold(), 7);
             assert_eq!(
-                info.manager_addrs.len(),
+                info.manager_addrs().len(),
                 file_space_info::VERSION_0_MANAGERS
             );
             assert_eq!(
-                info.manager_addrs,
+                info.manager_addrs(),
                 vec![DecodedRelativeAddress::Undefined; file_space_info::VERSION_0_MANAGERS]
             );
-            assert_eq!(info.page_size.get(), 4_096);
-            assert_eq!(info.page_end_meta_threshold, 0);
-            assert_eq!(info.eoa_pre_fsm, None);
+            assert_eq!(info.page_size(), None);
+            assert_eq!(info.page_end_meta_threshold(), None);
+            assert_eq!(info.eoa_pre_fsm(), None);
         }
     }
     match error {
@@ -206,10 +206,10 @@ fn a_shared_table_query_skips_file_space_decoding_and_allocation() {
     assert_eq!(selected.index_count, 2);
     assert_eq!(combined.shared_table.unwrap(), Some(selected));
     let info = combined.file_space.unwrap().unwrap();
-    assert!(info.persist);
-    assert_eq!(info.threshold, 7);
+    assert!(info.persist());
+    assert_eq!(info.threshold(), 7);
     assert_eq!(
-        info.manager_addrs,
+        info.manager_addrs(),
         vec![DecodedRelativeAddress::Undefined; file_space_info::VERSION_0_MANAGERS]
     );
     assert!(control.blocks > 0, "{control}");

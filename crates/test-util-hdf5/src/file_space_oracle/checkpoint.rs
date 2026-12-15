@@ -154,30 +154,32 @@ impl FreeSpaceOracleCheckpoint {
         })?;
         let expected = match info
             .as_ref()
-            .map(|i| i.strategy)
+            .map(|i| i.strategy())
             .unwrap_or(FileSpaceStrategy::FsmAggr)
         {
             FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page => CStrategy::FreeSpaceManager {
                 paged: info
                     .as_ref()
-                    .is_some_and(|i| i.strategy == FileSpaceStrategy::Page),
-                persist: info.as_ref().is_some_and(|i| i.persist),
-                threshold: info.as_ref().map_or(DEFAULT_THRESHOLD, |i| i.threshold),
+                    .is_some_and(|i| i.strategy() == FileSpaceStrategy::Page),
+                persist: info.as_ref().is_some_and(|i| i.persist()),
+                threshold: info.as_ref().map_or(DEFAULT_THRESHOLD, |i| i.threshold()),
             },
             FileSpaceStrategy::Aggr => CStrategy::PageAggregation,
             FileSpaceStrategy::None => CStrategy::None,
         };
         if info
             .as_ref()
-            .is_some_and(|i| i.persist != c_persist || i.threshold != c_threshold)
+            .is_some_and(|i| i.persist() != c_persist || i.threshold() != c_threshold)
             || expected != c_strategy
             || c_base != base
-            || info.as_ref().is_some_and(|i| i.page_size.get() != page)
+            || info
+                .as_ref()
+                .is_some_and(|i| i.settings().page_size().get() != page)
         {
             return Err(OracleError::Properties {
                 rust: format!(
                     "{expected:?}/page={:?}/base={base}",
-                    info.as_ref().map(|i| i.page_size.get())
+                    info.as_ref().map(|i| i.settings().page_size().get())
                 ),
                 c: format!(
                     "{c_strategy:?}/persist={c_persist}/threshold={c_threshold}/page={page}/base={c_base}"
@@ -187,9 +189,9 @@ impl FreeSpaceOracleCheckpoint {
         let properties = CreationProperties {
             rust: PropertyValues {
                 strategy: strategy_name(&expected),
-                persist: info.as_ref().is_some_and(|i| i.persist),
-                threshold: info.as_ref().map_or(DEFAULT_THRESHOLD, |i| i.threshold),
-                page_size: info.as_ref().map(|i| i.page_size.get()),
+                persist: info.as_ref().is_some_and(|i| i.persist()),
+                threshold: info.as_ref().map_or(DEFAULT_THRESHOLD, |i| i.threshold()),
+                page_size: info.as_ref().map(|i| i.settings().page_size().get()),
                 base,
             },
             c: PropertyValues {

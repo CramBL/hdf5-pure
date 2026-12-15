@@ -8,7 +8,6 @@ use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceInfo;
-use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::RelativeAddress;
@@ -57,9 +56,11 @@ fn manager_attribution_preserves_the_recorded_slot(
     #[values(2, 4, 8)] length_width: u8,
 ) {
     let widths = FormatWidths::from_sizes(offset_width, length_width).unwrap();
-    let (bytes, mut info) = manager_file(widths, base, 256, 32);
-    info.strategy = strategy;
-    info.manager_addrs.swap(0, slot);
+    let (bytes, info) = manager_file(widths, base, 256, 32);
+    let mut fields = FileSpaceInfoFields::from(info);
+    fields.strategy = strategy;
+    fields.manager_addrs.swap(0, slot);
+    let info = fields.build();
     let report = read_persisted(
         PhysicalView::with_format(
             bytes.as_slice(),
@@ -220,8 +221,10 @@ fn an_empty_manager_remains_present_in_the_breakdown(
     #[values(FileSpaceStrategy::FsmAggr, FileSpaceStrategy::Page)] strategy: FileSpaceStrategy,
 ) {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let (mut bytes, mut info) = manager_file(widths, 0, 256, 32);
-    info.strategy = strategy;
+    let (mut bytes, info) = manager_file(widths, 0, 256, 32);
+    let mut fields = FileSpaceInfoFields::from(info);
+    fields.strategy = strategy;
+    let info = fields.build();
     let header_address = RelativeAddress::new(64);
     let list_address = RelativeAddress::new(64 + format::free_space_manager_header_len(widths));
     let (header, list) = format::serialize_free_space_manager(
@@ -341,7 +344,7 @@ fn section_list_capacity_counts_beyond_the_used_bytes(
 #[case::adjacent(366, None)]
 fn manager_allocations_reject_overlaps(#[case] capacity: u64, #[case] reason: Option<&str>) {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let (mut bytes, mut info) = manager_file(widths, 0, 256, 32);
+    let (mut bytes, info) = manager_file(widths, 0, 256, 32);
     let (header, list) = format::serialize_free_space_manager(
         widths,
         &[StoredSection {
@@ -355,7 +358,9 @@ fn manager_allocations_reject_overlaps(#[case] capacity: u64, #[case] reason: Op
     .unwrap();
     bytes[512..594].copy_from_slice(&header);
     bytes[594..594 + list.len()].copy_from_slice(&list);
-    info.manager_addrs[1] = DecodedRelativeAddress::Defined(RelativeAddress::new(512));
+    let mut fields = FileSpaceInfoFields::from(info);
+    fields.manager_addrs[1] = DecodedRelativeAddress::Defined(RelativeAddress::new(512));
+    let info = fields.build();
     if capacity == 548 {
         bytes.copy_within(146..181, 0);
         bytes[118..126].copy_from_slice(&0u64.to_le_bytes());
@@ -414,8 +419,10 @@ fn manager_allocations_cannot_extend_into_trailing_source_bytes() {
 )]
 fn repeated_manager_addresses_are_rejected(#[case] slot: usize, #[case] reason: &str) {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let (bytes, mut info) = manager_file(widths, 0, 256, 32);
-    info.manager_addrs[slot] = info.manager_addrs[0];
+    let (bytes, info) = manager_file(widths, 0, 256, 32);
+    let mut fields = FileSpaceInfoFields::from(info);
+    fields.manager_addrs[slot] = fields.manager_addrs[0];
+    let info = fields.build();
     assert_eq!(
         read_persisted(
             PhysicalView::with_format(
@@ -441,7 +448,7 @@ fn distinct_managers_combine_their_sections(
     #[case] role: PersistedManagerRole,
 ) {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let (mut bytes, mut info) = manager_file(widths, 0, 256, 32);
+    let (mut bytes, info) = manager_file(widths, 0, 256, 32);
     let header_address = RelativeAddress::new(512);
     let (header, list) = format::serialize_free_space_manager(
         widths,
@@ -456,8 +463,10 @@ fn distinct_managers_combine_their_sections(
     .unwrap();
     bytes[512..512 + header.len()].copy_from_slice(&header);
     bytes[512 + header.len()..512 + header.len() + list.len()].copy_from_slice(&list);
-    info.strategy = strategy;
-    info.manager_addrs[slot] = DecodedRelativeAddress::Defined(header_address);
+    let mut fields = FileSpaceInfoFields::from(info);
+    fields.strategy = strategy;
+    fields.manager_addrs[slot] = DecodedRelativeAddress::Defined(header_address);
+    let info = fields.build();
     let report = read_persisted(
         PhysicalView::with_format(
             bytes.as_slice(),
@@ -521,7 +530,7 @@ fn free_sections_reject_overlaps_within_and_across_managers(
     #[values(false, true)] separate: bool,
 ) {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let (mut bytes, mut info) = manager_file(widths, 0, 256, 32);
+    let (mut bytes, info) = manager_file(widths, 0, 256, 32);
     let sections = if separate {
         vec![StoredSection {
             addr: RelativeAddress::new(address),
@@ -553,10 +562,14 @@ fn free_sections_reject_overlaps_within_and_across_managers(
     let list_at = usize::try_from(list_address).unwrap();
     bytes[at..at + header.len()].copy_from_slice(&header);
     bytes[list_at..list_at + list.len()].copy_from_slice(&list);
-    if separate {
-        info.manager_addrs[7] =
+    let info = if separate {
+        let mut fields = FileSpaceInfoFields::from(info);
+        fields.manager_addrs[7] =
             DecodedRelativeAddress::Defined(RelativeAddress::new(header_address));
-    }
+        fields.build()
+    } else {
+        info
+    };
     let result = read_persisted(
         PhysicalView::with_format(
             bytes.as_slice(),
@@ -660,9 +673,7 @@ fn manager_file(
         strategy: FileSpaceStrategy::FsmAggr,
         persist: true,
         threshold: 1,
-        page_size: FileSpacePageSize::default(),
-        page_end_meta_threshold: 0,
-        eoa_pre_fsm: None,
+        version_1: None,
         manager_addrs,
     }
     .build();

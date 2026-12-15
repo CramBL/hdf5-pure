@@ -749,7 +749,7 @@ pub(super) fn padded_manager(original: &[u8]) -> Vec<u8> {
         .unwrap()
         .unwrap();
     let address = info
-        .manager_addrs
+        .manager_addrs()
         .iter()
         .find_map(|address| match address {
             DecodedRelativeAddress::Defined(address) => Some(*address),
@@ -787,7 +787,7 @@ fn advertise_capacity(original: &[u8], free: &Coverage) -> Vec<u8> {
         .unwrap()
         .unwrap();
     let address = info
-        .manager_addrs
+        .manager_addrs()
         .iter()
         .find_map(|address| match address {
             DecodedRelativeAddress::Defined(address) => Some(*address),

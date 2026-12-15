@@ -2,7 +2,10 @@
 
 use alloc::format;
 
+use hdf5_pure_core::__private::FileSpaceInfoExt;
+use hdf5_pure_core::__private::FileSpaceInfoVersion1Fields;
 use hdf5_pure_core::FileSpaceInfo as FileSpaceInfoValue;
+use hdf5_pure_core::FileSpacePageSize;
 
 use super::message::{self, NUM_FILE_FSM_MANAGERS, VERSION_0, VERSION_1};
 use crate::address::{DecodedRelativeAddress, RelativeAddress};
@@ -49,6 +52,8 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 pub struct FileSpaceInfo<'a> {
     widths: FormatWidths,
     info: &'a FileSpaceInfoValue,
+    page_size: FileSpacePageSize,
+    page_end_meta_threshold: u16,
     eoa: RelativeAddress,
     managers: Option<&'a [DecodedRelativeAddress; NUM_FILE_FSM_MANAGERS]>,
     encoded_len: usize,
@@ -58,39 +63,38 @@ impl<'a> FileSpaceInfo<'a> {
     /// Prepares a version 1 File Space Info message body at `widths`.
     ///
     /// Borrows `info` and checks its version, manager count, lengths, and addresses in that order.
-    /// When `info.persist` is false, ignores `info.manager_addrs` and omits the manager list.
+    /// When `info.persist()` is false, ignores `info.manager_addrs()` and omits the manager list.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnsupportedFileSpaceInfoVersion`] if `info.eoa_pre_fsm` is `None`
-    /// (a version 0 message that has not been normalized), [`FormatError::InvalidFreeSpaceManager`]
-    /// if `info.persist` is true and `info.manager_addrs` does not have [`NUM_FILE_FSM_MANAGERS`]
-    /// entries, [`FormatError::LengthTooLarge`] if `info.threshold` or `info.page_size` does not
-    /// fit `widths.lengths`, [`FormatError::AddressTooLarge`] if `info.eoa_pre_fsm` or a persisted
+    /// Returns [`FormatError::UnsupportedFileSpaceInfoVersion`] if `info` has no version 1 fields
+    /// (a version 0 message that has not been normalized),
+    /// [`FormatError::InvalidFreeSpaceManager`] if `info.persist()` is true and
+    /// `info.manager_addrs()` does not have [`NUM_FILE_FSM_MANAGERS`] entries,
+    /// [`FormatError::LengthTooLarge`] if `info.threshold()` or `info.page_size()` does not fit
+    /// `widths.lengths`, [`FormatError::AddressTooLarge`] if `info.eoa_pre_fsm()` or a persisted
     /// manager address does not fit `widths.offsets`, or [`FormatError::DefinedAddressIsUndefined`]
     /// if a defined address equals the undefined address at `widths.offsets`.
     pub fn new(widths: FormatWidths, info: &'a FileSpaceInfoValue) -> Result<Self, FormatError> {
         let FormatWidths { offsets, lengths } = widths;
-        let FileSpaceInfoValue {
-            persist,
-            threshold,
+        let Some(FileSpaceInfoVersion1Fields {
             page_size,
+            page_end_meta_threshold,
             eoa_pre_fsm,
-            manager_addrs,
-            ..
-        } = info;
-        let Some(eoa_pre_fsm) = *eoa_pre_fsm else {
+        }) = info.version_1()
+        else {
             return Err(FormatError::UnsupportedFileSpaceInfoVersion(VERSION_0));
         };
-        let managers: Option<&[DecodedRelativeAddress; NUM_FILE_FSM_MANAGERS]> = if *persist {
-            let Ok(managers) = manager_addrs.as_slice().try_into() else {
+        let manager_addrs = info.manager_addrs();
+        let managers: Option<&[DecodedRelativeAddress; NUM_FILE_FSM_MANAGERS]> = if info.persist() {
+            let Ok(managers) = manager_addrs.try_into() else {
                 return Err(invalid_manager_count(manager_addrs.len()));
             };
             Some(managers)
         } else {
             None
         };
-        bytes::require_length(*threshold, lengths)?;
+        bytes::require_length(info.threshold(), lengths)?;
         if lengths == LengthWidth::Two {
             bytes::require_length(page_size.get(), lengths)?;
         }
@@ -105,6 +109,8 @@ impl<'a> FileSpaceInfo<'a> {
         Ok(Self {
             widths,
             info,
+            page_size,
+            page_end_meta_threshold,
             eoa,
             managers,
             encoded_len,
@@ -136,18 +142,15 @@ impl Encode for FileSpaceInfo<'_> {
         let Self {
             widths: FormatWidths { offsets, lengths },
             info,
+            page_size,
+            page_end_meta_threshold,
             eoa,
             managers,
             ..
         } = *self;
-        let FileSpaceInfoValue {
-            strategy,
-            persist,
-            threshold,
-            page_size,
-            page_end_meta_threshold,
-            ..
-        } = *info;
+        let strategy = info.strategy();
+        let persist = info.persist();
+        let threshold = info.threshold();
 
         let (header, rest) = body.split_at_mut(3);
         header.copy_from_slice(&[

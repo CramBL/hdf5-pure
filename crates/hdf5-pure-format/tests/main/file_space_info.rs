@@ -1,4 +1,5 @@
 use hdf5_pure_core::__private::FileSpaceInfoFields;
+use hdf5_pure_core::__private::FileSpaceInfoVersion1Fields;
 use hdf5_pure_core::{
     DecodedRelativeAddress, FileSpaceInfo, FileSpacePageSize, FileSpaceStrategy, FormatError,
     LengthWidth, OffsetWidth, RelativeAddress,
@@ -212,70 +213,70 @@ fn write_file_space_info_leaves_short_output_untouched(
 
 #[rstest]
 #[case::version_0(
-    |info: &mut FileSpaceInfo| info.eoa_pre_fsm = None,
+    |fields: &mut FileSpaceInfoFields| fields.version_1 = None,
     FormatError::UnsupportedFileSpaceInfoVersion(0),
 )]
 #[case::too_few_managers(
-    |info: &mut FileSpaceInfo| info.manager_addrs.truncate(6),
+    |fields: &mut FileSpaceInfoFields| fields.manager_addrs.truncate(6),
     FormatError::InvalidFreeSpaceManager(
         "a persisting version 1 message requires 12 manager addresses, but 6 were provided".into()
     ),
 )]
 #[case::too_many_managers(
-    |info: &mut FileSpaceInfo| info.manager_addrs.push(DecodedRelativeAddress::Undefined),
+    |fields: &mut FileSpaceInfoFields| fields.manager_addrs.push(DecodedRelativeAddress::Undefined),
     FormatError::InvalidFreeSpaceManager(
         "a persisting version 1 message requires 12 manager addresses, but 13 were provided".into()
     ),
 )]
 #[case::threshold_exceeds_width(
-    |info: &mut FileSpaceInfo| info.threshold = 0x1_0000,
+    |fields: &mut FileSpaceInfoFields| fields.threshold = 0x1_0000,
     FormatError::LengthTooLarge { length: 0x1_0000, length_size: 2 },
 )]
 #[case::page_size_exceeds_width(
-    |info: &mut FileSpaceInfo| info.page_size = FileSpacePageSize::try_from(0x1_0000).unwrap(),
+    |fields: &mut FileSpaceInfoFields| fields.version_1.as_mut().unwrap().page_size = FileSpacePageSize::try_from(0x1_0000).unwrap(),
     FormatError::LengthTooLarge { length: 0x1_0000, length_size: 2 },
 )]
 #[case::eoa_exceeds_width(
-    |info: &mut FileSpaceInfo| {
-        info.eoa_pre_fsm = Some(DecodedRelativeAddress::Defined(RelativeAddress::new(0x1_0000_0000)));
+    |fields: &mut FileSpaceInfoFields| {
+        fields.version_1.as_mut().unwrap().eoa_pre_fsm = DecodedRelativeAddress::Defined(RelativeAddress::new(0x1_0000_0000));
     },
     FormatError::AddressTooLarge { address: 0x1_0000_0000, offset_size: 4 },
 )]
 #[case::eoa_matches_undefined_sentinel(
-    |info: &mut FileSpaceInfo| {
-        info.eoa_pre_fsm = Some(DecodedRelativeAddress::Defined(RelativeAddress::new(0xffff_ffff)));
+    |fields: &mut FileSpaceInfoFields| {
+        fields.version_1.as_mut().unwrap().eoa_pre_fsm = DecodedRelativeAddress::Defined(RelativeAddress::new(0xffff_ffff));
     },
     FormatError::DefinedAddressIsUndefined { address: 0xffff_ffff, offset_size: 4 },
 )]
 #[case::manager_address_exceeds_width(
-    |info: &mut FileSpaceInfo| {
-        info.manager_addrs[3] = DecodedRelativeAddress::Defined(RelativeAddress::new(0x1_0000_0000));
+    |fields: &mut FileSpaceInfoFields| {
+        fields.manager_addrs[3] = DecodedRelativeAddress::Defined(RelativeAddress::new(0x1_0000_0000));
     },
     FormatError::AddressTooLarge { address: 0x1_0000_0000, offset_size: 4 },
 )]
 #[case::manager_address_matches_undefined_sentinel(
-    |info: &mut FileSpaceInfo| {
-        info.manager_addrs[3] = DecodedRelativeAddress::Defined(RelativeAddress::new(0xffff_ffff));
+    |fields: &mut FileSpaceInfoFields| {
+        fields.manager_addrs[3] = DecodedRelativeAddress::Defined(RelativeAddress::new(0xffff_ffff));
     },
     FormatError::DefinedAddressIsUndefined { address: 0xffff_ffff, offset_size: 4 },
 )]
 fn write_file_space_info_rejects_invalid_inputs_at_construction(
-    #[case] mutate: fn(&mut FileSpaceInfo),
+    #[case] mutate: fn(&mut FileSpaceInfoFields),
     #[case] expected: FormatError,
 ) {
-    let mut info = FileSpaceInfoFields {
+    let mut fields = FileSpaceInfoFields {
         strategy: FileSpaceStrategy::Page,
         persist: true,
         threshold: 1,
-        page_size: FileSpacePageSize::DEFAULT,
-        page_end_meta_threshold: 0,
-        eoa_pre_fsm: Some(DecodedRelativeAddress::Defined(RelativeAddress::new(
-            0x2000,
-        ))),
+        version_1: Some(FileSpaceInfoVersion1Fields {
+            page_size: FileSpacePageSize::DEFAULT,
+            page_end_meta_threshold: 0,
+            eoa_pre_fsm: DecodedRelativeAddress::Defined(RelativeAddress::new(0x2000)),
+        }),
         manager_addrs: vec![DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS],
-    }
-    .build();
-    mutate(&mut info);
+    };
+    mutate(&mut fields);
+    let info = fields.build();
 
     let widths = FormatWidths {
         offsets: OffsetWidth::Four,
@@ -378,9 +379,7 @@ fn encoded_message(
                 strategy: FileSpaceStrategy::FsmAggr,
                 persist: false,
                 threshold: 64,
-                page_size: FileSpacePageSize::DEFAULT,
-                page_end_meta_threshold: 0,
-                eoa_pre_fsm: None,
+                version_1: None,
                 manager_addrs: Vec::new(),
             }
             .build();
@@ -394,9 +393,7 @@ fn encoded_message(
                 strategy: FileSpaceStrategy::FsmAggr,
                 persist: true,
                 threshold: 64,
-                page_size: FileSpacePageSize::DEFAULT,
-                page_end_meta_threshold: 0,
-                eoa_pre_fsm: None,
+                version_1: None,
                 manager_addrs: vec![
                     DecodedRelativeAddress::Defined(RelativeAddress::new(0x0841)),
                     DecodedRelativeAddress::Undefined,
@@ -415,9 +412,11 @@ fn encoded_message(
                 strategy: FileSpaceStrategy::Page,
                 persist: false,
                 threshold: 16,
-                page_size: FileSpacePageSize::try_from(512).unwrap(),
-                page_end_meta_threshold: 0,
-                eoa_pre_fsm: Some(DecodedRelativeAddress::Undefined),
+                version_1: Some(FileSpaceInfoVersion1Fields {
+                    page_size: FileSpacePageSize::try_from(512).unwrap(),
+                    page_end_meta_threshold: 0,
+                    eoa_pre_fsm: DecodedRelativeAddress::Undefined,
+                }),
                 manager_addrs: Vec::new(),
             }
             .build();
@@ -441,9 +440,11 @@ fn encoded_message(
                 strategy: FileSpaceStrategy::Page,
                 persist: true,
                 threshold: 16,
-                page_size: FileSpacePageSize::try_from(512).unwrap(),
-                page_end_meta_threshold: 0,
-                eoa_pre_fsm: Some(DecodedRelativeAddress::Undefined),
+                version_1: Some(FileSpaceInfoVersion1Fields {
+                    page_size: FileSpacePageSize::try_from(512).unwrap(),
+                    page_end_meta_threshold: 0,
+                    eoa_pre_fsm: DecodedRelativeAddress::Undefined,
+                }),
                 manager_addrs: managers,
             }
             .build();

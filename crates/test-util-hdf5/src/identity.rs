@@ -87,9 +87,9 @@ pub fn assert_contents(file: &File, fixture: Fixture, order: DatatypeByteOrder) 
     }
     if matches!(fixture, Fixture::HardLinkUndo) {
         let info = file.file_space_info().unwrap().unwrap();
-        assert_eq!(info.strategy, FileSpaceStrategy::FsmAggr);
-        assert!(info.persist);
-        assert_eq!(info.threshold, 1);
+        assert_eq!(info.strategy(), FileSpaceStrategy::FsmAggr);
+        assert!(info.persist());
+        assert_eq!(info.threshold(), 1);
     }
 }
 

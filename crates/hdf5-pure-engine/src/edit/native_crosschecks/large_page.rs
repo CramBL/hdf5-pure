@@ -84,7 +84,13 @@ fn large_page_small_commits_preserve_native_values_and_free_sections(
     let reader = File::open(&path).unwrap();
     assert_eq!(reader.superblock().eof_address().get(), length);
     assert_eq!(
-        reader.file_space_info().unwrap().unwrap().page_size.get(),
+        reader
+            .file_space_info()
+            .unwrap()
+            .unwrap()
+            .page_size()
+            .unwrap()
+            .get(),
         PAGE
     );
     assert_eq!(

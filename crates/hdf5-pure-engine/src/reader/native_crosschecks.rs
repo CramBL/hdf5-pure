@@ -346,10 +346,10 @@ fn assert_page_recovery_state(file: &File, additional: &[(&str, u8)]) {
         BTreeMap::from([("attribute".into(), AttrValue::I32(9))])
     );
     let info = file.file_space_info().unwrap().unwrap();
-    assert_eq!(info.strategy, FileSpaceStrategy::Page);
-    assert_eq!(info.page_size.get(), 4096);
-    assert!(!info.persist);
-    assert!(info.manager_addrs.is_empty());
+    assert_eq!(info.strategy(), FileSpaceStrategy::Page);
+    assert_eq!(info.page_size().unwrap().get(), 4096);
+    assert!(!info.persist());
+    assert!(info.manager_addrs().is_empty());
     if matches!(file.inner.backend, Backend::Edit(_)) {
         let error = file.persisted_free_sections().unwrap_err();
         assert!(

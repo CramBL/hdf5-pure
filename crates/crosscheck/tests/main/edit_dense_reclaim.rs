@@ -813,7 +813,7 @@ fn free_space_manager_blocks(path: &Path) -> Vec<(u64, u64)> {
         .file_space_info()
         .unwrap()
         .unwrap()
-        .manager_addrs
+        .manager_addrs()
         .iter()
         .filter_map(|&addr| match addr {
             DecodedRelativeAddress::Defined(stored) => Some(stored),
@@ -893,7 +893,7 @@ fn manager_sections(path: &Path, manager: usize) -> Vec<(u64, u64)> {
         .file_space_info()
         .unwrap()
         .unwrap()
-        .manager_addrs[manager];
+        .manager_addrs()[manager];
     let DecodedRelativeAddress::Defined(stored) = addr else {
         return Vec::new();
     };

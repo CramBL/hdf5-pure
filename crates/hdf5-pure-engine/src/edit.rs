@@ -1126,7 +1126,7 @@ impl OpeningExtension {
             },
         };
         let info = info?.map(|(address, info)| (address.get(), info));
-        let allocations = if info.as_ref().is_some_and(|(_, info)| info.persist) {
+        let allocations = if info.as_ref().is_some_and(|(_, info)| info.persist()) {
             allocations.finish()
         } else {
             Ok(Vec::new())
@@ -1428,7 +1428,7 @@ impl WriteEngine {
             }
         }?;
         let (recovered, extension_allocations) = if policy == PersistedFreeSpacePolicy::Strict
-            && let Some((_, info)) = file_space_info.as_ref().filter(|(_, info)| info.persist)
+            && let Some((_, info)) = file_space_info.as_ref().filter(|(_, info)| info.persist())
         {
             (
                 Some(PersistedRecovery::read(
@@ -1443,8 +1443,8 @@ impl WriteEngine {
             (None, allocations.ok())
         };
         let fresh_page_boundary = if let Some((_, info)) = &file_space_info
-            && info.strategy == FileSpaceStrategy::Page
-            && !info.persist
+            && info.strategy() == FileSpaceStrategy::Page
+            && !info.persist()
         {
             let stored_eoa =
                 addresses.to_stored(PhysicalAddress::new(superblock.eof_address().get()))?;
@@ -1475,7 +1475,7 @@ impl WriteEngine {
                 addresses,
                 stored_eoa,
                 len,
-                info.page_size,
+                info.settings().page_size(),
             )?)
         } else {
             None
@@ -1681,15 +1681,17 @@ impl WriteEngine {
             }
             return Ok(());
         };
-        let threshold = ByteLength::new(info.threshold);
-        let mut space = SessionSpace::from_strategy(Some(info.strategy), threshold, info.page_size);
-        if (info.strategy == FileSpaceStrategy::Aggr || info.strategy == FileSpaceStrategy::FsmAggr)
+        let page_size = info.settings().page_size();
+        let threshold = ByteLength::new(info.threshold());
+        let mut space = SessionSpace::from_strategy(Some(info.strategy()), threshold, page_size);
+        if (info.strategy() == FileSpaceStrategy::Aggr
+            || info.strategy() == FileSpaceStrategy::FsmAggr)
             && let Ok(eoa) = self.end_of_allocation()
         {
             self.aggregation = Some(AggregateSpace::new(eoa));
         }
         let paged = space.is_paged();
-        if !info.persist || !space.is_enabled() {
+        if !info.persist() || !space.is_enabled() {
             self.space = space;
             return Ok(());
         }
@@ -1706,7 +1708,7 @@ impl WriteEngine {
             RelativeAddress,
             Result<PersistedSections, FormatError>,
         )> = info
-            .manager_addrs
+            .manager_addrs()
             .iter()
             .enumerate()
             .filter_map(|(slot, &m)| match m {
@@ -1719,7 +1721,7 @@ impl WriteEngine {
                     &[DecodedRelativeAddress::Defined(addr)],
                 );
                 (
-                    free_space_manager::manager_kind(info.strategy, slot),
+                    free_space_manager::manager_kind(info.strategy(), slot),
                     addr,
                     read,
                 )
@@ -1755,7 +1757,7 @@ impl WriteEngine {
                     prev_end = extent.end();
                     true
                 });
-                space = Self::recovered_space(info.strategy, threshold, info.page_size, admitted)?;
+                space = Self::recovered_space(info.strategy(), threshold, page_size, admitted)?;
             }
         } else if let Ok(mut sections) = managers.iter().try_fold(
             Vec::new(),
@@ -1774,7 +1776,7 @@ impl WriteEngine {
                 prev_end = extent.end();
                 Some((Some(ManagerKind::Flat), extent))
             });
-            space = Self::recovered_space(info.strategy, threshold, info.page_size, admitted)?;
+            space = Self::recovered_space(info.strategy(), threshold, page_size, admitted)?;
         }
 
         let mut old_blocks = Vec::new();
@@ -1796,9 +1798,9 @@ impl WriteEngine {
 
         self.space = space;
         self.persist = Some(PersistState {
-            strategy: info.strategy,
+            strategy: info.strategy(),
             threshold,
-            page_size: info.page_size,
+            page_size,
             old_blocks,
         });
         Ok(())
@@ -1841,7 +1843,7 @@ impl WriteEngine {
                     FreeExtent::new(section.address(), ByteLength::new(section.length().get()))
                         .map(|extent| {
                             (
-                                free_space_manager::manager_kind(info.strategy, manager.slot()),
+                                free_space_manager::manager_kind(info.strategy(), manager.slot()),
                                 extent,
                             )
                         })
@@ -1854,13 +1856,14 @@ impl WriteEngine {
             })
             .collect::<Result<Vec<_>, _>>()?;
         tagged.sort_unstable_by_key(|(_, extent)| extent.start());
-        let threshold = ByteLength::new(info.threshold);
-        let space = Self::recovered_space(info.strategy, threshold, info.page_size, tagged)?;
+        let page_size = info.settings().page_size();
+        let threshold = ByteLength::new(info.threshold());
+        let space = Self::recovered_space(info.strategy(), threshold, page_size, tagged)?;
         self.space = space;
         self.persist = Some(PersistState {
-            strategy: info.strategy,
+            strategy: info.strategy(),
             threshold,
-            page_size: info.page_size,
+            page_size,
             old_blocks,
         });
         Ok(())

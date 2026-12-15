@@ -366,7 +366,7 @@ fn public_file_space_queries_observe_publication_after_opening() {
     file.root().delete("remove").unwrap();
     file.commit().unwrap();
     let after = file.file_space_info().unwrap().unwrap();
-    assert_ne!(before.manager_addrs, after.manager_addrs);
+    assert_ne!(before.manager_addrs(), after.manager_addrs());
     let bytes = file.disk_bytes().unwrap();
     assert_eq!(
         File::from_bytes(bytes).unwrap().file_space_info().unwrap(),
@@ -589,7 +589,7 @@ impl Fixture {
         let original = File::from_bytes(bytes.clone()).unwrap();
         let mut block = original.superblock().clone();
         let widths = original.inner.widths;
-        let mut info = original.file_space_info().unwrap().unwrap();
+        let info = original.file_space_info().unwrap().unwrap();
         let table = sohm::table(
             &[sohm::Index {
                 kind: sohm::Kind::LIST,
@@ -612,9 +612,10 @@ impl Fixture {
                 .unwrap(),
         );
         let end = pieces.last().map(|(at, bytes)| at + bytes.len()).unwrap();
-        info.eoa_pre_fsm = Some(DecodedRelativeAddress::Defined(RelativeAddress::new(
-            u64::try_from(end).unwrap(),
-        )));
+        let mut fields = hdf5_pure_core::__private::FileSpaceInfoFields::from(info);
+        fields.version_1.as_mut().unwrap().eoa_pre_fsm =
+            DecodedRelativeAddress::Defined(RelativeAddress::new(u64::try_from(end).unwrap()));
+        let info = fields.build();
         let pieces = Self::pieces(
             version,
             chunks,

@@ -35,6 +35,7 @@ use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::FileSpaceInfoFields;
+use hdf5_pure_core::__private::FileSpaceInfoVersion1Fields;
 use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::OffsetWidth;
@@ -248,8 +249,8 @@ fn c_written_fixed_width_root_updates_reach_stable_physical_length(
                 .file_space_info()
                 .unwrap()
                 .unwrap()
-                .manager_addrs
-                .clone(),
+                .manager_addrs()
+                .to_vec(),
         );
         drop(reopened);
         FreeSpaceOracleCheckpoint::observe(&path, "root-reclamation", "updated")
@@ -331,7 +332,7 @@ fn replacing_a_native_root_attribute_preserves_the_aliased_root_and_its_heap() {
     let file = File::open_rw(&path).unwrap();
     let info = file.file_space_info().unwrap().unwrap();
     assert_eq!(
-        (info.strategy, info.persist, info.threshold),
+        (info.strategy(), info.persist(), info.threshold()),
         (FileSpaceStrategy::FsmAggr, true, u64::MAX)
     );
     assert_eq!(file.reusable_free_sections().unwrap().section_count(), 0);
@@ -614,7 +615,7 @@ fn created_page_tail_survives_reference_library_mutation(
     let file = File::open(&path).unwrap();
     if !c_created && page == 512 && attribute_len == 18 && (raw_len == 511 || raw_len == 513) {
         assert_eq!(
-            file.file_space_info().unwrap().unwrap().manager_addrs[0],
+            file.file_space_info().unwrap().unwrap().manager_addrs()[0],
             hdf5_pure::DecodedRelativeAddress::Undefined
         );
         let pages = if raw_len == 511 { 2 } else { 3 };
@@ -974,10 +975,10 @@ fn paged_manager_capacity_survives_reference_library_mutation(
         [13; 100]
     );
     assert_eq!(
-        file.file_space_info().unwrap().unwrap().strategy,
+        file.file_space_info().unwrap().unwrap().strategy(),
         FileSpaceStrategy::Page
     );
-    assert!(file.file_space_info().unwrap().unwrap().persist);
+    assert!(file.file_space_info().unwrap().unwrap().persist());
     file.close().unwrap();
 }
 
@@ -1291,8 +1292,17 @@ fn assert_header_reclamation_state(
         file.dataset("anchor").unwrap().read_i32().unwrap(),
         vec![
             31;
-            usize::try_from(file.file_space_info().unwrap().unwrap().page_size.get() / 4 + 1)
-                .unwrap()
+            usize::try_from(
+                file.file_space_info()
+                    .unwrap()
+                    .unwrap()
+                    .page_size()
+                    .unwrap()
+                    .get()
+                    / 4
+                    + 1
+            )
+            .unwrap()
         ]
     );
     if !matches!(action, HeaderReclamation::UnlinkDataset) {
@@ -1308,7 +1318,13 @@ fn assert_header_reclamation_state(
 }
 
 fn assert_rust_header_survivors(file: &File, action: HeaderReclamation, keep: i32) {
-    let page = file.file_space_info().unwrap().unwrap().page_size.get();
+    let page = file
+        .file_space_info()
+        .unwrap()
+        .unwrap()
+        .page_size()
+        .unwrap()
+        .get();
     assert_eq!(
         file.dataset("keep").unwrap().read_i32().unwrap(),
         [keep; 64]
@@ -1595,10 +1611,10 @@ fn assert_pure_page_edit(
         0
     );
     let info = file.file_space_info().unwrap().unwrap();
-    assert_eq!(info.strategy, FileSpaceStrategy::Page);
-    assert_eq!(info.page_size.get(), page_size);
-    assert!(!info.persist);
-    assert!(info.manager_addrs.is_empty());
+    assert_eq!(info.strategy(), FileSpaceStrategy::Page);
+    assert_eq!(info.page_size().unwrap().get(), page_size);
+    assert!(!info.persist());
+    assert!(info.manager_addrs().is_empty());
     assert_eq!(file.persisted_free_sections().unwrap(), None);
     assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [7; 64]);
     assert_eq!(file.dataset("alias").unwrap().read_u8().unwrap(), [7; 64]);
@@ -1789,12 +1805,17 @@ fn recorded_settings_are_equivalent_for_rust_and_libhdf5_files(
     assert_eq!(file.file_space_settings().unwrap(), Some(expected));
     let info = file.file_space_info().unwrap().unwrap();
     assert_eq!(
-        (info.strategy, info.persist, info.threshold, info.page_size),
+        (
+            info.strategy(),
+            info.persist(),
+            info.threshold(),
+            info.page_size()
+        ),
         (
             expected.strategy(),
             expected.persist(),
             expected.threshold(),
-            expected.page_size()
+            Some(expected.page_size())
         )
     );
     assert_eq!(file.dataset("data").unwrap().read_i32().unwrap(), [1, 2, 3]);
@@ -1911,8 +1932,8 @@ fn reads_the_page_size_libhdf5_writes(#[case] paged: bool, #[case] page_size: Fi
             .unwrap()
             .file_space_info()
             .unwrap()
-            .map(|info| info.page_size),
-        Some(page_size)
+            .map(|info| info.page_size()),
+        Some(Some(page_size))
     );
 }
 
@@ -1964,7 +1985,7 @@ fn we_read_c_library_persisted_free_space() {
             .map(|settings| settings.strategy()),
         Some(FileSpaceStrategy::FsmAggr)
     );
-    assert!(f.file_space_info().unwrap().unwrap().persist);
+    assert!(f.file_space_info().unwrap().unwrap().persist());
 
     let free = f.persisted_free_sections().unwrap().unwrap();
     assert!(
@@ -2232,7 +2253,7 @@ fn c_library_reads_managers_we_placed_mid_file() {
         .file_space_info()
         .unwrap()
         .expect("a persisting file records its managers")
-        .manager_addrs
+        .manager_addrs()
         .iter()
         .filter_map(|&a| match a {
             hdf5_pure::DecodedRelativeAddress::Defined(stored) => Some(stored.get()),
@@ -2499,24 +2520,24 @@ fn the_serializer_writes_the_message_libhdf5_writes_at_the_widths_of_its_file(
     let info = file.file_space_info().unwrap().unwrap();
     assert_eq!(
         (
-            info.strategy,
-            info.persist,
-            info.threshold,
-            info.page_size,
-            info.page_end_meta_threshold,
-            info.manager_addrs.len(),
+            info.strategy(),
+            info.persist(),
+            info.threshold(),
+            info.page_size(),
+            info.page_end_meta_threshold(),
+            info.manager_addrs().len(),
         ),
         (
             FileSpaceStrategy::FsmAggr,
             true,
             1,
-            FileSpacePageSize::DEFAULT,
-            0,
+            Some(FileSpacePageSize::DEFAULT),
+            Some(0),
             12
         )
     );
     assert!(
-        info.manager_addrs
+        info.manager_addrs()
             .iter()
             .any(|&addr| matches!(addr, hdf5_pure::DecodedRelativeAddress::Defined(_))),
         "libhdf5 records a manager for the deleted dataset's space"
@@ -2579,8 +2600,8 @@ fn libhdf5_truncates_the_maximum_section_size_and_writes_section_sizes_as_wide_a
         .file_space_info()
         .unwrap()
         .unwrap()
-        .manager_addrs
-        .clone();
+        .manager_addrs()
+        .to_vec();
     drop(file);
     let widths = FormatWidths {
         offsets: offset_size,
@@ -2882,7 +2903,7 @@ fn the_sections_libhdf5_persists_in_an_oversized_section_list_are_read() {
         .file_space_info()
         .unwrap()
         .unwrap()
-        .manager_addrs
+        .manager_addrs()
         .iter()
         .filter_map(|&addr| match addr {
             hdf5_pure::DecodedRelativeAddress::Defined(stored) => Some(stored),
@@ -2942,7 +2963,7 @@ fn libhdf5_loads_the_managers_the_serializer_writes_at_the_widths_of_its_file(
         .file_space_info()
         .unwrap()
         .unwrap()
-        .manager_addrs
+        .manager_addrs()
         .iter()
         .filter_map(|&addr| match addr {
             hdf5_pure::DecodedRelativeAddress::Defined(stored) => Some(stored.get()),
@@ -3114,7 +3135,7 @@ fn enlarged_section_list_file(path: &Path, userblock: u64) -> (PersistedFreeSect
         .file_space_info()
         .unwrap()
         .unwrap()
-        .manager_addrs
+        .manager_addrs()
         .iter()
         .filter_map(|&addr| match addr {
             hdf5_pure::DecodedRelativeAddress::Defined(stored) => Some(stored),
@@ -3387,8 +3408,8 @@ fn deleted_dataset_manager_block(path: &std::path::Path, block: ManagerBlock) ->
         .file_space_info()
         .unwrap()
         .unwrap()
-        .manager_addrs
-        .clone();
+        .manager_addrs()
+        .to_vec();
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let bytes = std::fs::read(path).unwrap();
     let (fshd_at, header) = manager_addrs
@@ -3546,11 +3567,11 @@ fn we_read_c_library_strategy() {
         .file_space_info()
         .unwrap()
         .expect("persisted file records a strategy");
-    assert_eq!(info.strategy, FileSpaceStrategy::FsmAggr);
-    assert!(info.persist, "persist flag is read");
-    assert_eq!(info.threshold, 5);
+    assert_eq!(info.strategy(), FileSpaceStrategy::FsmAggr);
+    assert!(info.persist(), "persist flag is read");
+    assert_eq!(info.threshold(), 5);
     assert!(
-        !info.manager_addrs.is_empty(),
+        !info.manager_addrs().is_empty(),
         "a persisted file carries free-space-manager addresses"
     );
     // The data still reads correctly.
@@ -3564,9 +3585,11 @@ fn unmanaged_file_space_info(strategy: FileSpaceStrategy) -> FileSpaceInfo {
         strategy,
         persist: false,
         threshold: DEFAULT_THRESHOLD,
-        page_size: FileSpacePageSize::DEFAULT,
-        page_end_meta_threshold: 0,
-        eoa_pre_fsm: Some(hdf5_pure::DecodedRelativeAddress::Undefined),
+        version_1: Some(FileSpaceInfoVersion1Fields {
+            page_size: FileSpacePageSize::DEFAULT,
+            page_end_meta_threshold: 0,
+            eoa_pre_fsm: hdf5_pure::DecodedRelativeAddress::Undefined,
+        }),
         manager_addrs: Vec::new(),
     }
     .build()
@@ -3640,7 +3663,12 @@ fn a_version_0_strategy_reads_as_libhdf5_maps_it(
     };
     assert_eq!(
         f.file_space_info().unwrap(),
-        Some(version_0_mapped(strategy, false, threshold, Vec::new()))
+        Some(version_0_file_space_info(
+            strategy,
+            false,
+            threshold,
+            Vec::new()
+        ))
     );
     assert_eq!(
         f.file_space_settings().unwrap(),
@@ -3699,7 +3727,7 @@ fn assert_version_0_free_space_reads_as_libhdf5_reads_it(
     drop(f);
     let f = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
     let (version_0_managers, _) = version_1
-        .manager_addrs
+        .manager_addrs()
         .split_at(file_space_info::VERSION_0_MANAGERS);
     let settings = Some(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true));
     assert_eq!(f.file_space_settings().unwrap(), settings);
@@ -3711,7 +3739,7 @@ fn assert_version_0_free_space_reads_as_libhdf5_reads_it(
     );
     assert_eq!(
         f.file_space_info().unwrap(),
-        Some(version_0_mapped(
+        Some(version_0_file_space_info(
             FileSpaceStrategy::FsmAggr,
             true,
             1,
@@ -4226,7 +4254,7 @@ fn rewrite_as_version_0(path: &Path, widths: Widths, undefined: u64) -> FileSpac
         .unwrap()
         .unwrap();
     let (version_0_managers, unused) = version_1
-        .manager_addrs
+        .manager_addrs()
         .split_at(file_space_info::VERSION_0_MANAGERS);
     assert_eq!(
         unused,
@@ -4246,7 +4274,7 @@ fn rewrite_as_version_0(path: &Path, widths: Widths, undefined: u64) -> FileSpac
         &file_space_info::version_0(
             widths,
             file_space_info::ALL_PERSIST,
-            version_1.threshold,
+            version_1.threshold(),
             &v0_raw_managers,
         ),
     );
@@ -4264,8 +4292,8 @@ fn extension_addr(path: &Path) -> u64 {
         .get()
 }
 
-/// Returns the fields of version 1 that a version 0 message maps to.
-fn version_0_mapped(
+/// Returns the [`FileSpaceInfo`] expected from parsing a version 0 message.
+fn version_0_file_space_info(
     strategy: FileSpaceStrategy,
     persist: bool,
     threshold: u64,
@@ -4275,9 +4303,7 @@ fn version_0_mapped(
         strategy,
         persist,
         threshold,
-        page_size: FileSpacePageSize::DEFAULT,
-        page_end_meta_threshold: 0,
-        eoa_pre_fsm: None,
+        version_1: None,
         manager_addrs,
     }
     .build()
@@ -5597,8 +5623,8 @@ fn a_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocation_for
         let file = File::open(&path).unwrap();
         let info = file.file_space_info().unwrap().unwrap();
         (
-            info.eoa_pre_fsm,
-            info.manager_addrs.clone(),
+            info.eoa_pre_fsm(),
+            info.manager_addrs().to_vec(),
             file.persisted_free_sections().unwrap().unwrap(),
             file.superblock().eof_address().get(),
         )
@@ -5948,8 +5974,8 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
         let file = File::open(&path).unwrap();
         let info = file.file_space_info().unwrap().unwrap();
         let result = (
-            info.eoa_pre_fsm,
-            info.manager_addrs.clone(),
+            info.eoa_pre_fsm(),
+            info.manager_addrs().to_vec(),
             file.persisted_free_sections().unwrap().unwrap(),
             file.superblock().eof_address().get(),
         );

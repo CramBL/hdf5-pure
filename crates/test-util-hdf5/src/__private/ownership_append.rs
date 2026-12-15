@@ -104,7 +104,13 @@ impl Fixture {
         if incompressible && filtered {
             let original = std::fs::read(path).unwrap();
             let pure = File::open(path).unwrap();
-            let page = pure.file_space_info().unwrap().unwrap().page_size.get();
+            let page = pure
+                .file_space_info()
+                .unwrap()
+                .unwrap()
+                .page_size()
+                .unwrap()
+                .get();
             let report = pure.persisted_free_sections().unwrap().unwrap();
             assert!(report.managers().iter().any(|manager| {
                 manager.role() == FreeSpaceManagerRole::PageLargeGeneric

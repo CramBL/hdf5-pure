@@ -48,7 +48,7 @@ fn hdf5_pure_writes_no_free_space_manager_under_aggr_or_none(
     let file = File::open(&path).unwrap();
     let info = file.file_space_info().unwrap().unwrap();
     assert_eq!(
-        (info.strategy, info.persist, info.manager_addrs.as_slice()),
+        (info.strategy(), info.persist(), info.manager_addrs()),
         (strategy, false, [].as_slice())
     );
     assert_eq!(file.persisted_free_sections().unwrap(), None);

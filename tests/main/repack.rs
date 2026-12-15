@@ -771,7 +771,7 @@ fn output_settings_follow_the_override_then_source_then_builder_default(
                 .file_space_info()
                 .unwrap()
                 .unwrap()
-                .manager_addrs
+                .manager_addrs()
                 .is_empty()
         );
         assert_eq!(output.persisted_free_sections().unwrap(), None);
