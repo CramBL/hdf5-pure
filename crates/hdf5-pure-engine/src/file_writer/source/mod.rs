@@ -43,8 +43,6 @@ use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::write;
-#[cfg(feature = "fs")]
-use hdf5_pure_fs::__private::DeferredFileWriter;
 use hdf5_pure_io::__private::ByteWriter;
 use hdf5_pure_io::__private::EmissionError;
 #[cfg(feature = "std")]
@@ -67,6 +65,8 @@ use crate::chunked_write::VerbatimPayload;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::file_allocation::FileAllocation;
+#[cfg(feature = "fs")]
+use crate::file_output::FileOutput;
 use crate::file_space_info;
 use crate::file_space_info::DEFAULT_THRESHOLD;
 use crate::file_space_info::FileSpaceStrategy;
@@ -776,14 +776,24 @@ impl<S: ObjectSource> Plan<S> {
         }
     }
 
-    /// Writes the plan to `path`, creating the file on the first output write.
+    /// Writes the plan to `path`, replacing any file there.
+    ///
+    /// Opens, locks, and truncates `path` when the first byte is ready, so a failure before output
+    /// leaves an existing file unchanged. A failure after the truncation leaves a partial file.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Self::finish_to`]. An emission failure can leave a partial file.
+    /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock on `path`,
+    /// [`Error::Io`] for other storage errors, or the source and format errors of
+    /// [`Self::finish_to_writer`].
     #[cfg(feature = "fs")]
     pub fn write(self, path: impl AsRef<Path>) -> Result<(), Error> {
-        self.finish_to(DeferredFileWriter::new(path.as_ref()))
+        let mut output = FileOutput::new(path.as_ref());
+        self.finish_to_writer(&mut output)
+            .map_err(|error| match error {
+                SourceEmissionError::Source(error) | SourceEmissionError::Writer(error) => error,
+            })?;
+        output.finish()
     }
 
     /// Writes planned regions to `writer` through a buffered [`Write`] sink.

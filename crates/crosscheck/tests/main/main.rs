@@ -122,6 +122,7 @@ mod object_header;
 mod object_header_padding;
 mod object_path;
 mod opaque_tags;
+mod overwrite;
 mod owned_append;
 mod owned_swmr;
 mod page_buffer;

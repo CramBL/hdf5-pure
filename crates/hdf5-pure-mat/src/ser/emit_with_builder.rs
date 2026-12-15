@@ -5,21 +5,14 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
-#[cfg(feature = "fs")]
-use std::fs::File;
 #[cfg(feature = "std")]
 use std::io::Write;
 #[cfg(feature = "fs")]
 use std::path::Path;
 
-#[cfg(feature = "fs")]
-use hdf5_pure_engine::LibVer;
-
 use super::value::{Leaf, Value};
 use crate::builder::{CellWriter, MatBuilder, StructWriter};
 use crate::error::MatError;
-#[cfg(feature = "fs")]
-use crate::options::Compression;
 use crate::options::{Options, StringClass};
 use crate::transpose;
 use crate::value::{ComplexVec, NumVec, ScalarNum};
@@ -41,17 +34,12 @@ pub(crate) fn emit_file_with_options_to<W: Write>(
 }
 
 #[cfg(feature = "fs")]
-pub(crate) fn emit_file_with_options_to_file<P: AsRef<Path>>(
+pub(crate) fn emit_file_with_options_to_path(
     fields: Vec<(String, Value)>,
     options: &Options,
-    path: P,
+    path: &Path,
 ) -> Result<(), MatError> {
-    if options.compression() != Compression::None && options.libver() < LibVer::V110 {
-        return Err(MatError::CompressionNeedsNewerFormat);
-    }
-    let builder = build_with_options(fields, options)?;
-    let file = File::create(path).map_err(MatError::Io)?;
-    builder.finish_to(file)
+    build_with_options(fields, options)?.write(path)
 }
 
 fn build_with_options(

@@ -295,7 +295,7 @@ Set the budget generously. [The metadata cache](crate::FileAccessProperties#the-
 
 ## Writing without buffering
 
-[`FileBuilder::finish()`](crate::FileBuilder::finish) returns the assembled file, so writing an N-byte file costs N bytes of output on top of whatever the data already cost. [`FileBuilder::finish_to(w)`](crate::FileBuilder::finish_to) writes the same bytes onto any `io::Write` instead, and [`FileBuilder::write(path)`](crate::FileBuilder::write) is [`finish_to`](crate::FileBuilder::finish_to) onto a file.
+[`FileBuilder::finish()`](crate::FileBuilder::finish) returns the assembled file, so writing an N-byte file costs N bytes of output on top of whatever the data already cost. [`FileBuilder::finish_to(w)`](crate::FileBuilder::finish_to) writes the same bytes onto any `io::Write` instead, and [`FileBuilder::write(path)`](crate::FileBuilder::write) writes the same bytes to a file that it replaces.
 
 ```rust
 use hdf5_pure::FileBuilder;
@@ -311,7 +311,7 @@ builder.finish_to(&mut sink)?;
 
 This works because the writer computes every object's address (object headers, data blocks, indexes) *before* it emits a byte, then writes the file in ascending-address order. It never seeks back to patch an address, which is what a backpatching writer would have to do. So the destination can be anything that accepts bytes forward-only: a socket, a pipe, a compressing wrapper, a hash. Both are the same internal assembly pass against different sinks, a `Vec<u8>` for [`finish`](crate::FileBuilder::finish) and the caller's writer for [`finish_to`](crate::FileBuilder::finish_to), so they are byte-identical by construction.
 
-**A failure partway through leaves whatever was already written on the sink.** With a non-seekable destination there is nothing to roll back, so a caller who needs all-or-nothing writes to a temporary path and renames on success.
+**A failure partway through leaves whatever was already written on the sink.** With a non-seekable destination there is nothing to roll back. [`write`](crate::FileBuilder::write) locks its file and truncates it before the first byte, so a failure leaves a partial file in place of the previous contents.
 
 ### Userblock content
 

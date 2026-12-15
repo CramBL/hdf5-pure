@@ -9,6 +9,8 @@
 //! SWMR writer can publish appends to concurrent readers, including on Windows, where a file
 //! lock blocks reads through other handles.
 //!
+//! A writer of a whole file locks its destination before it truncates it.
+//!
 //! `File::clear_status_flags` clears flags left by an interrupted ordinary or SWMR
 //! writer, including a page-buffered session. The caller must ensure that the writer has
 //! stopped, since the exclusive-lock attempt cannot exclude a live SWMR writer.
@@ -37,7 +39,8 @@ use hdf5_pure_metadata::__private::superblock::{self, LocatedSuperblock};
 
 use crate::error::Error;
 
-/// Policy for OS advisory file locking when opening a file for editing.
+/// Policy for OS advisory file locking when opening a file for editing or creating one with
+/// `File::create_with_options`.
 ///
 /// The default is [`FileLocking::Enabled`]. The `HDF5_USE_FILE_LOCKING`
 /// environment variable, when set to a recognized value, overrides this
@@ -57,6 +60,8 @@ pub enum FileLocking {
     /// that locking is unavailable (e.g. some NFS / network mounts). A lock held
     /// by another process still fails the open. Mirrors the reference library's
     /// `BEST_EFFORT` / `ignore_disabled_locks`.
+    ///
+    /// `FileBuilder::write`, `repack`, `repack_to_path`, and the MAT file writers use it.
     BestEffort,
 }
 

@@ -14,8 +14,6 @@ use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::AttributeMessage;
-#[cfg(feature = "fs")]
-use hdf5_pure_fs::__private::DeferredFileWriter;
 use hdf5_pure_io::__private::ByteWriter;
 use hdf5_pure_io::__private::EmissionError;
 #[cfg(feature = "std")]
@@ -23,6 +21,8 @@ use hdf5_pure_io::__private::IoWriter;
 
 use crate::error::{Error, FormatError};
 use crate::file_create_properties::FileCreateProperties;
+#[cfg(feature = "fs")]
+use crate::file_output::FileOutput;
 use crate::file_writer::FileWriter as FormatWriter;
 use crate::libver::LibVer;
 use crate::object_path::ObjectTarget;
@@ -410,8 +410,7 @@ impl FileBuilder {
     /// and supplied dataset buffers during layout planning.
     ///
     /// The writer plans addresses before output and writes forward without seeking. On failure,
-    /// bytes already written remain in the sink. For atomic replacement, write to a temporary
-    /// path and rename it after successful output.
+    /// bytes already written remain in the sink.
     ///
     /// # Errors
     ///
@@ -444,20 +443,32 @@ impl FileBuilder {
         writer.into_inner().flush().map_err(Error::Io)
     }
 
-    /// Serializes the file to `path`.
+    /// Serializes the file to `path`, replacing any file there.
     ///
-    /// The writer creates `path` when the first byte is ready. A rejection before output,
-    /// including incompatible format bounds or userblock settings, leaves an existing file
-    /// at `path` unchanged. Later failures can leave partial output, as
-    /// [`finish_to`](Self::finish_to) describes.
+    /// The writer opens `path` when the first byte is ready, takes an exclusive lock on it, and
+    /// then truncates it. A rejection before output, including incompatible format bounds or
+    /// userblock settings, or a lock that another handle holds, leaves an existing file at `path`
+    /// unchanged. A failure after the truncation leaves a partial file and loses the previous
+    /// contents, as [`finish_to`](Self::finish_to) describes.
+    ///
+    /// The `HDF5_USE_FILE_LOCKING` environment variable applies as
+    /// [`FileLocking`](crate::FileLocking) describes. A device and a pipe are written without a
+    /// lock, and so is a file on a filesystem without locks unless the variable enables locking.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Io`] for storage errors, or [`Error::Format`] if the settings or data
-    /// are invalid.
+    /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock on `path`,
+    /// [`Error::Io`] for other storage errors, or [`Error::Format`] if the settings or data are
+    /// invalid.
     #[cfg(feature = "fs")]
     pub fn write<P: AsRef<Path>>(self, path: P) -> Result<(), Error> {
-        self.finish_to(DeferredFileWriter::new(path.as_ref()))
+        let mut output = FileOutput::new(path.as_ref());
+        self.finish_to_writer(&mut output)
+            .map_err(|error| match error {
+                EmissionError::Format(error) => Error::Format(error),
+                EmissionError::Writer(error) => error,
+            })?;
+        output.finish()
     }
 }
 

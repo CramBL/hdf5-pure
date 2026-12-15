@@ -6,13 +6,13 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-#[cfg(feature = "fs")]
-use std::fs::File;
 #[cfg(feature = "std")]
 use std::io::Write;
 #[cfg(feature = "fs")]
 use std::path::Path;
 
+#[cfg(feature = "fs")]
+use hdf5_pure_engine::Error as Hdf5Error;
 use serde::ser::{Impossible, Serialize, SerializeMap, SerializeStruct, Serializer};
 
 use super::emit;
@@ -159,15 +159,19 @@ pub fn to_writer_with_options<T: Serialize + ?Sized, W: Write>(
     emit_with_builder::emit_file_with_options_to(fields, options, writer)
 }
 
-/// Serializes `value` to a MAT v7.3 file at `path` using [`Options::default`].
+/// Serializes `value` to a MAT v7.3 file at `path` using [`Options::default`], replacing any file
+/// there.
 ///
-/// Serializes `value` before creating or truncating `path`, leaving any existing file untouched
-/// if serialization fails.
+/// Serializes `value` before opening `path`, leaving any existing file untouched if serialization
+/// fails. The call then takes an exclusive lock on `path` and truncates it, so a lock that another
+/// handle holds also leaves the file untouched. A failure after the truncation leaves a partial
+/// file and loses the previous contents.
 ///
 /// # Errors
 ///
-/// Returns [`MatError::Io`] if creating `path` fails, and the same serialization and HDF5 errors
-/// as [`to_bytes`].
+/// Returns [`MatError::Io`] if opening or writing `path` fails, [`MatError::Hdf5`] with
+/// [`Error::FileLocked`](hdf5_pure_engine::Error::FileLocked) if another handle holds a
+/// conflicting lock on `path`, and the same serialization and HDF5 errors as [`to_bytes`].
 ///
 /// # Examples
 ///
@@ -194,18 +198,24 @@ pub fn to_writer_with_options<T: Serialize + ?Sized, W: Write>(
 pub fn to_file<T: Serialize + ?Sized, P: AsRef<Path>>(value: &T, path: P) -> Result<(), MatError> {
     let options = Options::default();
     let fields = value.serialize(RootSerializer::new(&options))?;
-    emit::emit_file_to(fields, create(path)?)
+    emit::emit_file_to_path(fields, path.as_ref()).map_err(unwrap_io_error)
 }
 
-/// Serializes `value` to a MAT v7.3 file at `path` configured with `options`.
+/// Serializes `value` to a MAT v7.3 file at `path` configured with `options`, replacing any file
+/// there.
 ///
-/// Completes `serde` serialization, compression-bound checks, and builder staging before creating
-/// or truncating `path`, leaving any existing file untouched if validation or serialization fails.
+/// Completes `serde` serialization, compression-bound checks, and builder staging before opening
+/// `path`, leaving any existing file untouched if validation or serialization fails. The call then
+/// takes an exclusive lock on `path` and truncates it, so a lock that another handle holds also
+/// leaves the file untouched. A failure after the truncation leaves a partial file and loses the
+/// previous contents.
 ///
 /// # Errors
 ///
-/// Returns [`MatError::Io`] if creating `path` fails, and the same serialization, configuration,
-/// and HDF5 errors as [`to_bytes_with_options`].
+/// Returns [`MatError::Io`] if opening or writing `path` fails, [`MatError::Hdf5`] with
+/// [`Error::FileLocked`](hdf5_pure_engine::Error::FileLocked) if another handle holds a
+/// conflicting lock on `path`, and the same serialization, configuration, and HDF5 errors as
+/// [`to_bytes_with_options`].
 #[cfg(feature = "fs")]
 pub fn to_file_with_options<T: Serialize + ?Sized, P: AsRef<Path>>(
     value: &T,
@@ -213,12 +223,18 @@ pub fn to_file_with_options<T: Serialize + ?Sized, P: AsRef<Path>>(
     options: &Options,
 ) -> Result<(), MatError> {
     let fields = value.serialize(RootSerializer::new(options))?;
-    emit_with_builder::emit_file_with_options_to_file(fields, options, path)
+    emit_with_builder::emit_file_with_options_to_path(fields, options, path.as_ref())
+        .map_err(unwrap_io_error)
 }
 
+/// Reports an I/O failure of the file writer as [`MatError::Io`] in place of [`MatError::Hdf5`].
 #[cfg(feature = "fs")]
-fn create<P: AsRef<Path>>(path: P) -> Result<File, MatError> {
-    File::create(path).map_err(MatError::Io)
+fn unwrap_io_error(error: MatError) -> MatError {
+    if let MatError::Hdf5(Hdf5Error::Io(error)) = error {
+        MatError::Io(error)
+    } else {
+        error
+    }
 }
 
 /// Serializer that enforces a struct, string-keyed map, `Option`, or unit root value.

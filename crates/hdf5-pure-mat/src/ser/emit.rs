@@ -9,6 +9,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 #[cfg(feature = "std")]
 use std::io::Write;
+#[cfg(feature = "fs")]
+use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::UserblockSize;
@@ -37,6 +39,11 @@ pub(crate) fn emit_file(fields: Vec<(String, Value)>) -> Result<Vec<u8>, MatErro
 #[cfg(feature = "std")]
 pub(crate) fn emit_file_to<W: Write>(fields: Vec<(String, Value)>, w: W) -> Result<(), MatError> {
     build_file(fields).finish_to(w).map_err(MatError::Hdf5)
+}
+
+#[cfg(feature = "fs")]
+pub(crate) fn emit_file_to_path(fields: Vec<(String, Value)>, path: &Path) -> Result<(), MatError> {
+    build_file(fields).write(path).map_err(MatError::Hdf5)
 }
 
 fn build_file(fields: Vec<(String, Value)>) -> FileBuilder {

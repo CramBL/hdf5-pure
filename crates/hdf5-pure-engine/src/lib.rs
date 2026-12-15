@@ -32,6 +32,8 @@ mod error;
 mod file_allocation;
 mod file_create_properties;
 mod file_lock;
+#[cfg(feature = "fs")]
+mod file_output;
 mod file_space_info;
 mod file_writer;
 mod filter_pipeline;

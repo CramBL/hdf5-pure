@@ -2,7 +2,7 @@
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
-use std::fs;
+use std::fs::OpenOptions;
 use std::path::Path;
 
 #[cfg(doc)]
@@ -10,6 +10,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_fs::__private::FileBackend;
+use hdf5_pure_io::__private::StorageBackend;
 use hdf5_pure_metadata::__private::superblock;
 
 use super::Backend;
@@ -28,6 +29,7 @@ use crate::error::Error;
 use crate::error::FormatError;
 use crate::file_create_properties::FileCreateProperties;
 use crate::file_lock::{self, OpenIntent, OpenTarget};
+use crate::file_output;
 use crate::libver::{LibVer, LibVerExt};
 #[cfg(test)]
 use crate::page_publication_failure::PagePublicationFailure;
@@ -616,13 +618,20 @@ impl File {
         file_lock::clear_status_flags_at(path.as_ref())
     }
 
-    /// Create a new, empty HDF5 file at `path` and open it for reading and
+    /// Creates a new, empty HDF5 file at `path` and opens it for reading and
     /// writing, so its contents can be built entirely through owned handles
     /// ([`Group::create_dataset`](super::Group::create_dataset)/[`create_group`](super::Group::create_group),
     /// then [`commit`](Self::commit)).
     ///
-    /// Overwrites any existing file at `path`. For an all-at-once write, use
+    /// Replaces any existing file at `path`. The call locks the file before it truncates it, so a
+    /// file that another handle holds locked is left unchanged, and a failure after the truncation
+    /// loses the previous contents. For an all-at-once write, use
     /// [`FileBuilder`](crate::FileBuilder) instead.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock on an existing file
+    /// at `path`, and the other errors of [`File::create_with_options`].
     #[doc(alias = "H5Fcreate")]
     pub fn create<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
         Self::create_with_options(
@@ -641,6 +650,10 @@ impl File {
     /// the handle returned (locking policy, `fsync` cadence, chunk cache). Both are values, so a
     /// layout defined once can be reused across every file an application writes.
     ///
+    /// Replaces any existing file at `path`, as [`File::create`] does. The locking policy in
+    /// `access` governs the lock the call takes before it truncates the file, and the handle
+    /// returned holds that lock.
+    ///
     /// The writer checks content and allocation against the widths in `create`. The editor
     /// preserves those widths throughout subsequent appends and commits. A file created with
     /// [`FileSpaceStrategy::Page`] and persistence enabled supports
@@ -654,7 +667,10 @@ impl File {
     /// together, such as a page buffer combined with [`SyncPolicy::Always`], nonpersistent PAGE
     /// allocation, or bounds below [`LibVer::V110`].
     /// These combinations are rejected before writing. Returns [`Error::Format`] if content or
-    /// allocation exceeds the selected widths. Other failures are the build, write, or
+    /// allocation exceeds the selected widths, or if the library-version bounds in `access` are
+    /// unsatisfiable. Returns [`Error::FileLocked`] if another handle holds a conflicting lock on
+    /// an existing file at `path`, which stays unchanged. Other failures are the build errors, the
+    /// [`Error::Io`] of opening, locking, and writing `path`, and the
     /// [`File::open_rw_with_options`] errors.
     ///
     /// # Examples
@@ -696,7 +712,7 @@ impl File {
         create: FileCreateProperties,
         access: FileAccessProperties,
     ) -> Result<Self, Error> {
-        // Reject a pair the reopen below would reject, before anything is
+        // Reject a pair the editing session below would reject, before anything is
         // written: this call promises a file *and* an open handle, and half of
         // that is worse than neither.
         if let Some(reason) = crate::edit::create_would_refuse_reopen(
@@ -706,11 +722,20 @@ impl File {
         ) {
             return Err(Error::EditUnsupported(reason));
         }
+        LibVer::resolve_writable(access.libver_bounds())?;
         let mut builder = crate::writer::FileBuilder::new();
         builder.with_create_properties(create);
         let bytes = builder.finish()?;
-        fs::write(path.as_ref(), bytes).map_err(Error::Io)?;
-        Self::open_rw_with_options(path, access)
+        let path = path.as_ref();
+        let mut file = FileBackend::from_std(file_output::open_truncated(
+            path,
+            OpenOptions::new().read(true),
+            access.locking(),
+        )?)?;
+        file.write_all_at(0, &bytes)?;
+        Ok(Self {
+            inner: Arc::new(FileInner::edit_locked(file, path, access)?),
+        })
     }
 }
 

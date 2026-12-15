@@ -1,7 +1,8 @@
 //! OS advisory file-locking behavior for the in-place editor (issue #73). Uses
 //! only hdf5-pure (no reference C library), so it runs on every target.
 //!
-//! Only `File::open_rw` takes a lock (exclusive); `File::open_swmr_writer` and the readers take
+//! `File::open_rw` and the writers of a whole file, such as `File::create` and
+//! `FileBuilder::write`, take an exclusive lock. `File::open_swmr_writer` and the readers take
 //! none. Assertions here are written to hold on both Unix (advisory `flock`) and
 //! Windows (mandatory `LockFileEx`): in particular we never read a file while an
 //! editor still holds its lock, because that read is permitted on Unix but

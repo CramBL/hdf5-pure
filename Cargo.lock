@@ -616,6 +616,7 @@ dependencies = [
  "rstest",
  "tempfile",
  "test-util",
+ "windows-sys",
 ]
 
 [[package]]

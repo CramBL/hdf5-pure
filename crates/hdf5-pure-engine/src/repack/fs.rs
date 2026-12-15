@@ -9,11 +9,12 @@ use crate::error::Error;
 use crate::error::FormatError;
 use crate::reader::File;
 
-/// Repack `src` into a new file at `dst`, applying `options`.
+/// Repacks `src` into a file at `dst`, applying `options`.
 ///
 /// Reads every object of `src` not excluded by [`RepackOptions::drop_path`] and
-/// writes them into a fresh, compact file at `dst`. On success `dst` is a normal
-/// HDF5 file holding the surviving objects, allocated under the destination file-space settings.
+/// writes them into a fresh, compact file at `dst`, replacing any file already there. On success
+/// `dst` is a normal HDF5 file holding the surviving objects, allocated under the destination
+/// file-space settings.
 ///
 /// Preserves the source's recorded effective file-space settings by default, including
 /// persistence. [`RepackOptions::with_file_space_settings`] selects a different output policy.
@@ -22,8 +23,12 @@ use crate::reader::File;
 /// Fidelity checks and destination layout planning run before output. An
 /// [`Error::RepackUnsupported`] for an object or drop path is reported before bytes are written
 /// to `dst`. The writer rereads object metadata during emission and streams eligible encoded
-/// chunks from `src`. An I/O error reading the source or writing the destination can leave a
-/// partial `dst`.
+/// chunks from `src`.
+///
+/// The writer opens `dst` when the first byte is ready, takes an exclusive lock on it, and then
+/// truncates it. An error before the first byte, or a lock that another handle holds, leaves an
+/// existing `dst` unchanged. An I/O error reading the source or writing the destination after the
+/// truncation leaves a partial `dst` and loses the previous contents.
 ///
 /// See [`Error::RepackUnsupported`] for the objects that cannot be reproduced
 /// faithfully.
@@ -48,7 +53,8 @@ use crate::reader::File;
 ///
 /// # Errors
 ///
-/// Returns [`Error::RepackUnsupported`] if an object of `src` cannot be reproduced faithfully, if
+/// Returns [`Error::FileLocked`] if another handle holds a conflicting lock on `dst`. Returns
+/// [`Error::RepackUnsupported`] if an object of `src` cannot be reproduced faithfully, if
 /// a drop path matches no link, or if, after the drop paths, an object of `src` has more than one
 /// path, through an alias or a cycle, since a repack writes each object at one path. Returns
 /// [`Error::TraversalLimitExceeded`] if `src` reaches more than 16,777,216 objects or hard links,
@@ -67,9 +73,10 @@ pub fn repack<P: AsRef<Path>, Q: AsRef<Path>>(
     super::stage(&source, options, REPACK_BUDGET)?.write(dst)
 }
 
-/// Repacks the open file `source` into a new file at `path`, applying `options`.
+/// Repacks the open file `source` into a file at `path`, applying `options`.
 ///
-/// Does what [`repack`](fn@repack) does for a source the caller has already opened.
+/// Does what [`repack`](fn@repack) does for a source the caller has already opened, replacing
+/// any file already at `path`.
 ///
 /// # Errors
 ///
