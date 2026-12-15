@@ -15,48 +15,57 @@ use hdf5_pure_format::__private::Narrow;
 ///
 /// # Errors
 ///
-/// Returns errors from [`H5Compound::datatype`] or [`require_compound_size`],
-/// or [`FormatError::DataSizeMismatch`] if [`H5Compound::encode`] writes a
-/// different number of bytes than the datatype's element size.
+/// Returns [`FormatError::ValueTooLargeForPlatform`] if the element size or total byte length
+/// exceeds `usize::MAX`, or propagates errors from [`H5Compound::datatype`] and
+/// [`H5Compound::encode`].
 pub fn encode_compound_slice<T: H5Compound>(
     values: &[T],
 ) -> Result<(Datatype, Vec<u8>), FormatError> {
-    let datatype = T::datatype()?;
-    let element_size = require_compound_size(&datatype)?.get();
-    let mut raw = Vec::with_capacity(values.len().saturating_mul(element_size));
-    for value in values {
-        let start = raw.len();
-        value.encode(&mut raw);
-        let actual = raw.len() - start;
-        if actual != element_size {
-            return Err(FormatError::DataSizeMismatch {
-                expected: element_size,
-                actual,
-            });
+    let compound = T::datatype()?;
+    let element_size = compound.size().get().to_usize()?;
+    let total_bytes = values.len().checked_mul(element_size).ok_or_else(|| {
+        FormatError::ValueTooLargeForPlatform {
+            value: (values.len() as u64).saturating_mul(u64::from(compound.size().get())),
+            target: "usize",
         }
+    })?;
+    let mut raw = vec![0u8; total_bytes];
+    for (value, slot) in values.iter().zip(raw.chunks_exact_mut(element_size)) {
+        value.encode(slot)?;
     }
-    Ok((datatype, raw))
+    Ok((Datatype::Compound(compound), raw))
 }
 
 /// Decodes packed compound element bytes into a vector of `T`.
 ///
+/// Builds one decoder through [`H5Compound::decoder`] and reuses it for every element in `raw`.
+///
 /// # Errors
 ///
-/// Returns errors from [`require_compound_size`] or [`H5Compound::decode`],
-/// or [`FormatError::DataSizeMismatch`] if `raw` contains an incomplete element.
+/// Returns [`FormatError::TypeMismatch`] if `datatype` is not [`Datatype::Compound`],
+/// [`FormatError::ValueTooLargeForPlatform`] if the element size exceeds `usize::MAX`, or
+/// [`FormatError::DataSizeMismatch`] if `raw.len()` is not a multiple of the element size.
+/// Propagates errors from [`H5Compound::decoder`] and [`H5Compound::decode`].
 pub fn decode_compound_slice<T: H5Compound>(
     datatype: &Datatype,
     raw: &[u8],
 ) -> Result<Vec<T>, FormatError> {
-    let element_size = require_compound_size(datatype)?.get();
+    let Datatype::Compound(compound) = datatype else {
+        return Err(FormatError::TypeMismatch {
+            expected: "Compound",
+            actual: "non-Compound",
+        });
+    };
+    let element_size = compound.size().get().to_usize()?;
     if !raw.len().is_multiple_of(element_size) {
         return Err(FormatError::DataSizeMismatch {
             expected: element_size,
             actual: raw.len(),
         });
     }
+    let decoder = T::decoder(compound)?;
     raw.chunks_exact(element_size)
-        .map(|bytes| T::decode(datatype, bytes))
+        .map(|bytes| T::decode(&decoder, bytes))
         .collect()
 }
 
@@ -188,8 +197,11 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
     use core::mem;
+    use core::sync::atomic::{AtomicUsize, Ordering};
 
-    use hdf5_pure_core::{Datatype, FixedPointType, FormatError, H5Compound};
+    use hdf5_pure_core::{
+        CompoundType, Datatype, FixedPointType, FormatError, H5Compound, H5CompoundField,
+    };
 
     use crate::compound::{self, ComplexComponent};
 
@@ -213,49 +225,79 @@ mod tests {
     }
 
     #[test]
-    fn encode_slice_rejects_non_compound_datatype() {
-        struct NonCompound;
-        impl H5Compound for NonCompound {
-            fn datatype() -> Result<Datatype, FormatError> {
-                Ok(Datatype::FixedPoint(FixedPointType::i32()))
+    fn encode_slice_propagates_encode_error() {
+        struct FailingEncoder;
+        impl H5Compound for FailingEncoder {
+            type Decoder = ();
+
+            fn datatype() -> Result<CompoundType, FormatError> {
+                <(i32, i32) as H5Compound>::datatype()
             }
-            fn encode(&self, _output: &mut Vec<u8>) {}
-            fn decode(_datatype: &Datatype, _bytes: &[u8]) -> Result<Self, FormatError> {
+
+            fn decoder(_datatype: &CompoundType) -> Result<Self::Decoder, FormatError> {
+                Ok(())
+            }
+
+            fn encode(&self, output: &mut [u8]) -> Result<(), FormatError> {
+                Err(FormatError::DataSizeMismatch {
+                    expected: output.len() + 1,
+                    actual: output.len(),
+                })
+            }
+
+            fn decode(_decoder: &Self::Decoder, _bytes: &[u8]) -> Result<Self, FormatError> {
                 Ok(Self)
             }
         }
 
         assert_eq!(
-            compound::encode_compound_slice(&[NonCompound]).unwrap_err(),
-            FormatError::TypeMismatch {
-                expected: "Compound",
-                actual: "non-Compound",
+            compound::encode_compound_slice(&[FailingEncoder]).unwrap_err(),
+            FormatError::DataSizeMismatch {
+                expected: 9,
+                actual: 8,
             }
         );
     }
 
     #[test]
-    fn encode_slice_rejects_element_length_mismatch() {
-        struct ShortEncoder;
-        impl H5Compound for ShortEncoder {
-            fn datatype() -> Result<Datatype, FormatError> {
-                <(i32, i32)>::datatype()
+    fn decode_slice_constructs_decoder_once_across_elements() {
+        static DECODER_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+        struct CountingRecord(i32);
+        impl H5Compound for CountingRecord {
+            type Decoder = <i32 as H5CompoundField>::Decoder;
+
+            fn datatype() -> Result<CompoundType, FormatError> {
+                <(i32,) as H5Compound>::datatype()
             }
-            fn encode(&self, output: &mut Vec<u8>) {
-                output.extend_from_slice(&[1, 2, 3]);
+
+            fn decoder(datatype: &CompoundType) -> Result<Self::Decoder, FormatError> {
+                DECODER_CALLS.fetch_add(1, Ordering::Relaxed);
+                i32::field_decoder(datatype.members()[0].datatype())
             }
-            fn decode(_datatype: &Datatype, _bytes: &[u8]) -> Result<Self, FormatError> {
-                Ok(Self)
+
+            fn encode(&self, output: &mut [u8]) -> Result<(), FormatError> {
+                self.0.encode_field(output)
+            }
+
+            fn decode(decoder: &Self::Decoder, bytes: &[u8]) -> Result<Self, FormatError> {
+                Ok(Self(i32::decode_field(decoder, bytes)?))
             }
         }
 
+        let (datatype, raw) = compound::encode_compound_slice(&[
+            CountingRecord(1),
+            CountingRecord(2),
+            CountingRecord(3),
+        ])
+        .unwrap();
+        DECODER_CALLS.store(0, Ordering::Relaxed);
+        let decoded = compound::decode_compound_slice::<CountingRecord>(&datatype, &raw).unwrap();
         assert_eq!(
-            compound::encode_compound_slice(&[ShortEncoder]).unwrap_err(),
-            FormatError::DataSizeMismatch {
-                expected: 8,
-                actual: 3,
-            }
+            decoded.iter().map(|record| record.0).collect::<Vec<_>>(),
+            vec![1, 2, 3]
         );
+        assert_eq!(DECODER_CALLS.load(Ordering::Relaxed), 1);
     }
 
     #[test]
@@ -272,7 +314,7 @@ mod tests {
             }
         );
 
-        let datatype = <(i32, i16)>::datatype().unwrap();
+        let datatype = Datatype::from(<(i32, i16) as H5Compound>::datatype().unwrap());
         assert_eq!(
             compound::decode_compound_slice::<(i32, i16)>(&datatype, &[0; 7]).unwrap_err(),
             FormatError::DataSizeMismatch {
