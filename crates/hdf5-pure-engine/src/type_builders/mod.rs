@@ -237,7 +237,7 @@ impl CompoundTypeBuilder {
                 offset,
                 dt,
             ));
-            offset += sz as u64;
+            offset += u64::from(sz);
         }
         let size = u32::try_from(offset).map_err(|_error| {
             FormatError::ValueTooLargeForRepresentation {
@@ -356,9 +356,7 @@ impl ExplicitCompoundTypeBuilder {
     /// Returns [`FormatError::DuplicateCompoundField`] if two names have the same bytes,
     /// [`FormatError::CompoundFieldOutOfBounds`] if a field has zero size or exceeds the
     /// total size, or [`FormatError::CompoundFieldOverlap`] if two fields overlap.
-    pub fn build(mut self) -> Result<Datatype, crate::error::FormatError> {
-        use crate::error::FormatError;
-
+    pub fn build(mut self) -> Result<Datatype, FormatError> {
         if self.size == 0 {
             return Err(FormatError::InvalidCompoundSize);
         }
@@ -367,8 +365,11 @@ impl ExplicitCompoundTypeBuilder {
         }
 
         for (index, field) in self.fields.iter().enumerate() {
-            if self.fields[..index]
-                .iter()
+            if self
+                .fields
+                .get(..index)
+                .into_iter()
+                .flatten()
                 .any(|earlier| earlier.name() == field.name())
             {
                 return Err(FormatError::DuplicateCompoundField(field.name().clone()));
@@ -392,12 +393,15 @@ impl ExplicitCompoundTypeBuilder {
         // just below, and stability preserves declaration order in that error.
         self.fields.sort_by_key(CompoundMember::byte_offset);
         for fields in self.fields.windows(2) {
-            let first_end = fields[0].byte_offset()
-                + u64::from(fields[0].datatype().stored_size(OffsetWidth::Eight)?.get());
-            if first_end > fields[1].byte_offset() {
+            let [first, second] = fields else {
+                continue;
+            };
+            let first_end = first.byte_offset()
+                + u64::from(first.datatype().stored_size(OffsetWidth::Eight)?.get());
+            if first_end > second.byte_offset() {
                 return Err(FormatError::CompoundFieldOverlap {
-                    first: fields[0].name().clone(),
-                    second: fields[1].name().clone(),
+                    first: first.name().clone(),
+                    second: second.name().clone(),
                 });
             }
         }
@@ -531,7 +535,11 @@ impl EnumTypeBuilder {
             return Err(FormatError::EnumBaseNotInteger);
         };
         let size = base_type.size().get();
-        let width = size.to_usize()?;
+        let width =
+            usize::try_from(size).map_err(|_error| FormatError::ValueTooLargeForPlatform {
+                value: u64::from(size),
+                target: "usize",
+            })?;
         let signed = base_type.layout().signed();
 
         let mut members = Vec::with_capacity(self.members.len());
