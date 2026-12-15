@@ -122,6 +122,7 @@ pub use datatype::layout::MantissaNormalization;
 pub use datatype::layout::NumericDatatypeProperty;
 pub use datatype::layout::TimeType;
 pub use datatype::member_name::DatatypeMemberName;
+pub use datatype::numeric_kind::NumericKind;
 pub use datatype::opaque::OpaqueType;
 pub use datatype::reference::ReferenceKind;
 pub use datatype::reference::ReferenceType;

@@ -10,6 +10,7 @@ pub(super) mod enumeration;
 mod formatting;
 pub(super) mod layout;
 pub(super) mod member_name;
+pub(super) mod numeric_kind;
 pub(super) mod opaque;
 pub(super) mod reference;
 pub(super) mod stored_size;
