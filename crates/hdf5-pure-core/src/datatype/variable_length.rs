@@ -16,18 +16,19 @@ use crate::FormatError;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_core::{CharacterSet, Datatype, StringPadding, VariableLengthType};
+/// use core::num::NonZeroU32;
+/// use hdf5_pure_core::{CharacterSet, Datatype, StringPadding, StringType, VariableLengthType};
 ///
-/// let element = Datatype::String {
-///     size: 1,
-///     padding: StringPadding::NullTerminate,
-///     charset: CharacterSet::Ascii,
-/// };
+/// let element = Datatype::String(StringType::new(
+///     NonZeroU32::new(1).unwrap(),
+///     StringPadding::NullTerminate,
+///     CharacterSet::Ascii,
+/// ));
 /// let sequence = VariableLengthType::sequence(element);
-/// let VariableLengthType::Sequence { element_type } = sequence else {
+/// let VariableLengthType::Sequence(sequence) = sequence else {
 ///     panic!("expected a sequence");
 /// };
-/// assert_eq!(element_type.type_size(), 1);
+/// assert_eq!(sequence.element_type().type_size(), 1);
 ///
 /// let datatype = Datatype::VariableLength(VariableLengthType::string(
 ///     StringPadding::NullTerminate,
@@ -43,10 +44,7 @@ use crate::FormatError;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum VariableLengthType {
     /// A sequence whose elements share one datatype.
-    Sequence {
-        /// The datatype of one element.
-        element_type: Box<Datatype>,
-    },
+    Sequence(VariableLengthSequenceType),
     /// A string with padding and character-set metadata.
     String(VariableLengthStringType),
 }
@@ -55,9 +53,7 @@ impl VariableLengthType {
     /// Constructs a sequence with the supplied element datatype.
     #[must_use]
     pub fn sequence(element_type: Datatype) -> Self {
-        Self::Sequence {
-            element_type: Box::new(element_type),
-        }
+        Self::Sequence(VariableLengthSequenceType::new(element_type))
     }
 
     /// Constructs a string with an unsigned one-byte integer parent datatype.
@@ -70,9 +66,36 @@ impl VariableLengthType {
     #[must_use]
     pub fn base_type(&self) -> &Datatype {
         match self {
-            Self::Sequence { element_type } => element_type,
+            Self::Sequence(sequence) => sequence.element_type(),
             Self::String(string) => string.base_type(),
         }
+    }
+}
+
+/// A variable-length sequence's element datatype.
+///
+/// The variable-length class for datatype message versions 1 through 5 is defined in "The
+/// Datatype Message" of the [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VariableLengthSequenceType {
+    element_type: Box<Datatype>,
+}
+
+impl VariableLengthSequenceType {
+    /// Constructs a variable-length sequence with the supplied element datatype.
+    #[must_use]
+    pub fn new(element_type: Datatype) -> Self {
+        Self {
+            element_type: Box::new(element_type),
+        }
+    }
+
+    /// Returns the datatype of each element in the sequence.
+    #[must_use]
+    pub fn element_type(&self) -> &Datatype {
+        &self.element_type
     }
 }
 
@@ -125,15 +148,17 @@ impl VariableLengthStringType {
     /// # Examples
     ///
     /// ```
+    /// use core::num::NonZeroU32;
     /// use hdf5_pure_core::{
-    ///     CharacterSet, Datatype, FormatError, StringPadding, VariableLengthStringType,
+    ///     CharacterSet, Datatype, FormatError, StringPadding, StringType,
+    ///     VariableLengthStringType,
     /// };
     ///
-    /// let base = Datatype::String {
-    ///     size: 1,
-    ///     padding: StringPadding::NullPad,
-    ///     charset: CharacterSet::Ascii,
-    /// };
+    /// let base = Datatype::String(StringType::new(
+    ///     NonZeroU32::new(1).unwrap(),
+    ///     StringPadding::NullPad,
+    ///     CharacterSet::Ascii,
+    /// ));
     /// let string = VariableLengthStringType::with_base_type(
     ///     StringPadding::SpacePad,
     ///     CharacterSet::Utf8,

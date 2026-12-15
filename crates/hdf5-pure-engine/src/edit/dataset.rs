@@ -2353,21 +2353,13 @@ pub(super) fn overwrite_datatypes_match(disk: &Datatype, staged: &Datatype) -> b
         {
             disk.layout() == staged.layout()
         }
-        (
-            Datatype::Compound {
-                size: disk_size,
-                members: disk_members,
-            },
-            Datatype::Compound {
-                size: staged_size,
-                members: staged_members,
-            },
-        ) => {
-            disk_size == staged_size
-                && disk_members.len() == staged_members.len()
-                && disk_members
+        (Datatype::Compound(disk), Datatype::Compound(staged)) => {
+            disk.size() == staged.size()
+                && disk.members().len() == staged.members().len()
+                && disk
+                    .members()
                     .iter()
-                    .zip(staged_members)
+                    .zip(staged.members())
                     .all(|(disk, staged)| {
                         disk.name() == staged.name()
                             && disk.byte_offset() == staged.byte_offset()
@@ -2388,25 +2380,12 @@ pub(super) fn overwrite_datatypes_match(disk: &Datatype, staged: &Datatype) -> b
                 && overwrite_datatypes_match(disk.base_type(), staged.base_type())
         }
         (
-            Datatype::VariableLength(VariableLengthType::Sequence {
-                element_type: disk_base,
-            }),
-            Datatype::VariableLength(VariableLengthType::Sequence {
-                element_type: staged_base,
-            }),
-        ) => overwrite_datatypes_match(disk_base, staged_base),
-        (
-            Datatype::Array {
-                base_type: disk_base,
-                dimensions: disk_dimensions,
-            },
-            Datatype::Array {
-                base_type: staged_base,
-                dimensions: staged_dimensions,
-            },
-        ) => {
-            disk_dimensions == staged_dimensions
-                && overwrite_datatypes_match(disk_base, staged_base)
+            Datatype::VariableLength(VariableLengthType::Sequence(disk)),
+            Datatype::VariableLength(VariableLengthType::Sequence(staged)),
+        ) => overwrite_datatypes_match(disk.element_type(), staged.element_type()),
+        (Datatype::Array(disk), Datatype::Array(staged)) => {
+            disk.dimensions() == staged.dimensions()
+                && overwrite_datatypes_match(disk.base_type(), staged.base_type())
         }
         _ => disk == staged,
     }

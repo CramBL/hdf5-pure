@@ -11,9 +11,11 @@
 //! same either way, so every assertion here is about the datatype the reader is
 //! handed — which is what decides whether the C library can convert it at all.
 
+use core::num::NonZeroU32;
 use std::collections::BTreeMap;
 
 use hdf5_pure::FixedPointType;
+use hdf5_pure::StringType;
 use hdf5_pure::VariableLengthStringType;
 use hdf5_pure::VariableLengthType;
 use hdf5_pure::{AttrValue, File, FileBuilder};
@@ -457,20 +459,22 @@ fn a_committed_datatype_attribute_stages_its_heap() {
         )
         .unwrap(),
     ));
-    let matlab = Datatype::VariableLength(VariableLengthType::sequence(Datatype::String {
-        size: 1,
-        padding: StringPadding::NullTerminate,
-        charset: CharacterSet::Ascii,
-    }));
+    let matlab = Datatype::VariableLength(VariableLengthType::sequence(Datatype::String(
+        StringType::new(
+            const { NonZeroU32::new(1).unwrap() },
+            StringPadding::NullTerminate,
+            CharacterSet::Ascii,
+        ),
+    )));
 
     // A fixed-width string under a committed datatype is the other side of the
     // same decision: it must keep taking the verbatim path, since staging a heap
     // for it would replace its padded bytes with heap references.
-    let fixed = Datatype::String {
-        size: 6,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Ascii,
-    };
+    let fixed = Datatype::String(StringType::new(
+        const { NonZeroU32::new(6).unwrap() },
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ));
 
     let mut b = FileBuilder::new();
     b.commit_datatype("vlstr", standard);

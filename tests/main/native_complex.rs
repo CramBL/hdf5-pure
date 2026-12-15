@@ -1,8 +1,8 @@
 use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::{
-    AttrValue, ComplexType, CompoundTypeBuilder, DType, Datatype, DatatypeByteOrder, Error, File,
-    FileAccessProperties, FileBuilder, FloatingPointType, FormatError, Layout, LibVer, MaxExtent,
-    MessageType, RepackOptions, VariableLengthType,
+    ArrayType, AttrValue, ComplexType, CompoundTypeBuilder, DType, Datatype, DatatypeByteOrder,
+    Error, File, FileAccessProperties, FileBuilder, FloatingPointType, FormatError, Layout, LibVer,
+    MaxExtent, MessageType, RepackOptions, VariableLengthType,
 };
 use hdf5_pure_format::__private::{AccessMode, AttributeContext, FormatWidths, read};
 use rstest::rstest;
@@ -649,10 +649,7 @@ fn datatype(component: Component, container: Container) -> Datatype {
     let native = Datatype::Complex(ComplexType::new(component).unwrap());
     match container {
         Container::Native => native,
-        Container::Array => Datatype::Array {
-            base_type: Box::new(native),
-            dimensions: vec![2],
-        },
+        Container::Array => Datatype::Array(ArrayType::new(native, vec![2]).unwrap()),
         Container::Compound => CompoundTypeBuilder::with_size(native.type_size())
             .field("value", 0, native)
             .build()

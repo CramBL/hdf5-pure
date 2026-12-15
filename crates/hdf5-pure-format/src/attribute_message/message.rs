@@ -29,7 +29,7 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// datatype is not equal to one that encodes the same datatype.
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attribute
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AttributeMessage {
     /// The attribute's name, without the null terminator the message stores.
     pub name: String,
@@ -145,8 +145,9 @@ impl AttributeMessage {
     /// end of the datatype field:
     ///
     /// ```
+    /// use core::num::NonZeroU32;
     /// use hdf5_pure_format::{__private as format, Dataspace, Datatype, FormatError, LengthWidth,
-    ///     MessageType, OffsetWidth, ReferenceType};
+    ///     MessageType, OffsetWidth, ReferenceKind, ReferenceType};
     /// use format::Encode;
     ///
     /// struct InlineOnly;
@@ -158,7 +159,10 @@ impl AttributeMessage {
     ///     }
     /// }
     ///
-    /// let datatype = Datatype::Reference { size: 8, ref_type: ReferenceType::Object };
+    /// let datatype = Datatype::Reference(ReferenceType::new(
+    ///     NonZeroU32::new(8).unwrap(),
+    ///     ReferenceKind::Object,
+    /// ));
     /// let attribute = format::AttributeMessage {
     ///     name: "target".into(),
     ///     datatype: datatype.clone(),
@@ -315,16 +319,20 @@ impl<'a> AttributeContext<'a> {
     /// cut at the end of the datatype field:
     ///
     /// ```
+    /// use core::num::NonZeroU32;
     /// use hdf5_pure_format::{
     ///     __private as format, Dataspace, Datatype, FormatError, LengthWidth, OffsetWidth,
-    ///     ReferenceType,
+    ///     ReferenceKind, ReferenceType,
     /// };
     /// use format::{AttributeContext, DecodePrefix, Encode, read};
     ///
     /// let widths = format::FormatWidths { offsets: OffsetWidth::Two, lengths: LengthWidth::Four };
     /// let attribute = format::AttributeMessage {
     ///     name: "target".into(),
-    ///     datatype: Datatype::Reference { size: 8, ref_type: ReferenceType::Object },
+    ///     datatype: Datatype::Reference(ReferenceType::new(
+    ///         NonZeroU32::new(8).unwrap(),
+    ///         ReferenceKind::Object,
+    ///     )),
     ///     dataspace: Dataspace::scalar(),
     ///     raw_data: vec![0; 8],
     ///     datatype_location: format::DatatypeLocation::Inline,
@@ -337,7 +345,7 @@ impl<'a> AttributeContext<'a> {
     ///     .end;
     ///
     /// let mut screen = |datatype: &Datatype| match datatype {
-    ///     Datatype::Reference { .. } => Err(FormatError::ReferenceWidthUnsupported {
+    ///     Datatype::Reference(_) => Err(FormatError::ReferenceWidthUnsupported {
     ///         offset_size: 2,
     ///     }),
     ///     _ => Ok(()),
@@ -374,14 +382,15 @@ impl<'a> AttributeContext<'a> {
 /// be absent:
 ///
 /// ```
+/// use core::num::NonZeroU32;
 /// use hdf5_pure_format::{
-///     __private as format, Dataspace, Datatype, FormatError, LengthWidth, OffsetWidth,
+///     __private as format, Dataspace, Datatype, FormatError, LengthWidth, OffsetWidth, OpaqueType,
 /// };
 /// use format::Encode;
 ///
 /// let message = format::AttributeMessage {
 ///     name: "abc".into(),
-///     datatype: Datatype::Opaque { size: 1, tag: vec![] },
+///     datatype: Datatype::Opaque(OpaqueType::untagged(NonZeroU32::new(1).unwrap())),
 ///     dataspace: Dataspace::scalar(),
 ///     raw_data: vec![7],
 ///     datatype_location: format::DatatypeLocation::Inline,

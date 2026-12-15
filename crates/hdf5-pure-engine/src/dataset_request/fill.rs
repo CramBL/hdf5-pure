@@ -108,17 +108,9 @@ impl PreparedFill {
 
     fn byte_array_matches(source: &Datatype, datatype: &Datatype) -> bool {
         match (source, datatype) {
-            (
-                Datatype::Array {
-                    dimensions: source, ..
-                },
-                Datatype::Array {
-                    dimensions,
-                    base_type,
-                },
-            ) => {
-                source == dimensions
-                    && matches!(base_type.as_ref(), Datatype::FixedPoint(base)
+            (Datatype::Array(source), Datatype::Array(target)) => {
+                source.dimensions() == target.dimensions()
+                    && matches!(target.base_type(), Datatype::FixedPoint(base)
                         if !base.signed() && base.size().get() == 1
                             && base.layout().bit_offset() == 0 && base.layout().bit_precision().get() == 8)
             }
@@ -149,11 +141,11 @@ mod tests {
         #[case] padding: StringPadding,
         #[case] charset: CharacterSet,
     ) {
-        let datatype = Datatype::String {
-            size: 4,
+        let datatype = Datatype::String(hdf5_pure_core::StringType::new(
+            const { core::num::NonZeroU32::new(4).unwrap() },
             padding,
             charset,
-        };
+        ));
         let bytes = b"a\0b ".to_vec();
         let staged = StagedFill {
             encoding: FillEncoding::Source(datatype.clone()),

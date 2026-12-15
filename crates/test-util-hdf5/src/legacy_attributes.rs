@@ -21,7 +21,7 @@
 //! ```
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU16;
+use std::num::{NonZeroU16, NonZeroU32};
 #[cfg(feature = "libhdf5")]
 use std::path::Path;
 
@@ -547,11 +547,11 @@ impl Value {
 
     fn datatype(&self, order: DatatypeByteOrder) -> Datatype {
         match self {
-            Self::Ascii(value) => Datatype::String {
-                size: value.len() as u32,
-                padding: StringPadding::NullPad,
-                charset: CharacterSet::Ascii,
-            },
+            Self::Ascii(value) => Datatype::String(hdf5_pure_core::StringType::new(
+                NonZeroU32::new(value.len() as u32).unwrap(),
+                StringPadding::NullPad,
+                CharacterSet::Ascii,
+            )),
             Self::F64(_) | Self::F64Array(_) => {
                 Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(order))
             }

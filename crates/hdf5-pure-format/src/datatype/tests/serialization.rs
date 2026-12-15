@@ -1,11 +1,10 @@
-use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
 use hdf5_pure_core::{
-    __private, CompoundMember, Datatype, DatatypeMemberName, EnumMember, EnumerationType,
-    FixedPointType, FormatError, VariableLengthType,
+    __private, ArrayType, CompoundMember, CompoundType, Datatype, DatatypeMemberName, EnumMember,
+    EnumerationType, FixedPointType, FormatError, OpaqueType, VariableLengthType,
 };
 use rstest::rstest;
 
@@ -75,17 +74,17 @@ fn canonical_messages_preserve_bytes_and_extent(#[case] expected: Vec<u8>) {
 #[case::two_byte_limit(65_535, 2)]
 #[case::three_byte_start(65_536, 3)]
 fn canonical_compound_array_offsets(#[case] size: u32, #[case] width: usize) {
-    let datatype = Datatype::Compound {
-        size,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"last"),
-            u64::from(size - 2),
-            Datatype::Array {
-                base_type: Box::new(fixtures::byte_member_type()),
-                dimensions: vec![2],
-            },
-        )],
-    };
+    let datatype = Datatype::Compound(
+        CompoundType::new(
+            NonZeroU32::new(size).unwrap(),
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"last"),
+                u64::from(size - 2),
+                Datatype::Array(ArrayType::new(fixtures::byte_member_type(), vec![2]).unwrap()),
+            )],
+        )
+        .unwrap(),
+    );
     let mut expected =
         header::build_datatype_header(COMPOUND_CLASS, DATATYPE_VERSION_THREE, [1, 0, 0], size);
     expected.extend_from_slice(b"last\0");
@@ -104,23 +103,20 @@ fn canonical_compound_array_offsets(#[case] size: u32, #[case] width: usize) {
     );
 }
 
-#[rstest]
-#[case::ordinary(vec![2, 3], 6)]
-#[case::empty_rank(vec![], 1)]
-#[case::zero_extent(vec![0, 4], 0)]
-#[case::zero_after_saturation(vec![u32::MAX, 2, 0], 0)]
-fn canonical_array_sizes_preserve_constructed_models(
-    #[case] dimensions: Vec<u32>,
-    #[case] size: u32,
-) {
-    let datatype = Datatype::Array {
-        base_type: Box::new(Datatype::Array {
-            base_type: Box::new(fixtures::byte_member_type()),
-            dimensions: dimensions.clone(),
-        }),
-        dimensions: vec![3],
-    };
-    let expected_size = size.saturating_mul(3);
+#[test]
+fn canonical_nested_array_sizes_preserve_constructed_models() {
+    let dimensions = vec![2, 3];
+    let size = 6u32;
+    let datatype = Datatype::Array(
+        ArrayType::new(
+            Datatype::Array(
+                ArrayType::new(fixtures::byte_member_type(), dimensions.clone()).unwrap(),
+            ),
+            vec![3],
+        )
+        .unwrap(),
+    );
+    let expected_size = size * 3;
     let expected = array_bytes(
         array_bytes(
             fixtures::build_fixed_point(1, false, false, 0, 8),
@@ -158,10 +154,9 @@ fn canonical_enumeration_version_supports_the_base_datatype(
 fn bounded_datatype_writes_preserve_earlier_headers(#[case] nested: Vec<u8>) {
     use crate::codec::Encode;
 
-    let first = Datatype::Opaque {
-        size: 4,
-        tag: b"first".to_vec(),
-    };
+    let first = Datatype::Opaque(
+        OpaqueType::new(const { NonZeroU32::new(4).unwrap() }, b"first".to_vec()).unwrap(),
+    );
     let mut first_bytes =
         header::build_datatype_header(OPAQUE_CLASS, DATATYPE_VERSION_ONE, [8, 0, 0], 4);
     first_bytes.extend_from_slice(b"first\0\0\0");
@@ -199,45 +194,44 @@ fn bounded_datatype_writes_preserve_earlier_headers(#[case] nested: Vec<u8>) {
 #[case::eight(vec![b'x'; 8], Ok(16))]
 #[case::maximum(vec![b'x'; 247], Ok(248))]
 #[case::unterminated_property_limit(vec![b'x'; 248], Err(FormatError::OpaqueTagTooLong { length: 248 }))]
-#[case::field_limit(vec![b'x'; 255], Err(FormatError::OpaqueTagTooLong { length: 255 }))]
-#[case::field_overflow(vec![b'x'; 256], Err(FormatError::OpaqueTagTooLong { length: 256 }))]
-#[case::first_nul(vec![0], Err(FormatError::InvalidOpaqueTagByte { offset: 0, byte: 0 }))]
-#[case::interior_nul(b"abc\0def".to_vec(), Err(FormatError::InvalidOpaqueTagByte { offset: 3, byte: 0 }))]
-#[case::last_nul([vec![b'x'; 246], vec![0]].concat(), Err(FormatError::InvalidOpaqueTagByte { offset: 246, byte: 0 }))]
-#[case::length_before_nul(vec![0; 248], Err(FormatError::OpaqueTagTooLong { length: 248 }))]
 fn nested_opaque_tags_keep_their_encoding_boundaries(
     #[case] tag: Vec<u8>,
     #[case] property: Result<u8, FormatError>,
 ) {
-    let datatype = Datatype::Compound {
-        size: 32,
-        members: vec![
-            CompoundMember::new(
-                DatatypeMemberName::from(c"first"),
-                0,
-                fixtures::byte_member_type(),
-            ),
-            CompoundMember::new(
-                DatatypeMemberName::from(c"nested"),
-                8,
-                Datatype::VariableLength(VariableLengthType::sequence(Datatype::Array {
-                    base_type: Box::new(Datatype::Enumeration(
-                        __private::enumeration_from_stored_parts(
-                            Datatype::Opaque {
-                                size: 4,
-                                tag: tag.clone(),
-                            },
-                            NonZeroU32::new(4).unwrap(),
-                            __private::DatatypeOffsets::default(),
-                            Vec::new(),
+    let opaque =
+        __private::opaque_from_decoded(const { NonZeroU32::new(4).unwrap() }, tag.clone()).unwrap();
+    let datatype = Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(32).unwrap() },
+            vec![
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"first"),
+                    0,
+                    fixtures::byte_member_type(),
+                ),
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"nested"),
+                    8,
+                    Datatype::VariableLength(VariableLengthType::sequence(Datatype::Array(
+                        ArrayType::new(
+                            Datatype::Enumeration(
+                                __private::enumeration_from_stored_parts(
+                                    Datatype::Opaque(opaque),
+                                    NonZeroU32::new(4).unwrap(),
+                                    __private::DatatypeOffsets::default(),
+                                    Vec::new(),
+                                )
+                                .unwrap(),
+                            ),
+                            vec![2],
                         )
                         .unwrap(),
-                    )),
-                    dimensions: vec![2],
-                })),
-            ),
-        ],
-    };
+                    ))),
+                ),
+            ],
+        )
+        .unwrap(),
+    );
     let encoded = semantic::serialize_datatype(&datatype);
     match property {
         Ok(property) => {
@@ -404,14 +398,17 @@ fn variable_length_datatype_sizes_follow_offset_width(
         size
     );
     assert_eq!(datatype.type_size(), 16);
-    let compound = Datatype::Compound {
-        size: 32,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"value"),
-            8,
-            datatype.clone(),
-        )],
-    };
+    let compound = Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(32).unwrap() },
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"value"),
+                8,
+                datatype.clone(),
+            )],
+        )
+        .unwrap(),
+    );
     let mut compound_bytes =
         header::build_datatype_header(COMPOUND_CLASS, DATATYPE_VERSION_THREE, [1, 0, 0], 32);
     compound_bytes.extend_from_slice(b"value\0");
@@ -427,10 +424,7 @@ fn variable_length_datatype_sizes_follow_offset_width(
             .get(),
         32
     );
-    let array = Datatype::Array {
-        base_type: Box::new(datatype),
-        dimensions: vec![2, 3],
-    };
+    let array = Datatype::Array(ArrayType::new(datatype, vec![2, 3]).unwrap());
     let expected = array_bytes(expected, &[2, 3], 6 * size, DATATYPE_VERSION_THREE);
     assert_eq!(
         semantic::serialize_datatype_with_offset_width(&array, offset_width).unwrap(),
@@ -444,39 +438,40 @@ fn variable_length_datatype_sizes_follow_offset_width(
     );
 }
 
-#[rstest]
-#[case::exact(array_of_opaque(u32::MAX, 1), Ok(u32::MAX))]
-#[case::beyond(array_of_opaque(2_147_483_648, 2), Err(FormatError::LengthTooLarge { length: 4_294_967_296, length_size: 4 }))]
-#[case::nested_overflow(Datatype::Array {
-    base_type: Box::new(Datatype::Array {
-        base_type: Box::new(fixtures::byte_member_type()),
-        dimensions: vec![u32::MAX, 2],
-    }),
-    dimensions: vec![3],
-}, Err(FormatError::LengthTooLarge { length: 8_589_934_590, length_size: 4 }))]
-fn array_datatype_size_checks_its_fixed_width_field(
-    #[case] datatype: Datatype,
-    #[case] expected: Result<u32, FormatError>,
-) {
-    assert_eq!(
-        stored_size::stored_element_size(&datatype, OffsetWidth::Two).map(NonZeroU32::get),
-        expected
+#[test]
+fn array_datatype_size_checks_its_fixed_width_field() {
+    let exact = Datatype::Array(
+        ArrayType::new(
+            Datatype::Opaque(OpaqueType::untagged(
+                const { NonZeroU32::new(u32::MAX).unwrap() },
+            )),
+            vec![1],
+        )
+        .unwrap(),
     );
     assert_eq!(
-        semantic::serialize_datatype_with_offset_width(&datatype, OffsetWidth::Two)
+        stored_size::stored_element_size(&exact, OffsetWidth::Two).map(NonZeroU32::get),
+        Ok(u32::MAX)
+    );
+    assert_eq!(
+        semantic::serialize_datatype_with_offset_width(&exact, OffsetWidth::Two)
             .map(|bytes| { u32::from_le_bytes(bytes[4..8].try_into().unwrap()) }),
-        expected
+        Ok(u32::MAX)
     );
-}
 
-fn array_of_opaque(base_size: u32, count: u32) -> Datatype {
-    Datatype::Array {
-        base_type: Box::new(Datatype::Opaque {
-            size: base_size,
-            tag: Vec::new(),
-        }),
-        dimensions: vec![count],
-    }
+    assert_eq!(
+        ArrayType::new(
+            Datatype::Opaque(OpaqueType::untagged(
+                const { NonZeroU32::new(2_147_483_648).unwrap() },
+            )),
+            vec![2],
+        )
+        .unwrap_err(),
+        FormatError::LengthTooLarge {
+            length: 4_294_967_296,
+            length_size: 4
+        }
+    );
 }
 
 #[rstest]
@@ -486,11 +481,8 @@ fn array_datatype_rank_checks_its_fixed_width_field(
     #[case] rank: usize,
     #[case] expected: Result<u8, FormatError>,
 ) {
-    let datatype = Datatype::Array {
-        base_type: Box::new(fixtures::byte_member_type()),
-        dimensions: vec![1; rank],
-    };
-    assert_eq!(
+    let result = ArrayType::new(fixtures::byte_member_type(), vec![1; rank]).and_then(|array| {
+        let datatype = Datatype::Array(array);
         semantic::serialize_datatype_with_offset_width(&datatype, OffsetWidth::Two).map(|bytes| {
             assert_eq!(
                 bytes.len(),
@@ -501,9 +493,9 @@ fn array_datatype_rank_checks_its_fixed_width_field(
                 vec![1u32.to_le_bytes(); rank].concat()
             );
             bytes[8]
-        }),
-        expected
-    );
+        })
+    });
+    assert_eq!(result, expected);
 }
 
 #[rstest]
@@ -520,11 +512,13 @@ fn datatype_member_counts_check_their_fixed_width_fields(
                 EnumMember::new(DatatypeMemberName::new(index.to_string()).unwrap(), vec![0])
             })
             .collect();
-        Datatype::Enumeration(EnumerationType::new(FixedPointType::u8(), members).unwrap())
+        Ok(Datatype::Enumeration(
+            EnumerationType::new(FixedPointType::u8(), members).unwrap(),
+        ))
     } else {
-        Datatype::Compound {
-            size: u32::try_from(count).unwrap(),
-            members: (0..count)
+        CompoundType::new(
+            NonZeroU32::new(u32::try_from(count).unwrap()).unwrap(),
+            (0..count)
                 .map(|index| {
                     CompoundMember::new(
                         DatatypeMemberName::new(index.to_string()).unwrap(),
@@ -533,13 +527,14 @@ fn datatype_member_counts_check_their_fixed_width_fields(
                     )
                 })
                 .collect(),
-        }
+        )
+        .map(Datatype::Compound)
     };
-    assert_eq!(
+    let result = datatype.and_then(|datatype| {
         semantic::serialize_datatype_with_offset_width(&datatype, OffsetWidth::Two)
-            .map(|bytes| u16::from_le_bytes(bytes[1..3].try_into().unwrap())),
-        expected
-    );
+            .map(|bytes| u16::from_le_bytes(bytes[1..3].try_into().unwrap()))
+    });
+    assert_eq!(result, expected);
 }
 
 #[rstest]
@@ -551,17 +546,20 @@ fn compound_member_offsets_fit_the_declared_storage(
     #[case] offset: u64,
     #[case] expected: Result<u8, FormatError>,
 ) {
-    let datatype = Datatype::Compound {
-        size: 16,
-        members: vec![CompoundMember::new(
+    let result = CompoundType::new(
+        const { NonZeroU32::new(16).unwrap() },
+        vec![CompoundMember::new(
             DatatypeMemberName::from(c"value"),
             offset,
             fixtures::byte_member_type(),
         )],
-    };
-    assert_eq!(
-        semantic::serialize_datatype_with_offset_width(&datatype, OffsetWidth::Two)
-            .map(|bytes| bytes[14]),
-        expected
-    );
+    )
+    .and_then(|compound| {
+        semantic::serialize_datatype_with_offset_width(
+            &Datatype::Compound(compound),
+            OffsetWidth::Two,
+        )
+        .map(|bytes| bytes[14])
+    });
+    assert_eq!(result, expected);
 }

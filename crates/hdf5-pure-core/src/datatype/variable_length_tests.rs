@@ -1,36 +1,30 @@
-use rstest::rstest;
+use core::num::NonZeroU32;
 
-use super::VariableLengthStringType;
-use crate::{CharacterSet, Datatype, FormatError, StringPadding};
+use super::{VariableLengthSequenceType, VariableLengthStringType};
+use crate::{ArrayType, CharacterSet, Datatype, OpaqueType, StringPadding, StringType};
 
-#[rstest]
-#[case::zero_width_string(Datatype::String {
-    size: 0,
-    padding: StringPadding::NullTerminate,
-    charset: CharacterSet::Ascii,
-}, STRING_CLASS)]
-#[case::zero_width_opaque(Datatype::Opaque { size: 0, tag: Vec::new() }, OPAQUE_CLASS)]
-#[case::zero_element_array(Datatype::Array {
-    base_type: Box::new(Datatype::String {
-        size: 1,
-        padding: StringPadding::NullTerminate,
-        charset: CharacterSet::Ascii,
-    }),
-    dimensions: vec![0],
-}, ARRAY_CLASS)]
-fn rejects_zero_sized_string_bases(#[case] base: Datatype, #[case] class: u8) {
-    assert_eq!(
-        VariableLengthStringType::with_base_type(
-            StringPadding::NullTerminate,
-            CharacterSet::Utf8,
-            base,
+#[test]
+fn variable_length_wrappers_retain_their_base_datatypes() {
+    let string_base = Datatype::from(StringType::new(
+        NonZeroU32::new(1).unwrap(),
+        StringPadding::NullTerminate,
+        CharacterSet::Ascii,
+    ));
+    let vlen_string = VariableLengthStringType::with_base_type(
+        StringPadding::NullTerminate,
+        CharacterSet::Utf8,
+        string_base.clone(),
+    )
+    .unwrap();
+    assert_eq!(vlen_string.base_type(), &string_base);
+
+    let array_base = Datatype::from(
+        ArrayType::new(
+            Datatype::from(OpaqueType::untagged(NonZeroU32::new(2).unwrap())),
+            vec![3],
         )
-        .unwrap_err(),
-        FormatError::ZeroSizedDatatype { class },
+        .unwrap(),
     );
+    let sequence = VariableLengthSequenceType::new(array_base.clone());
+    assert_eq!(sequence.element_type(), &array_base);
 }
-
-// The format specification, version 4.0, defines these class codes in "The Datatype Message".
-const STRING_CLASS: u8 = 0x03;
-const OPAQUE_CLASS: u8 = 0x05;
-const ARRAY_CLASS: u8 = 0x0A;

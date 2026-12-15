@@ -2,7 +2,7 @@
 
 use hdf5_pure_core::__private;
 use hdf5_pure_core::{
-    CompoundMember, Datatype, DatatypeMemberName, FloatingPointType, ReferenceType,
+    CompoundMember, Datatype, DatatypeMemberName, FloatingPointType, ReferenceKind,
     VariableLengthType,
 };
 
@@ -73,39 +73,41 @@ impl<'a> Body<'a> {
                 return Self::Atomic(AtomicProperties::FloatingPoint(datatype));
             }
             Datatype::Time(datatype) => return Self::Atomic(AtomicProperties::Time(datatype)),
-            Datatype::String {
-                size,
-                padding,
-                charset,
-            } => {
+            Datatype::String(string) => {
                 return Self::Atomic(AtomicProperties::String {
-                    size: *size,
-                    padding: *padding,
-                    charset: *charset,
+                    size: string.size().get(),
+                    padding: string.padding(),
+                    charset: string.charset(),
                 });
             }
             Datatype::BitField(datatype) => {
                 return Self::Atomic(AtomicProperties::BitField(datatype));
             }
-            Datatype::Opaque { size, tag } => {
-                return Self::Atomic(AtomicProperties::Opaque { size: *size, tag });
+            Datatype::Opaque(opaque) => {
+                return Self::Atomic(AtomicProperties::Opaque {
+                    size: opaque.size().get(),
+                    tag: opaque.tag(),
+                });
             }
-            Datatype::Reference { size, ref_type } => {
-                let kind = match ref_type {
-                    ReferenceType::Object => OBJECT_REFERENCE_KIND,
-                    ReferenceType::DatasetRegion => REGION_REFERENCE_KIND,
+            Datatype::Reference(reference) => {
+                let kind = match reference.kind() {
+                    ReferenceKind::Object => OBJECT_REFERENCE_KIND,
+                    ReferenceKind::DatasetRegion => REGION_REFERENCE_KIND,
                     _ => {
                         return Self::Unsupported(
                             "a semantic reference kind has no legacy encoding",
                         );
                     }
                 };
-                return Self::Reference { size: *size, kind };
+                return Self::Reference {
+                    size: reference.size().get(),
+                    kind,
+                };
             }
-            Datatype::Compound { size, members } => ContainerProperties::Compound {
-                size: *size,
-                members: CompoundMembers::Canonical(members),
-                fields: CompoundFields::for_version(DatatypeVersion::Three, *size),
+            Datatype::Compound(compound) => ContainerProperties::Compound {
+                size: compound.size().get(),
+                members: CompoundMembers::Canonical(compound.members()),
+                fields: CompoundFields::for_version(DatatypeVersion::Three, compound.size().get()),
             },
             Datatype::Enumeration(datatype) => ContainerProperties::Enumeration {
                 size: datatype.size().get(),
@@ -117,18 +119,15 @@ impl<'a> Body<'a> {
             Datatype::VariableLength(kind) => ContainerProperties::VariableLength {
                 base_type: Description::Canonical(kind.base_type()),
                 string: match kind {
-                    VariableLengthType::Sequence { .. } => None,
+                    VariableLengthType::Sequence(_) => None,
                     VariableLengthType::String(string) => {
                         Some((string.padding(), string.charset()))
                     }
                 },
             },
-            Datatype::Array {
-                base_type,
-                dimensions,
-            } => ContainerProperties::Array {
-                base_type: Description::Canonical(base_type),
-                dimensions,
+            Datatype::Array(array) => ContainerProperties::Array {
+                base_type: Description::Canonical(array.base_type()),
+                dimensions: array.dimensions(),
             },
             Datatype::Complex(complex) => ContainerProperties::Complex {
                 component: Description::FloatingPoint(complex.component()),

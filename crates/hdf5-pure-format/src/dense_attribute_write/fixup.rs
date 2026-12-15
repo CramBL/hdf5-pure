@@ -182,19 +182,22 @@ impl DenseAttrs {
     /// # Examples
     ///
     /// ```
+    /// use core::num::NonZeroU32;
     /// use hdf5_pure_core::RelativeAddress;
-    /// use hdf5_pure_format::{CharacterSet, Dataspace, Datatype, FormatError, StringPadding};
+    /// use hdf5_pure_format::{
+    ///     CharacterSet, Dataspace, Datatype, FormatError, StringPadding, StringType,
+    /// };
     /// use hdf5_pure_format::__private::{
     ///     AttributeMessage, DatatypeLocation, DenseAttrCreationOrder, DenseAttrFixup, write,
     /// };
     ///
     /// let attribute = AttributeMessage {
     ///     name: "label".into(),
-    ///     datatype: Datatype::String {
-    ///         size: 1,
-    ///         padding: StringPadding::NullPad,
-    ///         charset: CharacterSet::Ascii,
-    ///     },
+    ///     datatype: Datatype::String(StringType::new(
+    ///         NonZeroU32::new(1).unwrap(),
+    ///         StringPadding::NullPad,
+    ///         CharacterSet::Ascii,
+    ///     )),
     ///     dataspace: Dataspace::scalar(),
     ///     raw_data: b"a".to_vec(),
     ///     datatype_location: DatatypeLocation::Inline,

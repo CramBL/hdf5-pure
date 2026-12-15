@@ -1,5 +1,7 @@
+use core::num::NonZeroU32;
+
 use hdf5_pure_core::{
-    CompoundMember, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
+    CompoundMember, CompoundType, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
     FloatingPointType, FormatError, H5Compound, H5CompoundField, VlenStringReadOptions,
 };
 
@@ -15,32 +17,35 @@ fn compound_tuple_encodes_and_decodes_little_and_big_endian_fields() {
         value
     );
 
-    let big_endian_dt = Datatype::Compound {
-        size: 14,
-        members: vec![
-            CompoundMember::new(
-                DatatypeMemberName::from(c"0"),
-                0,
-                Datatype::FixedPoint(
-                    FixedPointType::new(2, DatatypeByteOrder::BigEndian, true, 0, 16).unwrap(),
+    let big_endian_dt = Datatype::from(
+        CompoundType::new(
+            NonZeroU32::new(14).unwrap(),
+            vec![
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"0"),
+                    0,
+                    Datatype::FixedPoint(
+                        FixedPointType::new(2, DatatypeByteOrder::BigEndian, true, 0, 16).unwrap(),
+                    ),
                 ),
-            ),
-            CompoundMember::new(
-                DatatypeMemberName::from(c"1"),
-                2,
-                Datatype::FixedPoint(
-                    FixedPointType::new(4, DatatypeByteOrder::BigEndian, false, 0, 32).unwrap(),
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"1"),
+                    2,
+                    Datatype::FixedPoint(
+                        FixedPointType::new(4, DatatypeByteOrder::BigEndian, false, 0, 32).unwrap(),
+                    ),
                 ),
-            ),
-            CompoundMember::new(
-                DatatypeMemberName::from(c"2"),
-                6,
-                Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
-                    DatatypeByteOrder::BigEndian,
-                )),
-            ),
-        ],
-    };
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"2"),
+                    6,
+                    Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
+                        DatatypeByteOrder::BigEndian,
+                    )),
+                ),
+            ],
+        )
+        .unwrap(),
+    );
     let mut be_bytes = Vec::new();
     be_bytes.extend_from_slice(&value.0.to_be_bytes());
     be_bytes.extend_from_slice(&value.1.to_be_bytes());
@@ -53,27 +58,33 @@ fn compound_tuple_encodes_and_decodes_little_and_big_endian_fields() {
 
 #[test]
 fn compound_tuple_decode_rejects_missing_and_mismatched_fields() {
-    let missing_dt = Datatype::Compound {
-        size: 4,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"0"),
-            0,
-            Datatype::FixedPoint(FixedPointType::i32()),
-        )],
-    };
+    let missing_dt = Datatype::from(
+        CompoundType::new(
+            NonZeroU32::new(4).unwrap(),
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"0"),
+                0,
+                Datatype::FixedPoint(FixedPointType::i32()),
+            )],
+        )
+        .unwrap(),
+    );
     assert_eq!(
         <(i32, i32)>::decode(&missing_dt, &[0; 4]).unwrap_err(),
         FormatError::CompoundFieldMissing(String::from("1"))
     );
 
-    let wrong_type_dt = Datatype::Compound {
-        size: 4,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"0"),
-            0,
-            Datatype::FixedPoint(FixedPointType::u32()),
-        )],
-    };
+    let wrong_type_dt = Datatype::from(
+        CompoundType::new(
+            NonZeroU32::new(4).unwrap(),
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"0"),
+                0,
+                Datatype::FixedPoint(FixedPointType::u32()),
+            )],
+        )
+        .unwrap(),
+    );
     assert_eq!(
         <(i32,)>::decode(&wrong_type_dt, &[0; 4]).unwrap_err(),
         FormatError::CompoundFieldTypeMismatch(String::from("0"))

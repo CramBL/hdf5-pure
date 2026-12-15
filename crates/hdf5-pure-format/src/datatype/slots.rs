@@ -4,7 +4,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use hdf5_pure_core::{__private, Datatype, ReferenceType, VariableLengthType};
+use hdf5_pure_core::{__private, Datatype, ReferenceKind, VariableLengthType};
 
 use super::{references, stored_size};
 use crate::convert::Narrow;
@@ -62,10 +62,14 @@ impl EmbeddedReferenceSlots {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_format::{Datatype, FormatError, ReferenceType};
+    /// use core::num::NonZeroU32;
+    /// use hdf5_pure_format::{Datatype, FormatError, ReferenceKind, ReferenceType};
     /// use hdf5_pure_format::__private::embedded_reference_slots;
     ///
-    /// let datatype = Datatype::Reference { size: 8, ref_type: ReferenceType::Object };
+    /// let datatype = Datatype::Reference(ReferenceType::new(
+    ///     NonZeroU32::new(8).unwrap(),
+    ///     ReferenceKind::Object,
+    /// ));
     /// let slots = embedded_reference_slots(&datatype).unwrap();
     /// let raw = 0x1000u64.to_le_bytes();
     /// let references = slots.stored_references(&raw).collect::<Result<Vec<_>, _>>()?;
@@ -247,28 +251,33 @@ impl DatatypeSlots {
         kind: SlotKind,
     ) -> Result<Option<Self>, FormatError> {
         let (size, slots) = match datatype {
-            Datatype::Reference {
-                ref_type: ReferenceType::Object,
-                size: 8,
-            } if matches!(kind, SlotKind::Object) => (8, Some(SlotGroup::field(8, 1))),
+            Datatype::Reference(reference)
+                if reference.kind() == ReferenceKind::Object
+                    && reference.size().get() == 8
+                    && matches!(kind, SlotKind::Object) =>
+            {
+                (8, Some(SlotGroup::field(8, 1)))
+            }
             Datatype::VariableLength(variable) if matches!(kind, SlotKind::VariableLength) => {
                 let size = stored_size::stored_type_size(datatype, offset_width)?;
                 let multiplier = match variable {
                     VariableLengthType::String(_) => 1,
-                    VariableLengthType::Sequence { element_type } => {
+                    VariableLengthType::Sequence(sequence) => {
                         let size: usize =
-                            stored_size::stored_type_size(element_type, offset_width)?.narrow()?;
+                            stored_size::stored_type_size(sequence.element_type(), offset_width)?
+                                .narrow()?;
                         size.max(1)
                     }
                 };
                 (size, Some(SlotGroup::field(size.narrow()?, multiplier)))
             }
-            Datatype::Compound { size, members } => {
+            Datatype::Compound(compound) => {
+                let size = compound.size().get();
                 let mut children = Vec::new();
                 let mut count = 0usize;
                 let mut end = 0;
-                let extent: usize = (*size).narrow()?;
-                for member in members {
+                let extent: usize = size.narrow()?;
+                for member in compound.members() {
                     let Ok(offset) = usize::try_from(member.byte_offset()) else {
                         return Ok(None);
                     };
@@ -298,7 +307,7 @@ impl DatatypeSlots {
                     });
                 }
                 (
-                    *size,
+                    size,
                     (!children.is_empty()).then_some(SlotGroup {
                         count,
                         end,
@@ -306,10 +315,9 @@ impl DatatypeSlots {
                     }),
                 )
             }
-            Datatype::Array {
-                base_type,
-                dimensions,
-            } => {
+            Datatype::Array(array) => {
+                let base_type = array.base_type();
+                let dimensions = array.dimensions();
                 let Some(base) = Self::from_datatype(base_type, offset_width, kind)? else {
                     return Ok(None);
                 };
@@ -345,10 +353,10 @@ impl DatatypeSlots {
             Datatype::FixedPoint(_)
             | Datatype::FloatingPoint(_)
             | Datatype::Time(_)
-            | Datatype::String { .. }
+            | Datatype::String(_)
             | Datatype::BitField(_)
-            | Datatype::Opaque { .. }
-            | Datatype::Reference { .. }
+            | Datatype::Opaque(_)
+            | Datatype::Reference(_)
             | Datatype::Enumeration(_)
             | Datatype::VariableLength(_)
             | Datatype::Complex(_)

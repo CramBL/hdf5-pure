@@ -4,12 +4,13 @@
 //! These exercise the generic path on default features (no `ndarray`), so they
 //! also prove the trait is available independently of that feature.
 
+use core::num::NonZeroU32;
 use std::fmt::Debug;
 
 use hdf5_pure::{
-    CharacterSet, Dataset, Datatype, DatatypeByteOrder, EnumerationType, Error, File, FileBuilder,
-    FixedAscii, FixedPointType, FloatingPointType, FormatError, H5Element, MaxExtent,
-    StringPadding,
+    ArrayType, CharacterSet, Dataset, Datatype, DatatypeByteOrder, EnumerationType, Error, File,
+    FileBuilder, FixedAscii, FixedPointType, FloatingPointType, FormatError, H5Element, MaxExtent,
+    StringPadding, StringType,
 };
 use rstest::rstest;
 
@@ -185,7 +186,7 @@ fn converts_eight_bit_targets_like_numeric_reads(
 #[case::byte_array_one(vec![[0u8], [255]], byte_array_type(1))]
 #[case::byte_array_three(vec![[0u8, 128, 255], [1, 2, 3]], byte_array_type(3))]
 #[case::ascii(vec![FixedAscii::<4>::new("abc").unwrap(), FixedAscii::new("defg").unwrap()],
-    Datatype::String {size: 4, padding: StringPadding::NullPad, charset: CharacterSet::Ascii}
+    Datatype::String(StringType::new(const { NonZeroU32::new(4).unwrap() }, StringPadding::NullPad, CharacterSet::Ascii))
 )]
 fn element_datatype_matches_complete_write_type<T: H5Element + PartialEq + Debug>(
     #[case] values: Vec<T>,
@@ -232,9 +233,11 @@ fn element_datatype_rejects_unrepresentable_width(#[case] result: Result<Datatyp
 #[cfg(target_pointer_width = "64")]
 #[rstest]
 #[case::byte_array(<[u8; u32::MAX as usize]>::datatype(), byte_array_type(u32::MAX))]
-#[case::ascii(FixedAscii::<{ u32::MAX as usize }>::datatype(), Datatype::String {
-    size: u32::MAX, padding: StringPadding::NullPad, charset: CharacterSet::Ascii,
-})]
+#[case::ascii(FixedAscii::<{ u32::MAX as usize }>::datatype(), Datatype::String(StringType::new(
+    const { NonZeroU32::new(u32::MAX).unwrap() },
+    StringPadding::NullPad,
+    CharacterSet::Ascii,
+)))]
 fn element_datatype_accepts_maximum_width_without_elements(
     #[case] result: Result<Datatype, FormatError>,
     #[case] expected: Datatype,
@@ -315,10 +318,7 @@ fn integer_type(size: u32, signed: bool) -> Datatype {
 }
 
 fn byte_array_type(width: u32) -> Datatype {
-    Datatype::Array {
-        base_type: Box::new(integer_type(1, false)),
-        dimensions: vec![width],
-    }
+    Datatype::Array(ArrayType::new(integer_type(1, false), vec![width]).unwrap())
 }
 
 const ARRAY_CLASS: u8 = 10;

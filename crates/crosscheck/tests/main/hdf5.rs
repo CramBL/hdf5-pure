@@ -892,12 +892,16 @@ fn pure_reader_decodes_c_written_padded_compound(
         expected.map(|value| (value.0, value.1, value.2, value.3))
     );
     match ds.datatype().unwrap() {
-        Datatype::Compound { size, members } => {
-            assert_eq!(size as usize, core::mem::size_of::<PaddedTuple>());
+        Datatype::Compound(compound) => {
             assert_eq!(
-                members
+                compound.size().get() as usize,
+                core::mem::size_of::<PaddedTuple>()
+            );
+            assert_eq!(
+                compound
+                    .members()
                     .iter()
-                    .map(|member| (member.name.as_str().unwrap(), member.byte_offset))
+                    .map(|member| (member.name().as_str().unwrap(), member.byte_offset()))
                     .collect::<Vec<_>>(),
                 vec![("0", 0), ("1", 8), ("2", 16), ("3", 24)]
             );

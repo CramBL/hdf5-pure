@@ -599,6 +599,11 @@ pub enum FormatError {
     ///
     /// The string describes the condition.
     Internal(String),
+    /// An array datatype has an invalid rank.
+    InvalidArrayRank {
+        /// The supplied rank.
+        rank: usize,
+    },
     /// A byte is outside the ASCII character set.
     InvalidAscii {
         /// The zero-based offset in the byte slice being validated.
@@ -2328,6 +2333,9 @@ impl fmt::Display for FormatError {
                 f,
                 "compound member array size {size} times extent {extent} exceeds u32"
             ),
+            Self::InvalidArrayRank { rank } => {
+                write!(f, "invalid array datatype rank {rank}")
+            }
             Self::InvalidCompoundV1Extent { dimension } => write!(
                 f,
                 "version 1 compound member dimension {dimension} has zero extent"
@@ -3652,6 +3660,7 @@ impl Error for FormatError {
             | Self::InvalidAttributePadding { .. }
             | Self::InvalidAttributePhaseChange { .. }
             | Self::InvalidAttributeVersion(..)
+            | Self::InvalidArrayRank { .. }
             | Self::InvalidBTreeKValuesVersion(..)
             | Self::InvalidBTreeNodeType(..)
             | Self::InvalidBTreeSignature

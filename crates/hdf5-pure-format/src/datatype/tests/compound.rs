@@ -1,10 +1,10 @@
-use alloc::boxed::Box;
 use alloc::vec;
+use core::num::NonZeroU32;
 
 use byteorder::{ByteOrder, LittleEndian};
 use hdf5_pure_core::{
-    CompoundMember, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
-    FloatingPointLayout, FloatingPointType, FormatError,
+    ArrayType, CompoundMember, CompoundType, Datatype, DatatypeByteOrder, DatatypeMemberName,
+    FixedPointType, FloatingPointLayout, FloatingPointType, FormatError,
 };
 use rstest::rstest;
 
@@ -28,14 +28,17 @@ use super::fixtures;
 #[case::four_byte_start(16_777_216, 4)]
 #[case::four_byte_limit(u32::MAX, 4)]
 fn compound_offsets_use_the_minimum_byte_width(#[case] size: u32, #[case] width: usize) {
-    let datatype = Datatype::Compound {
-        size,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"last"),
-            u64::from(size - 1),
-            fixtures::byte_member_type(),
-        )],
-    };
+    let datatype = Datatype::Compound(
+        CompoundType::new(
+            NonZeroU32::new(size).unwrap(),
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"last"),
+                u64::from(size - 1),
+                fixtures::byte_member_type(),
+            )],
+        )
+        .unwrap(),
+    );
     let mut expected =
         header::build_datatype_header(COMPOUND_CLASS, DATATYPE_VERSION_THREE, [1, 0, 0], size);
     expected.extend_from_slice(b"last\0");
@@ -67,13 +70,16 @@ fn three_byte_member_offsets_preserve_the_next_datatype(#[case] class: u8, #[cas
     assert_eq!(
         (decoded.into_datatype(), bytes_read),
         (
-            Datatype::Compound {
-                size: 70_000,
-                members: vec![
-                    CompoundMember::new(DatatypeMemberName::from(c"first"), 0, member.clone()),
-                    CompoundMember::new(DatatypeMemberName::from(c"last"), 69_999, member),
-                ],
-            },
+            Datatype::Compound(
+                CompoundType::new(
+                    const { NonZeroU32::new(70_000).unwrap() },
+                    vec![
+                        CompoundMember::new(DatatypeMemberName::from(c"first"), 0, member.clone()),
+                        CompoundMember::new(DatatypeMemberName::from(c"last"), 69_999, member),
+                    ],
+                )
+                .unwrap(),
+            ),
             encoded.len(),
         )
     );
@@ -92,8 +98,9 @@ fn parses_version_three_compound_member_names_offsets_and_types() {
 
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
     match dt {
-        Datatype::Compound { size, members } => {
-            assert_eq!(size, 12);
+        Datatype::Compound(compound) => {
+            let members = compound.members();
+            assert_eq!(compound.size().get(), 12);
             assert_eq!(members.len(), 2);
             assert_eq!(members[0].name().as_bytes(), b"x");
             assert_eq!(members[0].byte_offset(), 0);
@@ -128,14 +135,15 @@ fn parses_version_one_compound_with_real_and_imaginary_members() {
 
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
     match dt {
-        Datatype::Compound { size, members } => {
-            assert_eq!(size, 16);
+        Datatype::Compound(compound) => {
+            let members = compound.members();
+            assert_eq!(compound.size().get(), 16);
             assert_eq!(members.len(), 2);
             assert_eq!(members[0].name().as_bytes(), b"real");
             assert_eq!(members[0].byte_offset(), 0);
             assert_eq!(members[1].name().as_bytes(), b"imag");
             assert_eq!(members[1].byte_offset(), 8);
-            for m in &members {
+            for m in members {
                 assert!(
                     matches!(m.datatype(), Datatype::FloatingPoint(numeric) if numeric.size().get() == 8),
                     "expected f64 member, got {:?}",
@@ -172,25 +180,22 @@ fn compound_v1_array_dimensions(
     let (decoded, consumed) = read::Datatype::parse_prefix(&buf).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(consumed, buf.len());
-    let Datatype::Compound { size, members } = &datatype else {
+    let Datatype::Compound(compound) = &datatype else {
         panic!("expected compound, got {datatype:?}");
     };
-    assert_eq!(*size, footprint + offset);
+    let members = compound.members();
+    assert_eq!(compound.size().get(), footprint + offset);
     assert_eq!(members.len(), 1);
     assert_eq!(members[0].name().as_bytes(), b"arr");
     assert_eq!(members[0].byte_offset(), u64::from(offset));
     assert_eq!(members[0].datatype().type_size(), footprint);
-    let Datatype::Array {
-        base_type,
-        dimensions: parsed,
-    } = members[0].datatype()
-    else {
+    let Datatype::Array(array) = members[0].datatype() else {
         panic!("expected array, got {:?}", members[0].datatype());
     };
-    assert_eq!(parsed, &dimensions[..usize::from(rank)]);
+    assert_eq!(array.dimensions(), &dimensions[..usize::from(rank)]);
     assert_eq!(
-        **base_type,
-        Datatype::FixedPoint(
+        array.base_type(),
+        &Datatype::FixedPoint(
             FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap()
         )
     );
@@ -210,14 +215,17 @@ fn compound_v1_scalar_ignores_dimension_slots() {
     assert_eq!(consumed, buf.len());
     assert_eq!(
         datatype,
-        Datatype::Compound {
-            size: 8,
-            members: vec![CompoundMember::new(
-                DatatypeMemberName::from(c"arr"),
-                4,
-                read::Datatype::from_record(&base).unwrap().into_datatype()
-            )],
-        }
+        Datatype::Compound(
+            CompoundType::new(
+                const { NonZeroU32::new(8).unwrap() },
+                vec![CompoundMember::new(
+                    DatatypeMemberName::from(c"arr"),
+                    4,
+                    read::Datatype::from_record(&base).unwrap().into_datatype(),
+                )],
+            )
+            .unwrap(),
+        )
     );
 }
 
@@ -300,17 +308,23 @@ fn compound_v1_retains_nested_array_shape() {
     let (decoded, consumed) = read::Datatype::parse_prefix(&buf).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(consumed, buf.len());
-    let expected = Datatype::Compound {
-        size: 32,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"arr"),
-            0,
-            Datatype::Array {
-                base_type: Box::new(read::Datatype::from_record(&inner).unwrap().into_datatype()),
-                dimensions: vec![2],
-            },
-        )],
-    };
+    let expected = Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(32).unwrap() },
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"arr"),
+                0,
+                Datatype::Array(
+                    ArrayType::new(
+                        read::Datatype::from_record(&inner).unwrap().into_datatype(),
+                        vec![2],
+                    )
+                    .unwrap(),
+                ),
+            )],
+        )
+        .unwrap(),
+    );
     assert_eq!(datatype, expected);
     assert_eq!(
         read::Datatype::from_record(&semantic::serialize_datatype(&datatype).unwrap())
@@ -342,14 +356,15 @@ fn compound_v1_rejects_overflow_in_base_array() {
 #[case::version_three(DATATYPE_VERSION_THREE)]
 #[case::version_five(DATATYPE_VERSION_FIVE)]
 fn parses_explicit_arrays_in_compound_members(#[case] version: u8) {
-    let array = Datatype::Array {
-        base_type: Box::new(
+    let array = Datatype::Array(
+        ArrayType::new(
             read::Datatype::from_record(&fixtures::build_fixed_point(4, false, true, 0, 32))
                 .unwrap()
                 .into_datatype(),
-        ),
-        dimensions: vec![2, 3],
-    };
+            vec![2, 3],
+        )
+        .unwrap(),
+    );
     let mut buf = header::build_datatype_header(COMPOUND_CLASS, version, [1, 0, 0], 28);
     buf.extend_from_slice(b"arr\0");
     if version == DATATYPE_VERSION_TWO {
@@ -363,14 +378,17 @@ fn parses_explicit_arrays_in_compound_members(#[case] version: u8) {
     assert_eq!(
         (decoded.into_datatype(), bytes_read),
         (
-            Datatype::Compound {
-                size: 28,
-                members: vec![CompoundMember::new(
-                    DatatypeMemberName::from(c"arr"),
-                    4,
-                    array
-                )],
-            },
+            Datatype::Compound(
+                CompoundType::new(
+                    const { NonZeroU32::new(28).unwrap() },
+                    vec![CompoundMember::new(
+                        DatatypeMemberName::from(c"arr"),
+                        4,
+                        array,
+                    )],
+                )
+                .unwrap(),
+            ),
             buf.len()
         )
     );
@@ -431,16 +449,14 @@ fn parses_an_array_of_enumerations_in_a_compound_member() {
 
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
     match dt {
-        Datatype::Compound { members, .. } => {
+        Datatype::Compound(compound) => {
+            let members = compound.members();
             assert_eq!(members.len(), 1);
             assert_eq!(members[0].name().as_bytes(), b"data");
             match members[0].datatype() {
-                Datatype::Array {
-                    dimensions,
-                    base_type,
-                } => {
-                    assert_eq!(dimensions, &[2]);
-                    match base_type.as_ref() {
+                Datatype::Array(array) => {
+                    assert_eq!(array.dimensions(), &[2]);
+                    match array.base_type() {
                         Datatype::Enumeration(datatype) => {
                             let members = datatype.members();
                             assert_eq!(members.len(), 2);
@@ -459,42 +475,46 @@ fn parses_an_array_of_enumerations_in_a_compound_member() {
 
 #[test]
 fn serialize_parse_compound_roundtrip() {
-    let dt = Datatype::Compound {
-        size: 20,
-        members: vec![
-            CompoundMember::new(
-                DatatypeMemberName::from(c"x"),
-                0,
-                Datatype::FloatingPoint(
-                    FloatingPointType::from_layout(
-                        8,
-                        DatatypeByteOrder::LittleEndian,
-                        FloatingPointLayout::IEEE754_BINARY64,
-                    )
-                    .unwrap(),
+    let dt = Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(20).unwrap() },
+            vec![
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"x"),
+                    0,
+                    Datatype::FloatingPoint(
+                        FloatingPointType::from_layout(
+                            8,
+                            DatatypeByteOrder::LittleEndian,
+                            FloatingPointLayout::IEEE754_BINARY64,
+                        )
+                        .unwrap(),
+                    ),
                 ),
-            ),
-            CompoundMember::new(
-                DatatypeMemberName::from(c"y"),
-                8,
-                Datatype::FloatingPoint(
-                    FloatingPointType::from_layout(
-                        8,
-                        DatatypeByteOrder::LittleEndian,
-                        FloatingPointLayout::IEEE754_BINARY64,
-                    )
-                    .unwrap(),
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"y"),
+                    8,
+                    Datatype::FloatingPoint(
+                        FloatingPointType::from_layout(
+                            8,
+                            DatatypeByteOrder::LittleEndian,
+                            FloatingPointLayout::IEEE754_BINARY64,
+                        )
+                        .unwrap(),
+                    ),
                 ),
-            ),
-            CompoundMember::new(
-                DatatypeMemberName::from(c"id"),
-                16,
-                Datatype::FixedPoint(
-                    FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"id"),
+                    16,
+                    Datatype::FixedPoint(
+                        FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32)
+                            .unwrap(),
+                    ),
                 ),
-            ),
-        ],
-    };
+            ],
+        )
+        .unwrap(),
+    );
     let bytes = semantic::serialize_datatype(&dt).unwrap();
     let parsed = read::Datatype::from_record(&bytes).unwrap().into_datatype();
     assert_eq!(parsed, dt);

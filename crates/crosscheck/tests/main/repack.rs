@@ -518,7 +518,7 @@ fn repack_roundtrips_c_vlen_sequence_dataset() {
     assert!(
         matches!(
             ds.datatype().unwrap(),
-            hdf5_pure::Datatype::VariableLength(VariableLengthType::Sequence { .. })
+            hdf5_pure::Datatype::VariableLength(VariableLengthType::Sequence(_))
         ),
         "repacked datatype must stay a non-string variable-length sequence"
     );
@@ -597,10 +597,8 @@ fn repack_roundtrips_c_object_reference_dataset(#[case] strategy: Option<FileSpa
     assert!(
         matches!(
             f.dataset("refs").unwrap().datatype().unwrap(),
-            hdf5_pure::Datatype::Reference {
-                ref_type: hdf5_pure::ReferenceType::Object,
-                ..
-            }
+            hdf5_pure::Datatype::Reference(reference)
+                if reference.kind() == hdf5_pure::ReferenceKind::Object
         ),
         "repacked datatype must stay an object reference"
     );
@@ -1242,10 +1240,13 @@ fn repack_roundtrips_c_compound_with_vlen_string_member() {
     let f = File::open(&dst).unwrap();
     let ds = f.dataset("rows").unwrap();
     match ds.datatype().unwrap() {
-        hdf5_pure::Datatype::Compound { members, .. } => {
-            assert_eq!(members.len(), 2);
+        hdf5_pure::Datatype::Compound(compound) => {
+            assert_eq!(compound.members().len(), 2);
             assert!(
-                matches!(members[1].datatype, hdf5_pure::Datatype::VariableLength(_)),
+                matches!(
+                    compound.members()[1].datatype(),
+                    hdf5_pure::Datatype::VariableLength(_)
+                ),
                 "the label member must stay variable-length"
             );
         }

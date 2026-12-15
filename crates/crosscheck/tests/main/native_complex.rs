@@ -5,9 +5,9 @@
 use std::path::Path;
 
 use hdf5_pure::{
-    AttrValue, ComplexType, CompoundTypeBuilder, DType, Datatype, DatatypeByteOrder, Error, File,
-    FileAccessProperties, FileBuilder, FileLocking, FloatingPointType, FormatError, LibVer,
-    RepackOptions, VariableLengthType,
+    ArrayType, AttrValue, ComplexType, CompoundTypeBuilder, DType, Datatype, DatatypeByteOrder,
+    Error, File, FileAccessProperties, FileBuilder, FileLocking, FloatingPointType, FormatError,
+    LibVer, RepackOptions, VariableLengthType,
 };
 use libhdf5::Datatype as NativeDatatype;
 use libhdf5::file::LibraryVersion;
@@ -810,10 +810,7 @@ fn pure_float(component: Component) -> FloatingPointType {
 }
 
 fn pure_array(base: Datatype, count: u32) -> Datatype {
-    Datatype::Array {
-        base_type: Box::new(base),
-        dimensions: vec![count],
-    }
+    Datatype::Array(ArrayType::new(base, vec![count]).unwrap())
 }
 
 fn pure_compound(base: Datatype) -> Datatype {

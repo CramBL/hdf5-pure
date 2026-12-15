@@ -7,9 +7,10 @@
 
 use core::num::{NonZeroU16, NonZeroU32};
 
+use hdf5_pure_core::__private;
 use hdf5_pure_core::{
     BitFieldType, CharacterSet, Datatype, DatatypeByteOrder, FixedPointType, FloatingPointType,
-    FormatError, MantissaNormalization, StringPadding, TimeType,
+    FormatError, MantissaNormalization, StringPadding, StringType, TimeType,
 };
 
 use super::{DatatypeProperties, DatatypeVersion, FloatingPointByteOrder};
@@ -140,8 +141,8 @@ pub(in crate::datatype) enum DecodedAtomic<'input> {
 
 impl DecodedAtomic<'_> {
     /// Returns the semantic datatype, copying any opaque tag bytes.
-    pub(in crate::datatype) fn into_datatype(self) -> Datatype {
-        match self {
+    pub(in crate::datatype) fn into_datatype(self) -> Result<Datatype, FormatError> {
+        Ok(match self {
             Self::FixedPoint(datatype) => Datatype::FixedPoint(datatype),
             Self::FloatingPoint(datatype) => Datatype::FloatingPoint(datatype),
             Self::Time(datatype) => Datatype::Time(datatype),
@@ -149,17 +150,13 @@ impl DecodedAtomic<'_> {
                 size,
                 padding,
                 charset,
-            } => Datatype::String {
-                size: size.get(),
-                padding,
-                charset,
-            },
+            } => Datatype::String(StringType::new(size, padding, charset)),
             Self::BitField(datatype) => Datatype::BitField(datatype),
-            Self::Opaque { size, tag } => Datatype::Opaque {
-                size: size.get(),
-                tag: tag.logical().to_vec(),
-            },
-        }
+            Self::Opaque { size, tag } => Datatype::Opaque(__private::opaque_from_decoded(
+                size,
+                tag.logical().to_vec(),
+            )?),
+        })
     }
 
     /// Returns the properties for a retained-version description, copying any opaque tag bytes.

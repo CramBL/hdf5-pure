@@ -55,12 +55,13 @@ fn vlen_string_datatype_classification_distinguishes_strings_and_sequences() {
         StringPadding::NullTerminate,
         CharacterSet::Utf8,
     ));
-    let ascii_char_sequence =
-        Datatype::VariableLength(VariableLengthType::sequence(Datatype::String {
-            size: 1,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Ascii,
-        }));
+    let ascii_char_sequence = Datatype::VariableLength(VariableLengthType::sequence(
+        Datatype::String(hdf5_pure_core::StringType::new(
+            const { core::num::NonZeroU32::new(1).unwrap() },
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        )),
+    ));
     let i32_sequence =
         Datatype::VariableLength(VariableLengthType::sequence(Datatype::FixedPoint(
             FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),

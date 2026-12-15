@@ -1,8 +1,7 @@
-use alloc::boxed::Box;
 use alloc::vec;
 
 use hdf5_pure_core::{
-    Datatype, DatatypeByteOrder, FloatingPointLayout, FloatingPointType, FormatError,
+    ArrayType, Datatype, DatatypeByteOrder, FloatingPointLayout, FloatingPointType, FormatError,
 };
 
 use super::super::header;
@@ -38,12 +37,9 @@ fn parses_array_dimensions_and_base_type() {
 
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
     match dt {
-        Datatype::Array {
-            base_type,
-            dimensions,
-        } => {
-            assert_eq!(dimensions, vec![3, 4]);
-            match *base_type {
+        Datatype::Array(array) => {
+            assert_eq!(array.dimensions(), &[3, 4]);
+            match array.base_type() {
                 Datatype::FixedPoint(numeric)
                     if numeric.size().get() == 4 && numeric.layout().signed() => {}
                 other => panic!("expected i32, got {other:?}"),
@@ -69,17 +65,20 @@ fn rejects_a_zero_dimension_with_a_nonzero_declared_size() {
 
 #[test]
 fn serialize_parse_array_roundtrip() {
-    let dt = Datatype::Array {
-        base_type: Box::new(Datatype::FloatingPoint(
-            FloatingPointType::from_layout(
-                8,
-                DatatypeByteOrder::LittleEndian,
-                FloatingPointLayout::IEEE754_BINARY64,
-            )
-            .unwrap(),
-        )),
-        dimensions: vec![3],
-    };
+    let dt = Datatype::Array(
+        ArrayType::new(
+            Datatype::FloatingPoint(
+                FloatingPointType::from_layout(
+                    8,
+                    DatatypeByteOrder::LittleEndian,
+                    FloatingPointLayout::IEEE754_BINARY64,
+                )
+                .unwrap(),
+            ),
+            vec![3],
+        )
+        .unwrap(),
+    );
     let bytes = semantic::serialize_datatype(&dt).unwrap();
     let parsed = read::Datatype::from_record(&bytes).unwrap().into_datatype();
     assert_eq!(parsed, dt);

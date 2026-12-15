@@ -37,7 +37,8 @@ use test_util::widths::Widths;
 fn canonical_datatype_encoding_has_bounded_allocations(#[case] shape: Shape) {
     let datatype = shape.datatype();
     let names = match &datatype {
-        Datatype::Compound { members, .. } => members
+        Datatype::Compound(compound) => compound
+            .members()
             .iter()
             .map(|member| member.name().as_str().unwrap())
             .collect::<Vec<_>>(),
@@ -123,9 +124,10 @@ fn canonical_datatype_encoding_has_bounded_allocations(#[case] shape: Shape) {
 #[test]
 fn retained_compound_encoding_matches_fixture_and_retains_only_output() {
     let shape = Shape::Compound(256);
-    let Datatype::Compound { members, .. } = shape.datatype() else {
+    let Datatype::Compound(compound) = shape.datatype() else {
         panic!("the compound fixture must have members");
     };
+    let members = compound.members();
     let names = members
         .iter()
         .map(|member| member.name().as_str().unwrap())
@@ -276,11 +278,11 @@ fn explicit_compound_build_reuses_the_member_storage() {
         builder = builder.u8_field(format!("m{offset}"), u64::from(offset));
     }
     let (datatype, measured) = allocation::measure("explicit_compound_build", || builder.build());
-    let Datatype::Compound { size, members } = datatype.unwrap() else {
+    let Datatype::Compound(compound) = datatype.unwrap() else {
         panic!("expected a compound datatype");
     };
-    assert_eq!(size, count);
-    assert_eq!(members.len(), usize::try_from(count).unwrap());
+    assert_eq!(compound.size().get(), count);
+    assert_eq!(compound.members().len(), usize::try_from(count).unwrap());
     assert_eq!(measured.live_bytes, 0, "{measured}");
 }
 
@@ -317,9 +319,11 @@ fn nested_compound_prefix() -> Vec<u8> {
 fn wide_compound_decoding_has_bounded_allocations(#[case] count: usize) {
     let shape = Shape::Compound(count);
     let expected = shape.datatype();
-    let Datatype::Compound { size, members } = &expected else {
+    let Datatype::Compound(compound) = &expected else {
         panic!("expected a compound datatype");
     };
+    let size = compound.size().get();
+    let members = compound.members();
     let names = members
         .iter()
         .map(|member| member.name().as_str().unwrap())
@@ -333,7 +337,7 @@ fn wide_compound_decoding_has_bounded_allocations(#[case] count: usize) {
     let expected_retained = DatatypeMessage::new(
         DatatypeVersion::Three,
         DatatypeProperties::Compound {
-            size: *size,
+            size,
             members: members
                 .iter()
                 .map(|member| {
@@ -394,12 +398,9 @@ impl Shape {
             Self::Sequence(depth) => (0..depth).fold(hdf5_pure::make_i32_type(), |base, _| {
                 Datatype::VariableLength(VariableLengthType::sequence(base))
             }),
-            Self::Array(depth) => {
-                (0..depth).fold(hdf5_pure::make_i32_type(), |base, _| Datatype::Array {
-                    base_type: Box::new(base),
-                    dimensions: vec![1],
-                })
-            }
+            Self::Array(depth) => (0..depth).fold(hdf5_pure::make_i32_type(), |base, _| {
+                Datatype::Array(hdf5_pure::ArrayType::new(base, vec![1]).unwrap())
+            }),
             Self::Compound(width) => {
                 let mut builder = CompoundTypeBuilder::with_size(u32::try_from(width * 4).unwrap());
                 for index in 0..width {

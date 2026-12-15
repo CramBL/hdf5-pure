@@ -30,10 +30,7 @@ fn native_complex_attribute_repack_honors_explicit_content_ceilings(
     let component = FloatingPointType::ieee754_binary32(DatatypeByteOrder::LittleEndian);
     let native = Datatype::Complex(ComplexType::new(component).unwrap());
     let datatype = if array {
-        Datatype::Array {
-            base_type: Box::new(native),
-            dimensions: vec![2],
-        }
+        Datatype::Array(hdf5_pure_core::ArrayType::new(native, vec![2]).unwrap())
     } else {
         native
     };

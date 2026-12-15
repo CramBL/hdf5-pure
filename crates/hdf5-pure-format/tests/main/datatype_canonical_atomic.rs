@@ -1,8 +1,6 @@
-use hdf5_pure_core::{CharacterSet, Datatype, FormatError, StringPadding};
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{DatatypeMessage, OffsetWidth};
 use rstest::rstest;
-use test_util::datatype::Class;
 use test_util::datatype::leaf::{
     self, Charset, Leaf, OpaqueTag, Order, Padding, VaxVersion, Version,
 };
@@ -77,18 +75,5 @@ fn datatype_canonical_atomic_preserves_offset_width_independence(
     assert_eq!(
         format::serialize_datatype_with_offset_width(&datatype, width).unwrap(),
         leaf.bytes(Version::One)
-    );
-}
-
-#[rstest]
-#[case::string(Datatype::String { size: 0, padding: StringPadding::NullPad, charset: CharacterSet::Ascii }, Class::STRING)]
-#[case::opaque(Datatype::Opaque { size: 0, tag: vec![] }, Class::OPAQUE)]
-fn datatype_canonical_atomic_rejects_zero_element_sizes(
-    #[case] datatype: Datatype,
-    #[case] class: Class,
-) {
-    assert_eq!(
-        format::serialize_datatype(&datatype).unwrap_err(),
-        FormatError::ZeroSizedDatatype { class: class.0 }
     );
 }

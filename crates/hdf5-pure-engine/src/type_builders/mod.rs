@@ -13,9 +13,11 @@ use core::slice;
 use core::num::{NonZeroU16, NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::__private as core_private;
+use hdf5_pure_core::ArrayType;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::CompoundMember;
+use hdf5_pure_core::CompoundType;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DatatypeMemberName;
@@ -29,6 +31,7 @@ use hdf5_pure_core::H5Compound;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::StringPadding;
@@ -111,10 +114,10 @@ pub fn make_u64_type() -> Datatype {
 }
 
 pub fn make_object_reference_type() -> Datatype {
-    Datatype::Reference {
-        size: 8,
-        ref_type: ReferenceType::Object,
-    }
+    Datatype::Reference(ReferenceType::new(
+        const { NonZeroU32::new(8).unwrap() },
+        ReferenceKind::Object,
+    ))
 }
 
 /// Constructs a null-terminated variable-length string datatype.
@@ -233,17 +236,14 @@ impl CompoundTypeBuilder {
             ));
             offset += sz as u64;
         }
-        if offset == 0 {
-            return Err(FormatError::InvalidCompoundSize);
-        }
-        Ok(Datatype::Compound {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "accumulated compound size is stored in the 4-byte datatype size field"
-            )]
-            size: offset as u32,
-            members,
-        })
+        let size = u32::try_from(offset).map_err(|_error| {
+            FormatError::ValueTooLargeForRepresentation {
+                value: offset,
+                target: "u32",
+            }
+        })?;
+        let size = NonZeroU32::new(size).ok_or(FormatError::InvalidCompoundSize)?;
+        Ok(Datatype::Compound(CompoundType::new(size, members)?))
     }
 }
 
@@ -398,10 +398,8 @@ impl ExplicitCompoundTypeBuilder {
             }
         }
 
-        Ok(Datatype::Compound {
-            size: self.size,
-            members: self.fields,
-        })
+        let size = NonZeroU32::new(self.size).ok_or(FormatError::InvalidCompoundSize)?;
+        Ok(Datatype::Compound(CompoundType::new(size, self.fields)?))
     }
 }
 
@@ -2136,11 +2134,16 @@ impl DatasetBuilder {
         raw_data: Vec<u8>,
         num_elements: u64,
     ) -> &mut Self {
-        self.datatype = Some(Datatype::Array {
-            base_type: Box::new(base_type),
-            dimensions: array_dims.to_vec(),
-        });
-        self.set_element_bytes(raw_data);
+        match ArrayType::new(base_type, array_dims.to_vec()) {
+            Ok(array) => {
+                self.datatype = Some(Datatype::Array(array));
+                self.set_element_bytes(raw_data);
+            }
+            Err(error) => {
+                self.datatype = None;
+                self.data = Some(Err(Box::new(error)));
+            }
+        }
         if self.shape.is_none() {
             self.shape = Some(vec![num_elements]);
         }
@@ -2601,15 +2604,13 @@ impl DatasetBuilderExt for DatasetBuilder {
         datatype: Datatype,
         elements: &[VlStringElement],
     ) -> Result<&mut Self, FormatError> {
-        let Datatype::VariableLength(VariableLengthType::Sequence {
-            element_type: base_type,
-        }) = &datatype
-        else {
+        let Datatype::VariableLength(VariableLengthType::Sequence(sequence)) = &datatype else {
             return Err(FormatError::TypeMismatch {
                 expected: "non-string VariableLength",
                 actual: "non-VariableLength",
             });
         };
+        let base_type = sequence.element_type();
         if data::is_vlen_string_datatype(&datatype) {
             return Err(FormatError::TypeMismatch {
                 expected: "non-string VariableLength",

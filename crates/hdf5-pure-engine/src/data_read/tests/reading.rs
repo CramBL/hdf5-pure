@@ -171,11 +171,11 @@ fn read_i16_le() {
 
 #[test]
 fn read_strings_compact() {
-    let dt = Datatype::String {
-        size: 5,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Ascii,
-    };
+    let dt = Datatype::String(hdf5_pure_core::StringType::new(
+        const { core::num::NonZeroU32::new(5).unwrap() },
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ));
     let ds = make_simple_dataspace(&[2]);
     let mut data = Vec::new();
     data.extend_from_slice(b"hello");
@@ -188,11 +188,11 @@ fn read_strings_compact() {
 
 #[test]
 fn type_mismatch_f64_on_string() {
-    let dt = Datatype::String {
-        size: 4,
-        padding: StringPadding::NullTerminate,
-        charset: CharacterSet::Ascii,
-    };
+    let dt = Datatype::String(hdf5_pure_core::StringType::new(
+        const { core::num::NonZeroU32::new(4).unwrap() },
+        StringPadding::NullTerminate,
+        CharacterSet::Ascii,
+    ));
     let raw = vec![0u8; 8];
     let err = data_read::read_as_f64(&raw, &dt).unwrap_err();
     assert_eq!(
@@ -284,11 +284,11 @@ fn read_f64_from_i32() {
 
 #[test]
 fn read_strings_space_padded() {
-    let dt = Datatype::String {
-        size: 8,
-        padding: StringPadding::SpacePad,
-        charset: CharacterSet::Ascii,
-    };
+    let dt = Datatype::String(hdf5_pure_core::StringType::new(
+        const { core::num::NonZeroU32::new(8).unwrap() },
+        StringPadding::SpacePad,
+        CharacterSet::Ascii,
+    ));
     let raw = b"hello   world   ";
     let result = data_read::read_as_strings(raw, &dt).unwrap();
     assert_eq!(result, vec!["hello", "world"]);
@@ -296,11 +296,11 @@ fn read_strings_space_padded() {
 
 #[test]
 fn read_strings_null_terminated() {
-    let dt = Datatype::String {
-        size: 6,
-        padding: StringPadding::NullTerminate,
-        charset: CharacterSet::Ascii,
-    };
+    let dt = Datatype::String(hdf5_pure_core::StringType::new(
+        const { core::num::NonZeroU32::new(6).unwrap() },
+        StringPadding::NullTerminate,
+        CharacterSet::Ascii,
+    ));
     let raw = b"abc\0\0\0de\0\0\0\0";
     let result = data_read::read_as_strings(raw, &dt).unwrap();
     assert_eq!(result, vec!["abc", "de"]);

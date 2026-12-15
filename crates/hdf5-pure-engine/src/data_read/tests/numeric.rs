@@ -218,11 +218,11 @@ fn sign_extends_supported_ranges(
 #[case::empty(&[])]
 #[case::nonempty(b"text")]
 fn rejects_nonnumeric_element_conversion(#[case] raw: &[u8]) {
-    let datatype = Datatype::String {
-        size: 4,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Ascii,
-    };
+    let datatype = Datatype::String(hdf5_pure_core::StringType::new(
+        const { core::num::NonZeroU32::new(4).unwrap() },
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ));
     assert_targets!(
         assert_rejects,
         raw,

@@ -937,6 +937,7 @@ mod tests {
     use hdf5_pure_core::AttrValue;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
+    use hdf5_pure_core::ReferenceKind;
     use hdf5_pure_core::ReferenceType;
     use hdf5_pure_format::__private::AttributeMessage;
     use hdf5_pure_format::__private::Encode;
@@ -1394,10 +1395,10 @@ mod tests {
         // ever licensed to skip the walk on this file — and nothing is written,
         // because the address could not be located to begin with.
         let mut attr = type_builders::build_attr_message("target", &AttrValue::U64(300)).unwrap();
-        attr.datatype = Datatype::Reference {
-            size: 16,
-            ref_type: ReferenceType::Object,
-        };
+        attr.datatype = Datatype::Reference(ReferenceType::new(
+            const { core::num::NonZeroU32::new(16).unwrap() },
+            ReferenceKind::Object,
+        ));
         attr.raw_data = vec![0u8; 16];
         let region = message_record(
             MessageType::ATTRIBUTE,

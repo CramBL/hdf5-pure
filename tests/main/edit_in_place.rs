@@ -10,9 +10,9 @@ use hdf5_pure::VariableLengthType;
 #[cfg(feature = "zfp")]
 use hdf5_pure::ZfpRate;
 use hdf5_pure::{
-    AttrValue, CharacterSet, CompoundTypeBuilder, DType, DatasetBuilder, Datatype, Error, File,
-    FileBuilder, FormatError, LengthWidth, MaxExtent, Object, OffsetWidth, ReadSeekSource,
-    ReferenceType, ScaleOffset, StringPadding, UserblockSize,
+    AttrValue, CompoundTypeBuilder, DType, DatasetBuilder, Datatype, Error, File, FileBuilder,
+    FormatError, LengthWidth, MaxExtent, Object, OffsetWidth, ReadSeekSource, ReferenceKind,
+    ReferenceType, ScaleOffset, UserblockSize,
 };
 use rstest::rstest;
 
@@ -4727,8 +4727,8 @@ fn a_reference_address_to_a_relocated_dataset_is_refused() {
 /// this crate's own construction. Both arrive through `with_raw_data`, which
 /// takes whatever `Datatype` it is given.
 #[rstest]
-#[case::wide_reference(Datatype::Reference { size: 16, ref_type: ReferenceType::Object })]
-#[case::variable_length(Datatype::VariableLength(VariableLengthType::sequence(Datatype::Reference { size: 8, ref_type: ReferenceType::Object })))]
+#[case::wide_reference(Datatype::Reference(ReferenceType::new(const { NonZeroU32::new(16).unwrap() }, ReferenceKind::Object)))]
+#[case::variable_length(Datatype::VariableLength(VariableLengthType::sequence(Datatype::Reference(ReferenceType::new(const { NonZeroU32::new(8).unwrap() }, ReferenceKind::Object)))))]
 fn a_datatype_mixing_locatable_and_unlocatable_references_is_refused(#[case] second: Datatype) {
     let path = temp::temp_path("hdf5_pure_edit_ref_mixed.h5");
     let inner = write_reference_fixture(&path);
@@ -4738,10 +4738,10 @@ fn a_datatype_mixing_locatable_and_unlocatable_references_is_refused(#[case] sec
         .field(
             "locatable",
             0,
-            Datatype::Reference {
-                size: 8,
-                ref_type: ReferenceType::Object,
-            },
+            Datatype::Reference(ReferenceType::new(
+                const { NonZeroU32::new(8).unwrap() },
+                ReferenceKind::Object,
+            )),
         )
         .field("other", 8, second)
         .build()
@@ -4793,10 +4793,10 @@ fn a_dataset_region_reference_is_refused_beside_a_delete() {
             .root()
             .create_dataset("added", |b| {
                 b.with_raw_data(
-                    Datatype::Reference {
-                        size: 12,
-                        ref_type: ReferenceType::DatasetRegion,
-                    },
+                    Datatype::Reference(ReferenceType::new(
+                        const { NonZeroU32::new(12).unwrap() },
+                        ReferenceKind::DatasetRegion,
+                    )),
                     element.clone(),
                     1,
                 );
@@ -5101,10 +5101,10 @@ fn write_committed_reference_file(path: &std::path::Path, stored: u64) -> u64 {
     let mut b = FileBuilder::new();
     b.commit_datatype(
         "reftype",
-        Datatype::Reference {
-            size: 8,
-            ref_type: ReferenceType::Object,
-        },
+        Datatype::Reference(ReferenceType::new(
+            const { NonZeroU32::new(8).unwrap() },
+            ReferenceKind::Object,
+        )),
     );
     let mut g = b.create_group("g");
     g.create_dataset("inner").with_i32_data(&[1, 2, 3]);
@@ -5495,56 +5495,6 @@ fn same_size_raw_overwrites_keep_the_root_and_contiguous_storage(#[case] vlen: b
         };
         assert_eq!(root.dataset("keep").unwrap().read_i32().unwrap(), [42]);
     }
-}
-
-/// A staged dataset whose datatype occupies zero bytes per element is refused at
-/// `commit`, alongside the other dataset guards, rather than reaching the write.
-/// The whole-file writer refuses the same type; this is the second door into a
-/// file, and a caller-built `Datatype` reaches it without passing through the
-/// parse-side refusal (issue #268).
-#[test]
-fn a_zero_width_element_type_is_refused_by_a_staged_write() {
-    let path = temp::temp_path("hdf5_pure_edit_zero_width.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
-
-    {
-        let session = File::open_rw(&path).unwrap();
-        let err = session
-            .root()
-            .create_dataset("zero_width", |b| {
-                // Empty element bytes on purpose: four elements of zero width
-                // *is* zero bytes, so this satisfies the shape-versus-data check
-                // and reaches the chunk splitter, where the division by the
-                // element size lives. Non-empty data would be refused earlier as
-                // a shape mismatch and never exercise it.
-                b.with_raw_data(
-                    Datatype::String {
-                        size: 0,
-                        padding: StringPadding::NullPad,
-                        charset: CharacterSet::Ascii,
-                    },
-                    Vec::new(),
-                    4,
-                )
-                .with_chunks(&[2]);
-            })
-            .unwrap_err();
-        match err {
-            Error::Format(FormatError::ZeroSizedDatatype { class: 3 }) => {}
-            other => panic!("expected ZeroSizedDatatype for class 3, got {other:?}"),
-        }
-        session.commit().unwrap();
-    }
-
-    // A refused addition leaves the file exactly as it was.
-    assert_eq!(std::fs::read(&path).unwrap(), before);
-    let file = File::open(&path).unwrap();
-    assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
-        vec![1.0, 2.0, 3.0, 4.0]
-    );
-    drop(file);
 }
 
 /// An empty (zero-element) chunked, unlimited dataset added in place: the shape

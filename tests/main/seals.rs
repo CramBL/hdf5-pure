@@ -31,7 +31,7 @@
 #![deny(unreachable_patterns)]
 
 use hdf5_pure::{
-    AttrValue, DType, Datatype, FileSpaceInfo, LibVer, Object, ReferenceType, SyncPolicy, TimeType,
+    AttrValue, DType, Datatype, FileSpaceInfo, LibVer, Object, ReferenceKind, SyncPolicy, TimeType,
 };
 
 /// Every sealed enum, matched over its full variant set plus a `_` arm. This
@@ -50,14 +50,15 @@ fn sealed_enums_still_require_a_wildcard_arm() {
             Datatype::FixedPoint(..)
             | Datatype::FloatingPoint(..)
             | Datatype::Time(..)
-            | Datatype::String { .. }
+            | Datatype::String(..)
             | Datatype::BitField(..)
-            | Datatype::Opaque { .. }
-            | Datatype::Compound { .. }
-            | Datatype::Reference { .. }
+            | Datatype::Opaque(..)
+            | Datatype::Compound(..)
+            | Datatype::Reference(..)
             | Datatype::Enumeration(_)
             | Datatype::VariableLength(_)
-            | Datatype::Array { .. } => {}
+            | Datatype::Array(..)
+            | Datatype::Complex(_) => {}
             _ => {}
         }
     }
@@ -69,9 +70,9 @@ fn sealed_enums_still_require_a_wildcard_arm() {
         }
     }
 
-    fn reference_type(r: &ReferenceType) {
+    fn reference_kind(r: &ReferenceKind) {
         match r {
-            ReferenceType::Object | ReferenceType::DatasetRegion => {}
+            ReferenceKind::Object | ReferenceKind::DatasetRegion => {}
             _ => {}
         }
     }
@@ -127,7 +128,7 @@ fn sealed_enums_still_require_a_wildcard_arm() {
     // Referenced so a rename cannot leave the guards above silently unused.
     libver(LibVer::LATEST);
     sync_policy(SyncPolicy::Always);
-    reference_type(&ReferenceType::Object);
+    reference_kind(&ReferenceKind::Object);
     attr_value(&AttrValue::I32(1));
     dtype(&DType::F64);
     datatype(&Datatype::Time(

@@ -222,10 +222,13 @@ fn fragmented_creation_failures_preserve_free_state_and_published_datasets(
         Failure::Header => {
             builder
                 .with_raw_data(
-                    Datatype::Opaque {
-                        size: 4,
-                        tag: vec![b'x'; 248],
-                    },
+                    Datatype::Opaque(
+                        hdf5_pure_core::__private::opaque_from_decoded(
+                            const { core::num::NonZeroU32::new(4).unwrap() },
+                            vec![b'x'; 248],
+                        )
+                        .unwrap(),
+                    ),
                     vec![17; 4_096],
                     1_024,
                 )

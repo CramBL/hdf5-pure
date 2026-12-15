@@ -98,10 +98,10 @@ fn ordinary_float_parser_applies_order_rules_in_every_context(
     let datatype = Datatype::FloatingPoint(component);
     let expected = match context {
         Context::Direct => datatype,
-        Context::CompoundOne | Context::CompoundTwo | Context::CompoundThree => {
-            Datatype::Compound {
-                size: 8,
-                members: vec![CompoundMember::new(
+        Context::CompoundOne | Context::CompoundTwo | Context::CompoundThree => Datatype::Compound(
+            hdf5_pure_core::CompoundType::new(
+                const { NonZeroU32::new(8).unwrap() },
+                vec![CompoundMember::new(
                     DatatypeMemberName::new(if matches!(context, Context::CompoundOne) {
                         "arr"
                     } else {
@@ -111,8 +111,9 @@ fn ordinary_float_parser_applies_order_rules_in_every_context(
                     0,
                     datatype,
                 )],
-            }
-        }
+            )
+            .unwrap(),
+        ),
         Context::EnumerationOne | Context::EnumerationTwo | Context::EnumerationThree => {
             Datatype::Enumeration(
                 __private::enumeration_from_stored_parts(
@@ -127,10 +128,9 @@ fn ordinary_float_parser_applies_order_rules_in_every_context(
                 .unwrap(),
             )
         }
-        Context::ArrayTwo | Context::ArrayThree => Datatype::Array {
-            base_type: Box::new(datatype),
-            dimensions: vec![1],
-        },
+        Context::ArrayTwo | Context::ArrayThree => {
+            Datatype::Array(hdf5_pure_core::ArrayType::new(datatype, vec![1]).unwrap())
+        }
         Context::Sequence => Datatype::VariableLength(VariableLengthType::sequence(datatype)),
         Context::Complex => Datatype::Complex(ComplexType::new(component).unwrap()),
     };

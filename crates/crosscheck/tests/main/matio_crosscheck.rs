@@ -818,19 +818,20 @@ fn hdf5_pure_reads_complex_int16_written_by_matio() {
     let file = hdf5_pure::File::open(&path).unwrap();
     let ds = file.dataset("samples").unwrap();
     match ds.datatype().unwrap() {
-        hdf5_pure::Datatype::Compound { size, members } => {
-            assert_eq!(size, 4);
-            assert_eq!(members[0].name.as_bytes(), b"real");
-            assert_eq!(members[0].byte_offset, 0);
-            assert_eq!(members[1].name.as_bytes(), b"imag");
-            assert_eq!(members[1].byte_offset, 2);
-            for m in &members {
-                match m.datatype {
+        hdf5_pure::Datatype::Compound(compound) => {
+            assert_eq!(compound.size().get(), 4);
+            let members = compound.members();
+            assert_eq!(members[0].name().as_bytes(), b"real");
+            assert_eq!(members[0].byte_offset(), 0);
+            assert_eq!(members[1].name().as_bytes(), b"imag");
+            assert_eq!(members[1].byte_offset(), 2);
+            for m in members {
+                match m.datatype() {
                     hdf5_pure::Datatype::FixedPoint(numeric) => {
                         assert_eq!(numeric.size().get(), 2);
                         assert!(numeric.layout().signed());
                     }
-                    ref other => panic!("expected a fixed-point component, got {other:?}"),
+                    other => panic!("expected a fixed-point component, got {other:?}"),
                 }
             }
         }

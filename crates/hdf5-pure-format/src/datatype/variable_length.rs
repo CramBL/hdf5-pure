@@ -10,18 +10,19 @@ use crate::width::OffsetWidth;
 pub fn datatype_holds_variable_length(datatype: &Datatype) -> bool {
     match datatype {
         Datatype::VariableLength(_) => true,
-        Datatype::Array { base_type, .. } => datatype_holds_variable_length(base_type),
+        Datatype::Array(array) => datatype_holds_variable_length(array.base_type()),
         Datatype::Enumeration(datatype) => datatype_holds_variable_length(datatype.base_type()),
-        Datatype::Compound { members, .. } => members
+        Datatype::Compound(compound) => compound
+            .members()
             .iter()
             .any(|member| datatype_holds_variable_length(member.datatype())),
         Datatype::FixedPoint(_)
         | Datatype::FloatingPoint(_)
         | Datatype::Time(_)
-        | Datatype::String { .. }
+        | Datatype::String(_)
         | Datatype::BitField(_)
-        | Datatype::Opaque { .. }
-        | Datatype::Reference { .. }
+        | Datatype::Opaque(_)
+        | Datatype::Reference(_)
         | Datatype::Complex(_)
         | _ => false,
     }

@@ -79,10 +79,7 @@ fn native_complex_editing_applies_ceilings_to_attribute_metadata(
     let component = FloatingPointType::ieee754_binary32(DatatypeByteOrder::LittleEndian);
     let datatype = Datatype::Complex(ComplexType::new(component).unwrap());
     let datatype = if array {
-        Datatype::Array {
-            base_type: Box::new(datatype),
-            dimensions: vec![1],
-        }
+        Datatype::Array(hdf5_pure_core::ArrayType::new(datatype, vec![1]).unwrap())
     } else {
         datatype
     };
@@ -168,15 +165,18 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
     #[values(false, true)] foreign: bool,
 ) {
     let path = test_util::temp::temp_path("editing_copied_attribute_ceiling.h5");
-    let datatype = Datatype::Array {
-        base_type: Box::new(Datatype::Complex(
-            ComplexType::new(FloatingPointType::ieee754_binary32(
-                DatatypeByteOrder::LittleEndian,
-            ))
-            .unwrap(),
-        )),
-        dimensions: vec![1],
-    };
+    let datatype = Datatype::Array(
+        hdf5_pure_core::ArrayType::new(
+            Datatype::Complex(
+                ComplexType::new(FloatingPointType::ieee754_binary32(
+                    DatatypeByteOrder::LittleEndian,
+                ))
+                .unwrap(),
+            ),
+            vec![1],
+        )
+        .unwrap(),
+    );
     let mut message = type_builders::build_attr_message("complex", &AttrValue::I32(0)).unwrap();
     message.datatype = datatype.clone();
     message.raw_data = vec![0; 8];
@@ -253,7 +253,6 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
 #[case::maximum_rank(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::fixed(1).unwrap(), MaxExtent::fixed(1).unwrap()]); }, FormatError::InvalidChunkGeometry("maxshape must have the same rank as the dataset shape"))]
 #[case::maximum_below_current(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::fixed(0).unwrap()]); }, FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension"))]
 #[case::byte_extent_overflow(true, |b: &mut DatasetBuilder| { b.with_shape(&[u64::MAX / 4 + 1]); }, FormatError::DatasetSizeOverflow { size: 4, dimension: u64::MAX / 4 + 1 })]
-#[case::zero_element_width(true, |b: &mut DatasetBuilder| { b.with_dtype(Datatype::String { size: 0, padding: StringPadding::NullPad, charset: CharacterSet::Ascii }); }, FormatError::ZeroSizedDatatype { class: STRING_DATATYPE_CLASS })]
 #[case::unallocated_payload(true, |b: &mut DatasetBuilder| { b.with_unallocated_storage(type_builders::make_i32_type(), &[1]); }, FormatError::ConflictingDatasetStorage)]
 #[case::producer_schema(false, |b: &mut DatasetBuilder| {
     b.with_data_producer(
@@ -809,35 +808,42 @@ fn raw_appendable_recurses_into_aggregates() {
     assert!(edit::datatype_is_raw_appendable(&le_f64));
     assert!(!edit::datatype_is_raw_appendable(&be_f64));
     assert!(edit::datatype_is_raw_appendable(&big_endian_u8_type()));
-    let be_member = Datatype::Compound {
-        size: 8,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"x"),
-            0,
-            be_f64.clone(),
-        )],
-    };
+    let be_member = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            const { core::num::NonZeroU32::new(8).unwrap() },
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"x"),
+                0,
+                be_f64.clone(),
+            )],
+        )
+        .unwrap(),
+    );
     assert!(!edit::datatype_is_raw_appendable(&be_member));
-    let le_member = Datatype::Compound {
-        size: 8,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"x"),
-            0,
-            le_f64.clone(),
-        )],
-    };
+    let le_member = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            const { core::num::NonZeroU32::new(8).unwrap() },
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"x"),
+                0,
+                le_f64.clone(),
+            )],
+        )
+        .unwrap(),
+    );
     assert!(edit::datatype_is_raw_appendable(&le_member));
-    assert!(!edit::datatype_is_raw_appendable(&Datatype::Array {
-        base_type: Box::new(be_f64.clone()),
-        dimensions: vec![4],
-    }));
+    assert!(!edit::datatype_is_raw_appendable(&Datatype::Array(
+        hdf5_pure_core::ArrayType::new(be_f64.clone(), vec![4]).unwrap(),
+    )));
     assert!(!edit::datatype_is_raw_appendable(
         &Datatype::VariableLength(VariableLengthType::sequence(le_f64.clone()))
     ));
-    assert!(!edit::datatype_is_raw_appendable(&Datatype::Reference {
-        size: 8,
-        ref_type: hdf5_pure_core::ReferenceType::Object,
-    }));
+    assert!(!edit::datatype_is_raw_appendable(&Datatype::Reference(
+        hdf5_pure_core::ReferenceType::new(
+            const { core::num::NonZeroU32::new(8).unwrap() },
+            hdf5_pure_core::ReferenceKind::Object,
+        ),
+    )));
 }
 
 #[test]
@@ -946,21 +952,21 @@ fn big_endian_u8_type() -> Datatype {
 }
 
 fn array_type(base: Datatype, dimensions: Vec<u32>) -> Datatype {
-    Datatype::Array {
-        base_type: Box::new(base),
-        dimensions,
-    }
+    Datatype::Array(hdf5_pure_core::ArrayType::new(base, dimensions).unwrap())
 }
 
 fn single_member_compound_type(base: Datatype, size: u32, name: &str, offset: u64) -> Datatype {
-    Datatype::Compound {
-        size,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::new(name).unwrap(),
-            offset,
-            base,
-        )],
-    }
+    Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            core::num::NonZeroU32::new(size).unwrap(),
+            vec![CompoundMember::new(
+                DatatypeMemberName::new(name).unwrap(),
+                offset,
+                base,
+            )],
+        )
+        .unwrap(),
+    )
 }
 
 fn single_member_enumeration_type(base: Datatype, value: u8) -> Datatype {
@@ -1065,9 +1071,3 @@ fn in_place_creation_preserves_the_missing_data_cause() {
     };
     assert_eq!(error, FormatError::DatasetMissingData);
 }
-
-/// The string class code defined in "Datatype Message" of the
-/// [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
-const STRING_DATATYPE_CLASS: u8 = 3;

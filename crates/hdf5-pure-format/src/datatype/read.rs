@@ -1,17 +1,12 @@
 //! Parsing of semantic datatype descriptions.
 
-use alloc::boxed::Box;
-use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private;
-use hdf5_pure_core::{
-    CompoundMember, DatatypeMemberName, VariableLengthStringType, VariableLengthType,
-};
+use hdf5_pure_core::{ArrayType, VariableLengthStringType, VariableLengthType};
 
-use super::header::{Context, Header};
+use super::header::{COMPOUND_CLASS, Context, Header};
 use super::message::atomic::AtomicReservedFlagPolicy;
-use super::message::compound_layout::CompoundLayout;
 use super::message::decode::{self, Layout, Member, Projection};
 use super::nesting::MessageDepth;
 use super::variable_length::VariableLengthMetadata;
@@ -226,11 +221,15 @@ fn parse_datatype_at(
                 Context::Description,
                 AtomicReservedFlagPolicy::Ignore,
             )?
-            .into_datatype(),
+            .into_datatype()?,
         Layout::Compound(compound) => {
+            let compound_size = stored_size::positive_size(COMPOUND_CLASS, size)?;
             let count = compound.member_count();
-            let mut members: Vec<CompoundMember> = Vec::new();
-            let mut layout = CompoundLayout::new(size);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "compound.member_count() comes from a u16 header field"
+            )]
+            let mut builder = __private::CheckedCompoundBuilder::new(compound_size, count as u16);
             for _ in 0..count {
                 let Member {
                     name,
@@ -246,28 +245,13 @@ fn parse_datatype_at(
                     Some(shape) => shape.stored_size(stored_size)?,
                     None => stored_size,
                 };
-                let index = members.len();
-                layout.insert(offset, stored_size, index, |member_index| {
-                    if member_index == index {
-                        Some(DatatypeMemberName::from(name))
-                    } else {
-                        members
-                            .get(member_index)
-                            .map(|member| member.name().clone())
-                    }
-                })?;
-                let datatype = match shape {
+                builder.push_checked(name, offset, stored_size, || match shape {
                     Some(shape) => shape.into_datatype(datatype),
-                    None => datatype,
-                };
-                decode::push_member(
-                    &mut members,
-                    count,
-                    CompoundMember::new(DatatypeMemberName::from(name), offset, datatype),
-                )?;
+                    None => Ok(datatype),
+                })?;
                 offsets.include_field(field_offsets);
             }
-            hdf5_pure_core::Datatype::Compound { size, members }
+            hdf5_pure_core::Datatype::Compound(builder.finish()?)
         }
         Layout::Reference => references::decode_reference(&header)?,
         Layout::Enumeration(enumeration) => {
@@ -301,10 +285,10 @@ fn parse_datatype_at(
             let base = parse_nested_datatype(cursor, depth)?;
             let stored_size = decode::array_size(size, base.stored_size, &dimensions)?;
             return Ok(Datatype {
-                datatype: hdf5_pure_core::Datatype::Array {
-                    base_type: Box::new(base.datatype),
+                datatype: hdf5_pure_core::Datatype::Array(ArrayType::new(
+                    base.datatype,
                     dimensions,
-                },
+                )?),
                 stored_size,
                 offsets: base.offsets,
             });

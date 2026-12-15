@@ -54,15 +54,11 @@ fn typed_byte_arrays_read_libhdf5_files<const N: usize>(#[case] values: Vec<[u8;
     }
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("values").unwrap();
-    let Datatype::Array {
-        base_type,
-        dimensions,
-    } = dataset.datatype().unwrap()
-    else {
+    let Datatype::Array(array) = dataset.datatype().unwrap() else {
         panic!("expected an array datatype");
     };
-    assert_eq!(dimensions, [N as u32]);
-    let Datatype::FixedPoint(base) = *base_type else {
+    assert_eq!(array.dimensions(), [N as u32]);
+    let Datatype::FixedPoint(base) = array.base_type() else {
         panic!("expected a fixed-point base datatype");
     };
     assert_eq!(base.size().get(), 1);

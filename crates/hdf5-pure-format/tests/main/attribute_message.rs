@@ -178,14 +178,17 @@ fn attribute_dataspace_error_precedes_an_overlong_name() {
 fn attribute_name_size_error_precedes_the_datatype_size_error() {
     let mut message = inline_attribute();
     let long_name = "x".repeat(usize::from(u16::MAX));
-    message.datatype = Datatype::Compound {
-        size: 1,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::new(&long_name).unwrap(),
-            0,
-            one_byte_string(),
-        )],
-    };
+    message.datatype = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            const { core::num::NonZeroU32::new(1).unwrap() },
+            vec![CompoundMember::new(
+                DatatypeMemberName::new(&long_name).unwrap(),
+                0,
+                one_byte_string(),
+            )],
+        )
+        .unwrap(),
+    );
     let widths = FormatWidths {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
@@ -592,11 +595,11 @@ fn committed_attribute(address: u64) -> AttributeMessage {
 }
 
 fn one_byte_string() -> Datatype {
-    Datatype::String {
-        size: 1,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Ascii,
-    }
+    Datatype::String(hdf5_pure_core::StringType::new(
+        const { core::num::NonZeroU32::new(1).unwrap() },
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ))
 }
 
 const WIDTHS: FormatWidths = FormatWidths {

@@ -89,7 +89,7 @@ fn parsed_attribute_addresses_remain_physical_after_resolution(
 }
 
 #[rstest]
-#[case::fixed_width(Datatype::Opaque { size: 16, tag: Vec::new() }, true)]
+#[case::fixed_width(Datatype::Opaque(hdf5_pure_core::OpaqueType::untagged(const { core::num::NonZeroU32::new(16).unwrap() })), true)]
 #[case::object_reference(global_heap_fixture::object_reference(), false)]
 #[case::nested_sequence(
     Datatype::VariableLength(VariableLengthType::sequence(global_heap_fixture::vlen_sequence())),

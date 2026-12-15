@@ -4,8 +4,8 @@ use std::ffi::CString;
 
 use hdf5_pure::{File, FileBuilder};
 use hdf5_pure_core::{
-    Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember, EnumerationType, FixedPointType,
-    MessageType, VariableLengthType,
+    ArrayType, Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember, EnumerationType,
+    FixedPointType, MessageType, VariableLengthType,
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::read;
@@ -273,10 +273,7 @@ impl Shape {
         ];
         let enumeration = Datatype::Enumeration(EnumerationType::new(base, members).unwrap());
         match self {
-            Self::Array => Datatype::Array {
-                base_type: Box::new(enumeration),
-                dimensions: vec![2],
-            },
+            Self::Array => Datatype::Array(ArrayType::new(enumeration, vec![2]).unwrap()),
             Self::Direct => enumeration,
             Self::Sequence => Datatype::VariableLength(VariableLengthType::sequence(enumeration)),
         }

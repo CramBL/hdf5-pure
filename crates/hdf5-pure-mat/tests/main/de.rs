@@ -266,21 +266,24 @@ fn from_bytes_rejects_unknown_matlab_class() {
 #[test]
 fn from_bytes_rejects_reversed_complex_compound_fields() {
     let mut builder = new_mat_file_builder();
-    let reversed_dt = Datatype::Compound {
-        size: 16,
-        members: vec![
-            CompoundMember::new(
-                DatatypeMemberName::from(c"imag"),
-                0,
-                hdf5_pure_engine::make_f64_type(),
-            ),
-            CompoundMember::new(
-                DatatypeMemberName::from(c"real"),
-                8,
-                hdf5_pure_engine::make_f64_type(),
-            ),
-        ],
-    };
+    let reversed_dt = Datatype::Compound(
+        hdf5_pure_core::CompoundType::new(
+            const { core::num::NonZeroU32::new(16).unwrap() },
+            vec![
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"imag"),
+                    0,
+                    hdf5_pure_engine::make_f64_type(),
+                ),
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"real"),
+                    8,
+                    hdf5_pure_engine::make_f64_type(),
+                ),
+            ],
+        )
+        .unwrap(),
+    );
     let ds = builder.create_dataset("z");
     ds.with_compound_data(reversed_dt, vec![0u8; 16], 1)
         .with_shape(&[1, 1]);

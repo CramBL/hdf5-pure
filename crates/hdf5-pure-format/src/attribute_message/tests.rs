@@ -568,11 +568,11 @@ fn datatype_metadata_reads_types_from_messages_with_truncated_values(#[case] ver
         AttributeMessage::parse_datatype_resolving(&bytes, WIDTHS, &Unresolvable)
             .unwrap()
             .into_value(),
-        Datatype::String {
-            size: 4,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Ascii,
-        }
+        Datatype::String(hdf5_pure_core::StringType::new(
+            const { core::num::NonZeroU32::new(4).unwrap() },
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        ))
     );
     assert_eq!(
         parse(&bytes).unwrap_err(),
@@ -597,11 +597,11 @@ fn datatype_metadata_reads_inline_types_with_a_shared_dataspace() {
         .into_value();
     assert_eq!(
         datatype,
-        Datatype::String {
-            size: 4,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Ascii,
-        }
+        Datatype::String(hdf5_pure_core::StringType::new(
+            const { core::num::NonZeroU32::new(4).unwrap() },
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        ))
     );
     assert_eq!(
         parse(&bytes).unwrap_err(),
@@ -706,11 +706,11 @@ fn datatype_metadata_resolves_shared_types_from_prefix_fields() {
         )
         .unwrap()
         .into_value(),
-        Datatype::String {
-            size: 4,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Ascii,
-        }
+        Datatype::String(hdf5_pure_core::StringType::new(
+            const { core::num::NonZeroU32::new(4).unwrap() },
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        ))
     );
 }
 

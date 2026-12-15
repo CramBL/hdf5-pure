@@ -1,3 +1,5 @@
+use core::num::NonZeroU32;
+
 use hdf5_pure::Datatype;
 use hdf5_pure::Error;
 use hdf5_pure::File;
@@ -13,10 +15,13 @@ fn oversized_opaque_tags_return_encoding_errors(
     #[case] committed: bool,
     #[case] committed_use: bool,
 ) {
-    let datatype = Datatype::Opaque {
-        size: 4,
-        tag: vec![b'x'; 248],
-    };
+    let datatype = Datatype::Opaque(
+        hdf5_pure_core::__private::opaque_from_decoded(
+            const { NonZeroU32::new(4).unwrap() },
+            vec![b'x'; 248],
+        )
+        .unwrap(),
+    );
     let mut builder = FileBuilder::new();
     if committed {
         builder.commit_datatype("opaque", datatype.clone());
@@ -47,10 +52,13 @@ fn staged_opaque_dataset_commit_rejects_an_oversized_tag() {
         file.root()
             .create_dataset("invalid", |dataset| {
                 dataset.with_raw_data(
-                    Datatype::Opaque {
-                        size: 4,
-                        tag: vec![b'x'; 248],
-                    },
+                    Datatype::Opaque(
+                        hdf5_pure_core::__private::opaque_from_decoded(
+                            const { NonZeroU32::new(4).unwrap() },
+                            vec![b'x'; 248],
+                        )
+                        .unwrap(),
+                    ),
                     vec![0; 4],
                     1,
                 );

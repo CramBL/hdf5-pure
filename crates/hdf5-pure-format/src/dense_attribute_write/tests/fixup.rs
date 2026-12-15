@@ -1,6 +1,8 @@
 use alloc::vec;
 
-use hdf5_pure_core::{CharacterSet, Dataspace, ReferenceType, StringPadding, VariableLengthType};
+use hdf5_pure_core::{
+    CharacterSet, Dataspace, ReferenceKind, ReferenceType, StringPadding, VariableLengthType,
+};
 use rstest::rstest;
 use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
 use test_util::{dataspace, datatype};
@@ -424,9 +426,9 @@ fn variable_attribute(name: &str, count: usize) -> AttributeMessage {
 
 fn reference_attribute() -> AttributeMessage {
     let mut attr = test_support::metadata_attribute("a", 0);
-    attr.datatype = Datatype::Reference {
-        size: 8,
-        ref_type: ReferenceType::Object,
-    };
+    attr.datatype = Datatype::Reference(ReferenceType::new(
+        const { core::num::NonZeroU32::new(8).unwrap() },
+        ReferenceKind::Object,
+    ));
     attr
 }

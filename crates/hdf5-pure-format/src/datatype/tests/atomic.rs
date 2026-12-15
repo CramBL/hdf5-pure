@@ -227,11 +227,11 @@ fn test_string_null_terminated_ascii() {
     assert_eq!(consumed, 8);
     assert_eq!(
         dt,
-        Datatype::String {
-            size: 10,
-            padding: StringPadding::NullTerminate,
-            charset: CharacterSet::Ascii,
-        }
+        Datatype::String(hdf5_pure_core::StringType::new(
+            const { core::num::NonZeroU32::new(10).unwrap() },
+            StringPadding::NullTerminate,
+            CharacterSet::Ascii,
+        ))
     );
 }
 
@@ -241,11 +241,11 @@ fn test_string_space_padded_utf8() {
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
     assert_eq!(
         dt,
-        Datatype::String {
-            size: 32,
-            padding: StringPadding::SpacePad,
-            charset: CharacterSet::Utf8,
-        }
+        Datatype::String(hdf5_pure_core::StringType::new(
+            const { core::num::NonZeroU32::new(32).unwrap() },
+            StringPadding::SpacePad,
+            CharacterSet::Utf8,
+        ))
     );
 }
 
@@ -259,10 +259,13 @@ fn parses_an_opaque_tag_without_padding() {
     assert_eq!(consumed, 16);
     assert_eq!(
         dt,
-        Datatype::Opaque {
-            size: 64,
-            tag: b"BLOB".to_vec(),
-        }
+        Datatype::Opaque(
+            hdf5_pure_core::OpaqueType::new(
+                const { core::num::NonZeroU32::new(64).unwrap() },
+                b"BLOB".to_vec(),
+            )
+            .unwrap(),
+        )
     );
 }
 

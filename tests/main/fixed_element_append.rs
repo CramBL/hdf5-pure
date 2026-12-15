@@ -1,9 +1,10 @@
 use core::fmt::Debug;
+use core::num::NonZeroU32;
 
 use hdf5_pure::{
-    CharacterSet, DatasetBuilder, Datatype, DatatypeByteOrder, Error, File, FileAccessProperties,
-    FileBuilder, FixedAscii, FixedPointType, FormatError, H5Element, MaxExtent, StringPadding,
-    SyncPolicy,
+    ArrayType, CharacterSet, DatasetBuilder, Datatype, DatatypeByteOrder, Error, File,
+    FileAccessProperties, FileBuilder, FixedAscii, FixedPointType, FormatError, H5Element,
+    MaxExtent, StringPadding, StringType, SyncPolicy,
 };
 use rstest::rstest;
 
@@ -86,11 +87,11 @@ fn empty_fixed_appends_preserve_storage<T: H5Element>(
 #[rstest]
 #[case::numeric_one_byte_order(Datatype::FixedPoint(FixedPointType::new(1, DatatypeByteOrder::BigEndian, false, 0, 8).unwrap()), vec![0u8; 6])]
 #[case::byte_width(array_type(3), vec![[0u8; 2]; 6])]
-#[case::byte_base(Datatype::Array { base_type: Box::new(hdf5_pure::make_i8_type()), dimensions: vec![2] }, vec![[0u8; 2]; 6])]
+#[case::byte_base(Datatype::Array(ArrayType::new(hdf5_pure::make_i8_type(), vec![2]).unwrap()), vec![[0u8; 2]; 6])]
 #[case::byte_string(ascii_type(2), vec![[0u8; 2]; 6])]
 #[case::ascii_width(ascii_type(3), vec![FixedAscii::<2>::new("a").unwrap(); 6])]
-#[case::ascii_charset(Datatype::String { size: 2, padding: StringPadding::NullPad, charset: CharacterSet::Utf8 }, vec![FixedAscii::<2>::new("a").unwrap(); 6])]
-#[case::ascii_padding(Datatype::String { size: 2, padding: StringPadding::SpacePad, charset: CharacterSet::Ascii }, vec![FixedAscii::<2>::new("a").unwrap(); 6])]
+#[case::ascii_charset(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::NullPad, CharacterSet::Utf8)), vec![FixedAscii::<2>::new("a").unwrap(); 6])]
+#[case::ascii_padding(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::SpacePad, CharacterSet::Ascii)), vec![FixedAscii::<2>::new("a").unwrap(); 6])]
 fn incompatible_fixed_appends_preserve_file<T: H5Element>(
     #[case] datatype: Datatype,
     #[case] values: Vec<T>,
@@ -180,18 +181,15 @@ fn invalid_ascii_append_widths_preserve_target<T: H5Element>(
 }
 
 fn array_type(width: u32) -> Datatype {
-    Datatype::Array {
-        base_type: Box::new(hdf5_pure::make_u8_type()),
-        dimensions: vec![width],
-    }
+    Datatype::Array(ArrayType::new(hdf5_pure::make_u8_type(), vec![width]).unwrap())
 }
 
 fn ascii_type(size: u32) -> Datatype {
-    Datatype::String {
-        size,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Ascii,
-    }
+    Datatype::String(StringType::new(
+        NonZeroU32::new(size).unwrap(),
+        StringPadding::NullPad,
+        CharacterSet::Ascii,
+    ))
 }
 
 #[cfg(target_pointer_width = "64")]
@@ -213,12 +211,15 @@ fn byte_array_appends_preserve_big_endian_base_metadata<const N: usize>(
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("big-endian.h5");
-    let datatype = Datatype::Array {
-        base_type: Box::new(Datatype::FixedPoint(
-            FixedPointType::new(1, DatatypeByteOrder::BigEndian, false, 0, 8).unwrap(),
-        )),
-        dimensions: vec![N as u32],
-    };
+    let datatype = Datatype::Array(
+        ArrayType::new(
+            Datatype::FixedPoint(
+                FixedPointType::new(1, DatatypeByteOrder::BigEndian, false, 0, 8).unwrap(),
+            ),
+            vec![N as u32],
+        )
+        .unwrap(),
+    );
     let configure = |builder: &mut DatasetBuilder| {
         builder
             .with_raw_data(datatype.clone(), values[..2].as_flattened().to_vec(), 2)

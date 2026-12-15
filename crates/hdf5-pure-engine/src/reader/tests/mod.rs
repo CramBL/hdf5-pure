@@ -2438,10 +2438,13 @@ fn attr_datatypes_reports_the_byte_order_attrs_normalizes() {
 // The opaque attribute has a datatype but no decoded `AttrValue`.
 #[test]
 fn attr_datatypes_reports_an_attribute_attrs_omits() {
-    let opaque = Datatype::Opaque {
-        size: 3,
-        tag: b"rgb".to_vec(),
-    };
+    let opaque = Datatype::Opaque(
+        hdf5_pure_core::OpaqueType::new(
+            const { core::num::NonZeroU32::new(3).unwrap() },
+            b"rgb".to_vec(),
+        )
+        .unwrap(),
+    );
     let raw = hdf5_pure_format::__private::AttributeMessage {
         name: "raw".into(),
         datatype: opaque.clone(),

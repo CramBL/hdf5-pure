@@ -5,7 +5,9 @@ use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::DataspaceType;
-use hdf5_pure_core::{AttrValue, CharacterSet, Datatype, FormatError, OffsetWidth, StringPadding};
+use hdf5_pure_core::{
+    AttrValue, CharacterSet, Datatype, FormatError, OffsetWidth, StringPadding, StringType,
+};
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 use rstest::rstest;
 
@@ -79,11 +81,11 @@ fn fixed_strings_round_trip_through_portable_encode_and_decode(
     let encoded = encode::encode_attr_value(&value).unwrap();
     assert_eq!(
         encoded.datatype,
-        Datatype::String {
-            size: expected_width,
-            padding: StringPadding::NullPad,
-            charset: expected_charset,
-        }
+        Datatype::String(StringType::new(
+            NonZeroU32::new(expected_width).unwrap(),
+            StringPadding::NullPad,
+            expected_charset,
+        ))
     );
     assert_eq!(encoded.dataspace.space_type(), expected_space);
 
@@ -215,11 +217,11 @@ fn encode_fixed_string_values_builds_datatype_and_padded_bytes(
     let (datatype, raw) = encode::encode_fixed_string_values(values, width, charset).unwrap();
     assert_eq!(
         datatype,
-        Datatype::String {
-            size: expected_width,
-            padding: StringPadding::NullPad,
+        Datatype::String(StringType::new(
+            NonZeroU32::new(expected_width).unwrap(),
+            StringPadding::NullPad,
             charset,
-        }
+        ))
     );
     assert_eq!(raw, expected_bytes);
 }

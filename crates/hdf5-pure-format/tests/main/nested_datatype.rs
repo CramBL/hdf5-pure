@@ -1,10 +1,17 @@
+use core::num::NonZeroU32;
+
+use hdf5_pure_core::__private as core_private;
+use hdf5_pure_core::ArrayType;
 use hdf5_pure_core::CompoundMember;
+use hdf5_pure_core::CompoundType;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FormatError;
+use hdf5_pure_core::OpaqueType;
+use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::read;
@@ -17,17 +24,20 @@ use test_util::datatype::containers::{self, CompoundField, MemberOffset};
 
 #[test]
 fn object_reference_slots_scan_complete_elements_in_order() {
-    let datatype = Datatype::Compound {
-        size: 10,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"target"),
-            1,
-            Datatype::Reference {
-                size: 8,
-                ref_type: ReferenceType::Object,
-            },
-        )],
-    };
+    let datatype = Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(10).unwrap() },
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"target"),
+                1,
+                Datatype::Reference(ReferenceType::new(
+                    const { NonZeroU32::new(8).unwrap() },
+                    ReferenceKind::Object,
+                )),
+            )],
+        )
+        .unwrap(),
+    );
     let first = 0x1234_5678_9abc_def0_u64;
     let second = 0x9876_5432_10fe_dcba_u64;
     let mut bytes = Vec::new();
@@ -99,56 +109,19 @@ fn nested_reference_slots_preserve_member_and_array_order() {
 }
 
 #[rstest]
-#[case::nested_member_outside_its_record(4)]
-#[case::offset_overflow(u64::MAX)]
-fn reference_slot_must_fit_its_own_record(#[case] offset: u64) {
-    let datatype = Datatype::Compound {
-        size: 32,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"inner"),
-            0,
-            Datatype::Compound {
-                size: 8,
-                members: vec![CompoundMember::new(
-                    DatatypeMemberName::from(c"r"),
-                    offset,
-                    Datatype::Reference {
-                        size: 8,
-                        ref_type: ReferenceType::Object,
-                    },
-                )],
-            },
-        )],
-    };
-    assert!(format::embedded_reference_slots(&datatype).is_none());
-}
-
-#[test]
-fn reference_array_size_must_fit_the_datatype_size_field() {
-    let datatype = Datatype::Array {
-        base_type: Box::new(Datatype::Reference {
-            size: 8,
-            ref_type: ReferenceType::Object,
-        }),
-        dimensions: vec![u32::MAX / 8 + 1],
-    };
-    assert!(format::embedded_reference_slots(&datatype).is_none());
-}
-
-#[rstest]
 #[case::empty(0)]
 #[case::maximum(247)]
 fn inline_nested_datatype_preserves_attribute_bytes(
     #[case] tag_len: usize,
     #[values(2, 3)] version: u8,
 ) {
-    let attribute = attribute(Datatype::Array {
-        base_type: Box::new(Datatype::Opaque {
-            size: 1,
-            tag: vec![b'x'; tag_len],
-        }),
-        dimensions: vec![2],
-    });
+    let attribute = attribute(Datatype::Array(
+        ArrayType::new(
+            Datatype::Opaque(OpaqueType::new(NonZeroU32::MIN, vec![b'x'; tag_len]).unwrap()),
+            vec![2],
+        )
+        .unwrap(),
+    ));
     let mut expected_type = datatype::header(Class::ARRAY, 3, [0; 3], 2);
     expected_type.extend_from_slice(&[1, 2, 0, 0, 0]);
     let property_len = if tag_len == 0 { 0 } else { 248 };
@@ -178,43 +151,55 @@ fn inline_nested_datatype_preserves_attribute_bytes(
 }
 
 #[rstest]
-#[case::too_long(vec![b'x'; 248], FormatError::OpaqueTagTooLong { length: 248 })]
-#[case::nul(vec![b'x', 0], FormatError::InvalidOpaqueTagByte { offset: 1, byte: 0 })]
-fn inline_nested_datatype_preserves_attribute_errors(
-    #[case] tag: Vec<u8>,
-    #[case] expected: FormatError,
-    #[values(2, 3)] version: u8,
-) {
-    let attribute = attribute(Datatype::Array {
-        base_type: Box::new(Datatype::Opaque { size: 1, tag }),
-        dimensions: vec![2],
-    });
-    assert_eq!(serialize(&attribute, version).unwrap_err(), expected);
+fn inline_nested_datatype_preserves_attribute_errors(#[values(2, 3)] version: u8) {
+    let attribute = attribute(Datatype::Array(
+        ArrayType::new(
+            Datatype::Opaque(
+                core_private::opaque_from_decoded(NonZeroU32::MIN, vec![b'x'; 248]).unwrap(),
+            ),
+            vec![2],
+        )
+        .unwrap(),
+    ));
+    assert_eq!(
+        serialize(&attribute, version).unwrap_err(),
+        FormatError::OpaqueTagTooLong { length: 248 }
+    );
 }
 
 #[rstest]
 #[case::fits(1_500)]
 #[case::exceeds(3_000)]
 fn nested_datatype_retains_attribute_field_length_checks(#[case] count: usize) {
-    let datatype = Datatype::Compound {
-        size: 16_000,
-        members: (0..count)
-            .map(|index| {
-                CompoundMember::new(
-                    DatatypeMemberName::new(format!("f{index:04}")).unwrap(),
-                    u64::try_from(index * 4).unwrap(),
-                    Datatype::Array {
-                        base_type: Box::new(
-                            FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32)
+    let datatype = Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(16_000).unwrap() },
+            (0..count)
+                .map(|index| {
+                    CompoundMember::new(
+                        DatatypeMemberName::new(format!("f{index:04}")).unwrap(),
+                        u64::try_from(index * 4).unwrap(),
+                        Datatype::Array(
+                            ArrayType::new(
+                                FixedPointType::new(
+                                    4,
+                                    DatatypeByteOrder::LittleEndian,
+                                    true,
+                                    0,
+                                    32,
+                                )
                                 .map(Datatype::FixedPoint)
                                 .unwrap(),
+                                vec![1],
+                            )
+                            .unwrap(),
                         ),
-                        dimensions: vec![1],
-                    },
-                )
-            })
-            .collect(),
-    };
+                    )
+                })
+                .collect(),
+        )
+        .unwrap(),
+    );
     let mut attribute = attribute(datatype);
     attribute.dataspace = Dataspace::null();
     attribute.raw_data.clear();

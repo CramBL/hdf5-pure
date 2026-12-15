@@ -11,9 +11,11 @@
 //! C-library interop lives in `crates/crosscheck/tests/main/fixed_string.rs` for the datasets and
 //! in `crates/crosscheck/tests/main/attr_width.rs` for the attributes.
 
+use core::num::NonZeroU32;
+
 use hdf5_pure::{
     AttrValue, CharacterSet, Datatype, Error, File, FileBuilder, FormatError, StringPadding,
-    VlenStringReadOptions,
+    StringType, VlenStringReadOptions,
 };
 
 use test_util_hdf5::fixed_string;
@@ -34,11 +36,11 @@ fn fixed_width_strings_round_trip_through_a_file() {
         let ds = file.dataset(name).unwrap();
         assert_eq!(
             ds.datatype().unwrap(),
-            Datatype::String {
-                size: width,
-                padding: StringPadding::NullPad,
+            Datatype::String(StringType::new(
+                NonZeroU32::new(width).unwrap(),
+                StringPadding::NullPad,
                 charset,
-            },
+            )),
             "{name}"
         );
         assert_eq!(ds.shape().unwrap(), vec![4], "{name}");
@@ -66,11 +68,11 @@ fn a_utf8_value_is_measured_in_bytes_and_read_back_whole() {
     // "mètre" is 6 bytes over 5 characters, and it sets the width.
     assert_eq!(
         ds.datatype().unwrap(),
-        Datatype::String {
-            size: 6,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Utf8,
-        }
+        Datatype::String(StringType::new(
+            const { NonZeroU32::new(6).unwrap() },
+            StringPadding::NullPad,
+            CharacterSet::Utf8,
+        ))
     );
     assert_eq!(ds.read_string().unwrap(), fixed_string::UTF8_VALUES);
 }
@@ -181,11 +183,11 @@ fn all_empty_values_take_a_one_byte_datatype() {
     let ds = file.dataset("blank").unwrap();
     assert_eq!(
         ds.datatype().unwrap(),
-        Datatype::String {
-            size: 1,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Ascii,
-        }
+        Datatype::String(StringType::new(
+            const { NonZeroU32::new(1).unwrap() },
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        ))
     );
     assert_eq!(ds.read_string().unwrap(), ["", "", ""]);
 }
@@ -196,7 +198,7 @@ fn all_empty_values_take_a_one_byte_datatype() {
 fn attr_width(file: &File, dataset: &str, attr: &str) -> u32 {
     let types = file.dataset(dataset).unwrap().attr_datatypes().unwrap();
     match types.get(attr) {
-        Some(Datatype::String { size, .. }) => *size,
+        Some(Datatype::String(string)) => string.size().get(),
         other => panic!("expected a string attribute datatype, got {other:?}"),
     }
 }
@@ -345,7 +347,7 @@ fn a_group_attribute_keeps_a_declared_width_through_an_edit() {
     assert!(
         matches!(
             group.attr_datatypes().unwrap().get("units"),
-            Some(Datatype::String { size: 48, .. })
+            Some(Datatype::String(string)) if string.size().get() == 48
         ),
         "a group attribute must keep its declared width, got {:?}",
         group.attr_datatypes().unwrap().get("units")

@@ -1,6 +1,9 @@
+use core::num::NonZeroU32;
+
 use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::{
-    CompoundTypeBuilder, Datatype, Error, File, FileBuilder, FormatError, OffsetWidth,
+    CompoundMember, CompoundType, Datatype, Error, File, FileBuilder, FormatError, OffsetWidth,
+    VariableLengthType,
 };
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::write;
@@ -91,18 +94,24 @@ fn decoded_narrow_enumeration() -> Datatype {
 }
 
 fn overlapping_compound() -> Datatype {
-    let mut datatype = CompoundTypeBuilder::with_size(8)
-        .field("first", 0, hdf5_pure::make_i32_type())
-        .field("second", 4, hdf5_pure::make_i32_type())
-        .build()
-        .unwrap();
-    let Datatype::Compound { members, .. } = &mut datatype else {
-        panic!("expected a compound datatype");
-    };
-    members[1] = hdf5_pure::CompoundMember::new(
-        DatatypeMemberName::from(c"second"),
-        3,
-        hdf5_pure::make_i32_type(),
-    );
-    datatype
+    Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(16).unwrap() },
+            vec![
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"first"),
+                    0,
+                    Datatype::VariableLength(VariableLengthType::sequence(
+                        hdf5_pure::make_u8_type(),
+                    )),
+                ),
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"second"),
+                    12,
+                    hdf5_pure::make_i32_type(),
+                ),
+            ],
+        )
+        .unwrap(),
+    )
 }

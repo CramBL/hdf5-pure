@@ -1,6 +1,8 @@
 //! Whole-file repack (issue #21): compaction, object dropping, fidelity of
 //! survivors, and fail-loud refusal of features that cannot be reproduced.
 
+use core::num::NonZeroU32;
+
 use hdf5_pure::BitFieldType;
 use hdf5_pure::DatasetBuilder;
 use hdf5_pure::DatasetCreateProperties;
@@ -19,7 +21,7 @@ use hdf5_pure::UserblockSize;
 use hdf5_pure::ZfpRate;
 use hdf5_pure::{
     AttrValue, Datatype, DatatypeByteOrder, FileBuilder, FileSpaceStrategy, LibVer, MaxExtent,
-    RepackOptions, ScaleOffset,
+    OpaqueType, RepackOptions, ScaleOffset,
 };
 use hdf5_pure_core::__private::BaseAddressExt;
 use rstest::rstest;
@@ -597,10 +599,9 @@ fn roundtrips_opaque_and_bitfield_datatypes() {
     let src = temp::temp_path("hdf5_pure_repack_dt_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_dt_dst.h5");
 
-    let opaque_dt = Datatype::Opaque {
-        size: 4,
-        tag: b"rgba".to_vec(),
-    };
+    let opaque_dt = Datatype::Opaque(
+        OpaqueType::new(const { NonZeroU32::new(4).unwrap() }, b"rgba".to_vec()).unwrap(),
+    );
     let opaque_raw: Vec<u8> = vec![0xDE, 0xAD, 0xBE, 0xEF, 1, 2, 3, 4, 9, 8, 7, 6];
     let bitfield_dt =
         Datatype::BitField(BitFieldType::new(2, DatatypeByteOrder::LittleEndian, 0, 12).unwrap());

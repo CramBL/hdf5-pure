@@ -1,12 +1,12 @@
-use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private::DISPLAY_MAX_MEMBERS;
 use hdf5_pure_core::{
-    BitFieldType, CharacterSet, CompoundMember, Datatype, DatatypeByteOrder, DatatypeMemberName,
-    EnumMember, EnumerationType, FixedPointType, FloatingPointLayout, FloatingPointType,
-    StringPadding, TimeType,
+    ArrayType, BitFieldType, CharacterSet, CompoundMember, CompoundType, Datatype,
+    DatatypeByteOrder, DatatypeMemberName, EnumMember, EnumerationType, FixedPointType,
+    FloatingPointLayout, FloatingPointType, OpaqueType, StringPadding, StringType, TimeType,
 };
 use rstest::rstest;
 
@@ -83,38 +83,45 @@ fn unusual_fields_are_written_and_ordinary_ones_are_not() {
 
 #[test]
 fn nested_types_recurse_through_their_members() {
-    let compound = Datatype::Compound {
-        size: 12,
-        members: vec![
-            CompoundMember::new(
-                DatatypeMemberName::from(c"x"),
-                0,
-                Datatype::FloatingPoint(
-                    FloatingPointType::from_layout(
-                        4,
-                        DatatypeByteOrder::LittleEndian,
-                        FloatingPointLayout::IEEE754_BINARY32,
-                    )
-                    .unwrap(),
+    let compound = Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(12).unwrap() },
+            vec![
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"x"),
+                    0,
+                    Datatype::FloatingPoint(
+                        FloatingPointType::from_layout(
+                            4,
+                            DatatypeByteOrder::LittleEndian,
+                            FloatingPointLayout::IEEE754_BINARY32,
+                        )
+                        .unwrap(),
+                    ),
                 ),
-            ),
-            CompoundMember::new(
-                DatatypeMemberName::from(c"n"),
-                4,
-                Datatype::FixedPoint(
-                    FixedPointType::new(8, DatatypeByteOrder::LittleEndian, true, 0, 64).unwrap(),
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"n"),
+                    4,
+                    Datatype::FixedPoint(
+                        FixedPointType::new(8, DatatypeByteOrder::LittleEndian, true, 0, 64)
+                            .unwrap(),
+                    ),
                 ),
-            ),
-        ],
-    };
+            ],
+        )
+        .unwrap(),
+    );
     assert_eq!(compound.to_string(), "compound{x: f32, n: i64}");
 
-    let array = Datatype::Array {
-        base_type: Box::new(Datatype::FixedPoint(
-            FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 0, 8).unwrap(),
-        )),
-        dimensions: vec![2, 3],
-    };
+    let array = Datatype::Array(
+        ArrayType::new(
+            Datatype::FixedPoint(
+                FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 0, 8).unwrap(),
+            ),
+            vec![2, 3],
+        )
+        .unwrap(),
+    );
     assert_eq!(
         array.to_string(),
         "array<u8, 2x3>",
@@ -133,36 +140,38 @@ fn a_leaf_enum_honors_the_width_it_is_given() {
 
 #[test]
 fn a_string_carries_its_width_charset_and_padding() {
-    let string = Datatype::String {
-        size: 16,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Utf8,
-    };
+    let string = Datatype::String(StringType::new(
+        const { NonZeroU32::new(16).unwrap() },
+        StringPadding::NullPad,
+        CharacterSet::Utf8,
+    ));
     assert_eq!(string.to_string(), "string[16] utf8 null-pad");
 }
 
 /// The tag is arbitrary file bytes, so it cannot reach a message unescaped.
 #[test]
 fn an_opaque_tag_is_quoted_and_escaped() {
-    let opaque = Datatype::Opaque {
-        size: 4,
-        tag: b"a\"b\x00".to_vec(),
-    };
-    assert_eq!(opaque.to_string(), "opaque[4] \"a\\\"b\\x00\"");
+    let opaque = Datatype::Opaque(
+        OpaqueType::new(const { NonZeroU32::new(4).unwrap() }, b"a\"b\x01".to_vec()).unwrap(),
+    );
+    assert_eq!(opaque.to_string(), "opaque[4] \"a\\\"b\\x01\"");
 }
 
 /// A member name comes from the file by way of `from_utf8_lossy`, which
 /// rejects nothing, so it is escaped for the same reason an opaque tag is.
 #[test]
 fn a_member_name_cannot_carry_a_control_character_into_a_message() {
-    let compound = Datatype::Compound {
-        size: 4,
-        members: vec![CompoundMember::new(
-            DatatypeMemberName::from(c"a\nb\u{1b}[31m"),
-            0,
-            u32_datatype(),
-        )],
-    };
+    let compound = Datatype::Compound(
+        CompoundType::new(
+            const { NonZeroU32::new(4).unwrap() },
+            vec![CompoundMember::new(
+                DatatypeMemberName::from(c"a\nb\u{1b}[31m"),
+                0,
+                u32_datatype(),
+            )],
+        )
+        .unwrap(),
+    );
     let shown = compound.to_string();
     assert!(!shown.chars().any(char::is_control), "{shown}");
     assert_eq!(shown, "compound{a\\nb\\u{1b}[31m: u32}");
@@ -192,18 +201,21 @@ fn a_member_name_cannot_carry_a_control_character_into_a_message() {
 fn a_long_member_list_is_elided_and_reports_the_remainder() {
     let over_cap = DISPLAY_MAX_MEMBERS + 3;
 
-    let compound = Datatype::Compound {
-        size: (over_cap * 4) as u32,
-        members: (0..over_cap)
-            .map(|i| {
-                CompoundMember::new(
-                    DatatypeMemberName::new(format!("m{i}")).unwrap(),
-                    (i * 4) as u64,
-                    u32_datatype(),
-                )
-            })
-            .collect(),
-    };
+    let compound = Datatype::Compound(
+        CompoundType::new(
+            NonZeroU32::new((over_cap * 4) as u32).unwrap(),
+            (0..over_cap)
+                .map(|i| {
+                    CompoundMember::new(
+                        DatatypeMemberName::new(format!("m{i}")).unwrap(),
+                        (i * 4) as u64,
+                        u32_datatype(),
+                    )
+                })
+                .collect(),
+        )
+        .unwrap(),
+    );
     let members = (0..over_cap)
         .map(|i| {
             EnumMember::new(

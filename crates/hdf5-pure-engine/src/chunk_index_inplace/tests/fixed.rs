@@ -630,10 +630,9 @@ fn fixed_array_filtered_lengths_fail_before_allocating_payloads() {
     builder
         .create_dataset("d")
         .with_raw_data(
-            Datatype::Opaque {
-                size: 20_000,
-                tag: Vec::new(),
-            },
+            Datatype::Opaque(hdf5_pure_core::OpaqueType::untagged(
+                const { core::num::NonZeroU32::new(20_000).unwrap() },
+            )),
             bytes[..20_000].to_vec(),
             1,
         )

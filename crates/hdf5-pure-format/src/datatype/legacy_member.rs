@@ -1,9 +1,9 @@
-use alloc::boxed::Box;
 use core::num::NonZeroU32;
 
 use byteorder::ByteOrder;
 use byteorder::LittleEndian;
 
+use hdf5_pure_core::ArrayType;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FormatError;
 
@@ -150,15 +150,15 @@ impl CompoundV1Shape {
     }
 
     /// Returns [`Datatype::Array`] for an array member or `base_type` for a scalar member.
-    pub(super) fn into_datatype(self, base_type: Datatype) -> Datatype {
+    pub(super) fn into_datatype(self, base_type: Datatype) -> Result<Datatype, FormatError> {
         let (dimensions, _) = self.extent_slices();
         if dimensions.is_empty() {
-            base_type
+            Ok(base_type)
         } else {
-            Datatype::Array {
-                base_type: Box::new(base_type),
-                dimensions: dimensions.iter().map(|extent| extent.get()).collect(),
-            }
+            Ok(Datatype::Array(ArrayType::new(
+                base_type,
+                dimensions.iter().map(|extent| extent.get()).collect(),
+            )?))
         }
     }
 

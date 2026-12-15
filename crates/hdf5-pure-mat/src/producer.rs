@@ -10,10 +10,12 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::num::NonZeroU32;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use hdf5_pure_core::CompoundMember;
+use hdf5_pure_core::CompoundType;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::FormatError;
@@ -417,19 +419,27 @@ pub(crate) fn plan_blocking(total: u64, element_size: usize) -> Result<Blocking,
     })
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "complex_pair_datatype is called with 1..=8-byte numeric components so two disjoint fields at 0 and width always form a valid compound"
+)]
 fn complex_pair_datatype(component: Datatype) -> Datatype {
     let width = component.type_size();
-    Datatype::Compound {
-        size: width * 2,
-        members: vec![
-            CompoundMember::new(DatatypeMemberName::from(c"real"), 0, component.clone()),
-            CompoundMember::new(
-                DatatypeMemberName::from(c"imag"),
-                u64::from(width),
-                component,
-            ),
-        ],
-    }
+    let size = NonZeroU32::new(width * 2).expect("component size is nonzero");
+    Datatype::Compound(
+        CompoundType::new(
+            size,
+            vec![
+                CompoundMember::new(DatatypeMemberName::from(c"real"), 0, component.clone()),
+                CompoundMember::new(
+                    DatatypeMemberName::from(c"imag"),
+                    u64::from(width),
+                    component,
+                ),
+            ],
+        )
+        .expect("real and imag fields are distinct and disjoint within twice the component width"),
+    )
 }
 
 fn platform_limit_error(value: u64) -> MatError {

@@ -1,10 +1,17 @@
+use core::num::NonZeroU32;
+
+use hdf5_pure_core::__private as core_private;
+use hdf5_pure_core::ArrayType;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::CompoundMember;
+use hdf5_pure_core::CompoundType;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::FormatError;
+use hdf5_pure_core::OpaqueType;
 use hdf5_pure_core::StringPadding;
+use hdf5_pure_core::StringType;
 use hdf5_pure_core::VariableLengthType;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::read;
@@ -30,10 +37,9 @@ fn opaque_tags_use_terminated_aligned_properties(#[case] length: usize, #[case] 
     } else {
         vec![b'x'; length]
     };
-    let datatype = Datatype::Opaque {
-        size: 4,
-        tag: tag.clone(),
-    };
+    let datatype = Datatype::Opaque(
+        OpaqueType::new(const { NonZeroU32::new(4).unwrap() }, tag.clone()).unwrap(),
+    );
     let encoded = format::serialize_datatype(&datatype).unwrap();
     let mut expected = datatype::header(Class::OPAQUE, 1, [wire_length, 0, 0], 4);
     expected.extend_from_slice(&tag);
@@ -53,10 +59,9 @@ fn opaque_tags_use_terminated_aligned_properties(#[case] length: usize, #[case] 
 fn opaque_tags_preserve_native_logical_bytes(#[case] property: &[u8], #[case] logical: &[u8]) {
     let mut bytes = datatype::header(Class::OPAQUE, 1, [8, 0, 0], 4);
     bytes.extend_from_slice(property);
-    let datatype = Datatype::Opaque {
-        size: 4,
-        tag: logical.to_vec(),
-    };
+    let datatype = Datatype::Opaque(
+        OpaqueType::new(const { NonZeroU32::new(4).unwrap() }, logical.to_vec()).unwrap(),
+    );
     let (decoded, bytes_read) = read::Datatype::parse_prefix(&bytes).unwrap();
     assert_eq!(
         (decoded.into_datatype(), bytes_read),
@@ -85,10 +90,13 @@ fn native_full_property_is_preserved_when_canonical_encoding_cannot_fit() {
     assert_eq!(consumed, 256);
     assert_eq!(
         datatype,
-        Datatype::Opaque {
-            size: 4,
-            tag: vec![b'x'; 248]
-        }
+        Datatype::Opaque(
+            core_private::opaque_from_decoded(
+                const { NonZeroU32::new(4).unwrap() },
+                vec![b'x'; 248],
+            )
+            .unwrap()
+        )
     );
     assert_eq!(
         format::serialize_datatype(&datatype).unwrap_err(),
@@ -147,8 +155,10 @@ fn opaque_tags_reject_unrepresentable_caller_input(
     #[case] tag: Vec<u8>,
     #[case] expected: FormatError,
 ) {
-    let datatype = Datatype::Opaque { size: 4, tag };
-    assert_eq!(format::serialize_datatype(&datatype).unwrap_err(), expected);
+    assert_eq!(
+        OpaqueType::new(const { NonZeroU32::new(4).unwrap() }, tag).unwrap_err(),
+        expected
+    );
 }
 
 #[rstest]
@@ -168,26 +178,19 @@ fn opaque_members_leave_adjacent_compound_members_at_their_declared_offsets(
     let (decoded, consumed) = read::Datatype::parse_prefix(&bytes).unwrap();
     let parsed = decoded.into_datatype();
     assert_eq!(consumed, bytes.len());
-    let Datatype::Compound {
-        size: actual_size,
-        members,
-    } = &parsed
-    else {
+    let Datatype::Compound(compound) = &parsed else {
         panic!("expected compound datatype, got {parsed:?}");
     };
-    assert_eq!(*actual_size, size);
+    let members = compound.members();
+    assert_eq!(compound.size().get(), size);
     assert_eq!(members.len(), 2);
     assert_eq!(members[0].name().as_bytes(), b"blob");
     assert_eq!(members[0].byte_offset(), 0);
-    let opaque = Datatype::Opaque {
-        size: 4,
-        tag: b"BLOB".to_vec(),
-    };
+    let opaque = Datatype::Opaque(
+        OpaqueType::new(const { NonZeroU32::new(4).unwrap() }, b"BLOB".to_vec()).unwrap(),
+    );
     let expected_first = if layout.is_array() {
-        Datatype::Array {
-            base_type: Box::new(opaque),
-            dimensions: vec![2],
-        }
+        Datatype::Array(ArrayType::new(opaque, vec![2]).unwrap())
     } else {
         opaque
     };
@@ -196,11 +199,11 @@ fn opaque_members_leave_adjacent_compound_members_at_their_declared_offsets(
     assert_eq!(members[1].byte_offset(), u64::from(size - 1));
     assert_eq!(
         members[1].datatype(),
-        &Datatype::String {
-            size: 1,
-            padding: StringPadding::NullPad,
-            charset: CharacterSet::Ascii
-        }
+        &Datatype::String(StringType::new(
+            NonZeroU32::MIN,
+            StringPadding::NullPad,
+            CharacterSet::Ascii,
+        ))
     );
     let encoded = format::serialize_datatype(&parsed).unwrap();
     let (decoded, bytes_read) = read::Datatype::parse_prefix(&encoded).unwrap();
@@ -219,13 +222,15 @@ fn opaque_array_parsing_stops_before_the_next_field(#[case] version: ArrayVersio
     let mut bytes = version.build();
     let expected_consumed = bytes.len();
     bytes.extend_from_slice(b"next field");
-    let expected = Datatype::Array {
-        base_type: Box::new(Datatype::Opaque {
-            size: 4,
-            tag: b"BLOB".to_vec(),
-        }),
-        dimensions: vec![2],
-    };
+    let expected = Datatype::Array(
+        ArrayType::new(
+            Datatype::Opaque(
+                OpaqueType::new(const { NonZeroU32::new(4).unwrap() }, b"BLOB".to_vec()).unwrap(),
+            ),
+            vec![2],
+        )
+        .unwrap(),
+    );
     let (decoded, bytes_read) = read::Datatype::parse_prefix(&bytes).unwrap();
     assert_eq!(
         (decoded.into_datatype(), bytes_read),
@@ -240,14 +245,14 @@ fn opaque_array_parsing_stops_before_the_next_field(#[case] version: ArrayVersio
 }
 
 #[rstest]
-#[case::array(|base| Datatype::Array { base_type: Box::new(base), dimensions: vec![2] })]
-#[case::compound(|base| Datatype::Compound { size: 4, members: vec![CompoundMember::new(DatatypeMemberName::from(c"blob"), 0, base)] })]
+#[case::array(|base| Datatype::Array(ArrayType::new(base, vec![2]).unwrap()))]
+#[case::compound(|base| Datatype::Compound(CompoundType::new(const { NonZeroU32::new(4).unwrap() }, vec![CompoundMember::new(DatatypeMemberName::from(c"blob"), 0, base)]).unwrap()))]
 #[case::sequence(|base| Datatype::VariableLength(VariableLengthType::sequence(base)))]
 fn nested_opaque_encoding_propagates_the_original_error(#[case] nest: fn(Datatype) -> Datatype) {
-    let datatype = nest(Datatype::Opaque {
-        size: 4,
-        tag: vec![b'x'; 248],
-    });
+    let datatype = nest(Datatype::Opaque(
+        core_private::opaque_from_decoded(const { NonZeroU32::new(4).unwrap() }, vec![b'x'; 248])
+            .unwrap(),
+    ));
     assert_eq!(
         format::serialize_datatype(&datatype).unwrap_err(),
         FormatError::OpaqueTagTooLong { length: 248 }
@@ -260,10 +265,13 @@ fn nested_opaque_encoding_propagates_the_original_error(#[case] nest: fn(Datatyp
 fn inline_opaque_attributes_propagate_encoding_errors(#[case] version_three: bool) {
     let attribute = format::AttributeMessage {
         name: "blob".into(),
-        datatype: Datatype::Opaque {
-            size: 4,
-            tag: vec![b'x'; 248],
-        },
+        datatype: Datatype::Opaque(
+            core_private::opaque_from_decoded(
+                const { NonZeroU32::new(4).unwrap() },
+                vec![b'x'; 248],
+            )
+            .unwrap(),
+        ),
         dataspace: Dataspace::scalar(),
         raw_data: vec![1, 2, 3, 4],
         datatype_location: format::DatatypeLocation::Inline,

@@ -32,15 +32,16 @@ use crate::error::FormatError;
 /// decoder leaves the byte after the values unread:
 ///
 /// ```
+/// use core::num::NonZeroU32;
 /// use hdf5_pure_format::{
-///     __private as format, Dataspace, Datatype, FormatError, LengthWidth, OffsetWidth,
+///     __private as format, Dataspace, Datatype, FormatError, LengthWidth, OffsetWidth, OpaqueType,
 /// };
 /// use format::{AttributeContext, DecodePrefix, Encode, read};
 ///
 /// let widths = format::FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
 /// let message = format::AttributeMessage {
 ///     name: "abc".into(),
-///     datatype: Datatype::Opaque { size: 2, tag: vec![] },
+///     datatype: Datatype::Opaque(OpaqueType::untagged(NonZeroU32::new(2).unwrap())),
 ///     dataspace: Dataspace::scalar(),
 ///     raw_data: vec![7, 9],
 ///     datatype_location: format::DatatypeLocation::Inline,
@@ -61,7 +62,7 @@ use crate::error::FormatError;
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attribute
 /// [spec-header]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_one
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Attribute {
     message: AttributeMessage,
     fields: AttributeFieldRanges,

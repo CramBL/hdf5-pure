@@ -67,13 +67,13 @@ impl<'a> ChunkedGeometry<'a> {
     /// # Examples
     ///
     /// ```
+    /// use core::num::NonZeroU32;
     /// use hdf5_pure_format::{__private as format, Dataspace, Datatype, FormatError, OffsetWidth,
-    ///     VariableLengthType};
+    ///     OpaqueType, VariableLengthType};
     ///
-    /// let datatype = Datatype::VariableLength(VariableLengthType::sequence(Datatype::Opaque {
-    ///     size: 1,
-    ///     tag: vec![],
-    /// }));
+    /// let datatype = Datatype::VariableLength(VariableLengthType::sequence(Datatype::Opaque(
+    ///     OpaqueType::untagged(NonZeroU32::MIN),
+    /// )));
     /// let dataspace = Dataspace::simple(vec![8], None)?;
     /// let layout = format::DataLayout::Chunked {
     ///     flags: format::ChunkedLayoutFlags::NONE,
@@ -226,7 +226,6 @@ mod tests {
     use alloc::vec::Vec;
 
     use rstest::rstest;
-    use test_util::datatype::Class;
 
     use super::*;
     use crate::VariableLengthType;
@@ -340,18 +339,6 @@ mod tests {
     }
 
     #[test]
-    fn zero_element_sizes_are_errors() {
-        let err =
-            ChunkedGeometry::new(&datatype(0), &dataspace(), &layout(vec![2, 4, 0])).unwrap_err();
-        assert_eq!(
-            err,
-            FormatError::ZeroSizedDatatype {
-                class: Class::OPAQUE.0
-            }
-        );
-    }
-
-    #[test]
     fn chunk_byte_counts_can_exceed_u32_max() {
         let dataspace = dataspace();
         let layout = layout(vec![u64::from(u32::MAX), 1, 8]);
@@ -398,7 +385,9 @@ mod tests {
     }
 
     fn datatype(size: u32) -> Datatype {
-        Datatype::Opaque { size, tag: vec![] }
+        Datatype::Opaque(hdf5_pure_core::OpaqueType::untagged(
+            core::num::NonZeroU32::new(size).unwrap(),
+        ))
     }
 
     fn dataspace() -> Dataspace {
