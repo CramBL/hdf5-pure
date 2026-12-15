@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::CompoundMember;
-use hdf5_pure::DType;
 use hdf5_pure::Dataset;
 use hdf5_pure::DatasetBlock;
 use hdf5_pure::DatasetDataProducer;
@@ -238,6 +237,19 @@ fn deprecated_make_type_helpers_match_datatype_constructors() {
     assert_eq!(hdf5_pure::make_u16_type(), Datatype::u16());
     assert_eq!(hdf5_pure::make_u32_type(), Datatype::u32());
     assert_eq!(hdf5_pure::make_u64_type(), Datatype::u64());
+}
+
+#[expect(
+    deprecated,
+    reason = "checks that deprecated DType and Dataset::dtype remain exported for compatibility"
+)]
+#[test]
+fn deprecated_dtype_and_dataset_dtype_remain_callable() {
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("values").with_i32_data(&[1, 2, 3]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let dtype: hdf5_pure::DType = file.dataset("values").unwrap().dtype().unwrap();
+    assert_eq!(dtype, hdf5_pure::DType::I32);
 }
 
 #[test]
@@ -600,7 +612,10 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
         assert_eq!(root.datasets().unwrap(), vec!["speeds"]);
 
         let speeds: Dataset = file.dataset("speeds").unwrap();
-        assert_eq!(speeds.dtype().unwrap(), DType::I32);
+        assert_eq!(
+            speeds.datatype().unwrap().numeric_kind(),
+            Some(NumericKind::I32)
+        );
         assert!(matches!(
             speeds.layout().unwrap(),
             Layout::Contiguous {

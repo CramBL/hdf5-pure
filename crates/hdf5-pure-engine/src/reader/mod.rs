@@ -151,7 +151,12 @@ use crate::swmr_source::SWMR_METADATA_READ_ATTEMPTS;
 #[cfg(feature = "fs")]
 use crate::swmr_source::SwmrSource;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
-use crate::types::{self, DType};
+use crate::types;
+#[expect(
+    deprecated,
+    reason = "Dataset::dtype returns deprecated DType for compatibility"
+)]
+use crate::types::DType;
 
 #[cfg(feature = "fs")]
 mod fs;
@@ -5140,11 +5145,9 @@ impl DatasetFilterPipelineSource<'_> {
 ///
 /// # Inspecting a dataset's type
 ///
-/// Two accessors describe an existing dataset's type:
-///
-/// - [`dtype`](Self::dtype) returns a simplified [`DType`] classification.
-/// - [`datatype`](Self::datatype) returns the full low-level [`Datatype`], including exact compound
-///   field offsets.
+/// [`datatype`](Self::datatype) returns the full [`Datatype`], including exact compound field
+/// offsets, bit precision, and byte order. Call [`Datatype::numeric_kind`] on the result to match
+/// a standard numeric scalar.
 pub struct Dataset {
     file: Shared<FileInner>,
     /// Where this dataset's object header sits and what it says, as of the file
@@ -6492,6 +6495,8 @@ the same commit to replace it",
     ///
     /// A dataset this session has staged and not yet committed answers with the
     /// datatype its builder settled on.
+    #[deprecated(note = "use `Dataset::datatype()` and `Datatype::numeric_kind()` instead")]
+    #[expect(deprecated, reason = "returns deprecated DType for compatibility")]
     pub fn dtype(&self) -> Result<DType, Error> {
         let dt = self.datatype()?;
         Ok(types::classify_datatype(&dt))

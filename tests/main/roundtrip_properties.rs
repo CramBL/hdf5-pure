@@ -5,7 +5,7 @@
 //! `tests/proptest-regressions/roundtrip_properties.txt`.
 
 use hdf5_pure::DeflateLevel;
-use hdf5_pure::{DType, File, FileBuilder};
+use hdf5_pure::{File, FileBuilder, NumericKind};
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
 
@@ -46,7 +46,7 @@ macro_rules! roundtrip_test {
                 let ds = file.dataset("d").expect("dataset");
 
                 prop_assert_eq!(ds.shape().expect("shape"), shape);
-                prop_assert_eq!(ds.dtype().expect("dtype"), $dtype);
+                prop_assert_eq!(ds.datatype().expect("datatype").numeric_kind(), Some($dtype));
                 let got = ds.$read().expect("read");
                 prop_assert!($eq(&got, &data), "roundtrip mismatch");
             }
@@ -69,7 +69,7 @@ roundtrip_test!(
     f64,
     with_f64_data,
     read_f64,
-    DType::F64,
+    NumericKind::F64,
     f64_eq
 );
 roundtrip_test!(
@@ -77,16 +77,23 @@ roundtrip_test!(
     f32,
     with_f32_data,
     read_f32,
-    DType::F32,
+    NumericKind::F32,
     f32_eq
 );
-roundtrip_test!(roundtrip_i8, i8, with_i8_data, read_i8, DType::I8, int_eq);
+roundtrip_test!(
+    roundtrip_i8,
+    i8,
+    with_i8_data,
+    read_i8,
+    NumericKind::I8,
+    int_eq
+);
 roundtrip_test!(
     roundtrip_i16,
     i16,
     with_i16_data,
     read_i16,
-    DType::I16,
+    NumericKind::I16,
     int_eq
 );
 roundtrip_test!(
@@ -94,7 +101,7 @@ roundtrip_test!(
     i32,
     with_i32_data,
     read_i32,
-    DType::I32,
+    NumericKind::I32,
     int_eq
 );
 roundtrip_test!(
@@ -102,16 +109,23 @@ roundtrip_test!(
     i64,
     with_i64_data,
     read_i64,
-    DType::I64,
+    NumericKind::I64,
     int_eq
 );
-roundtrip_test!(roundtrip_u8, u8, with_u8_data, read_u8, DType::U8, int_eq);
+roundtrip_test!(
+    roundtrip_u8,
+    u8,
+    with_u8_data,
+    read_u8,
+    NumericKind::U8,
+    int_eq
+);
 roundtrip_test!(
     roundtrip_u16,
     u16,
     with_u16_data,
     read_u16,
-    DType::U16,
+    NumericKind::U16,
     int_eq
 );
 roundtrip_test!(
@@ -119,7 +133,7 @@ roundtrip_test!(
     u32,
     with_u32_data,
     read_u32,
-    DType::U32,
+    NumericKind::U32,
     int_eq
 );
 roundtrip_test!(
@@ -127,7 +141,7 @@ roundtrip_test!(
     u64,
     with_u64_data,
     read_u64,
-    DType::U64,
+    NumericKind::U64,
     int_eq
 );
 

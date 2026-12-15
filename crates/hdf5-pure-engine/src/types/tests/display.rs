@@ -1,3 +1,8 @@
+#![expect(
+    deprecated,
+    reason = "tests deprecated DType classification and Display behavior for compatibility"
+)]
+
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -13,6 +18,7 @@ use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FloatingPointLayout;
 use hdf5_pure_core::FloatingPointType;
+use hdf5_pure_core::MantissaNormalization;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::TimeType;
 use rstest::rstest;
@@ -88,7 +94,10 @@ fn an_unclassified_type_carries_the_type_and_writes_a_summary() {
         )
         .unwrap(),
     );
-    assert_eq!(dtype::classify_datatype(&vax), DType::F32);
+    assert_eq!(
+        dtype::classify_datatype(&vax),
+        DType::Other(Box::new(vax.clone()))
+    );
 
     let time = Datatype::Time(TimeType::new(4, DatatypeByteOrder::LittleEndian, 32).unwrap());
     let classified = dtype::classify_datatype(&time);
@@ -185,4 +194,58 @@ fn dtype_and_datatype_agree_on_the_names_they_share() {
             .starts_with(&dtype::classify_datatype(&string).to_string()),
         "the longer spelling still opens with the shorter one"
     );
+}
+
+#[rstest]
+#[case::vax_f32(Datatype::FloatingPoint(FloatingPointType::ieee754_binary32(
+    DatatypeByteOrder::Vax,
+)))]
+#[case::vax_f64(Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
+    DatatypeByteOrder::Vax,
+)))]
+#[case::binary16(Datatype::FloatingPoint(FloatingPointType::ieee754_binary16(
+    DatatypeByteOrder::LittleEndian,
+)))]
+#[case::non_ieee_float(Datatype::FloatingPoint(
+    FloatingPointType::builder()
+        .size(4)
+        .byte_order(DatatypeByteOrder::LittleEndian)
+        .mantissa_normalization(MantissaNormalization::Unnormalized)
+        .sign_location(31)
+        .bit_offset(0)
+        .bit_precision(32)
+        .exponent_location(23)
+        .exponent_size(8)
+        .mantissa_location(0)
+        .mantissa_size(23)
+        .exponent_bias(127)
+        .build()
+        .unwrap(),
+))]
+#[case::partial_precision_int(Datatype::FixedPoint(
+    FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 24).unwrap(),
+))]
+#[case::shifted_int(Datatype::FixedPoint(
+    FixedPointType::new(4, DatatypeByteOrder::LittleEndian, false, 8, 16).unwrap(),
+))]
+fn classify_datatype_preserves_nonstandard_numerics_as_other(#[case] datatype: Datatype) {
+    assert_eq!(
+        dtype::classify_datatype(&datatype),
+        DType::Other(Box::new(datatype))
+    );
+}
+
+#[rstest]
+#[case::f32(Datatype::f32(), DType::F32)]
+#[case::f64(Datatype::f64(), DType::F64)]
+#[case::i8(Datatype::i8(), DType::I8)]
+#[case::i16(Datatype::i16(), DType::I16)]
+#[case::i32(Datatype::i32(), DType::I32)]
+#[case::i64(Datatype::i64(), DType::I64)]
+#[case::u8(Datatype::u8(), DType::U8)]
+#[case::u16(Datatype::u16(), DType::U16)]
+#[case::u32(Datatype::u32(), DType::U32)]
+#[case::u64(Datatype::u64(), DType::U64)]
+fn classify_datatype_maps_standard_numerics(#[case] datatype: Datatype, #[case] expected: DType) {
+    assert_eq!(dtype::classify_datatype(&datatype), expected);
 }

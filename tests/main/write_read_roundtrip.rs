@@ -1,5 +1,10 @@
 use core::num::NonZeroU32;
 
+#[expect(
+    deprecated,
+    reason = "verifies deprecated DType::Compound preserves non-UTF-8 member names"
+)]
+use hdf5_pure::DType;
 use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::H5Compound;
@@ -7,8 +12,8 @@ use hdf5_pure::H5CompoundField;
 use hdf5_pure::OpaqueType;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
-    AttrValue, CompoundTypeBuilder, DType, Datatype, Error, File, FileBuilder, FormatError,
-    MaxExtent,
+    AttrValue, CompoundTypeBuilder, Datatype, Error, File, FileBuilder, FormatError, MaxExtent,
+    NumericKind, ReferenceKind,
 };
 use test_util_hdf5::dataset::InvalidGeometryCase;
 use test_util_hdf5::{dataset, fixtures};
@@ -25,7 +30,10 @@ fn roundtrip_f64_dataset() {
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![4]);
-    assert_eq!(ds.dtype().unwrap(), DType::F64);
+    assert_eq!(
+        ds.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::F64)
+    );
     assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
 }
 
@@ -39,7 +47,10 @@ fn roundtrip_i32_dataset() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("values").unwrap();
-    assert_eq!(ds.dtype().unwrap(), DType::I32);
+    assert_eq!(
+        ds.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::I32)
+    );
     assert_eq!(ds.read_i32().unwrap(), vec![10, 20, 30]);
 }
 
@@ -53,7 +64,7 @@ fn roundtrip_u8_dataset() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("bytes").unwrap();
-    assert_eq!(ds.dtype().unwrap(), DType::U8);
+    assert_eq!(ds.datatype().unwrap().numeric_kind(), Some(NumericKind::U8));
 }
 
 #[test]
@@ -152,7 +163,7 @@ fn roundtrip_i8_dataset() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
-    assert_eq!(ds.dtype().unwrap(), DType::I8);
+    assert_eq!(ds.datatype().unwrap().numeric_kind(), Some(NumericKind::I8));
     assert_eq!(ds.read_i8().unwrap(), vec![-128, -1, 0, 1, 127]);
 }
 
@@ -166,7 +177,10 @@ fn roundtrip_i16_dataset() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
-    assert_eq!(ds.dtype().unwrap(), DType::I16);
+    assert_eq!(
+        ds.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::I16)
+    );
     assert_eq!(ds.read_i16().unwrap(), vec![-32768, -1, 0, 1, 32767]);
 }
 
@@ -180,7 +194,10 @@ fn roundtrip_u16_dataset() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
-    assert_eq!(ds.dtype().unwrap(), DType::U16);
+    assert_eq!(
+        ds.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::U16)
+    );
     assert_eq!(ds.read_u16().unwrap(), vec![0, 1, 1000, 65535]);
 }
 
@@ -194,7 +211,10 @@ fn roundtrip_u32_dataset() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
-    assert_eq!(ds.dtype().unwrap(), DType::U32);
+    assert_eq!(
+        ds.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::U32)
+    );
     assert_eq!(ds.read_u32().unwrap(), vec![0, 1, 1_000_000, u32::MAX]);
 }
 
@@ -208,7 +228,10 @@ fn roundtrip_u64_dataset() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
-    assert_eq!(ds.dtype().unwrap(), DType::U64);
+    assert_eq!(
+        ds.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::U64)
+    );
     assert_eq!(ds.read_u64().unwrap(), vec![0, 1, u64::MAX]);
 }
 
@@ -227,19 +250,25 @@ fn compound_dataset_preserves_byte_names_in_dtype() {
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let dataset = file.dataset("values").unwrap();
     assert_eq!(dataset.datatype().unwrap(), datatype);
-    let dtype = dataset.dtype().unwrap();
-    assert_eq!(
-        dtype,
-        DType::Compound(vec![
-            (DatatypeMemberName::from(c"\xff"), DType::U8),
-            (DatatypeMemberName::from(c"\xfe"), DType::U8),
-            (DatatypeMemberName::from(c"\u{fffd}"), DType::U16),
-        ])
-    );
-    assert_eq!(
-        dtype.to_string(),
-        "compound{\\xff: u8, \\xfe: u8, \u{fffd}: u16}"
-    );
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated Dataset::dtype preserves non-UTF-8 compound member names"
+    )]
+    {
+        let dtype = dataset.dtype().unwrap();
+        assert_eq!(
+            dtype,
+            DType::Compound(vec![
+                (DatatypeMemberName::from(c"\xff"), DType::U8),
+                (DatatypeMemberName::from(c"\xfe"), DType::U8),
+                (DatatypeMemberName::from(c"\u{fffd}"), DType::U16),
+            ])
+        );
+        assert_eq!(
+            dtype.to_string(),
+            "compound{\\xff: u8, \\xfe: u8, \u{fffd}: u16}"
+        );
+    }
 }
 
 #[test]
@@ -287,11 +316,12 @@ fn roundtrip_compound_complex64() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("complex").unwrap();
-    match ds.dtype().unwrap() {
-        DType::Compound(fields) => {
-            assert_eq!(fields.len(), 2);
-            assert_eq!(fields[0].0.as_bytes(), b"real");
-            assert_eq!(fields[1].0.as_bytes(), b"imag");
+    match ds.datatype().unwrap() {
+        Datatype::Compound(compound) => {
+            let members = compound.members();
+            assert_eq!(members.len(), 2);
+            assert_eq!(members[0].name().as_bytes(), b"real");
+            assert_eq!(members[1].name().as_bytes(), b"imag");
         }
         other => panic!("expected compound, got {other}"),
     }
@@ -654,11 +684,14 @@ fn roundtrip_complex32_convenience() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("z").unwrap();
-    match ds.dtype().unwrap() {
-        DType::Compound(fields) => {
-            assert_eq!(fields.len(), 2);
-            assert_eq!(fields[0], (DatatypeMemberName::from(c"real"), DType::F32));
-            assert_eq!(fields[1], (DatatypeMemberName::from(c"imag"), DType::F32));
+    match ds.datatype().unwrap() {
+        Datatype::Compound(compound) => {
+            let members = compound.members();
+            assert_eq!(members.len(), 2);
+            assert_eq!(members[0].name(), &DatatypeMemberName::from(c"real"));
+            assert_eq!(members[0].datatype(), &Datatype::f32());
+            assert_eq!(members[1].name(), &DatatypeMemberName::from(c"imag"));
+            assert_eq!(members[1].datatype(), &Datatype::f32());
         }
         other => panic!("expected compound, got {other}"),
     }
@@ -675,11 +708,14 @@ fn roundtrip_complex64_convenience() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("z").unwrap();
-    match ds.dtype().unwrap() {
-        DType::Compound(fields) => {
-            assert_eq!(fields.len(), 2);
-            assert_eq!(fields[0], (DatatypeMemberName::from(c"real"), DType::F64));
-            assert_eq!(fields[1], (DatatypeMemberName::from(c"imag"), DType::F64));
+    match ds.datatype().unwrap() {
+        Datatype::Compound(compound) => {
+            let members = compound.members();
+            assert_eq!(members.len(), 2);
+            assert_eq!(members[0].name(), &DatatypeMemberName::from(c"real"));
+            assert_eq!(members[0].datatype(), &Datatype::f64());
+            assert_eq!(members[1].name(), &DatatypeMemberName::from(c"imag"));
+            assert_eq!(members[1].datatype(), &Datatype::f64());
         }
         other => panic!("expected compound, got {other}"),
     }
@@ -724,7 +760,10 @@ fn roundtrip_path_references() {
     assert_eq!(refs.shape().unwrap(), vec![2]);
 
     // Verify the reference dataset has the correct type
-    assert_eq!(refs.dtype().unwrap(), DType::ObjectReference);
+    assert!(matches!(
+        refs.datatype().unwrap(),
+        Datatype::Reference(reference) if reference.kind() == ReferenceKind::Object
+    ));
 }
 
 #[test]
@@ -737,11 +776,17 @@ fn roundtrip_path_references_2d_shape() {
 
     let row = file.dataset("row_refs").unwrap();
     assert_eq!(row.shape().unwrap(), vec![1, 4]);
-    assert_eq!(row.dtype().unwrap(), DType::ObjectReference);
+    assert!(matches!(
+        row.datatype().unwrap(),
+        Datatype::Reference(reference) if reference.kind() == ReferenceKind::Object
+    ));
 
     let col = file.dataset("col_refs").unwrap();
     assert_eq!(col.shape().unwrap(), vec![2, 1]);
-    assert_eq!(col.dtype().unwrap(), DType::ObjectReference);
+    assert!(matches!(
+        col.datatype().unwrap(),
+        Datatype::Reference(reference) if reference.kind() == ReferenceKind::Object
+    ));
 }
 
 #[test]
@@ -787,7 +832,10 @@ fn roundtrip_empty_dataset_zero_dims() {
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("empty").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![0, 0]);
-    assert_eq!(ds.dtype().unwrap(), DType::F64);
+    assert_eq!(
+        ds.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::F64)
+    );
     // Empty dataset should return empty data
     assert_eq!(ds.read_f64().unwrap(), Vec::<f64>::new());
 }
@@ -809,7 +857,10 @@ fn roundtrip_matlab_empty_shape_marker() {
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![2]); // 2-element 1D array
-    assert_eq!(ds.dtype().unwrap(), DType::U64);
+    assert_eq!(
+        ds.datatype().unwrap().numeric_kind(),
+        Some(NumericKind::U64)
+    );
     assert_eq!(ds.read_u64().unwrap(), vec![3, 4]);
 }
 
@@ -838,17 +889,26 @@ fn roundtrip_matlab_refs_subsystem_pattern() {
     // Cross-reference dataset in #refs# has correct 2D shape
     let cell = file.dataset("#refs#/cell_data").unwrap();
     assert_eq!(cell.shape().unwrap(), vec![1, 3]);
-    assert_eq!(cell.dtype().unwrap(), DType::ObjectReference);
+    assert!(matches!(
+        cell.datatype().unwrap(),
+        Datatype::Reference(reference) if reference.kind() == ReferenceKind::Object
+    ));
 
     // #subsystem#/MCOS has correct 2D shape
     let mcos = file.dataset("#subsystem#/MCOS").unwrap();
     assert_eq!(mcos.shape().unwrap(), vec![2, 1]);
-    assert_eq!(mcos.dtype().unwrap(), DType::ObjectReference);
+    assert!(matches!(
+        mcos.datatype().unwrap(),
+        Datatype::Reference(reference) if reference.kind() == ReferenceKind::Object
+    ));
 
     // Root data dataset
     let data = file.dataset("data").unwrap();
     assert_eq!(data.shape().unwrap(), vec![1, 1]);
-    assert_eq!(data.dtype().unwrap(), DType::ObjectReference);
+    assert!(matches!(
+        data.datatype().unwrap(),
+        Datatype::Reference(reference) if reference.kind() == ReferenceKind::Object
+    ));
 }
 
 #[test]

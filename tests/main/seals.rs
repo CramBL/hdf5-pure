@@ -30,8 +30,13 @@
 
 #![deny(unreachable_patterns)]
 
+#[expect(
+    deprecated,
+    reason = "guards the non_exhaustive seal on deprecated DType for compatibility"
+)]
+use hdf5_pure::DType;
 use hdf5_pure::{
-    AttrValue, DType, Datatype, FileSpaceInfo, LibVer, Object, ReferenceKind, SyncPolicy, TimeType,
+    AttrValue, Datatype, FileSpaceInfo, LibVer, Object, ReferenceKind, SyncPolicy, TimeType,
 };
 
 /// Every sealed enum, matched over its full variant set plus a `_` arm. This
@@ -95,6 +100,10 @@ fn sealed_enums_still_require_a_wildcard_arm() {
         }
     }
 
+    #[expect(
+        deprecated,
+        reason = "guards the non_exhaustive seal on deprecated DType for compatibility"
+    )]
     fn dtype(d: &DType) {
         match d {
             DType::F32
@@ -130,6 +139,10 @@ fn sealed_enums_still_require_a_wildcard_arm() {
     sync_policy(SyncPolicy::Always);
     reference_kind(&ReferenceKind::Object);
     attr_value(&AttrValue::I32(1));
+    #[expect(
+        deprecated,
+        reason = "references deprecated DType so its seal guard cannot become unused"
+    )]
     dtype(&DType::F64);
     datatype(&Datatype::Time(
         TimeType::new(8, hdf5_pure::DatatypeByteOrder::LittleEndian, 64).unwrap(),

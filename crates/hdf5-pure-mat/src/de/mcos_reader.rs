@@ -15,8 +15,8 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 use core::ops::Range;
 
-use hdf5_pure_core::AttrValue;
-use hdf5_pure_engine::{DType, Dataset, File, Object};
+use hdf5_pure_core::{AttrValue, NumericKind};
+use hdf5_pure_engine::{Dataset, File, Object};
 
 use super::reader;
 use crate::error::MatError;
@@ -227,10 +227,10 @@ impl Mcos {
         };
         match self.heap_object(index)? {
             Object::Dataset(ds) => {
-                let dtype = ds.dtype().map_err(MatError::Hdf5)?;
-                if dtype != DType::U64 {
+                let datatype = ds.datatype().map_err(MatError::Hdf5)?;
+                if datatype.numeric_kind() != Some(NumericKind::U64) {
                     return Err(MatError::Custom(format!(
-                        "MCOS saveobj heap value {} has datatype {dtype}; expected uint64",
+                        "MCOS saveobj heap value {} has datatype {datatype}; expected uint64",
                         index.0
                     )));
                 }

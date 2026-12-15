@@ -960,7 +960,10 @@ fn empty_struct_array_agrees_with_matio_and_across_both_emitters() {
     let their_ds = tf.dataset("maybe").unwrap();
     assert_eq!(their_ds.shape().unwrap(), ds.shape().unwrap());
     assert_eq!(their_ds.read_u64().unwrap(), ds.read_u64().unwrap());
-    assert_eq!(their_ds.dtype().unwrap(), ds.dtype().unwrap());
+    assert_eq!(
+        their_ds.datatype().unwrap().numeric_kind(),
+        ds.datatype().unwrap().numeric_kind()
+    );
 }
 
 /// Reading the same file back reconstructs the `None`, without the

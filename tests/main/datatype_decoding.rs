@@ -127,7 +127,7 @@ fn chunked_dataset_rejects_zero_width_string_elements() {
     assert_eq!(dataset.shape().unwrap(), [4]);
     for (name, result) in [
         ("element_size", dataset.element_size().map(|_| ())),
-        ("dtype", dataset.dtype().map(|_| ())),
+        ("datatype", dataset.datatype().map(|_| ())),
         ("read_raw", dataset.read_raw().map(|_| ())),
         ("read_string", dataset.read_string().map(|_| ())),
     ] {

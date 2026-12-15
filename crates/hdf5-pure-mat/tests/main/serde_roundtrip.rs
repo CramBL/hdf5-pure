@@ -6,7 +6,8 @@
 use std::fmt::Debug;
 
 use hdf5_pure_core::AttrValue;
-use hdf5_pure_engine::{DType, File};
+use hdf5_pure_core::Datatype;
+use hdf5_pure_engine::File;
 use hdf5_pure_mat::{
     Complex32, Complex64, EmptyMarkerEncoding, EmptySequencePolicy, MatBuilder, MatError, Matrix,
     NullPolicy, Options, UnitVariantEncoding,
@@ -1325,9 +1326,9 @@ where
 {
     let bytes = hdf5_pure_mat::to_bytes(&value).expect("serialize");
     let file = File::from_bytes(bytes.clone()).unwrap();
-    let dt = file.dataset("m").unwrap().dtype().unwrap();
+    let dt = file.dataset("m").unwrap().datatype().unwrap();
     assert!(
-        matches!(dt, DType::Compound(_)),
+        matches!(dt, Datatype::Compound(_)),
         "expected compound (real/imag) datatype for empty complex Matrix, got {dt:?}"
     );
     let back: T = hdf5_pure_mat::from_bytes(&bytes).expect("deserialize");

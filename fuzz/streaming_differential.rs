@@ -139,7 +139,11 @@ fn compare_group(
 
 fn compare_dataset(buffered: &Dataset, streaming: &Dataset) {
     compare_value(Operation::Shape, buffered.shape(), streaming.shape());
-    compare_value(Operation::Datatype, buffered.dtype(), streaming.dtype());
+    compare_value(
+        Operation::Datatype,
+        buffered.datatype(),
+        streaming.datatype(),
+    );
     compare_attrs(
         Operation::DatasetAttributes,
         buffered.attrs(),
