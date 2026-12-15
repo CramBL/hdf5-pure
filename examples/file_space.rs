@@ -62,7 +62,7 @@ fn replace_dataset_across_sessions(
     match file.persisted_free_sections()? {
         Some(report) => println!(
             "  after reopening: {} bytes of persisted free space",
-            report.free_sections().free_bytes()
+            report.free_bytes()
         ),
         None => println!("  after reopening: free space is not persisted"),
     }

@@ -45,9 +45,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
     available_or_reused.extend(ownership.free_space_manager_space);
     assert_eq!(range::covered_len(&available_or_reused, &hole), HOLE_BYTES);
     let expected = persisted
-        .free_sections()
         .sections()
-        .iter()
         .filter(|section| {
             section.address().get() + userblock >= hole.start
                 && section.end_address().get() + userblock <= hole.end
@@ -57,15 +55,10 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
         .min()
         .unwrap();
     let reusable = second.reusable_free_sections().unwrap();
-    assert_eq!(
-        reusable.section_count(),
-        persisted.free_sections().section_count()
-    );
-    for (physical, stored) in reusable
-        .sections()
-        .iter()
-        .zip(persisted.free_sections().sections())
-    {
+    assert_eq!(reusable.section_count(), persisted.section_count());
+    let mut stored_sections: Vec<_> = persisted.sections().copied().collect();
+    stored_sections.sort_by_key(|section| section.address());
+    for (physical, stored) in reusable.sections().iter().zip(&stored_sections) {
         let _: PhysicalAddress = physical.address();
         let _: RelativeAddress = stored.address();
         assert_eq!(
@@ -156,16 +149,13 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
         let file = File::open(&path).unwrap();
         let stored_free = file.persisted_free_sections().unwrap().unwrap();
         assert_eq!(
-            stored_free.free_sections().section_count(),
+            stored_free.section_count(),
             reusable.section_count(),
             "{step:?}"
         );
-        for (section, physical) in stored_free
-            .free_sections()
-            .sections()
-            .iter()
-            .zip(reusable.sections())
-        {
+        let mut stored_sections: Vec<_> = stored_free.sections().copied().collect();
+        stored_sections.sort_by_key(|section| section.address());
+        for (section, physical) in stored_sections.iter().zip(reusable.sections()) {
             let _: RelativeAddress = section.address();
             let _: PhysicalAddress = physical.address();
             assert_eq!(
@@ -241,7 +231,7 @@ fn a_reopened_paged_session_reuses_each_page_type_in_its_own_pages(
         .unwrap()
         .unwrap();
     assert!(
-        persisted.free_sections().sections().iter().any(|section| {
+        persisted.sections().any(|section| {
             section.address().get() == pages.start - userblock && section.length().get() == PAGE
         }),
         "{persisted:?}"

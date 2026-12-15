@@ -103,7 +103,7 @@ pub fn inspect_initialized_index(path: &Path, header: usize, parameters: [u8; 5]
     let free = pure.persisted_free_sections().unwrap().unwrap();
     for allocation in [array.range(), range] {
         assert!(allocation.end().get() <= pure.superblock().eof_address().get());
-        for section in free.free_sections().sections() {
+        for section in free.sections() {
             assert!(
                 section.end_address().get() <= allocation.start().get()
                     || section.address().get() >= allocation.end().get(),

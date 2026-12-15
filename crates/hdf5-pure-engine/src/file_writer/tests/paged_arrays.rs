@@ -170,7 +170,7 @@ fn assert_recovered_ownership(path: &Path, page: u64) {
             expected.push((start, length));
         }
     }
-    let free_bytes = report.free_sections().free_bytes();
+    let free_bytes = report.free_bytes();
     file.close().unwrap();
     let engine = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     let ownership = engine.storage_snapshot();

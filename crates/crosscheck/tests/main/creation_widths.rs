@@ -357,7 +357,7 @@ fn assert_creates_file(
         .persisted_free_sections()
         .unwrap()
         .as_ref()
-        .map_or(0, |report| report.free_sections().free_bytes());
+        .map_or(0, |report| report.free_bytes());
     assert_eq!(file.dataset("scalar").unwrap().read_i32().unwrap(), [11]);
     assert_eq!(
         file.dataset("empty").unwrap().read_i32().unwrap(),

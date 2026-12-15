@@ -148,7 +148,6 @@ fn paged_persist_roundtrip() {
         f.persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .section_count()
             > 0,
         "paged persist tracks page-tail free space"

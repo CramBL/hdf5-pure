@@ -76,7 +76,7 @@ fn unpublished_manager_writes_are_discarded_before_allocation_reuse(
         [0, 1, 2, 3]
     );
     let sections = file.persisted_free_sections().unwrap().unwrap();
-    assert!(sections.free_sections().sections().iter().all(|section| {
+    assert!(sections.sections().all(|section| {
         section.end_address().get() <= range.start().get()
             || range.end().get() <= section.address().get()
     }));

@@ -63,27 +63,21 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
         .with_persistence(true)
     );
     let persisted = original.persisted_free_sections().unwrap().unwrap();
+    let mut persisted_pairs: Vec<_> = persisted
+        .sections()
+        .map(|section| (section.address().get(), section.length().get()))
+        .collect();
+    persisted_pairs.sort_unstable();
+    assert_eq!(persisted_pairs, expected);
     assert_eq!(
-        persisted
-            .free_sections()
-            .sections()
-            .iter()
-            .map(|section| (section.address().get(), section.length().get()))
-            .collect::<Vec<_>>(),
-        expected
-    );
-    assert_eq!(
-        persisted.free_sections().free_bytes(),
+        persisted.free_bytes(),
         expected.iter().map(|(_, length)| length).sum::<u64>()
     );
     original.close().unwrap();
     let session = File::open_rw(&original_path).unwrap();
     let reusable = session.reusable_free_sections().unwrap();
     assert_eq!(reusable.section_count(), expected.len());
-    assert_eq!(
-        reusable.free_bytes(),
-        persisted.free_sections().free_bytes()
-    );
+    assert_eq!(reusable.free_bytes(), persisted.free_bytes());
     assert_eq!(
         reusable.free_bytes(),
         session
@@ -129,9 +123,9 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
     );
     assert_eq!(report, persisted);
     assert!(report.manager_metadata_bytes() > 0);
-    assert_eq!(report.free_sections().section_count(), expected.len());
+    assert_eq!(report.section_count(), expected.len());
     assert_eq!(
-        report.free_sections().free_bytes(),
+        report.free_bytes(),
         report
             .managers()
             .iter()
@@ -139,14 +133,16 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
             .sum::<u64>()
     );
     assert_eq!(
-        report.free_sections().section_count(),
+        report.section_count(),
         report
             .managers()
             .iter()
             .map(|manager| manager.free_sections().section_count())
             .sum::<usize>()
     );
-    for (section, &(address, length)) in report.free_sections().sections().iter().zip(&expected) {
+    let mut report_sections: Vec<_> = report.sections().copied().collect();
+    report_sections.sort_by_key(|section| section.address());
+    for (section, &(address, length)) in report_sections.iter().zip(&expected) {
         let stored: RelativeAddress = section.address();
         let end: RelativeAddress = section.end_address();
         assert_eq!(stored.get(), address);

@@ -564,14 +564,15 @@ file.close()?;
 
 let file = File::open(&path)?;
 let report = file.persisted_free_sections()?.expect("persistence is configured");
-println!("free regions: {}", report.free_sections().section_count());
-println!("free bytes:   {}", report.free_sections().free_bytes());
+println!("free regions: {}", report.section_count());
+println!("free bytes:   {}", report.free_bytes());
 println!("manager bytes: {}", report.manager_metadata_bytes());
-assert!(report.free_sections().free_bytes() > 0);
+assert!(report.free_bytes() > 0);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-The report combines all tracked sections, sorted by address, and supplies per-manager totals.
+The report supplies per-manager reports and aggregates the combined section count, free bytes,
+and section iterator across all defined managers.
 Persistence and the presence of free sections are separate:
 
 | File configuration | Result |
@@ -588,7 +589,7 @@ inspectors instead.
 measures persisted bookkeeping, not the regions available for reuse:
 
 ```text
-free_sections().free_bytes()    = tracked free regions
+free_bytes()                   = tracked free regions
 manager_metadata_bytes()       = FSHD headers + allocated FSSE storage
 ```
 

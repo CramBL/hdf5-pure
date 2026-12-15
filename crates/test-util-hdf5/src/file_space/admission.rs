@@ -328,9 +328,7 @@ impl Fixture {
             file.persisted_free_sections()
                 .unwrap()
                 .unwrap()
-                .free_sections()
                 .sections()
-                .iter()
                 .map(|section| {
                     Interval::new(
                         file.resolve_address(section.address()).unwrap().get(),
@@ -428,9 +426,7 @@ impl Fixture {
         assert_eq!(reopened.superblock().eof_address().get(), final_bytes);
         let report = reopened.persisted_free_sections().unwrap().unwrap();
         let sections: Vec<_> = report
-            .free_sections()
             .sections()
-            .iter()
             .map(|section| {
                 (
                     reopened.resolve_address(section.address()).unwrap(),
@@ -458,7 +454,7 @@ impl Fixture {
             )
         );
         assert_eq!(
-            report.free_sections().free_bytes(),
+            report.free_bytes(),
             admitted.free_bytes()
                 + unclassified
                     .intervals()
@@ -525,7 +521,7 @@ impl Fixture {
             initial_bytes,
             final_bytes,
             free,
-            sections: report.free_sections().section_count(),
+            sections: report.section_count(),
             manager_bytes: report.manager_metadata_bytes(),
         }
     }

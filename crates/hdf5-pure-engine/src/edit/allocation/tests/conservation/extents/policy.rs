@@ -432,9 +432,7 @@ impl Space {
         let info = reader.file_space_info().unwrap().unwrap();
         let persisted = reader.persisted_free_sections().unwrap().unwrap();
         let sections = persisted
-            .free_sections()
             .sections()
-            .iter()
             .map(|section| Interval::new(section.address().get(), section.length().get()).unwrap())
             .collect::<Vec<_>>();
         let roles = persisted

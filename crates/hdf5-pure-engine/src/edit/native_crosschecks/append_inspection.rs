@@ -161,7 +161,7 @@ fn unallocated_native_indexes_preserve_issued_storage_during_read_only_operation
         .unwrap()
         .persisted_free_sections()
         .unwrap();
-    assert!(sections.as_ref().unwrap().free_sections().free_bytes() > 0);
+    assert!(sections.as_ref().unwrap().free_bytes() > 0);
     let reusable = file.reusable_space_stats().unwrap();
     operation.run(file.dataset("d").unwrap());
     assert_eq!(

@@ -103,7 +103,6 @@ fn c_library_accepts_persisted_reclaimed_dense_attribute_indexes() {
             .persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .free_bytes();
 
         {
@@ -123,7 +122,6 @@ fn c_library_accepts_persisted_reclaimed_dense_attribute_indexes() {
             .persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .free_bytes();
         assert!(
             free_after > free_before,
@@ -250,9 +248,7 @@ fn persistent_free(path: &Path) -> Vec<(u64, u64)> {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .sections()
-        .iter()
         .map(|section| {
             let _: RelativeAddress = section.address();
             (section.address().get(), section.length().get())

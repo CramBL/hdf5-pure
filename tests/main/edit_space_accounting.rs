@@ -189,7 +189,6 @@ fn persisting_session_seeds_reusable_free_on_open() {
         .persisted_free_sections()
         .unwrap()
         .unwrap()
-        .free_sections()
         .free_bytes();
     assert!(
         persisted >= 1600,

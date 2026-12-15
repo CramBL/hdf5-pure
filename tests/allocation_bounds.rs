@@ -3114,7 +3114,6 @@ fn large_page_small_creation_bounds_padding_allocation(#[case] page: u64) {
         file.persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .free_bytes()
             > page
     );

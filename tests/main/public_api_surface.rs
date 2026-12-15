@@ -39,10 +39,11 @@ use hdf5_pure::TraversalLimit;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::VariableLengthStringType;
 use hdf5_pure::VariableLengthType;
-use hdf5_pure::{BaseAddress, Error, File, FileBuilder, LibVer, MessageType, Superblock};
 use hdf5_pure::{
-    FreeSection, FreeSections, FreeSpaceManagerSections, PersistedFreeSections, PhysicalAddress,
+    Address, FreeSection, FreeSections, FreeSpaceManagerRole, FreeSpaceManagerSections,
+    PersistedFreeSections, PhysicalAddress,
 };
+use hdf5_pure::{BaseAddress, Error, File, FileBuilder, LibVer, MessageType, Superblock};
 use rstest::rstest;
 
 use test_util::temp;
@@ -531,7 +532,7 @@ fn variable_length_kinds_and_string_metadata_are_public() {
 
 #[test]
 fn free_section_reports_preserve_public_address_types() {
-    const fn inspect<A: Copy>(section: &FreeSection<A>) -> (A, NonZeroU64) {
+    const fn inspect<A: Address>(section: &FreeSection<A>) -> (A, NonZeroU64) {
         (section.address(), section.length())
     }
 
@@ -563,10 +564,18 @@ fn free_section_reports_preserve_public_address_types() {
         FreeSections::<RelativeAddress>::sections;
     let _: fn(&FreeSections<PhysicalAddress>) -> &[FreeSection<PhysicalAddress>] =
         FreeSections::<PhysicalAddress>::sections;
-    let _: fn(&PersistedFreeSections) -> &FreeSections<RelativeAddress> =
-        PersistedFreeSections::free_sections;
+    let _: fn(&FreeSections<RelativeAddress>) -> bool = FreeSections::<RelativeAddress>::is_empty;
+    let _: fn(&FreeSections<PhysicalAddress>) -> bool = FreeSections::<PhysicalAddress>::is_empty;
+    let _: fn(
+        &FreeSections<RelativeAddress>,
+    ) -> core::slice::Iter<'_, FreeSection<RelativeAddress>> =
+        FreeSections::<RelativeAddress>::iter;
+    let _: fn(&PersistedFreeSections) -> u64 = PersistedFreeSections::free_bytes;
+    let _: fn(&PersistedFreeSections) -> usize = PersistedFreeSections::section_count;
+    let _: fn(&PersistedFreeSections) -> bool = PersistedFreeSections::is_empty;
     let _: fn(&FreeSpaceManagerSections) -> &FreeSections<RelativeAddress> =
         FreeSpaceManagerSections::free_sections;
+    assert_eq!(FreeSpaceManagerRole::FsmAggr.to_string(), "fsm-aggr");
     let _: fn(&File) -> Result<FreeSections<PhysicalAddress>, Error> = File::reusable_free_sections;
     assert_eq!(
         PhysicalAddress::new(512).checked_add(32).unwrap().get(),

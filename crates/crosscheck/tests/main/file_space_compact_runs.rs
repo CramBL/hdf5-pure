@@ -258,9 +258,9 @@ fn assert_pure_values(path: &Path, counter: i32) {
 fn manager_row(label: &str, report: &PersistedFreeSections) -> [Value; 5] {
     [
         Value::text(label),
-        Value::Number(report.free_sections().section_count() as u64),
+        Value::Number(report.section_count() as u64),
         Value::Number(report.manager_metadata_bytes()),
-        Value::Number(report.free_sections().free_bytes()),
+        Value::Number(report.free_bytes()),
         Value::Number(
             large_runs(report)
                 .iter()

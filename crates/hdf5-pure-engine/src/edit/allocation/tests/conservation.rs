@@ -752,9 +752,7 @@ impl Observation {
         .unwrap()
         .into_parts();
         let mut raw_free = report
-            .free_sections()
             .sections()
-            .iter()
             .map(|section| Interval::new(section.address().get(), section.length().get()).unwrap())
             .collect::<Vec<_>>();
         assert_disjoint(&mut raw_free, "raw free sections");

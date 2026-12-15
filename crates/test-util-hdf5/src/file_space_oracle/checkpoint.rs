@@ -95,7 +95,7 @@ impl FreeSpaceOracleCheckpoint {
                 .persisted_free_sections()
                 .map_err(OracleError::Rust)?
                 .as_ref()
-                .map(|report| inspect::section_pairs(report.free_sections()))
+                .map(|report| inspect::section_pairs(report.sections()))
                 .unwrap_or_default(),
             boundary,
         )?;

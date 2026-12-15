@@ -295,7 +295,6 @@ fn persisted_free_space_file_appends_and_finalizes() {
         f.persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .section_count()
             > 0,
         "expected persisted free sections after finalize"
@@ -358,7 +357,6 @@ fn persisted_free_space_drop_finalizes() {
         f.persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .section_count()
             > 0,
         "a dropped handle finalizes like close"

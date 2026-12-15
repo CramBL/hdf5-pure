@@ -287,9 +287,7 @@ fn strict_persisted_open_preserves_reuse_and_policy(
         .unwrap()
         .unwrap();
     let expected = persisted
-        .free_sections()
         .sections()
-        .iter()
         .filter(|section| {
             section.address().get() + userblock >= hole.start
                 && section.end_address().get() + userblock <= hole.end
@@ -524,9 +522,7 @@ fn persisted_inspection_reports_overlapping_extents(
     let report = file.persisted_free_sections().unwrap().unwrap();
     let header_address = report.managers()[0].address();
     let hole = report
-        .free_sections()
         .sections()
-        .iter()
         .max_by_key(|section| section.length())
         .unwrap();
     assert!(hole.length().get() >= 1024);
@@ -655,9 +651,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
         HOLE_BYTES
     );
     let expected = persisted
-        .free_sections()
         .sections()
-        .iter()
         .filter(|section| {
             section.address().get() + userblock >= hole.start
                 && section.end_address().get() + userblock <= hole.end
@@ -667,15 +661,10 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
         .min()
         .unwrap();
     let reusable = second.reusable_free_sections().unwrap();
-    assert_eq!(
-        reusable.section_count(),
-        persisted.free_sections().section_count()
-    );
-    for (physical, stored) in reusable
-        .sections()
-        .iter()
-        .zip(persisted.free_sections().sections())
-    {
+    assert_eq!(reusable.section_count(), persisted.section_count());
+    let mut stored_sections: Vec<_> = persisted.sections().copied().collect();
+    stored_sections.sort_by_key(|section| section.address());
+    for (physical, stored) in reusable.sections().iter().zip(&stored_sections) {
         let _: PhysicalAddress = physical.address();
         let _: RelativeAddress = stored.address();
         assert_eq!(physical.address().get(), stored.address().get() + userblock);
@@ -754,16 +743,13 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
         );
         let stored_free = file.persisted_free_sections().unwrap().unwrap();
         assert_eq!(
-            stored_free.free_sections().section_count(),
+            stored_free.section_count(),
             reusable.section_count(),
             "{step:?}"
         );
-        for (section, physical) in stored_free
-            .free_sections()
-            .sections()
-            .iter()
-            .zip(reusable.sections())
-        {
+        let mut stored_sections: Vec<_> = stored_free.sections().copied().collect();
+        stored_sections.sort_by_key(|section| section.address());
+        for (section, physical) in stored_sections.iter().zip(reusable.sections()) {
             let stored_range: AddressRange<RelativeAddress> = section.range();
             let physical_range: AddressRange<PhysicalAddress> = physical.range();
             assert_eq!(
@@ -905,7 +891,7 @@ fn a_reopened_paged_session_reuses_each_page_type_in_its_own_pages(
         .unwrap()
         .unwrap();
     assert!(
-        persisted.free_sections().sections().iter().any(|section| {
+        persisted.sections().any(|section| {
             section.address().get() == pages.start - userblock && section.length().get() == PAGE
         }),
         "{persisted:?}"

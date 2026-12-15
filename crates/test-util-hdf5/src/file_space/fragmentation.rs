@@ -76,8 +76,8 @@ impl Fragmentation {
         }
         file.close().unwrap();
         let report = persisted(path);
-        assert!(report.free_sections().section_count() >= self.holes());
-        assert!(report.free_sections().free_bytes() >= self.raw_free_bytes());
+        assert!(report.section_count() >= self.holes());
+        assert!(report.free_bytes() >= self.raw_free_bytes());
     }
 
     /// Checks every survivor's contents and the absence of deleted datasets through libhdf5.

@@ -571,9 +571,7 @@ fn observe(bytes: &[u8]) -> OwnershipObservation {
     .unwrap()
     .into_parts();
     let free = report
-        .free_sections()
         .sections()
-        .iter()
         .map(|section| (section.address().get(), section.end_address().get()))
         .collect();
     let mut metadata: Vec<_> = metadata

@@ -49,13 +49,11 @@ pub struct PersistedManager<S> {
     pub metadata_bytes: u64,
 }
 
-/// The complete set of persisted managers, combined sections, and physical allocations.
+/// The complete set of persisted managers, checked total free bytes, and physical allocations.
 #[derive(Debug)]
-pub struct PersistedManagers<M, S> {
+pub struct PersistedManagers<M> {
     /// Defined managers in ascending slot order.
     pub managers: Vec<M>,
-    /// Combined disjoint free sections across all managers in ascending address order.
-    pub sections: Vec<S>,
     /// Checked sum of all section lengths in bytes.
     pub free_bytes: u64,
     /// Checked sum of manager header and section-list allocation lengths in bytes.
@@ -64,7 +62,7 @@ pub struct PersistedManagers<M, S> {
     pub allocations: Vec<FileRange>,
 }
 
-impl<M, S> PersistedManagers<M, S> {
+impl<M> PersistedManagers<M> {
     /// Reads all defined slots before returning the completed manager set.
     ///
     /// # Errors
@@ -72,7 +70,7 @@ impl<M, S> PersistedManagers<M, S> {
     /// Returns an error if a manager cannot be read or parsed, manager addresses repeat,
     /// sections or metadata allocations overlap, or an extent exceeds the logical end of file
     /// or the available source. An address, end, or byte total above [`u64::MAX`] is also an error.
-    pub fn read_with<Src: PersistedManagerSource + ?Sized>(
+    pub fn read_with<Src: PersistedManagerSource + ?Sized, S>(
         source: &Src,
         context: ImageFormat,
         stored_eof: u64,
@@ -160,13 +158,8 @@ impl<M, S> PersistedManagers<M, S> {
                     length: range.length().get(),
                 })
         })?;
-        let sections = tagged
-            .into_iter()
-            .map(|(range, _)| map_section(range))
-            .collect();
         Ok(Self {
             managers,
-            sections,
             free_bytes,
             manager_metadata_bytes,
             allocations,
@@ -228,7 +221,7 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
         let slot = context.slot;
         let address = context.header_address;
         let header_ref = FreeSpaceManagerHeaderRef::new(widths, addresses.to_physical(address)?)?;
-        PersistedManagers::<(), T>::admit_allocation(header_ref.range(), logical_eof, allocations)?;
+        PersistedManagers::<()>::admit_allocation(header_ref.range(), logical_eof, allocations)?;
         let bytes = source.read(header_ref.parse_range())?;
         let frame = header_ref.parse(FileRegion::new(header_ref.parse_range(), &bytes)?)?;
         context.section_list_address = match frame.section_list_addr() {
@@ -239,11 +232,7 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
         let mut metadata_bytes = header_ref.range().length();
         let sections = if let Some(list_address) = context.section_list_address {
             let list_ref = frame.section_list_ref(address, addresses.to_physical(list_address)?)?;
-            PersistedManagers::<(), T>::admit_allocation(
-                list_ref.range(),
-                logical_eof,
-                allocations,
-            )?;
+            PersistedManagers::<()>::admit_allocation(list_ref.range(), logical_eof, allocations)?;
             if list_ref.range().end().get() > source.len() {
                 return Err(FormatError::UnexpectedSourceEof {
                     expected: list_ref.range().end().get(),

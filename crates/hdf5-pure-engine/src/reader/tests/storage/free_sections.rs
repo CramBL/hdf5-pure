@@ -69,8 +69,9 @@ fn persistence_configuration_is_distinct_from_empty_sections(
         strategy.is_some_and(|(_, persist)| persist)
     );
     if let Some(report) = result {
-        assert_eq!(report.free_sections().section_count(), 0);
-        assert_eq!(report.free_sections().free_bytes(), 0);
+        assert_eq!(report.section_count(), 0);
+        assert_eq!(report.free_bytes(), 0);
+        assert!(report.is_empty());
         assert_eq!(report.managers(), []);
         assert_eq!(report.manager_metadata_bytes(), 0);
     }
@@ -215,15 +216,15 @@ fn stored_and_reusable_views_have_distinct_coordinates(
             .map(|manager| manager.metadata_bytes())
             .sum::<u64>()
     );
-    assert!(report.free_sections().section_count() > 0);
-    let _: &FreeSections<RelativeAddress> = report.free_sections();
+    assert!(report.section_count() > 0);
+    assert!(!report.is_empty());
     assert_eq!(
         report
             .managers()
             .iter()
             .map(|m| m.free_sections().free_bytes())
             .sum::<u64>(),
-        report.free_sections().free_bytes()
+        report.free_bytes()
     );
 }
 
@@ -681,7 +682,7 @@ fn relocated_sources_preserve_stored_section_coordinates(
         Some(FileSpaceSettings::new(strategy).with_persistence(true))
     );
     original.close().unwrap();
-    assert!(expected.free_sections().section_count() > 0);
+    assert!(expected.section_count() > 0);
     let bytes = std::fs::read(&path).unwrap();
     let mut relocated = vec![0; signature];
     relocated.extend_from_slice(&bytes[encoded_base..]);
@@ -727,7 +728,7 @@ fn relocated_sources_preserve_stored_section_coordinates(
     let report = file.persisted_free_sections().unwrap().unwrap();
     assert_eq!(report, expected);
     assert_eq!(file.file_space_settings().unwrap(), expected_settings);
-    for section in report.free_sections().sections() {
+    for section in report.sections() {
         let address: RelativeAddress = section.address();
         let end: RelativeAddress = section.end_address();
         let physical = file.resolve_address(address).unwrap();

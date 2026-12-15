@@ -156,9 +156,7 @@ fn active_spare_is_excluded_until_persistent_settlement(#[values(0, 512)] userbl
         file.persisted_free_sections()
             .unwrap()
             .unwrap()
-            .free_sections()
             .sections()
-            .iter()
             .any(|section| { section.range().contains(interior.range()) })
     );
 }
@@ -336,9 +334,7 @@ fn abandoned_persistent_spare_uses_threshold(#[case] threshold: u64, #[case] tra
     let file = File::open(&path).unwrap();
     let free = file.persisted_free_sections().unwrap().unwrap();
     assert_eq!(
-        free.free_sections()
-            .sections()
-            .iter()
+        free.sections()
             .any(|section| section.range().contains(extent.range())),
         tracked
     );
@@ -648,9 +644,7 @@ fn assert_spare_excluded(engine: &WriteEngine, spare: &[Extent]) {
             file.persisted_free_sections()
                 .unwrap()
                 .unwrap()
-                .free_sections()
                 .sections()
-                .iter()
                 .all(|section| { !section.range().overlaps(extent.range()) })
         );
     }

@@ -170,7 +170,7 @@ fn deferred_indexes_preserve_storage_during_read_only_append_operations(
         .persisted_free_sections()
         .unwrap();
     if matches!(fixture, Fixture::NativeDefault | Fixture::NativeCustom) {
-        assert!(sections.as_ref().unwrap().free_sections().free_bytes() > 0);
+        assert!(sections.as_ref().unwrap().free_bytes() > 0);
     }
     let reusable = file.reusable_space_stats().unwrap();
     operation.run(file.dataset("d").unwrap());

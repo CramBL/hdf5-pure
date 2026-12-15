@@ -568,9 +568,7 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits() {
             .unwrap();
         let persisted_free = normalized_owned(
             persisted
-                .free_sections()
                 .sections()
-                .iter()
                 .map(|section| {
                     Extent::new(section.address(), ByteLength::new(section.length().get())).unwrap()
                 })
