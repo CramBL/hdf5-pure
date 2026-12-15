@@ -258,7 +258,8 @@ pub enum Error {
     /// lookup by name is how to reach whatever the path means now.
     ///
     /// A `File::commit` that fails before it publishes withdraws every staged
-    /// creation too, since it discards the staged edits.
+    /// creation too, since it discards the staged edits, and so does
+    /// [`File::discard_staged_edits`](crate::File::discard_staged_edits).
     ///
     /// Only a handle *born* onto a staged creation can report it. One opened
     /// onto an object in the file refers to that object however the staged set

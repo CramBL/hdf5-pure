@@ -2402,6 +2402,12 @@ impl fmt::Debug for FileInner {
 /// usable across a [`commit`](Self::commit), which is what makes caching one
 /// worthwhile; see [`commit`](Self::commit) for the two cases that report
 /// instead.
+///
+/// Edits staged on a file opened with `File::open_rw` stay in memory until
+/// [`commit`](Self::commit) or [`close`](Self::close) writes them. Dropping every
+/// handle to the file discards them, as do
+/// [`discard_staged_edits`](Self::discard_staged_edits) and a commit that fails
+/// before it publishes.
 #[derive(Clone)]
 pub struct File {
     inner: Shared<FileInner>,
@@ -2583,8 +2589,9 @@ impl File {
 
     /// Applies staged edits and publishes pending free-space manager changes.
     ///
-    /// Staged edits are applied as one transaction. Immediate [`Dataset::append`] calls publish
-    /// their elements during the call. With no staged edits, the editor can publish manager changes
+    /// Staged edits are applied as one transaction. Dropping every handle to the file before this
+    /// call discards them. Immediate [`Dataset::append`] calls publish their elements during the
+    /// call. With no staged edits, the editor can publish manager changes
     /// pending from retired append allocations, including replacements that leave EOF unchanged.
     /// For hard-link deletions and same-file copies, updates supported reference counts and
     /// reclaims a deleted object's supported storage when the remaining hard-link and declared
@@ -2668,6 +2675,50 @@ impl File {
         self.with_edit_session(Change::Relocating, |session| session.commit())
     }
 
+    /// Discards every staged edit without applying it.
+    ///
+    /// Immediate [`Dataset::append`] calls are not staged, so their elements stay in the file.
+    /// A handle onto a staged creation reports [`Error::StagingWithdrawn`] afterwards, and a
+    /// handle onto an object in the file reads the file. A commit that fails before it publishes
+    /// discards the staged edits in the same way. With nothing staged, this changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ReadOnly`] if this file is read-only, [`Error::FileClosed`] if this file
+    /// has been closed, and [`Error::SwmrStagedUnsupported`] if this file is a SWMR writer.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_engine::{File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("discard.h5");
+    /// # let mut builder = FileBuilder::new();
+    /// # builder.create_dataset("values").with_f64_data(&[1.0, 2.0]);
+    /// # builder.write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// file.root().create_group("draft")?;
+    /// assert!(file.has_staged_edits());
+    ///
+    /// file.discard_staged_edits()?;
+    /// assert!(!file.has_staged_edits());
+    ///
+    /// file.root().create_group("kept")?;
+    /// file.commit()?;
+    /// file.close()?;
+    /// assert_eq!(File::open(&path)?.root().groups()?, ["kept"]);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn discard_staged_edits(&self) -> Result<(), Error> {
+        self.inner.check_staged_writable()?;
+        self.with_edit_session(Change::Nothing, |session| {
+            if session.has_staged_edits() {
+                session.discard_staged_edits();
+            }
+            Ok(())
+        })
+    }
+
     /// Copy the object at `src` to `dst` within this file (the in-file
     /// `H5Ocopy`), staged until [`commit`](Self::commit).
     ///
@@ -2746,8 +2797,8 @@ impl File {
     /// [`copy_from`](Self::copy_from). Immediate [`Dataset::append`]s are never
     /// staged and do not count. Always `false` for a read-only file.
     ///
-    /// A `commit` that returns an error discards the staged set, so this answers
-    /// `false` afterwards.
+    /// A `commit` that returns an error clears the staged edits, so this returns `false`
+    /// afterwards, as it does after [`discard_staged_edits`](Self::discard_staged_edits).
     pub fn has_staged_edits(&self) -> bool {
         match &self.inner.backend {
             Backend::Edit(m) => m.with(WriteEngine::has_staged_edits),
@@ -2845,6 +2896,8 @@ impl File {
 
     /// Commits any staged edits and seals this file. The exclusive OS lock is
     /// released once the last handle derived from this file is also dropped.
+    /// Dropping every handle without calling `close` discards the staged edits
+    /// instead.
     ///
     /// After `close`, a write through any surviving [`Dataset`]/[`Group`] handle
     /// or [`File`] clone returns [`Error::FileClosed`], and
@@ -2862,7 +2915,8 @@ impl File {
     /// Returns [`Error::FileClosed`] if another handle already closed the file. Returns
     /// `Error::Io` if writing, synchronizing, or truncating the file fails. Returns
     /// [`Error::Format`] if metadata geometry or address conversion is invalid. Errors from
-    /// applying staged edits are returned as described in [`commit`](Self::commit).
+    /// applying staged edits are returned as described in [`commit`](Self::commit). The failed
+    /// commit clears the staged edits, and `close` does not seal the file.
     /// Returns [`Error::AllocationPublicationUncertain`] if an earlier editing outcome
     /// is uncertain.
     pub fn close(self) -> Result<(), Error> {
@@ -4647,6 +4701,9 @@ impl Group {
     /// [`Error::StagingWithdrawn`] without
     /// answering for whatever else the path may name.
     ///
+    /// A commit that fails before it publishes withdraws the group as a deletion
+    /// does, and so does [`File::discard_staged_edits`].
+    ///
     /// **The handle keeps the file's exclusive OS lock alive**, as every
     /// [`Group`] and [`Dataset`] handle does, so `let g = root.create_group(..)?`
     /// holds what `root.create_group(..)?;` used to drop and a reopen of the
@@ -4756,6 +4813,9 @@ impl Group {
     /// reads the dataset in the file. Deleting it before the commit withdraws the
     /// staging, and the handle then reports [`Error::StagingWithdrawn`] without
     /// answering for whatever else the path may name.
+    ///
+    /// A commit that fails before it publishes withdraws the dataset as a deletion
+    /// does, and so does [`File::discard_staged_edits`].
     ///
     /// **The handle keeps the file's exclusive OS lock alive**, as every
     /// [`Group`] and [`Dataset`] handle does, so `let ds = root.create_dataset(..)?`
@@ -5930,6 +5990,9 @@ impl Dataset {
     /// Overwrite this dataset's values, staged until [`File::commit`]. The new
     /// data must match the dataset's existing shape and datatype.
     ///
+    /// The overwrite is discarded if every handle to the file is dropped before
+    /// [`File::commit`].
+    ///
     /// The file must have been opened with `File::open_rw`, else
     /// [`Error::ReadOnly`]. Unlike [`append`](Self::append) (immediate), this is
     /// a staged edit applied on [`File::commit`].
@@ -6128,6 +6191,9 @@ impl Dataset {
     /// [`File::commit`]. Use [`remove_attr`](Self::remove_attr) to remove one.
     /// An attribute set too large for the object header is written to a fractal
     /// heap, exactly as [`Group::set_attr`] does.
+    ///
+    /// The attribute edit is discarded if every handle to the file is dropped before
+    /// [`File::commit`].
     ///
     /// The file must have been opened with `File::open_rw`, else
     /// [`Error::ReadOnly`].
