@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `ScaleOffset` implements `Display`, formatting integer modes as `integer(<minbits>)` and
+  floating-point decimal-scaling modes as `float-dscale(<decimals>)`.
 - `H5CompoundField` is implemented for `FixedAscii<N>` and fixed-size arrays `[T; N]` of
   compound fields, allowing fixed-width ASCII strings and fixed-size arrays as tuple and compound
   fields ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).
@@ -171,6 +173,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+- Scale-offset integer encoding (`ScaleOffset::Integer`) honors explicit positive minimum bit
+  widths below the datatype's bit width, truncating offsets that exceed that width, and rejects
+  widths larger than the datatype's bit width. Repacking and lossless-filter checks treat only
+  automatic (`0`) and full-width integer scale-offset modes as lossless.
 - Pure constructors, builder setters, and accessors on `FixedPointType` and the related numeric,
   complex, and variable-length datatype types are marked `#[must_use]`
   ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).

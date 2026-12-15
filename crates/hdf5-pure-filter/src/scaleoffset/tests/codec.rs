@@ -3,6 +3,8 @@ use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use rstest::rstest;
+
 use crate::error::Error;
 
 use super::super::{
@@ -513,6 +515,214 @@ fn an_integer_chunk_round_trips_and_a_zero_element_size_is_rejected() {
         .unwrap_err(),
         Error::ScaleOffset("scaleoffset: unsupported datatype size 0".into())
     );
+}
+
+#[rstest]
+#[case::u8_excess(1, false, 9)]
+#[case::i16_excess(2, true, 17)]
+#[case::u32_excess(4, false, 33)]
+#[case::i64_excess(8, true, 65)]
+#[case::u32_max(4, false, u32::MAX)]
+fn build_cd_values_rejects_integer_minbits_above_datatype_width(
+    #[case] size: u32,
+    #[case] signed: bool,
+    #[case] minbits: u32,
+) {
+    let ty = ScaleOffsetType::integer(signed, ScaleOffsetByteOrder::LittleEndian);
+    let type_bits = size * 8;
+    assert_eq!(
+        scaleoffset::build_cd_values(
+            ScaleOffset::Integer(minbits),
+            ty,
+            size,
+            4,
+            ScaleOffsetFill::Undefined,
+        )
+        .unwrap_err(),
+        Error::ScaleOffset(format!(
+            "scaleoffset: requested minimum bit width {minbits} exceeds the {type_bits}-bit datatype"
+        ))
+    );
+}
+
+#[test]
+fn compress_and_decompress_reject_u32_max_integer_minbits() {
+    let raw = [0u8; 16];
+    let mut filter = support::int_filter(4, false, ORDER_LE, 4);
+    filter[PARM_SCALEFACTOR] = u32::MAX;
+    let expected = Error::ScaleOffset(format!(
+        "scaleoffset: requested minimum bit width {} exceeds the 32-bit datatype",
+        u32::MAX
+    ));
+    assert_eq!(support::compress(&raw, &filter).unwrap_err(), expected);
+    assert_eq!(
+        support::decompress(&raw, &filter, None).unwrap_err(),
+        expected
+    );
+}
+
+#[rstest]
+#[case::unsigned_no_fill(false, None)]
+#[case::unsigned_with_fill(false, Some(999u32))]
+#[case::signed_no_fill(true, None)]
+#[case::signed_with_fill(true, Some(-500i32 as u32))]
+fn explicit_integer_minbits_packs_at_requested_width_when_data_fits(
+    #[case] signed: bool,
+    #[case] fill_bits: Option<u32>,
+) {
+    let values: [u32; 6] = match (signed, fill_bits) {
+        (false, None) => [100, 101, 102, 103, 100, 102],
+        (false, Some(fv)) => [100, fv, 102, 103, fv, 101],
+        (true, None) => [
+            -20i32 as u32,
+            -19i32 as u32,
+            -18i32 as u32,
+            -17i32 as u32,
+            -20i32 as u32,
+            -18i32 as u32,
+        ],
+        (true, Some(fv)) => [
+            -20i32 as u32,
+            fv,
+            -18i32 as u32,
+            -17i32 as u32,
+            fv,
+            -19i32 as u32,
+        ],
+    };
+    let raw: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let fill_bytes = fill_bits.map(u32::to_le_bytes);
+    let fill = match fill_bytes.as_ref() {
+        Some(bytes) => ScaleOffsetFill::Defined(Some(bytes.as_slice())),
+        None => ScaleOffsetFill::Undefined,
+    };
+    let ty = ScaleOffsetType::integer(signed, ScaleOffsetByteOrder::LittleEndian);
+    let minbits = 8u32;
+    let cd = scaleoffset::build_cd_values(
+        ScaleOffset::Integer(minbits),
+        ty,
+        4,
+        values.len() as u32,
+        fill,
+    )
+    .unwrap();
+
+    let encoded = support::compress(&raw, &cd).unwrap();
+    let header_minbits = u32::from_le_bytes(encoded[0..4].try_into().unwrap());
+    assert_eq!(header_minbits, minbits);
+    assert_eq!(
+        encoded.len(),
+        HEADER_LEN + values.len() * minbits as usize / 8 + 1
+    );
+    assert_eq!(support::decompress(&encoded, &cd, None).unwrap(), raw);
+}
+
+#[rstest]
+#[case::unsigned_no_fill(
+    false,
+    None,
+    [10u32, 12, 30, 100],
+    [10u32, 12, 14, 20]
+)]
+#[case::unsigned_with_fill(
+    false,
+    Some(999u32),
+    [10u32, 999, 25, 100],
+    [10u32, 999, 999, 20]
+)]
+#[case::signed_no_fill(
+    true,
+    None,
+    [-100i32 as u32, -90i32 as u32, 100i32 as u32, -95i32 as u32],
+    [-100i32 as u32, -90i32 as u32, -92i32 as u32, -95i32 as u32]
+)]
+#[case::signed_with_fill(
+    true,
+    Some(-999i32 as u32),
+    [-100i32 as u32, -999i32 as u32, -85i32 as u32, 100i32 as u32],
+    [-100i32 as u32, -999i32 as u32, -999i32 as u32, -92i32 as u32]
+)]
+fn explicit_integer_minbits_truncates_offsets_exceeding_width(
+    #[case] signed: bool,
+    #[case] fill_bits: Option<u32>,
+    #[case] input: [u32; 4],
+    #[case] expected: [u32; 4],
+) {
+    let raw: Vec<u8> = input.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let expected_raw: Vec<u8> = expected.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let fill_bytes = fill_bits.map(u32::to_le_bytes);
+    let fill = match fill_bytes.as_ref() {
+        Some(bytes) => ScaleOffsetFill::Defined(Some(bytes.as_slice())),
+        None => ScaleOffsetFill::Undefined,
+    };
+    let ty = ScaleOffsetType::integer(signed, ScaleOffsetByteOrder::LittleEndian);
+    let minbits = 4u32;
+    let cd = scaleoffset::build_cd_values(
+        ScaleOffset::Integer(minbits),
+        ty,
+        4,
+        input.len() as u32,
+        fill,
+    )
+    .unwrap();
+
+    let encoded = support::compress(&raw, &cd).unwrap();
+    let header_minbits = u32::from_le_bytes(encoded[0..4].try_into().unwrap());
+    assert_eq!(header_minbits, minbits);
+    assert_eq!(
+        support::decompress(&encoded, &cd, None).unwrap(),
+        expected_raw
+    );
+}
+
+#[rstest]
+#[case::unsigned(false, 42u16)]
+#[case::signed(true, -42i16 as u16)]
+fn explicit_integer_minbits_preserves_all_fill_chunk(#[case] signed: bool, #[case] fill_bits: u16) {
+    let raw: Vec<u8> = [fill_bits; 5]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let fill_bytes = fill_bits.to_le_bytes();
+    let ty = ScaleOffsetType::integer(signed, ScaleOffsetByteOrder::LittleEndian);
+    let cd = scaleoffset::build_cd_values(
+        ScaleOffset::Integer(5),
+        ty,
+        2,
+        5,
+        ScaleOffsetFill::Defined(Some(&fill_bytes)),
+    )
+    .unwrap();
+
+    let encoded = support::compress(&raw, &cd).unwrap();
+    let header_minbits = u32::from_le_bytes(encoded[0..4].try_into().unwrap());
+    let header_minval = u64::from_le_bytes(encoded[5..13].try_into().unwrap());
+    assert_eq!(header_minbits, 5);
+    assert_eq!(header_minval, 0);
+    assert_eq!(support::decompress(&encoded, &cd, None).unwrap(), raw);
+}
+
+#[rstest]
+#[case::unsigned_no_fill(false, None)]
+#[case::unsigned_with_fill(false, Some(7u16))]
+#[case::signed_no_fill(true, None)]
+#[case::signed_with_fill(true, Some(-7i16 as u16))]
+fn full_width_integer_minbits_passes_through_with_and_without_fill(
+    #[case] signed: bool,
+    #[case] fill_bits: Option<u16>,
+) {
+    let values = [10u16, 20, 30, 40];
+    let raw: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let fill_bytes = fill_bits.map(u16::to_le_bytes);
+    let fill = match fill_bytes.as_ref() {
+        Some(bytes) => ScaleOffsetFill::Defined(Some(bytes.as_slice())),
+        None => ScaleOffsetFill::Undefined,
+    };
+    let ty = ScaleOffsetType::integer(signed, ScaleOffsetByteOrder::LittleEndian);
+    let cd = scaleoffset::build_cd_values(ScaleOffset::Integer(16), ty, 2, 4, fill).unwrap();
+
+    assert_eq!(support::compress(&raw, &cd).unwrap(), raw);
+    assert_eq!(support::decompress(&raw, &cd, None).unwrap(), raw);
 }
 
 fn roundtrip_u32(vals: &[u32], order: u32) {

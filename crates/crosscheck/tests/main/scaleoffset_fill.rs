@@ -1004,3 +1004,99 @@ fn assert_native_scale_offset_read(values: &libhdf5::Dataset, precision: u32, ex
     }
     assert_eq!(result.unwrap(), expected);
 }
+
+#[rstest::rstest]
+#[case::auto_unsigned(0, None, &[10u32, 12, 14, 16], &[10u32, 12, 14, 16])]
+#[case::explicit_fits_unsigned_default_fill(8, None, &[100u32, 101, 102, 103], &[100u32, 101, 102, 103])]
+#[case::explicit_fits_unsigned_custom_fill(8, Some(999u32), &[100u32, 999, 102, 103], &[100u32, 999, 102, 103])]
+#[case::explicit_exceeds_unsigned_default_fill(4, None, &[10u32, 12, 30, 100], &[10u32, 12, 14, 20])]
+#[case::explicit_exceeds_unsigned_custom_fill(4, Some(999u32), &[10u32, 999, 25, 100], &[10u32, 999, 999, 20])]
+#[case::full_width_unsigned(32, None, &[10u32, 12, 30, 100], &[10u32, 12, 30, 100])]
+fn integer_minbits_regimes_match_libhdf5_unsigned(
+    #[case] minbits: u32,
+    #[case] fill: Option<u32>,
+    #[case] input: &[u32],
+    #[case] expected: &[u32],
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let pure_path = dir.path().join("pure.h5");
+    let native_path = dir.path().join("native.h5");
+
+    let mut builder = hdf5_pure::FileBuilder::new();
+    let ds = builder
+        .create_dataset("col")
+        .with_u32_data(input)
+        .with_shape(&[input.len() as u64])
+        .with_chunks(&[input.len() as u64])
+        .with_scale_offset(ScaleOffset::Integer(minbits));
+    if let Some(fill_value) = fill {
+        ds.with_fill_value(fill_value);
+    }
+    builder.write(&pure_path).unwrap();
+
+    c_create_typed(
+        &native_path,
+        input,
+        input.len(),
+        ScaleOffset::Integer(minbits),
+        fill,
+    );
+
+    #[cfg(target_endian = "little")]
+    {
+        assert_eq!(filter_parms(&pure_path), filter_parms(&native_path));
+        assert_eq!(raw_chunks(&pure_path), raw_chunks(&native_path));
+    }
+    assert_eq!(dataset::read_pure::<u32>(&pure_path, "col"), expected);
+    assert_eq!(dataset::read_libhdf5::<u32>(&pure_path, "col"), expected);
+    assert_eq!(dataset::read_pure::<u32>(&native_path, "col"), expected);
+    assert_eq!(dataset::read_libhdf5::<u32>(&native_path, "col"), expected);
+}
+
+#[rstest::rstest]
+#[case::auto_signed(0, None, &[-20i32, -18, -16, -14], &[-20i32, -18, -16, -14])]
+#[case::explicit_fits_signed_default_fill(8, None, &[-20i32, -19, -18, -17], &[-20i32, -19, -18, -17])]
+#[case::explicit_fits_signed_custom_fill(8, Some(-500i32), &[-20i32, -500, -18, -17], &[-20i32, -500, -18, -17])]
+#[case::explicit_exceeds_signed_default_fill(4, None, &[-100i32, -90, 100, -95], &[-100i32, -90, -92, -95])]
+#[case::explicit_exceeds_signed_custom_fill(4, Some(-999i32), &[-100i32, -999, -85, 100], &[-100i32, -999, -999, -92])]
+#[case::full_width_signed(32, None, &[-100i32, -90, 100, -95], &[-100i32, -90, 100, -95])]
+fn integer_minbits_regimes_match_libhdf5_signed(
+    #[case] minbits: u32,
+    #[case] fill: Option<i32>,
+    #[case] input: &[i32],
+    #[case] expected: &[i32],
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let pure_path = dir.path().join("pure.h5");
+    let native_path = dir.path().join("native.h5");
+
+    let mut builder = hdf5_pure::FileBuilder::new();
+    let ds = builder
+        .create_dataset("col")
+        .with_i32_data(input)
+        .with_shape(&[input.len() as u64])
+        .with_chunks(&[input.len() as u64])
+        .with_scale_offset(ScaleOffset::Integer(minbits));
+    if let Some(fill_value) = fill {
+        ds.with_fill_value(fill_value);
+    }
+    builder.write(&pure_path).unwrap();
+
+    c_create_typed(
+        &native_path,
+        input,
+        input.len(),
+        ScaleOffset::Integer(minbits),
+        fill,
+    );
+
+    #[cfg(target_endian = "little")]
+    {
+        assert_eq!(filter_parms(&pure_path), filter_parms(&native_path));
+        assert_eq!(raw_chunks(&pure_path), raw_chunks(&native_path));
+    }
+    assert_eq!(dataset::read_pure::<i32>(&pure_path, "col"), expected);
+    assert_eq!(dataset::read_libhdf5::<i32>(&pure_path, "col"), expected);
+    assert_eq!(dataset::read_pure::<i32>(&native_path, "col"), expected);
+    assert_eq!(dataset::read_libhdf5::<i32>(&native_path, "col"), expected);
+}

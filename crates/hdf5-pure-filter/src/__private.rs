@@ -36,6 +36,7 @@ pub use crate::scaleoffset::ScaleOffsetFill;
 pub use crate::scaleoffset::ScaleOffsetType;
 pub use crate::scaleoffset::build_cd_values as build_scale_offset_cd_values;
 pub use crate::scaleoffset::parse_scale_offset_parameters;
+pub use crate::scaleoffset::scale_offset_is_lossless;
 pub use crate::scaleoffset::scale_offset_mode;
 #[cfg(feature = "zfp")]
 pub use crate::zfp::{
