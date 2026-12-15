@@ -462,7 +462,7 @@ impl FileBuilder {
     /// invalid.
     #[cfg(feature = "fs")]
     pub fn write<P: AsRef<Path>>(self, path: P) -> Result<(), Error> {
-        let mut output = FileOutput::new(path.as_ref());
+        let mut output = FileOutput::new(path.as_ref(), None);
         self.finish_to_writer(&mut output)
             .map_err(|error| match error {
                 EmissionError::Format(error) => Error::Format(error),

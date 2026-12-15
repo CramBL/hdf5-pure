@@ -1,13 +1,13 @@
 use core::num::NonZeroU64;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rstest::rstest;
 
 use hdf5_pure::{
     Error, File, FileAccessProperties, FileBuilder, FileCreateProperties, FileLocking, FormatError,
-    LibVer, RepackOptions, SyncPolicy,
+    LibVer, MaxExtent, RepackOptions, SyncPolicy,
 };
 
 use test_util_hdf5::assertion;
@@ -367,7 +367,7 @@ fn file_builder_writes_to_a_pipe_without_locking_it() {
     let (reader, writer) = std::io::pipe().unwrap();
     let mut reader = fs::File::from(OwnedFd::from(reader));
     reader.lock().unwrap();
-    let path = std::path::PathBuf::from(format!("/proc/self/fd/{}", writer.as_raw_fd()));
+    let path = PathBuf::from(format!("/proc/self/fd/{}", writer.as_raw_fd()));
 
     builder().write(&path).unwrap();
     drop(writer);
@@ -389,4 +389,142 @@ fn file_builder_creates_the_target_of_a_dangling_symbolic_link() {
 
     assert!(link.is_symlink());
     assert_eq!(fs::read(&target).unwrap(), builder().finish().unwrap());
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Spelling {
+    HardLink,
+    ParentComponents,
+    Same,
+    #[cfg(unix)]
+    SymbolicLink,
+}
+
+impl Spelling {
+    fn of(self, path: &Path) -> PathBuf {
+        let directory = path.parent().unwrap();
+        match self {
+            Self::HardLink => {
+                let link = directory.join("hard.h5");
+                fs::hard_link(path, &link).unwrap();
+                link
+            }
+            Self::ParentComponents => directory
+                .join("..")
+                .join(directory.file_name().unwrap())
+                .join(path.file_name().unwrap()),
+            Self::Same => path.to_path_buf(),
+            #[cfg(unix)]
+            Self::SymbolicLink => {
+                let link = directory.join("symbolic.h5");
+                std::os::unix::fs::symlink(path, &link).unwrap();
+                link
+            }
+        }
+    }
+}
+
+fn write_repack_source(path: &Path) {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("keep")
+        .with_u64_data(&(0..1000).collect::<Vec<_>>())
+        .with_chunks(&[100])
+        .with_maxshape(&[MaxExtent::unlimited()]);
+    builder
+        .create_dataset("scratch")
+        .with_u64_data(&vec![0; 4096]);
+    builder.write(path).unwrap();
+}
+
+#[rstest]
+#[case::hard_link(Spelling::HardLink)]
+#[case::parent_components(Spelling::ParentComponents)]
+#[case::same(Spelling::Same)]
+#[cfg_attr(unix, case::symbolic_link(Spelling::SymbolicLink))]
+fn repack_rejects_its_source_as_the_destination(
+    #[case] spelling: Spelling,
+    #[values(false, true)] opened: bool,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("data.h5");
+    write_repack_source(&source);
+    let before = fs::read(&source).unwrap();
+    let destination = spelling.of(&source);
+    let options = RepackOptions::new().drop_path("scratch");
+
+    let error = if opened {
+        hdf5_pure::repack_to_path(&File::open(&source).unwrap(), &destination, &options)
+    } else {
+        hdf5_pure::repack(&source, &destination, &options)
+    }
+    .unwrap_err();
+
+    assertion::repack_unsupported(
+        error,
+        &format!("the destination {destination:?} is the source file"),
+    );
+    assert_eq!(fs::read(&source).unwrap(), before);
+    assert_eq!(
+        File::open(&source)
+            .unwrap()
+            .dataset("keep")
+            .unwrap()
+            .read_u64()
+            .unwrap(),
+        (0..1000).collect::<Vec<_>>()
+    );
+}
+
+#[rstest]
+#[case::read_write(File::open_rw)]
+#[case::swmr_reader(File::open_swmr)]
+#[case::swmr_writer(File::open_swmr_writer)]
+fn repack_to_path_rejects_the_path_of_an_editing_or_swmr_source(
+    #[case] open: impl Fn(PathBuf) -> Result<File, Error>,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("data.h5");
+    write_repack_source(&path);
+    let before = fs::read(&path).unwrap();
+
+    let source = open(path.clone()).unwrap();
+    let error = hdf5_pure::repack_to_path(&source, &path, &RepackOptions::new()).unwrap_err();
+    assertion::repack_unsupported(
+        error,
+        &format!("the destination {path:?} is the source file"),
+    );
+    source.close().unwrap();
+
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn repack_to_path_rejects_the_path_of_a_created_source() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("data.h5");
+    let source = File::create(&path).unwrap();
+
+    let error = hdf5_pure::repack_to_path(&source, &path, &RepackOptions::new()).unwrap_err();
+    assertion::repack_unsupported(
+        error,
+        &format!("the destination {path:?} is the source file"),
+    );
+    source.close().unwrap();
+    File::open(&path).unwrap();
+}
+
+#[test]
+fn repack_to_path_overwrites_the_file_an_in_memory_source_was_read_from() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("data.h5");
+    write_repack_source(&path);
+    let source = File::from_bytes(fs::read(&path).unwrap()).unwrap();
+
+    hdf5_pure::repack_to_path(&source, &path, &RepackOptions::new().drop_path("scratch")).unwrap();
+
+    assert_eq!(
+        File::open(&path).unwrap().root().datasets().unwrap(),
+        ["keep"]
+    );
 }

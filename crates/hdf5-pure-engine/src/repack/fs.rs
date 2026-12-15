@@ -53,7 +53,9 @@ use crate::reader::File;
 ///
 /// # Errors
 ///
-/// Returns [`Error::FileLocked`] if another handle holds a conflicting lock on `dst`. Returns
+/// Returns [`Error::RepackUnsupported`] if `dst` is the file `src`, also through a symbolic link,
+/// a hard link, or another spelling of the path, before the writer touches `dst`. Returns
+/// [`Error::FileLocked`] if another handle holds a conflicting lock on `dst`. Returns
 /// [`Error::RepackUnsupported`] if an object of `src` cannot be reproduced faithfully, if
 /// a drop path matches no link, or if, after the drop paths, an object of `src` has more than one
 /// path, through an alias or a cycle, since a repack writes each object at one path. Returns
@@ -63,6 +65,12 @@ use crate::reader::File;
 /// compact groups before dense storage is allocated, or embedded variable-length references in
 /// a source with two- or four-byte addresses. Returns [`Error::Format`] containing
 /// [`FormatError::LibverTooOldForContent`] if explicit bounds cannot represent retained content.
+///
+/// # Platform-specific behavior
+///
+/// `repack` recognizes `src` as `dst` on Unix and Windows. On another platform, or on a Windows
+/// file system whose file identifiers are unusable, `repack` accepts a `dst` that is `src`, and
+/// truncating it removes data the writer has yet to read.
 pub fn repack<P: AsRef<Path>, Q: AsRef<Path>>(
     src: P,
     dst: Q,
@@ -70,7 +78,7 @@ pub fn repack<P: AsRef<Path>, Q: AsRef<Path>>(
 ) -> Result<(), Error> {
     // Read source metadata and payloads on demand.
     let source = File::open_with_access_mode(src.as_ref(), options.source_access_mode())?;
-    super::stage(&source, options, REPACK_BUDGET)?.write(dst)
+    super::stage(&source, options, REPACK_BUDGET)?.write(dst, source.identity())
 }
 
 /// Repacks the open file `source` into a file at `path`, applying `options`.
@@ -78,14 +86,26 @@ pub fn repack<P: AsRef<Path>, Q: AsRef<Path>>(
 /// Does what [`repack`](fn@repack) does for a source the caller has already opened, replacing
 /// any file already at `path`.
 ///
+/// `repack_to_path` cannot recognize `path` as the file that the
+/// [`Source`](hdf5_pure_core::Source) of a [`File::from_source`] handle reads. Truncating `path`
+/// then removes data the writer has yet to read.
+///
 /// # Errors
 ///
-/// Returns the errors of [`repack_into`](super::repack_into).
+/// Returns [`Error::RepackUnsupported`] if `source` was opened from a path and `path` reaches the
+/// same file, also through a symbolic link, a hard link, or another spelling. Returns
+/// [`Error::FileLocked`] if another handle holds a conflicting lock on `path`, and the errors of
+/// [`repack_into`](super::repack_into).
+///
+/// # Platform-specific behavior
+///
+/// Where [`repack`](fn@repack) accepts a `dst` that is `src`, `repack_to_path` accepts a `path`
+/// that reaches the file `source` was opened from.
 pub fn repack_to_path(
     source: &File,
     path: impl AsRef<Path>,
     options: &RepackOptions,
 ) -> Result<(), Error> {
     super::check_source_access_mode(source, options)?;
-    super::stage(source, options, REPACK_BUDGET)?.write(path)
+    super::stage(source, options, REPACK_BUDGET)?.write(path, source.identity())
 }

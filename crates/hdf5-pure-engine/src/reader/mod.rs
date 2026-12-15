@@ -73,6 +73,8 @@ use hdf5_pure_format::__private::SharedMessageRef;
 use hdf5_pure_format::__private::SharedResolver;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 use hdf5_pure_format::__private::read;
+#[cfg(feature = "fs")]
+use hdf5_pure_fs::__private::FileIdentity;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ImageBounds;
 use hdf5_pure_metadata::__private::ImageFormat;
@@ -1045,6 +1047,10 @@ struct FileInner {
     /// Fixed at the open, so the backend a later [`File::refresh`] swaps in cannot
     /// change it.
     access_mode: AccessMode,
+    /// The identity of the file opened from a path, or `None` for any other source or a file
+    /// without an identity.
+    #[cfg(feature = "fs")]
+    identity: Option<FileIdentity>,
     superblock: Superblock,
     /// The address and length widths validated while parsing the superblock.
     widths: FormatWidths,
@@ -1716,6 +1722,8 @@ impl FileInner {
         let mut file = FileInner {
             backend,
             access_mode,
+            #[cfg(feature = "fs")]
+            identity: None,
             superblock,
             widths,
             opened,
@@ -3628,6 +3636,14 @@ impl File {
     /// to every parse it makes of this file's objects.
     pub(crate) fn access_mode(&self) -> AccessMode {
         self.inner.access_mode()
+    }
+
+    /// Returns the identity of the file this handle opened from a path, or `None` for a handle
+    /// built from bytes or a [`Source`], and where the platform or the file system cannot identify
+    /// the file.
+    #[cfg(feature = "fs")]
+    pub(crate) fn identity(&self) -> Option<FileIdentity> {
+        self.inner.identity
     }
 
     /// Returns the effective base used to interpret stored metadata addresses in this image.

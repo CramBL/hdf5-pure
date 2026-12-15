@@ -240,7 +240,8 @@ pub enum Error {
     /// read-only. Open it with `File::open_rw` to modify it in place.
     ReadOnly,
     /// An object in the source file cannot be reproduced faithfully by
-    /// `repack`. The payload identifies the object and reason.
+    /// `repack`, or the destination is the source file. The payload identifies the object or the
+    /// destination, and the reason.
     RepackUnsupported(String),
     /// An array shape error from the `ndarray` integration: either the flat
     /// data could not be reshaped to the dataset's dimensions, or a requested

@@ -306,6 +306,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `File::create` and `File::create_with_options` truncating an existing file before they
+  took the lock and checked the library-version bounds of the access
+  properties ([#1585](https://github.com/CramBL/hdf5-pure/pull/1585)).
+- Fixed `FileBuilder::write` and the other writers of a whole file replacing a file that another
+  handle holds locked, which now returns
+  `Error::FileLocked` ([#1585](https://github.com/CramBL/hdf5-pure/pull/1585)).
+- Fixed `repack` truncating its source when the destination is the same file, which now returns
+  `Error::RepackUnsupported` ([#1585](https://github.com/CramBL/hdf5-pure/pull/1585)).
 - Fixed `EnumTypeBuilder::build` ignoring bit offset, bit precision, padding bits, and byte order
   when encoding integer enumeration members, and panicking on fixed-point bases wider than eight
   bytes ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).

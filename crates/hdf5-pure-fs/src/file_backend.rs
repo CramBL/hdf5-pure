@@ -16,6 +16,7 @@ use std::sync::{Mutex, PoisonError};
 use hdf5_pure_core::{FormatError, Source};
 use hdf5_pure_io::__private::{self as image_io, StorageBackend, StorageError};
 
+use crate::file_identity::FileIdentity;
 use crate::lock::{self, LockError, LockMode};
 
 /// An operating-system file implementing [`StorageBackend`] and [`Source`] with positioned I/O.
@@ -168,6 +169,15 @@ impl FileBackend {
     /// fails with an I/O error and `mode` is [`LockMode::Enabled`].
     pub fn try_lock_exclusive(&self, mode: LockMode) -> Result<(), LockError> {
         lock::try_lock_exclusive(&self.file, mode)
+    }
+
+    /// Returns the identity of the open file, or `None` where [`FileIdentity::of`] returns `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`io::Error`] if querying the file fails.
+    pub fn identity(&self) -> io::Result<Option<FileIdentity>> {
+        FileIdentity::of(&self.file)
     }
 
     /// Consumes the backend and returns the wrapped [`fs::File`].
