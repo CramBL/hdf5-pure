@@ -42,7 +42,7 @@ pub(super) fn parse_charset(val: u8) -> Result<CharacterSet, FormatError> {
 /// Message" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
-pub(super) fn padding_code(padding: &StringPadding) -> u8 {
+pub(super) fn padding_code(padding: StringPadding) -> u8 {
     match padding {
         StringPadding::NullTerminate => NULL_TERMINATE,
         StringPadding::NullPad => NULL_PAD,
@@ -56,7 +56,7 @@ pub(super) fn padding_code(padding: &StringPadding) -> u8 {
 /// are defined in "The Datatype Message" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
-pub(super) fn charset_code(charset: &CharacterSet) -> u8 {
+pub(super) fn charset_code(charset: CharacterSet) -> u8 {
     match charset {
         CharacterSet::Ascii => ASCII_CHARSET,
         CharacterSet::Utf8 => UTF8_CHARSET,

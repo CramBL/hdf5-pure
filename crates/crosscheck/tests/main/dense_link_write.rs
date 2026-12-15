@@ -556,7 +556,7 @@ fn planned_storage(
                 ),
             };
             let order = tracked.then_some(CREATION_BASE + index as u64 * 3 + 1);
-            let mut link = OwnedLink::new(name, charset.clone(), target.clone(), order).unwrap();
+            let mut link = OwnedLink::new(name, charset, target.clone(), order).unwrap();
             if maximum_object && index == 5 {
                 let prefix = link.encoded_len(offsets).unwrap() - link.name().len();
                 let name_len =

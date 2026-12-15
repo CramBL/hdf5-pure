@@ -8,9 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `FixedPointType::signed` reports whether a fixed-point datatype uses two's complement
+  representation ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+- `FloatingPointType::f32` and the matching `const` IEEE 754 floating-point and native complex
+  constructors, along with the IEEE 754 binary16 layout constant, are available on the numeric
+  datatype types ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+- `StringPadding` and the related string-encoding, reference-type, and byte-order enums implement
+  `Hash`, with `Copy` on the string and reference enums and `Eq` on the reference enum
+  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - `Dataspace` and its kind enum are exported as public types for validated scalar, simple, and
-  null shapes.
-- `FillTime` implements `Hash`.
+  null shapes ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+- `FillTime` implements `Hash` ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - `EofAddress` is exported as a public address type for a superblock's encoded end-of-file
   address ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - `Address` is exported as a public sealed trait for generic checked byte arithmetic across
@@ -69,8 +77,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `FixedPointLayout::bit_precision` and the floating-point layout precision accessor
+  replace `u16` with `NonZeroU16` ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+- **Breaking:** `VariableLengthStringType::padding` and the character-set accessor replace
+  borrowed references with values and are `const`
+  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - **Breaking:** `MaxExtent` replaces its enum variants with a validated struct whose finite
-  constructor rejects `u64::MAX` with `FormatError::InvalidMaxExtent`.
+  constructor rejects `u64::MAX` with `FormatError::InvalidMaxExtent`
+  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - **Breaking:** `Superblock` replaces its public fields with `const` accessors and types its
   end-of-file address as `EofAddress` ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - **Breaking:** The `mat` module is gated behind the opt-in `mat` Cargo feature, and `serde`
@@ -113,6 +127,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+- Pure constructors, builder setters, and accessors on `FixedPointType` and the related numeric,
+  complex, and variable-length datatype types are marked `#[must_use]`
+  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - `MessageType` formats recognized identifiers as `MessageType::CONSTANT` and unrecognized
   identifiers as `MessageType::from_u16(0x...)` in `Debug` output
   ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
@@ -139,8 +156,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- **Breaking:** `FixedPointLayout::precision` is removed
+  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+- **Breaking:** `FloatingPointType::new` is removed
+  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - **Breaking:** `FillTime` removes its `#[repr(u8)]` representation, raw-byte conversions, and
-  variant predicate methods.
+  variant predicate methods ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - **Breaking:** `SuperblockStatus` is removed from the public API, along with the internal
   superblock status accessor, setters, and write-mark flag constructors
   ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).

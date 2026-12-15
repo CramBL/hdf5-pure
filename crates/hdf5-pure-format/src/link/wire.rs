@@ -114,7 +114,7 @@ impl LinkMessageV1 {
 
     /// Returns the explicit character-set declaration, or `None` for omitted ASCII.
     pub fn charset(&self) -> Option<CharacterSet> {
-        self.charset.clone()
+        self.charset
     }
 
     /// Returns the raw name and its retained length-field width.
@@ -232,7 +232,7 @@ impl StoredLink for LinkMessageV1 {
         self.creation_order
     }
     fn charset_field(&self) -> Option<CharacterSet> {
-        self.charset.clone()
+        self.charset
     }
 }
 

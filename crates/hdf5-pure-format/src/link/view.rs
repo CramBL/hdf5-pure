@@ -117,7 +117,7 @@ impl<'a> LinkMessageView<'a> {
 
     /// Returns the stored character set, including an explicit ASCII declaration.
     pub fn charset(&self) -> Option<CharacterSet> {
-        self.charset.clone()
+        self.charset
     }
 
     /// Returns the stored name component before text conversion.

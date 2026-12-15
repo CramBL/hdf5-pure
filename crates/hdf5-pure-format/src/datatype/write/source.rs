@@ -80,8 +80,8 @@ impl<'a> Body<'a> {
             } => {
                 return Self::Atomic(AtomicProperties::String {
                     size: *size,
-                    padding,
-                    charset,
+                    padding: *padding,
+                    charset: *charset,
                 });
             }
             Datatype::BitField(datatype) => {
@@ -157,8 +157,8 @@ impl<'a> Body<'a> {
             } => {
                 return Self::Atomic(AtomicProperties::String {
                     size: *size,
-                    padding,
-                    charset,
+                    padding: *padding,
+                    charset: *charset,
                 });
             }
             DatatypeProperties::BitField(datatype) => {
@@ -198,7 +198,7 @@ impl<'a> Body<'a> {
                 base_type,
             } => ContainerProperties::VariableLength {
                 base_type: Description::Preserved(base_type),
-                string: Some((padding, charset)),
+                string: Some((*padding, *charset)),
             },
             DatatypeProperties::Array {
                 base_type,

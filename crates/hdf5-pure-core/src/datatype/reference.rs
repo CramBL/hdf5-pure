@@ -6,8 +6,8 @@ use core::fmt;
 /// the [format specification, version 4.0][spec], so this enum is non-exhaustive.
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
-#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ReferenceType {
     /// Refers to an object in the file.
     Object,

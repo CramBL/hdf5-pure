@@ -1,7 +1,7 @@
 use core::fmt;
 
 /// Byte order of numeric data.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum DatatypeByteOrder {
     /// Stores the least significant byte first.
     LittleEndian,

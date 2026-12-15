@@ -36,7 +36,7 @@ use crate::FormatError;
 /// let Datatype::VariableLength(VariableLengthType::String(string)) = datatype else {
 ///     panic!("expected a variable-length string");
 /// };
-/// assert_eq!(string.charset(), &CharacterSet::Utf8);
+/// assert_eq!(string.charset(), CharacterSet::Utf8);
 /// ```
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
@@ -53,6 +53,7 @@ pub enum VariableLengthType {
 
 impl VariableLengthType {
     /// Constructs a sequence with the supplied element datatype.
+    #[must_use]
     pub fn sequence(element_type: Datatype) -> Self {
         Self::Sequence {
             element_type: Box::new(element_type),
@@ -60,11 +61,13 @@ impl VariableLengthType {
     }
 
     /// Constructs a string with an unsigned one-byte integer parent datatype.
+    #[must_use]
     pub fn string(padding: StringPadding, charset: CharacterSet) -> Self {
         Self::String(VariableLengthStringType::new(padding, charset))
     }
 
     /// Returns the element datatype of a sequence or the parent datatype of a string.
+    #[must_use]
     pub fn base_type(&self) -> &Datatype {
         match self {
             Self::Sequence { element_type } => element_type,
@@ -98,10 +101,11 @@ impl VariableLengthStringType {
     /// use hdf5_pure_core::{CharacterSet, StringPadding, VariableLengthStringType};
     ///
     /// let string = VariableLengthStringType::new(StringPadding::SpacePad, CharacterSet::Ascii);
-    /// assert_eq!(string.padding(), &StringPadding::SpacePad);
-    /// assert_eq!(string.charset(), &CharacterSet::Ascii);
+    /// assert_eq!(string.padding(), StringPadding::SpacePad);
+    /// assert_eq!(string.charset(), CharacterSet::Ascii);
     /// assert_eq!(string.base_type().type_size(), 1);
     /// ```
+    #[must_use]
     pub fn new(padding: StringPadding, charset: CharacterSet) -> Self {
         Self {
             padding,
@@ -153,16 +157,19 @@ impl VariableLengthStringType {
     }
 
     /// Returns the treatment of unused string bytes.
-    pub fn padding(&self) -> &StringPadding {
-        &self.padding
+    #[must_use]
+    pub const fn padding(&self) -> StringPadding {
+        self.padding
     }
 
     /// Returns the encoding of the string bytes.
-    pub fn charset(&self) -> &CharacterSet {
-        &self.charset
+    #[must_use]
+    pub const fn charset(&self) -> CharacterSet {
+        self.charset
     }
 
     /// Returns the parent datatype stored with the string metadata.
+    #[must_use]
     pub fn base_type(&self) -> &Datatype {
         &self.base_type
     }

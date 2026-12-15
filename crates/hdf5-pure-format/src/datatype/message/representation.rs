@@ -317,8 +317,8 @@ impl DatatypeMessage {
                 charset,
             } => Datatype::String {
                 size: *size,
-                padding: padding.clone(),
-                charset: charset.clone(),
+                padding: *padding,
+                charset: *charset,
             },
             DatatypeProperties::BitField(datatype) => Datatype::BitField(*datatype),
             DatatypeProperties::Opaque { size, tag } => Datatype::Opaque {
@@ -360,8 +360,8 @@ impl DatatypeMessage {
                 base_type,
             } => Datatype::VariableLength(VariableLengthType::String(
                 VariableLengthStringType::with_base_type(
-                    padding.clone(),
-                    charset.clone(),
+                    *padding,
+                    *charset,
                     base_type.to_datatype()?,
                 )?,
             )),
