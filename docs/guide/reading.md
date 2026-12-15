@@ -171,7 +171,7 @@ Four accessors describe a dataset's storage layout without reading any data. The
 
 [`Dataset::filter_pipeline`](crate::Dataset::filter_pipeline) returns immutable
 [`Filter`](crate::Filter) inspection results in pipeline order. Read the recorded identifier and
-name through [`Filter::id`](crate::Filter::id) and [`Filter::name`](crate::Filter::name).
+name through [`Filter::id`](crate::Filter::id) and [`Filter::recorded_name`](crate::Filter::recorded_name).
 [`Filter::is_optional`](crate::Filter::is_optional) reflects bit 0 of the recorded flags, and
 [`Filter::parameters`](crate::Filter::parameters) borrows an interpretation of the recorded client
 data. Known parameter errors are returned during introspection.

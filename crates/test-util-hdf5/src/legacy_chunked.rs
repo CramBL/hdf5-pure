@@ -83,7 +83,7 @@ pub fn assert_contents(file: &File, byte_order: DatatypeByteOrder) {
         &FilterParameters::Deflate(DeflateLevel::Six)
     );
     assert!(pipeline[0].is_optional());
-    assert_eq!(pipeline[0].name(), Some("deflate"));
+    assert_eq!(pipeline[0].recorded_name(), Some("deflate"));
     assert_eq!(pipeline[0].client_data(), [6]);
     let mut chunks = dataset.chunks().unwrap();
     chunks.sort_by(|a, b| a.offset.cmp(&b.offset));

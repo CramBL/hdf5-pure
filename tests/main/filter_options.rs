@@ -206,7 +206,7 @@ fn opaque_filter_metadata_is_lossless(
     assert_eq!(pipeline.len(), 1);
     assert_eq!(pipeline[0].id(), id);
     assert_eq!(pipeline[0].parameters(), &FilterParameters::Opaque);
-    assert_eq!(pipeline[0].name(), Some("xyz"));
+    assert_eq!(pipeline[0].recorded_name(), Some("xyz"));
     assert_eq!(pipeline[0].flags(), u16::from(flags));
     assert_eq!(
         pipeline[0].is_optional(),
@@ -256,8 +256,8 @@ fn staged_filter_parameters_are_pending_until_commit(#[case] optional: bool) {
     );
     assert_eq!(pending[0].id(), FilterId::Shuffle);
     assert_eq!(pending[1].id(), id);
-    assert_eq!(pending[0].name(), None);
-    assert_eq!(pending[1].name(), None);
+    assert_eq!(pending[0].recorded_name(), None);
+    assert_eq!(pending[1].recorded_name(), None);
     assert!(pending[0].client_data().is_empty());
     assert!(pending[1].client_data().is_empty());
     assert_eq!(pending[0].flags(), 0);
@@ -284,7 +284,7 @@ fn staged_filter_parameters_are_pending_until_commit(#[case] optional: bool) {
     if optional {
         assert_eq!(parsed[1].parameters(), &FilterParameters::Opaque);
         assert_eq!(parsed[1].client_data(), [4, 0x0105, 16]);
-        assert_eq!(parsed[1].name(), Some("lzf"));
+        assert_eq!(parsed[1].recorded_name(), Some("lzf"));
     } else {
         assert_eq!(
             parsed[1].parameters(),
