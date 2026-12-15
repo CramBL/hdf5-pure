@@ -366,16 +366,16 @@ impl ExplicitCompoundTypeBuilder {
         for (index, field) in self.fields.iter().enumerate() {
             if self.fields[..index]
                 .iter()
-                .any(|earlier| earlier.name == field.name)
+                .any(|earlier| earlier.name() == field.name())
             {
-                return Err(FormatError::DuplicateCompoundField(field.name.clone()));
+                return Err(FormatError::DuplicateCompoundField(field.name().clone()));
             }
-            let field_size = field.datatype.type_size();
-            let end = field.byte_offset.checked_add(u64::from(field_size));
+            let field_size = field.datatype().type_size();
+            let end = field.byte_offset().checked_add(u64::from(field_size));
             if field_size == 0 || end.is_none_or(|end| end > u64::from(self.size)) {
                 return Err(FormatError::CompoundFieldOutOfBounds {
-                    name: field.name.clone(),
-                    offset: field.byte_offset,
+                    name: field.name().clone(),
+                    offset: field.byte_offset(),
                     field_size,
                     compound_size: self.size,
                 });
@@ -387,13 +387,13 @@ impl ExplicitCompoundTypeBuilder {
 
         // Stable on purpose: two fields at one offset are rejected as an overlap
         // just below, and stability preserves declaration order in that error.
-        self.fields.sort_by_key(|field| field.byte_offset);
+        self.fields.sort_by_key(CompoundMember::byte_offset);
         for fields in self.fields.windows(2) {
-            let first_end = fields[0].byte_offset + u64::from(fields[0].datatype.type_size());
-            if first_end > fields[1].byte_offset {
+            let first_end = fields[0].byte_offset() + u64::from(fields[0].datatype().type_size());
+            if first_end > fields[1].byte_offset() {
                 return Err(FormatError::CompoundFieldOverlap {
-                    first: fields[0].name.clone(),
-                    second: fields[1].name.clone(),
+                    first: fields[0].name().clone(),
+                    second: fields[1].name().clone(),
                 });
             }
         }

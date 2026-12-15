@@ -286,12 +286,12 @@ fn source_and_heap_diagnostics_preserve_full_width_positions(
 }
 
 #[test]
-fn public_member_fields_remain_nameable() {
+fn public_member_accessors_remain_callable() {
     fn compound(member: &CompoundMember) -> (&DatatypeMemberName, u64, &Datatype) {
-        (&member.name, member.byte_offset, &member.datatype)
+        (member.name(), member.byte_offset(), member.datatype())
     }
     fn enumeration(member: &hdf5_pure::EnumMember) -> (&hdf5_pure::DatatypeMemberName, &[u8]) {
-        (&member.name, &member.value)
+        (member.name(), member.value())
     }
     let _: fn(&CompoundMember) -> (&DatatypeMemberName, u64, &Datatype) = compound;
     let _: fn(&hdf5_pure::EnumMember) -> (&hdf5_pure::DatatypeMemberName, &[u8]) = enumeration;

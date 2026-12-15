@@ -1,5 +1,6 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::fmt;
 use core::num::NonZeroU32;
 
 use super::definition::Datatype;
@@ -9,22 +10,122 @@ use super::stored_size::DatatypeOffsets;
 use crate::FormatError;
 
 /// A name and its encoded value in an enumeration datatype.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
+///
+/// Values of at most eight bytes are stored inline without a separate heap allocation.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EnumMember {
-    /// The stored name bytes.
-    pub name: DatatypeMemberName,
-    /// The encoded value bytes. [`EnumerationType::new`] checks their length against the base
-    /// datatype's width.
-    pub value: Vec<u8>,
+    name: DatatypeMemberName,
+    value: EnumValueBytes,
 }
 
 impl EnumMember {
     /// Constructs a named member and stores its value bytes as supplied.
+    #[must_use]
     pub fn new(name: DatatypeMemberName, value: Vec<u8>) -> Self {
-        Self { name, value }
+        Self {
+            name,
+            value: EnumValueBytes::from_vec(value),
+        }
+    }
+
+    /// Constructs a named member by copying its value bytes from `value`.
+    #[must_use]
+    pub fn from_bytes(name: DatatypeMemberName, value: &[u8]) -> Self {
+        Self {
+            name,
+            value: EnumValueBytes::from_slice(value),
+        }
+    }
+
+    /// Returns the member's name.
+    #[must_use]
+    pub const fn name(&self) -> &DatatypeMemberName {
+        &self.name
+    }
+
+    /// Returns the member's encoded value bytes.
+    #[must_use]
+    pub fn value(&self) -> &[u8] {
+        self.value.as_slice()
     }
 }
+
+#[derive(Clone)]
+enum EnumValueBytes {
+    Heap(Box<[u8]>),
+    Inline {
+        bytes: [u8; INLINE_ENUM_VALUE_MAX],
+        len: u8,
+    },
+}
+
+impl EnumValueBytes {
+    fn from_slice(value: &[u8]) -> Self {
+        if value.len() <= INLINE_ENUM_VALUE_MAX {
+            let mut bytes = [0u8; INLINE_ENUM_VALUE_MAX];
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "value.len() <= INLINE_ENUM_VALUE_MAX ensures the destination subslice is in bounds"
+            )]
+            bytes[..value.len()].copy_from_slice(value);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "value.len() <= INLINE_ENUM_VALUE_MAX (8) fits in u8"
+            )]
+            Self::Inline {
+                bytes,
+                len: value.len() as u8,
+            }
+        } else {
+            Self::Heap(Box::from(value))
+        }
+    }
+
+    fn from_vec(value: Vec<u8>) -> Self {
+        if value.len() <= INLINE_ENUM_VALUE_MAX {
+            Self::from_slice(&value)
+        } else {
+            Self::Heap(value.into_boxed_slice())
+        }
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Inline { bytes, len } =>
+            {
+                #[expect(
+                    clippy::indexing_slicing,
+                    reason = "len is always at most INLINE_ENUM_VALUE_MAX (8)"
+                )]
+                &bytes[..usize::from(*len)]
+            }
+            Self::Heap(bytes) => bytes,
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Inline { len, .. } => usize::from(*len),
+            Self::Heap(bytes) => bytes.len(),
+        }
+    }
+}
+
+impl PartialEq for EnumValueBytes {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl Eq for EnumValueBytes {}
+
+impl fmt::Debug for EnumValueBytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_slice(), f)
+    }
+}
+
+const INLINE_ENUM_VALUE_MAX: usize = 8;
 
 /// An enumeration whose named values have the stored width of its base datatype.
 ///
@@ -35,13 +136,14 @@ impl EnumMember {
 /// HDF5 2.2.0).
 ///
 /// The writer preserves the member names and value bytes. The offset width of each variable-length
-/// descriptor in a decoded base must match the destination's offset width.
+/// descriptor in a decoded base must match the destination's offset width. Equality compares the
+/// base datatype, size, and members.
 ///
 /// Class 8 of the datatype message is defined in "The Datatype Message" of the [format
 /// specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct EnumerationType {
     base_type: Box<Datatype>,
     size: NonZeroU32,
@@ -71,8 +173,8 @@ impl EnumerationType {
     /// let enumeration = EnumerationType::new(base, vec![member])?;
     /// assert_eq!(enumeration.base_type(), &Datatype::FixedPoint(base));
     /// assert_eq!(enumeration.size().get(), 2);
-    /// assert_eq!(enumeration.members()[0].name.as_bytes(), b"active");
-    /// assert_eq!(enumeration.members()[0].value, [1, 0]);
+    /// assert_eq!(enumeration.members()[0].name().as_bytes(), b"active");
+    /// assert_eq!(enumeration.members()[0].value(), [1, 0]);
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
     pub fn new(base_type: FixedPointType, members: Vec<EnumMember>) -> Result<Self, FormatError> {
@@ -131,22 +233,19 @@ impl EnumerationType {
     }
 }
 
-/// Borrows an enumeration member's name and encoded value bytes.
-///
-/// # Examples
-///
-/// ```
-/// use hdf5_pure_core::{__private, DatatypeMemberName, EnumMember};
-///
-/// let member = EnumMember::new(DatatypeMemberName::from(c"active"), vec![1, 0]);
-/// let (name, value) = __private::enum_member_parts(&member);
-/// assert_eq!(name.as_bytes(), b"active");
-/// assert_eq!(value, &[1, 0]);
-/// ```
-pub fn enum_member_parts(member: &EnumMember) -> (&DatatypeMemberName, &[u8]) {
-    let EnumMember { name, value } = member;
-    (name, value)
+impl PartialEq for EnumerationType {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            base_type,
+            size,
+            members,
+            offsets: _,
+        } = self;
+        *base_type == other.base_type && *size == other.size && *members == other.members
+    }
 }
+
+impl Eq for EnumerationType {}
 
 /// Constructs an enumeration whose value width matches the base's stored size.
 ///
@@ -181,4 +280,41 @@ pub fn enumeration_from_stored_parts(
 /// The result is empty for an enumeration created with [`EnumerationType::new`].
 pub const fn enumeration_base_offsets(datatype: &EnumerationType) -> DatatypeOffsets {
     datatype.offsets
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use super::{EnumMember, EnumValueBytes, INLINE_ENUM_VALUE_MAX};
+    use crate::DatatypeMemberName;
+
+    #[test]
+    fn enum_member_stores_up_to_eight_bytes_inline_and_longer_values_on_heap() {
+        for len in 0..=INLINE_ENUM_VALUE_MAX {
+            let bytes: Vec<u8> = (0..len)
+                .map(|index| u8::try_from(index).unwrap() + 1)
+                .collect();
+            let from_slice = EnumMember::from_bytes(DatatypeMemberName::from(c"v"), &bytes);
+            let from_vec = EnumMember::new(DatatypeMemberName::from(c"v"), bytes.clone());
+            assert!(matches!(from_slice.value, EnumValueBytes::Inline { .. }));
+            assert!(matches!(from_vec.value, EnumValueBytes::Inline { .. }));
+            assert_eq!(from_slice.value(), bytes.as_slice());
+            assert_eq!(from_vec.value(), bytes.as_slice());
+            assert_eq!(from_slice, from_vec);
+        }
+
+        for len in [INLINE_ENUM_VALUE_MAX + 1, 16] {
+            let bytes: Vec<u8> = (0..len)
+                .map(|index| u8::try_from(index).unwrap() + 1)
+                .collect();
+            let from_slice = EnumMember::from_bytes(DatatypeMemberName::from(c"v"), &bytes);
+            let from_vec = EnumMember::new(DatatypeMemberName::from(c"v"), bytes.clone());
+            assert!(matches!(from_slice.value, EnumValueBytes::Heap(_)));
+            assert!(matches!(from_vec.value, EnumValueBytes::Heap(_)));
+            assert_eq!(from_slice.value(), bytes.as_slice());
+            assert_eq!(from_vec.value(), bytes.as_slice());
+            assert_eq!(from_slice, from_vec);
+        }
+    }
 }

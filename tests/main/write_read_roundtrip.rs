@@ -316,7 +316,7 @@ fn roundtrip_compound_tuple_field_wise() {
             assert_eq!(
                 members
                     .iter()
-                    .map(|member| (member.name.as_str().unwrap(), member.byte_offset))
+                    .map(|member| (member.name().as_str().unwrap(), member.byte_offset()))
                     .collect::<Vec<_>>(),
                 vec![("0", 0), ("1", 1), ("2", 9)]
             );

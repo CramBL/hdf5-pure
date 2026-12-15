@@ -1478,7 +1478,7 @@ pub(crate) fn datatype_is_raw_appendable(dt: &Datatype) -> bool {
         Datatype::Enumeration(datatype) => datatype_is_raw_appendable(datatype.base_type()),
         Datatype::Compound { members, .. } => members
             .iter()
-            .all(|m| datatype_is_raw_appendable(&m.datatype)),
+            .all(|m| datatype_is_raw_appendable(m.datatype())),
         Datatype::VariableLength(_) | Datatype::Reference { .. } | _ => false,
     }
 }

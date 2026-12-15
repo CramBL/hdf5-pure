@@ -471,7 +471,8 @@ pub(super) fn check_enumeration_members(
     let mut names = BTreeSet::new();
     let mut values = BTreeMap::new();
     for (index, member) in members.iter().enumerate() {
-        let (name, value) = __private::enum_member_parts(member);
+        let name = member.name();
+        let value = member.value();
         if name.as_bytes().is_empty() {
             return Err(FormatError::EmptyEnumMemberName { index });
         }
@@ -501,7 +502,7 @@ pub(super) fn check_enumeration_members(
 )]
 pub(in crate::datatype) fn enumeration_value_width(members: &[EnumMember]) -> u32 {
     // Retained enumerations have at least one member and each value has the checked u32 width.
-    u32::try_from(members[0].value.len()).expect("the stored enumeration value fits in u32")
+    u32::try_from(members[0].value().len()).expect("the stored enumeration value fits in u32")
 }
 
 impl DatatypeProperties {

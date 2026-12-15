@@ -35,7 +35,7 @@ pub fn datatype_holds_object_address(dt: &Datatype) -> bool {
         Datatype::Reference { .. } => true,
         Datatype::Compound { members, .. } => members
             .iter()
-            .any(|m| datatype_holds_object_address(&m.datatype)),
+            .any(|m| datatype_holds_object_address(m.datatype())),
         Datatype::Array { base_type, .. } => datatype_holds_object_address(base_type),
         Datatype::Enumeration(datatype) => datatype_holds_object_address(datatype.base_type()),
         Datatype::VariableLength(kind) => datatype_holds_object_address(kind.base_type()),
@@ -63,7 +63,7 @@ pub fn datatype_holds_file_address(dt: &Datatype) -> bool {
         Datatype::VariableLength(_) | Datatype::Reference { .. } => true,
         Datatype::Compound { members, .. } => members
             .iter()
-            .any(|m| datatype_holds_file_address(&m.datatype)),
+            .any(|m| datatype_holds_file_address(m.datatype())),
         Datatype::Array { base_type, .. } => datatype_holds_file_address(base_type),
         Datatype::Enumeration(datatype) => datatype_holds_file_address(datatype.base_type()),
         Datatype::FixedPoint(_)

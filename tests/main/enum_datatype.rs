@@ -45,7 +45,7 @@ fn i32_enum_dataset_preserves_members_and_values() {
             let pairs: Vec<(&str, &[u8])> = datatype
                 .members()
                 .iter()
-                .map(|m| (m.name.as_str().unwrap(), m.value.as_slice()))
+                .map(|m| (m.name().as_str().unwrap(), m.value()))
                 .collect();
             assert_eq!(
                 pairs,
@@ -276,8 +276,8 @@ fn enum_over_u16_base_round_trips() {
                 &Datatype::FixedPoint(FixedPointType::u16())
             );
             let members = datatype.members();
-            assert_eq!(members[0].value, 1u16.to_le_bytes().to_vec());
-            assert_eq!(members[1].value, 40_000u16.to_le_bytes().to_vec());
+            assert_eq!(members[0].value(), 1u16.to_le_bytes());
+            assert_eq!(members[1].value(), 40_000u16.to_le_bytes());
         }
         other => panic!("expected an Enumeration, got {other:?}"),
     }
@@ -294,8 +294,8 @@ fn enum_over_u16_base_round_trips() {
             assert_eq!(datatype.size().get(), 2);
             let members = datatype.members();
             assert_eq!(members.len(), 2);
-            assert_eq!(members[1].name.as_bytes(), b"high");
-            assert_eq!(members[1].value, 40_000u16.to_le_bytes().to_vec());
+            assert_eq!(members[1].name().as_bytes(), b"high");
+            assert_eq!(members[1].value(), 40_000u16.to_le_bytes());
         }
         other => panic!("expected an Enumeration, got {other:?}"),
     }
@@ -310,7 +310,7 @@ fn raw_value_carries_bytes_verbatim() {
         .unwrap();
     match &dt {
         Datatype::Enumeration(datatype) => {
-            assert_eq!(datatype.members()[0].value, u64::MAX.to_le_bytes().to_vec());
+            assert_eq!(datatype.members()[0].value(), u64::MAX.to_le_bytes());
         }
         other => panic!("expected an Enumeration, got {other:?}"),
     }
@@ -409,7 +409,7 @@ fn signed_bases_keep_negative_values() {
         .unwrap();
     match &dt {
         Datatype::Enumeration(datatype) => {
-            assert_eq!(datatype.members()[0].value, (-2i16).to_le_bytes().to_vec());
+            assert_eq!(datatype.members()[0].value(), (-2i16).to_le_bytes());
         }
         other => panic!("expected an Enumeration, got {other:?}"),
     }

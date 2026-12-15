@@ -31,8 +31,7 @@
 #![deny(unreachable_patterns)]
 
 use hdf5_pure::{
-    AttrValue, CompoundMember, DType, Datatype, FileSpaceInfo, LibVer, Object, ReferenceType,
-    SyncPolicy, TimeType,
+    AttrValue, DType, Datatype, FileSpaceInfo, LibVer, Object, ReferenceType, SyncPolicy, TimeType,
 };
 
 /// Every sealed enum, matched over its full variant set plus a `_` arm. This
@@ -180,24 +179,14 @@ fn sealed_in_source(file: &str, decl: &str) -> bool {
 fn sealed_structs_keep_their_attribute() {
     // Named so a rename breaks the build here rather than silently skipping the
     // assertion below.
-    fn _live(info: &FileSpaceInfo, member: &CompoundMember) -> usize {
-        info.manager_addrs.len() + member.name.as_bytes().len()
+    fn _live(info: &FileSpaceInfo) -> usize {
+        info.manager_addrs.len()
     }
 
-    let expected = [
-        (
-            "crates/hdf5-pure-core/src/file_space_info.rs",
-            "pub struct FileSpaceInfo {",
-        ),
-        (
-            "crates/hdf5-pure-core/src/datatype/compound_member.rs",
-            "pub struct CompoundMember {",
-        ),
-        (
-            "crates/hdf5-pure-core/src/datatype/enumeration.rs",
-            "pub struct EnumMember {",
-        ),
-    ];
+    let expected = [(
+        "crates/hdf5-pure-core/src/file_space_info.rs",
+        "pub struct FileSpaceInfo {",
+    )];
 
     for (file, decl) in expected {
         assert!(

@@ -39,7 +39,7 @@ fn canonical_datatype_encoding_has_bounded_allocations(#[case] shape: Shape) {
     let names = match &datatype {
         Datatype::Compound { members, .. } => members
             .iter()
-            .map(|member| member.name.as_str().unwrap())
+            .map(|member| member.name().as_str().unwrap())
             .collect::<Vec<_>>(),
         _ => Vec::new(),
     };
@@ -128,7 +128,7 @@ fn retained_compound_encoding_matches_fixture_and_retains_only_output() {
     };
     let names = members
         .iter()
-        .map(|member| member.name.as_str().unwrap())
+        .map(|member| member.name().as_str().unwrap())
         .collect::<Vec<_>>();
     let (expected, _) = encode_with_child_buffers(shape, &names);
     let (datatype, consumed) = format::DatatypeMessage::parse_prefix(&expected).unwrap();
@@ -322,7 +322,7 @@ fn wide_compound_decoding_has_bounded_allocations(#[case] count: usize) {
     };
     let names = members
         .iter()
-        .map(|member| member.name.as_str().unwrap())
+        .map(|member| member.name().as_str().unwrap())
         .collect::<Vec<_>>();
     let (bytes, _) = encode_with_child_buffers(shape, &names);
     let child = DatatypeMessage::new(
@@ -338,8 +338,8 @@ fn wide_compound_decoding_has_bounded_allocations(#[case] count: usize) {
                 .iter()
                 .map(|member| {
                     DatatypeMessageMember::new(
-                        member.name.clone(),
-                        member.byte_offset,
+                        member.name().clone(),
+                        member.byte_offset(),
                         child.clone(),
                     )
                 })

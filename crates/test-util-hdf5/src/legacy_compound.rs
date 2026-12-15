@@ -35,7 +35,7 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
     let Datatype::Compound { members, .. } = &datatype else {
         panic!("expected compound, got {datatype:?}");
     };
-    assert_eq!(members[0].datatype.type_size(), 16);
+    assert_eq!(members[0].datatype().type_size(), 16);
     assert_eq!(dataset.shape().unwrap(), [1]);
     let raw = dataset.read_raw().unwrap();
     let expected: Vec<_> = [11i32, 22, 33, 44]
@@ -52,7 +52,7 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
         [ArrayRecord([11, 22, 33, 44])]
     );
     assert_eq!(
-        i32::decode_field(&members[0].datatype, &raw).unwrap_err(),
+        i32::decode_field(members[0].datatype(), &raw).unwrap_err(),
         FormatError::CompoundFieldTypeMismatch(String::new()),
     );
 }
@@ -79,11 +79,11 @@ impl H5Compound for ArrayRecord {
         let Datatype::Array {
             base_type,
             dimensions,
-        } = &member.datatype
+        } = member.datatype()
         else {
             return Err(FormatError::CompoundFieldTypeMismatch("arr".into()));
         };
-        if dimensions != &[4] || member.byte_offset != 0 {
+        if dimensions != &[4] || member.byte_offset() != 0 {
             return Err(FormatError::CompoundFieldTypeMismatch("arr".into()));
         }
         let bytes: &[u8; 16] =

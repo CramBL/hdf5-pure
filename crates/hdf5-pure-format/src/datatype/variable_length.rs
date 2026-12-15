@@ -14,7 +14,7 @@ pub fn datatype_holds_variable_length(datatype: &Datatype) -> bool {
         Datatype::Enumeration(datatype) => datatype_holds_variable_length(datatype.base_type()),
         Datatype::Compound { members, .. } => members
             .iter()
-            .any(|member| datatype_holds_variable_length(&member.datatype)),
+            .any(|member| datatype_holds_variable_length(member.datatype())),
         Datatype::FixedPoint(_)
         | Datatype::FloatingPoint(_)
         | Datatype::Time(_)

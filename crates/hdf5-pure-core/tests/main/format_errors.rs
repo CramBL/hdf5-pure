@@ -4,7 +4,6 @@ use alloc::collections::TryReserveError;
 use core::error::Error;
 use core::str::Utf8Error;
 
-use hdf5_pure_core::__private;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::CompoundMember;
 use hdf5_pure_core::Datatype;
@@ -164,15 +163,10 @@ fn object_header_allocation_diagnostics_preserve_their_fields(
 }
 
 #[test]
-fn enum_member_parts_borrow_the_complete_member() {
+fn enum_member_accessors_return_the_stored_name_and_value() {
     let member = EnumMember::new(DatatypeMemberName::new("value").unwrap(), vec![1, 2, 3, 4]);
-    let (name, value) = hdf5_pure_core::__private::enum_member_parts(&member);
-    assert_eq!(
-        (name.as_bytes(), value),
-        (b"value".as_slice(), &[1, 2, 3, 4][..])
-    );
-    assert!(core::ptr::eq(name, &member.name));
-    assert_eq!(value.as_ptr(), member.value.as_ptr());
+    assert_eq!(member.name().as_bytes(), b"value");
+    assert_eq!(member.value(), &[1, 2, 3, 4]);
 }
 
 #[rstest::rstest]
@@ -189,16 +183,12 @@ fn enumeration_diagnostics_preserve_their_fields(
 }
 
 #[test]
-fn compound_member_parts_borrow_the_complete_member() {
+fn compound_member_accessors_return_the_stored_fields() {
     let datatype = Datatype::FixedPoint(FixedPointType::u32());
     let member = CompoundMember::new(DatatypeMemberName::from(c"field"), 3, datatype.clone());
-    let (name, offset, borrowed) = __private::compound_member_parts(&member);
-    assert_eq!(
-        (name.as_bytes(), offset, borrowed),
-        (b"field".as_slice(), 3, &datatype)
-    );
-    assert!(core::ptr::eq(name, &member.name));
-    assert!(core::ptr::eq(borrowed, &member.datatype));
+    assert_eq!(member.name().as_bytes(), b"field");
+    assert_eq!(member.byte_offset(), 3);
+    assert_eq!(member.datatype(), &datatype);
 }
 
 #[rstest::rstest]

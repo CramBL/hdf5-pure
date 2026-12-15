@@ -99,6 +99,10 @@ fn overlapping_compound() -> Datatype {
     let Datatype::Compound { members, .. } = &mut datatype else {
         panic!("expected a compound datatype");
     };
-    members[1].byte_offset = 3;
+    members[1] = hdf5_pure::CompoundMember::new(
+        DatatypeMemberName::from(c"second"),
+        3,
+        hdf5_pure::make_i32_type(),
+    );
     datatype
 }
