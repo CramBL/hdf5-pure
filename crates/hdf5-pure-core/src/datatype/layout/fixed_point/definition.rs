@@ -18,6 +18,7 @@ impl FixedPointType {
     /// Creates an incomplete integer description with zero padding.
     ///
     /// See [`FixedPointTypeBuilder`] for the required properties and an example.
+    #[must_use]
     pub const fn builder() -> FixedPointTypeBuilder {
         FixedPointTypeBuilder::new()
     }
@@ -96,6 +97,7 @@ impl FixedPointType {
     }
 
     /// Constructs a signed 8-bit integer datatype in little-endian byte order.
+    #[must_use]
     pub const fn i8() -> Self {
         Self {
             size: NonZeroU32::MIN,
@@ -111,6 +113,7 @@ impl FixedPointType {
     }
 
     /// Constructs a signed 16-bit integer datatype in little-endian byte order.
+    #[must_use]
     pub const fn i16() -> Self {
         Self {
             size: SIZE_16,
@@ -126,6 +129,7 @@ impl FixedPointType {
     }
 
     /// Constructs a signed 32-bit integer datatype in little-endian byte order.
+    #[must_use]
     pub const fn i32() -> Self {
         Self {
             size: SIZE_32,
@@ -141,6 +145,7 @@ impl FixedPointType {
     }
 
     /// Constructs a signed 64-bit integer datatype in little-endian byte order.
+    #[must_use]
     pub const fn i64() -> Self {
         Self {
             size: SIZE_64,
@@ -156,6 +161,7 @@ impl FixedPointType {
     }
 
     /// Constructs an unsigned 8-bit integer datatype in little-endian byte order.
+    #[must_use]
     pub const fn u8() -> Self {
         Self {
             size: NonZeroU32::MIN,
@@ -171,6 +177,7 @@ impl FixedPointType {
     }
 
     /// Constructs an unsigned 16-bit integer datatype in little-endian byte order.
+    #[must_use]
     pub const fn u16() -> Self {
         Self {
             size: SIZE_16,
@@ -186,6 +193,7 @@ impl FixedPointType {
     }
 
     /// Constructs an unsigned 32-bit integer datatype in little-endian byte order.
+    #[must_use]
     pub const fn u32() -> Self {
         Self {
             size: SIZE_32,
@@ -201,6 +209,7 @@ impl FixedPointType {
     }
 
     /// Constructs an unsigned 64-bit integer datatype in little-endian byte order.
+    #[must_use]
     pub const fn u64() -> Self {
         Self {
             size: SIZE_64,
@@ -228,6 +237,7 @@ impl FixedPointType {
     /// assert!(datatype.layout().low_padding());
     /// assert!(!datatype.layout().high_padding());
     /// ```
+    #[must_use]
     pub const fn with_padding(mut self, low: bool, high: bool) -> Self {
         self.layout.low_padding = low;
         self.layout.high_padding = high;
@@ -235,16 +245,25 @@ impl FixedPointType {
     }
 
     /// Returns the number of bytes occupied by one element.
+    #[must_use]
     pub const fn size(self) -> NonZeroU32 {
         self.size
     }
     /// Returns the order of bytes within each element.
+    #[must_use]
     pub const fn byte_order(self) -> DatatypeByteOrder {
         self.byte_order
     }
     /// Returns the padding, sign, and significant bit range of each element.
+    #[must_use]
     pub const fn layout(self) -> FixedPointLayout {
         self.layout
+    }
+
+    /// Returns whether values use two's complement representation.
+    #[must_use]
+    pub const fn signed(self) -> bool {
+        self.layout.signed()
     }
 }
 
@@ -270,31 +289,31 @@ pub struct FixedPointLayout {
 
 impl FixedPointLayout {
     /// Returns the padding bit below the significant range, with `true` representing one.
+    #[must_use]
     pub const fn low_padding(self) -> bool {
         self.low_padding
     }
 
     /// Returns the padding bit above the significant range, with `true` representing one.
+    #[must_use]
     pub const fn high_padding(self) -> bool {
         self.high_padding
     }
 
-    /// Returns the nonzero number of significant bits in each element.
-    pub const fn precision(self) -> NonZeroU16 {
-        self.bit_precision
-    }
-
     /// Returns whether values use two's complement representation.
+    #[must_use]
     pub const fn signed(self) -> bool {
         self.signed
     }
     /// Returns the position of the first significant bit, counting from the least significant bit.
+    #[must_use]
     pub const fn bit_offset(self) -> u16 {
         self.bit_offset
     }
     /// Returns the number of significant bits in each element.
-    pub const fn bit_precision(self) -> u16 {
-        self.bit_precision.get()
+    #[must_use]
+    pub const fn bit_precision(self) -> NonZeroU16 {
+        self.bit_precision
     }
 }
 

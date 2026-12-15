@@ -43,8 +43,8 @@ impl<const N: usize> ElementDecoder<[u8; N]> for ByteArrayDecoder<N> {
         {
             dimensions.as_slice() == [width.get()]
                 && matches!(base_type.as_ref(), Datatype::FixedPoint(base)
-                    if !base.layout().signed() && base.size().get() == 1
-                        && base.layout().bit_offset() == 0 && base.layout().bit_precision() == 8)
+                    if !base.signed() && base.size().get() == 1
+                        && base.layout().bit_offset() == 0 && base.layout().bit_precision().get() == 8)
         } else {
             false
         };

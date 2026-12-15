@@ -1,3 +1,5 @@
+use core::num::NonZeroU16;
+
 use rstest::rstest;
 
 use super::{
@@ -115,6 +117,15 @@ fn rejects_floating_point_layout_with_bit_range_past_element() {
     );
 }
 
+#[test]
+fn floating_point_bit_precision_returns_non_zero_in_const_context() {
+    const BINARY32_PRECISION: NonZeroU16 = FloatingPointLayout::IEEE754_BINARY32.bit_precision();
+    const BINARY64_PRECISION: NonZeroU16 = FloatingPointLayout::IEEE754_BINARY64.bit_precision();
+
+    assert_eq!(BINARY32_PRECISION.get(), 32);
+    assert_eq!(BINARY64_PRECISION.get(), 64);
+}
+
 #[derive(Clone, Copy)]
 struct FloatingFields {
     mantissa_normalization: MantissaNormalization,
@@ -148,7 +159,7 @@ impl FloatingFields {
             mantissa_normalization,
             sign_location,
             bit_offset,
-            bit_precision,
+            bit_precision: bit_precision.get(),
             exponent_location,
             exponent_size,
             mantissa_location,
@@ -201,7 +212,7 @@ impl FloatingFields {
                 layout.mantissa_normalization(),
                 layout.sign_location(),
                 layout.bit_offset(),
-                layout.bit_precision(),
+                layout.bit_precision().get(),
                 layout.exponent_location(),
                 layout.exponent_size(),
                 layout.mantissa_location(),

@@ -221,7 +221,7 @@ fn existing_error_signatures_and_shapes_compile() {
     assert_eq!(element_size(&datatype).unwrap().get(), datatype.type_size());
     assert_eq!(display_and_clone(&datatype), "string[4] utf8 null-pad");
     let fixed = FixedPointType::i16().layout();
-    assert_eq!(fixed.bit_precision(), 16);
+    assert_eq!(fixed.bit_precision().get(), 16);
     let float = hdf5_pure::FloatingPointLayout::IEEE754_BINARY32;
     assert_eq!(float.exponent_location(), 23);
     assert_eq!(float.exponent_size(), 8);

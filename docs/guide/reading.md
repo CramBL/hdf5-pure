@@ -131,9 +131,9 @@ use hdf5_pure::{Datatype, DatatypeByteOrder, FixedPointType, FloatingPointType};
 let integer = FixedPointType::new(2, DatatypeByteOrder::BigEndian, true, 4, 12)?;
 assert_eq!(integer.size().get(), 2);
 assert_eq!(integer.byte_order(), DatatypeByteOrder::BigEndian);
-assert!(integer.layout().signed());
+assert!(integer.signed());
 assert_eq!(integer.layout().bit_offset(), 4);
-assert_eq!(integer.layout().bit_precision(), 12);
+assert_eq!(integer.layout().bit_precision().get(), 12);
 
 let fixed = Datatype::FixedPoint(integer);
 let signed = Datatype::FixedPoint(FixedPointType::i32());
@@ -143,8 +143,8 @@ let floating = Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
 
 fn significant_bits(datatype: &Datatype) -> Option<u16> {
     match datatype {
-        Datatype::FixedPoint(integer) => Some(integer.layout().bit_precision()),
-        Datatype::FloatingPoint(floating) => Some(floating.layout().bit_precision()),
+        Datatype::FixedPoint(integer) => Some(integer.layout().bit_precision().get()),
+        Datatype::FloatingPoint(floating) => Some(floating.layout().bit_precision().get()),
         _ => None,
     }
 }

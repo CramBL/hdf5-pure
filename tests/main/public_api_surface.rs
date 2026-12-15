@@ -296,7 +296,7 @@ fn filter_metadata_types_are_public() {
 
 #[test]
 fn numeric_datatype_payloads_and_accessors_are_public() {
-    use core::num::NonZeroU32;
+    use core::num::{NonZeroU16, NonZeroU32};
 
     use hdf5_pure::{
         BitFieldType, Datatype, DatatypeByteOrder, FixedPointLayout, FixedPointType,
@@ -306,8 +306,10 @@ fn numeric_datatype_payloads_and_accessors_are_public() {
     let integer = FixedPointType::new(2, DatatypeByteOrder::BigEndian, true, 3, 9).unwrap();
     let _: NonZeroU32 = integer.size();
     let layout: FixedPointLayout = integer.layout();
+    let fixed_precision: NonZeroU16 = layout.bit_precision();
+    assert!(integer.signed());
     assert_eq!(
-        (layout.signed(), layout.bit_offset(), layout.bit_precision()),
+        (layout.signed(), layout.bit_offset(), fixed_precision.get()),
         (true, 3, 9)
     );
     let Datatype::FixedPoint(integer) = Datatype::FixedPoint(integer) else {
@@ -316,27 +318,28 @@ fn numeric_datatype_payloads_and_accessors_are_public() {
     assert_eq!(integer.byte_order(), DatatypeByteOrder::BigEndian);
     let float = FloatingPointType::ieee754_binary64(DatatypeByteOrder::LittleEndian);
     let layout: FloatingPointLayout = float.layout();
+    let float_precision: NonZeroU16 = layout.bit_precision();
     assert_eq!(
         (
             float.size().get(),
+            float_precision.get(),
             layout.exponent_size(),
             layout.mantissa_size()
         ),
-        (8, 11, 52)
+        (8, 64, 11, 52)
     );
     let Datatype::FloatingPoint(float) = Datatype::FloatingPoint(float) else {
         panic!("expected FloatingPoint");
     };
     assert_eq!(float.layout(), FloatingPointLayout::IEEE754_BINARY64);
-    assert_eq!(
-        Datatype::BitField(BitFieldType::new(1, DatatypeByteOrder::LittleEndian, 4, 4).unwrap())
-            .type_size(),
-        1
-    );
-    assert_eq!(
-        Datatype::Time(TimeType::new(8, DatatypeByteOrder::LittleEndian, 64).unwrap()).type_size(),
-        8
-    );
+    let bit_field = BitFieldType::new(1, DatatypeByteOrder::LittleEndian, 4, 4).unwrap();
+    let bit_field_precision: NonZeroU16 = bit_field.bit_precision();
+    assert_eq!(bit_field_precision.get(), 4);
+    assert_eq!(Datatype::BitField(bit_field).type_size(), 1);
+    let time = TimeType::new(8, DatatypeByteOrder::LittleEndian, 64).unwrap();
+    let time_precision: NonZeroU16 = time.bit_precision();
+    assert_eq!(time_precision.get(), 64);
+    assert_eq!(Datatype::Time(time).type_size(), 8);
 }
 
 #[test]

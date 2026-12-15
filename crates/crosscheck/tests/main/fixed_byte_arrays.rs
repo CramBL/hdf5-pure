@@ -68,6 +68,6 @@ fn typed_byte_arrays_read_libhdf5_files<const N: usize>(#[case] values: Vec<[u8;
     assert_eq!(base.size().get(), 1);
     assert!(!base.layout().signed());
     assert_eq!(base.layout().bit_offset(), 0);
-    assert_eq!(base.layout().bit_precision(), 8);
+    assert_eq!(base.layout().bit_precision().get(), 8);
     assert_eq!(dataset.read::<[u8; N]>().unwrap(), values);
 }

@@ -1,4 +1,5 @@
 use core::fmt;
+use core::num::NonZeroU16;
 
 use super::byte_order::DatatypeByteOrder;
 use super::definition::Datatype;
@@ -26,7 +27,7 @@ impl fmt::Display for Datatype {
             Self::Time(datatype) => {
                 let size = datatype.size().get();
                 write!(f, "time{}", bit_width(size))?;
-                write_bit_span(f, size, 0, datatype.bit_precision().get())?;
+                write_bit_span(f, size, 0, datatype.bit_precision())?;
                 write_byte_order(f, &datatype.byte_order())
             }
             Self::String {
@@ -37,12 +38,7 @@ impl fmt::Display for Datatype {
             Self::BitField(datatype) => {
                 let size = datatype.size().get();
                 write!(f, "bitfield{}", bit_width(size))?;
-                write_bit_span(
-                    f,
-                    size,
-                    datatype.bit_offset(),
-                    datatype.bit_precision().get(),
-                )?;
+                write_bit_span(f, size, datatype.bit_offset(), datatype.bit_precision())?;
                 write_byte_order(f, &datatype.byte_order())
             }
             Self::Opaque { size, tag } => {
@@ -105,10 +101,10 @@ fn write_bit_span(
     f: &mut fmt::Formatter<'_>,
     size: u32,
     bit_offset: u16,
-    bit_precision: u16,
+    bit_precision: NonZeroU16,
 ) -> fmt::Result {
-    if bit_offset != 0 || u64::from(bit_precision) != bit_width(size) {
-        let end = u64::from(bit_offset) + u64::from(bit_precision);
+    if bit_offset != 0 || u64::from(bit_precision.get()) != bit_width(size) {
+        let end = u64::from(bit_offset) + u64::from(bit_precision.get());
         write!(f, "(bits {bit_offset}..{end})")?;
     }
     Ok(())

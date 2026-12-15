@@ -171,7 +171,7 @@ fn assert_compound_of(dt: &Datatype, size: u32, signed: bool) {
                 assert_eq!(numeric.byte_order(), DatatypeByteOrder::LittleEndian);
                 assert_eq!(numeric.layout().signed(), signed);
                 assert_eq!(numeric.layout().bit_offset(), 0);
-                assert_eq!(u32::from(numeric.layout().bit_precision()), size * 8);
+                assert_eq!(u32::from(numeric.layout().bit_precision().get()), size * 8);
             }
 
             other => panic!("expected a fixed-point component, got {other:?}"),
