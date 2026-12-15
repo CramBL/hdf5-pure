@@ -240,11 +240,11 @@ impl CompoundMembers<'_> {
     pub(super) fn member(&self, index: usize) -> CompoundMemberSource<'_> {
         match self {
             Self::Canonical(members) => {
-                let (name, offset, datatype) = __private::compound_member_parts(&members[index]);
+                let member = &members[index];
                 CompoundMemberSource {
-                    name,
-                    offset,
-                    child: Description::Canonical(datatype),
+                    name: member.name(),
+                    offset: member.byte_offset(),
+                    child: Description::Canonical(member.datatype()),
                     shape: None,
                 }
             }
@@ -258,7 +258,7 @@ impl CompoundMembers<'_> {
 
     pub(super) fn member_name(&self, index: usize) -> Option<&DatatypeMemberName> {
         match self {
-            Self::Canonical(members) => members.get(index).map(|member| &member.name),
+            Self::Canonical(members) => members.get(index).map(CompoundMember::name),
             Self::Preserved(members) => members.get(index).map(DatatypeMessageMember::name),
             Self::PreservedV1(members) => members.get(index).map(|member| member.member().name()),
         }

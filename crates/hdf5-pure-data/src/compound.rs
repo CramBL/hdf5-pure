@@ -310,12 +310,12 @@ mod tests {
         };
         assert_eq!(*size, (width * 2) as u32);
         assert_eq!(members.len(), 2);
-        assert_eq!(members[0].name.as_bytes(), b"real");
-        assert_eq!(members[0].byte_offset, 0);
-        assert_eq!(members[0].datatype, T::datatype());
-        assert_eq!(members[1].name.as_bytes(), b"imag");
-        assert_eq!(members[1].byte_offset, width as u64);
-        assert_eq!(members[1].datatype, T::datatype());
+        assert_eq!(members[0].name().as_bytes(), b"real");
+        assert_eq!(members[0].byte_offset(), 0);
+        assert_eq!(members[0].datatype(), &T::datatype());
+        assert_eq!(members[1].name().as_bytes(), b"imag");
+        assert_eq!(members[1].byte_offset(), width as u64);
+        assert_eq!(members[1].datatype(), &T::datatype());
         assert_eq!(raw, expected_bytes);
     }
 

@@ -95,16 +95,16 @@ fn parses_version_three_compound_member_names_offsets_and_types() {
         Datatype::Compound { size, members } => {
             assert_eq!(size, 12);
             assert_eq!(members.len(), 2);
-            assert_eq!(members[0].name.as_bytes(), b"x");
-            assert_eq!(members[0].byte_offset, 0);
-            assert_eq!(members[1].name.as_bytes(), b"y");
-            assert_eq!(members[1].byte_offset, 4);
-            match &members[0].datatype {
+            assert_eq!(members[0].name().as_bytes(), b"x");
+            assert_eq!(members[0].byte_offset(), 0);
+            assert_eq!(members[1].name().as_bytes(), b"y");
+            assert_eq!(members[1].byte_offset(), 4);
+            match members[0].datatype() {
                 Datatype::FixedPoint(numeric)
                     if numeric.size().get() == 4 && !numeric.layout().signed() => {}
                 other => panic!("expected u32, got {other:?}"),
             }
-            match &members[1].datatype {
+            match members[1].datatype() {
                 Datatype::FloatingPoint(numeric) if numeric.size().get() == 8 => {}
                 other => panic!("expected f64, got {other:?}"),
             }
@@ -131,15 +131,15 @@ fn parses_version_one_compound_with_real_and_imaginary_members() {
         Datatype::Compound { size, members } => {
             assert_eq!(size, 16);
             assert_eq!(members.len(), 2);
-            assert_eq!(members[0].name.as_bytes(), b"real");
-            assert_eq!(members[0].byte_offset, 0);
-            assert_eq!(members[1].name.as_bytes(), b"imag");
-            assert_eq!(members[1].byte_offset, 8);
+            assert_eq!(members[0].name().as_bytes(), b"real");
+            assert_eq!(members[0].byte_offset(), 0);
+            assert_eq!(members[1].name().as_bytes(), b"imag");
+            assert_eq!(members[1].byte_offset(), 8);
             for m in &members {
                 assert!(
-                    matches!(m.datatype, Datatype::FloatingPoint(numeric) if numeric.size().get() == 8),
+                    matches!(m.datatype(), Datatype::FloatingPoint(numeric) if numeric.size().get() == 8),
                     "expected f64 member, got {:?}",
-                    m.datatype
+                    m.datatype()
                 );
             }
         }
@@ -177,15 +177,15 @@ fn compound_v1_array_dimensions(
     };
     assert_eq!(*size, footprint + offset);
     assert_eq!(members.len(), 1);
-    assert_eq!(members[0].name.as_bytes(), b"arr");
-    assert_eq!(members[0].byte_offset, u64::from(offset));
-    assert_eq!(members[0].datatype.type_size(), footprint);
+    assert_eq!(members[0].name().as_bytes(), b"arr");
+    assert_eq!(members[0].byte_offset(), u64::from(offset));
+    assert_eq!(members[0].datatype().type_size(), footprint);
     let Datatype::Array {
         base_type,
         dimensions: parsed,
-    } = &members[0].datatype
+    } = members[0].datatype()
     else {
-        panic!("expected array, got {:?}", members[0].datatype);
+        panic!("expected array, got {:?}", members[0].datatype());
     };
     assert_eq!(parsed, &dimensions[..usize::from(rank)]);
     assert_eq!(
@@ -433,8 +433,8 @@ fn parses_an_array_of_enumerations_in_a_compound_member() {
     match dt {
         Datatype::Compound { members, .. } => {
             assert_eq!(members.len(), 1);
-            assert_eq!(members[0].name.as_bytes(), b"data");
-            match &members[0].datatype {
+            assert_eq!(members[0].name().as_bytes(), b"data");
+            match members[0].datatype() {
                 Datatype::Array {
                     dimensions,
                     base_type,
@@ -444,8 +444,8 @@ fn parses_an_array_of_enumerations_in_a_compound_member() {
                         Datatype::Enumeration(datatype) => {
                             let members = datatype.members();
                             assert_eq!(members.len(), 2);
-                            assert_eq!(members[0].name.as_bytes(), b"A");
-                            assert_eq!(members[1].name.as_bytes(), b"B");
+                            assert_eq!(members[0].name().as_bytes(), b"A");
+                            assert_eq!(members[1].name().as_bytes(), b"B");
                         }
                         other => panic!("expected Enum, got {other:?}"),
                     }

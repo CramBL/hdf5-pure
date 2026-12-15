@@ -215,21 +215,21 @@ impl ElementLayout {
             Datatype::Compound { size, members } => {
                 let mut fields = Vec::new();
                 for member in members {
-                    let field = Self::new(&member.datatype, offsets)?;
+                    let field = Self::new(member.datatype(), offsets)?;
                     if member
-                        .byte_offset
+                        .byte_offset()
                         .checked_add(field.source_size.to_u64())
                         .is_none_or(|end| end > u64::from(*size))
                     {
                         return Err(FormatError::CompoundFieldOutOfBounds {
-                            name: member.name.clone(),
-                            offset: member.byte_offset,
-                            field_size: member.datatype.type_size(),
+                            name: member.name().clone(),
+                            offset: member.byte_offset(),
+                            field_size: member.datatype().type_size(),
                             compound_size: *size,
                         });
                     }
                     if field.has_references() {
-                        fields.push((member.byte_offset.to_usize()?, field));
+                        fields.push((member.byte_offset().to_usize()?, field));
                     }
                 }
                 let size = size.to_usize()?;

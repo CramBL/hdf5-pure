@@ -51,8 +51,8 @@ let dtype = file.dataset("records")?.datatype()?;
 let Datatype::Compound { members, .. } = dtype else {
     unreachable!();
 };
-assert_eq!(members[0].name.as_bytes(), b"0");
-assert_eq!(members[1].byte_offset, 1);
+assert_eq!(members[0].name().as_bytes(), b"0");
+assert_eq!(members[1].byte_offset(), 1);
 
 let raw = file.dataset("records")?.read_raw()?;
 assert_eq!(raw.len(), 3 * 13);
@@ -171,7 +171,7 @@ let Datatype::Enumeration(enumeration) = datatype else {
     panic!("expected an enumeration");
 };
 assert_eq!(enumeration.size().get(), 2);
-assert_eq!(enumeration.members()[1].value, 40_000u16.to_le_bytes());
+assert_eq!(enumeration.members()[1].value(), 40_000u16.to_le_bytes());
 # Ok::<(), hdf5_pure::FormatError>(())
 ```
 

@@ -251,7 +251,9 @@ fn parse_datatype_at(
                     if member_index == index {
                         Some(DatatypeMemberName::from(name))
                     } else {
-                        members.get(member_index).map(|member| member.name.clone())
+                        members
+                            .get(member_index)
+                            .map(|member| member.name().clone())
                     }
                 })?;
                 let datatype = match shape {

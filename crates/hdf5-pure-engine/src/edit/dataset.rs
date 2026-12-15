@@ -2369,9 +2369,9 @@ pub(super) fn overwrite_datatypes_match(disk: &Datatype, staged: &Datatype) -> b
                     .iter()
                     .zip(staged_members)
                     .all(|(disk, staged)| {
-                        disk.name == staged.name
-                            && disk.byte_offset == staged.byte_offset
-                            && overwrite_datatypes_match(&disk.datatype, &staged.datatype)
+                        disk.name() == staged.name()
+                            && disk.byte_offset() == staged.byte_offset()
+                            && overwrite_datatypes_match(disk.datatype(), staged.datatype())
                     })
         }
         (Datatype::Enumeration(disk), Datatype::Enumeration(staged)) => {

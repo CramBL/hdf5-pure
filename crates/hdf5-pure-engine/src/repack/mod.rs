@@ -1394,7 +1394,7 @@ fn attr_bytes_are_position_independent(dt: &Datatype) -> bool {
         | Datatype::Complex(_) => true,
         Datatype::Compound { members, .. } => members
             .iter()
-            .all(|m| attr_bytes_are_position_independent(&m.datatype)),
+            .all(|m| attr_bytes_are_position_independent(m.datatype())),
         Datatype::Array { base_type, .. } => attr_bytes_are_position_independent(base_type),
         Datatype::Enumeration(datatype) => {
             attr_bytes_are_position_independent(datatype.base_type())
@@ -1552,7 +1552,7 @@ fn check_datatype(dt: &Datatype, owner: &str) -> Result<(), Error> {
         Datatype::Reference { .. } => bad("unknown reference"),
         Datatype::Compound { members, .. } => {
             for m in members {
-                check_datatype(&m.datatype, owner)?;
+                check_datatype(m.datatype(), owner)?;
             }
             Ok(())
         }
@@ -1593,7 +1593,7 @@ fn check_vlen_base_type(dt: &Datatype, owner: &str) -> Result<(), Error> {
         Datatype::VariableLength(_) => bad("variable-length elements"),
         Datatype::Compound { members, .. } => {
             for m in members {
-                check_vlen_base_type(&m.datatype, owner)?;
+                check_vlen_base_type(m.datatype(), owner)?;
             }
             Ok(())
         }

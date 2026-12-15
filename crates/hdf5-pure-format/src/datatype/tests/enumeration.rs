@@ -32,12 +32,12 @@ fn parses_enumeration_base_names_and_values() {
             assert_eq!(datatype.size().get(), 4);
             let members = datatype.members();
             assert_eq!(members.len(), 3);
-            assert_eq!(members[0].name.as_bytes(), b"RED");
-            assert_eq!(members[0].value, 0i32.to_le_bytes().to_vec());
-            assert_eq!(members[1].name.as_bytes(), b"GREEN");
-            assert_eq!(members[1].value, 1i32.to_le_bytes().to_vec());
-            assert_eq!(members[2].name.as_bytes(), b"BLUE");
-            assert_eq!(members[2].value, 2i32.to_le_bytes().to_vec());
+            assert_eq!(members[0].name().as_bytes(), b"RED");
+            assert_eq!(members[0].value(), 0i32.to_le_bytes());
+            assert_eq!(members[1].name().as_bytes(), b"GREEN");
+            assert_eq!(members[1].value(), 1i32.to_le_bytes());
+            assert_eq!(members[2].name().as_bytes(), b"BLUE");
+            assert_eq!(members[2].value(), 2i32.to_le_bytes());
         }
         _ => panic!("expected Enumeration"),
     }
@@ -83,7 +83,7 @@ fn serialize_parse_enum_large_member_count() {
         Datatype::Enumeration(datatype) => {
             let members = datatype.members();
             assert_eq!(members.len(), 300);
-            assert_eq!(members[299].name.as_bytes(), b"M299");
+            assert_eq!(members[299].name().as_bytes(), b"M299");
         }
         other => panic!("expected Enumeration, got {other:?}"),
     }

@@ -54,7 +54,7 @@ impl fmt::Display for Datatype {
                     if i > 0 {
                         f.write_str(", ")?;
                     }
-                    write!(f, "{}: {}", member.name, member.datatype)?;
+                    write!(f, "{}: {}", member.name(), member.datatype())?;
                 }
                 display::write_elided(f, members.len().saturating_sub(DISPLAY_MAX_MEMBERS))?;
                 f.write_str("}")
@@ -67,7 +67,7 @@ impl fmt::Display for Datatype {
                     if i > 0 {
                         f.write_str(", ")?;
                     }
-                    write!(f, "{}", member.name)?;
+                    write!(f, "{}", member.name())?;
                 }
                 display::write_elided(f, members.len().saturating_sub(DISPLAY_MAX_MEMBERS))?;
                 f.write_str("]")

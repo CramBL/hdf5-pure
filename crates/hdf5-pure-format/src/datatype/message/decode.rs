@@ -166,19 +166,26 @@ impl Enumeration {
     ) -> Result<Vec<EnumMember>, FormatError> {
         stored_size::check_enum_base_size(declared_size, value_width.get())?;
         let count = usize::from(self.0.count);
-        let mut members = Vec::new();
+        let mut names = Vec::new();
         for _ in 0..count {
             let name = DatatypeMemberName::from(self.0.read(cursor)?);
-            push_member(&mut members, count, EnumMember::new(name, Vec::new()))?;
+            push_member(&mut names, count, name)?;
         }
         let length = u64::from(self.0.count) * u64::from(value_width.get());
         let values = cursor.slice(length.to_usize()?)?;
         let value_width = value_width.narrow::<NonZeroUsize>()?;
-        for (member, value) in members
-            .iter_mut()
+        let mut members = Vec::new();
+        members
+            .try_reserve_exact(count)
+            .map_err(|source| FormatError::AllocationFailed {
+                values: count,
+                source,
+            })?;
+        for (name, value) in names
+            .into_iter()
             .zip(values.chunks_exact(value_width.get()))
         {
-            member.value = value.to_vec();
+            members.push(EnumMember::from_bytes(name, value));
         }
         Ok(members)
     }

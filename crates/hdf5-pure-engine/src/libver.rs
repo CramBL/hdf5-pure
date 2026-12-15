@@ -217,7 +217,7 @@ impl ContentVersion {
             Datatype::Enumeration(datatype) => Self::from_datatype(datatype.base_type()),
             Datatype::Compound { members, .. } => members
                 .iter()
-                .map(|member| Self::from_datatype(&member.datatype))
+                .map(|member| Self::from_datatype(member.datatype()))
                 .max()
                 .unwrap_or(Self::V18),
             Datatype::VariableLength(kind) => Self::from_datatype(kind.base_type()),

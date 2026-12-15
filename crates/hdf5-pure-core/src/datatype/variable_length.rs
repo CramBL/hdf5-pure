@@ -40,7 +40,7 @@ use crate::FormatError;
 /// ```
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum VariableLengthType {
     /// A sequence whose elements share one datatype.
     Sequence {
@@ -85,7 +85,7 @@ impl VariableLengthType {
 /// Datatype Message" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VariableLengthStringType {
     padding: StringPadding,
     charset: CharacterSet,

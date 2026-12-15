@@ -135,12 +135,16 @@ pub fn classify_datatype(dt: &Datatype) -> DType {
         Datatype::Compound { members, .. } => {
             let fields = members
                 .iter()
-                .map(|m| (m.name.clone(), classify_datatype(&m.datatype)))
+                .map(|m| (m.name().clone(), classify_datatype(m.datatype())))
                 .collect();
             DType::Compound(fields)
         }
         Datatype::Enumeration(datatype) => {
-            let names = datatype.members().iter().map(|m| m.name.clone()).collect();
+            let names = datatype
+                .members()
+                .iter()
+                .map(|m| m.name().clone())
+                .collect();
             DType::Enum(names)
         }
         Datatype::Array {

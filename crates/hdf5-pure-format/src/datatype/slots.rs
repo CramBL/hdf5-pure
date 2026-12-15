@@ -269,10 +269,11 @@ impl DatatypeSlots {
                 let mut end = 0;
                 let extent: usize = (*size).narrow()?;
                 for member in members {
-                    let Ok(offset) = usize::try_from(member.byte_offset) else {
+                    let Ok(offset) = usize::try_from(member.byte_offset()) else {
                         return Ok(None);
                     };
-                    let Some(geometry) = Self::from_datatype(&member.datatype, offset_width, kind)?
+                    let Some(geometry) =
+                        Self::from_datatype(member.datatype(), offset_width, kind)?
                     else {
                         return Ok(None);
                     };

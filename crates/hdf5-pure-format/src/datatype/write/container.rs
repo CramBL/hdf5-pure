@@ -102,8 +102,8 @@ impl ContainerProperties<'_> {
                     plan.offset_width(),
                 )?;
                 for member in *members {
-                    plan.add(name_layout.field_len(member.name.as_bytes().len()))?;
-                    plan.add(member.value.len())?;
+                    plan.add(name_layout.field_len(member.name().as_bytes().len()))?;
+                    plan.add(member.value().len())?;
                 }
                 Ok(parent_size)
             }
@@ -196,12 +196,12 @@ impl ContainerProperties<'_> {
                 let child = base_type.write(output);
                 debug_assert_eq!(*size, child.size);
                 for member in *members {
-                    let name = member.name.as_bytes();
+                    let name = member.name().as_bytes();
                     output.write(name);
                     output.write(&[0; NAME_ALIGNMENT][..name_layout.suffix_len(name.len())]);
                 }
                 for member in *members {
-                    output.write(&member.value);
+                    output.write(member.value());
                 }
                 (
                     ENUMERATION_CLASS,

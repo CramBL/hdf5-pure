@@ -177,8 +177,8 @@ fn opaque_members_leave_adjacent_compound_members_at_their_declared_offsets(
     };
     assert_eq!(*actual_size, size);
     assert_eq!(members.len(), 2);
-    assert_eq!(members[0].name.as_bytes(), b"blob");
-    assert_eq!(members[0].byte_offset, 0);
+    assert_eq!(members[0].name().as_bytes(), b"blob");
+    assert_eq!(members[0].byte_offset(), 0);
     let opaque = Datatype::Opaque {
         size: 4,
         tag: b"BLOB".to_vec(),
@@ -191,12 +191,12 @@ fn opaque_members_leave_adjacent_compound_members_at_their_declared_offsets(
     } else {
         opaque
     };
-    assert_eq!(members[0].datatype, expected_first);
-    assert_eq!(members[1].name.as_bytes(), b"next");
-    assert_eq!(members[1].byte_offset, u64::from(size - 1));
+    assert_eq!(members[0].datatype(), &expected_first);
+    assert_eq!(members[1].name().as_bytes(), b"next");
+    assert_eq!(members[1].byte_offset(), u64::from(size - 1));
     assert_eq!(
-        members[1].datatype,
-        Datatype::String {
+        members[1].datatype(),
+        &Datatype::String {
             size: 1,
             padding: StringPadding::NullPad,
             charset: CharacterSet::Ascii

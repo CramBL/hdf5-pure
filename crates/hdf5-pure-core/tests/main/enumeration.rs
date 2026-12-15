@@ -115,3 +115,34 @@ fn decoded_enumeration_uses_the_supplied_base_offset_width() {
         },
     );
 }
+
+#[test]
+fn enumeration_equality_ignores_private_base_offsets() {
+    fn require_eq<T: Eq>(_: &T) {}
+
+    let base = FixedPointType::u16();
+    let members = vec![EnumMember::from_bytes(
+        DatatypeMemberName::from(c"flag"),
+        &1u16.to_le_bytes(),
+    )];
+    let constructed = EnumerationType::new(base, members.clone()).unwrap();
+    let decoded_offsets = __private::DatatypeOffsets::descriptor(
+        OffsetWidth::Four,
+        __private::DatatypeOffsets::default(),
+    )
+    .in_enumeration();
+    let decoded = __private::enumeration_from_stored_parts(
+        Datatype::FixedPoint(base),
+        base.size(),
+        decoded_offsets,
+        members,
+    )
+    .unwrap();
+
+    require_eq(&constructed);
+    assert_ne!(
+        __private::enumeration_base_offsets(&constructed),
+        __private::enumeration_base_offsets(&decoded)
+    );
+    assert_eq!(constructed, decoded);
+}

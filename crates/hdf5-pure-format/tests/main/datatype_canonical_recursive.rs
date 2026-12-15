@@ -466,9 +466,11 @@ fn enumeration_preserves_padded_compound_values_at_the_source_width() {
             source[49..].to_vec()
         )]
     );
-    let (descriptor, consumed) =
-        format::VariableLengthDescriptor::parse(OffsetWidth::Four, &enumeration.members()[0].value)
-            .unwrap();
+    let (descriptor, consumed) = format::VariableLengthDescriptor::parse(
+        OffsetWidth::Four,
+        enumeration.members()[0].value(),
+    )
+    .unwrap();
     assert_eq!(consumed, 12);
     assert_eq!(descriptor.element_count(), 1);
     assert_eq!(descriptor.collection_address().get(), 0x1000);

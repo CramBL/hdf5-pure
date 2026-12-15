@@ -218,20 +218,20 @@ fn decode_named<T: H5CompoundField>(
 ) -> Result<T, FormatError> {
     let member = members
         .iter()
-        .find(|member| member.name.as_bytes() == name.as_bytes())
+        .find(|member| member.name().as_bytes() == name.as_bytes())
         .ok_or_else(|| FormatError::CompoundFieldMissing(String::from(name)))?;
     let out_of_bounds = || FormatError::CompoundFieldOutOfBounds {
-        name: member.name.clone(),
-        offset: member.byte_offset,
-        field_size: member.datatype.type_size(),
+        name: member.name().clone(),
+        offset: member.byte_offset(),
+        field_size: member.datatype().type_size(),
         compound_size: reported_compound_size(bytes),
     };
-    let start = usize::try_from(member.byte_offset).map_err(|_error| out_of_bounds())?;
+    let start = usize::try_from(member.byte_offset()).map_err(|_error| out_of_bounds())?;
     let end = start
-        .checked_add(size_to_usize(member.datatype.type_size())?)
+        .checked_add(size_to_usize(member.datatype().type_size())?)
         .ok_or_else(out_of_bounds)?;
     let field_bytes = bytes.get(start..end).ok_or_else(out_of_bounds)?;
-    T::decode_field(&member.datatype, field_bytes).map_err(|error| {
+    T::decode_field(member.datatype(), field_bytes).map_err(|error| {
         if let FormatError::CompoundFieldTypeMismatch(inner) = error {
             let path = if inner.is_empty() {
                 String::from(name)
