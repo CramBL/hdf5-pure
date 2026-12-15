@@ -1,5 +1,6 @@
 use std::io::Cursor;
 
+use hdf5_pure::Datatype;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FillTime;
@@ -170,7 +171,7 @@ fn chunk_file(stored: Option<&[u8]>, extent: u64, skipped: bool, fill: i32) -> V
     let mut header = Header::new()
         .message(Message::new(
             MessageType::DATATYPE,
-            &format::serialize_datatype(&hdf5_pure::make_i32_type()).unwrap(),
+            &format::serialize_datatype(&Datatype::i32()).unwrap(),
         ))
         .message(Message::new(
             MessageType::DATASPACE,

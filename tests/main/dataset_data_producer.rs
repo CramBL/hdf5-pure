@@ -127,7 +127,7 @@ fn primitive_and_compound_produced_datasets_match_materialized_bytes_across_fina
         builder
             .create_dataset("signal")
             .with_data_producer(
-                hdf5_pure::make_f64_type(),
+                Datatype::f64(),
                 &[13],
                 NonZeroU64::new(4).unwrap(),
                 Box::new(RecordingRampF64 {
@@ -265,7 +265,7 @@ fn geometry_variants_match_materialized_output_and_callback_schedule(
     produced
         .create_dataset("data")
         .with_data_producer(
-            hdf5_pure::make_f64_type(),
+            Datatype::f64(),
             shape,
             NonZeroU64::new(block_elements).unwrap(),
             Box::new(RecordingRampF64 {
@@ -307,7 +307,7 @@ fn paged_and_libver_18_files_support_produced_datasets() {
     prod_paged
         .create_dataset("d")
         .with_data_producer(
-            hdf5_pure::make_f64_type(),
+            Datatype::f64(),
             &[50],
             NonZeroU64::new(16).unwrap(),
             Box::new(RecordingRampF64 { blocks }),
@@ -326,7 +326,7 @@ fn paged_and_libver_18_files_support_produced_datasets() {
     prod_v18
         .create_dataset("d")
         .with_data_producer(
-            hdf5_pure::make_f64_type(),
+            Datatype::f64(),
             &[50],
             NonZeroU64::new(16).unwrap(),
             Box::new(RecordingRampF64 { blocks }),
@@ -372,7 +372,7 @@ fn emitter_reuses_one_cleared_output_buffer_across_blocks() {
     builder
         .create_dataset("reused")
         .with_data_producer(
-            hdf5_pure::make_u8_type(),
+            Datatype::u8(),
             &[100],
             NonZeroU64::new(32).unwrap(),
             Box::new(BufferReuseInspector {
@@ -431,7 +431,7 @@ fn wrong_length_block_response_stops_emission_with_data_size_mismatch(
     builder
         .create_dataset("bad")
         .with_data_producer(
-            hdf5_pure::make_i32_type(),
+            Datatype::i32(),
             &[9],
             NonZeroU64::new(4).unwrap(),
             Box::new(WrongLengthProducer {
@@ -478,7 +478,7 @@ fn provider_error_propagates_and_stops_further_callbacks() {
     builder
         .create_dataset("failing")
         .with_data_producer(
-            hdf5_pure::make_i32_type(),
+            Datatype::i32(),
             &[12],
             NonZeroU64::new(4).unwrap(),
             Box::new(FailingProducer {
@@ -525,7 +525,7 @@ fn sink_io_error_propagates_and_stops_further_callbacks() {
     builder
         .create_dataset("large")
         .with_data_producer(
-            hdf5_pure::make_u8_type(),
+            Datatype::u8(),
             &[65_536],
             NonZeroU64::new(4_096).unwrap(),
             Box::new(RecordingBytesProducer {
@@ -564,7 +564,7 @@ fn with_data_producer_rejects_non_self_contained_datatypes_without_callbacks() {
         StringPadding::NullTerminate,
         CharacterSet::Utf8,
     ));
-    let vl_seq = Datatype::VariableLength(VariableLengthType::sequence(hdf5_pure::make_i32_type()));
+    let vl_seq = Datatype::VariableLength(VariableLengthType::sequence(Datatype::i32()));
     let obj_ref = Datatype::Reference(ReferenceType::new(
         const { NonZeroU32::new(8).unwrap() },
         ReferenceKind::Object,
@@ -680,7 +680,7 @@ fn incompatible_builder_state_before_with_data_producer_is_rejected_without_call
         },
         BuilderMutationCase {
             mutate: |b| {
-                b.with_unallocated_storage(hdf5_pure::make_f64_type(), &[4]);
+                b.with_unallocated_storage(Datatype::f64(), &[4]);
             },
             expected: FormatError::ConflictingDatasetStorage,
         },
@@ -705,7 +705,7 @@ fn incompatible_builder_state_before_with_data_producer_is_rejected_without_call
         (case.mutate)(ds);
         let error = ds
             .with_data_producer(
-                hdf5_pure::make_f64_type(),
+                Datatype::f64(),
                 &[4],
                 NonZeroU64::new(2).unwrap(),
                 Box::new(UncalledProducer(Arc::clone(&calls))),
@@ -720,7 +720,7 @@ fn incompatible_builder_state_before_with_data_producer_is_rejected_without_call
     let mut builder = FileBuilder::new();
     let ds = builder.create_dataset("d");
     ds.with_data_producer(
-        hdf5_pure::make_f64_type(),
+        Datatype::f64(),
         &[4],
         NonZeroU64::new(2).unwrap(),
         Box::new(UncalledProducer(Arc::clone(&calls))),
@@ -728,7 +728,7 @@ fn incompatible_builder_state_before_with_data_producer_is_rejected_without_call
     .unwrap();
     let error = ds
         .with_data_producer(
-            hdf5_pure::make_f64_type(),
+            Datatype::f64(),
             &[4],
             NonZeroU64::new(2).unwrap(),
             Box::new(UncalledProducer(Arc::clone(&calls))),
@@ -777,7 +777,7 @@ fn incompatible_builder_modifiers_after_with_data_producer_fail_before_producer_
         },
         BuilderMutationCase {
             mutate: |b| {
-                b.with_unallocated_storage(hdf5_pure::make_f64_type(), &[4]);
+                b.with_unallocated_storage(Datatype::f64(), &[4]);
             },
             expected: FormatError::ConflictingDatasetStorage,
         },
@@ -795,7 +795,7 @@ fn incompatible_builder_modifiers_after_with_data_producer_fail_before_producer_
         },
         BuilderMutationCase {
             mutate: |b| {
-                b.with_dtype(hdf5_pure::make_u64_type());
+                b.with_dtype(Datatype::u64());
             },
             expected: FormatError::DatasetProducerSchemaMismatch,
         },
@@ -816,7 +816,7 @@ fn incompatible_builder_modifiers_after_with_data_producer_fail_before_producer_
         let mut builder = FileBuilder::new();
         let ds = builder.create_dataset("d");
         ds.with_data_producer(
-            hdf5_pure::make_f64_type(),
+            Datatype::f64(),
             &[4],
             NonZeroU64::new(2).unwrap(),
             Box::new(UncalledProducer(Arc::clone(&calls))),
@@ -845,7 +845,7 @@ fn provenance_with_data_producer_is_rejected_in_both_orders_without_callbacks() 
         .create_dataset("d")
         .with_provenance("tester", "2026-01-01T00:00:00Z", None)
         .with_data_producer(
-            hdf5_pure::make_f64_type(),
+            Datatype::f64(),
             &[4],
             NonZeroU64::new(2).unwrap(),
             Box::new(UncalledProducer(Arc::clone(&calls))),
@@ -861,7 +861,7 @@ fn provenance_with_data_producer_is_rejected_in_both_orders_without_callbacks() 
     builder
         .create_dataset("d")
         .with_data_producer(
-            hdf5_pure::make_f64_type(),
+            Datatype::f64(),
             &[4],
             NonZeroU64::new(2).unwrap(),
             Box::new(UncalledProducer(Arc::clone(&calls))),
@@ -891,7 +891,7 @@ fn file_width_and_libver_constraints_reject_produced_datasets_before_producer_or
     builder
         .create_dataset("too_long")
         .with_data_producer(
-            hdf5_pure::make_u8_type(),
+            Datatype::u8(),
             &[70_000],
             NonZeroU64::new(1024).unwrap(),
             Box::new(UncalledProducer(Arc::clone(&calls))),
@@ -914,7 +914,7 @@ fn file_width_and_libver_constraints_reject_produced_datasets_before_producer_or
     builder
         .create_dataset("too_far")
         .with_data_producer(
-            hdf5_pure::make_u8_type(),
+            Datatype::u8(),
             &[65_500],
             NonZeroU64::new(1024).unwrap(),
             Box::new(UncalledProducer(Arc::clone(&calls))),
@@ -973,7 +973,7 @@ fn in_place_editor_rejects_produced_datasets_before_invoking_producer() {
     let error = root
         .create_dataset("produced", |b| {
             b.with_data_producer(
-                hdf5_pure::make_i32_type(),
+                Datatype::i32(),
                 &[4],
                 NonZeroU64::new(2).unwrap(),
                 Box::new(UncalledProducer(Arc::clone(&calls))),

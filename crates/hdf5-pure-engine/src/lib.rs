@@ -147,15 +147,55 @@ pub use type_builders::EnumTypeBuilder;
 pub use type_builders::ExplicitCompoundTypeBuilder;
 pub use type_builders::FinishedGroup;
 pub use type_builders::GroupBuilder;
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated scalar datatype helper functions for compatibility"
+)]
 pub use type_builders::make_f32_type;
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated scalar datatype helper functions for compatibility"
+)]
 pub use type_builders::make_f64_type;
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated scalar datatype helper functions for compatibility"
+)]
 pub use type_builders::make_i8_type;
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated scalar datatype helper functions for compatibility"
+)]
 pub use type_builders::make_i16_type;
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated scalar datatype helper functions for compatibility"
+)]
 pub use type_builders::make_i32_type;
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated scalar datatype helper functions for compatibility"
+)]
 pub use type_builders::make_i64_type;
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated scalar datatype helper functions for compatibility"
+)]
 pub use type_builders::make_u8_type;
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated scalar datatype helper functions for compatibility"
+)]
 pub use type_builders::make_u16_type;
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated scalar datatype helper functions for compatibility"
+)]
 pub use type_builders::make_u32_type;
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated scalar datatype helper functions for compatibility"
+)]
 pub use type_builders::make_u64_type;
 pub use types::DType;
 pub use writer::FileBuilder;

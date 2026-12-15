@@ -256,16 +256,16 @@ macro_rules! block_elements {
 }
 
 block_elements! {
-    f64 => Double, hdf5_pure_engine::make_f64_type,
-    f32 => Single, hdf5_pure_engine::make_f32_type,
-    i8  => Int8,   hdf5_pure_engine::make_i8_type,
-    i16 => Int16,  hdf5_pure_engine::make_i16_type,
-    i32 => Int32,  hdf5_pure_engine::make_i32_type,
-    i64 => Int64,  hdf5_pure_engine::make_i64_type,
-    u8  => UInt8,  hdf5_pure_engine::make_u8_type,
-    u16 => UInt16, hdf5_pure_engine::make_u16_type,
-    u32 => UInt32, hdf5_pure_engine::make_u32_type,
-    u64 => UInt64, hdf5_pure_engine::make_u64_type,
+    f64 => Double, Datatype::f64,
+    f32 => Single, Datatype::f32,
+    i8  => Int8,   Datatype::i8,
+    i16 => Int16,  Datatype::i16,
+    i32 => Int32,  Datatype::i32,
+    i64 => Int64,  Datatype::i64,
+    u8  => UInt8,  Datatype::u8,
+    u16 => UInt16, Datatype::u16,
+    u32 => UInt32, Datatype::u32,
+    u64 => UInt64, Datatype::u64,
 }
 
 impl sealed::Sealed for bool {}
@@ -275,7 +275,7 @@ impl BlockElement for bool {
     const INT_DECODE: Option<i32> = Some(1);
 
     fn datatype() -> Datatype {
-        hdf5_pure_engine::make_u8_type()
+        Datatype::u8()
     }
 }
 

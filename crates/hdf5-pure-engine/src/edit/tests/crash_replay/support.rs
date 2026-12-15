@@ -2,6 +2,7 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
@@ -282,7 +283,7 @@ pub(super) fn deferred_base_with_creation(
     );
     let configure = |dataset: &mut DatasetBuilder| {
         dataset
-            .with_unallocated_storage(crate::make_i32_type(), &[0])
+            .with_unallocated_storage(Datatype::i32(), &[0])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
         if filtered {

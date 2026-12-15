@@ -56,7 +56,6 @@ use crate::filter_pipeline::FilterPipeline;
 use crate::object_path::ObjectPathBuf;
 use crate::source::OriginalSource;
 use crate::source::SourceReader;
-use crate::type_builders;
 
 /// Options for immediate, staged, or buffered appends.
 ///
@@ -275,16 +274,16 @@ macro_rules! append_typed {
 }
 
 append_typed! {
-    append_f64, f64, type_builders::make_f64_type;
-    append_f32, f32, type_builders::make_f32_type;
-    append_i8, i8, type_builders::make_i8_type;
-    append_i16, i16, type_builders::make_i16_type;
-    append_i32, i32, type_builders::make_i32_type;
-    append_i64, i64, type_builders::make_i64_type;
-    append_u8, u8, type_builders::make_u8_type;
-    append_u16, u16, type_builders::make_u16_type;
-    append_u32, u32, type_builders::make_u32_type;
-    append_u64, u64, type_builders::make_u64_type;
+    append_f64, f64, Datatype::f64;
+    append_f32, f32, Datatype::f32;
+    append_i8, i8, Datatype::i8;
+    append_i16, i16, Datatype::i16;
+    append_i32, i32, Datatype::i32;
+    append_i64, i64, Datatype::i64;
+    append_u8, u8, Datatype::u8;
+    append_u16, u16, Datatype::u16;
+    append_u32, u32, Datatype::u32;
+    append_u64, u64, Datatype::u64;
 }
 
 impl WriteEngine {

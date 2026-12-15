@@ -30,7 +30,7 @@ fn edited_schemas_read_fill_without_element_storage(
 ) {
     let bytes = support::edit_schema(|schema| {
         schema
-            .with_unallocated_storage(hdf5_pure::make_i32_type(), shape)
+            .with_unallocated_storage(Datatype::i32(), shape)
             .with_fill_time(fill_time)
             .set_attr("units", AttrValue::String("counts".into()));
         if let Some(fill) = fill {
@@ -47,7 +47,7 @@ fn edited_schemas_read_fill_without_element_storage(
     let file = File::from_bytes(bytes).unwrap();
     let dataset = file.dataset("schema").unwrap();
     assert_eq!(dataset.shape().unwrap(), shape);
-    assert_eq!(dataset.datatype().unwrap(), hdf5_pure::make_i32_type());
+    assert_eq!(dataset.datatype().unwrap(), Datatype::i32());
     let expected_fill = if fill_time == FillTime::Never {
         0
     } else {
@@ -84,7 +84,7 @@ fn edited_schemas_reject_unrepresentable_shapes(
     #[case] expected: FormatError,
 ) {
     let error = support::edit_schema(|schema| {
-        schema.with_unallocated_storage(hdf5_pure::make_i32_type(), shape);
+        schema.with_unallocated_storage(Datatype::i32(), shape);
     })
     .unwrap_err();
     let Error::Format(error) = error else {
@@ -98,7 +98,7 @@ fn edited_schemas_reject_unrepresentable_shapes(
 #[case::chunk_rank(|schema: &mut DatasetBuilder| { schema.with_chunks(&[2]); }, Error::Format(FormatError::InvalidChunkGeometry("chunk dimensions must have the same rank as the dataset shape")))]
 #[case::zero_chunk(|schema: &mut DatasetBuilder| { schema.with_chunks(&[0, 2]); }, Error::Format(FormatError::InvalidChunkGeometry("chunk dimensions must all be non-zero")))]
 #[case::wide_chunk(|schema: &mut DatasetBuilder| { schema.with_chunks(&[4_294_967_297, 1]); }, Error::Format(FormatError::InvalidChunkGeometry("chunk logical byte size exceeds the reader's single-chunk allocation limit")))]
-#[case::large_chunk(|schema: &mut DatasetBuilder| { schema.with_dtype(hdf5_pure::make_u8_type()).with_chunks(&[65_536, 65_536]); }, Error::Format(FormatError::InvalidChunkGeometry("chunk logical byte size exceeds the reader's single-chunk allocation limit")))]
+#[case::large_chunk(|schema: &mut DatasetBuilder| { schema.with_dtype(Datatype::u8()).with_chunks(&[65_536, 65_536]); }, Error::Format(FormatError::InvalidChunkGeometry("chunk logical byte size exceeds the reader's single-chunk allocation limit")))]
 #[case::maximum_shape(|schema: &mut DatasetBuilder| { schema.with_maxshape(&[MaxExtent::fixed(2).unwrap(), MaxExtent::fixed(4).unwrap()]); }, Error::Format(FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension")))]
 #[case::scalar_chunk(|schema: &mut DatasetBuilder| { schema.with_shape(&[]).with_chunks(&[]); }, Error::Format(FormatError::InvalidChunkGeometry("a scalar dataset cannot be chunked, filtered, or extensible")))]
 #[case::filter_type(|schema: &mut DatasetBuilder| { schema.with_dtype(Datatype::String(StringType::new(const { NonZeroU32::new(4).unwrap() }, hdf5_pure::StringPadding::NullPad, hdf5_pure::CharacterSet::Ascii))).with_scale_offset(hdf5_pure::ScaleOffset::Integer(0)); }, Error::Format(FormatError::FilterError("scale-offset requires an integer or floating-point scalar datatype with a definite (little/big endian) byte order".into())))]
@@ -109,7 +109,7 @@ fn edited_schemas_reject_incompatible_settings(
     #[case] expected: Error,
 ) {
     let error = support::edit_schema(|schema| {
-        schema.with_unallocated_storage(hdf5_pure::make_i32_type(), &[3, 4]);
+        schema.with_unallocated_storage(Datatype::i32(), &[3, 4]);
         configure(schema);
     })
     .unwrap_err();
@@ -135,7 +135,7 @@ fn edited_logging_schema_can_be_appended(#[case] commit_before_append: bool) {
             .root()
             .create_dataset("temperature", |schema| {
                 schema
-                    .with_unallocated_storage(hdf5_pure::make_f64_type(), &[0])
+                    .with_unallocated_storage(Datatype::f64(), &[0])
                     .with_chunks(&[512])
                     .with_maxshape(&[MaxExtent::unlimited()]);
             })
@@ -169,7 +169,7 @@ fn appending_to_a_staged_schema_preserves_fill(#[case] chunked: bool) {
             .root()
             .create_dataset("schema", |schema| {
                 schema
-                    .with_unallocated_storage(hdf5_pure::make_i32_type(), &[3])
+                    .with_unallocated_storage(Datatype::i32(), &[3])
                     .with_fill_value(-7_i32);
                 if chunked {
                     schema.with_chunks(&[2]);
@@ -206,7 +206,7 @@ fn unallocated_storage_cannot_replace_dataset_values() {
         .dataset("schema")
         .unwrap()
         .write_staged(|schema| {
-            schema.with_unallocated_storage(hdf5_pure::make_i32_type(), &[3]);
+            schema.with_unallocated_storage(Datatype::i32(), &[3]);
         })
         .unwrap_err();
     assert!(
@@ -229,7 +229,7 @@ fn unallocated_storage_cannot_replace_dataset_values() {
 fn edited_nonempty_schemas_require_element_data_for_provenance() {
     let error = support::edit_schema(|schema| {
         schema
-            .with_unallocated_storage(hdf5_pure::make_i32_type(), &[3])
+            .with_unallocated_storage(Datatype::i32(), &[3])
             .with_provenance("acquisition", "2026-10-21T00:00:00Z", None);
     })
     .unwrap_err();

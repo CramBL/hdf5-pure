@@ -77,8 +77,8 @@ fn typed_ascii_preserves_elements_and_datatype<const N: usize>(
 #[case::utf8(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::NullPad, CharacterSet::Utf8)), "String")]
 #[case::null_terminate(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::NullTerminate, CharacterSet::Ascii)), "String")]
 #[case::space_pad(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::SpacePad, CharacterSet::Ascii)), "String")]
-#[case::byte_array(Datatype::Array(ArrayType::new(hdf5_pure::make_u8_type(), vec![2]).unwrap()), "Array")]
-#[case::numeric(hdf5_pure::make_u16_type(), "FixedPoint")]
+#[case::byte_array(Datatype::Array(ArrayType::new(Datatype::u8(), vec![2]).unwrap()), "Array")]
+#[case::numeric(Datatype::u16(), "FixedPoint")]
 fn typed_ascii_rejects_incompatible_datatypes(
     #[case] datatype: Datatype,
     #[case] actual: &'static str,

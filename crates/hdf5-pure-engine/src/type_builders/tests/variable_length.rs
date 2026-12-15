@@ -69,8 +69,7 @@ fn sequence_counts_are_measured_in_base_elements(#[case] width: usize, #[case] c
 #[test]
 fn a_sequence_setter_preserves_its_base_element_count() {
     let mut builder = DatasetBuilder::new("sequence");
-    let datatype =
-        Datatype::VariableLength(VariableLengthType::sequence(type_builders::make_u32_type()));
+    let datatype = Datatype::VariableLength(VariableLengthType::sequence(Datatype::u32()));
     builder
         .with_vlen_sequence_elements(
             datatype,
@@ -251,7 +250,7 @@ fn a_string_datatype_mismatch_preserves_previous_staging() {
         .unwrap()
         .patch_offsets
         .clone();
-    let error = builder.with_vlen_string_elements(type_builders::make_u8_type(), &[]);
+    let error = builder.with_vlen_string_elements(Datatype::u8(), &[]);
     let Err(error) = error else {
         panic!("expected TypeMismatch")
     };

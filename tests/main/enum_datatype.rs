@@ -262,7 +262,7 @@ fn enum_over_u16_base_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("u16_enum.h5");
 
-    let dt = EnumTypeBuilder::with_base(hdf5_pure::make_u16_type())
+    let dt = EnumTypeBuilder::with_base(Datatype::u16())
         .value("low", 1)
         .value("high", 40_000)
         .build()
@@ -304,7 +304,7 @@ fn enum_over_u16_base_round_trips() {
 /// `raw_value` carries stored bytes verbatim, for values an `i64` cannot express.
 #[test]
 fn raw_value_carries_bytes_verbatim() {
-    let dt = EnumTypeBuilder::with_base(hdf5_pure::make_u64_type())
+    let dt = EnumTypeBuilder::with_base(Datatype::u64())
         .raw_value("max", &u64::MAX.to_le_bytes())
         .build()
         .unwrap();
@@ -354,7 +354,7 @@ fn raw_value_preserves_the_full_width_of_a_wide_base() {
 
 #[test]
 fn build_refuses_a_value_too_wide_for_the_base() {
-    let err = EnumTypeBuilder::with_base(hdf5_pure::make_u8_type())
+    let err = EnumTypeBuilder::with_base(Datatype::u8())
         .value("too_big", 300)
         .build()
         .expect_err("300 does not fit one unsigned byte");
@@ -366,7 +366,7 @@ fn build_refuses_a_value_too_wide_for_the_base() {
 
 #[test]
 fn build_refuses_a_negative_value_for_an_unsigned_base() {
-    let err = EnumTypeBuilder::with_base(hdf5_pure::make_u16_type())
+    let err = EnumTypeBuilder::with_base(Datatype::u16())
         .value("negative", -1)
         .build()
         .expect_err("an unsigned base cannot hold -1");
@@ -378,7 +378,7 @@ fn build_refuses_a_negative_value_for_an_unsigned_base() {
 
 #[test]
 fn build_refuses_raw_bytes_of_the_wrong_width() {
-    let err = EnumTypeBuilder::with_base(hdf5_pure::make_u16_type())
+    let err = EnumTypeBuilder::with_base(Datatype::u16())
         .raw_value("three_bytes", &[1, 2, 3])
         .build()
         .expect_err("three bytes cannot back a two-byte base");
@@ -390,7 +390,7 @@ fn build_refuses_raw_bytes_of_the_wrong_width() {
 
 #[test]
 fn build_refuses_a_non_integer_base() {
-    let err = EnumTypeBuilder::with_base(hdf5_pure::make_f64_type())
+    let err = EnumTypeBuilder::with_base(Datatype::f64())
         .value("x", 1)
         .build()
         .expect_err("an enumeration base must be an integer");
@@ -403,7 +403,7 @@ fn build_refuses_a_non_integer_base() {
 /// A signed base keeps negative values, and the i32 path is unchanged.
 #[test]
 fn signed_bases_keep_negative_values() {
-    let dt = EnumTypeBuilder::with_base(hdf5_pure::make_i16_type())
+    let dt = EnumTypeBuilder::with_base(Datatype::i16())
         .value("neg", -2)
         .build()
         .unwrap();

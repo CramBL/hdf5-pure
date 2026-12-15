@@ -2,6 +2,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
+use hdf5_pure::Datatype;
 use hdf5_pure::{AttrValue, File};
 use rstest::rstest;
 use test_util::attribute::{self, Attribute};
@@ -190,7 +191,7 @@ impl DenseOwner {
             let mut builder = Fixture::new();
             let mut messages = Form::CompactDataset.messages(
                 &mut builder,
-                &hdf5_pure::make_i32_type(),
+                &Datatype::i32(),
                 &17_i32.to_le_bytes(),
             );
             messages.push(Message::new(

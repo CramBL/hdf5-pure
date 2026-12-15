@@ -463,13 +463,13 @@ fn filter_dispositions_can_be_matched_exhaustively(
 #[test]
 fn variable_length_kinds_and_string_metadata_are_public() {
     let sequence: hdf5_pure_core::VariableLengthType =
-        hdf5_pure_format::VariableLengthType::sequence(hdf5_pure::make_u32_type());
+        hdf5_pure_format::VariableLengthType::sequence(Datatype::u32());
     let Datatype::VariableLength(VariableLengthType::Sequence(sequence)) =
         Datatype::VariableLength(sequence)
     else {
         panic!("expected a variable-length sequence");
     };
-    assert_eq!(sequence.element_type(), &hdf5_pure::make_u32_type());
+    assert_eq!(sequence.element_type(), &Datatype::u32());
 
     let string: hdf5_pure_core::VariableLengthStringType =
         hdf5_pure_format::VariableLengthStringType::new(
@@ -486,7 +486,7 @@ fn variable_length_kinds_and_string_metadata_are_public() {
     };
     assert_eq!(string.padding(), StringPadding::SpacePad);
     assert_eq!(string.charset(), CharacterSet::Utf8);
-    assert_eq!(string.base_type(), &hdf5_pure::make_u8_type());
+    assert_eq!(string.base_type(), &Datatype::u8());
 }
 
 #[test]
@@ -566,7 +566,7 @@ fn dataset_data_producer_types_and_builder_method_are_public() {
     let mut builder = FileBuilder::new();
     stage_producer(
         builder.create_dataset("scalar"),
-        hdf5_pure::make_i32_type(),
+        Datatype::i32(),
         &[],
         NonZeroU64::new(1).unwrap(),
         Box::new(SingleElementProducer {

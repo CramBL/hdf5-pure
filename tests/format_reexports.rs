@@ -222,6 +222,24 @@ fn deprecated_address_aliases_match_relative_address_types() {
     );
 }
 
+#[expect(
+    deprecated,
+    reason = "checks that deprecated scalar datatype helper functions remain exported and match Datatype constructors"
+)]
+#[test]
+fn deprecated_make_type_helpers_match_datatype_constructors() {
+    assert_eq!(hdf5_pure::make_f32_type(), Datatype::f32());
+    assert_eq!(hdf5_pure::make_f64_type(), Datatype::f64());
+    assert_eq!(hdf5_pure::make_i8_type(), Datatype::i8());
+    assert_eq!(hdf5_pure::make_i16_type(), Datatype::i16());
+    assert_eq!(hdf5_pure::make_i32_type(), Datatype::i32());
+    assert_eq!(hdf5_pure::make_i64_type(), Datatype::i64());
+    assert_eq!(hdf5_pure::make_u8_type(), Datatype::u8());
+    assert_eq!(hdf5_pure::make_u16_type(), Datatype::u16());
+    assert_eq!(hdf5_pure::make_u32_type(), Datatype::u32());
+    assert_eq!(hdf5_pure::make_u64_type(), Datatype::u64());
+}
+
 #[test]
 fn existing_error_signatures_and_shapes_compile() {
     fn stored_size(datatype: &Datatype) -> Result<NonZeroU32, FormatError> {
@@ -545,7 +563,7 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
     group
         .create_dataset("sequence")
         .with_data_producer(
-            hdf5_pure::make_i32_type(),
+            Datatype::i32(),
             &[4],
             NonZeroU64::new(2).unwrap(),
             Box::new(SequenceProducer),

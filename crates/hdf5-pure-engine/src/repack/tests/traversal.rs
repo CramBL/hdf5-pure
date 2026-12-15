@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::TraversalLimit;
 use hdf5_pure_format::__private::Encode;
@@ -22,7 +23,7 @@ fn planning_consumes_discovery_headers(#[case] reuse: bool) {
     group.set_attr("group", AttrValue::I32(7));
     group
         .create_dataset("a")
-        .with_unallocated_storage(crate::make_i32_type(), &[4])
+        .with_unallocated_storage(Datatype::i32(), &[4])
         .set_attr("dataset", AttrValue::I32(11));
     builder.add_group(group.finish());
     let reads = Arc::new(AtomicUsize::new(0));

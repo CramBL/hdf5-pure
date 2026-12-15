@@ -1913,6 +1913,7 @@ mod tests {
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_core::AttrValue;
     use hdf5_pure_core::CharacterSet;
+    use hdf5_pure_core::Datatype;
     #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     use hdf5_pure_core::DeflateLevel;
     use hdf5_pure_core::FileSpaceSettings;
@@ -2325,7 +2326,7 @@ mod tests {
             }
             let mut builder = DatasetBuilder::new(&format!("d{index:04}"));
             if *unallocated {
-                builder.with_unallocated_storage(crate::make_i32_type(), &[0]);
+                builder.with_unallocated_storage(Datatype::i32(), &[0]);
             } else {
                 builder.with_i32_data(&[]).with_shape(&[0]);
             }
@@ -2636,7 +2637,7 @@ mod tests {
                 return Ok(Object::dataset(builder)?);
             }
             builder.with_raw_chunks_lazy(
-                crate::make_i32_type(),
+                Datatype::i32(),
                 &[(chunks * chunk_elements) as u64],
                 unlimited.then_some(&[MaxExtent::unlimited()][..]),
                 &[*chunk_elements as u64],

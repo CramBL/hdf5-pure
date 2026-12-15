@@ -1,3 +1,4 @@
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::RelativeAddress;
 use rstest::rstest;
@@ -23,7 +24,7 @@ fn chunked_reference_patches_preserve_embedded_values(#[case] embedded: bool) {
     let dataset = builder.create_dataset("refs");
     if embedded {
         let datatype = CompoundTypeBuilder::new()
-            .field("marker", type_builders::make_i32_type())
+            .field("marker", Datatype::i32())
             .field("reference", type_builders::make_object_reference_type())
             .build()
             .unwrap();

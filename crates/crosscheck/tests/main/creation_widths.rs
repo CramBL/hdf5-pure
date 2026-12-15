@@ -3,6 +3,7 @@
 use hdf5_pure::AttrValue;
 use hdf5_pure::ChunkIndex;
 use hdf5_pure::DatasetBuilder;
+use hdf5_pure::Datatype;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::Error;
 use hdf5_pure::File;
@@ -455,7 +456,7 @@ fn file_builder(
             );
         }
     }
-    builder.commit_datatype("integer_type", hdf5_pure::make_i32_type());
+    builder.commit_datatype("integer_type", Datatype::i32());
     let numbers = builder.create_dataset("numbers");
     numbers
         .with_i32_data(&[3, 5, 7])
@@ -547,7 +548,7 @@ fn userblocks_unallocated_storage_and_large_attributes_preserve_widths(
         .with_maxshape(&[MaxExtent::fixed(4).unwrap()]);
     builder
         .create_dataset("unallocated")
-        .with_unallocated_storage(hdf5_pure::make_i32_type(), &[2]);
+        .with_unallocated_storage(Datatype::i32(), &[2]);
     builder.set_attr("large", AttrValue::U8Array(vec![42; 33_000]));
     builder.write(&path).unwrap();
     let bytes = std::fs::read(&path).unwrap();

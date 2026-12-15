@@ -4,6 +4,7 @@
 //! `crates/crosscheck/tests/main/object_path.rs` runs the same spellings through the C library, which
 //! is the oracle for the grammar.
 
+use hdf5_pure::Datatype;
 use hdf5_pure::{Dataset, Error, File, FileBuilder, FormatError, Group, Object};
 use rstest::rstest;
 
@@ -34,7 +35,7 @@ fn nested_file() -> Vec<u8> {
     builder.create_dataset("b").with_i32_data(&[2]);
     let mut a = builder.create_group("a");
     a.create_dataset("b").with_i32_data(&[1]);
-    a.commit_datatype("mytype", hdf5_pure::make_i32_type());
+    a.commit_datatype("mytype", Datatype::i32());
     let inner = a.create_group("inner");
     a.add_group(inner.finish());
     builder.add_group(a.finish());
@@ -89,10 +90,7 @@ fn a_group_resolves_every_kind_of_object_below_it() {
         root.group("a/inner").unwrap().groups().unwrap(),
         Vec::<String>::new()
     );
-    assert_eq!(
-        root.named_datatype("a/mytype").unwrap(),
-        hdf5_pure::make_i32_type()
-    );
+    assert_eq!(root.named_datatype("a/mytype").unwrap(), Datatype::i32());
     assert_eq!(root.named_datatype_references("a/mytype").unwrap(), 1);
 }
 
@@ -414,7 +412,7 @@ impl BuilderEntryPoint {
         let mut builder = FileBuilder::new();
         match self {
             BuilderEntryPoint::CommittedDatatype => {
-                builder.commit_datatype(name, hdf5_pure::make_i32_type());
+                builder.commit_datatype(name, Datatype::i32());
             }
             BuilderEntryPoint::GroupDataset => {
                 let mut group = builder.create_group("g");

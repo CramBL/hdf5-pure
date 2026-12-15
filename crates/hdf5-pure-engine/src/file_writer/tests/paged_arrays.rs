@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -199,7 +200,7 @@ impl ArrayCase {
         match self {
             Self::Unallocated | Self::UnallocatedEmpty => {
                 builder
-                    .with_unallocated_storage(crate::make_i32_type(), &[self.count() as u64])
+                    .with_unallocated_storage(Datatype::i32(), &[self.count() as u64])
                     .with_maxshape(&[MaxExtent::unlimited()]);
             }
             _ => {

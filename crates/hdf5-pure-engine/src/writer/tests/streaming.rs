@@ -4,6 +4,7 @@ use std::io::{self, Write};
 use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::{
     AttrValue, DeflateLevel, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy, FormatError,
     MaxExtent, UserblockSize, VlenStringReadOptions,
@@ -43,7 +44,7 @@ fn mixed_reservations_stream_identically(
         if userblock != 0 {
             builder.with_userblock_content(b"writer prefix");
         }
-        builder.commit_datatype("integer_type", crate::type_builders::make_i32_type());
+        builder.commit_datatype("integer_type", Datatype::i32());
         builder.set_attr("root_label", AttrValue::VarLenString("root value".into()));
         for index in 0..9 {
             builder.set_attr(&format!("root_{index}"), AttrValue::I64(index));
@@ -85,7 +86,7 @@ fn mixed_reservations_stream_identically(
         builder
             .create_dataset("produced")
             .with_data_producer(
-                crate::type_builders::make_u8_type(),
+                Datatype::u8(),
                 &[67],
                 NonZeroU64::new(16).unwrap(),
                 Box::new(BlockProvider {
@@ -330,7 +331,7 @@ fn aggregated_creation_reports_provider_errors(
     builder
         .create_dataset("data")
         .with_data_producer(
-            crate::type_builders::make_u8_type(),
+            Datatype::u8(),
             &[67],
             NonZeroU64::new(16).unwrap(),
             Box::new(BlockProvider {
@@ -564,7 +565,7 @@ fn stage_lazy(
         short_slot,
     };
     b.create_dataset(name).with_raw_chunks_lazy(
-        crate::type_builders::make_f64_type(),
+        Datatype::f64(),
         dims,
         maxshape,
         chunk_dims,
@@ -802,7 +803,7 @@ fn streamed_dataset_with_attribute_and_contiguous_sibling() {
         // builder (a second `create_dataset` would add a *different* dataset).
         b.create_dataset("chunked")
             .with_raw_chunks_lazy(
-                crate::type_builders::make_f64_type(),
+                Datatype::f64(),
                 &[4],
                 None,
                 &[2],
@@ -904,11 +905,7 @@ fn a_produced_contiguous_dataset_matches_a_materialized_one() {
     let materialize = || {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_raw_data(
-                crate::type_builders::make_f64_type(),
-                expected.clone(),
-                1003,
-            )
+            .with_raw_data(Datatype::f64(), expected.clone(), 1003)
             .with_shape(&[1003]);
         b
     };
@@ -916,7 +913,7 @@ fn a_produced_contiguous_dataset_matches_a_materialized_one() {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
             .with_data_producer(
-                crate::type_builders::make_f64_type(),
+                Datatype::f64(),
                 &[1003],
                 NonZeroU64::new(256).unwrap(),
                 Box::new(BlockProvider {
@@ -965,7 +962,7 @@ fn a_produced_dataset_is_placed_correctly_in_a_paged_file() {
         let ds = b.create_dataset("d");
         if produced {
             ds.with_data_producer(
-                crate::type_builders::make_f64_type(),
+                Datatype::f64(),
                 &[4096],
                 NonZeroU64::new(512).unwrap(),
                 Box::new(BlockProvider {
@@ -975,12 +972,8 @@ fn a_produced_dataset_is_placed_correctly_in_a_paged_file() {
             )
             .unwrap();
         } else {
-            ds.with_raw_data(
-                crate::type_builders::make_f64_type(),
-                expected.clone(),
-                4096,
-            )
-            .with_shape(&[4096]);
+            ds.with_raw_data(Datatype::f64(), expected.clone(), 4096)
+                .with_shape(&[4096]);
         }
         b
     };
@@ -1011,7 +1004,7 @@ fn a_produced_block_of_the_wrong_size_is_rejected_by_the_emitter(#[case] short: 
     let mut b = FileBuilder::new();
     b.create_dataset("d")
         .with_data_producer(
-            crate::type_builders::make_f64_type(),
+            Datatype::f64(),
             &[1000],
             NonZeroU64::new(256).unwrap(),
             Box::new(BlockProvider {

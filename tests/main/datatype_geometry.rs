@@ -101,15 +101,9 @@ fn overlapping_compound() -> Datatype {
                 CompoundMember::new(
                     DatatypeMemberName::from(c"first"),
                     0,
-                    Datatype::VariableLength(VariableLengthType::sequence(
-                        hdf5_pure::make_u8_type(),
-                    )),
+                    Datatype::VariableLength(VariableLengthType::sequence(Datatype::u8())),
                 ),
-                CompoundMember::new(
-                    DatatypeMemberName::from(c"second"),
-                    12,
-                    hdf5_pure::make_i32_type(),
-                ),
+                CompoundMember::new(DatatypeMemberName::from(c"second"), 12, Datatype::i32()),
             ],
         )
         .unwrap(),

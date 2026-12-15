@@ -395,10 +395,10 @@ enum Shape {
 impl Shape {
     fn datatype(self) -> Datatype {
         match self {
-            Self::Sequence(depth) => (0..depth).fold(hdf5_pure::make_i32_type(), |base, _| {
+            Self::Sequence(depth) => (0..depth).fold(Datatype::i32(), |base, _| {
                 Datatype::VariableLength(VariableLengthType::sequence(base))
             }),
-            Self::Array(depth) => (0..depth).fold(hdf5_pure::make_i32_type(), |base, _| {
+            Self::Array(depth) => (0..depth).fold(Datatype::i32(), |base, _| {
                 Datatype::Array(hdf5_pure::ArrayType::new(base, vec![1]).unwrap())
             }),
             Self::Compound(width) => {
@@ -407,7 +407,7 @@ impl Shape {
                     builder = builder.field(
                         format!("field{index:04}"),
                         u64::try_from(index * 4).unwrap(),
-                        hdf5_pure::make_i32_type(),
+                        Datatype::i32(),
                     );
                 }
                 builder.build().unwrap()

@@ -1,6 +1,7 @@
 use core::cell::Cell;
 
 use hdf5_pure_core::__private::{FileRange, FileRegion, ReadAt};
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::PhysicalAddress;
 
 use super::{MAX_METADATA_BYTES, ResidualSource};
@@ -108,7 +109,7 @@ fn residual_groups_preserve_original_descendants_within_limits(
 ) {
     let mut fixture = Fixture::new();
     let records =
-        Form::CompactDataset.messages(&mut fixture, &crate::make_i32_type(), &37_i32.to_le_bytes());
+        Form::CompactDataset.messages(&mut fixture, &Datatype::i32(), &37_i32.to_le_bytes());
     let leaf = fixture.append_header(records);
     let child = fixture.append_header(compact_messages(&[hard_link("leaf", leaf)]));
     let branch = fixture.append_header(compact_messages(&[hard_link("child", child)]));

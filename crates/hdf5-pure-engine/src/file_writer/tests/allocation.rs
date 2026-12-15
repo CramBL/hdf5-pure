@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -21,11 +22,10 @@ use crate::DatasetDataProducer;
 use crate::File;
 use crate::Layout;
 use crate::error::FormatError;
-use crate::type_builders;
 
 #[test]
 fn dataset_header_bounds_allocations() {
-    let datatype = type_builders::make_u8_type();
+    let datatype = Datatype::u8();
     let dataspace = support::test_dataset_space();
     let location = DatatypeLocation::Inline;
     let (header, measured) = allocation::measure("inline_dataset_header", || {
@@ -38,7 +38,7 @@ fn dataset_header_bounds_allocations() {
 
 #[test]
 fn committed_datatype_header_allocates_only_its_output() {
-    let datatype = type_builders::make_u8_type();
+    let datatype = Datatype::u8();
     let (header, measured) = allocation::measure("committed_datatype_header", || {
         let datatype = write::Datatype::new(&datatype, WIDTHS.offsets).unwrap();
         super::super::build_committed_datatype_oh(datatype, 4).unwrap()
@@ -80,7 +80,7 @@ fn paged_creation_bounds_metadata_and_reads_each_payload_once(
         writer
             .create_dataset(name)
             .with_data_producer(
-                crate::make_i32_type(),
+                Datatype::i32(),
                 &[4],
                 NonZeroU64::new(4).unwrap(),
                 Box::new(CountingProvider {

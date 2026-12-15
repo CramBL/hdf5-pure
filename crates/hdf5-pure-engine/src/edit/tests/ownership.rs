@@ -2,6 +2,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -467,7 +468,7 @@ fn ownership_chain(depth: usize, leaf: &[Message]) -> Vec<u8> {
 fn datatype_message() -> Message {
     Message::new(
         MessageType::DATATYPE,
-        &format::serialize_datatype(&crate::make_u8_type()).unwrap(),
+        &format::serialize_datatype(&Datatype::u8()).unwrap(),
     )
 }
 

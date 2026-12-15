@@ -3,6 +3,7 @@ use std::io::ErrorKind;
 use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::RelativeAddress;
@@ -41,11 +42,8 @@ fn attribute_retirement_preserves_shared_and_unresolved_collections(#[case] surv
     let path = test_util::temp::temp_path("retained-attribute-collection.h5");
     let mut fixture = Fixture::new();
     let collection = fixture.collection(&[Object::new(1, b"before")]);
-    let mut messages = Form::ContiguousDataset.messages(
-        &mut fixture,
-        &crate::make_i32_type(),
-        &23i32.to_le_bytes(),
-    );
+    let mut messages =
+        Form::ContiguousDataset.messages(&mut fixture, &Datatype::i32(), &23i32.to_le_bytes());
     messages.push(attribute("changed", collection));
     match survivor {
         Survivor::Attribute => messages.push(attribute("kept", collection)),

@@ -665,6 +665,7 @@ pub(super) const MAX_DEPTH: usize = 128;
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
+    use hdf5_pure_core::Datatype;
     use hdf5_pure_core::UserblockSize;
     use rstest::rstest;
     use test_util::group_info::HeaderVersion;
@@ -775,7 +776,7 @@ mod tests {
         let mut inner = GroupBuilder::new("inner");
         inner.create_dataset("values").with_i32_data(&[3]);
         outer.add_group(inner.finish());
-        outer.commit_datatype("type", crate::type_builders::make_i32_type());
+        outer.commit_datatype("type", Datatype::i32());
         builder.add_group(outer.finish());
         let source = File::from_bytes(builder.finish().unwrap()).unwrap();
         let objects =

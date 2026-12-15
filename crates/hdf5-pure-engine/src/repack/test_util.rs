@@ -54,7 +54,7 @@ impl ExoticAttributes {
             },
             AttributeMessage {
                 name: "nothing".into(),
-                datatype: crate::make_i32_type(),
+                datatype: Datatype::i32(),
                 dataspace: Dataspace::null(),
                 raw_data: vec![],
                 datatype_location: hdf5_pure_format::__private::DatatypeLocation::Inline,
@@ -70,7 +70,7 @@ impl ExoticAttributes {
             },
             AttributeMessage {
                 name: "grid".into(),
-                datatype: crate::make_i32_type(),
+                datatype: Datatype::i32(),
                 dataspace: Dataspace::simple(vec![2, 3], None).unwrap(),
                 raw_data: (1i32..=6).flat_map(i32::to_le_bytes).collect(),
                 datatype_location: hdf5_pure_format::__private::DatatypeLocation::Inline,

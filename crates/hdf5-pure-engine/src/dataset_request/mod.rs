@@ -938,6 +938,7 @@ mod tests {
     use core::num::NonZeroUsize;
     use core::panic::AssertUnwindSafe;
 
+    use hdf5_pure_core::Datatype;
     use hdf5_pure_core::FillTime;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
@@ -1199,7 +1200,7 @@ mod tests {
         } else {
             builder
                 .with_data_producer(
-                    crate::make_f32_type(),
+                    Datatype::f32(),
                     &[1],
                     NonZeroU64::new(1).unwrap(),
                     Box::new(UnreadProvider),
@@ -1246,7 +1247,7 @@ mod tests {
         let mut builder = DatasetBuilder::new("values");
         builder
             .with_data_producer(
-                crate::make_u8_type(),
+                Datatype::u8(),
                 &[0],
                 NonZeroU64::new(1).unwrap(),
                 Box::new(UnreadProvider),

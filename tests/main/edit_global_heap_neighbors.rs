@@ -2,6 +2,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
+use hdf5_pure::Datatype;
 use hdf5_pure::{AttrValue, Error, File, FormatError};
 use rstest::rstest;
 use test_util::global_heap::{self, Object};
@@ -100,11 +101,9 @@ impl Neighbor {
                 &global_heap_fixture::vlen_string(),
                 &global_heap_fixture::reference(5, healthy, 91),
             ),
-            Keeper::Scalar => Form::CompactDataset.messages(
-                &mut source,
-                &hdf5_pure::make_i32_type(),
-                &17_i32.to_le_bytes(),
-            ),
+            Keeper::Scalar => {
+                Form::CompactDataset.messages(&mut source, &Datatype::i32(), &17_i32.to_le_bytes())
+            }
         };
         source.object("keeper", messages);
         source.write(path);

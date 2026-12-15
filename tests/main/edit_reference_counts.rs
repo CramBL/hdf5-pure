@@ -487,11 +487,8 @@ fn committed_type_user(count: u32) -> (Fixture, u64, Vec<u8>) {
     let target = fixture.image.append(&header) as u64;
     fixture.link("type", target);
     fixture.link("alias", target);
-    let mut messages = Form::CompactDataset.messages(
-        &mut fixture,
-        &hdf5_pure::make_f64_type(),
-        &17_f64.to_le_bytes(),
-    );
+    let mut messages =
+        Form::CompactDataset.messages(&mut fixture, &Datatype::f64(), &17_f64.to_le_bytes());
     *messages
         .iter_mut()
         .find(|message| message.msg_type == MessageType::DATATYPE)

@@ -424,8 +424,8 @@ fn a_class_attribute_that_contradicts_the_compound_is_refused() {
 #[test]
 fn an_unlabelled_complex_integer_array_is_not_decoded_as_double() {
     let ct = CompoundTypeBuilder::new()
-        .field("real", hdf5_pure_engine::make_i64_type())
-        .field("imag", hdf5_pure_engine::make_i64_type())
+        .field("real", Datatype::i64())
+        .field("imag", Datatype::i64())
         .build()
         .unwrap();
     let mut raw = Vec::new();

@@ -54,6 +54,7 @@ use hdf5_pure::AppendOptions;
 use hdf5_pure::BufferedAppender;
 use hdf5_pure::ChunkIndex;
 use hdf5_pure::DatasetCreateProperties;
+use hdf5_pure::Datatype;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
@@ -1383,7 +1384,7 @@ impl ChunkedFixture<'_> {
     fn pure_create_unallocated(self, path: &Path) {
         DatasetWriter::Buffered.create(path, "d", |builder| {
             builder
-                .with_unallocated_storage(hdf5_pure::make_i32_type(), &self.dims())
+                .with_unallocated_storage(Datatype::i32(), &self.dims())
                 .with_maxshape(&self.maxshape())
                 .with_create_properties(self.create_properties());
         });

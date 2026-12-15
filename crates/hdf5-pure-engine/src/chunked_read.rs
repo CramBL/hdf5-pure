@@ -920,7 +920,6 @@ mod tests {
     use crate::source::ReadSeekSource;
     #[cfg(feature = "std")]
     use crate::source::{MetadataCacheConfig, MetadataCachingSource};
-    use crate::type_builders;
 
     const FORMAT_WIDTHS: FormatWidths = FormatWidths {
         offsets: OffsetWidth::Eight,
@@ -1027,7 +1026,7 @@ mod tests {
         };
         let dataspace =
             Dataspace::simple(vec![if unfiltered_partial_edge { 1 } else { 2 }], None).unwrap();
-        let datatype = crate::type_builders::make_i32_type();
+        let datatype = Datatype::i32();
         let pipeline = shuffle_pipeline();
         let spec = RawReadSpec::parse(
             &layout,
@@ -1139,7 +1138,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(vec![3, 5], None).unwrap();
-        let datatype = crate::type_builders::make_i32_type();
+        let datatype = Datatype::i32();
         let fill_bytes = fill_value.to_le_bytes();
         let fill = if unknown {
             FillPattern::UNKNOWN
@@ -1236,7 +1235,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(vec![3, 5], None).unwrap();
-        let datatype = crate::type_builders::make_i32_type();
+        let datatype = Datatype::i32();
         let fill_bytes = 17i32.to_le_bytes();
         let fill = if unknown {
             FillPattern::UNKNOWN
@@ -1425,7 +1424,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(vec![4], None).unwrap();
-        let datatype = crate::type_builders::make_i32_type();
+        let datatype = Datatype::i32();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
         let cache = ChunkCache::new();
@@ -1491,7 +1490,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(vec![4], None).unwrap();
-        let datatype = crate::type_builders::make_i32_type();
+        let datatype = Datatype::i32();
         let pipeline = decoding.then(|| {
             FilterPipeline::new(
                 FILTER_PIPELINE_VERSION,
@@ -1550,7 +1549,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(vec![4], None).unwrap();
-        let datatype = crate::type_builders::make_i32_type();
+        let datatype = Datatype::i32();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
         let region = ReadRegion::rows(spec, 1, 0).unwrap();
@@ -5260,7 +5259,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
-        let datatype = type_builders::make_u8_type();
+        let datatype = Datatype::u8();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
 
         let run_query = |start: &[u64], count: &[u64]| {
@@ -5350,7 +5349,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
-        let datatype = type_builders::make_u8_type();
+        let datatype = Datatype::u8();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
         let region = ReadRegion::parse(spec, &[4, 4], &[2, 2]).unwrap();
 
@@ -5396,7 +5395,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(vec![4, 4], None).unwrap();
-        let datatype = type_builders::make_u8_type();
+        let datatype = Datatype::u8();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
 
         let recording = RecordingBytesSource::new(&tree.image);
@@ -5489,7 +5488,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(vec![6, 2], None).unwrap();
-        let datatype = type_builders::make_u8_type();
+        let datatype = Datatype::u8();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
         let region = ReadRegion::parse(spec, &[0, 0], &[1, 1]).unwrap();
         let recording = RecordingBytesSource::new(&image);
@@ -5590,7 +5589,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(vec![8], None).unwrap();
-        let datatype = type_builders::make_u8_type();
+        let datatype = Datatype::u8();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
         let region = ReadRegion::parse(spec, &[0], &[4]).unwrap();
         let recording = RecordingBytesSource::new(&image);
@@ -5649,7 +5648,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
-        let datatype = type_builders::make_u8_type();
+        let datatype = Datatype::u8();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
 
         let recording = RecordingBytesSource::new(&tree.image);
@@ -5712,7 +5711,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
-        let datatype = type_builders::make_u8_type();
+        let datatype = Datatype::u8();
         let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
 
         let recording = RecordingBytesSource::new(&tree.image);
@@ -5797,7 +5796,7 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
-        let datatype = type_builders::make_u32_type();
+        let datatype = Datatype::u32();
         let spec = RawReadSpec::parse(
             &layout,
             &dataspace,

@@ -1,3 +1,4 @@
+use hdf5_pure::Datatype;
 use hdf5_pure::{Chunk, Error, File, FileAccessProperties, SyncPolicy};
 use hdf5_pure_format::__private::{ExtensibleArrayHeader, FormatWidths};
 use libhdf5::Extent;
@@ -269,7 +270,7 @@ fn immediate_replacement_reclaims_native_tail_at_each_record_location(
     .unwrap();
     assert_eq!(file.dataset("d").unwrap().chunks().unwrap().len(), 1);
     let mut dataset = file.dataset("d").unwrap();
-    assert_eq!(dataset.datatype().unwrap(), hdf5_pure::make_i32_type());
+    assert_eq!(dataset.datatype().unwrap(), Datatype::i32());
     let predecessor = dataset.chunks().unwrap().remove(0);
     dataset.append(&[8_i32]).unwrap();
     assert_retired_chunk_is_reusable(&file, &predecessor);

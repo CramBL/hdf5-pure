@@ -780,7 +780,7 @@ fn roundtrip_empty_dataset_zero_dims() {
     builder.set_attr("MATLAB_empty", AttrValue::U32(1));
     builder
         .create_dataset("empty")
-        .with_dtype(hdf5_pure::make_f64_type())
+        .with_dtype(Datatype::f64())
         .with_shape(&[0, 0]);
     let bytes = builder.finish().unwrap();
 
@@ -1197,7 +1197,7 @@ fn zero_element_shape_without_data_is_accepted() {
                     if staged_empty_slice {
                         db.with_i32_data(&[]);
                     } else {
-                        db.with_dtype(hdf5_pure::make_i32_type());
+                        db.with_dtype(Datatype::i32());
                     }
                     db.with_shape(shape);
                     if chunked {

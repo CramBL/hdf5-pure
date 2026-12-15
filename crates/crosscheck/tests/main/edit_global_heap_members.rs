@@ -5,6 +5,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
+use hdf5_pure::Datatype;
 use hdf5_pure::{
     AttrValue, File, FileAccessProperties, FileSpaceStrategy, FreeSections, Layout,
     PhysicalAddress, SyncPolicy,
@@ -237,7 +238,7 @@ fn write_sparse_source(path: &Path, objects: &[Object<'_>; 4]) {
     let datatype = global_heap_fixture::vlen_string();
     let mut records = Form::CompactDataset.messages(
         &mut fixture,
-        &hdf5_pure::make_i32_type(),
+        &Datatype::i32(),
         &NUMBERS.map(i32::to_le_bytes).concat(),
     );
     let datatype_bytes = hdf5_pure_format::__private::serialize_datatype(&datatype).unwrap();

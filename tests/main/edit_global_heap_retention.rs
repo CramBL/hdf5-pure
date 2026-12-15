@@ -2,6 +2,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
+use hdf5_pure::Datatype;
 use hdf5_pure::{AttrValue, File};
 use rstest::rstest;
 use test_util::global_heap::Object;
@@ -131,11 +132,8 @@ impl ContinuedOwner {
         ]);
         let heap = usize::try_from(parent).unwrap()..fixture.image.as_bytes().len();
         let data = fixture.image.as_bytes().len();
-        let messages = Form::ContiguousDataset.messages(
-            &mut fixture,
-            &hdf5_pure::make_i32_type(),
-            &31_i32.to_le_bytes(),
-        );
+        let messages =
+            Form::ContiguousDataset.messages(&mut fixture, &Datatype::i32(), &31_i32.to_le_bytes());
         let mut protected = vec![heap, data..fixture.image.as_bytes().len()];
         let child = fixture.append_header(messages);
         protected.push(usize::try_from(child).unwrap()..fixture.image.as_bytes().len());

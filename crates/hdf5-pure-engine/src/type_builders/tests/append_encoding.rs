@@ -1,12 +1,12 @@
 use alloc::vec::Vec;
 
+use hdf5_pure_core::Datatype;
 use rstest::rstest;
 
 use crate::AppendBuilder;
-use crate::type_builders;
 
 macro_rules! encode_append_test {
-    ($name:ident, $ty:ty, $append:ident, $make_type:ident, $samples:expr) => {
+    ($name:ident, $ty:ty, $append:ident, $datatype:ident, $samples:expr) => {
         #[rstest]
         #[case::empty(0)]
         #[case::single(1)]
@@ -19,7 +19,7 @@ macro_rules! encode_append_test {
                 .iter()
                 .flat_map(|value| value.to_le_bytes())
                 .collect();
-            let datatype = type_builders::$make_type();
+            let datatype = Datatype::$datatype();
 
             let mut append = AppendBuilder::new();
             append.$append(&[]);
@@ -33,67 +33,37 @@ macro_rules! encode_append_test {
     };
 }
 
-encode_append_test!(
-    encode_append_i8,
-    i8,
-    append_i8,
-    make_i8_type,
-    [i8::MIN, 0, i8::MAX]
-);
+encode_append_test!(encode_append_i8, i8, append_i8, i8, [i8::MIN, 0, i8::MAX]);
 encode_append_test!(
     encode_append_i16,
     i16,
     append_i16,
-    make_i16_type,
+    i16,
     [i16::MIN, 0, i16::MAX]
 );
 encode_append_test!(
     encode_append_i32,
     i32,
     append_i32,
-    make_i32_type,
+    i32,
     [i32::MIN, 0, i32::MAX]
 );
 encode_append_test!(
     encode_append_i64,
     i64,
     append_i64,
-    make_i64_type,
+    i64,
     [i64::MIN, 0, i64::MAX]
 );
-encode_append_test!(
-    encode_append_u8,
-    u8,
-    append_u8,
-    make_u8_type,
-    [0, 1, u8::MAX]
-);
-encode_append_test!(
-    encode_append_u16,
-    u16,
-    append_u16,
-    make_u16_type,
-    [0, 1, u16::MAX]
-);
-encode_append_test!(
-    encode_append_u32,
-    u32,
-    append_u32,
-    make_u32_type,
-    [0, 1, u32::MAX]
-);
-encode_append_test!(
-    encode_append_u64,
-    u64,
-    append_u64,
-    make_u64_type,
-    [0, 1, u64::MAX]
-);
+encode_append_test!(encode_append_u8, u8, append_u8, u8, [0, 1, u8::MAX]);
+encode_append_test!(encode_append_u16, u16, append_u16, u16, [0, 1, u16::MAX]);
+encode_append_test!(encode_append_u32, u32, append_u32, u32, [0, 1, u32::MAX]);
+encode_append_test!(encode_append_u64, u64, append_u64, u64, [0, 1, u64::MAX]);
 encode_append_test!(
     encode_append_f32,
     f32,
     append_f32,
-    make_f32_type,
+    f32,
     [
         0.0,
         -0.0,
@@ -109,7 +79,7 @@ encode_append_test!(
     encode_append_f64,
     f64,
     append_f64,
-    make_f64_type,
+    f64,
     [
         0.0,
         -0.0,
@@ -126,7 +96,7 @@ encode_append_test!(
 fn typed_appends_preserve_datatype_conflicts() {
     let mut append = AppendBuilder::new();
     append.append_i32(&[i32::MIN]).append_u32(&[u32::MAX]);
-    assert_eq!(append.elem_dt(), Some(&type_builders::make_i32_type()));
+    assert_eq!(append.elem_dt(), Some(&Datatype::i32()));
     assert!(append.dt_conflict());
     assert_eq!(
         append.raw(),

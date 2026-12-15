@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
@@ -35,7 +36,6 @@ use crate::SyncPolicy;
 use crate::edit::WriteEngine;
 use crate::edit::test_util as edit_test_util;
 use crate::source::BytesSource;
-use crate::type_builders;
 
 #[rstest]
 #[case::none(FileSpaceStrategy::None)]
@@ -202,7 +202,7 @@ fn deferred_fixed_arrays_preserve_complete_page_metadata_allocations(
         );
         let dataset = builder
             .create_dataset("d")
-            .with_unallocated_storage(type_builders::make_i32_type(), &[0])
+            .with_unallocated_storage(Datatype::i32(), &[0])
             .with_maxshape(&[MaxExtent::fixed(4_100).unwrap()])
             .with_chunks(&[4]);
         if filtered {

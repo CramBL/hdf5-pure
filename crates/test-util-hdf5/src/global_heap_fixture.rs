@@ -238,7 +238,7 @@ pub fn vlen_string() -> Datatype {
 /// Panics if the compound datatype cannot be built.
 pub fn with_integer(member: Datatype) -> Datatype {
     CompoundTypeBuilder::new()
-        .field("n", hdf5_pure_engine::make_i32_type())
+        .field("n", Datatype::i32())
         .field("v", member)
         .build()
         .unwrap()
@@ -259,9 +259,7 @@ pub fn object_reference() -> Datatype {
 
 /// Returns a variable-length sequence of 32-bit integers.
 pub fn vlen_sequence() -> Datatype {
-    Datatype::VariableLength(VariableLengthType::sequence(
-        hdf5_pure_engine::make_i32_type(),
-    ))
+    Datatype::VariableLength(VariableLengthType::sequence(Datatype::i32()))
 }
 
 /// The size in bytes of a global heap reference with eight-byte addresses.

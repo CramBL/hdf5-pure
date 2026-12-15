@@ -321,7 +321,7 @@ fn staged_length_failures_preserve_published_content(
     let error = file
         .root()
         .create_dataset("oversized", |dataset| {
-            dataset.with_unallocated_storage(hdf5_pure::make_u8_type(), &[dimension]);
+            dataset.with_unallocated_storage(Datatype::u8(), &[dimension]);
             if let Some(maximum) = maximum {
                 dataset.with_maxshape(&[maximum]);
             }
@@ -548,7 +548,7 @@ fn builders_reject_an_unlimited_dimension_whose_size_exceeds_the_length_width(
     builder.with_create_properties(FileCreateProperties::new().with_length_width(lengths));
     builder
         .create_dataset("d")
-        .with_unallocated_storage(hdf5_pure::make_u8_type(), &[dimension])
+        .with_unallocated_storage(Datatype::u8(), &[dimension])
         .with_chunks(&[chunk])
         .with_maxshape(&[MaxExtent::unlimited()]);
     let error = builder.finish().unwrap_err();
@@ -579,7 +579,7 @@ fn appends_reach_the_length_width_maximum_of_an_unlimited_dimension(
     file.root()
         .create_dataset("d", |dataset| {
             dataset
-                .with_unallocated_storage(hdf5_pure::make_u8_type(), &[maximum - 2])
+                .with_unallocated_storage(Datatype::u8(), &[maximum - 2])
                 .with_chunks(&[chunk])
                 .with_maxshape(&[MaxExtent::unlimited()]);
         })
@@ -650,7 +650,7 @@ fn staged_appends_reject_growth_past_the_four_byte_length_limit() {
     file.root()
         .create_dataset("d", |dataset| {
             dataset
-                .with_unallocated_storage(hdf5_pure::make_u8_type(), &[maximum])
+                .with_unallocated_storage(Datatype::u8(), &[maximum])
                 .with_chunks(&[1 << 20])
                 .with_maxshape(&[MaxExtent::unlimited()]);
         })
@@ -700,7 +700,7 @@ fn staged_creation_appends_reject_buffers_above_the_host_allocation_limit(#[case
     file.root()
         .create_dataset("d", |dataset| {
             dataset
-                .with_unallocated_storage(hdf5_pure::make_u8_type(), &[initial])
+                .with_unallocated_storage(Datatype::u8(), &[initial])
                 .with_chunks(&[1024])
                 .with_maxshape(&[MaxExtent::unlimited()]);
         })

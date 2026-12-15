@@ -2,6 +2,7 @@ use std::fmt::Debug;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::DatasetBuilder;
+use hdf5_pure::Datatype;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
@@ -117,9 +118,7 @@ fn invalid_typed_declarations_fail_before_whole_file_output(
         .with_data(&[1_u32, 2, 3]);
     let schema = builder.create_dataset("schema");
     if previous_metadata {
-        schema
-            .with_dtype(hdf5_pure::make_u8_type())
-            .with_shape(&[1]);
+        schema.with_dtype(Datatype::u8()).with_shape(&[1]);
     }
     configure(schema);
     let error = match output {

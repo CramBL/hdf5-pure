@@ -129,7 +129,6 @@ mod tests {
     use test_util::datatype::Class;
 
     use crate::error::FormatError;
-    use crate::type_builders;
 
     use super::{FillEncoding, PreparedFill, StagedFill};
 
@@ -159,14 +158,10 @@ mod tests {
     #[test]
     fn source_fill_rejects_a_changed_destination_datatype() {
         let staged = StagedFill {
-            encoding: FillEncoding::Source(type_builders::make_f32_type()),
+            encoding: FillEncoding::Source(Datatype::f32()),
             bytes: vec![0; 4],
         };
-        let result = PreparedFill::parse(
-            staged,
-            &type_builders::make_i32_type(),
-            NonZeroUsize::new(4).unwrap(),
-        );
+        let result = PreparedFill::parse(staged, &Datatype::i32(), NonZeroUsize::new(4).unwrap());
         let Err(error) = result else {
             panic!("expected an incompatible source fill");
         };
@@ -181,11 +176,7 @@ mod tests {
             encoding: FillEncoding::Typed(Err(expected.clone())),
             bytes: Vec::new(),
         };
-        let result = PreparedFill::parse(
-            staged,
-            &type_builders::make_i32_type(),
-            NonZeroUsize::new(4).unwrap(),
-        );
+        let result = PreparedFill::parse(staged, &Datatype::i32(), NonZeroUsize::new(4).unwrap());
         let Err(error) = result else {
             panic!("expected an encoding error");
         };

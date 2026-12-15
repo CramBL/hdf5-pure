@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MetadataCacheConfig;
@@ -247,8 +248,7 @@ fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
     let messages = Form::ContiguousDataset.messages(&mut fixture, &datatype, &labels);
     fixture.object("labels", messages);
     let numeric = vec![0x2a; LARGE];
-    let mut messages =
-        Form::ContiguousDataset.messages(&mut fixture, &crate::make_u8_type(), &numeric);
+    let mut messages = Form::ContiguousDataset.messages(&mut fixture, &Datatype::u8(), &numeric);
     messages.extend(Form::CompactAttribute.messages(
         &mut fixture,
         &datatype,
@@ -381,7 +381,7 @@ fn descriptor_overwrite_observes_new_heap_members(#[case] overwrite: DescriptorO
     let after = global_heap_fixture::reference(8, parent, 7).repeat(count);
     let messages = form.messages(&mut fixture, &datatype, &before);
     fixture.object("labels", messages);
-    let mut messages = Form::CompactDataset.messages(&mut fixture, &crate::make_u8_type(), &[0x2a]);
+    let mut messages = Form::CompactDataset.messages(&mut fixture, &Datatype::u8(), &[0x2a]);
     messages.extend(Form::CompactAttribute.messages(
         &mut fixture,
         &datatype,
@@ -488,8 +488,7 @@ fn heap_compaction_leaves_large_stationary_payloads_unread() {
         &global_heap_fixture::reference(u32::try_from(LARGE).unwrap(), address, 91),
     );
     fixture.object("label", messages);
-    let mut messages =
-        Form::ContiguousDataset.messages(&mut fixture, &crate::make_u8_type(), &numeric);
+    let mut messages = Form::ContiguousDataset.messages(&mut fixture, &Datatype::u8(), &numeric);
     messages.extend(Form::CompactAttribute.messages(
         &mut fixture,
         &datatype,
@@ -604,14 +603,10 @@ fn fixture(path: &Path) -> FileRange {
         &global_heap_fixture::reference(8, parent, 7),
     );
     fixture.object("labels", labels);
-    let large =
-        Form::ContiguousDataset.messages(&mut fixture, &crate::make_u8_type(), &vec![0x2a; LARGE]);
+    let large = Form::ContiguousDataset.messages(&mut fixture, &Datatype::u8(), &vec![0x2a; LARGE]);
     fixture.object("large", large);
-    let value = Form::ContiguousDataset.messages(
-        &mut fixture,
-        &crate::make_i32_type(),
-        &7_i32.to_le_bytes(),
-    );
+    let value =
+        Form::ContiguousDataset.messages(&mut fixture, &Datatype::i32(), &7_i32.to_le_bytes());
     fixture.object("value", value);
     fixture.write(path);
     FileRange::new(

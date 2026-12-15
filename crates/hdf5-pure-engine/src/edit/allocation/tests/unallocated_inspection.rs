@@ -1,5 +1,6 @@
 //! Physical-byte checks for empty appends and rejected input during a locked editing session.
 
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
@@ -17,7 +18,6 @@ use crate::Error;
 use crate::File;
 use crate::FileBuilder;
 use crate::ScaleOffset;
-use crate::type_builders;
 
 #[rstest]
 #[case::plain(false)]
@@ -28,7 +28,7 @@ fn unreadable_padding_rejection_preserves_issued_bytes(#[case] filtered: bool) {
     let mut builder = FileBuilder::new();
     let target = builder.create_dataset("schema");
     target
-        .with_unallocated_storage(type_builders::make_i32_type(), &[0])
+        .with_unallocated_storage(Datatype::i32(), &[0])
         .with_chunks(&[4])
         .with_maxshape(&[MaxExtent::unlimited()]);
     if filtered {
@@ -95,7 +95,7 @@ fn empty_append_operations_preserve_issued_bytes(
     );
     let dataset = builder.create_dataset("schema");
     if unallocated {
-        dataset.with_unallocated_storage(type_builders::make_i32_type(), &[0]);
+        dataset.with_unallocated_storage(Datatype::i32(), &[0]);
     } else {
         dataset.with_i32_data(&[]).with_shape(&[0]);
     }
@@ -209,7 +209,7 @@ fn incompatible_append_rejections_preserve_issued_bytes(
     let mut builder = FileBuilder::new();
     let dataset = builder.create_dataset("d");
     if unallocated {
-        dataset.with_unallocated_storage(type_builders::make_i32_type(), &[0]);
+        dataset.with_unallocated_storage(Datatype::i32(), &[0]);
     } else {
         dataset.with_i32_data(&[]).with_shape(&[0]);
     }
@@ -242,7 +242,7 @@ fn empty_lossy_appenders_preserve_issued_bytes(
     let mut builder = FileBuilder::new();
     let dataset = builder.create_dataset("d");
     if unallocated {
-        dataset.with_unallocated_storage(type_builders::make_f64_type(), &[0]);
+        dataset.with_unallocated_storage(Datatype::f64(), &[0]);
     } else {
         dataset.with_f64_data(&[]).with_shape(&[0]);
     }
