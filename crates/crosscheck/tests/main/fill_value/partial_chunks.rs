@@ -348,9 +348,9 @@ fn stored_chunks(path: &Path) -> Vec<(Vec<u64>, Vec<u8>)> {
         .unwrap()
         .into_iter()
         .map(|c| {
-            let s = usize::try_from(c.address).unwrap();
-            let n = usize::try_from(c.storage_size).unwrap();
-            (c.offset, bytes[s..s + n].to_vec())
+            let s = usize::try_from(c.address().get()).unwrap();
+            let n = usize::try_from(c.storage_size()).unwrap();
+            (c.offset().to_vec(), bytes[s..s + n].to_vec())
         })
         .collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));

@@ -1,5 +1,6 @@
 //! Dataset storage layout, chunk index, and per-chunk inspection types.
 
+use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
@@ -162,40 +163,57 @@ impl ChunkIndexExt for ChunkIndex {
 
 /// The location and on-disk footprint of one stored chunk.
 ///
-/// Obtain chunks from `Dataset::chunks`, which reads the chunk index
-/// and filter metadata without reading chunk data. Each chunk retains the originating dataset's
-/// ordered pipeline. [`Self::filters`] reports which filters were applied, skipped, or bypassed
-/// for an unfiltered partial edge chunk. [`Self::filter_mask`] returns the recorded bits
-/// separately.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
+/// Obtain chunks from `Dataset::chunks`, which reads the chunk index and filter metadata without
+/// reading chunk data. Coordinates for datasets up to rank 4 are stored inline without a separate
+/// heap allocation. Each chunk retains the originating dataset's ordered pipeline.
+/// [`Self::filters`] reports which filters were applied, skipped, or bypassed for an unfiltered
+/// partial edge chunk. [`Self::filter_mask`] returns the recorded bits separately.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Chunk {
-    /// The logical offset of this chunk's first element within the dataset, one
-    /// coordinate per dataset dimension (row-major, in elements). The origin
-    /// chunk is all zeros.
-    pub offset: Vec<u64>,
-    /// The absolute file offset of this chunk's stored bytes.
-    pub address: u64,
-    /// The number of bytes stored at [`address`](Self::address): the filtered
-    /// (compressed) size for a filtered dataset, or the unfiltered chunk byte size
-    /// otherwise.
-    pub storage_size: u64,
-    /// The recorded skip bits paired with the retained pipeline's length.
+    offset: ChunkOffset,
+    address: PhysicalAddress,
+    storage_size: u64,
     filter_mask: PipelineFilterMask,
     pub(super) filters: Arc<[Filter]>,
     bypasses_pipeline: bool,
 }
 
 impl Chunk {
+    /// Returns the logical coordinates of this chunk's first element within the dataset.
+    ///
+    /// Contains one coordinate per dataset dimension in row-major order, measured in elements.
+    /// The origin chunk is all zeros.
+    #[must_use]
+    pub fn offset(&self) -> &[u64] {
+        self.offset.as_slice()
+    }
+
+    /// Returns the absolute file address of this chunk's stored bytes.
+    #[must_use]
+    pub const fn address(&self) -> PhysicalAddress {
+        self.address
+    }
+
+    /// Returns the number of bytes stored at [`address`](Self::address).
+    ///
+    /// Reports the filtered byte count for a filtered chunk, or the unfiltered chunk byte count
+    /// otherwise.
+    #[must_use]
+    pub const fn storage_size(&self) -> u64 {
+        self.storage_size
+    }
+
     /// Returns the recorded skip bits for interoperability and inspection.
     ///
     /// Use [`Self::filters`] for filter dispositions. A zero mask may accompany an unfiltered chunk
     /// whose layout bypasses the pipeline.
-    pub fn filter_mask(&self) -> FilterMask {
+    #[must_use]
+    pub const fn filter_mask(&self) -> FilterMask {
         self.filter_mask.recorded_mask()
     }
 
     /// Returns filter dispositions bound to this chunk's originating pipeline.
+    #[must_use]
     pub fn filters(&self) -> ChunkFilterView<'_> {
         ChunkFilterView {
             filters: &self.filters,
@@ -214,8 +232,8 @@ pub trait ChunkExt: Sized {
     /// Returns [`FormatError::InvalidFilterPipelineField`] if `filters` has more than 32 entries.
     fn new(
         filters: Arc<[Filter]>,
-        offset: Vec<u64>,
-        address: u64,
+        offset: &[u64],
+        address: PhysicalAddress,
         storage_size: u64,
         recorded_mask: u32,
         bypasses_pipeline: bool,
@@ -225,8 +243,8 @@ pub trait ChunkExt: Sized {
 impl ChunkExt for Chunk {
     fn new(
         filters: Arc<[Filter]>,
-        offset: Vec<u64>,
-        address: u64,
+        offset: &[u64],
+        address: PhysicalAddress,
         storage_size: u64,
         recorded_mask: u32,
         bypasses_pipeline: bool,
@@ -234,7 +252,7 @@ impl ChunkExt for Chunk {
         Ok(Self {
             filter_mask: PipelineFilterMask::from_raw_bits(recorded_mask, filters.len())?,
             filters,
-            offset,
+            offset: ChunkOffset::from_slice(offset),
             address,
             storage_size,
             bypasses_pipeline,
@@ -248,7 +266,7 @@ impl ChunkExt for Chunk {
 /// the filter order is preserved after the dataset is dropped. Unfiltered partial edge chunks
 /// report [`FilterDisposition::PipelineBypassed`] for every filter, independently of the recorded
 /// mask.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ChunkFilterView<'a> {
     filters: &'a [Filter],
     mask: PipelineFilterMask,
@@ -270,7 +288,8 @@ impl<'a> ChunkFilterView<'a> {
     /// Returns the filter and disposition at `index`, or `None` outside the pipeline.
     ///
     /// The index is a position in application order, independent of the filter identifier.
-    pub fn filter(&self, index: usize) -> Option<(&'a Filter, FilterDisposition)> {
+    #[must_use]
+    pub fn filter(self, index: usize) -> Option<(&'a Filter, FilterDisposition)> {
         self.filters
             .get(index)
             .zip(self.mask.is_skipped(index))
@@ -280,16 +299,18 @@ impl<'a> ChunkFilterView<'a> {
     /// Returns recorded mask bits outside the dataset's pipeline.
     ///
     /// These bits are preserved for inspection and ignored during decoding.
-    pub fn uninterpreted_bits(&self) -> u32 {
+    #[must_use]
+    pub const fn uninterpreted_bits(self) -> u32 {
         self.mask.uninterpreted_bits()
     }
 
     /// Returns whether the chunk's layout requires decoding without any filters.
-    pub fn bypasses_pipeline(&self) -> bool {
+    #[must_use]
+    pub const fn bypasses_pipeline(self) -> bool {
         self.bypasses_pipeline
     }
 
-    fn disposition(&self, skipped: bool) -> FilterDisposition {
+    fn disposition(self, skipped: bool) -> FilterDisposition {
         if self.bypasses_pipeline {
             FilterDisposition::PipelineBypassed
         } else if skipped {
@@ -299,6 +320,51 @@ impl<'a> ChunkFilterView<'a> {
         }
     }
 }
+
+#[allow(
+    variant_size_differences,
+    reason = "inline coordinates for ranks up to 4 avoid a heap allocation for the common case; \
+              Box<[u64]> is smaller on 32-bit targets"
+)]
+#[derive(Clone, Debug)]
+enum ChunkOffset {
+    Inline {
+        coords: [u64; INLINE_OFFSET_MAX],
+        len: u8,
+    },
+    Heap(Box<[u64]>),
+}
+
+impl ChunkOffset {
+    fn from_slice(offset: &[u64]) -> Self {
+        if let Ok(len) = u8::try_from(offset.len())
+            && offset.len() <= INLINE_OFFSET_MAX
+        {
+            let mut coords = [0; INLINE_OFFSET_MAX];
+            coords[..offset.len()].copy_from_slice(offset);
+            Self::Inline { coords, len }
+        } else {
+            Self::Heap(offset.into())
+        }
+    }
+
+    fn as_slice(&self) -> &[u64] {
+        match self {
+            Self::Inline { coords, len } => &coords[..usize::from(*len)],
+            Self::Heap(coords) => coords,
+        }
+    }
+}
+
+impl PartialEq for ChunkOffset {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl Eq for ChunkOffset {}
+
+const INLINE_OFFSET_MAX: usize = 4;
 
 /// How a filter participates in decoding one stored chunk.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

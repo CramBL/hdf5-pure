@@ -123,20 +123,20 @@ fn chunked_references_resolve_every_target(
     assert_eq!(chunks.len(), index.chunks());
     for chunk in chunks {
         assert_eq!(chunk.filter_mask(), FilterMask::NONE);
-        let start = usize::try_from(chunk.address).unwrap();
-        let length = usize::try_from(chunk.storage_size).unwrap();
+        let start = usize::try_from(chunk.address().get()).unwrap();
+        let length = usize::try_from(chunk.storage_size()).unwrap();
         let stored = &bytes[start..start + length];
         if matches!(filters, Filters::None) {
-            let element = if chunk.offset.len() == 1 {
-                chunk.offset[0]
+            let element = if chunk.offset().len() == 1 {
+                chunk.offset()[0]
             } else {
-                chunk.offset[0] * 3 + chunk.offset[1]
+                chunk.offset()[0] * 3 + chunk.offset()[1]
             };
             let element = usize::try_from(element).unwrap() * 8;
             assert_eq!(&stored[..8], &raw[element..element + 8]);
         }
         if matches!(filters, Filters::None | Filters::Shuffle) {
-            assert_eq!(chunk.storage_size, index.chunk_bytes());
+            assert_eq!(chunk.storage_size(), index.chunk_bytes());
         }
     }
 }

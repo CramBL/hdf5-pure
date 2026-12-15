@@ -130,7 +130,7 @@ fn failed_chunk_reservations_preserve_the_published_tree_and_reusable_space() {
     assert_eq!(chunks.len(), 1);
     let chunk = &chunks[0];
     assert!(
-        reusable(chunk.address, chunk.storage_size),
+        reusable(chunk.address().get(), chunk.storage_size()),
         "{chunk:?} did not reuse {free:?}"
     );
     file.close().unwrap();
@@ -1635,9 +1635,9 @@ fn swmr_issues_payload_before_the_eof_that_covers_it() {
     assert_eq!(dataset.read_i32().unwrap(), expected);
     let chunks = dataset.chunks().unwrap();
     let appended = chunks.last().unwrap();
-    assert_eq!(appended.offset, [256]);
-    assert_eq!(appended.storage_size, payload.len() as u64);
-    let raw_at = usize::try_from(appended.address).unwrap();
+    assert_eq!(appended.offset(), [256]);
+    assert_eq!(appended.storage_size(), payload.len() as u64);
+    let raw_at = usize::try_from(appended.address().get()).unwrap();
     assert!(raw_at >= base.len());
     drop(dataset);
     reader.close().unwrap();
@@ -1653,7 +1653,7 @@ fn swmr_issues_payload_before_the_eof_that_covers_it() {
             .iter()
             .any(|operation| matches!(
                 operation,
-                DiskOp::Write { offset, bytes } if *offset == appended.address && bytes == &payload
+                DiskOp::Write { offset, bytes } if *offset == appended.address().get() && bytes == &payload
             ))
     );
     let eof_event = trace

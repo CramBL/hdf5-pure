@@ -95,7 +95,7 @@ fn creation_reuses_native_holes_and_preserves_survivors_and_chunk_records(
         .map(|section| (section.start, section.end - section.start))
         .collect::<Vec<_>>();
     for chunk in &chunks {
-        let extent = chunk.address..chunk.address + chunk.storage_size;
+        let extent = chunk.address().get()..chunk.address().get() + chunk.storage_size();
         assert!(
             available
                 .iter()
@@ -104,16 +104,14 @@ fn creation_reuses_native_holes_and_preserves_survivors_and_chunk_records(
         );
         assert_eq!(
             range::covered_len(&published, &extent),
-            chunk.storage_size,
+            chunk.storage_size(),
             "{chunk:?}, {holes:?}"
         );
     }
     if contiguous {
-        assert!(
-            chunks
-                .windows(2)
-                .all(|pair| pair[0].address + pair[0].storage_size == pair[1].address)
-        );
+        assert!(chunks.windows(2).all(
+            |pair| pair[0].address().get() + pair[0].storage_size() == pair[1].address().get()
+        ));
     }
     assert_eq!(dataset.read_i32().unwrap(), expected);
     drop(dataset);
@@ -148,7 +146,12 @@ fn creation_reuses_native_holes_and_preserves_survivors_and_chunk_records(
         .into_iter()
         .map(|chunk| {
             let mask = chunk.filter_mask().raw_bits();
-            (chunk.offset, chunk.address, chunk.storage_size, mask)
+            (
+                chunk.offset().to_vec(),
+                chunk.address().get(),
+                chunk.storage_size(),
+                mask,
+            )
         })
         .collect::<Vec<_>>();
     assert_eq!(
@@ -314,23 +317,28 @@ fn creation_preserves_sparse_slots_variable_filters_and_reuse_policy(
     let header = created.header_address().unwrap();
     let chunks = created.chunks().unwrap();
     assert_eq!(chunks.len(), 32);
-    let payload = chunks.iter().map(|chunk| chunk.storage_size).sum::<u64>();
+    let payload = chunks.iter().map(|chunk| chunk.storage_size()).sum::<u64>();
     assert!(
         available
             .iter()
             .all(|range| range.end - range.start < payload)
     );
     if transient {
-        assert!(chunks.iter().all(|chunk| chunk.address >= initial_size));
+        assert!(
+            chunks
+                .iter()
+                .all(|chunk| chunk.address().get() >= initial_size)
+        );
         assert!(pure.file_size() >= initial_size + payload);
     } else {
         assert!(chunks.iter().all(|chunk| available.iter().any(|range| {
-            range.start <= chunk.address && chunk.address + chunk.storage_size <= range.end
+            range.start <= chunk.address().get()
+                && chunk.address().get() + chunk.storage_size() <= range.end
         })));
     }
     let sizes = chunks
         .iter()
-        .map(|chunk| chunk.storage_size)
+        .map(|chunk| chunk.storage_size())
         .collect::<BTreeSet<_>>();
     assert!(sizes.len() >= 3, "{sizes:?}");
     let offsets = if rotated {
@@ -343,12 +351,13 @@ fn creation_preserves_sparse_slots_variable_filters_and_reuse_policy(
     assert_eq!(
         chunks
             .iter()
-            .map(|chunk| chunk.offset.clone())
+            .map(|chunk| chunk.offset().to_vec())
             .collect::<Vec<_>>(),
         offsets
     );
     for chunk in &chunks {
-        let partial = chunk.offset.last().copied().unwrap() == if rotated { 1_920 } else { 3_968 };
+        let partial =
+            chunk.offset().last().copied().unwrap() == if rotated { 1_920 } else { 3_968 };
         assert_eq!(chunk.filter_mask().raw_bits(), 0);
         assert_eq!(
             chunk
@@ -366,14 +375,14 @@ fn creation_preserves_sparse_slots_variable_filters_and_reuse_policy(
             ],
         );
         if partial {
-            assert_eq!(chunk.storage_size, 512);
+            assert_eq!(chunk.storage_size(), 512);
         }
     }
     let mut records = chunks
         .into_iter()
         .map(|chunk| {
             let mask = chunk.filter_mask().raw_bits();
-            (chunk.address, chunk.storage_size, mask)
+            (chunk.address().get(), chunk.storage_size(), mask)
         })
         .collect::<Vec<_>>();
     records.sort();

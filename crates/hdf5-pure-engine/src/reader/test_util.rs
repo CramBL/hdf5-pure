@@ -76,7 +76,7 @@ pub(in crate::reader) fn raw_extents(file: &File, path: &str) -> Vec<Range<u64>>
             .chunks()
             .unwrap()
             .into_iter()
-            .map(|chunk| chunk.address..chunk.address + chunk.storage_size)
+            .map(|chunk| chunk.address().get()..chunk.address().get() + chunk.storage_size())
             .collect(),
         _ => Vec::new(),
     }

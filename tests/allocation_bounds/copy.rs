@@ -234,10 +234,10 @@ fn assert_result(
     let bytes = fs::read(path).unwrap();
     assert_eq!(chunks.len(), 2);
     for (index, chunk) in chunks.into_iter().enumerate() {
-        assert_eq!(chunk.offset, [index as u64]);
-        assert_eq!(chunk.storage_size, 4);
+        assert_eq!(chunk.offset(), [index as u64]);
+        assert_eq!(chunk.storage_size(), 4);
         assert_eq!(chunk.filter_mask().raw_bits(), 0);
-        let at = usize::try_from(chunk.address).unwrap();
+        let at = usize::try_from(chunk.address().get()).unwrap();
         assert_eq!(&bytes[at..at + 4], &(index as u32 + 1).to_le_bytes());
     }
 }

@@ -69,17 +69,21 @@ fn fragmented_replacements_preserve_journals_and_uncertain_ownership(
     let file = File::open(&control).unwrap();
     let chunks = file.dataset("spacer0").unwrap().chunks().unwrap();
     assert_eq!(chunks.len(), 16);
-    assert!(chunks.iter().all(
-        |chunk| free.iter().any(|&(start, length)| start <= chunk.address
-            && chunk.address + chunk.storage_size <= start + length)
-    ));
+    assert!(chunks.iter().all(|chunk| {
+        free.iter().any(|&(start, length)| {
+            start <= chunk.address().get()
+                && chunk.address().get() + chunk.storage_size() <= start + length
+        })
+    }));
     assert!(free.iter().all(|&(_, length)| length < 4_096));
     assert_eq!(
         file.dataset("spacer0").unwrap().read_i32().unwrap(),
         values()
     );
     assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [53; 64]);
-    let journal = file.dataset("d").unwrap().chunks().unwrap()[0].address;
+    let journal = file.dataset("d").unwrap().chunks().unwrap()[0]
+        .address()
+        .get();
     file.close().unwrap();
     let claimed = owned_ranges(&control, "spacer0");
     let root = recording

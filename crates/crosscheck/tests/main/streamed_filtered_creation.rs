@@ -162,10 +162,10 @@ fn filtered_creation_matches_c_written_chunks_and_streaming_output(
     #[cfg(target_endian = "little")]
     let c_bytes = std::fs::read(&c_path).unwrap();
     for (actual, reference) in records.iter().zip(c_records) {
-        assert_eq!(actual.offset, reference.offset);
+        assert_eq!(actual.offset(), reference.offset());
         let unfiltered_partial_edge = edges == PartialEdgeFiltering::Skip
             && actual
-                .offset
+                .offset()
                 .iter()
                 .zip(shape)
                 .zip(chunk_shape)
@@ -179,16 +179,20 @@ fn filtered_creation_matches_c_written_chunks_and_streaming_output(
             unfiltered_partial_edge
         );
         if unfiltered_partial_edge {
-            assert_eq!(actual.storage_size, chunk_shape.iter().product::<u64>() * 4);
+            assert_eq!(
+                actual.storage_size(),
+                chunk_shape.iter().product::<u64>() * 4
+            );
         }
         assert_eq!(actual.filter_mask().raw_bits(), 0);
         assert_eq!(reference.filter_mask().raw_bits(), 0);
         #[cfg(target_endian = "little")]
         if !deflate || unfiltered_partial_edge {
-            let start = usize::try_from(actual.address).unwrap();
-            let end = start + usize::try_from(actual.storage_size).unwrap();
-            let reference_start = usize::try_from(reference.address).unwrap();
-            let reference_end = reference_start + usize::try_from(reference.storage_size).unwrap();
+            let start = usize::try_from(actual.address().get()).unwrap();
+            let end = start + usize::try_from(actual.storage_size()).unwrap();
+            let reference_start = usize::try_from(reference.address().get()).unwrap();
+            let reference_end =
+                reference_start + usize::try_from(reference.storage_size()).unwrap();
             assert_eq!(
                 &buffered[start..end],
                 &c_bytes[reference_start..reference_end]

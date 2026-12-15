@@ -977,7 +977,12 @@ impl Observation {
             .into_iter()
             .map(|chunk| {
                 let filter_mask = chunk.filter_mask().raw_bits();
-                (chunk.offset, chunk.address, chunk.storage_size, filter_mask)
+                (
+                    chunk.offset().to_vec(),
+                    chunk.address().get(),
+                    chunk.storage_size(),
+                    filter_mask,
+                )
             })
             .collect::<Vec<_>>();
         chunks.sort_unstable();

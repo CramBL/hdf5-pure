@@ -5746,10 +5746,10 @@ mod tests {
             .unwrap()
             .into_iter()
             .map(|chunk| {
-                let at = chunk.address.to_usize().unwrap();
-                let end = at + chunk.storage_size.to_usize().unwrap();
+                let at = chunk.address().get().to_usize().unwrap();
+                let end = at + chunk.storage_size().to_usize().unwrap();
                 let filter_mask = chunk.filter_mask().raw_bits();
-                (chunk.offset, filter_mask, data[at..end].to_vec())
+                (chunk.offset().to_vec(), filter_mask, data[at..end].to_vec())
             })
             .collect()
     }

@@ -50,7 +50,7 @@ fn array_descriptors_read_metadata_before_fetching_each_payload_once(
                 .chunks()
                 .unwrap()
                 .into_iter()
-                .map(|chunk| (chunk.address, chunk.storage_size as usize))
+                .map(|chunk| (chunk.address().get(), chunk.storage_size() as usize))
         })
         .collect();
     assert_eq!(payload.len(), 12);

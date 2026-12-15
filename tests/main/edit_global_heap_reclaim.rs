@@ -783,7 +783,8 @@ fn an_unreadable_chunk_of_the_deleted_dataset_keeps_every_collection() {
         .unwrap()[0]
         .clone();
     let mut bytes = std::fs::read(&path).unwrap();
-    bytes[chunk.address as usize..(chunk.address + chunk.storage_size) as usize].fill(0xff);
+    bytes[chunk.address().get() as usize..(chunk.address().get() + chunk.storage_size()) as usize]
+        .fill(0xff);
     std::fs::write(&path, bytes).unwrap();
     let file = File::open_rw(&path).unwrap();
 

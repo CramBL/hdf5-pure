@@ -82,7 +82,7 @@ fn fragmented_creation_uses_original_holes_and_accounts_for_metadata_growth(
     file.commit().unwrap();
     let chunks = dataset.chunks().unwrap();
     assert_eq!(chunks.len(), chunk_holes::APPENDED_CHUNKS);
-    let encoded_payload = chunks.iter().map(|chunk| chunk.storage_size).sum::<u64>();
+    let encoded_payload = chunks.iter().map(|chunk| chunk.storage_size()).sum::<u64>();
     assert!(
         available
             .iter()
@@ -90,8 +90,10 @@ fn fragmented_creation_uses_original_holes_and_accounts_for_metadata_growth(
     );
     for chunk in &chunks {
         assert!(
-            available.iter().any(|hole| hole.start <= chunk.address
-                && chunk.address + chunk.storage_size <= hole.end),
+            available
+                .iter()
+                .any(|hole| hole.start <= chunk.address().get()
+                    && chunk.address().get() + chunk.storage_size() <= hole.end),
             "{chunk:?}, {holes:?}, {available:?}"
         );
     }
@@ -111,9 +113,14 @@ fn fragmented_creation_uses_original_holes_and_accounts_for_metadata_growth(
         .unwrap();
     assert!(index.len() >= 2);
     for span in &index {
-        assert!(chunks.iter().all(|chunk| chunk.address + chunk.storage_size
-            <= span.start().get()
-            || span.end().get() <= chunk.address));
+        assert!(
+            chunks
+                .iter()
+                .all(
+                    |chunk| chunk.address().get() + chunk.storage_size() <= span.start().get()
+                        || span.end().get() <= chunk.address().get()
+                )
+        );
     }
     if matches!(strategy, PersistedStrategy::Page) {
         for span in &index {
@@ -123,9 +130,9 @@ fn fragmented_creation_uses_original_holes_and_accounts_for_metadata_growth(
             } else {
                 start % 4_096 == 0
             });
-            assert!(chunks.iter().all(|chunk| chunk.address / 4_096
+            assert!(chunks.iter().all(|chunk| chunk.address().get() / 4_096
                 > (span.end().get() - 1) / 4_096
-                || (chunk.address + chunk.storage_size - 1) / 4_096 < start / 4_096));
+                || (chunk.address().get() + chunk.storage_size() - 1) / 4_096 < start / 4_096));
         }
     }
     let SpaceOwnership {

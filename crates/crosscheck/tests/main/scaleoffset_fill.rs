@@ -363,12 +363,12 @@ fn raw_chunks(path: &std::path::Path) -> Vec<Vec<u8>> {
     let f = hdf5_pure::File::open(path).unwrap();
     let ds = f.dataset("col").unwrap();
     let mut chunks = ds.chunks().unwrap();
-    chunks.sort_by_key(|c| c.offset.clone());
+    chunks.sort_by_key(|c| c.offset().to_vec());
     chunks
         .iter()
         .map(|c| {
-            let start = usize::try_from(c.address).unwrap();
-            let len = usize::try_from(c.storage_size).unwrap();
+            let start = usize::try_from(c.address().get()).unwrap();
+            let len = usize::try_from(c.storage_size()).unwrap();
             bytes[start..start + len].to_vec()
         })
         .collect()
@@ -739,7 +739,7 @@ fn first_chunk_header(path: &std::path::Path) -> Vec<u8> {
     let f = hdf5_pure::File::open(path).unwrap();
     let ds = f.dataset("col").unwrap();
     let c = &ds.chunks().unwrap()[0];
-    let s = usize::try_from(c.address).unwrap();
+    let s = usize::try_from(c.address().get()).unwrap();
     bytes[s..s + 21].to_vec()
 }
 

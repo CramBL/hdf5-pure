@@ -1749,8 +1749,10 @@ fn deleted_chunk_index_is_freed_into_a_raw_manager() {
             .chunks()
             .unwrap()
             .iter()
-            .filter(|c| c.storage_size > 0)
-            .flat_map(|c| (c.address / page)..=((c.address + c.storage_size - 1) / page))
+            .filter(|c| c.storage_size() > 0)
+            .flat_map(|c| {
+                (c.address().get() / page)..=((c.address().get() + c.storage_size() - 1) / page)
+            })
             .collect();
         pages.sort_unstable();
         pages.dedup();

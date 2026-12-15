@@ -148,7 +148,7 @@ fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
     let file = open();
     let base = fs::read(&path).unwrap();
     let root = file.superblock().root_group_address();
-    let tail = file.dataset("values").unwrap().chunks().unwrap()[1].address;
+    let tail = file.dataset("values").unwrap().chunks().unwrap()[1].address();
     let appended: Vec<i32> = (6..29).collect();
     disk_log::start();
     file.dataset("values").unwrap().append(&appended).unwrap();
@@ -176,7 +176,7 @@ fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
         assert!(end == 6 || end == 29, "{expected:?}");
         assert_eq!(expected, (0..end).collect::<Vec<_>>());
         let live = dataset.chunks().unwrap();
-        saw_replacement |= end == 6 && live[1].address != tail;
+        saw_replacement |= end == 6 && live[1].address() != tail;
         saw_completed |= end == 29;
 
         fs::write(&path, &fixture).unwrap();
@@ -242,7 +242,7 @@ fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
 }
 
 fn chunk_range(chunk: &crate::Chunk) -> AddressRange<PhysicalAddress> {
-    AddressRange::new(PhysicalAddress::new(chunk.address), chunk.storage_size).unwrap()
+    AddressRange::new(chunk.address(), chunk.storage_size()).unwrap()
 }
 
 #[rstest]

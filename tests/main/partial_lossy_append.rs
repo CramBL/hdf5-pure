@@ -41,9 +41,9 @@ fn unfiltered_lossy_tails_grow_and_filter_when_complete(
         let chunks = dataset.chunks().unwrap();
         assert_eq!(chunks.len(), 2);
         assert_eq!(chunks[0].filter_mask().raw_bits(), 0);
-        assert_ne!(chunks[0].storage_size, 32);
+        assert_ne!(chunks[0].storage_size(), 32);
         assert_eq!(
-            (chunks[1].storage_size, chunks[1].filter_mask().raw_bits()),
+            (chunks[1].storage_size(), chunks[1].filter_mask().raw_bits()),
             (32, 0)
         );
         committed = dataset.read_f64().unwrap();
@@ -166,7 +166,7 @@ fn filtered_lossy_tails_reencode_after_reopening_with_explicit_options(
     assert_eq!(chunks.len(), 2);
     assert_eq!(chunks[0], completed);
     assert_eq!(chunks[1].filter_mask().raw_bits(), 0);
-    assert_ne!(chunks[1].storage_size, 32);
+    assert_ne!(chunks[1].storage_size(), 32);
 }
 
 #[rstest]
@@ -694,7 +694,7 @@ fn assert_raw_tail(dataset: &Dataset, expected: &[f64]) {
     let chunks = dataset.chunks().unwrap();
     assert_eq!(chunks.len(), 1);
     assert_eq!(
-        (chunks[0].storage_size, chunks[0].filter_mask().raw_bits()),
+        (chunks[0].storage_size(), chunks[0].filter_mask().raw_bits()),
         (32, 0)
     );
 }
@@ -820,7 +820,7 @@ fn an_owned_appender_preserves_unfiltered_partial_edges_until_complete() {
     let chunks = observer.chunks().unwrap();
     assert_eq!(chunks.len(), 2);
     assert_eq!(
-        (chunks[1].storage_size, chunks[1].filter_mask().raw_bits()),
+        (chunks[1].storage_size(), chunks[1].filter_mask().raw_bits()),
         (32, 0)
     );
     assert_eq!(

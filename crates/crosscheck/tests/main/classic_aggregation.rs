@@ -667,7 +667,7 @@ fn libhdf5_fsm_file_reuses_deleted_storage_before_aggregate_spare(
     assert!(free_start <= address.get() && address.get() + size <= free_start + free_size);
     let before_chunks = file.dataset("values").unwrap().chunks().unwrap();
     assert_eq!(before_chunks.len(), 1);
-    assert_eq!(before_chunks[0].storage_size, 4);
+    assert_eq!(before_chunks[0].storage_size(), 4);
     let reusable = file
         .reusable_free_sections()
         .unwrap()
@@ -688,7 +688,14 @@ fn libhdf5_fsm_file_reuses_deleted_storage_before_aggregate_spare(
     let allocated = chunks
         .iter()
         .filter(|chunk| !before_chunks.contains(chunk))
-        .map(|chunk| chunk.address..chunk.address.checked_add(chunk.storage_size).unwrap())
+        .map(|chunk| {
+            chunk.address().get()
+                ..chunk
+                    .address()
+                    .get()
+                    .checked_add(chunk.storage_size())
+                    .unwrap()
+        })
         .collect::<Vec<_>>();
     assert_eq!(allocated.len(), 256);
     assert_eq!(

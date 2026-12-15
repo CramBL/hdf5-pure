@@ -232,11 +232,13 @@ let appendable = ds.is_chunked()
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-[`Dataset::chunks`](crate::Dataset::chunks) retains each chunk's originating pipeline.
-Use [`Chunk::filters`](crate::Chunk::filters) to inspect applied, skipped, and bypassed
-filters in application order. Skip bits refer to positions in that order, independently of
-filter identifiers. A partial edge chunk stored unfiltered bypasses every filter even when its
-recorded mask is zero.
+[`Dataset::chunks`](crate::Dataset::chunks) returns each allocated [`Chunk`](crate::Chunk) with
+its originating pipeline. Read a chunk's coordinates, file location, and stored byte count through
+[`Chunk::offset`](crate::Chunk::offset), [`Chunk::address`](crate::Chunk::address), and
+[`Chunk::storage_size`](crate::Chunk::storage_size). Use [`Chunk::filters`](crate::Chunk::filters)
+to inspect applied, skipped, and bypassed filters in application order. Skip bits refer to
+positions in that order, independently of filter identifiers. A partial edge chunk stored
+unfiltered bypasses every filter even when its recorded mask is zero.
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -249,6 +251,12 @@ use hdf5_pure::{File, FilterDisposition};
 
 let dataset = File::open(&path)?.dataset("samples")?;
 for chunk in dataset.chunks()? {
+    println!(
+        "chunk {:?}: {} bytes at 0x{:x}",
+        chunk.offset(),
+        chunk.storage_size(),
+        chunk.address().get(),
+    );
     for (filter, disposition) in chunk.filters().dispositions() {
         match disposition {
             FilterDisposition::Applied => println!("{:?} applied", filter.id()),
@@ -260,8 +268,9 @@ for chunk in dataset.chunks()? {
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-[`ChunkFilterView::filter`](crate::ChunkFilterView::filter) returns `None` for a position
-outside the pipeline. [`Chunk::filter_mask`](crate::Chunk::filter_mask) and
+[`ChunkFilterView`](crate::ChunkFilterView) implements `Copy`, and its inspection methods take
+`self` by value. [`ChunkFilterView::filter`](crate::ChunkFilterView::filter) returns `None` for a
+position outside the pipeline. [`Chunk::filter_mask`](crate::Chunk::filter_mask) and
 [`FilterMask::raw_bits`](crate::FilterMask::raw_bits) expose the recorded mask for low-level
 inspection. Bits outside the pipeline are preserved and ignored during decoding, and are
 available separately through

@@ -185,9 +185,9 @@ pub fn pure_chunks(file: &File) -> Vec<Chunk> {
         .map(|chunk| {
             let filter_mask = chunk.filter_mask().raw_bits();
             Chunk {
-                offset: chunk.offset,
-                address: chunk.address,
-                size: chunk.storage_size,
+                offset: chunk.offset().to_vec(),
+                address: chunk.address().get(),
+                size: chunk.storage_size(),
                 filter_mask,
             }
         })

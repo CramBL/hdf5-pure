@@ -219,7 +219,7 @@ fn verify(src: &Path, dst: &Path, subtrees: usize) -> Result<(), Box<dyn StdErro
             let after_chunks = after.chunks()?;
             assert_eq!(after_chunks.len(), before_chunks.len());
             for (before, after) in before_chunks.iter().zip(&after_chunks) {
-                assert_eq!(after.offset, before.offset);
+                assert_eq!(after.offset(), before.offset());
                 assert_eq!(after.filter_mask(), before.filter_mask());
                 assert_eq!(
                     chunk_bytes(&mut output_bytes, after)?,
@@ -232,8 +232,8 @@ fn verify(src: &Path, dst: &Path, subtrees: usize) -> Result<(), Box<dyn StdErro
 }
 
 fn chunk_bytes(file: &mut FsFile, chunk: &Chunk) -> Result<Vec<u8>, Box<dyn StdError>> {
-    file.seek(SeekFrom::Start(chunk.address))?;
-    let mut bytes = vec![0; usize::try_from(chunk.storage_size)?];
+    file.seek(SeekFrom::Start(chunk.address().get()))?;
+    let mut bytes = vec![0; usize::try_from(chunk.storage_size())?];
     file.read_exact(&mut bytes)?;
     Ok(bytes)
 }

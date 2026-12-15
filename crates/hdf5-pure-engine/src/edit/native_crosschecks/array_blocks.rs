@@ -325,7 +325,7 @@ fn contiguous_creation_preserves_native_values_and_physical_records(
         .chunks()
         .unwrap()
         .into_iter()
-        .map(|chunk| chunk.offset)
+        .map(|chunk| chunk.offset().to_vec())
         .collect();
     coordinates.sort();
     assert_eq!(coordinates, creation.coordinates());
@@ -354,7 +354,7 @@ fn contiguous_creation_preserves_native_values_and_physical_records(
         .into_iter()
         .map(|chunk| {
             let mask = chunk.filter_mask().raw_bits();
-            (chunk.address, chunk.storage_size, mask)
+            (chunk.address().get(), chunk.storage_size(), mask)
         })
         .collect();
     chunks.sort_unstable();
@@ -435,15 +435,18 @@ fn staged_creations_keep_native_array_blocks_in_metadata_pages(
     native.close().unwrap();
     let pure = File::open(&path).unwrap();
     let records = pure.dataset("d").unwrap().chunks().unwrap();
-    let mut coordinates: Vec<_> = records.iter().map(|chunk| chunk.offset.clone()).collect();
+    let mut coordinates: Vec<_> = records
+        .iter()
+        .map(|chunk| chunk.offset().to_vec())
+        .collect();
     coordinates.sort();
     assert_eq!(coordinates, creation.coordinates());
     let mut chunks: Vec<_> = records
         .iter()
         .map(|chunk| {
             (
-                chunk.address,
-                chunk.storage_size,
+                chunk.address().get(),
+                chunk.storage_size(),
                 chunk.filter_mask().raw_bits(),
             )
         })
@@ -483,15 +486,15 @@ fn native_written_rotated_arrays_preserve_values_and_physical_records(#[case] ma
         [11, 12, 13, 14]
     );
     let chunks = pure.dataset("d").unwrap().chunks().unwrap();
-    let mut logical: Vec<_> = chunks.iter().map(|chunk| chunk.offset.clone()).collect();
+    let mut logical: Vec<_> = chunks.iter().map(|chunk| chunk.offset().to_vec()).collect();
     logical.sort();
     assert_eq!(logical, [vec![0, 0], vec![0, 1], vec![1, 0], vec![1, 1]]);
     let mut expected: Vec<_> = chunks
         .iter()
         .map(|chunk| {
             (
-                chunk.address,
-                chunk.storage_size,
+                chunk.address().get(),
+                chunk.storage_size(),
                 chunk.filter_mask().raw_bits(),
             )
         })
@@ -599,8 +602,10 @@ fn copied_and_replaced_native_arrays_use_complete_metadata_blocks(
         assert!(
             old_records
                 .iter()
-                .all(|old| record.address + record.storage_size <= old.address
-                    || old.address + old.storage_size <= record.address)
+                .all(
+                    |old| record.address().get() + record.storage_size() <= old.address().get()
+                        || old.address().get() + old.storage_size() <= record.address().get()
+                )
         );
     }
     drop(dataset);
@@ -650,8 +655,8 @@ fn copied_and_replaced_native_arrays_use_complete_metadata_blocks(
         .iter()
         .map(|record| {
             (
-                record.address,
-                record.storage_size,
+                record.address().get(),
+                record.storage_size(),
                 record.filter_mask().raw_bits(),
             )
         })
@@ -724,10 +729,10 @@ fn encoded_provider_chunks(path: &Path, name: &str) -> Vec<(Vec<u64>, u32, Vec<u
     let mut chunks: Vec<_> = records
         .into_iter()
         .map(|record| {
-            let start = usize::try_from(record.address).unwrap();
-            let end = usize::try_from(record.address + record.storage_size).unwrap();
+            let start = usize::try_from(record.address().get()).unwrap();
+            let end = usize::try_from(record.address().get() + record.storage_size()).unwrap();
             let mask = record.filter_mask().raw_bits();
-            (record.offset, mask, bytes[start..end].to_vec())
+            (record.offset().to_vec(), mask, bytes[start..end].to_vec())
         })
         .collect();
     chunks.sort();

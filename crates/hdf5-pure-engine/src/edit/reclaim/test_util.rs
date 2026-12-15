@@ -117,11 +117,7 @@ pub(crate) fn storage_snapshot(
                         fixture
                             .raw
                             .extend(dataset.chunks().unwrap().into_iter().map(|chunk| {
-                                AddressRange::new(
-                                    PhysicalAddress::new(chunk.address),
-                                    chunk.storage_size,
-                                )
-                                .unwrap()
+                                AddressRange::new(chunk.address(), chunk.storage_size()).unwrap()
                             }));
                     }
                     _ => {}

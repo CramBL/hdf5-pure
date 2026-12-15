@@ -251,8 +251,8 @@ fn c_file(path: &std::path::Path, low: LibraryVersion, high: LibraryVersion) -> 
 /// absolute file offset and `storage_size` is exact.
 fn chunk_i32_at(path: &std::path::Path, chunk: &Chunk) -> Vec<i32> {
     let bytes = std::fs::read(path).unwrap();
-    let start = chunk.address as usize;
-    let end = start + chunk.storage_size as usize;
+    let start = chunk.address().get() as usize;
+    let end = start + chunk.storage_size() as usize;
     bytes[start..end]
         .as_chunks::<4>()
         .0
@@ -373,9 +373,9 @@ fn c_fixed_array_addresses_are_absolute() {
 
     let mut chunks = ds.chunks().unwrap();
     assert_eq!(chunks.len(), 2);
-    chunks.sort_by_key(|c| c.offset.clone());
-    assert_eq!(chunks[0].offset, vec![0]);
-    assert_eq!(chunks[1].offset, vec![4]);
+    chunks.sort_by_key(|c| c.offset().to_vec());
+    assert_eq!(chunks[0].offset(), &[0]);
+    assert_eq!(chunks[1].offset(), &[4]);
     // Seek to each reported address in the raw file and decode: proves the
     // addresses are absolute file offsets and storage_size is exact.
     assert_eq!(chunk_i32_at(&path, &chunks[0]), vec![0, 1, 2, 3]);
@@ -407,7 +407,7 @@ fn c_extensible_array_supports_append() {
 
     let mut chunks = ds.chunks().unwrap();
     assert_eq!(chunks.len(), 2);
-    chunks.sort_by_key(|c| c.offset.clone());
+    chunks.sort_by_key(|c| c.offset().to_vec());
     assert_eq!(chunk_i32_at(&path, &chunks[0]), vec![0, 1, 2, 3]);
     assert_eq!(chunk_i32_at(&path, &chunks[1]), vec![4, 5, 6, 7]);
 }
@@ -439,7 +439,7 @@ fn c_legacy_btree_v1_classifies_and_reads() {
 
     let mut chunks = ds.chunks().unwrap();
     assert_eq!(chunks.len(), 2);
-    chunks.sort_by_key(|c| c.offset.clone());
+    chunks.sort_by_key(|c| c.offset().to_vec());
     assert_eq!(chunk_i32_at(&path, &chunks[0]), vec![0, 1, 2, 3]);
     assert_eq!(chunk_i32_at(&path, &chunks[1]), vec![4, 5, 6, 7]);
     // Pure whole-dataset read agrees with the reference library.
@@ -558,15 +558,15 @@ fn c_btree_v2_unfiltered_enumerates_multi_level_tree() {
 
     let mut chunks = ds.chunks().unwrap();
     assert_eq!(chunks.len(), 144);
-    chunks.sort_by_key(|chunk| chunk.offset.clone());
+    chunks.sort_by_key(|chunk| chunk.offset().to_vec());
     assert!(
         chunks
             .iter()
-            .all(|chunk| chunk.storage_size == 16 && chunk.filter_mask().raw_bits() == 0)
+            .all(|chunk| chunk.storage_size() == 16 && chunk.filter_mask().raw_bits() == 0)
     );
-    assert_eq!(chunks[0].offset, vec![0, 0]);
+    assert_eq!(chunks[0].offset(), &[0, 0]);
     assert_eq!(chunk_i32_at(&path, &chunks[0]), vec![0, 1, 24, 25]);
-    assert_eq!(chunks[143].offset, vec![22, 22]);
+    assert_eq!(chunks[143].offset(), &[22, 22]);
     assert_eq!(chunk_i32_at(&path, &chunks[143]), vec![550, 551, 574, 575]);
     assert_eq!(
         ds.read_i32().unwrap(),
@@ -607,7 +607,7 @@ fn c_btree_v2_filtered_reads_type_11_records() {
     assert!(
         chunks
             .iter()
-            .all(|chunk| chunk.storage_size > 0 && chunk.storage_size < 4 * 4 * 4)
+            .all(|chunk| chunk.storage_size() > 0 && chunk.storage_size() < 4 * 4 * 4)
     );
     assert_eq!(ds.read_i32().unwrap(), values);
     assert_eq!(

@@ -235,19 +235,17 @@ impl Fixture {
         assert!(
             chunks
                 .iter()
-                .all(|chunk| chunk.storage_size == chain.chunk_bytes())
+                .all(|chunk| chunk.storage_size() == chain.chunk_bytes())
         );
-        assert!(
-            chunks
-                .windows(2)
-                .all(|pair| pair[0].address + pair[0].storage_size == pair[1].address)
-        );
-        let first = chunks[0].address;
+        assert!(chunks.windows(2).all(
+            |pair| pair[0].address().get() + pair[0].storage_size() == pair[1].address().get()
+        ));
+        let first = chunks[0].address().get();
         let last = chunks.last().unwrap();
-        let end = last.address + last.storage_size;
+        let end = last.address().get() + last.storage_size();
         let mut expected_reclaimed = chunks
             .into_iter()
-            .map(|chunk| Interval::new(chunk.address, chunk.storage_size).unwrap())
+            .map(|chunk| Interval::new(chunk.address().get(), chunk.storage_size()).unwrap())
             .collect::<Vec<_>>();
         let keep = file_space::contiguous_extent(&file, "keep");
         let seed = match origin {

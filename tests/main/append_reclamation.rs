@@ -90,7 +90,7 @@ fn buffered_flush_modes_retire_replaced_tails(#[case] owned: bool) {
         assert_eq!(appender.buffered_elements(), 19);
         appender.flush().unwrap();
         let predecessor = current_tail(&file);
-        assert_eq!(predecessor.offset, [512]);
+        assert_eq!(predecessor.offset(), [512]);
         assert_eq!(file.dataset("d").unwrap().shape().unwrap(), [531]);
         appender.append(&[4.0_f64; 7]).unwrap();
         appender.finish().unwrap();
@@ -107,7 +107,7 @@ fn buffered_flush_modes_retire_replaced_tails(#[case] owned: bool) {
         assert_eq!(appender.buffered_elements(), 19);
         appender.flush().unwrap();
         let predecessor = current_tail(&file);
-        assert_eq!(predecessor.offset, [512]);
+        assert_eq!(predecessor.offset(), [512]);
         assert_eq!(file.dataset("d").unwrap().shape().unwrap(), [531]);
         appender.append(&[4.0_f64; 7]).unwrap();
         appender.finish().unwrap();
@@ -157,8 +157,8 @@ fn page_buffered_replacements_survive_sync_and_reopen() {
     for chunk in chunks {
         for section in sections.sections() {
             assert!(
-                chunk.address + chunk.storage_size <= section.address().get()
-                    || section.end_address().get() <= chunk.address
+                chunk.address().get() + chunk.storage_size() <= section.address().get()
+                    || section.end_address().get() <= chunk.address().get()
             );
         }
     }
@@ -175,11 +175,14 @@ fn assert_retired_chunk_is_reusable(file: &File, predecessor: &Chunk) {
             .unwrap()
             .sections()
             .iter()
-            .any(|section| section.address().get() <= predecessor.address
-                && predecessor.address + predecessor.storage_size <= section.end_address().get()),
+            .any(
+                |section| section.address().get() <= predecessor.address().get()
+                    && predecessor.address().get() + predecessor.storage_size()
+                        <= section.end_address().get()
+            ),
         "predecessor {}..{} is unavailable",
-        predecessor.address,
-        predecessor.address + predecessor.storage_size
+        predecessor.address().get(),
+        predecessor.address().get() + predecessor.storage_size()
     );
 }
 

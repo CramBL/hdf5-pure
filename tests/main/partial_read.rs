@@ -953,16 +953,16 @@ fn region_reads_fetch_only_intersecting_payload(#[case] chunked: bool) {
         let chunks = dataset.chunks().unwrap();
         let selected = chunks
             .iter()
-            .find(|chunk| chunk.offset == [16, 40])
+            .find(|chunk| chunk.offset() == [16, 40])
             .unwrap();
         (
             vec![(
-                selected.address,
-                usize::try_from(selected.storage_size).unwrap(),
+                selected.address().get(),
+                usize::try_from(selected.storage_size()).unwrap(),
             )],
             chunks
                 .into_iter()
-                .map(|chunk| chunk.address..chunk.address + chunk.storage_size)
+                .map(|chunk| chunk.address().get()..chunk.address().get() + chunk.storage_size())
                 .collect::<Vec<_>>(),
         )
     } else {

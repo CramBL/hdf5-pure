@@ -566,8 +566,8 @@ fn chunk_edge_padding_is_zeroed_under_fill_time_never() {
     assert_eq!(default_ds.fill_value::<i32>().unwrap(), Some(99));
     let default_chunks = default_ds.chunks().unwrap();
     let default_c1 = &default_chunks[1];
-    let default_raw = &bytes
-        [default_c1.address as usize..(default_c1.address + default_c1.storage_size) as usize];
+    let default_raw = &bytes[default_c1.address().get() as usize
+        ..(default_c1.address().get() + default_c1.storage_size()) as usize];
     assert_eq!(
         default_raw,
         &[5, 0, 0, 0, 99, 0, 0, 0, 99, 0, 0, 0, 99, 0, 0, 0]
@@ -577,8 +577,8 @@ fn chunk_edge_padding_is_zeroed_under_fill_time_never() {
     assert_eq!(never_ds.fill_value::<i32>().unwrap(), Some(99));
     let never_chunks = never_ds.chunks().unwrap();
     let never_c1 = &never_chunks[1];
-    let never_raw =
-        &bytes[never_c1.address as usize..(never_c1.address + never_c1.storage_size) as usize];
+    let never_raw = &bytes[never_c1.address().get() as usize
+        ..(never_c1.address().get() + never_c1.storage_size()) as usize];
     assert_eq!(never_raw, &[5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 }
 

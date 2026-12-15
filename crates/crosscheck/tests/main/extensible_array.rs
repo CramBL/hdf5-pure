@@ -377,11 +377,11 @@ fn nondefault_geometry_round_trips_through_rust_append_and_c_mutation(
     let indexed = dataset.chunks().unwrap();
     assert_eq!(indexed.len(), final_len);
     for (slot, address, size, mask) in chunks {
-        assert_eq!(indexed[slot].offset, [u64::try_from(slot).unwrap()]);
+        assert_eq!(indexed[slot].offset(), [u64::try_from(slot).unwrap()]);
         assert_eq!(
             (
-                indexed[slot].address,
-                indexed[slot].storage_size,
+                indexed[slot].address().get(),
+                indexed[slot].storage_size(),
                 indexed[slot].filter_mask().raw_bits()
             ),
             (address, size, mask)

@@ -64,7 +64,7 @@ fn complete_c_chunks_and_absent_storage_read_with_nonzero_fill(
     assert_eq!(dataset.read_i32().unwrap(), values);
     assert!(dataset.chunk_cache_stats().hits() > before.hits());
     if unfiltered_partial_edges || !filtered {
-        assert_eq!(dataset.chunks().unwrap().last().unwrap().storage_size, 16);
+        assert_eq!(dataset.chunks().unwrap().last().unwrap().storage_size(), 16);
     }
     let absent = file.dataset("absent").unwrap();
     assert_eq!(absent.read_i32().unwrap(), [17; 10]);

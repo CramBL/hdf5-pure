@@ -1261,7 +1261,7 @@ fn resident_whole_reads_borrow_large_unfiltered_chunks(
     assert_eq!(
         chunks
             .iter()
-            .map(|chunk| chunk.storage_size)
+            .map(|chunk| chunk.storage_size())
             .collect::<Vec<_>>(),
         vec![CHUNK_ELEMENTS * 4; 2]
     );

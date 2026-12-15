@@ -171,7 +171,7 @@ fn repack_rebuilds_a_native_persistent_page_files_allocation_policy(
                     .chunks()
                     .unwrap()
                     .iter()
-                    .any(|chunk| { chunk.address % expected.page_size().get() != 0 })
+                    .any(|chunk| { chunk.address().get() % expected.page_size().get() != 0 })
             );
         }
     }
@@ -271,14 +271,18 @@ fn encoded_chunks(path: &Path, dataset_path: &str) -> Vec<(Vec<u64>, u32, Vec<u8
     let file = File::open(path).unwrap();
     let dataset = file.dataset(dataset_path).unwrap();
     let mut chunks = dataset.chunks().unwrap();
-    chunks.sort_by(|left, right| left.offset.cmp(&right.offset));
+    chunks.sort_by(|left, right| left.offset().cmp(right.offset()));
     chunks
         .into_iter()
         .map(|chunk| {
-            let start = usize::try_from(chunk.address).unwrap();
-            let length = usize::try_from(chunk.storage_size).unwrap();
+            let start = usize::try_from(chunk.address().get()).unwrap();
+            let length = usize::try_from(chunk.storage_size()).unwrap();
             let mask = chunk.filter_mask().raw_bits();
-            (chunk.offset, mask, bytes[start..start + length].to_vec())
+            (
+                chunk.offset().to_vec(),
+                mask,
+                bytes[start..start + length].to_vec(),
+            )
         })
         .collect()
 }

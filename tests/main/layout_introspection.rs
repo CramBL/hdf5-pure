@@ -111,7 +111,12 @@ fn open(f: &File, name: &str) -> Dataset {
 
 /// Chunk offsets returned by `chunks()`, sorted for order-independent asserts.
 fn sorted_offsets(ds: &Dataset) -> Vec<Vec<u64>> {
-    let mut offs: Vec<Vec<u64>> = ds.chunks().unwrap().into_iter().map(|c| c.offset).collect();
+    let mut offs: Vec<Vec<u64>> = ds
+        .chunks()
+        .unwrap()
+        .into_iter()
+        .map(|c| c.offset().to_vec())
+        .collect();
     offs.sort();
     offs
 }
@@ -185,10 +190,14 @@ fn chunked_single_chunk() {
 
     let chunks = ds.chunks().unwrap();
     assert_eq!(chunks.len(), 1);
-    assert_eq!(chunks[0].offset, vec![0]);
-    assert_eq!(chunks[0].storage_size, 8 * 4, "unfiltered chunk byte size");
+    assert_eq!(chunks[0].offset(), &[0]);
+    assert_eq!(
+        chunks[0].storage_size(),
+        8 * 4,
+        "unfiltered chunk byte size"
+    );
     assert_eq!(chunks[0].filter_mask().raw_bits(), 0);
-    assert!(chunks[0].address != 0);
+    assert!(chunks[0].address().get() != 0);
     drop(ds);
     f.close().unwrap();
     dir.close().unwrap();
@@ -224,12 +233,12 @@ fn chunked_fixed_array() {
     assert_eq!(chunks.len(), 2);
     assert_eq!(sorted_offsets(&ds), vec![vec![0], vec![4]]);
     for c in &chunks {
-        assert_eq!(c.storage_size, 4 * 4);
+        assert_eq!(c.storage_size(), 4 * 4);
         assert_eq!(c.filter_mask().raw_bits(), 0);
-        assert!(c.address != 0);
+        assert!(c.address().get() != 0);
     }
     // Distinct chunk addresses.
-    assert_ne!(chunks[0].address, chunks[1].address);
+    assert_ne!(chunks[0].address(), chunks[1].address());
     drop(ds);
     f.close().unwrap();
     dir.close().unwrap();
@@ -261,17 +270,17 @@ fn chunk_addresses_of_a_userblock_file_are_absolute() {
     assert_eq!(chunks.len(), 2);
     for c in &chunks {
         assert!(
-            c.address >= USERBLOCK,
+            c.address().get() >= USERBLOCK,
             "a chunk cannot lie inside the userblock: {c:?}"
         );
-        let start = usize::try_from(c.address).unwrap();
-        let stored: Vec<i32> = bytes[start..start + usize::try_from(c.storage_size).unwrap()]
+        let start = usize::try_from(c.address().get()).unwrap();
+        let stored: Vec<i32> = bytes[start..start + usize::try_from(c.storage_size()).unwrap()]
             .as_chunks::<4>()
             .0
             .iter()
             .map(|b| i32::from_le_bytes(*b))
             .collect();
-        let first = usize::try_from(c.offset[0]).unwrap();
+        let first = usize::try_from(c.offset()[0]).unwrap();
         assert_eq!(
             stored,
             values[first..first + CHUNK_ELEMS],
@@ -345,7 +354,7 @@ fn deflate_pipeline_details() {
     );
 
     for c in ds.chunks().unwrap() {
-        assert!(c.storage_size > 0);
+        assert!(c.storage_size() > 0);
         assert_eq!(
             c.filter_mask().raw_bits(),
             0,
@@ -777,4 +786,48 @@ fn staged_datasets_report_consistent_layout_chunk_shape_and_chunk_index() {
     );
     reopened.close().unwrap();
     dir.close().unwrap();
+}
+
+#[test]
+fn chunk_getters_and_filter_view_cover_inline_and_five_dimensional_datasets() {
+    let mut builder = FileBuilder::new();
+    let values_5d: Vec<i32> = (0..32).collect();
+    builder
+        .create_dataset("d2")
+        .with_i32_data(&[1, 2, 3, 4, 5, 6, 7, 8])
+        .with_shape(&[2, 4])
+        .with_chunks(&[1, 2])
+        .with_deflate(DeflateLevel::Six);
+    builder
+        .create_dataset("d5")
+        .with_i32_data(&values_5d)
+        .with_shape(&[2, 2, 2, 2, 2])
+        .with_chunks(&[1, 2, 2, 2, 2])
+        .with_deflate(DeflateLevel::Six);
+
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+
+    let mut chunks_2d = file.dataset("d2").unwrap().chunks().unwrap();
+    chunks_2d.sort_by(|a, b| a.offset().cmp(b.offset()));
+    assert_eq!(
+        chunks_2d.iter().map(|c| c.offset()).collect::<Vec<_>>(),
+        vec![&[0, 0][..], &[0, 2], &[1, 0], &[1, 2]]
+    );
+    assert_eq!(chunks_2d[0].filters(), chunks_2d[1].filters());
+    assert!(!chunks_2d[0].filters().bypasses_pipeline());
+    assert_eq!(chunks_2d[0].filters().uninterpreted_bits(), 0);
+    let (filter, disposition) = chunks_2d[0].filters().filter(0).unwrap();
+    assert_eq!(filter.id(), FilterId::Deflate);
+    assert_eq!(disposition, FilterDisposition::Applied);
+
+    let mut chunks_5d = file.dataset("d5").unwrap().chunks().unwrap();
+    chunks_5d.sort_by(|a, b| a.offset().cmp(b.offset()));
+    assert_eq!(chunks_5d.len(), 2);
+    assert_eq!(chunks_5d[0].offset(), &[0, 0, 0, 0, 0]);
+    assert_eq!(chunks_5d[1].offset(), &[1, 0, 0, 0, 0]);
+    assert_ne!(chunks_5d[0].address(), chunks_5d[1].address());
+    assert!(chunks_5d[0].storage_size() > 0);
+    assert_eq!(chunks_5d[0].filter_mask().raw_bits(), 0);
+    assert_eq!(chunks_5d[0].filters(), chunks_5d[1].filters());
+    assert_eq!(file.dataset("d5").unwrap().read_i32().unwrap(), values_5d);
 }

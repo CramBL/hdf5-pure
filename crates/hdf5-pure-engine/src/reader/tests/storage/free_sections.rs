@@ -290,7 +290,7 @@ fn reusable_sections_follow_commits_and_immediate_appends() {
     let chunks = file.dataset("log").unwrap().chunks().unwrap();
     assert_eq!(chunks.len(), 2);
     assert_eq!(
-        (chunks[1].address, chunks[1].storage_size),
+        (chunks[1].address().get(), chunks[1].storage_size()),
         (scratch.start, 16_384)
     );
     assert_eq!(
