@@ -19,14 +19,11 @@ use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::CompoundMember;
 use hdf5_pure_core::CompoundType;
 use hdf5_pure_core::Datatype;
-use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::EnumMember;
 use hdf5_pure_core::EnumerationType;
 use hdf5_pure_core::FillTime;
-use hdf5_pure_core::FixedPointType;
-use hdf5_pure_core::FloatingPointType;
 use hdf5_pure_core::H5Compound;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
@@ -69,51 +66,57 @@ pub use self::producer::ContiguousProductionPlan;
 pub(crate) use self::producer::ProducedPayload;
 pub use self::producer::{DatasetBlock, DatasetDataProducer};
 
+#[deprecated(note = "use `Datatype::f64()` instead")]
 pub fn make_f64_type() -> Datatype {
-    Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
-        DatatypeByteOrder::LittleEndian,
-    ))
+    Datatype::f64()
 }
 
+#[deprecated(note = "use `Datatype::f32()` instead")]
 pub fn make_f32_type() -> Datatype {
-    Datatype::FloatingPoint(FloatingPointType::ieee754_binary32(
-        DatatypeByteOrder::LittleEndian,
-    ))
+    Datatype::f32()
 }
 
+#[deprecated(note = "use `Datatype::i32()` instead")]
 pub fn make_i32_type() -> Datatype {
-    Datatype::FixedPoint(FixedPointType::i32())
+    Datatype::i32()
 }
 
+#[deprecated(note = "use `Datatype::i64()` instead")]
 pub fn make_i64_type() -> Datatype {
-    Datatype::FixedPoint(FixedPointType::i64())
+    Datatype::i64()
 }
 
+#[deprecated(note = "use `Datatype::u8()` instead")]
 pub fn make_u8_type() -> Datatype {
-    Datatype::FixedPoint(FixedPointType::u8())
+    Datatype::u8()
 }
 
+#[deprecated(note = "use `Datatype::i8()` instead")]
 pub fn make_i8_type() -> Datatype {
-    Datatype::FixedPoint(FixedPointType::i8())
+    Datatype::i8()
 }
 
+#[deprecated(note = "use `Datatype::i16()` instead")]
 pub fn make_i16_type() -> Datatype {
-    Datatype::FixedPoint(FixedPointType::i16())
+    Datatype::i16()
 }
 
+#[deprecated(note = "use `Datatype::u16()` instead")]
 pub fn make_u16_type() -> Datatype {
-    Datatype::FixedPoint(FixedPointType::u16())
+    Datatype::u16()
 }
 
+#[deprecated(note = "use `Datatype::u32()` instead")]
 pub fn make_u32_type() -> Datatype {
-    Datatype::FixedPoint(FixedPointType::u32())
+    Datatype::u32()
 }
 
+#[deprecated(note = "use `Datatype::u64()` instead")]
 pub fn make_u64_type() -> Datatype {
-    Datatype::FixedPoint(FixedPointType::u64())
+    Datatype::u64()
 }
 
-pub fn make_object_reference_type() -> Datatype {
+pub(crate) fn make_object_reference_type() -> Datatype {
     Datatype::Reference(ReferenceType::new(
         const { NonZeroU32::new(8).unwrap() },
         ReferenceKind::Object,
@@ -123,7 +126,7 @@ pub fn make_object_reference_type() -> Datatype {
 /// Constructs a null-terminated variable-length string datatype.
 ///
 /// The parent datatype is an unsigned one-byte integer in little-endian byte order.
-pub fn make_vlen_string_type(charset: CharacterSet) -> Datatype {
+pub(crate) fn make_vlen_string_type(charset: CharacterSet) -> Datatype {
     Datatype::VariableLength(VariableLengthType::string(
         StringPadding::NullTerminate,
         charset,
@@ -175,43 +178,43 @@ impl CompoundTypeBuilder {
 
     /// Add an f64 field.
     pub fn f64_field(self, name: impl AsRef<[u8]>) -> Self {
-        self.field(name, make_f64_type())
+        self.field(name, Datatype::f64())
     }
     /// Add an f32 field.
     pub fn f32_field(self, name: impl AsRef<[u8]>) -> Self {
-        self.field(name, make_f32_type())
+        self.field(name, Datatype::f32())
     }
     /// Add an i32 field.
     pub fn i32_field(self, name: impl AsRef<[u8]>) -> Self {
-        self.field(name, make_i32_type())
+        self.field(name, Datatype::i32())
     }
     /// Add an i64 field.
     pub fn i64_field(self, name: impl AsRef<[u8]>) -> Self {
-        self.field(name, make_i64_type())
+        self.field(name, Datatype::i64())
     }
     /// Add a u8 field.
     pub fn u8_field(self, name: impl AsRef<[u8]>) -> Self {
-        self.field(name, make_u8_type())
+        self.field(name, Datatype::u8())
     }
     /// Add an i8 field.
     pub fn i8_field(self, name: impl AsRef<[u8]>) -> Self {
-        self.field(name, make_i8_type())
+        self.field(name, Datatype::i8())
     }
     /// Add an i16 field.
     pub fn i16_field(self, name: impl AsRef<[u8]>) -> Self {
-        self.field(name, make_i16_type())
+        self.field(name, Datatype::i16())
     }
     /// Add a u16 field.
     pub fn u16_field(self, name: impl AsRef<[u8]>) -> Self {
-        self.field(name, make_u16_type())
+        self.field(name, Datatype::u16())
     }
     /// Add a u32 field.
     pub fn u32_field(self, name: impl AsRef<[u8]>) -> Self {
-        self.field(name, make_u32_type())
+        self.field(name, Datatype::u32())
     }
     /// Add a u64 field.
     pub fn u64_field(self, name: impl AsRef<[u8]>) -> Self {
-        self.field(name, make_u64_type())
+        self.field(name, Datatype::u64())
     }
 
     /// Packs the fields in insertion order.
@@ -295,52 +298,52 @@ impl ExplicitCompoundTypeBuilder {
 
     /// Add an f64 field at an explicit byte offset.
     pub fn f64_field(self, name: impl AsRef<[u8]>, byte_offset: u64) -> Self {
-        self.field(name, byte_offset, make_f64_type())
+        self.field(name, byte_offset, Datatype::f64())
     }
 
     /// Add an f32 field at an explicit byte offset.
     pub fn f32_field(self, name: impl AsRef<[u8]>, byte_offset: u64) -> Self {
-        self.field(name, byte_offset, make_f32_type())
+        self.field(name, byte_offset, Datatype::f32())
     }
 
     /// Add an i32 field at an explicit byte offset.
     pub fn i32_field(self, name: impl AsRef<[u8]>, byte_offset: u64) -> Self {
-        self.field(name, byte_offset, make_i32_type())
+        self.field(name, byte_offset, Datatype::i32())
     }
 
     /// Add an i64 field at an explicit byte offset.
     pub fn i64_field(self, name: impl AsRef<[u8]>, byte_offset: u64) -> Self {
-        self.field(name, byte_offset, make_i64_type())
+        self.field(name, byte_offset, Datatype::i64())
     }
 
     /// Add a u8 field at an explicit byte offset.
     pub fn u8_field(self, name: impl AsRef<[u8]>, byte_offset: u64) -> Self {
-        self.field(name, byte_offset, make_u8_type())
+        self.field(name, byte_offset, Datatype::u8())
     }
 
     /// Add an i8 field at an explicit byte offset.
     pub fn i8_field(self, name: impl AsRef<[u8]>, byte_offset: u64) -> Self {
-        self.field(name, byte_offset, make_i8_type())
+        self.field(name, byte_offset, Datatype::i8())
     }
 
     /// Add an i16 field at an explicit byte offset.
     pub fn i16_field(self, name: impl AsRef<[u8]>, byte_offset: u64) -> Self {
-        self.field(name, byte_offset, make_i16_type())
+        self.field(name, byte_offset, Datatype::i16())
     }
 
     /// Add a u16 field at an explicit byte offset.
     pub fn u16_field(self, name: impl AsRef<[u8]>, byte_offset: u64) -> Self {
-        self.field(name, byte_offset, make_u16_type())
+        self.field(name, byte_offset, Datatype::u16())
     }
 
     /// Add a u32 field at an explicit byte offset.
     pub fn u32_field(self, name: impl AsRef<[u8]>, byte_offset: u64) -> Self {
-        self.field(name, byte_offset, make_u32_type())
+        self.field(name, byte_offset, Datatype::u32())
     }
 
     /// Add a u64 field at an explicit byte offset.
     pub fn u64_field(self, name: impl AsRef<[u8]>, byte_offset: u64) -> Self {
-        self.field(name, byte_offset, make_u64_type())
+        self.field(name, byte_offset, Datatype::u64())
     }
 
     /// Orders fields by byte offset and checks that their ranges are disjoint.
@@ -457,16 +460,16 @@ enum PendingEnumValue {
 impl EnumTypeBuilder {
     /// Create a new enum builder with i32 base type.
     pub fn i32_based() -> Self {
-        Self::with_base(make_i32_type())
+        Self::with_base(Datatype::i32())
     }
 
     /// Create a new enum builder with u8 base type.
     pub fn u8_based() -> Self {
-        Self::with_base(make_u8_type())
+        Self::with_base(Datatype::u8())
     }
 
     /// Creates an enum builder with a fixed-point base, such as
-    /// [`make_u16_type`] or [`make_i64_type`].
+    /// [`Datatype::u16`] or [`Datatype::i64`].
     ///
     /// [`build`](Self::build) returns [`FormatError::EnumBaseNotInteger`] if
     /// `base_type` is not fixed point.
@@ -1576,7 +1579,7 @@ impl DatasetBuilder {
     }
 
     pub fn with_f64_data(&mut self, data: &[f64]) -> &mut Self {
-        self.datatype = Some(make_f64_type());
+        self.datatype = Some(Datatype::f64());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
         f64::append_le(data, &mut bytes);
         self.set_element_bytes(bytes);
@@ -1587,7 +1590,7 @@ impl DatasetBuilder {
     }
 
     pub fn with_f32_data(&mut self, data: &[f32]) -> &mut Self {
-        self.datatype = Some(make_f32_type());
+        self.datatype = Some(Datatype::f32());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
         f32::append_le(data, &mut bytes);
         self.set_element_bytes(bytes);
@@ -1598,7 +1601,7 @@ impl DatasetBuilder {
     }
 
     pub fn with_i32_data(&mut self, data: &[i32]) -> &mut Self {
-        self.datatype = Some(make_i32_type());
+        self.datatype = Some(Datatype::i32());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
         i32::append_le(data, &mut bytes);
         self.set_element_bytes(bytes);
@@ -1609,7 +1612,7 @@ impl DatasetBuilder {
     }
 
     pub fn with_i64_data(&mut self, data: &[i64]) -> &mut Self {
-        self.datatype = Some(make_i64_type());
+        self.datatype = Some(Datatype::i64());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
         i64::append_le(data, &mut bytes);
         self.set_element_bytes(bytes);
@@ -1620,7 +1623,7 @@ impl DatasetBuilder {
     }
 
     pub fn with_u8_data(&mut self, data: &[u8]) -> &mut Self {
-        self.datatype = Some(make_u8_type());
+        self.datatype = Some(Datatype::u8());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
         u8::append_le(data, &mut bytes);
         self.set_element_bytes(bytes);
@@ -1631,7 +1634,7 @@ impl DatasetBuilder {
     }
 
     pub fn with_i8_data(&mut self, data: &[i8]) -> &mut Self {
-        self.datatype = Some(make_i8_type());
+        self.datatype = Some(Datatype::i8());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
         i8::append_le(data, &mut bytes);
         self.set_element_bytes(bytes);
@@ -1642,7 +1645,7 @@ impl DatasetBuilder {
     }
 
     pub fn with_i16_data(&mut self, data: &[i16]) -> &mut Self {
-        self.datatype = Some(make_i16_type());
+        self.datatype = Some(Datatype::i16());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
         i16::append_le(data, &mut bytes);
         self.set_element_bytes(bytes);
@@ -1653,7 +1656,7 @@ impl DatasetBuilder {
     }
 
     pub fn with_u16_data(&mut self, data: &[u16]) -> &mut Self {
-        self.datatype = Some(make_u16_type());
+        self.datatype = Some(Datatype::u16());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
         u16::append_le(data, &mut bytes);
         self.set_element_bytes(bytes);
@@ -1664,7 +1667,7 @@ impl DatasetBuilder {
     }
 
     pub fn with_u32_data(&mut self, data: &[u32]) -> &mut Self {
-        self.datatype = Some(make_u32_type());
+        self.datatype = Some(Datatype::u32());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
         u32::append_le(data, &mut bytes);
         self.set_element_bytes(bytes);
@@ -1675,7 +1678,7 @@ impl DatasetBuilder {
     }
 
     pub fn with_u64_data(&mut self, data: &[u64]) -> &mut Self {
-        self.datatype = Some(make_u64_type());
+        self.datatype = Some(Datatype::u64());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
         u64::append_le(data, &mut bytes);
         self.set_element_bytes(bytes);
@@ -1810,14 +1813,14 @@ impl DatasetBuilder {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_core::MaxExtent;
-    /// use hdf5_pure_engine::{Error, FileBuilder, make_f64_type};
+    /// use hdf5_pure_core::{Datatype, MaxExtent};
+    /// use hdf5_pure_engine::{Error, FileBuilder};
     ///
     /// fn main() -> Result<(), Error> {
     ///     let mut builder = FileBuilder::new();
     ///     builder
     ///         .create_dataset("temperature")
-    ///         .with_unallocated_storage(make_f64_type(), &[100, 8])
+    ///         .with_unallocated_storage(Datatype::f64(), &[100, 8])
     ///         .with_chunks(&[10, 8])
     ///         .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(8)?]);
     ///     let bytes = builder.finish()?;
@@ -1829,15 +1832,15 @@ impl DatasetBuilder {
     /// Creates an empty dataset and appends its first values:
     ///
     /// ```
-    /// use hdf5_pure_core::MaxExtent;
-    /// use hdf5_pure_engine::{File, FileBuilder, make_f64_type};
+    /// use hdf5_pure_core::{Datatype, MaxExtent};
+    /// use hdf5_pure_engine::{File, FileBuilder};
     ///
     /// # let directory = tempfile::tempdir()?;
     /// # let path = directory.path().join("temperature.h5");
     /// let mut builder = FileBuilder::new();
     /// builder
     ///     .create_dataset("temperature")
-    ///     .with_unallocated_storage(make_f64_type(), &[0])
+    ///     .with_unallocated_storage(Datatype::f64(), &[0])
     ///     .with_chunks(&[512])
     ///     .with_maxshape(&[MaxExtent::unlimited()]);
     /// builder.write(&path)?;

@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_format::__private::AccessMode;
@@ -21,7 +22,6 @@ use crate::layout_info::FilterId;
 use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
 use crate::source::OriginalSource;
-use crate::type_builders;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 #[test]
@@ -56,14 +56,14 @@ fn staging_unallocated_storage_into_an_existing_file_preserves_the_schema() {
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let mut db = crate::type_builders::DatasetBuilder::new("sparse");
-    db.with_unallocated_storage(type_builders::make_i32_type(), &[1000]);
+    db.with_unallocated_storage(Datatype::i32(), &[1000]);
     db.with_chunks(&[100]);
     s.stage_created_dataset(&ObjectPathBuf::parse("/sparse"), db)
         .unwrap();
     let meta = s
         .staged_dataset_meta(&ObjectPathBuf::parse("/sparse"))
         .unwrap();
-    assert_eq!(meta.datatype, type_builders::make_i32_type());
+    assert_eq!(meta.datatype, Datatype::i32());
     assert_eq!(meta.dimensions, [1000]);
     assert_eq!(meta.maxshape, None);
     assert!(meta.chunked);

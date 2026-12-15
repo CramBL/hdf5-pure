@@ -88,8 +88,8 @@ and [`File::from_source`](crate::File::from_source)),
 [`DatasetBuilder`](crate::DatasetBuilder), [`GroupBuilder`](crate::GroupBuilder),
 [`DatasetDataProducer`](crate::DatasetDataProducer),
 [`DatasetBlock`](crate::DatasetBlock), [`H5Element`](crate::H5Element),
-[`ScaleOffset`](crate::ScaleOffset), the datatype constructors
-([`make_f64_type`](crate::make_f64_type) and its siblings), and the format
+[`ScaleOffset`](crate::ScaleOffset), the scalar datatype constructors
+([`Datatype::f64`](crate::Datatype::f64) and its siblings), and the format
 primitives. Six public features also build without `std`:
 
 - `deflate`: Deflate compression and decompression through
@@ -127,7 +127,7 @@ The `std` feature gates filesystem paths, in-place editing, `std::io` adapters
 
 | Capability | API | Requires `std` |
 |---|---|:---:|
-| Datatype and builder primitives | `make_*_type`, [`DatasetBuilder`](crate::DatasetBuilder), [`GroupBuilder`](crate::GroupBuilder), [`ScaleOffset`](crate::ScaleOffset) | no (`alloc` only) |
+| Datatype and builder primitives | [`Datatype`](crate::Datatype), [`DatasetBuilder`](crate::DatasetBuilder), [`GroupBuilder`](crate::GroupBuilder), [`ScaleOffset`](crate::ScaleOffset) | no (`alloc` only) |
 | Build a whole file in memory | [`FileBuilder::new`](crate::FileBuilder::new), [`FileBuilder::finish`](crate::FileBuilder::finish), [`DatasetDataProducer`](crate::DatasetDataProducer) | no (`alloc` only) |
 | Parse a file from memory | [`File::from_bytes`](crate::File::from_bytes) | no (`alloc` only) |
 | Streaming read from host-served byte ranges | [`File::from_source`](crate::File::from_source), [`Source`](crate::Source) | no (`alloc` only) |

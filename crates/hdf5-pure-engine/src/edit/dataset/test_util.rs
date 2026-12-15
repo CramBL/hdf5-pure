@@ -1,5 +1,6 @@
 use core::num::NonZeroUsize;
 
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
@@ -11,7 +12,6 @@ use crate::chunked_write::CompressedChunkSet;
 use crate::dataset_request::PreparedFill;
 use crate::file_writer;
 use crate::object_path::LinkNameBuf;
-use crate::type_builders;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 pub(in crate::edit) mod lifecycle;
@@ -30,7 +30,7 @@ impl Creation {
     pub(in crate::edit) fn configure(self, builder: &mut DatasetBuilder, filtered: bool) {
         if matches!(self, Self::Unallocated) {
             builder
-                .with_unallocated_storage(type_builders::make_i32_type(), &[8])
+                .with_unallocated_storage(Datatype::i32(), &[8])
                 .with_fill_value(-7_i32);
         } else {
             builder.with_i32_data(&self.initial());

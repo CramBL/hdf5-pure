@@ -35,13 +35,13 @@ fn typed_byte_arrays_preserve_elements_and_datatype<const N: usize>(
 }
 
 #[rstest]
-#[case::scalar(hdf5_pure::make_u8_type())]
+#[case::scalar(Datatype::u8())]
 #[case::wrong_width(array_type(3))]
 #[case::ascii(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::NullPad, CharacterSet::Ascii)))]
 #[case::opaque(Datatype::Opaque(OpaqueType::untagged(const { NonZeroU32::new(2).unwrap() })))]
-#[case::wrong_rank(Datatype::Array(ArrayType::new(hdf5_pure::make_u8_type(), vec![1, 2]).unwrap()))]
-#[case::signed(Datatype::Array(ArrayType::new(hdf5_pure::make_i8_type(), vec![2]).unwrap()))]
-#[case::wide_base(Datatype::Array(ArrayType::new(hdf5_pure::make_u16_type(), vec![2]).unwrap()))]
+#[case::wrong_rank(Datatype::Array(ArrayType::new(Datatype::u8(), vec![1, 2]).unwrap()))]
+#[case::signed(Datatype::Array(ArrayType::new(Datatype::i8(), vec![2]).unwrap()))]
+#[case::wide_base(Datatype::Array(ArrayType::new(Datatype::u16(), vec![2]).unwrap()))]
 #[case::narrow_precision(Datatype::Array(ArrayType::new(
     Datatype::FixedPoint(
         FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 0, 7).unwrap()
@@ -125,7 +125,7 @@ fn typed_byte_arrays_reject_zero_width() {
 }
 
 fn array_type(width: u32) -> Datatype {
-    Datatype::Array(ArrayType::new(hdf5_pure::make_u8_type(), vec![width]).unwrap())
+    Datatype::Array(ArrayType::new(Datatype::u8(), vec![width]).unwrap())
 }
 
 fn assert_type_mismatch(error: Error, datatype: &Datatype) {

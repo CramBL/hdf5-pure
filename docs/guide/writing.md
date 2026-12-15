@@ -161,10 +161,10 @@ builder.add_group(grp.finish());
 [`commit_datatype`](crate::FileBuilder::commit_datatype) writes a datatype as an object of its own, as `H5Tcommit` does. Datasets and attributes then *name* it, so one encoding of the type serves them all:
 
 ```rust
-use hdf5_pure::{AttrValue, FileBuilder, make_i32_type};
+use hdf5_pure::{AttrValue, Datatype, FileBuilder};
 
 let mut builder = FileBuilder::new();
-builder.commit_datatype("reading_t", make_i32_type());
+builder.commit_datatype("reading_t", Datatype::i32());
 
 builder
     .create_dataset("readings")
@@ -190,31 +190,31 @@ Committed datatypes survive [`repack`](crate::repack()), but cannot be added to 
 To create a dataset without supplying data, set the datatype and a zero-element shape with [`with_dtype`](crate::DatasetBuilder::with_dtype) and [`with_shape`](crate::DatasetBuilder::with_shape). A shape that has elements and no data behind it is rejected with [`FormatError::DatasetMissingData`](crate::FormatError::DatasetMissingData), a zero-dimension (scalar-shaped) dataset included:
 
 ```rust
-use hdf5_pure::{FileBuilder, make_f64_type};
+use hdf5_pure::{Datatype, FileBuilder};
 
 let mut builder = FileBuilder::new();
 
 builder
     .create_dataset("placeholder")
-    .with_dtype(make_f64_type())
+    .with_dtype(Datatype::f64())
     .with_shape(&[0]);
 # let file = hdf5_pure::File::from_bytes(builder.finish()?)?;
 # assert_eq!(file.dataset("placeholder")?.shape()?, vec![0]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-[`with_dtype`](crate::DatasetBuilder::with_dtype) takes a [`Datatype`](crate::Datatype), which the crate's `make_*_type` constructors produce (for example [`make_f64_type()`](crate::make_f64_type)).
+[`with_dtype`](crate::DatasetBuilder::with_dtype) takes a [`Datatype`](crate::Datatype), which constructors such as [`Datatype::f64()`](crate::Datatype::f64) produce.
 
 An empty dataset may also be **chunked and resizable**, which is how you declare a dataset up front and grow it later with [`Dataset::append_staged`](crate::Dataset::append_staged), as [Editing files](crate::_guide::editing#appending-to-an-unlimited-dataset) shows:
 
 ```rust
-use hdf5_pure::{FileBuilder, MaxExtent, make_f64_type};
+use hdf5_pure::{Datatype, FileBuilder, MaxExtent};
 
 let mut builder = FileBuilder::new();
 
 builder
     .create_dataset("stream")
-    .with_dtype(make_f64_type())
+    .with_dtype(Datatype::f64())
     .with_shape(&[0])
     .with_maxshape(&[MaxExtent::unlimited()])
     .with_chunks(&[512]);

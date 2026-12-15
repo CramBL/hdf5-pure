@@ -3,6 +3,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
 use test_util::disk_log::{self, DiskOp, IoEvent, IoOutcome, Recording};
 use test_util::global_heap::{self, Object};
 use test_util::widths::Widths;
@@ -188,22 +189,16 @@ pub(super) fn write_source_with_gap(path: &Path, first_parent: usize) -> [u64; 3
         .iter()
         .flat_map(|&parent| global_heap_fixture::reference(8, parent, 91))
         .collect::<Vec<_>>();
-    let mut messages = Form::ContiguousDataset.messages(
-        &mut fixture,
-        &crate::make_i32_type(),
-        &17_i32.to_le_bytes(),
-    );
+    let mut messages =
+        Form::ContiguousDataset.messages(&mut fixture, &Datatype::i32(), &17_i32.to_le_bytes());
     messages.extend(Form::CompactAttribute.messages(
         &mut fixture,
         &global_heap_fixture::vlen_string(),
         &removed,
     ));
     fixture.object("value", messages);
-    let messages = Form::ContiguousDataset.messages(
-        &mut fixture,
-        &crate::make_i32_type(),
-        &17_i32.to_le_bytes(),
-    );
+    let messages =
+        Form::ContiguousDataset.messages(&mut fixture, &Datatype::i32(), &17_i32.to_le_bytes());
     fixture.object("numbers", messages);
     let messages =
         Form::CompactDataset.messages(&mut fixture, &global_heap_fixture::vlen_string(), &retained);

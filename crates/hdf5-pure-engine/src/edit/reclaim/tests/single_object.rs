@@ -1,6 +1,7 @@
 use std::fs;
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::Datatype;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -28,7 +29,6 @@ use crate::FileBuilder;
 use crate::edit::group;
 use crate::edit::test_util as edit_test_util;
 use crate::file_writer;
-use crate::type_builders;
 
 #[rstest]
 #[case::zero(0)]
@@ -69,7 +69,7 @@ fn group_storage_excludes_children_and_aliases_prevent_retirement() {
     let data = u64::try_from(fixture.image.as_bytes().len()).unwrap();
     let messages = Form::ContiguousDataset.messages(
         &mut fixture,
-        &type_builders::make_i32_type(),
+        &Datatype::i32(),
         &[7_i32.to_le_bytes(), 11_i32.to_le_bytes()].concat(),
     );
     let value = fixture.append_header(messages);

@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
@@ -334,7 +335,7 @@ fn create_source(path: &Path, widths: FormatWidths, fixture: Fixture) {
                 .with_chunks(&[3]);
             group
                 .create_dataset("unallocated")
-                .with_unallocated_storage(crate::type_builders::make_u32_type(), &[3]);
+                .with_unallocated_storage(Datatype::u32(), &[3]);
             if widths.lengths == LengthWidth::Eight {
                 group
                     .create_dataset("extensible")

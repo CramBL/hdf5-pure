@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure::AttrValue;
+use hdf5_pure::Datatype;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure_core::Dataspace;
@@ -131,7 +132,7 @@ fn staged_attribute_names_declare_encoding_independently_of_value_type(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("encoding.h5");
     let mut builder = FileBuilder::new();
-    builder.commit_datatype("integer_type", hdf5_pure::make_i32_type());
+    builder.commit_datatype("integer_type", Datatype::i32());
     stage_encoded_attributes(
         |name, value, committed| {
             if committed {
@@ -247,7 +248,7 @@ fn c_reads_attributes_at_the_utf8_compact_storage_boundary(
 ) {
     let probe = AttributeMessage {
         name: "xx".into(),
-        datatype: hdf5_pure::make_i8_type(),
+        datatype: Datatype::i8(),
         dataspace: Dataspace::simple(vec![1], None).unwrap(),
         raw_data: vec![7],
         datatype_location: DatatypeLocation::Inline,

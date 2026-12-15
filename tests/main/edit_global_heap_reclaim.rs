@@ -51,11 +51,8 @@ fn damaged_collection_does_not_release_a_residual_groups_predecessor() {
         );
         fixture.object(name, messages);
     }
-    let messages = Form::CompactDataset.messages(
-        &mut fixture,
-        &hdf5_pure::make_i32_type(),
-        &17_i32.to_le_bytes(),
-    );
+    let messages =
+        Form::CompactDataset.messages(&mut fixture, &Datatype::i32(), &17_i32.to_le_bytes());
     let keeper = fixture.append_header(messages);
     fixture.link("keeper", keeper);
     let header_end = u64::try_from(fixture.image.as_bytes().len()).unwrap();
@@ -220,14 +217,11 @@ fn partial_append_source() -> PartialAppendSource {
     let original_chunk = [17_i32, 18, 0, 0].map(i32::to_le_bytes).concat();
     let tail = u64::try_from(fixture.image.append(&original_chunk)).unwrap();
     let tail_end = tail + u64::try_from(original_chunk.len()).unwrap();
-    let messages = Form::CompactDataset.messages(
-        &mut fixture,
-        &hdf5_pure::make_i32_type(),
-        &23_i32.to_le_bytes(),
-    );
+    let messages =
+        Form::CompactDataset.messages(&mut fixture, &Datatype::i32(), &23_i32.to_le_bytes());
     fixture.object("anchor", messages);
     let mut messages = global_heap_fixture::dataset_messages(
-        &hdf5_pure::make_i32_type(),
+        &Datatype::i32(),
         &dataspace::v2(
             1,
             dataspace::Flags::MAX_DIMS,
@@ -998,7 +992,7 @@ fn assert_source_eof(error: Error, available: u64) {
 fn kept_dataset(fixture: &mut Fixture) -> Vec<u8> {
     let values = vec![1, 2, 3, 4];
     let mut messages = global_heap_fixture::dataset_messages(
-        &hdf5_pure::make_u8_type(),
+        &Datatype::u8(),
         &dataspace::v2(
             1,
             dataspace::Flags::NONE,

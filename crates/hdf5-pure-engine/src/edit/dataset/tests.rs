@@ -2,6 +2,7 @@ use std::io::ErrorKind;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -546,7 +547,7 @@ fn staged_declarations_reject_unrepresentable_length_fields(
     #[case] length: u64,
 ) {
     let mut builder = DatasetBuilder::new("values");
-    builder.with_unallocated_storage(type_builders::make_u8_type(), &[dimension]);
+    builder.with_unallocated_storage(Datatype::u8(), &[dimension]);
     if let Some(maximum) = maximum {
         builder.with_maxshape(&[maximum]);
     }
@@ -577,7 +578,7 @@ fn staged_declarations_store_an_unlimited_maximum_as_the_length_width_maximum(
 ) {
     let mut builder = DatasetBuilder::new("values");
     builder
-        .with_unallocated_storage(type_builders::make_u8_type(), &[3, 4])
+        .with_unallocated_storage(Datatype::u8(), &[3, 4])
         .with_chunks(&[1024, 4])
         .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(4).unwrap()]);
     let staged = super::flatten_dataset(

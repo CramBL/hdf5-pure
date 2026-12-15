@@ -819,7 +819,7 @@ fn write_pure_committed_string_fixture(path: &Path) {
         VariableLengthStringType::with_base_type(
             StringPadding::NullTerminate,
             CharacterSet::Utf8,
-            hdf5_pure::make_u8_type(),
+            Datatype::u8(),
         )
         .unwrap(),
     ));
@@ -1025,7 +1025,7 @@ fn the_reference_count_matches_what_the_c_library_writes() {
 #[test]
 fn a_dataset_naming_a_type_it_does_not_match_is_refused() {
     let mut builder = hdf5_pure::FileBuilder::new();
-    builder.commit_datatype("mytype", hdf5_pure::make_f64_type());
+    builder.commit_datatype("mytype", Datatype::f64());
     builder
         .create_dataset("typed")
         .with_i32_data(&DATASET_VALUES)
@@ -1522,7 +1522,7 @@ fn nested_committed_datatype_mismatch_reports_the_dataset() {
     let mut members = compound.members().to_vec();
     let tail_name = members[1].name().clone();
     let tail_offset = members[1].byte_offset();
-    members[1] = CompoundMember::new(tail_name, tail_offset, hdf5_pure::make_u32_type());
+    members[1] = CompoundMember::new(tail_name, tail_offset, Datatype::u32());
     let mismatched = Datatype::Compound(CompoundType::new(compound.size(), members).unwrap());
     builder
         .create_dataset("typed")
@@ -1551,14 +1551,14 @@ struct NestedRecord {
 
 #[cfg(target_endian = "little")]
 fn nested_record_type() -> Datatype {
-    let inner = Datatype::Array(ArrayType::new(hdf5_pure::make_i32_type(), vec![2]).unwrap());
+    let inner = Datatype::Array(ArrayType::new(Datatype::i32(), vec![2]).unwrap());
     CompoundTypeBuilder::with_size(20)
         .field(
             "values",
             0,
             Datatype::Array(ArrayType::new(inner, vec![2]).unwrap()),
         )
-        .field("tail", 16, hdf5_pure::make_i32_type())
+        .field("tail", 16, Datatype::i32())
         .build()
         .unwrap()
 }

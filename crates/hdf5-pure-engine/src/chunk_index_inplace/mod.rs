@@ -3455,7 +3455,7 @@ mod tests {
         let mut builder = FileBuilder::new();
         let dataset = builder
             .create_dataset("d")
-            .with_unallocated_storage(crate::make_i32_type(), &[dimension])
+            .with_unallocated_storage(Datatype::i32(), &[dimension])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
         if filtered {
@@ -3498,7 +3498,7 @@ mod tests {
         let mut builder = FileBuilder::new();
         let dataset = builder.create_dataset("d");
         if unallocated {
-            dataset.with_unallocated_storage(crate::make_i32_type(), shape);
+            dataset.with_unallocated_storage(Datatype::i32(), shape);
         } else {
             dataset.with_i32_data(&[]).with_shape(shape);
         }
@@ -4741,7 +4741,7 @@ mod tests {
             .unwrap();
         store.reset_counters();
         let state = edit::locate_dataset_state(&mut store, at).unwrap();
-        assert_eq!(state.datatype, crate::type_builders::make_i32_type());
+        assert_eq!(state.datatype, Datatype::i32());
         assert_eq!(
             store
                 .reads
@@ -4769,9 +4769,7 @@ mod tests {
             .iter()
             .find(|m| m.msg_type == MessageType::DATATYPE)
             .unwrap();
-        let wider =
-            hdf5_pure_format::__private::serialize_datatype(&crate::type_builders::make_i64_type())
-                .unwrap();
+        let wider = hdf5_pure_format::__private::serialize_datatype(&Datatype::i64()).unwrap();
         assert_eq!(wider.len(), datatype.size);
         store
             .publish_checksummed(

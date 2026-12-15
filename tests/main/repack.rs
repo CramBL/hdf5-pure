@@ -546,7 +546,7 @@ fn repack_preserves_unallocated_lossy_float_datasets(
     if size == 0 {
         dataset.with_f64_data(&[]);
     } else {
-        dataset.with_unallocated_storage(hdf5_pure::make_f64_type(), &[size]);
+        dataset.with_unallocated_storage(Datatype::f64(), &[size]);
     }
     dataset
         .with_maxshape(&[MaxExtent::unlimited()])
@@ -567,7 +567,7 @@ fn repack_preserves_unallocated_lossy_float_datasets(
     let destination = destination.dataset("empty_float").unwrap();
     assert_eq!(source.chunks().unwrap(), []);
     assert_eq!(destination.chunks().unwrap(), []);
-    assert_eq!(destination.datatype().unwrap(), hdf5_pure::make_f64_type());
+    assert_eq!(destination.datatype().unwrap(), Datatype::f64());
     assert_eq!(destination.shape().unwrap(), [size]);
     assert_eq!(
         destination.maxshape().unwrap(),
@@ -1327,11 +1327,11 @@ impl RebuiltContent {
     fn stage(self, dataset: &mut DatasetBuilder) {
         match self {
             Self::Unallocated => {
-                dataset.with_unallocated_storage(hdf5_pure::make_i32_type(), &[10]);
+                dataset.with_unallocated_storage(Datatype::i32(), &[10]);
             }
             Self::UnallocatedResizable => {
                 dataset
-                    .with_unallocated_storage(hdf5_pure::make_i32_type(), &[10])
+                    .with_unallocated_storage(Datatype::i32(), &[10])
                     .with_maxshape(&[MaxExtent::unlimited()]);
             }
             Self::VariableLengthStrings => {

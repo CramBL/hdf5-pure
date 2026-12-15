@@ -1,4 +1,5 @@
 use hdf5_pure::Dataset;
+use hdf5_pure::Datatype;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileAccessProperties;
@@ -98,7 +99,7 @@ fn first_append_uses_the_layouts_encoded_dimension_width(#[case] chunk_elements:
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("schema")
-        .with_unallocated_storage(hdf5_pure::make_i32_type(), &[0])
+        .with_unallocated_storage(Datatype::i32(), &[0])
         .with_chunks(&[chunk_elements])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_fill_value(-7_i32);
@@ -127,7 +128,7 @@ fn first_append_rejects_unreadable_padding_before_initialization(#[case] filtere
     let mut builder = FileBuilder::new();
     let target = builder.create_dataset("schema");
     target
-        .with_unallocated_storage(hdf5_pure::make_i32_type(), &[0])
+        .with_unallocated_storage(Datatype::i32(), &[0])
         .with_chunks(&[4])
         .with_maxshape(&[MaxExtent::unlimited()]);
     if filtered {
@@ -250,7 +251,7 @@ fn empty_indexes_reject_incompatible_append_input_before_mutation(
     let mut builder = FileBuilder::new();
     let dataset = builder.create_dataset("d");
     if unallocated {
-        dataset.with_unallocated_storage(hdf5_pure::make_i32_type(), &[0]);
+        dataset.with_unallocated_storage(Datatype::i32(), &[0]);
     } else {
         dataset.with_i32_data(&[]).with_shape(&[0]);
     }
@@ -281,7 +282,7 @@ fn empty_lossy_appender_operations_preserve_index_storage(
     let mut builder = FileBuilder::new();
     let dataset = builder.create_dataset("d");
     if unallocated {
-        dataset.with_unallocated_storage(hdf5_pure::make_f64_type(), &[0]);
+        dataset.with_unallocated_storage(Datatype::f64(), &[0]);
     } else {
         dataset.with_f64_data(&[]).with_shape(&[0]);
     }

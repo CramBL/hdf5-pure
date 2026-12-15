@@ -1,3 +1,4 @@
+use hdf5_pure::Datatype;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
@@ -7,7 +8,7 @@ fn main() -> Result<(), Error> {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("temperature")
-        .with_unallocated_storage(hdf5_pure::make_f64_type(), &[100, 8])
+        .with_unallocated_storage(Datatype::f64(), &[100, 8])
         .with_chunks(&[10, 8])
         .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(8)?])
         .with_fill_value(-273.15_f64);

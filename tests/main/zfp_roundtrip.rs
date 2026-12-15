@@ -4,6 +4,7 @@
 
 #![cfg(feature = "zfp")]
 
+use hdf5_pure::Datatype;
 use hdf5_pure::ZfpRate;
 use hdf5_pure::{Error, File, FileBuilder, FormatError};
 use rstest::rstest;
@@ -313,7 +314,7 @@ fn zfp_dtype_is_sole_source_of_truth() {
     // Regression: the data setter must no longer carry a parallel
     // `zfp_element_type`. The codec reads the scalar type from the dataset's
     // datatype, so writing raw bytes through `with_u8_data` and then
-    // overriding the dtype with `with_dtype(make_f32_type())` must produce a
+    // overriding the dtype with `with_dtype(Datatype::f32())` must produce a
     // valid ZFP-compressed f32 dataset. Before the refactor this errored
     // because `with_u8_data` never populated `chunk_options.zfp_element_type`.
 
@@ -324,7 +325,7 @@ fn zfp_dtype_is_sole_source_of_truth() {
     builder
         .create_dataset("v")
         .with_u8_data(&raw)
-        .with_dtype(hdf5_pure::make_f32_type())
+        .with_dtype(Datatype::f32())
         .with_shape(&[vals.len() as u64])
         .with_chunks(&[vals.len() as u64])
         .with_zfp(ZfpRate::try_from(16.0).unwrap());

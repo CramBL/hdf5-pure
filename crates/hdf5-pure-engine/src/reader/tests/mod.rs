@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ::test_util;
 use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::OffsetWidth;
@@ -1399,7 +1400,7 @@ fn a_symbol_table_group_still_opens_by_name() {
 #[test]
 fn opening_a_named_datatype_as_a_group_is_refused() {
     let mut b = FileBuilder::new();
-    b.commit_datatype("mytype", crate::make_i32_type());
+    b.commit_datatype("mytype", Datatype::i32());
     let file = File::from_bytes(b.finish().unwrap()).unwrap();
 
     assert_eq!(file.root().named_datatypes().unwrap(), vec!["mytype"]);
@@ -1476,7 +1477,7 @@ fn a_committed_datatype_is_a_datatype_that_is_neither_dataset_nor_group() {
 #[test]
 fn a_child_that_is_not_a_committed_datatype_is_refused_by_name() {
     let mut b = FileBuilder::new();
-    b.commit_datatype("mytype", crate::make_i32_type());
+    b.commit_datatype("mytype", Datatype::i32());
     b.create_dataset("typed")
         .with_i32_data(&[1, 2, 3])
         .with_committed_datatype("mytype");
@@ -1514,10 +1515,7 @@ fn a_child_that_is_not_a_committed_datatype_is_refused_by_name() {
     ));
 
     // A committed type remains readable through both entry points.
-    assert_eq!(
-        root.named_datatype("mytype").unwrap(),
-        crate::make_i32_type()
-    );
+    assert_eq!(root.named_datatype("mytype").unwrap(), Datatype::i32());
     assert_eq!(root.named_datatype_references("mytype").unwrap(), 2);
 }
 
@@ -1610,7 +1608,7 @@ fn a_path_through_a_non_group_reports_the_object_that_stopped_it(
     // "is not a group" from "is a dataset" for an intermediate component the
     // way it does for a final one.
     let mut b = FileBuilder::new();
-    b.commit_datatype("mytype", crate::make_i32_type());
+    b.commit_datatype("mytype", Datatype::i32());
     let typed = File::from_bytes(b.finish().unwrap()).unwrap();
     assert!(matches!(
         typed.group("mytype/sub"),
@@ -2142,7 +2140,7 @@ fn empty_region_reads_preserve_layout_errors(
     #[case] expected: Option<FormatError>,
 ) {
     let dataspace = Dataspace::simple(vec![0], None).unwrap();
-    let datatype = crate::make_u8_type();
+    let datatype = Datatype::u8();
     let region = ReadRegion::parse(
         RawReadSpec::plain(&layout, &dataspace, &datatype),
         &[0],
@@ -2168,7 +2166,7 @@ fn compact_regions_read_selected_columns() {
         data: (0..16).collect(),
     };
     let dataspace = Dataspace::simple(vec![4, 4], None).unwrap();
-    let datatype = crate::make_u8_type();
+    let datatype = Datatype::u8();
     let region = ReadRegion::parse(
         RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap(),
         &[1, 2],
@@ -2843,7 +2841,7 @@ fn a_warm_chunk_cache_is_not_re_fetched() {
 /// Names omit zero-padding, so lexical and insertion order differ at two-digit indices.
 fn mixed_member_file(datasets: usize, groups: usize) -> Vec<u8> {
     let mut b = FileBuilder::new();
-    b.commit_datatype("a_type", crate::make_i32_type());
+    b.commit_datatype("a_type", Datatype::i32());
     for i in 0..datasets {
         b.create_dataset(&format!("ds{i}"))
             .with_i32_data(&[i as i32, -(i as i32)]);

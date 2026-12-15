@@ -1,4 +1,5 @@
 use ::test_util;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
@@ -150,7 +151,7 @@ fn rejects_invalid_deflate_metadata_without_truncation(#[case] level: u32) {
 // Synthetic filter parameters cover both defined and undefined fill availability.
 #[test]
 fn a_repacked_scale_offset_filter_keeps_the_sources_fill_availability() {
-    let ty = crate::scaleoffset::scale_offset_type_from_datatype(&crate::make_i32_type())
+    let ty = crate::scaleoffset::scale_offset_type_from_datatype(&Datatype::i32())
         .expect("i32 is a scale-offset type");
     let carried = |fill: ScaleOffsetFill<'_>| {
         let pipeline = Some(
@@ -269,7 +270,7 @@ fn unallocated_pipeline_source(pipeline: Vec<u8>, shape: &[u64], chunks: &[u64])
     let mut builder = FileBuilder::new();
     let dataset = builder.create_dataset("d");
     dataset
-        .with_unallocated_storage(crate::make_f64_type(), shape)
+        .with_unallocated_storage(Datatype::f64(), shape)
         .with_chunks(chunks);
     dataset.chunk_options_mut().unallocated_pipeline = Some(retained);
     builder.finish().unwrap()

@@ -12,6 +12,7 @@
 //! Every call here goes through the safe `hdf5-metno` API, which serializes its
 //! own C calls through an internal lock, so these tests need no extra guard.
 
+use hdf5_pure::Datatype;
 use hdf5_pure::{EnumTypeBuilder, FileBuilder};
 use libhdf5::types::TypeDescriptor;
 
@@ -31,7 +32,7 @@ fn c_library_agrees_on_an_unsigned_16_bit_enum() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("u16_enum.h5");
 
-    let dt = EnumTypeBuilder::with_base(hdf5_pure::make_u16_type())
+    let dt = EnumTypeBuilder::with_base(Datatype::u16())
         .value("low", 1)
         .value("high", 40_000)
         .build()
@@ -67,7 +68,7 @@ fn c_library_agrees_on_a_signed_16_bit_enum() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("i16_enum.h5");
 
-    let dt = EnumTypeBuilder::with_base(hdf5_pure::make_i16_type())
+    let dt = EnumTypeBuilder::with_base(Datatype::i16())
         .value("neg", -2)
         .value("pos", 7)
         .build()
@@ -102,7 +103,7 @@ fn c_library_agrees_on_a_64_bit_enum_built_from_raw_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("u64_enum.h5");
 
-    let dt = EnumTypeBuilder::with_base(hdf5_pure::make_u64_type())
+    let dt = EnumTypeBuilder::with_base(Datatype::u64())
         .raw_value("max", &u64::MAX.to_le_bytes())
         .raw_value("zero", &0u64.to_le_bytes())
         .build()

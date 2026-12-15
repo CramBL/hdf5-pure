@@ -2,6 +2,7 @@
 
 use std::fs;
 
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -49,7 +50,7 @@ fn append_publication_preserves_configured_section_threshold(
     builder.with_file_space_settings(settings(strategy, threshold));
     builder
         .create_dataset("d")
-        .with_unallocated_storage(crate::make_i32_type(), &[0])
+        .with_unallocated_storage(Datatype::i32(), &[0])
         .with_chunks(&[u64::try_from(CHUNK).unwrap()])
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder

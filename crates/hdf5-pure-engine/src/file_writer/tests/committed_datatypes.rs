@@ -1,3 +1,4 @@
+use hdf5_pure_core::Datatype;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::write;
@@ -11,13 +12,12 @@ use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
 use super::super::*;
 use super::support;
 use crate::object_path::ObjectPath;
-use crate::type_builders;
 
 #[rstest]
 #[case::one_reference(1)]
 #[case::four_references(4)]
 fn committed_datatype_header_matches_independent_bytes(#[case] references: u32) {
-    let datatype = type_builders::make_u8_type();
+    let datatype = Datatype::u8();
     let datatype = write::Datatype::new(&datatype, WIDTHS.offsets).unwrap();
     let bytes = build_committed_datatype_oh(datatype, references).unwrap();
     assert_eq!(
@@ -29,7 +29,7 @@ fn committed_datatype_header_matches_independent_bytes(#[case] references: u32) 
 #[test]
 fn the_reference_count_is_the_link_plus_every_user() {
     let mut w = FileWriter::new();
-    w.commit_datatype("mytype", type_builders::make_i32_type());
+    w.commit_datatype("mytype", Datatype::i32());
     w.set_root_attr_committed("root_attr", AttrValue::I32(1), "mytype");
     let ds = w.create_dataset("typed");
     ds.with_i32_data(&[1, 2]);
@@ -64,7 +64,7 @@ fn writer_places_committed_attribute_bodies_with_resolved_addresses(
     writer
         .with_offset_width(widths.offsets)
         .with_length_width(widths.lengths);
-    writer.commit_datatype("schema", type_builders::make_i32_type());
+    writer.commit_datatype("schema", Datatype::i32());
     for index in 0..fillers {
         writer.set_root_attr(&format!("a{index}"), AttrValue::I32(i32::from(index)));
     }
@@ -105,7 +105,7 @@ fn writer_places_committed_attribute_bodies_with_resolved_addresses(
 #[test]
 fn an_unreferenced_committed_type_stores_no_count() {
     let mut w = FileWriter::new();
-    w.commit_datatype("mytype", type_builders::make_i32_type());
+    w.commit_datatype("mytype", Datatype::i32());
     let bytes = w.finish().unwrap();
 
     assert_eq!(committed_reference_count(&bytes, "mytype"), None);
@@ -115,7 +115,7 @@ fn an_unreferenced_committed_type_stores_no_count() {
 #[test]
 fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
     let mut w = FileWriter::new();
-    w.commit_datatype("mytype", type_builders::make_i32_type());
+    w.commit_datatype("mytype", Datatype::i32());
     let ds = w.create_dataset("typed");
     ds.with_i32_data(&[1, 2]);
     ds.with_committed_datatype("mytype");

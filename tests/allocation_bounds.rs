@@ -394,7 +394,7 @@ fn measure_persistent_appends(
     );
     let target = builder.create_dataset("d");
     if initial == 0 {
-        target.with_unallocated_storage(hdf5_pure::make_i32_type(), &[0]);
+        target.with_unallocated_storage(Datatype::i32(), &[0]);
     } else {
         target.with_i32_data(&vec![7; initial]);
     }

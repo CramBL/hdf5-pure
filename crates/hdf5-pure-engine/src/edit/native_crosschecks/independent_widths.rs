@@ -3,6 +3,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
@@ -354,7 +355,7 @@ fn finite_all_ones_maxima_remain_finite_in_both_libraries(
                 .with_length_width(lengths);
             builder
                 .create_dataset("schema")
-                .with_unallocated_storage(crate::make_u8_type(), &[0])
+                .with_unallocated_storage(Datatype::u8(), &[0])
                 .with_maxshape(&[MaxExtent::fixed(maximum).unwrap()])
                 .with_chunks(&[4]);
             builder.write(&path).unwrap();

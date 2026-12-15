@@ -2,6 +2,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceStrategy;
 use rstest::rstest;
 use test_util::disk_log::{self, FailurePoint, IoEvent};
@@ -137,13 +138,13 @@ fn page_fixture(path: &Path) -> (u64, Range<usize>) {
     let mut fixture = Fixture::new();
     let target = support::append_count_user(&mut fixture, &support::type_header(3), 0, true);
     let messages =
-        Form::CompactDataset.messages(&mut fixture, &crate::make_f64_type(), &17_f64.to_le_bytes());
+        Form::CompactDataset.messages(&mut fixture, &Datatype::f64(), &17_f64.to_le_bytes());
     fixture.object("value", messages);
     assert!(fixture.image.as_bytes().len() < PAGE);
     let raw = fixture.image.append_aligned(&[], PAGE);
     let messages = Form::ContiguousDataset.messages(
         &mut fixture,
-        &crate::make_i32_type(),
+        &Datatype::i32(),
         &vec![7_i32.to_le_bytes(); PAGE / 4].concat(),
     );
     assert_eq!(fixture.image.as_bytes().len(), raw + PAGE);

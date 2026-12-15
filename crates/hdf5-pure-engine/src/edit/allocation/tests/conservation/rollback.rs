@@ -4,6 +4,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DecodedRelativeAddress;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
@@ -351,7 +352,7 @@ fn fixture(path: &Path, paged: bool, deferred: bool, encoding: Encoding) {
     let target = if deferred {
         builder
             .create_dataset("d")
-            .with_unallocated_storage(crate::make_i32_type(), &[0])
+            .with_unallocated_storage(Datatype::i32(), &[0])
     } else {
         builder.create_dataset("d").with_i32_data(&values(0, CHUNK))
     };

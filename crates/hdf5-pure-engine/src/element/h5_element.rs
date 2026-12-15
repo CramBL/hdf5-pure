@@ -35,7 +35,7 @@ use hdf5_pure_data::__private::StoredElement;
 
 use crate::dataset_request::StagedFill;
 use crate::error::{Error, FormatError};
-use crate::type_builders::{self, DatasetBuilder};
+use crate::type_builders::DatasetBuilder;
 
 mod sealed {
     use super::StoredElement;
@@ -367,7 +367,7 @@ fn write_element_into<T: StoredElement>(builder: &mut DatasetBuilder, data: &[T]
             builder.with_raw_data(datatype, T::encode_slice(data), data.len() as u64);
         }
         Err(error) => {
-            builder.with_raw_data(type_builders::make_u8_type(), Vec::new(), data.len() as u64);
+            builder.with_raw_data(Datatype::u8(), Vec::new(), data.len() as u64);
             builder.data = Some(Err(Box::new(error)));
         }
     }

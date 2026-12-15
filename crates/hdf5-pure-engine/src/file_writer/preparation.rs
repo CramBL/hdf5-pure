@@ -1414,7 +1414,7 @@ mod tests {
         let mut builder = DatasetBuilder::new("values");
         if chunked {
             builder.with_raw_chunks_lazy(
-                crate::make_i32_type(),
+                Datatype::i32(),
                 &[4],
                 unlimited.then_some(&[MaxExtent::unlimited()][..]),
                 &[2],
@@ -1435,12 +1435,7 @@ mod tests {
             );
         } else {
             builder
-                .with_data_producer(
-                    crate::make_i32_type(),
-                    &[4],
-                    NonZeroU64::new(2).unwrap(),
-                    provider,
-                )
+                .with_data_producer(Datatype::i32(), &[4], NonZeroU64::new(2).unwrap(), provider)
                 .unwrap();
         }
         let (dataset, heaps) = PreparedDataset::prepare_with_widths(
@@ -1677,7 +1672,7 @@ mod tests {
         let dataset = if verbatim {
             let mut builder = DatasetBuilder::new("values");
             builder.with_raw_chunks_lazy(
-                crate::make_i32_type(),
+                Datatype::i32(),
                 &[4],
                 unlimited.then_some(&[MaxExtent::unlimited()][..]),
                 &[2],
@@ -1915,7 +1910,7 @@ mod tests {
         });
         let mut builder = DatasetBuilder::new("values");
         builder.with_raw_chunks_lazy(
-            crate::make_i32_type(),
+            Datatype::i32(),
             &[4],
             unlimited.then_some(&[MaxExtent::unlimited()][..]),
             &[2],
@@ -2049,7 +2044,7 @@ mod tests {
         let dataset = if verbatim {
             let mut builder = DatasetBuilder::new("values");
             builder.with_raw_chunks_lazy(
-                crate::make_i32_type(),
+                Datatype::i32(),
                 &[4],
                 None,
                 &[2],
@@ -2258,8 +2253,7 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let provider = Box::new(CountingProvider(Arc::clone(&calls)));
         let mut builder = DatasetBuilder::new("values");
-        let datatype =
-            Datatype::VariableLength(VariableLengthType::sequence(crate::make_i32_type()));
+        let datatype = Datatype::VariableLength(VariableLengthType::sequence(Datatype::i32()));
         builder.with_raw_chunks_lazy(
             datatype,
             &[1],

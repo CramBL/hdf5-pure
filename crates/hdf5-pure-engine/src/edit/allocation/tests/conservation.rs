@@ -13,6 +13,7 @@ use std::path::Path;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::FileSpaceSettings;
@@ -1166,7 +1167,7 @@ fn pure_fixture_with_threshold(
     let target = if deferred {
         builder
             .create_dataset("d")
-            .with_unallocated_storage(crate::make_i32_type(), &[0])
+            .with_unallocated_storage(Datatype::i32(), &[0])
     } else {
         builder
             .create_dataset("d")

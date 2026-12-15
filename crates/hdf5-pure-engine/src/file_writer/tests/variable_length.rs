@@ -267,9 +267,7 @@ fn vlen_sequence_dataset_roundtrips_i32() {
 
     use crate::type_builders::VlStringElement;
 
-    let dt = Datatype::VariableLength(VariableLengthType::sequence(
-        crate::type_builders::make_i32_type(),
-    ));
+    let dt = Datatype::VariableLength(VariableLengthType::sequence(Datatype::i32()));
     let seqs: Vec<Vec<i32>> = vec![vec![1, 2, 3], vec![], vec![-7, 42]];
     let elements: Vec<VlStringElement> = seqs
         .iter()

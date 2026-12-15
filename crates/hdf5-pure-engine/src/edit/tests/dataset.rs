@@ -237,8 +237,8 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
 
 #[rstest]
 #[case::missing_datatype(false, |b: &mut DatasetBuilder| { b.with_shape(&[1]); }, FormatError::DatasetMissingDatatype)]
-#[case::missing_shape(false, |b: &mut DatasetBuilder| { b.with_dtype(type_builders::make_i32_type()); }, FormatError::DatasetMissingShape)]
-#[case::missing_data(false, |b: &mut DatasetBuilder| { b.with_dtype(type_builders::make_i32_type()).with_shape(&[1]); }, FormatError::DatasetMissingData)]
+#[case::missing_shape(false, |b: &mut DatasetBuilder| { b.with_dtype(Datatype::i32()); }, FormatError::DatasetMissingShape)]
+#[case::missing_data(false, |b: &mut DatasetBuilder| { b.with_dtype(Datatype::i32()).with_shape(&[1]); }, FormatError::DatasetMissingData)]
 #[case::shape_payload(true, |b: &mut DatasetBuilder| { b.with_shape(&[2]); }, FormatError::LogicalShapeDataMismatch {
     expected: 8, actual: 4, element_size: NonZeroU32::new(4).unwrap().into(),
 })]
@@ -254,10 +254,10 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
 #[case::maximum_rank(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::fixed(1).unwrap(), MaxExtent::fixed(1).unwrap()]); }, FormatError::InvalidChunkGeometry("maxshape must have the same rank as the dataset shape"))]
 #[case::maximum_below_current(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::fixed(0).unwrap()]); }, FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension"))]
 #[case::byte_extent_overflow(true, |b: &mut DatasetBuilder| { b.with_shape(&[u64::MAX / 4 + 1]); }, FormatError::DatasetSizeOverflow { size: 4, dimension: u64::MAX / 4 + 1 })]
-#[case::unallocated_payload(true, |b: &mut DatasetBuilder| { b.with_unallocated_storage(type_builders::make_i32_type(), &[1]); }, FormatError::ConflictingDatasetStorage)]
+#[case::unallocated_payload(true, |b: &mut DatasetBuilder| { b.with_unallocated_storage(Datatype::i32(), &[1]); }, FormatError::ConflictingDatasetStorage)]
 #[case::producer_schema(false, |b: &mut DatasetBuilder| {
     b.with_data_producer(
-        type_builders::make_i32_type(),
+        Datatype::i32(),
         &[1],
         NonZeroU64::new(1).unwrap(),
         Box::new(UnreadDatasetProvider),
@@ -351,36 +351,36 @@ fn overwrite_ignores_one_byte_order_and_requires_matching_layout(
 }
 
 #[rstest]
-#[case::array(array_type(big_endian_u8_type(), vec![2]), array_type(type_builders::make_u8_type(), vec![2]), true)]
-#[case::array_shape(array_type(big_endian_u8_type(), vec![2]), array_type(type_builders::make_u8_type(), vec![1, 2]), false)]
+#[case::array(array_type(big_endian_u8_type(), vec![2]), array_type(Datatype::u8(), vec![2]), true)]
+#[case::array_shape(array_type(big_endian_u8_type(), vec![2]), array_type(Datatype::u8(), vec![1, 2]), false)]
 #[case::compound(
     single_member_compound_type(big_endian_u8_type(), 1, "x", 0),
-    single_member_compound_type(type_builders::make_u8_type(), 1, "x", 0),
+    single_member_compound_type(Datatype::u8(), 1, "x", 0),
     true
 )]
 #[case::compound_size(
     single_member_compound_type(big_endian_u8_type(), 2, "x", 0),
-    single_member_compound_type(type_builders::make_u8_type(), 1, "x", 0),
+    single_member_compound_type(Datatype::u8(), 1, "x", 0),
     false
 )]
 #[case::compound_name(
     single_member_compound_type(big_endian_u8_type(), 1, "x", 0),
-    single_member_compound_type(type_builders::make_u8_type(), 1, "y", 0),
+    single_member_compound_type(Datatype::u8(), 1, "y", 0),
     false
 )]
 #[case::compound_offset(
     single_member_compound_type(big_endian_u8_type(), 2, "x", 1),
-    single_member_compound_type(type_builders::make_u8_type(), 2, "x", 0),
+    single_member_compound_type(Datatype::u8(), 2, "x", 0),
     false
 )]
 #[case::enum_base(
     single_member_enumeration_type(big_endian_u8_type(), 1),
-    single_member_enumeration_type(type_builders::make_u8_type(), 1),
+    single_member_enumeration_type(Datatype::u8(), 1),
     true
 )]
 #[case::enum_value(
     single_member_enumeration_type(big_endian_u8_type(), 1),
-    single_member_enumeration_type(type_builders::make_u8_type(), 2),
+    single_member_enumeration_type(Datatype::u8(), 2),
     false
 )]
 #[case::vlen_string(
@@ -389,25 +389,17 @@ fn overwrite_ignores_one_byte_order_and_requires_matching_layout(
         CharacterSet::Utf8,
         StringPadding::NullTerminate
     ),
-    variable_length_string_type(
-        type_builders::make_u8_type(),
-        CharacterSet::Utf8,
-        StringPadding::NullTerminate
-    ),
+    variable_length_string_type(Datatype::u8(), CharacterSet::Utf8, StringPadding::NullTerminate),
     true
 )]
 #[case::vlen_sequence(
     Datatype::VariableLength(VariableLengthType::sequence(big_endian_u8_type())),
-    Datatype::VariableLength(VariableLengthType::sequence(type_builders::make_u8_type())),
+    Datatype::VariableLength(VariableLengthType::sequence(Datatype::u8())),
     true
 )]
 #[case::vlen_kind(
     Datatype::VariableLength(VariableLengthType::sequence(big_endian_u8_type())),
-    variable_length_string_type(
-        type_builders::make_u8_type(),
-        CharacterSet::Utf8,
-        StringPadding::NullTerminate
-    ),
+    variable_length_string_type(Datatype::u8(), CharacterSet::Utf8, StringPadding::NullTerminate),
     false
 )]
 #[case::vlen_charset(
@@ -416,23 +408,15 @@ fn overwrite_ignores_one_byte_order_and_requires_matching_layout(
         CharacterSet::Ascii,
         StringPadding::NullTerminate
     ),
-    variable_length_string_type(
-        type_builders::make_u8_type(),
-        CharacterSet::Utf8,
-        StringPadding::NullTerminate
-    ),
+    variable_length_string_type(Datatype::u8(), CharacterSet::Utf8, StringPadding::NullTerminate),
     false
 )]
 #[case::vlen_padding(
     variable_length_string_type(big_endian_u8_type(), CharacterSet::Utf8, StringPadding::SpacePad),
-    variable_length_string_type(
-        type_builders::make_u8_type(),
-        CharacterSet::Utf8,
-        StringPadding::NullTerminate
-    ),
+    variable_length_string_type(Datatype::u8(), CharacterSet::Utf8, StringPadding::NullTerminate),
     false
 )]
-#[case::nested(array_type(single_member_compound_type(variable_length_string_type(big_endian_u8_type(), CharacterSet::Utf8, StringPadding::NullTerminate), 16, "x", 0), vec![2]), array_type(single_member_compound_type(variable_length_string_type(type_builders::make_u8_type(), CharacterSet::Utf8, StringPadding::NullTerminate), 16, "x", 0), vec![2]), true)]
+#[case::nested(array_type(single_member_compound_type(variable_length_string_type(big_endian_u8_type(), CharacterSet::Utf8, StringPadding::NullTerminate), 16, "x", 0), vec![2]), array_type(single_member_compound_type(variable_length_string_type(Datatype::u8(), CharacterSet::Utf8, StringPadding::NullTerminate), 16, "x", 0), vec![2]), true)]
 fn overwrite_requires_matching_nested_fields_except_one_byte_order(
     #[case] disk: Datatype,
     #[case] staged: Datatype,
@@ -1003,7 +987,7 @@ fn in_place_creation_rejects_provider_sources(
     let mut builder = DatasetBuilder::new("provider");
     if chunks {
         builder.with_raw_chunks_lazy(
-            type_builders::make_i32_type(),
+            Datatype::i32(),
             &shape,
             None,
             &[1],
@@ -1016,7 +1000,7 @@ fn in_place_creation_rejects_provider_sources(
     } else {
         builder
             .with_data_producer(
-                type_builders::make_i32_type(),
+                Datatype::i32(),
                 &shape,
                 NonZeroU64::new(1).unwrap(),
                 Box::new(UnreadDatasetProvider),
@@ -1059,9 +1043,7 @@ impl DatasetDataProducer for UnreadDatasetProvider {
 #[test]
 fn in_place_creation_preserves_the_missing_data_cause() {
     let mut builder = DatasetBuilder::new("missing");
-    builder
-        .with_dtype(type_builders::make_i32_type())
-        .with_shape(&[1]);
+    builder.with_dtype(Datatype::i32()).with_shape(&[1]);
     let result = edit::dataset::flatten_dataset(
         crate::file_writer::WIDTHS,
         builder,

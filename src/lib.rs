@@ -802,8 +802,16 @@ pub use hdf5_pure_core::VariableLengthType;
 #[doc(inline)]
 pub use hdf5_pure_engine::{
     CompoundTypeBuilder, DatasetBuilder, EnumTypeBuilder, ExplicitCompoundTypeBuilder,
-    FinishedGroup, GroupBuilder, make_f32_type, make_f64_type, make_i8_type, make_i16_type,
-    make_i32_type, make_i64_type, make_u8_type, make_u16_type, make_u32_type, make_u64_type,
+    FinishedGroup, GroupBuilder,
 };
 #[doc(inline)]
 pub use hdf5_pure_engine::{DatasetBlock, DatasetDataProducer};
+#[doc(inline)]
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated scalar datatype helper functions for compatibility"
+)]
+pub use hdf5_pure_engine::{
+    make_f32_type, make_f64_type, make_i8_type, make_i16_type, make_i32_type, make_i64_type,
+    make_u8_type, make_u16_type, make_u32_type, make_u64_type,
+};

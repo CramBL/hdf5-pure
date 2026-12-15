@@ -59,6 +59,66 @@ pub enum Datatype {
 }
 
 impl Datatype {
+    /// Constructs a four-byte IEEE 754 binary32 datatype in little-endian byte order.
+    #[must_use]
+    pub const fn f32() -> Self {
+        Self::FloatingPoint(FloatingPointType::f32())
+    }
+
+    /// Constructs an eight-byte IEEE 754 binary64 datatype in little-endian byte order.
+    #[must_use]
+    pub const fn f64() -> Self {
+        Self::FloatingPoint(FloatingPointType::f64())
+    }
+
+    /// Constructs a signed 8-bit integer datatype in little-endian byte order.
+    #[must_use]
+    pub const fn i8() -> Self {
+        Self::FixedPoint(FixedPointType::i8())
+    }
+
+    /// Constructs a signed 16-bit integer datatype in little-endian byte order.
+    #[must_use]
+    pub const fn i16() -> Self {
+        Self::FixedPoint(FixedPointType::i16())
+    }
+
+    /// Constructs a signed 32-bit integer datatype in little-endian byte order.
+    #[must_use]
+    pub const fn i32() -> Self {
+        Self::FixedPoint(FixedPointType::i32())
+    }
+
+    /// Constructs a signed 64-bit integer datatype in little-endian byte order.
+    #[must_use]
+    pub const fn i64() -> Self {
+        Self::FixedPoint(FixedPointType::i64())
+    }
+
+    /// Constructs an unsigned 8-bit integer datatype in little-endian byte order.
+    #[must_use]
+    pub const fn u8() -> Self {
+        Self::FixedPoint(FixedPointType::u8())
+    }
+
+    /// Constructs an unsigned 16-bit integer datatype in little-endian byte order.
+    #[must_use]
+    pub const fn u16() -> Self {
+        Self::FixedPoint(FixedPointType::u16())
+    }
+
+    /// Constructs an unsigned 32-bit integer datatype in little-endian byte order.
+    #[must_use]
+    pub const fn u32() -> Self {
+        Self::FixedPoint(FixedPointType::u32())
+    }
+
+    /// Constructs an unsigned 64-bit integer datatype in little-endian byte order.
+    #[must_use]
+    pub const fn u64() -> Self {
+        Self::FixedPoint(FixedPointType::u64())
+    }
+
     /// Returns the stored size of one element in bytes at `offset_width`.
     ///
     /// For [`VariableLength`](Self::VariableLength), the stored descriptor occupies

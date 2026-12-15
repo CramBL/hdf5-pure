@@ -550,7 +550,7 @@ fn attribute_writer(paged: bool) -> FileWriter {
     if paged {
         writer.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page));
     }
-    writer.commit_datatype("integer_type", type_builders::make_i32_type());
+    writer.commit_datatype("integer_type", Datatype::i32());
     writer.commit_datatype(
         "string_type",
         type_builders::build_attr_message("type", &AttrValue::VarLenString("type".into()))

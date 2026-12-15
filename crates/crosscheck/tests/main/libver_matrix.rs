@@ -14,6 +14,7 @@
 
 use std::path::Path;
 
+use hdf5_pure::Datatype;
 use hdf5_pure::{AttrValue, FileBuilder, LibVer};
 use hdf5_pure_mat::{Complex64, Options};
 use libhdf5::file::LibraryVersion;
@@ -91,7 +92,7 @@ fn write_plain(path: &Path, libver: LibVer) {
     b.create_dataset("values")
         .with_f64_data(&[1.0, 2.0, 3.0])
         .set_attr("units", AttrValue::AsciiString("m/s".into()));
-    b.commit_datatype("reading_t", hdf5_pure::make_i32_type());
+    b.commit_datatype("reading_t", Datatype::i32());
     b.create_dataset("typed")
         .with_i32_data(&[3, 1, 4])
         .with_committed_datatype("reading_t")

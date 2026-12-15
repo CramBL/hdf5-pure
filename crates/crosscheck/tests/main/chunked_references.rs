@@ -1,6 +1,7 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
 use hdf5_pure::AttrValue;
+use hdf5_pure::Datatype;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
@@ -68,7 +69,7 @@ fn c_resolves_chunked_path_references_and_reads_chunk_records(
     let mut group = builder.create_group("group");
     group.create_dataset("data").with_i32_data(&[21]);
     builder.add_group(group.finish());
-    builder.commit_datatype("type", hdf5_pure::make_i32_type());
+    builder.commit_datatype("type", Datatype::i32());
     builder.write(&path).unwrap();
     assert_eq!(
         test_util::fractal_heap::has_fractal_heap(&std::fs::read(&path).unwrap()),

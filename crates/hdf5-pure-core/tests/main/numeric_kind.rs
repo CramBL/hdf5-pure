@@ -61,6 +61,42 @@ fn numeric_kind_matches_standard_ieee_floating_point_types(
 }
 
 #[test]
+fn datatype_scalar_constructors_evaluate_in_const_and_match_payload_types() {
+    const F32: Datatype = Datatype::f32();
+    const F64: Datatype = Datatype::f64();
+    const I8: Datatype = Datatype::i8();
+    const I16: Datatype = Datatype::i16();
+    const I32: Datatype = Datatype::i32();
+    const I64: Datatype = Datatype::i64();
+    const U8: Datatype = Datatype::u8();
+    const U16: Datatype = Datatype::u16();
+    const U32: Datatype = Datatype::u32();
+    const U64: Datatype = Datatype::u64();
+
+    assert_eq!(F32, Datatype::FloatingPoint(FloatingPointType::f32()));
+    assert_eq!(F64, Datatype::FloatingPoint(FloatingPointType::f64()));
+    assert_eq!(I8, Datatype::FixedPoint(FixedPointType::i8()));
+    assert_eq!(I16, Datatype::FixedPoint(FixedPointType::i16()));
+    assert_eq!(I32, Datatype::FixedPoint(FixedPointType::i32()));
+    assert_eq!(I64, Datatype::FixedPoint(FixedPointType::i64()));
+    assert_eq!(U8, Datatype::FixedPoint(FixedPointType::u8()));
+    assert_eq!(U16, Datatype::FixedPoint(FixedPointType::u16()));
+    assert_eq!(U32, Datatype::FixedPoint(FixedPointType::u32()));
+    assert_eq!(U64, Datatype::FixedPoint(FixedPointType::u64()));
+
+    assert_eq!(F32.numeric_kind(), Some(NumericKind::F32));
+    assert_eq!(F64.numeric_kind(), Some(NumericKind::F64));
+    assert_eq!(I8.numeric_kind(), Some(NumericKind::I8));
+    assert_eq!(I16.numeric_kind(), Some(NumericKind::I16));
+    assert_eq!(I32.numeric_kind(), Some(NumericKind::I32));
+    assert_eq!(I64.numeric_kind(), Some(NumericKind::I64));
+    assert_eq!(U8.numeric_kind(), Some(NumericKind::U8));
+    assert_eq!(U16.numeric_kind(), Some(NumericKind::U16));
+    assert_eq!(U32.numeric_kind(), Some(NumericKind::U32));
+    assert_eq!(U64.numeric_kind(), Some(NumericKind::U64));
+}
+
+#[test]
 fn numeric_kind_evaluates_in_const_context() {
     const F32_KIND: Option<NumericKind> =
         Datatype::FloatingPoint(FloatingPointType::f32()).numeric_kind();

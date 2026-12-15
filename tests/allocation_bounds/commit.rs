@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use hdf5_pure::Datatype;
 use hdf5_pure::{AttrValue, File, FileAccessProperties, FileBuilder, Layout, SyncPolicy};
 use rstest::rstest;
 use test_util::allocation;
@@ -89,9 +90,7 @@ fn staged_overwrite_commits_avoid_copying_large_replacement_buffers(
     let dataset = builder.create_dataset("value");
     match storage {
         Storage::Allocated => dataset.with_i32_data(&vec![7; elements]),
-        Storage::Unallocated => {
-            dataset.with_unallocated_storage(hdf5_pure::make_i32_type(), &shape)
-        }
+        Storage::Unallocated => dataset.with_unallocated_storage(Datatype::i32(), &shape),
     };
     builder.write(&path).unwrap();
 

@@ -87,7 +87,7 @@ fn empty_fixed_appends_preserve_storage<T: H5Element>(
 #[rstest]
 #[case::numeric_one_byte_order(Datatype::FixedPoint(FixedPointType::new(1, DatatypeByteOrder::BigEndian, false, 0, 8).unwrap()), vec![0u8; 6])]
 #[case::byte_width(array_type(3), vec![[0u8; 2]; 6])]
-#[case::byte_base(Datatype::Array(ArrayType::new(hdf5_pure::make_i8_type(), vec![2]).unwrap()), vec![[0u8; 2]; 6])]
+#[case::byte_base(Datatype::Array(ArrayType::new(Datatype::i8(), vec![2]).unwrap()), vec![[0u8; 2]; 6])]
 #[case::byte_string(ascii_type(2), vec![[0u8; 2]; 6])]
 #[case::ascii_width(ascii_type(3), vec![FixedAscii::<2>::new("a").unwrap(); 6])]
 #[case::ascii_charset(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::NullPad, CharacterSet::Utf8)), vec![FixedAscii::<2>::new("a").unwrap(); 6])]
@@ -181,7 +181,7 @@ fn invalid_ascii_append_widths_preserve_target<T: H5Element>(
 }
 
 fn array_type(width: u32) -> Datatype {
-    Datatype::Array(ArrayType::new(hdf5_pure::make_u8_type(), vec![width]).unwrap())
+    Datatype::Array(ArrayType::new(Datatype::u8(), vec![width]).unwrap())
 }
 
 fn ascii_type(size: u32) -> Datatype {

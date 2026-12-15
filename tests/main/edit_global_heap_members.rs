@@ -2,6 +2,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
+use hdf5_pure::Datatype;
 use hdf5_pure::{AttrValue, File, FileAccessProperties, FileLocking, SyncPolicy};
 use rstest::rstest;
 use test_util::attribute::Attribute;
@@ -73,11 +74,8 @@ fn grouped_attribute_removals_preserve_member_records_and_parent_capacity(
         ];
         let parent = Parent::append(&mut fixture, &objects, &[u16::MAX, 91]);
         assert_eq!(parent.tail, tail.bytes());
-        let mut messages = Form::CompactDataset.messages(
-            &mut fixture,
-            &hdf5_pure::make_i32_type(),
-            &17_i32.to_le_bytes(),
-        );
+        let mut messages =
+            Form::CompactDataset.messages(&mut fixture, &Datatype::i32(), &17_i32.to_le_bytes());
         for (name, member, length) in [("first", 400, 5), ("second", 7, 4)] {
             let attribute = Attribute::new(
                 name,
@@ -176,7 +174,7 @@ fn public_edit_variants_remove_only_obsolete_members(#[case] edit: Edit) {
         Edit::RemoveAttribute | Edit::ReplaceAttribute => {
             let mut messages = Form::CompactDataset.messages(
                 &mut fixture,
-                &hdf5_pure::make_i32_type(),
+                &Datatype::i32(),
                 &17_i32.to_le_bytes(),
             );
             messages.extend(Form::CompactAttribute.messages(&mut fixture, &datatype, &reference));
@@ -406,11 +404,8 @@ struct ReclamationFixture {
 impl ReclamationFixture {
     fn write(path: &Path, capacity: usize, count: usize) -> Self {
         let mut fixture = Fixture::new();
-        let mut messages = Form::CompactDataset.messages(
-            &mut fixture,
-            &hdf5_pure::make_i32_type(),
-            &17_i32.to_le_bytes(),
-        );
+        let mut messages =
+            Form::CompactDataset.messages(&mut fixture, &Datatype::i32(), &17_i32.to_le_bytes());
         let mut retired = Vec::new();
         for index in 0..count {
             let bytes = global_heap::collection_of_size(
@@ -422,7 +417,7 @@ impl ReclamationFixture {
             retired.push(address..address + u64::try_from(capacity).unwrap());
             let mut owner = Form::CompactDataset.messages(
                 &mut fixture,
-                &hdf5_pure::make_i32_type(),
+                &Datatype::i32(),
                 &17_i32.to_le_bytes(),
             );
             attribute(&mut owner, "first", address, 41, 5);
@@ -860,7 +855,7 @@ impl LifetimeFixture {
             Lifetime::Attribute(_) => {
                 let mut messages = Form::CompactDataset.messages(
                     &mut fixture,
-                    &hdf5_pure::make_i32_type(),
+                    &Datatype::i32(),
                     &17_i32.to_le_bytes(),
                 );
                 messages.extend(Form::CompactAttribute.messages(

@@ -270,16 +270,8 @@ fn from_bytes_rejects_reversed_complex_compound_fields() {
         hdf5_pure_core::CompoundType::new(
             const { core::num::NonZeroU32::new(16).unwrap() },
             vec![
-                CompoundMember::new(
-                    DatatypeMemberName::from(c"imag"),
-                    0,
-                    hdf5_pure_engine::make_f64_type(),
-                ),
-                CompoundMember::new(
-                    DatatypeMemberName::from(c"real"),
-                    8,
-                    hdf5_pure_engine::make_f64_type(),
-                ),
+                CompoundMember::new(DatatypeMemberName::from(c"imag"), 0, Datatype::f64()),
+                CompoundMember::new(DatatypeMemberName::from(c"real"), 8, Datatype::f64()),
             ],
         )
         .unwrap(),

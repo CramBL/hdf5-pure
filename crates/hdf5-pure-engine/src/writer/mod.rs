@@ -147,10 +147,11 @@ impl FileBuilder {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_engine::{FileBuilder, make_i32_type};
+    /// use hdf5_pure_core::Datatype;
+    /// use hdf5_pure_engine::FileBuilder;
     ///
     /// let mut b = FileBuilder::new();
-    /// b.commit_datatype("mytype", make_i32_type());
+    /// b.commit_datatype("mytype", Datatype::i32());
     /// b.create_dataset("d")
     ///     .with_i32_data(&[1, 2, 3])
     ///     .with_committed_datatype("mytype");

@@ -2009,7 +2009,7 @@ fn copy_from_positioned_source_rejects_unsupported_sources_and_paths(
                     .with_path_references(&["target"]);
             }
             UnsupportedPositionedCopyCase::SharedHeaderMessage => {
-                builder.commit_datatype("integer_type", hdf5_pure::make_i32_type());
+                builder.commit_datatype("integer_type", Datatype::i32());
                 builder
                     .create_dataset("shared")
                     .with_i32_data(&[1, 2, 3])
@@ -5167,8 +5167,8 @@ fn a_copy_of_a_committed_reference_datatype_is_screened() {
 fn a_copy_of_a_committed_ordinary_datatype_still_commits_beside_a_delete() {
     let path = temp::temp_path("hdf5_pure_edit_ref_copy_committed_ok.h5");
     let mut b = FileBuilder::new();
-    b.commit_datatype("mytype", hdf5_pure::make_f64_type());
-    b.commit_datatype("counttype", hdf5_pure::make_i32_type());
+    b.commit_datatype("mytype", Datatype::f64());
+    b.commit_datatype("counttype", Datatype::i32());
     let mut g = b.create_group("g");
     g.create_dataset("inner").with_i32_data(&[1, 2, 3]);
     b.add_group(g.finish());
@@ -5436,11 +5436,8 @@ fn same_size_raw_overwrites_keep_the_root_and_contiguous_storage(#[case] vlen: b
             global_heap_fixture::reference(6, heap, 2),
         )
     } else {
-        let numeric = Form::ContiguousDataset.messages(
-            &mut fixture,
-            &hdf5_pure::make_i32_type(),
-            &42i32.to_le_bytes(),
-        );
+        let numeric =
+            Form::ContiguousDataset.messages(&mut fixture, &Datatype::i32(), &42i32.to_le_bytes());
         let target = fixture.append_header(numeric);
         fixture.link("keep", target);
         (
@@ -5601,7 +5598,7 @@ fn add_empty_chunked_datasets_of_every_flavor() {
         // `with_i64_data(&[])` reaches the same place by a different route, and
         // only this one covers a builder whose `data` is `None`.
         root.create_dataset("declared", |b| {
-            b.with_dtype(hdf5_pure::make_u64_type())
+            b.with_dtype(Datatype::u64())
                 .with_shape(&[0])
                 .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[512]);

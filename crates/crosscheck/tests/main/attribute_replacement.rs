@@ -1,5 +1,6 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
+use hdf5_pure::Datatype;
 use hdf5_pure::{AttrValue, File, FileBuilder};
 use libhdf5::types::VarLenUnicode;
 use rstest::rstest;
@@ -23,7 +24,7 @@ fn c_reads_one_attribute_with_the_replacement_value(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("replacement.h5");
     let mut builder = FileBuilder::new();
-    builder.commit_datatype("integer_type", hdf5_pure::make_i32_type());
+    builder.commit_datatype("integer_type", Datatype::i32());
     stage_attributes(
         |name, value, committed| {
             if committed {

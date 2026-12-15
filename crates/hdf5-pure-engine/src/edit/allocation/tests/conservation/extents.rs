@@ -6,6 +6,7 @@ use std::path::Path;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::FormatError;
@@ -126,7 +127,7 @@ fn fresh_paged_storage_is_covered_by_eof_before_references(#[case] filtered: boo
     let mut builder = FileBuilder::new();
     let target = builder
         .create_dataset("d")
-        .with_unallocated_storage(crate::make_i32_type(), &[0]);
+        .with_unallocated_storage(Datatype::i32(), &[0]);
     target
         .with_chunks(&[u64::try_from(CHUNK).unwrap()])
         .with_maxshape(&[MaxExtent::unlimited()]);

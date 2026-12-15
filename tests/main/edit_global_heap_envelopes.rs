@@ -2,6 +2,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
+use hdf5_pure::Datatype;
 use hdf5_pure::{
     AddressRange, EditStorageConflict, Error, File, FileAccessProperties, FileLocking, FormatError,
     PhysicalAddress,
@@ -133,11 +134,8 @@ impl Source {
     fn add_gone_and_keep(fixture: &mut Fixture, healthy: u64) {
         let messages = string_records(fixture, healthy, 7);
         fixture.object("gone", messages);
-        let messages = Form::CompactDataset.messages(
-            fixture,
-            &hdf5_pure::make_i32_type(),
-            &17_i32.to_le_bytes(),
-        );
+        let messages =
+            Form::CompactDataset.messages(fixture, &Datatype::i32(), &17_i32.to_le_bytes());
         fixture.object("keep", messages);
     }
 

@@ -2,6 +2,7 @@ use std::io;
 use std::io::Write;
 
 use hdf5_pure::DatasetCreateProperties;
+use hdf5_pure::Datatype;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::Error;
 use hdf5_pure::File;
@@ -73,7 +74,7 @@ fn buffered_and_streaming_encoded_chunks_have_identical_bytes(
         }
         builder
             .create_dataset("unallocated")
-            .with_unallocated_storage(hdf5_pure::make_i32_type(), &[33])
+            .with_unallocated_storage(Datatype::i32(), &[33])
             .with_chunks(&[8])
             .with_fill_value(-37_i32);
         builder.create_dataset("suffix").with_i32_data(&[11, 13]);

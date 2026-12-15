@@ -162,9 +162,9 @@ builder
 For any other integer base type, use [`EnumTypeBuilder::with_base(datatype)`](crate::EnumTypeBuilder::with_base): the enumeration's element size comes from the base type, and [`value(name, val)`](crate::EnumTypeBuilder::value) encodes into that width:
 
 ```rust
-use hdf5_pure::{Datatype, EnumTypeBuilder, make_u16_type};
+use hdf5_pure::{Datatype, EnumTypeBuilder};
 
-let datatype = EnumTypeBuilder::with_base(make_u16_type())
+let datatype = EnumTypeBuilder::with_base(Datatype::u16())
     .value("Low", 1)
     .value("High", 40_000)
     .build()?;

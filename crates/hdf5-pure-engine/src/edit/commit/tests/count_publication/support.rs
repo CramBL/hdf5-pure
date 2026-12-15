@@ -2,6 +2,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
 use test_util::datatype;
 use test_util::disk_log::DiskOp;
 use test_util::global_heap::Object;
@@ -170,7 +171,7 @@ pub(super) fn append_count_user(
         fixture.link(&format!("alias{suffix}"), target);
     }
     let mut messages =
-        Form::CompactDataset.messages(fixture, &crate::make_f64_type(), &17_f64.to_le_bytes());
+        Form::CompactDataset.messages(fixture, &Datatype::f64(), &17_f64.to_le_bytes());
     *messages
         .iter_mut()
         .find(|message| message.msg_type == MessageType::DATATYPE)
@@ -228,16 +229,13 @@ fn write_count_users_with_contents(
     for (index, header) in headers.iter().enumerate() {
         targets.push(append_count_user(&mut fixture, header, index, extra_alias));
     }
-    let messages = Form::ContiguousDataset.messages(
-        &mut fixture,
-        &crate::make_f64_type(),
-        &17_f64.to_le_bytes(),
-    );
+    let messages =
+        Form::ContiguousDataset.messages(&mut fixture, &Datatype::f64(), &17_f64.to_le_bytes());
     fixture.object("value", messages);
     let removed = fixture.image.as_bytes().len() as u64;
     let messages = Form::ContiguousDataset.messages(
         &mut fixture,
-        &crate::make_i32_type(),
+        &Datatype::i32(),
         &vec![7_i32.to_le_bytes(); 1_024].concat(),
     );
     fixture.object("dead", messages);

@@ -1,3 +1,4 @@
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
@@ -10,13 +11,12 @@ use rstest::rstest;
 use super::super::*;
 use super::support;
 use crate::object_path::ObjectPath;
-use crate::type_builders;
 
 #[rstest]
 #[case::inline(DatatypeLocation::Inline)]
 #[case::committed(DatatypeLocation::Committed(RelativeAddress::new(0x1234)))]
 fn dataset_header_matches_independent_bytes(#[case] location: DatatypeLocation) {
-    let datatype = type_builders::make_u8_type();
+    let datatype = Datatype::u8();
     let dataspace = support::test_dataset_space();
     let actual = support::test_dataset_header(&datatype, &location, &dataspace);
     assert_eq!(actual, support::expected_dataset_header(&location));

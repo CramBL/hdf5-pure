@@ -236,7 +236,7 @@ fn a_datatype_with_unlocated_addresses_is_incomplete(#[case] datatype: Datatype)
 fn a_message_the_analysis_cannot_read_is_incomplete(#[case] message: Message) {
     let mut fixture = Fixture::new();
     let mut messages =
-        global_heap_fixture::dataset_messages(&crate::make_i32_type(), &dataspace::scalar());
+        global_heap_fixture::dataset_messages(&Datatype::i32(), &dataspace::scalar());
     messages.push(message);
     fixture.object("d", messages);
 

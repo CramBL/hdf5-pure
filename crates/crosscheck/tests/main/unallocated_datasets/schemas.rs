@@ -1,3 +1,4 @@
+use hdf5_pure::Datatype;
 use hdf5_pure::{DatasetBuilder, DeflateLevel, File, MaxExtent};
 use libhdf5::Extent;
 use libhdf5::datatype::ByteOrder as CByteOrder;
@@ -55,7 +56,7 @@ fn schemas_match_reference_unallocated_storage(
     }
     let configure = |schema: &mut DatasetBuilder| {
         schema.with_unallocated_storage(
-            hdf5_pure::make_i32_type(),
+            Datatype::i32(),
             &shape
                 .iter()
                 .map(|&dimension| u64::try_from(dimension).unwrap())
@@ -182,7 +183,7 @@ fn schemas_preserve_the_largest_version_four_chunk(
     }
     creation.write(&pure_path, |schema| {
         schema
-            .with_unallocated_storage(hdf5_pure::make_u8_type(), &[1])
+            .with_unallocated_storage(Datatype::u8(), &[1])
             .with_chunks(&[u64::from(u32::MAX)])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_fill_value(42_u8);

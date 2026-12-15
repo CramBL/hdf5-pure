@@ -2,6 +2,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
+use hdf5_pure::Datatype;
 use hdf5_pure::{AttrValue, File};
 use rstest::rstest;
 use test_util::global_heap::{self, Object};
@@ -262,11 +263,8 @@ impl ResidualSource {
         let gone = source.append_header(messages);
         let removed = usize::try_from(gone).unwrap()..source.image.as_bytes().len();
         source.link("gone", gone);
-        let messages = Form::CompactDataset.messages(
-            &mut source,
-            &hdf5_pure::make_i32_type(),
-            &17_i32.to_le_bytes(),
-        );
+        let messages =
+            Form::CompactDataset.messages(&mut source, &Datatype::i32(), &17_i32.to_le_bytes());
         let keep = source.append_header(messages);
         let keeper = usize::try_from(keep).unwrap()..source.image.as_bytes().len();
         source.link("keep", keep);

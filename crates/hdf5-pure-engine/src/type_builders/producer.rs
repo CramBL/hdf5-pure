@@ -123,10 +123,8 @@ impl DatasetBuilder {
     /// ```
     /// use core::num::NonZeroU64;
     ///
-    /// use hdf5_pure_core::FormatError;
-    /// use hdf5_pure_engine::{
-    ///     DatasetBlock, DatasetDataProducer, FileBuilder, make_i32_type,
-    /// };
+    /// use hdf5_pure_core::{Datatype, FormatError};
+    /// use hdf5_pure_engine::{DatasetBlock, DatasetDataProducer, FileBuilder};
     ///
     /// struct SequenceProducer;
     ///
@@ -143,7 +141,7 @@ impl DatasetBuilder {
     ///
     /// let mut builder = FileBuilder::new();
     /// builder.create_dataset("values").with_data_producer(
-    ///     make_i32_type(),
+    ///     Datatype::i32(),
     ///     &[5],
     ///     NonZeroU64::new(2).unwrap(),
     ///     Box::new(SequenceProducer),
@@ -418,22 +416,16 @@ mod tests {
 
     #[test]
     fn plan_derives_empty_scalar_exact_and_partial_final_blocks() {
-        let empty = ContiguousProductionPlan::new(
-            type_builders::make_f64_type(),
-            &[4, 0],
-            NonZeroU64::new(3).unwrap(),
-        )
-        .unwrap();
+        let empty =
+            ContiguousProductionPlan::new(Datatype::f64(), &[4, 0], NonZeroU64::new(3).unwrap())
+                .unwrap();
         assert_eq!(empty.total_bytes(), 0);
         assert_eq!(empty.block_count(), 0);
         assert_eq!(empty.block(0), None);
 
-        let scalar = ContiguousProductionPlan::new(
-            type_builders::make_i32_type(),
-            &[],
-            NonZeroU64::new(8).unwrap(),
-        )
-        .unwrap();
+        let scalar =
+            ContiguousProductionPlan::new(Datatype::i32(), &[], NonZeroU64::new(8).unwrap())
+                .unwrap();
         assert_eq!(scalar.total_bytes(), 4);
         assert_eq!(scalar.block_count(), 1);
         let block = scalar.block(0).unwrap();
@@ -444,12 +436,9 @@ mod tests {
         assert_eq!(block.byte_len(), 4);
         assert_eq!(scalar.block(1), None);
 
-        let exact = ContiguousProductionPlan::new(
-            type_builders::make_i32_type(),
-            &[2, 3],
-            NonZeroU64::new(2).unwrap(),
-        )
-        .unwrap();
+        let exact =
+            ContiguousProductionPlan::new(Datatype::i32(), &[2, 3], NonZeroU64::new(2).unwrap())
+                .unwrap();
         assert_eq!(exact.total_bytes(), 24);
         assert_eq!(exact.block_count(), 3);
         for index in 0..3 {
@@ -462,12 +451,9 @@ mod tests {
         }
         assert_eq!(exact.block(3), None);
 
-        let partial = ContiguousProductionPlan::new(
-            type_builders::make_f64_type(),
-            &[7],
-            NonZeroU64::new(3).unwrap(),
-        )
-        .unwrap();
+        let partial =
+            ContiguousProductionPlan::new(Datatype::f64(), &[7], NonZeroU64::new(3).unwrap())
+                .unwrap();
         assert_eq!(partial.total_bytes(), 56);
         assert_eq!(partial.block_count(), 3);
         assert_eq!(partial.block(0).unwrap().first_element(), 0);
@@ -485,8 +471,7 @@ mod tests {
     #[test]
     fn plan_rejects_variable_length_and_reference_datatypes_at_any_depth() {
         let vl_string = type_builders::make_vlen_string_type(CharacterSet::Utf8);
-        let vl_seq =
-            Datatype::VariableLength(VariableLengthType::sequence(type_builders::make_i32_type()));
+        let vl_seq = Datatype::VariableLength(VariableLengthType::sequence(Datatype::i32()));
         let obj_ref = type_builders::make_object_reference_type();
         let region_ref = Datatype::Reference(ReferenceType::new(
             const { core::num::NonZeroU32::new(12).unwrap() },
@@ -528,12 +513,8 @@ mod tests {
     fn plan_rejects_invalid_shapes() {
         let over_rank = vec![1u64; usize::from(MAX_DATASET_RANK) + 1];
         assert_eq!(
-            ContiguousProductionPlan::new(
-                type_builders::make_u8_type(),
-                &over_rank,
-                NonZeroU64::new(1).unwrap(),
-            )
-            .unwrap_err(),
+            ContiguousProductionPlan::new(Datatype::u8(), &over_rank, NonZeroU64::new(1).unwrap(),)
+                .unwrap_err(),
             FormatError::DatasetRankUnsupported {
                 rank: usize::from(MAX_DATASET_RANK) + 1,
                 maximum: MAX_DATASET_RANK,
@@ -542,7 +523,7 @@ mod tests {
 
         assert_eq!(
             ContiguousProductionPlan::new(
-                type_builders::make_u8_type(),
+                Datatype::u8(),
                 &[2, UNLIMITED_DIMENSION],
                 NonZeroU64::new(1).unwrap()
             )
@@ -552,7 +533,7 @@ mod tests {
 
         assert_eq!(
             ContiguousProductionPlan::new(
-                type_builders::make_f64_type(),
+                Datatype::f64(),
                 &[u64::MAX / 4],
                 NonZeroU64::new(1).unwrap()
             )
