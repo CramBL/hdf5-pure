@@ -79,9 +79,9 @@ fn v18_and_v110_outputs_differ_only_in_versions_and_checksums() {
 // Include inverted ranges with otherwise supported upper bounds.
 #[rstest]
 #[case::earliest_only(LibVer::Earliest, LibVer::Earliest, "earliest", "earliest")]
-#[case::latest_below_v18(LibVer::LATEST, LibVer::V18, "v1.14", "v1.8")]
+#[case::latest_below_v18(LibVer::LATEST, LibVer::V18, "v2.0", "v1.8")]
 #[case::v114_below_v110(LibVer::V114, LibVer::V110, "v1.14", "v1.10")]
-#[case::latest_below_v112(LibVer::LATEST, LibVer::V112, "v1.14", "v1.12")]
+#[case::latest_below_v112(LibVer::LATEST, LibVer::V112, "v2.0", "v1.12")]
 #[case::v112_below_v110(LibVer::V112, LibVer::V110, "v1.12", "v1.10")]
 fn bounds_admitting_no_format_this_crate_writes_are_rejected(
     #[case] low: LibVer,

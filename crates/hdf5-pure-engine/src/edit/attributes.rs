@@ -669,7 +669,7 @@ fn prepare_attribute_value(
 ) -> Result<PreparedAttributeValue, Error> {
     let mut message = AttributeName::try_from(name)?.build_value(value)?;
     if let Some(target) = target {
-        target.with_datatypes([&message.datatype])?;
+        target.require_datatypes([&message.datatype])?;
     }
     let collections = hdf5_pure_core::__private::attr_var_len_strings(value)
         .map(type_builders::build_global_heap_collections)

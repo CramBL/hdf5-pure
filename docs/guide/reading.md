@@ -490,9 +490,10 @@ An open [`File`](crate::File) reports its size and the format version it require
 | [`LibVer::V18`](crate::LibVer::V18) | 1.8 (version 2 superblock, new-style object headers) |
 | [`LibVer::V110`](crate::LibVer::V110) | 1.10 (version 3 superblock, SWMR, extensible/fixed array indices) |
 | [`LibVer::V112`](crate::LibVer::V112) | 1.12 |
-| [`LibVer::V114`](crate::LibVer::V114) | 1.14, the value of [`LibVer::LATEST`](crate::LibVer::LATEST) |
+| [`LibVer::V114`](crate::LibVer::V114) | 1.14 |
+| [`LibVer::V200`](crate::LibVer::V200) | 2.0 (native complex datatype), the value of [`LibVer::LATEST`](crate::LibVer::LATEST) |
 
-[`libver_bound()`](crate::File::libver_bound) never returns [`V112`](crate::LibVer::V112) or [`V114`](crate::LibVer::V114): it derives from the superblock version, whose newest value is the version 3 of HDF5 1.10, so it caps at [`V110`](crate::LibVer::V110). Both are still meaningful to [`with_libver_bounds`](crate::FileBuilder::with_libver_bounds), where a lower bound of [`V112`](crate::LibVer::V112), [`V114`](crate::LibVer::V114) or [`LATEST`](crate::LibVer::LATEST) selects the 1.10 format. A low bound licenses newer encodings and does not demand them.
+[`libver_bound()`](crate::File::libver_bound) never returns [`V112`](crate::LibVer::V112), [`V114`](crate::LibVer::V114) or [`V200`](crate::LibVer::V200): it derives from the superblock version, whose newest value is the version 3 of HDF5 1.10, so it caps at [`V110`](crate::LibVer::V110). Both are still meaningful to [`with_libver_bounds`](crate::FileBuilder::with_libver_bounds), where a lower bound of [`V112`](crate::LibVer::V112), [`V114`](crate::LibVer::V114) or [`LATEST`](crate::LibVer::LATEST) selects the 1.10 format. A low bound licenses newer encodings and does not demand them.
 
 ```rust
 # let dir = tempfile::tempdir()?;

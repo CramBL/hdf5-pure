@@ -2280,16 +2280,16 @@ impl WriteEngine {
         Ok(())
     }
 
-    /// Rejects staged content that exceeds the session's library-version ceiling.
+    /// Rejects staged content that exceeds the session's upper library-version bound.
     ///
-    /// Checks recursive datatypes against the target ceiling and rejects chunked layouts if the
-    /// target ceiling is below HDF5 1.10.
+    /// Checks recursive datatypes against the upper bound and rejects chunked layouts if the
+    /// upper bound is below HDF5 1.10.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::LibverTooOldForContent`] if explicit bounds exclude a dataset or
-    /// attribute datatype containing native complex content, or if a chunked or resizable dataset
-    /// has a ceiling below [`LibVer::V110`].
+    /// Returns [`FormatError::LibverTooOldForContent`] if the upper bound is below
+    /// [`LibVer::V200`] and a dataset or attribute datatype contains native complex content, or if
+    /// a chunked or resizable dataset has an upper bound below [`LibVer::V110`].
     fn check_libver_admits<'a>(
         &self,
         datasets: impl IntoIterator<Item = &'a FlatDataset>,
@@ -2298,33 +2298,13 @@ impl WriteEngine {
             return Ok(());
         };
         for dataset in datasets {
-            target.with_datatypes(
+            target.require_datatypes(
                 core::iter::once(&dataset.dt)
                     .chain(dataset.attrs.iter().map(|attr| &attr.datatype)),
             )?;
             if dataset.chunk_options.is_chunked() || dataset.maxshape.is_some() {
-                Self::check_chunked_libver(target)?;
+                target.require_chunked_storage()?;
             }
-        }
-        Ok(())
-    }
-
-    /// Rejects chunked layouts if the target ceiling is older than HDF5 1.10.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::LibverTooOldForContent`] if `target` sets a ceiling below
-    /// [`LibVer::V110`].
-    fn check_chunked_libver(target: WritableTarget) -> Result<(), Error> {
-        if let Some(ceiling) = target.ceiling()
-            && ceiling < LibVer::V110
-        {
-            return Err(FormatError::LibverTooOldForContent {
-                content: "a chunked, filtered, or resizable dataset",
-                needs: LibVer::V110.name(),
-                writing: ceiling.name(),
-            }
-            .into());
         }
         Ok(())
     }

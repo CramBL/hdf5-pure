@@ -1059,13 +1059,8 @@ impl FileWriter {
         // File-space settings are recorded in a File Space Info message, which
         // arrived with HDF5 1.10. Rejected beside the bounds themselves so the
         // error does not depend on how far into the layout the writer got.
-        if file_space.is_some() && libver < LibVer::V110 {
-            return Err(FormatError::LibverTooOldForContent {
-                content: "a file-space setting",
-                needs: LibVer::V110.name(),
-                writing: libver.name(),
-            }
-            .into());
+        if file_space.is_some() {
+            target.require_file_space_settings()?;
         }
 
         // Checked before any layout work: content that overruns its region would
@@ -1328,23 +1323,23 @@ impl FileWriter {
         let attr_collections = attr_heap.finish()?;
         attribute_request::validate_collections(widths, &attr_collections)?;
 
-        let target =
-            target.with_datatypes(
-                all_ds
-                    .iter()
-                    .map(PreparedDataset::datatype)
-                    .chain(committed.iter().map(|datatype| &datatype.dt))
-                    .chain(root_attrs.iter().map(|attribute| &attribute.datatype))
-                    .chain(
-                        groups.iter().flat_map(|group| {
-                            group.attrs.iter().map(|attribute| &attribute.datatype)
-                        }),
-                    )
-                    .chain(all_ds.iter().flat_map(|dataset| {
+        target.require_datatypes(
+            all_ds
+                .iter()
+                .map(PreparedDataset::datatype)
+                .chain(committed.iter().map(|datatype| &datatype.dt))
+                .chain(root_attrs.iter().map(|attribute| &attribute.datatype))
+                .chain(
+                    groups
+                        .iter()
+                        .flat_map(|group| group.attrs.iter().map(|attribute| &attribute.datatype)),
+                )
+                .chain(
+                    all_ds.iter().flat_map(|dataset| {
                         dataset.attrs.iter().map(|attribute| &attribute.datatype)
-                    })),
-            )?;
-        let libver = target.profile();
+                    }),
+                ),
+        )?;
 
         // ---- Committed datatypes: paths, reference counts, and agreement ----
         //
@@ -1604,13 +1599,8 @@ impl FileWriter {
         //
         // A filter or an unlimited dimension arrives here too: both require
         // chunked storage, so `is_chunked` already covers them.
-        if libver < LibVer::V110 && is_chunked.iter().any(|&c| c) {
-            return Err(FormatError::LibverTooOldForContent {
-                content: "a chunked, filtered, or resizable dataset",
-                needs: LibVer::V110.name(),
-                writing: libver.name(),
-            }
-            .into());
+        if is_chunked.contains(&true) {
+            target.require_chunked_storage()?;
         }
 
         // Reserve chunked datasets' global heaps before encoding their references into chunks.
