@@ -73,8 +73,8 @@ fn libver_bounds_accept_straddling_range() {
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::Earliest, LibVer::LATEST);
     builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
-    // Earliest..=Latest straddles the produced 1.10 format → accepted.
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    assert_eq!(file.libver_bound(), LibVer::WRITER_OLDEST);
     assert_eq!(
         file.dataset("data").unwrap().read_i32().unwrap(),
         vec![1, 2, 3]
@@ -121,9 +121,8 @@ fn libver_bounds_of_1_8_select_the_older_format() {
     );
 }
 
-/// A lower bound newer than the 1.10 format this crate writes licenses newer
-/// encodings without requiring them — the meaning it has in
-/// `H5Pset_libver_bounds` — so it writes the 1.10 format rather than failing.
+/// Under a lower bound newer than the 1.10 format this crate writes, the writer writes that
+/// format.
 #[test]
 fn libver_bounds_above_the_written_format_still_write_it() {
     for (low, high) in [

@@ -252,8 +252,9 @@ impl RepackOptions {
 
     /// Sets bounds on the superblock and layout profile and emitted content.
     ///
-    /// Writes the destination in the format selected by `high`. Content the selected format
-    /// cannot express is rejected with [`FormatError::LibverTooOldForContent`]. This matches
+    /// Writes the destination in the format of `low`. Content that needs a newer format is
+    /// written in it while `high` allows it, and rejected with
+    /// [`FormatError::LibverTooOldForContent`] otherwise. This matches
     /// [`FileBuilder::with_libver_bounds`](crate::FileBuilder::with_libver_bounds).
     ///
     /// Without bounds, repacking selects a supported superblock and layout profile from the
@@ -264,9 +265,9 @@ impl RepackOptions {
     ///
     /// Native complex datatypes require HDF5 2.0, including when nested in compounds, arrays,
     /// or variable-length sequences. Repacking rejects these datatypes in retained dataset
-    /// definitions, committed datatypes, and attributes under every explicit upper bound
-    /// represented by [`LibVer`]. Dropped objects impose no output requirements, and native
-    /// complex output is permitted when bounds are omitted.
+    /// definitions, committed datatypes, and attributes under an upper bound older than
+    /// [`LibVer::V200`]. Dropped objects impose no output requirements, and native complex output
+    /// is allowed under a `high` of [`LibVer::V200`] and when bounds are omitted.
     ///
     /// # Examples
     ///

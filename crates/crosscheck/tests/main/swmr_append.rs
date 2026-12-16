@@ -186,7 +186,7 @@ fn rejects_and_preserves_non_latest_format_file() {
     };
     assertion::swmr_append_unsupported(
         err,
-        "SWMR writing requires a latest-format file (v3 superblock) with no userblock and no persisted free-space",
+        "SWMR writing requires a version 3 superblock, and this file's is older; write or repack it with a lower library-version bound of LibVer::V110",
     );
 
     let after = std::fs::read(&path).unwrap();

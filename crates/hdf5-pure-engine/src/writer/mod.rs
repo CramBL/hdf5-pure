@@ -282,27 +282,28 @@ impl FileBuilder {
 
     /// Sets bounds on the superblock and layout profile and emitted content.
     ///
-    /// The writer supports [`LibVer::V18`] and [`LibVer::V110`] profiles and selects the newest
-    /// permitted profile. With an upper bound of [`LibVer::V18`], the writer emits a version 2
-    /// superblock and version 3 layout messages. With [`LibVer::V110`] or a newer upper bound,
-    /// it emits a version 3 superblock. Without explicit bounds, it uses
-    /// [`LibVer::WRITER_DEFAULT`] for the superblock and layout profile.
+    /// The writer emits the 1.8 and 1.10 formats and picks one from `low`. Under a `low` of
+    /// [`LibVer::Earliest`] or [`LibVer::V18`], it writes a version 2 superblock and version 3
+    /// layout messages. Under a `low` of [`LibVer::V110`] or newer, it writes a version 3
+    /// superblock and version 4 layout messages. Without bounds, the writer uses
+    /// [`LibVer::WRITER_DEFAULT`], the 1.10 format.
     ///
-    /// The writer accepts a lower bound newer than [`LibVer::WRITER_DEFAULT`] when the range is
-    /// ordered. With both bounds set to [`LibVer::LATEST`], it selects the 1.10 profile. When
-    /// producing output, it rejects inverted bounds and an upper bound of [`LibVer::Earliest`]
-    /// with [`Error::Format`] containing [`FormatError::LibverBoundsUnsatisfiable`].
-    ///
-    /// This writer requires its 1.10 profile for chunked, filtered, or resizable datasets and
-    /// explicit file-space settings. Under a 1.8 upper bound, it rejects that content with
-    /// [`Error::Format`] containing [`FormatError::LibverTooOldForContent`].
-    /// `File::open_swmr_writer` requires a version 3 superblock.
+    /// The writer writes content that needs the 1.10 format in it and the rest of the file in
+    /// the format of `low`. Under a `low` of [`LibVer::V18`], a 1.8 library opens the file and
+    /// reads the other objects. That content is a chunked, filtered, or resizable dataset and explicit file-space settings.
+    /// Under a `high` of [`LibVer::V18`] the writer rejects it with [`Error::Format`] containing
+    /// [`FormatError::LibverTooOldForContent`]. When producing output, it rejects inverted
+    /// bounds and a `high` of [`LibVer::Earliest`] with [`Error::Format`] containing
+    /// [`FormatError::LibverBoundsUnsatisfiable`].
+    /// `File::open_swmr_writer` requires a version 3 superblock, so a file for it needs a `low`
+    /// of [`LibVer::V110`] or newer.
     ///
     /// Native complex datatypes require HDF5 2.0, including when nested in compounds, arrays,
     /// or variable-length sequences. The writer rejects these datatypes in dataset definitions,
-    /// committed datatypes, and attributes under every explicit upper bound represented by
-    /// [`LibVer`]. It returns [`Error::Format`] containing [`FormatError::LibverTooOldForContent`]
-    /// before output. Native complex output is permitted when bounds are omitted.
+    /// committed datatypes, and attributes under a `high` older than [`LibVer::V200`]. It
+    /// returns [`Error::Format`] containing [`FormatError::LibverTooOldForContent`] before
+    /// output. Native complex output is allowed under a `high` of [`LibVer::V200`] and when
+    /// bounds are omitted.
     ///
     /// # Examples
     ///
@@ -312,6 +313,20 @@ impl FileBuilder {
     /// let mut builder = FileBuilder::new();
     /// builder.with_libver_bounds(LibVer::Earliest, LibVer::V18);
     /// builder.create_dataset("values").with_f64_data(&[1.0, 2.0, 3.0]);
+    /// let bytes = builder.finish().unwrap();
+    /// assert_eq!(bytes[8], 2); // version 2 superblock
+    /// ```
+    ///
+    /// Under a `high` that allows a chunked dataset, the superblock stays in the format of
+    /// `low`:
+    ///
+    /// ```
+    /// use hdf5_pure_engine::{FileBuilder, LibVer};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.with_libver_bounds(LibVer::V18, LibVer::LATEST);
+    /// builder.create_dataset("plain").with_f64_data(&[1.0, 2.0, 3.0]);
+    /// builder.create_dataset("chunked").with_f64_data(&[1.0, 2.0, 3.0]).with_chunks(&[2]);
     /// let bytes = builder.finish().unwrap();
     /// assert_eq!(bytes[8], 2); // version 2 superblock
     /// ```
@@ -349,7 +364,8 @@ impl FileBuilder {
     ///
     /// Applies the same setting as [`FileCreateProperties::with_file_space_settings`], replacing
     /// the strategy, persistence flag, threshold, and page size together. Explicit default
-    /// settings request a recorded File Space Info message and require the HDF5 1.10 format.
+    /// settings request a recorded File Space Info message. Under library-version bounds they
+    /// need a `high` of [`LibVer::V110`] or newer, and the superblock still follows `low`.
     ///
     /// [`Self::with_create_properties`] replaces all creation properties, including clearing this
     /// setting when the supplied properties leave it unset.

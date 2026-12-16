@@ -127,7 +127,7 @@ use crate::link_phase_change::LinkPhaseChange;
 /// on the owned-handle path, mirroring `H5Fcreate(name, flags, fcpl_id, fapl_id)`. It returns an
 /// open read-write handle. The constructor rejects incompatible page-buffer combinations before
 /// writing, including a page buffer with `SyncPolicy::Always`,
-/// nonpersistent paged settings, or bounds below [`LibVer::V110`]. The
+/// nonpersistent paged settings, or a lower bound below [`LibVer::V110`]. The
 /// editor preserves the selected address and length widths.
 ///
 /// [`FileSpaceSettings`] configures the file-space rows below. Apply the value with
@@ -148,7 +148,7 @@ use crate::link_phase_change::LinkPhaseChange;
 /// | `threshold` | [`with_threshold`][space-threshold] | **Genuine** | Section admission |
 /// | `H5Pset_file_space_page_size` | [`with_page_size`][page] | **Genuine/Recorded** | Paging |
 /// | `H5Pset_userblock` | [`with_userblock`](Self::with_userblock) | **Genuine** | Reserves a zero-filled prefix with a [`UserblockSize`]. Under [`Page`](FileSpaceStrategy::Page), the writer requires a whole number of pages. `FileBuilder::with_userblock_content` supplies its contents on every output path. |
-/// | `H5Pset_libver_bounds` (`fapl`) | [`with_libver_bounds`](Self::with_libver_bounds) | **Genuine** (1.8 / 1.10) | A format selector between the two the writer emits: `high` picks the v2 (HDF5 1.8) superblock at `Earliest..=V18` and the v3 (1.10) one at anything reaching 1.10, and a lower bound above 1.10 (`V112`, `V114`, `LATEST`) selects the 1.10 format too. As in the C library, the low bound permits newer encodings and requires none. An upper bound older than 1.8, or below the lower bound, is rejected with [`FormatError::LibverBoundsUnsatisfiable`]. HDF5 classes this as a file-access property, and it sits here because this crate resolves the bound at write time. |
+/// | `H5Pset_libver_bounds` (`fapl`) | [`with_libver_bounds`](Self::with_libver_bounds) | **Genuine** (1.8 / 1.10) | A format selector between the two the writer emits: the writer picks the superblock from `low`, as the C library does: the v2 (HDF5 1.8) one for `Earliest` or `V18`, where the C library writes version 0 for `Earliest`, and the v3 (1.10) one for `V110` or newer. Content that needs the 1.10 format, such as a chunked dataset, uses it for its own object while `high` allows it, and the writer rejects it under a `high` older than `V110`. The writer rejects native complex datatypes under a `high` older than `V200`. An upper bound older than 1.8, or below the lower bound, is rejected with [`FormatError::LibverBoundsUnsatisfiable`]. HDF5 classes this as a file-access property, and it sits here because this crate resolves the bound at write time. |
 /// | `H5Pset_fill_value` / `H5Pset_fill_time` (`dcpl`) | `DatasetBuilder::with_fill_value`, `DatasetBuilder::with_fill_time` | **Genuine** (per dataset) | Encodes the fill value and fill time in a v3 Fill Value message, and `Dataset::fill_value` and `Dataset::fill_time` read them back, from this crate's files and the C library's. |
 /// | `H5Pset_obj_track_times` (`ocpl`) | none | **Unsupported** | Every object is written with times untracked, which is equivalent to `false`, and tracking cannot be enabled. |
 /// | `H5Pset_sym_k` / `H5Pset_istore_k` | none | **N/A** | The v3 superblock omits these fields, and every group is new-style, with link messages and a v2 object header. |
@@ -274,16 +274,14 @@ impl FileCreateProperties {
 
     /// Sets bounds on the superblock and layout profile and emitted content.
     ///
-    /// The writer selects its 1.8 profile when `high` is [`LibVer::V18`] and its 1.10 profile
-    /// when `high` is [`LibVer::V110`] or newer. It rejects content requiring a newer library
-    /// than `high` with
+    /// The writer selects its 1.8 profile when `low` is [`LibVer::Earliest`] or [`LibVer::V18`]
+    /// and its 1.10 profile when `low` is [`LibVer::V110`] or newer. It rejects content
+    /// requiring a newer library than `high` with
     /// [`FormatError::LibverTooOldForContent`]
-    /// before output. Native complex datatypes require omitted bounds. See
-    /// `FileBuilder::with_libver_bounds`
+    /// before output. Native complex datatypes require a `high` of [`LibVer::V200`] or omitted
+    /// bounds. See `FileBuilder::with_libver_bounds`
     /// for content requirements.
     ///
-    /// When `low` exceeds [`LibVer::WRITER_DEFAULT`] and `low <= high`, the writer selects
-    /// its 1.10 profile.
     /// The writer rejects inverted bounds and an upper bound of [`LibVer::Earliest`] with
     /// [`FormatError::LibverBoundsUnsatisfiable`].
     #[doc(alias = "H5Pset_libver_bounds")]
@@ -302,7 +300,8 @@ impl FileCreateProperties {
     /// on settings from [`FileSpaceSettings::fsm_aggr`] or [`FileSpaceSettings::page`] first, since
     /// this method is `const` and takes the built value.
     ///
-    /// The writer requires the HDF5 1.10 format when settings are configured. It checks the
+    /// Under library-version bounds, the writer requires a `high` of [`LibVer::V110`] or newer
+    /// when settings are configured, and the superblock still follows `low`. It checks the
     /// format bound and constraints between settings when writing.
     #[must_use]
     #[doc(alias = "H5Pset_file_space_strategy")]

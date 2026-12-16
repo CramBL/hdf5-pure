@@ -515,7 +515,7 @@ mod tests {
             matches!(
                 err,
                 Error::SwmrAppendUnsupported(
-                    "SWMR writing requires a latest-format file (v3 superblock) with no userblock and no persisted free-space"
+                    "SWMR writing requires a version 3 superblock, and this file's is older; write or repack it with a lower library-version bound of LibVer::V110"
                 )
             ),
             "{err:?}"

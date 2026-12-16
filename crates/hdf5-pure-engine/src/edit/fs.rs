@@ -318,13 +318,15 @@ impl WriteEngine {
                  use File::open_rw with staged edits and File::commit",
             ));
         }
-        if session.context.superblock().version() != SuperblockVersion::Three
-            || !session.context.superblock().base_address().is_zero()
-            || session.persist.is_some()
-        {
+        if session.context.superblock().version() != SuperblockVersion::Three {
             return Err(Error::SwmrAppendUnsupported(
-                "SWMR writing requires a latest-format file (v3 superblock) with no userblock \
-                 and no persisted free-space",
+                "SWMR writing requires a version 3 superblock, and this file's is older; write \
+                 or repack it with a lower library-version bound of LibVer::V110",
+            ));
+        }
+        if !session.context.superblock().base_address().is_zero() || session.persist.is_some() {
+            return Err(Error::SwmrAppendUnsupported(
+                "SWMR writing requires a file with no userblock and no persisted free-space",
             ));
         }
         session.swmr_mode = true;

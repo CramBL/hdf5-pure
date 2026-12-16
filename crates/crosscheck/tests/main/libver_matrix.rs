@@ -8,21 +8,28 @@
 //! both. The other way, the C library writes the same content under the oldest
 //! and the newest format it has, and this crate reads each back.
 //!
+//! A file written under a lower bound of `LibVer::V18` and an upper bound that admits newer
+//! content keeps its version 2 superblock. Every release must open it and read the 1.8 objects,
+//! and only a chunked or native complex dataset is out of reach in a release that predates its
+//! format. Under a lower bound of `LibVer::V18` or newer, the superblock version also matches the
+//! one the C library writes under the same bounds.
+//!
 //! This is the one crosscheck that compiles against every release, 1.8
 //! included, and a test whose expected result differs before 1.10 is gated on
 //! the `__libhdf5-1.10` feature.
 
 use std::path::Path;
 
-use hdf5_pure::Datatype;
-use hdf5_pure::{AttrValue, FileBuilder, LibVer};
+use hdf5_pure::{
+    AttrValue, ComplexType, DatasetBuilder, Datatype, DatatypeByteOrder, File,
+    FileAccessProperties, FileBuilder, FileSpaceSettings, FloatingPointType, LibVer, MaxExtent,
+};
 use hdf5_pure_mat::{Complex64, Options};
 use libhdf5::file::LibraryVersion;
 use libhdf5::types::{FixedAscii, VarLenArray};
 use libhdf5::{H5Type, ObjectReference, ObjectReference1, ReferencedObject};
 #[cfg(not(feature = "__libhdf5-1.10"))]
 use libhdf5::{MajorErrorCode, MinorErrorCode};
-#[cfg(not(feature = "__libhdf5-1.10"))]
 use rstest::rstest;
 use serde::Serialize;
 
@@ -82,12 +89,17 @@ fn demo() -> Demo {
     }
 }
 
+fn write_plain(path: &Path, libver: LibVer) {
+    let mut b = plain_builder();
+    b.with_libver_bounds(libver, libver);
+    b.write(path).expect("write the plain fixture");
+}
+
 /// A plain `.h5`: attributes on all three kinds of object, a committed
 /// datatype, a rank-3 dataspace, dense attributes and a group of many links.
 /// The last three have 1.8 encodings that differ from the 1.10 ones.
-fn write_plain(path: &Path, libver: LibVer) {
+fn plain_builder() -> FileBuilder {
     let mut b = FileBuilder::new();
-    b.with_libver_bounds(LibVer::Earliest, libver);
     b.set_attr("root_attr", AttrValue::AsciiString("r".into()));
     b.create_dataset("values")
         .with_f64_data(&[1.0, 2.0, 3.0])
@@ -114,7 +126,7 @@ fn write_plain(path: &Path, libver: LibVer) {
     g.set_attr("tag", AttrValue::I64(7));
     g.create_dataset("inner").with_i32_data(&[7, 8]);
     b.add_group(g.finish());
-    b.write(path).expect("write the plain fixture");
+    b
 }
 
 /// A dataset's numbers as `f64`, read with the type the file declares.
@@ -335,6 +347,198 @@ fn the_1_8_format_this_crate_writes_opens_in_every_release() {
     check_mat_string(
         &libhdf5::File::open(&string).expect("libhdf5 opens the 1.8 string-class file"),
     );
+}
+
+#[derive(Clone, Copy, Debug)]
+enum NewerContent {
+    Chunked,
+    Complex,
+    FsmPersistent,
+    Paged,
+    PagedPersistent,
+    Resizable,
+}
+
+impl NewerContent {
+    fn stage(self, builder: &mut FileBuilder) {
+        match self {
+            Self::Chunked => {
+                stage_chunked(builder.create_dataset("newer"));
+            }
+            Self::Complex => {
+                let component =
+                    FloatingPointType::ieee754_binary32(DatatypeByteOrder::LittleEndian);
+                let datatype = Datatype::Complex(ComplexType::new(component).unwrap());
+                builder
+                    .create_dataset("newer")
+                    .with_unallocated_storage(datatype, &[1]);
+            }
+            Self::FsmPersistent => {
+                builder
+                    .with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
+            }
+            Self::Paged => {
+                builder.with_file_space_settings(FileSpaceSettings::page());
+            }
+            Self::PagedPersistent => {
+                builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
+            }
+            Self::Resizable => {
+                stage_chunked(builder.create_dataset("newer"))
+                    .with_maxshape(&[MaxExtent::unlimited()]);
+            }
+        }
+    }
+}
+
+fn stage_chunked(dataset: &mut DatasetBuilder) -> &mut DatasetBuilder {
+    dataset.with_i32_data(&[1, 2, 3]).with_chunks(&[2])
+}
+
+fn write_newer(path: &Path, content: NewerContent) {
+    let mut builder = plain_builder();
+    builder.with_libver_bounds(LibVer::V18, LibVer::LATEST);
+    content.stage(&mut builder);
+    builder.write(path).unwrap();
+    assert_eq!(superblock::version(path), 2);
+}
+
+#[rstest]
+#[case::chunked(NewerContent::Chunked)]
+#[case::complex(NewerContent::Complex)]
+#[case::fsm_persistent(NewerContent::FsmPersistent)]
+#[case::paged(NewerContent::Paged)]
+#[case::paged_persistent(NewerContent::PagedPersistent)]
+#[case::resizable(NewerContent::Resizable)]
+fn every_release_reads_the_1_8_objects_beside_newer_content(#[case] content: NewerContent) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("newer.h5");
+    write_newer(&path, content);
+    check_plain(&libhdf5::File::open(&path).unwrap());
+}
+
+#[test]
+fn every_release_reads_the_1_8_objects_after_a_chunked_dataset_is_added() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edited.h5");
+    write_plain(&path, LibVer::V18);
+    let file = File::open_rw_with_options(
+        &path,
+        FileAccessProperties::new().with_libver_bounds(LibVer::V18, LibVer::LATEST),
+    )
+    .unwrap();
+    file.root()
+        .create_dataset("newer", |dataset| {
+            stage_chunked(dataset);
+        })
+        .unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+    assert_eq!(superblock::version(&path), 2);
+    let file = libhdf5::File::open(&path).unwrap();
+    check_plain(&file);
+    #[cfg(feature = "__libhdf5-1.10")]
+    assert_numbers(&file, "newer", &[1.0, 2.0, 3.0]);
+}
+
+#[cfg(feature = "__libhdf5-1.10")]
+#[rstest]
+#[case::chunked(NewerContent::Chunked)]
+#[case::resizable(NewerContent::Resizable)]
+fn releases_from_1_10_on_read_and_write_a_chunked_dataset_under_a_version_2_superblock(
+    #[case] content: NewerContent,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("newer.h5");
+    write_newer(&path, content);
+    let file = libhdf5::File::open_rw(&path).unwrap();
+    assert_numbers(&file, "newer", &[1.0, 2.0, 3.0]);
+    file.dataset("newer").unwrap().write(&[4, 5, 6]).unwrap();
+    file.close().unwrap();
+    assert_eq!(
+        File::open(&path)
+            .unwrap()
+            .dataset("newer")
+            .unwrap()
+            .read_i32()
+            .unwrap(),
+        [4, 5, 6]
+    );
+}
+
+#[cfg(feature = "__libhdf5-2")]
+#[test]
+fn releases_from_2_0_on_open_a_complex_dataset_under_a_version_2_superblock() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("newer.h5");
+    write_newer(&path, NewerContent::Complex);
+    let file = libhdf5::File::open(&path).unwrap();
+    assert_eq!(file.dataset("newer").unwrap().shape(), [1]);
+}
+
+// H5O_layout_decode in H5Olayout.c, HDF5 1.8.23, and H5O__dtype_decode_helper in H5Odtype.c,
+// HDF5 1.14.6, reject a message version they do not know with these descriptions.
+#[cfg(not(feature = "__libhdf5-2"))]
+#[rstest]
+#[cfg_attr(
+    not(feature = "__libhdf5-1.10"),
+    case::chunked(NewerContent::Chunked, "bad version number for layout message")
+)]
+#[case::complex(NewerContent::Complex, "bad version number for datatype message")]
+fn earlier_releases_reject_only_the_newer_dataset(
+    #[case] content: NewerContent,
+    #[case] description: &str,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("newer.h5");
+    write_newer(&path, content);
+    let file = libhdf5::File::open(&path).unwrap();
+    let error = file.dataset("newer").unwrap_err();
+    let Some(stack) = error.stack() else {
+        panic!("expected a native HDF5 error stack, got {error:?}");
+    };
+    assert!(
+        stack.iter().any(|frame| frame.desc() == description),
+        "{error:?}"
+    );
+    check_plain(&file);
+}
+
+#[cfg(feature = "__libhdf5-1.10")]
+#[rstest]
+#[case::v18_only(
+    (LibVer::V18, LibVer::V18),
+    (LibraryVersion::V18, LibraryVersion::V18),
+)]
+#[case::v18_to_latest(
+    (LibVer::V18, LibVer::LATEST),
+    (LibraryVersion::V18, LibraryVersion::latest()),
+)]
+#[case::v110_to_latest(
+    (LibVer::V110, LibVer::LATEST),
+    (LibraryVersion::V110, LibraryVersion::latest()),
+)]
+#[case::latest_only(
+    (LibVer::LATEST, LibVer::LATEST),
+    (LibraryVersion::latest(), LibraryVersion::latest()),
+)]
+fn the_superblock_version_matches_libhdf5_under_the_same_bounds(
+    #[case] (low, high): (LibVer, LibVer),
+    #[case] (native_low, native_high): (LibraryVersion, LibraryVersion),
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let native = dir.path().join("native.h5");
+    libhdf5::File::with_options()
+        .with_fapl(|properties| properties.libver_bounds(native_low, native_high))
+        .create(&native)
+        .unwrap()
+        .close()
+        .unwrap();
+    let pure = dir.path().join("pure.h5");
+    let mut builder = plain_builder();
+    builder.with_libver_bounds(low, high);
+    builder.write(&pure).unwrap();
+    assert_eq!(superblock::version(&pure), superblock::version(&native));
 }
 
 /// The plain and `.mat` fixtures in the 1.10 format, both with a version 3

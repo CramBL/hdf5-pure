@@ -18,7 +18,7 @@ fn libhdf5_reads_typed_byte_arrays<const N: usize>(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("values.h5");
     let mut builder = FileBuilder::new();
-    builder.with_libver_bounds(LibVer::Earliest, libver);
+    builder.with_libver_bounds(libver, libver);
     let dataset = builder.create_dataset("values").with_data(&values);
     if libver >= LibVer::V110 {
         dataset.with_chunks(&[3]);

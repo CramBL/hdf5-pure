@@ -720,16 +720,23 @@ impl FileAccessProperties {
     /// [`FormatError::LibverTooOldForContent`]
     /// at [`File::commit`] instead, matching the behavior of
     /// [`FileBuilder::with_libver_bounds`](crate::FileBuilder::with_libver_bounds)
-    /// when writing a whole file.
+    /// when writing a whole file. Under the same `high`, [`File::commit`] also rejects a copy of a
+    /// dataset whose layout message is version 4, and an overwrite that moves the chunks of a dataset indexed by
+    /// a version 1 B-tree, since the move writes a 1.10 chunk index.
+    ///
+    /// A session writes the contiguous datasets it adds with layout message version 3 under a
+    /// `low` of [`LibVer::Earliest`] or [`LibVer::V18`], and with version 4 under [`LibVer::V110`]
+    /// or newer. It keeps the superblock version of the file it opens. Without bounds, the layout
+    /// message version follows the superblock of the file.
     ///
     /// Native complex datatypes require HDF5 2.0, including when nested in compounds, arrays,
-    /// or variable-length sequences. Under every explicit upper bound represented by [`LibVer`],
+    /// or variable-length sequences. Under an upper bound older than [`LibVer::V200`],
     /// [`File::commit`] rejects newly emitted native complex datatypes in added datasets, added or
     /// replaced attributes, and copied objects with [`Error::Format`] containing
     /// [`FormatError::LibverTooOldForContent`]. The editor does not screen retained native complex
-    /// metadata in existing datasets and attributes, and omitted bounds permit native complex output.
+    /// metadata in existing datasets and attributes, and a `high` of [`LibVer::V200`] or omitted
+    /// bounds allow native complex output.
     ///
-    /// The editor accepts a lower bound newer than [`LibVer::V110`] when the range is ordered.
     /// Read-write opens reject inverted bounds and an upper bound of [`LibVer::Earliest`] with
     /// [`FormatError::LibverBoundsUnsatisfiable`].
     ///

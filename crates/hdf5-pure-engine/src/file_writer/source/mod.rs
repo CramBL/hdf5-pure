@@ -665,12 +665,13 @@ const SUPERBLOCK_LAYOUT: ModernSuperblockLayout = ModernSuperblockLayout::new(su
 impl<S: ObjectSource> Plan<S> {
     /// Plans object allocations, resolves references, and checks metadata before output.
     ///
-    /// Uses `inherited` when `bounds` is absent, upgrading the format for content that requires
-    /// it. Each source object is reconstructed for measurement and, where needed, final checks.
+    /// Uses the profile of the lower bound when `bounds` is present. Uses `inherited` when
+    /// `bounds` is absent, upgrading the format for content that requires it. Each source object
+    /// is reconstructed for measurement and, where needed, final checks.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::LibverTooOldForContent`] if explicit bounds cannot represent the
+    /// Returns [`FormatError::LibverTooOldForContent`] if the upper bound cannot represent the
     /// content. Propagates source, preparation, allocation, and metadata serialization errors.
     pub fn new(
         source: S,

@@ -1205,7 +1205,7 @@ fn an_explicit_bound_refuses_content_it_cannot_express() {
 
     // And the same bound raised to 1.10 succeeds, so the refusal is about the
     // content and not about the option being set at all.
-    let to_v110 = RepackOptions::new().with_libver_bounds(LibVer::Earliest, LibVer::V110);
+    let to_v110 = RepackOptions::new().with_libver_bounds(LibVer::V110, LibVer::V110);
     hdf5_pure::repack(&src, &dst, &to_v110).unwrap();
     assert_eq!(superblock::version(&dst), 3);
 }

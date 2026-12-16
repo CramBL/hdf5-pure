@@ -80,12 +80,12 @@ pub struct MatBuilder {
 impl MatBuilder {
     /// Creates a MAT v7.3 file builder configured with `options`.
     ///
-    /// Reserves a 512-byte userblock and sets the HDF5 format bounds from [`LibVer::Earliest`] to
+    /// Reserves a 512-byte userblock and sets both HDF5 library-version bounds to
     /// [`Options::libver`].
     pub fn new(options: Options) -> Self {
         let mut file = FileBuilder::new();
         file.with_userblock(UserblockSize::MIN);
-        file.with_libver_bounds(LibVer::Earliest, options.libver());
+        file.with_libver_bounds(options.libver(), options.libver());
         Self {
             file,
             options,

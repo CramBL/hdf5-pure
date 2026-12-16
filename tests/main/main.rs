@@ -85,6 +85,7 @@ mod legacy;
 mod legacy_attributes;
 mod legacy_chunked;
 mod legacy_compound;
+mod libver_bounds;
 mod link_phase_change;
 mod lzf_roundtrip;
 mod metadata_owners;
