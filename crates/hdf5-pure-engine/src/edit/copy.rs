@@ -470,6 +470,9 @@ impl CopyTree {
         target: WritableTarget,
     ) -> Result<(), Error> {
         for node in core::iter::once(&self.root).chain(&self.descendants) {
+            if matches!(node, CopyNode::DatasetChunked { .. }) {
+                target.require_chunked_storage()?;
+            }
             let region = node.region();
             let resolver = hdf5_pure_metadata::__private::shared_message::SourceResolver::new(
                 source.physical_view(),
@@ -499,7 +502,7 @@ impl CopyTree {
                             .decode::<read::Datatype>(())?
                             .into_value()
                             .into_datatype();
-                        target.with_datatypes([&datatype])?;
+                        target.require_datatypes([&datatype])?;
                     }
                     MessageType::ATTRIBUTE => {
                         if record.flags().is_shared() {
@@ -511,21 +514,15 @@ impl CopyTree {
                                 region.widths(),
                                 &resolver,
                             )?;
-                        target.with_datatypes([datatype.value()])?;
+                        target.require_datatypes([datatype.value()])?;
                     }
                     _ => {}
                 }
                 position = record.body_range().end;
             }
             for attribute in node.dense_attrs().attrs() {
-                target.with_datatypes([&attribute.datatype])?;
+                target.require_datatypes([&attribute.datatype])?;
             }
-        }
-        if core::iter::once(&self.root)
-            .chain(&self.descendants)
-            .any(|node| matches!(node, CopyNode::DatasetChunked { .. }))
-        {
-            WriteEngine::check_chunked_libver(target)?;
         }
         Ok(())
     }

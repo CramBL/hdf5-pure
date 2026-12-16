@@ -650,6 +650,61 @@ fn native_complex_repack_honors_explicit_content_ceilings(
     }
 }
 
+#[rstest]
+fn native_complex_creation_accepts_an_upper_bound_of_v200(
+    #[values(LibVer::Earliest, LibVer::V18, LibVer::V110, LibVer::V200)] low: LibVer,
+) {
+    let datatype = datatype(Component::F32Le, Container::Native);
+    let mut builder = FileBuilder::new();
+    builder.with_libver_bounds(low, LibVer::V200);
+    builder
+        .create_dataset("value")
+        .with_unallocated_storage(datatype.clone(), &[1]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    assert_eq!(file.dataset("value").unwrap().datatype().unwrap(), datatype);
+}
+
+#[test]
+fn native_complex_editing_accepts_an_upper_bound_of_v200() {
+    let path = temp::temp_path("native_complex_edit_v200.h5");
+    std::fs::write(&path, Container::Native.file(Component::F32Le)).unwrap();
+    let datatype = datatype(Component::F32Le, Container::Native);
+    let file = File::open_rw_with_options(&path, editing_properties(Some(LibVer::V200))).unwrap();
+    file.copy("values", "copied").unwrap();
+    file.root()
+        .create_dataset("added", |builder| {
+            builder.with_unallocated_storage(datatype.clone(), &[1]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let file = File::open(&path).unwrap();
+    let copied = file.dataset("copied").unwrap();
+    assert_eq!(copied.datatype().unwrap(), datatype);
+    assert_eq!(copied.read_raw().unwrap(), Component::F32Le.values());
+    assert_eq!(file.dataset("added").unwrap().datatype().unwrap(), datatype);
+}
+
+#[test]
+fn native_complex_repack_accepts_an_upper_bound_of_v200() {
+    let source = File::from_bytes(Container::Native.file(Component::F32Le)).unwrap();
+    let mut bytes = Vec::new();
+    hdf5_pure::repack_into(
+        &source,
+        &mut bytes,
+        &RepackOptions::new().with_libver_bounds(LibVer::Earliest, LibVer::V200),
+    )
+    .unwrap();
+    let output = File::from_bytes(bytes).unwrap();
+    let values = output.dataset("values").unwrap();
+    assert_eq!(
+        values.datatype().unwrap(),
+        datatype(Component::F32Le, Container::Native)
+    );
+    assert_eq!(values.read_raw().unwrap(), Component::F32Le.values());
+}
+
 #[derive(Clone, Copy)]
 enum CreationTarget {
     Committed,

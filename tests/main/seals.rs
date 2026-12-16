@@ -45,7 +45,12 @@ use hdf5_pure::{
 fn sealed_enums_still_require_a_wildcard_arm() {
     fn libver(v: LibVer) {
         match v {
-            LibVer::Earliest | LibVer::V18 | LibVer::V110 | LibVer::V112 | LibVer::V114 => {}
+            LibVer::Earliest
+            | LibVer::V18
+            | LibVer::V110
+            | LibVer::V112
+            | LibVer::V114
+            | LibVer::V200 => {}
             _ => {}
         }
     }

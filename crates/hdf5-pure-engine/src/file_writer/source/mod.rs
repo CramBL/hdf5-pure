@@ -72,7 +72,6 @@ use crate::file_space_info::DEFAULT_THRESHOLD;
 use crate::file_space_info::FileSpaceStrategy;
 use crate::free_space_manager::EncodedManager;
 use crate::libver::LibVer;
-use crate::libver::LibVerExt;
 use crate::libver::WritableTarget;
 use crate::link_phase_change::{LinkPhaseChange, LinkPhaseChangeExt, LinkStorage};
 use crate::object_path::ObjectPathBuf;
@@ -679,11 +678,13 @@ impl<S: ObjectSource> Plan<S> {
         bounds: Option<(LibVer, LibVer)>,
         inherited: LibVer,
     ) -> Result<Self, Error> {
-        let mut target = WritableTarget::parse(bounds)?;
-        let mut libver = if bounds.is_some() {
-            target.profile()
-        } else {
-            LibVer::resolve_writable(Some((LibVer::Earliest, inherited)))?
+        let target = WritableTarget::parse(bounds)?;
+        if settings.is_some() {
+            target.require_file_space_settings()?;
+        }
+        let mut libver = match bounds {
+            Some(_) => target.profile(),
+            None => inherited.clamp(LibVer::WRITER_OLDEST, LibVer::WRITER_DEFAULT),
         };
         let mut latest = settings.is_some();
         let threshold = match settings {
@@ -705,10 +706,13 @@ impl<S: ObjectSource> Plan<S> {
         let mut references = vec![1u32; source.len()];
         for index in 0..source.len() {
             let object = source.load(index)?;
-            target = target.with_datatypes(object.datatypes())?;
+            target.require_datatypes(object.datatypes())?;
             object.count_uses(&source, &mut references)?;
-            if let Kind::Dataset(dataset) = &object.kind {
-                latest |= dataset.is_chunked();
+            if let Kind::Dataset(dataset) = &object.kind
+                && dataset.is_chunked()
+            {
+                target.require_chunked_storage()?;
+                latest = true;
             }
             let heaps = object
                 .collections()
@@ -725,18 +729,6 @@ impl<S: ObjectSource> Plan<S> {
         }
         if latest && bounds.is_none() {
             libver = LibVer::WRITER_DEFAULT;
-        }
-        if latest && libver < LibVer::V110 {
-            return Err(FormatError::LibverTooOldForContent {
-                content: if settings.is_some() {
-                    "a file-space setting"
-                } else {
-                    "a chunked, filtered, or resizable dataset"
-                },
-                needs: LibVer::V110.name(),
-                writing: libver.name(),
-            }
-            .into());
         }
         if let Some(collections) = &collections {
             allocation = FileAllocation::new(collections.end, false, None);

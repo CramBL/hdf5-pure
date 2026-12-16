@@ -903,6 +903,7 @@ fn serde_feature_roundtrips_libver_without_mat_or_std() {
         LibVer::V110,
         LibVer::V112,
         LibVer::V114,
+        LibVer::V200,
     ] {
         let json = serde_json::to_string(&version).unwrap();
         let decoded: LibVer = serde_json::from_str(&json).unwrap();
