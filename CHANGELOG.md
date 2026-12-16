@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `LibVer::V200` names HDF5 2.0 and is the new `LibVer::LATEST`, and an upper bound of `V200`
+  allows native complex datatypes ([#1588](https://github.com/CramBL/hdf5-pure/pull/1588)).
 - `File::discard_staged_edits` discards the staged edits without committing and leaves immediate
   appends in place ([#1583](https://github.com/CramBL/hdf5-pure/pull/1583)).
 - `FileSpaceInfo::settings` returns the effective `FileSpaceSettings` of a recorded
@@ -229,6 +231,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+- `FileBuilder::with_libver_bounds` writes the format of the lower bound, where it wrote the
+  newest one the bounds allow. Newer content such as a chunked dataset uses its own format while
+  the upper bound allows it, and the other writers follow the same rule
+  ([#1588](https://github.com/CramBL/hdf5-pure/pull/1588)).
 - A `File::commit` that returns an error clears the staged edits. A rejected commit used to keep
   them for another commit ([#1583](https://github.com/CramBL/hdf5-pure/pull/1583)).
 - `ChunkCacheStats::misses` and its derived lookup and hit-rate accessors exclude chunks counted
@@ -306,6 +312,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed an editing session under an upper bound of `LibVer::V18` writing 1.10 content when it
+  copied a version 4 layout message or replaced a version 1 chunk B-tree
+  ([#1588](https://github.com/CramBL/hdf5-pure/pull/1588)).
 - Fixed `File::create` and `File::create_with_options` truncating an existing file before they
   took the lock and checked the library-version bounds of the access
   properties ([#1585](https://github.com/CramBL/hdf5-pure/pull/1585)).

@@ -8,6 +8,7 @@
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::SuperblockVersion;
+use hdf5_pure_format::__private::LayoutVersion;
 
 /// A library-version boundary, mirroring HDF5's `H5F_libver_t`.
 ///
@@ -198,6 +199,21 @@ impl WritableTarget {
     /// [`LibVer::V110`].
     pub fn require_file_space_settings(self) -> Result<(), FormatError> {
         self.require("a file-space setting", LibVer::V110)
+    }
+
+    /// Checks that the upper bound allows a data layout message of `version`.
+    ///
+    /// The upper bound always allows version 3, and version 4 needs [`LibVer::V110`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::LibverTooOldForContent`] if the upper bound is older than the
+    /// library version of `version`.
+    pub fn require_layout_version(self, version: LayoutVersion) -> Result<(), FormatError> {
+        match version {
+            LayoutVersion::Three => Ok(()),
+            LayoutVersion::Four => self.require("a version 4 data layout message", LibVer::V110),
+        }
     }
 
     fn require(self, content: &'static str, needs: LibVer) -> Result<(), FormatError> {

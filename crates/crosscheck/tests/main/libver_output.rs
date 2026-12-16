@@ -1,6 +1,6 @@
 #![cfg(feature = "libhdf5")]
 //! Reference-C-library interop for the HDF5 1.8 output format
-//! (`FileBuilder::with_libver_bounds` with an upper bound of `LibVer::V18`).
+//! (`FileBuilder::with_libver_bounds` with a lower bound of `LibVer::V18` or older).
 //!
 //! The 1.8 format exists because a reader older than 1.10 cannot open what this
 //! crate writes by default: MATLAB linked HDF5 1.8.12 before R2021b, and a
@@ -28,17 +28,31 @@
 //! `h5disp` working while `load` fails, since those reach different HDF5
 //! versions inside MATLAB.
 //!
-//! The last test covers the other end of the bound rather than the 1.8 format: a
-//! *lower* bound of `LibVer::LATEST`, which selects the same 1.10 format the
-//! writer emits by default and must produce a file the C library reads.
+//! Two groups of tests cover other bounds. Under a *lower* bound of
+//! `LibVer::LATEST` the writer writes the same 1.10 format it emits by default, and the C library
+//! must read the file. An overwrite under an upper bound of `LibVer::V18` must not replace a
+//! version 1 chunk B-tree with a 1.10 chunk index.
+
+#[cfg(feature = "__libhdf5-1.10")]
+use std::path::Path;
 
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{AttrValue, File, FileBuilder, LibVer};
 #[cfg(feature = "__libhdf5-1.10")]
-use hdf5_pure::{FileAccessProperties, FileCreateProperties};
+use hdf5_pure::{
+    ChunkIndex, Datatype, Error, FileAccessProperties, FileCreateProperties, FormatError,
+};
+#[cfg(feature = "__libhdf5-1.10")]
+use libhdf5::file::LibraryVersion;
+#[cfg(feature = "__libhdf5-1.10")]
+use libhdf5::types::VarLenUnicode;
 
 use test_util::bytes;
 use test_util::superblock;
+#[cfg(feature = "__libhdf5-1.10")]
+use test_util_hdf5::dataset;
+#[cfg(feature = "__libhdf5-1.10")]
+use test_util_hdf5::numeric::ByteOrder;
 
 /// A file exercising everything the 1.8 format still carries: contiguous
 /// datasets of two types, compact attributes on all three kinds of object, a
@@ -211,11 +225,10 @@ fn an_edit_session_keeps_a_1_8_file_in_the_1_8_format() {
     assert_eq!(d.loc_info().unwrap().num_attrs, 2);
 }
 
-/// A *lower* bound of `LibVer::LATEST` licenses newer encodings without
-/// requiring any, so both entry points write the 1.10 format under it — the
-/// reading `H5Pset_libver_bounds` has, where the low bound is a floor and the
-/// library is free to stay below the ceiling. libhdf5 reading the result
-/// is what says the file is a real one and not merely one this crate accepted.
+/// Under a *lower* bound of `LibVer::LATEST` both entry points write the newest
+/// format the writer emits, the 1.10 one.
+/// libhdf5 reading the result is what says the file is a real one and not
+/// merely one this crate accepted.
 #[cfg(feature = "__libhdf5-1.10")]
 #[test]
 fn c_reads_a_file_written_at_a_lower_bound_of_latest() {
@@ -273,6 +286,138 @@ fn c_reads_a_file_written_at_a_lower_bound_of_latest() {
             path.display()
         );
         assert_eq!(f.attr_names().unwrap(), vec!["root_attr".to_string()]);
+    }
+}
+
+#[cfg(feature = "__libhdf5-1.10")]
+#[rstest::rstest]
+#[case::fixed_size(OverwrittenValues::Integer)]
+#[case::variable_length(OverwrittenValues::VariableLengthString)]
+fn an_overwrite_rejects_replacing_a_version_1_b_tree_above_the_upper_bound(
+    #[case] values: OverwrittenValues,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("version_1_b_tree.h5");
+    values.write_version_1_b_tree(&path);
+    let original = std::fs::read(&path).unwrap();
+    let error = values.overwrite(&path, LibVer::V18).unwrap_err();
+    let Error::Format(actual) = error else {
+        panic!("expected a format error, got {error:?}");
+    };
+    assert_eq!(
+        actual,
+        FormatError::LibverTooOldForContent {
+            content: "a chunked, filtered, or resizable dataset",
+            needs: "v1.10",
+            writing: "v1.8",
+        }
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+}
+
+#[cfg(feature = "__libhdf5-1.10")]
+#[rstest::rstest]
+#[case::fixed_size(OverwrittenValues::Integer)]
+#[case::variable_length(OverwrittenValues::VariableLengthString)]
+fn an_overwrite_replaces_a_version_1_b_tree_within_the_bounds(#[case] values: OverwrittenValues) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("version_1_b_tree.h5");
+    values.write_version_1_b_tree(&path);
+    values.overwrite(&path, LibVer::V110).unwrap();
+    assert_eq!(superblock::version(&path), 2);
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("data").unwrap().chunk_index().unwrap(),
+        Some(ChunkIndex::FixedArray)
+    );
+    drop(file);
+    values.assert_overwritten(&path);
+}
+
+#[cfg(feature = "__libhdf5-1.10")]
+#[derive(Clone, Copy, Debug)]
+enum OverwrittenValues {
+    Integer,
+    VariableLengthString,
+}
+
+#[cfg(feature = "__libhdf5-1.10")]
+impl OverwrittenValues {
+    const STRINGS: [&str; 3] = ["replacement", "", "mètre"];
+
+    fn write_version_1_b_tree(self, path: &Path) {
+        let file = libhdf5::File::with_options()
+            .with_fapl(|properties| {
+                properties.libver_bounds(LibraryVersion::V18, LibraryVersion::V18)
+            })
+            .create(path)
+            .unwrap();
+        match self {
+            // libhdf5's `new_dataset::<i32>()` stores the host's native byte order, while
+            // hdf5-pure's `with_i32_data` stages little-endian `Datatype::i32()` and the
+            // staged overwrite requires the on-disk datatype to match it, so the fixture
+            // declares its datatype explicitly little-endian.
+            Self::Integer => file
+                .new_dataset_builder()
+                .empty_as(ByteOrder::LittleEndian.i32_datatype())
+                .shape([100])
+                .chunk([20])
+                .deflate(6)
+                .create("data")
+                .unwrap()
+                .write(&[0i32; 100])
+                .unwrap(),
+            Self::VariableLengthString => file
+                .new_dataset::<VarLenUnicode>()
+                .shape([3])
+                .chunk([2])
+                .create("data")
+                .unwrap()
+                .write(&["a", "b", "c"].map(|value| value.parse::<VarLenUnicode>().unwrap()))
+                .unwrap(),
+        }
+        file.close().unwrap();
+        let file = File::open(path).unwrap();
+        let dataset = file.dataset("data").unwrap();
+        assert_eq!(dataset.chunk_index().unwrap(), Some(ChunkIndex::BTreeV1));
+        if matches!(self, Self::Integer) {
+            assert_eq!(dataset.datatype().unwrap(), Datatype::i32());
+        }
+    }
+
+    fn overwrite(self, path: &Path, high: LibVer) -> Result<(), Error> {
+        let file = File::open_rw_with_options(
+            path,
+            FileAccessProperties::new().with_libver_bounds(LibVer::V18, high),
+        )
+        .unwrap();
+        file.dataset("data")
+            .unwrap()
+            .write_staged(|dataset| {
+                match self {
+                    Self::Integer => dataset.with_i32_data(&Self::integers()),
+                    Self::VariableLengthString => dataset.with_vlen_strings(&Self::STRINGS),
+                };
+            })
+            .unwrap();
+        file.commit()
+    }
+
+    fn assert_overwritten(self, path: &Path) {
+        match self {
+            Self::Integer => {
+                assert_eq!(dataset::read_libhdf5::<i32>(path, "data"), Self::integers());
+            }
+            Self::VariableLengthString => {
+                assert_eq!(dataset::read_libhdf5_strings(path, "data"), Self::STRINGS);
+            }
+        }
+    }
+
+    fn integers() -> Vec<i32> {
+        (0..100)
+            .map(|value| value * 1_000_003 - 50_000_000)
+            .collect()
     }
 }
 

@@ -2,13 +2,17 @@ use std::path::Path;
 
 use hdf5_pure::{
     ComplexType, DatasetBuilder, Datatype, DatatypeByteOrder, Error, File, FileAccessProperties,
-    FileBuilder, FileCreateProperties, FileSpaceSettings, FloatingPointType, FormatError, LibVer,
-    MaxExtent, MessageType, RepackOptions, SyncPolicy,
+    FileBuilder, FileCreateProperties, FileSpaceSettings, FloatingPointType, FormatError, Layout,
+    LibVer, MaxExtent, MessageType, RepackOptions, SyncPolicy,
 };
 use hdf5_pure_format::__private::{AccessMode, FormatWidths};
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::{AddressMap, ObjectPath, PhysicalBytes, object_header};
 use rstest::rstest;
+use test_util::bytes;
+use test_util::data_layout;
+use test_util::object_header::MessageType as FixtureMessageType;
+use test_util::object_header::v2;
 use test_util::superblock;
 use test_util_hdf5::assertion;
 
@@ -296,6 +300,89 @@ fn appends_extend_a_chunked_dataset_under_an_older_superblock(
 }
 
 #[rstest]
+fn a_copy_rejects_a_version_4_layout_above_the_upper_bound(
+    #[values(CopiedLayout::Compact, CopiedLayout::Contiguous)] layout: CopiedLayout,
+    #[values(CopySource::OtherFile, CopySource::SameFile)] source: CopySource,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("copy.h5");
+    let original = layout.image();
+    std::fs::write(&path, &original).unwrap();
+    assert_content_rejected(
+        source.copy(&path, layout, LibVer::V18).unwrap_err(),
+        "a version 4 data layout message",
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+}
+
+#[rstest]
+fn a_copy_keeps_a_version_4_layout_within_the_bounds(
+    #[values(CopiedLayout::Compact, CopiedLayout::Contiguous)] layout: CopiedLayout,
+    #[values(CopySource::OtherFile, CopySource::SameFile)] source: CopySource,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("copy.h5");
+    std::fs::write(&path, layout.image()).unwrap();
+    source.copy(&path, layout, LibVer::V110).unwrap();
+    assert_eq!(dataset_layout_version(&path, "copied"), 4);
+    let file = File::open(&path).unwrap();
+    let copied = file.dataset("copied").unwrap();
+    assert_eq!(copied.read_u8().unwrap(), BYTES);
+    assert_eq!(
+        matches!(copied.layout().unwrap(), Layout::Compact { .. }),
+        matches!(layout, CopiedLayout::Compact)
+    );
+}
+
+#[derive(Clone, Copy, Debug)]
+enum CopiedLayout {
+    Compact,
+    Contiguous,
+}
+
+impl CopiedLayout {
+    fn image(self) -> Vec<u8> {
+        let mut builder = FileBuilder::new();
+        builder.create_dataset("values").with_u8_data(&BYTES);
+        let mut image = builder.finish().unwrap();
+        if matches!(self, Self::Compact) {
+            let header_at = *bytes::signature_offsets(&image, v2::SIGNATURE)
+                .last()
+                .unwrap();
+            let mut body = data_layout::compact(&BYTES);
+            body[0] = data_layout::VERSION_FOUR;
+            v2::replace_message(
+                &mut image,
+                header_at,
+                FixtureMessageType::DATA_LAYOUT,
+                &body,
+            );
+        }
+        image
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum CopySource {
+    OtherFile,
+    SameFile,
+}
+
+impl CopySource {
+    fn copy(self, path: &Path, layout: CopiedLayout, high: LibVer) -> Result<(), Error> {
+        let file = File::open_rw_with_options(path, access(LibVer::V18, high)).unwrap();
+        match self {
+            Self::OtherFile => {
+                let source = File::from_bytes(layout.image()).unwrap();
+                file.copy_from(&source, "values", "copied").unwrap();
+            }
+            Self::SameFile => file.copy("values", "copied").unwrap(),
+        }
+        file.commit()
+    }
+}
+
+#[rstest]
 #[case::earliest(LibVer::Earliest)]
 #[case::v18(LibVer::V18)]
 fn swmr_writing_rejects_a_file_written_under_a_lower_bound_below_v110(#[case] low: LibVer) {
@@ -402,6 +489,21 @@ fn complex() -> Datatype {
     )
 }
 
+#[track_caller]
+fn assert_content_rejected(error: Error, content: &'static str) {
+    let Error::Format(actual) = error else {
+        panic!("expected a format error, got {error:?}");
+    };
+    assert_eq!(
+        actual,
+        FormatError::LibverTooOldForContent {
+            content,
+            needs: "v1.10",
+            writing: "v1.8",
+        }
+    );
+}
+
 fn assert_newer_content(path: &Path, content: Content) {
     assert_eq!(superblock::version(path), 2);
     assert_eq!(dataset_layout_version(path, "plain"), 3);
@@ -458,5 +560,6 @@ fn dataset_layout_version(path: &Path, dataset: &str) -> u8 {
     .data[0]
 }
 
+const BYTES: [u8; 3] = [21, 22, 23];
 const PLAIN: [i32; 3] = [11, 12, 13];
 const VALUES: [i32; 4] = [1, 2, 3, 4];
