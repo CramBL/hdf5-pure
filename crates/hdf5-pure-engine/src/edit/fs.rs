@@ -229,7 +229,7 @@ impl WriteEngine {
         locking: FileLocking,
         policy: PersistedFreeSpacePolicy,
     ) -> Result<Self, Error> {
-        let file = file_lock::open_exclusive(path, locking)?;
+        let file = FileBackend::open_exclusive(path, locking.into())?;
         Self::open_rw_prepared(file, path, cache, policy).map(OpeningSession::into_engine)
     }
 
@@ -423,7 +423,7 @@ impl WriteEngine {
         build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
     ) -> Result<OpeningSession, Error> {
         Self::open_prepared_file(
-            file_lock::open_exclusive(path, locking)?,
+            FileBackend::open_exclusive(path, locking.into())?,
             path,
             policy,
             OpeningBuffering::OperationGathered,

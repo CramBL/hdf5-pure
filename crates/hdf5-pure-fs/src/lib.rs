@@ -1,4 +1,5 @@
-//! HDF5 filesystem storage: OS file backends, file identity, and advisory file locking.
+//! HDF5 filesystem storage: OS file backends, whole-file output, file identity, and advisory file
+//! locking.
 //!
 //! Requires `std` and performs operating-system file I/O.
 //!
@@ -44,8 +45,10 @@
     )
 )]
 
+mod error;
 mod file_backend;
 mod file_identity;
+mod file_output;
 mod lock;
 mod regular_file;
 #[cfg(windows)]

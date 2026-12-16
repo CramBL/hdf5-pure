@@ -14,6 +14,8 @@ use test_util::process::{self, Fixture};
 #[case::file_builder_best_effort("file-builder", Some("BEST_EFFORT"))]
 #[case::create_disabled_true("create-disabled", Some("TRUE"))]
 #[case::create_disabled_best_effort("create-disabled", Some("BEST_EFFORT"))]
+#[case::edit_disabled_true("edit-disabled", Some("TRUE"))]
+#[case::edit_disabled_best_effort("edit-disabled", Some("BEST_EFFORT"))]
 fn a_locked_file_keeps_its_bytes_when_the_environment_allows_locking(
     #[case] writer: &str,
     #[case] variable: Option<&str>,

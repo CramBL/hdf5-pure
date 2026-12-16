@@ -21,6 +21,11 @@ fn main() -> Result<(), Box<dyn StdError>> {
         Some("file-builder") => FileBuilder::new().write(&path),
         Some("create-enabled") => create(FileLocking::Enabled),
         Some("create-disabled") => create(FileLocking::Disabled),
+        Some("edit-disabled") => File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_locking(FileLocking::Disabled),
+        )
+        .and_then(File::close),
         _ => return Err("unknown writer".into()),
     };
     match result {

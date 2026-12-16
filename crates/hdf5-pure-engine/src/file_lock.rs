@@ -1,8 +1,7 @@
-//! OS file locking and superblock status flags for filesystem opens.
+//! OS file locking policy and superblock status flags for filesystem opens.
 //!
-//! `acquire_exclusive` attempts to acquire an exclusive OS lock. The OS releases a lock when
-//! the process exits. [`check_status_flags`] checks the durable superblock flags, which can
-//! remain set after a writer exits without closing the file.
+//! The OS releases a lock when the process exits. [`check_status_flags`] checks the durable
+//! superblock flags, which can remain set after a writer exits without closing the file.
 //!
 //! With locking enabled, editors acquire an exclusive lock. Readers and SWMR writers run without a
 //! lock so that a
@@ -31,7 +30,7 @@ use hdf5_pure_core::SuperblockVersion;
 #[cfg(feature = "fs")]
 use hdf5_pure_format::__private::write;
 #[cfg(feature = "fs")]
-use hdf5_pure_fs::__private::{FileBackend, LockError, LockMode};
+use hdf5_pure_fs::__private::{FileBackend, LockMode};
 #[cfg(feature = "fs")]
 use hdf5_pure_io::__private::{ProbingSource, SourceReader, StorageBackend};
 #[cfg(feature = "fs")]
@@ -73,53 +72,6 @@ impl From<FileLocking> for LockMode {
             FileLocking::Disabled => Self::Disabled,
             FileLocking::BestEffort => Self::BestEffort,
         }
-    }
-}
-
-/// Attempts a non-blocking exclusive advisory lock on `file` for a writer open.
-///
-/// Resolves `requested` against `HDF5_USE_FILE_LOCKING` before locking. The OS releases the lock
-/// when `file` is dropped or the process exits.
-///
-/// # Errors
-///
-/// Returns [`Error::FileLocked`] naming `path` if another handle holds a conflicting lock and the
-/// resolved mode is [`LockMode::Enabled`] or [`LockMode::BestEffort`], or [`Error::Io`] if locking
-/// fails with an I/O error and the resolved mode is [`LockMode::Enabled`].
-#[cfg(feature = "fs")]
-pub fn acquire_exclusive(
-    file: &FileBackend,
-    requested: FileLocking,
-    path: &Path,
-) -> Result<(), Error> {
-    let mode = LockMode::from(requested).resolve_env();
-    file.try_lock_exclusive(mode)
-        .map_err(|error| map_lock_error(error, path))
-}
-
-/// Opens `path` for reading and writing, and locks it as [`acquire_exclusive`] does.
-///
-/// # Errors
-///
-/// Returns [`Error::Io`] if opening `path` fails, or the errors of [`acquire_exclusive`].
-#[cfg(feature = "fs")]
-pub fn open_exclusive(path: &Path, requested: FileLocking) -> Result<FileBackend, Error> {
-    let file = FileBackend::open_rw(path).map_err(Error::Io)?;
-    acquire_exclusive(&file, requested, path)?;
-    Ok(file)
-}
-
-#[cfg(feature = "fs")]
-fn map_lock_error(error: LockError, path: &Path) -> Error {
-    match error {
-        LockError::WouldBlock => Error::FileLocked(format!(
-            "{}: file is already locked by another process. If a previous writer \
-             crashed, the OS lock is released automatically (try again); leftover \
-             on-disk status flags can be cleared with File::clear_status_flags. Set \
-             HDF5_USE_FILE_LOCKING=FALSE or pass FileLocking::Disabled to bypass locking.",
-            path.display(),
-        )),
-        LockError::Io(io_error) => Error::Io(io_error),
     }
 }
 
@@ -377,7 +329,7 @@ pub fn check_status_flags(
 pub fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
     // With locking enabled, a conflicting lock prevents clearing flags. A SWMR writer runs
     // without a lock, so the caller must ensure that it has stopped.
-    let mut file = open_exclusive(path, FileLocking::Enabled)?;
+    let mut file = FileBackend::open_exclusive(path, LockMode::Enabled)?;
     let len = file.refresh_len().map_err(Error::Io)?;
     let probe = ProbingSource::new(&file, len);
     let LocatedSuperblock {
@@ -413,8 +365,6 @@ mod tests {
     use alloc::string::ToString;
     #[cfg(feature = "fs")]
     use alloc::vec::Vec;
-    #[cfg(feature = "fs")]
-    use std::io;
 
     use hdf5_pure_core::__private::{SuperblockFields, SuperblockStatus, SuperblockStatusFlagsExt};
     use hdf5_pure_core::BaseAddress;
@@ -446,34 +396,6 @@ mod tests {
         #[case] expected: LockMode,
     ) {
         assert_eq!(LockMode::from(policy), expected);
-    }
-
-    #[cfg(feature = "fs")]
-    #[test]
-    fn map_lock_error_preserves_contention_message_and_io_cause() {
-        let path = Path::new("sample.h5");
-        assert_file_locked(map_lock_error(LockError::WouldBlock, path), path);
-
-        let mapped = map_lock_error(LockError::Io(io::Error::from_raw_os_error(13)), path);
-        let Error::Io(io_error) = mapped else {
-            panic!("expected Error::Io, got {mapped:?}");
-        };
-        assert_eq!(io_error.raw_os_error(), Some(13));
-    }
-
-    #[cfg(feature = "fs")]
-    #[test]
-    fn acquire_exclusive_reports_file_locked_on_contending_handle() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("locked.h5");
-        let first = FileBackend::create(&path).unwrap();
-        let second = FileBackend::open_rw(&path).unwrap();
-
-        first.try_lock_exclusive(LockMode::Enabled).unwrap();
-        let err = acquire_exclusive(&second, FileLocking::Enabled, &path).unwrap_err();
-        assert_file_locked(err, &path);
-        drop(second);
-        drop(first);
     }
 
     /// Returns a minimal superblock with `version` and `flags`. Every other field is
@@ -659,23 +581,6 @@ mod tests {
             panic!("expected FileMarkedInUse, got {error:?}");
         };
         assert_eq!(actual, reason);
-    }
-
-    #[cfg(feature = "fs")]
-    fn assert_file_locked(error: Error, path: &Path) {
-        let Error::FileLocked(actual) = error else {
-            panic!("expected FileLocked, got {error:?}");
-        };
-        assert_eq!(
-            actual,
-            format!(
-                "{}: file is already locked by another process. If a previous writer crashed, \
-                 the OS lock is released automatically (try again); leftover on-disk status flags \
-                 can be cleared with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or \
-                 pass FileLocking::Disabled to bypass locking.",
-                path.display()
-            )
-        );
     }
 
     fn assert_read_status_error(error: Error, flags: SuperblockStatusFlags, path: Option<&str>) {

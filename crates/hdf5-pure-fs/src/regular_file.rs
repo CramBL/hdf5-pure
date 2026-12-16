@@ -12,7 +12,7 @@ use crate::windows_file;
 /// # Errors
 ///
 /// Returns an [`io::Error`] if querying `file` fails.
-pub fn is_regular_file(file: &File) -> io::Result<bool> {
+pub(crate) fn is_regular_file(file: &File) -> io::Result<bool> {
     // `File::metadata` fails on a Windows device such as `NUL`.
     #[cfg(windows)]
     {

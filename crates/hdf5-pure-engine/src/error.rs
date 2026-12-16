@@ -1,6 +1,8 @@
 //! Errors from HDF5 file operations and their format and filter dependencies.
 
 use alloc::boxed::Box;
+#[cfg(feature = "fs")]
+use alloc::format;
 use alloc::string::String;
 use core::error::Error as CoreError;
 use core::fmt;
@@ -11,6 +13,8 @@ pub use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::TraversalLimit;
+#[cfg(feature = "fs")]
+use hdf5_pure_fs::__private::FileError;
 use hdf5_pure_io::__private::StorageError;
 use hdf5_pure_metadata::__private::TraversalError;
 use hdf5_pure_metadata::__private::free_sections::FreeSectionsError;
@@ -566,6 +570,25 @@ impl From<std::io::Error> for Error {
     }
 }
 
+#[cfg(feature = "fs")]
+impl From<FileError<'_>> for Error {
+    fn from(error: FileError<'_>) -> Self {
+        match error {
+            FileError::Io(error) => Self::Io(error),
+            FileError::SameAsSource(path) => {
+                Self::RepackUnsupported(format!("the destination {path:?} is the source file"))
+            }
+            FileError::WouldBlock(path) => Self::FileLocked(format!(
+                "{}: file is already locked by another process. If a previous writer \
+                 crashed, the OS lock is released automatically (try again); leftover \
+                 on-disk status flags can be cleared with File::clear_status_flags. Set \
+                 HDF5_USE_FILE_LOCKING=FALSE or pass FileLocking::Disabled to bypass locking.",
+                path.display(),
+            )),
+        }
+    }
+}
+
 /// The restoration and allocation state after global heap compaction fails.
 ///
 /// Reported by [`Error::HeapCompactionFailed`]. The editor preserves completed collection
@@ -585,8 +608,12 @@ pub enum HeapCompactionState {
 mod tests {
     #[cfg(feature = "std")]
     use std::io::{Error as IoError, ErrorKind};
+    #[cfg(feature = "fs")]
+    use std::path::Path;
 
     use hdf5_pure_core::FormatError;
+    #[cfg(feature = "fs")]
+    use hdf5_pure_fs::__private::FileError;
     use hdf5_pure_io::__private::StorageError;
 
     use super::Error;
@@ -646,5 +673,27 @@ mod tests {
         };
         assert_eq!(error.kind(), ErrorKind::PermissionDenied);
         assert_eq!(error.to_string(), "write denied");
+    }
+
+    #[cfg(feature = "fs")]
+    #[test]
+    fn file_error_conversion_reports_the_locked_path_and_preserves_the_io_cause() {
+        let locked = Error::from(FileError::WouldBlock(Path::new("sample.h5")));
+        let Error::FileLocked(message) = locked else {
+            panic!("expected Error::FileLocked, got {locked:?}");
+        };
+        assert_eq!(
+            message,
+            "sample.h5: file is already locked by another process. If a previous writer crashed, \
+             the OS lock is released automatically (try again); leftover on-disk status flags can \
+             be cleared with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or pass \
+             FileLocking::Disabled to bypass locking."
+        );
+
+        let mapped = Error::from(FileError::Io(IoError::from_raw_os_error(13)));
+        let Error::Io(io_error) = mapped else {
+            panic!("expected Error::Io, got {mapped:?}");
+        };
+        assert_eq!(io_error.raw_os_error(), Some(13));
     }
 }
