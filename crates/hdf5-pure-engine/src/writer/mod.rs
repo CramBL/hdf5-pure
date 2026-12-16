@@ -14,6 +14,8 @@ use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::AttributeMessage;
+#[cfg(feature = "fs")]
+use hdf5_pure_fs::__private::FileOutput;
 use hdf5_pure_io::__private::ByteWriter;
 use hdf5_pure_io::__private::EmissionError;
 #[cfg(feature = "std")]
@@ -21,8 +23,6 @@ use hdf5_pure_io::__private::IoWriter;
 
 use crate::error::{Error, FormatError};
 use crate::file_create_properties::FileCreateProperties;
-#[cfg(feature = "fs")]
-use crate::file_output::FileOutput;
 use crate::file_writer::FileWriter as FormatWriter;
 use crate::libver::LibVer;
 use crate::object_path::ObjectTarget;
@@ -466,9 +466,9 @@ impl FileBuilder {
         self.finish_to_writer(&mut output)
             .map_err(|error| match error {
                 EmissionError::Format(error) => Error::Format(error),
-                EmissionError::Writer(error) => error,
+                EmissionError::Writer(error) => Error::from(error),
             })?;
-        output.finish()
+        Ok(output.finish()?)
     }
 }
 

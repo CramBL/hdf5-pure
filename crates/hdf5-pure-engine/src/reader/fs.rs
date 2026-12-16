@@ -2,7 +2,6 @@
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
-use std::fs::OpenOptions;
 use std::path::Path;
 
 #[cfg(doc)]
@@ -29,7 +28,6 @@ use crate::error::Error;
 use crate::error::FormatError;
 use crate::file_create_properties::FileCreateProperties;
 use crate::file_lock::{self, OpenIntent, OpenTarget};
-use crate::file_output;
 use crate::libver::{LibVer, LibVerExt};
 #[cfg(test)]
 use crate::page_publication_failure::PagePublicationFailure;
@@ -144,7 +142,7 @@ impl FileInner {
     /// `properties` (its [`FileLocking`](crate::file_lock::FileLocking) policy governs the OS file
     /// lock held for the file's life, and its chunk cache is the file-wide default).
     fn open_rw<P: AsRef<Path>>(path: P, properties: FileAccessProperties) -> Result<Self, Error> {
-        let file = file_lock::open_exclusive(path.as_ref(), properties.locking)?;
+        let file = FileBackend::open_exclusive(path.as_ref(), properties.locking.into())?;
         Self::edit_locked(file, path.as_ref(), properties)
     }
 
@@ -737,12 +735,7 @@ impl File {
         builder.with_create_properties(create);
         let bytes = builder.finish()?;
         let path = path.as_ref();
-        let mut file = FileBackend::from_std(file_output::open_truncated(
-            path,
-            OpenOptions::new().read(true),
-            access.locking(),
-            None,
-        )?)?;
+        let mut file = FileBackend::create_exclusive(path, access.locking().into())?;
         file.write_all_at(0, &bytes)?;
         Ok(Self {
             inner: Arc::new(FileInner::edit_locked(file, path, access)?),

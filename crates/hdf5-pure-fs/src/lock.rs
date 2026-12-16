@@ -1,9 +1,27 @@
 //! Non-blocking OS advisory file locking and `HDF5_USE_FILE_LOCKING` resolution.
 
-use core::error::Error as CoreError;
-use core::fmt;
 use std::fs::{File, TryLockError};
-use std::io;
+use std::path::Path;
+
+use crate::error::FileError;
+
+/// Locks `file`, which is open at `path`, with `mode` resolved against `HDF5_USE_FILE_LOCKING`.
+///
+/// # Errors
+///
+/// Returns [`FileError::WouldBlock`] if another handle holds a conflicting lock and the resolved
+/// mode is [`LockMode::Enabled`] or [`LockMode::BestEffort`]. Returns [`FileError::Io`] if locking
+/// fails with an I/O error and the resolved mode is [`LockMode::Enabled`].
+pub(crate) fn lock_exclusive<'a>(
+    file: &File,
+    path: &'a Path,
+    mode: LockMode,
+) -> Result<(), FileError<'a>> {
+    try_lock_exclusive(file, mode.resolve_env()).map_err(|error| match error {
+        TryLockError::Error(error) => FileError::Io(error),
+        TryLockError::WouldBlock => FileError::WouldBlock(path),
+    })
+}
 
 /// Attempts a non-blocking exclusive advisory lock on `file` under `mode`.
 ///
@@ -13,30 +31,28 @@ use std::io;
 ///
 /// # Errors
 ///
-/// Returns [`LockError::WouldBlock`] if another handle holds a conflicting lock and `mode` is
-/// [`LockMode::Enabled`] or [`LockMode::BestEffort`]. Returns [`LockError::Io`] if
-/// [`File::try_lock`] returns [`TryLockError::Error`] and `mode` is [`LockMode::Enabled`].
-pub fn try_lock_exclusive(file: &File, mode: LockMode) -> Result<(), LockError> {
+/// Returns [`TryLockError::WouldBlock`] if another handle holds a conflicting lock and `mode` is
+/// [`LockMode::Enabled`] or [`LockMode::BestEffort`]. Returns [`TryLockError::Error`] if
+/// [`File::try_lock`] returns it and `mode` is [`LockMode::Enabled`].
+fn try_lock_exclusive(file: &File, mode: LockMode) -> Result<(), TryLockError> {
     if mode == LockMode::Disabled {
         return Ok(());
     }
-    match file.try_lock() {
-        Ok(()) => Ok(()),
-        Err(error) => mode.map_try_lock_error(error),
-    }
+    file.try_lock()
+        .or_else(|error| mode.map_try_lock_error(error))
 }
 
-/// Mode for OS advisory file locking in [`try_lock_exclusive`].
+/// Mode for OS advisory file locking.
 ///
 /// The default is [`LockMode::Enabled`].
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum LockMode {
     /// Attempts to lock, returning `Ok(())` on [`TryLockError::Error`] and
-    /// [`LockError::WouldBlock`] on contention.
+    /// [`FileError::WouldBlock`] on contention.
     BestEffort,
     /// Skips locking and returns `Ok(())`.
     Disabled,
-    /// Attempts to lock, returning [`LockError::WouldBlock`] on contention and [`LockError::Io`]
+    /// Attempts to lock, returning [`FileError::WouldBlock`] on contention and [`FileError::Io`]
     /// on [`TryLockError::Error`].
     #[default]
     Enabled,
@@ -52,7 +68,7 @@ impl LockMode {
     /// - `TRUE`, `1`, `YES`, or `ON` for [`LockMode::Enabled`]
     ///
     /// Returns `None` for any other value.
-    pub fn parse_env(value: &str) -> Option<Self> {
+    fn parse_env(value: &str) -> Option<Self> {
         let trimmed = value.trim();
         if trimmed.eq_ignore_ascii_case("FALSE")
             || trimmed == "0"
@@ -78,7 +94,7 @@ impl LockMode {
     /// Returns the mode parsed by [`LockMode::parse_env`] when `HDF5_USE_FILE_LOCKING` is set to
     /// a recognized value. Returns `self` when the variable is unset, not valid UTF-8, or
     /// unrecognized.
-    pub fn resolve_env(self) -> Self {
+    fn resolve_env(self) -> Self {
         self.resolve_env_value(std::env::var(ENV_USE_FILE_LOCKING).ok().as_deref())
     }
 
@@ -86,53 +102,24 @@ impl LockMode {
         value.and_then(Self::parse_env).unwrap_or(self)
     }
 
-    fn map_try_lock_error(self, error: TryLockError) -> Result<(), LockError> {
-        match error {
-            TryLockError::WouldBlock => Err(LockError::WouldBlock),
-            TryLockError::Error(io_error) => match self {
-                Self::BestEffort => Ok(()),
-                Self::Enabled | Self::Disabled => Err(LockError::Io(io_error)),
-            },
+    fn map_try_lock_error(self, error: TryLockError) -> Result<(), TryLockError> {
+        if self == Self::BestEffort && matches!(error, TryLockError::Error(_)) {
+            return Ok(());
         }
+        Err(error)
     }
 }
 
 const ENV_USE_FILE_LOCKING: &str = "HDF5_USE_FILE_LOCKING";
 
-/// An error returned by [`try_lock_exclusive`].
-#[derive(Debug)]
-pub enum LockError {
-    /// An OS I/O error from [`File::try_lock`].
-    Io(io::Error),
-    /// Another handle holds a conflicting lock on the file.
-    WouldBlock,
-}
-
-impl fmt::Display for LockError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Io(error) => fmt::Display::fmt(error, f),
-            Self::WouldBlock => f.write_str("file is already locked by another handle"),
-        }
-    }
-}
-
-impl CoreError for LockError {
-    fn source(&self) -> Option<&(dyn CoreError + 'static)> {
-        match self {
-            Self::Io(error) => Some(error),
-            Self::WouldBlock => None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use core::error::Error as CoreError;
     use std::fs::{OpenOptions, TryLockError};
     use std::io;
 
-    use super::{LockError, LockMode};
+    use rstest::rstest;
+
+    use super::LockMode;
 
     #[test]
     fn parse_env_recognizes_disable_values() {
@@ -176,7 +163,7 @@ mod tests {
         assert_eq!(LockMode::default(), LockMode::Enabled);
     }
 
-    #[rstest::rstest]
+    #[rstest]
     #[case::absent_keeps_enabled(LockMode::Enabled, None, LockMode::Enabled)]
     #[case::absent_keeps_disabled(LockMode::Disabled, None, LockMode::Disabled)]
     #[case::absent_keeps_best_effort(LockMode::BestEffort, None, LockMode::BestEffort)]
@@ -196,54 +183,41 @@ mod tests {
         assert_eq!(requested.resolve_env_value(env_value), expected);
     }
 
-    #[test]
-    fn map_try_lock_error_rejects_would_block_for_enabled_and_best_effort() {
-        for mode in [LockMode::Enabled, LockMode::BestEffort] {
-            let err = mode
-                .map_try_lock_error(TryLockError::WouldBlock)
-                .unwrap_err();
-            assert!(matches!(err, LockError::WouldBlock), "{err:?}");
-        }
+    #[rstest]
+    #[case::best_effort(LockMode::BestEffort)]
+    #[case::enabled(LockMode::Enabled)]
+    fn map_try_lock_error_returns_would_block(#[case] mode: LockMode) {
+        let err = mode
+            .map_try_lock_error(TryLockError::WouldBlock)
+            .unwrap_err();
+        assert!(matches!(err, TryLockError::WouldBlock), "{err:?}");
     }
 
     #[test]
-    fn map_try_lock_error_ignores_io_error_for_best_effort_and_returns_io_for_enabled() {
-        let unavailable = io::Error::new(io::ErrorKind::Unsupported, "locks unavailable");
+    fn map_try_lock_error_ignores_io_error_for_best_effort_and_returns_it_for_enabled() {
+        let unavailable = || {
+            TryLockError::Error(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "locks unavailable",
+            ))
+        };
         LockMode::BestEffort
-            .map_try_lock_error(TryLockError::Error(unavailable))
+            .map_try_lock_error(unavailable())
             .unwrap();
 
         let err = LockMode::Enabled
-            .map_try_lock_error(TryLockError::Error(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "locks unavailable",
-            )))
+            .map_try_lock_error(unavailable())
             .unwrap_err();
-        let LockError::Io(io_error) = err else {
-            panic!("expected LockError::Io, got {err:?}");
+        let TryLockError::Error(io_error) = err else {
+            panic!("expected TryLockError::Error, got {err:?}");
         };
         assert_eq!(io_error.kind(), io::ErrorKind::Unsupported);
     }
 
-    #[test]
-    fn lock_error_display_and_source_match_variant() {
-        let blocked = LockError::WouldBlock;
-        assert_eq!(
-            blocked.to_string(),
-            "file is already locked by another handle"
-        );
-        assert!(blocked.source().is_none());
-
-        let io_error = LockError::Io(io::Error::new(io::ErrorKind::PermissionDenied, "denied"));
-        assert_eq!(io_error.to_string(), "denied");
-        let source = io_error
-            .source()
-            .expect("LockError::Io exposes the inner io::Error as source");
-        assert_eq!(source.to_string(), "denied");
-    }
-
-    #[test]
-    fn try_lock_exclusive_rejects_contending_handle_unless_disabled() {
+    #[rstest]
+    #[case::best_effort(LockMode::BestEffort)]
+    #[case::enabled(LockMode::Enabled)]
+    fn try_lock_exclusive_rejects_contending_handle_unless_disabled(#[case] mode: LockMode) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("lock.h5");
         let first = OpenOptions::new()
@@ -260,14 +234,12 @@ mod tests {
             .unwrap();
 
         super::try_lock_exclusive(&first, LockMode::Enabled).unwrap();
-        for mode in [LockMode::Enabled, LockMode::BestEffort] {
-            let err = super::try_lock_exclusive(&second, mode).unwrap_err();
-            assert!(matches!(err, LockError::WouldBlock), "{err:?}");
-        }
+        let err = super::try_lock_exclusive(&second, mode).unwrap_err();
+        assert!(matches!(err, TryLockError::WouldBlock), "{err:?}");
         super::try_lock_exclusive(&second, LockMode::Disabled).unwrap();
 
         drop(first);
-        super::try_lock_exclusive(&second, LockMode::Enabled).unwrap();
+        super::try_lock_exclusive(&second, mode).unwrap();
         drop(second);
     }
 }

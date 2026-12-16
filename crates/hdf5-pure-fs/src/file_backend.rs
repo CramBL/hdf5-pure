@@ -16,8 +16,10 @@ use std::sync::{Mutex, PoisonError};
 use hdf5_pure_core::{FormatError, Source};
 use hdf5_pure_io::__private::{self as image_io, StorageBackend, StorageError};
 
+use crate::error::FileError;
 use crate::file_identity::FileIdentity;
-use crate::lock::{self, LockError, LockMode};
+use crate::file_output;
+use crate::lock::{self, LockMode};
 
 /// An operating-system file implementing [`StorageBackend`] and [`Source`] with positioned I/O.
 ///
@@ -57,20 +59,38 @@ impl FileBackend {
         Self::from_std(OpenOptions::new().read(true).write(true).open(path)?)
     }
 
-    /// Creates a new file at `path` for reading and writing, truncating any existing file.
+    /// Opens an existing file at `path` for reading and writing, and locks it exclusively.
+    ///
+    /// The advisory lock uses `mode` resolved against `HDF5_USE_FILE_LOCKING`. The file is not
+    /// truncated.
     ///
     /// # Errors
     ///
-    /// Returns an [`io::Error`] if creating `path` or reading its metadata fails.
-    pub fn create(path: impl AsRef<Path>) -> io::Result<Self> {
-        Self::from_std(
-            OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(path)?,
-        )
+    /// Returns [`FileError::Io`] if opening `path` or reading its metadata fails, or if locking
+    /// fails with an I/O error and the resolved mode is [`LockMode::Enabled`]. Returns
+    /// [`FileError::WouldBlock`] if another handle holds a conflicting lock and the resolved mode
+    /// is [`LockMode::Enabled`] or [`LockMode::BestEffort`].
+    pub fn open_exclusive(path: &Path, mode: LockMode) -> Result<Self, FileError<'_>> {
+        let file = Self::open_rw(path)?;
+        lock::lock_exclusive(&file.file, path, mode)?;
+        Ok(file)
+    }
+
+    /// Opens `path` for reading and writing, locks it exclusively, and then truncates it.
+    ///
+    /// Creates the file if it is missing. The advisory lock uses `mode` resolved against
+    /// `HDF5_USE_FILE_LOCKING`. A device or a pipe is returned without a lock and without
+    /// truncation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FileError::WouldBlock`] if another handle holds a conflicting lock and the
+    /// resolved mode is [`LockMode::Enabled`] or [`LockMode::BestEffort`], leaving the file
+    /// unchanged. Returns [`FileError::Io`] if opening, inspecting, or truncating the file fails,
+    /// or if locking fails with an I/O error and the resolved mode is [`LockMode::Enabled`].
+    pub fn create_exclusive(path: &Path, mode: LockMode) -> Result<Self, FileError<'_>> {
+        let file = file_output::open_and_truncate(path, true, mode, None)?;
+        Ok(Self::from_std(file)?)
     }
 
     /// Wraps an open [`fs::File`] and records its current byte length from file metadata.
@@ -78,7 +98,7 @@ impl FileBackend {
     /// # Errors
     ///
     /// Returns an [`io::Error`] if reading `file`'s metadata fails.
-    pub fn from_std(file: fs::File) -> io::Result<Self> {
+    pub(crate) fn from_std(file: fs::File) -> io::Result<Self> {
         let len = file.metadata()?.len();
         Ok(Self {
             file,
@@ -157,20 +177,6 @@ impl FileBackend {
         Ok(buf)
     }
 
-    /// Attempts a non-blocking exclusive advisory lock on the file under `mode`.
-    ///
-    /// Returns `Ok(())` without locking when `mode` is [`LockMode::Disabled`], and ignores
-    /// non-contention locking errors when `mode` is [`LockMode::BestEffort`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`LockError::WouldBlock`] if another handle holds a conflicting lock and `mode` is
-    /// [`LockMode::Enabled`] or [`LockMode::BestEffort`]. Returns [`LockError::Io`] if locking
-    /// fails with an I/O error and `mode` is [`LockMode::Enabled`].
-    pub fn try_lock_exclusive(&self, mode: LockMode) -> Result<(), LockError> {
-        lock::try_lock_exclusive(&self.file, mode)
-    }
-
     /// Returns the identity of the open file, or `None` where [`FileIdentity::of`] returns `None`.
     ///
     /// # Errors
@@ -178,11 +184,6 @@ impl FileBackend {
     /// Returns an [`io::Error`] if querying the file fails.
     pub fn identity(&self) -> io::Result<Option<FileIdentity>> {
         FileIdentity::of(&self.file)
-    }
-
-    /// Consumes the backend and returns the wrapped [`fs::File`].
-    pub fn into_std(self) -> fs::File {
-        self.file
     }
 
     fn live_bound_for(&self, offset: u64, len: usize) -> Result<u64, FormatError> {
@@ -367,7 +368,8 @@ mod tests {
     use hdf5_pure_io::__private::StorageBackend;
 
     use super::FileBackend;
-    use crate::lock::{LockError, LockMode};
+    use crate::error::FileError;
+    use crate::lock::LockMode;
 
     #[test]
     fn open_and_open_rw_reject_missing_paths_with_not_found() {
@@ -417,11 +419,11 @@ mod tests {
     }
 
     #[test]
-    fn create_creates_new_file_and_truncates_existing_file_read_write() {
+    fn create_exclusive_creates_new_file_and_truncates_existing_file_read_write() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("created.bin");
 
-        let mut created = FileBackend::create(&path).unwrap();
+        let mut created = FileBackend::create_exclusive(&path, LockMode::Enabled).unwrap();
         assert_eq!(Source::len(&created), 0);
         created.write_all_at(0, b"initial contents").unwrap();
         assert_eq!(Source::len(&created), 16);
@@ -431,7 +433,7 @@ mod tests {
         );
         drop(created);
 
-        let mut truncated = FileBackend::create(&path).unwrap();
+        let mut truncated = FileBackend::create_exclusive(&path, LockMode::Enabled).unwrap();
         assert_eq!(Source::len(&truncated), 0);
         assert_eq!(StorageBackend::len(&truncated).unwrap(), 0);
         truncated.write_all_at(0, b"short").unwrap();
@@ -578,22 +580,44 @@ mod tests {
     }
 
     #[test]
-    fn try_lock_exclusive_rejects_contending_backend_unless_disabled() {
+    fn open_exclusive_rejects_locked_file_and_acquires_after_release() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("lock.bin");
-        let first = FileBackend::create(&path).unwrap();
-        let second = FileBackend::open_rw(&path).unwrap();
+        let path = dir.path().join("open-exclusive.bin");
+        fs::write(&path, b"data").unwrap();
 
-        first.try_lock_exclusive(LockMode::Enabled).unwrap();
-        for mode in [LockMode::Enabled, LockMode::BestEffort] {
-            let err = second.try_lock_exclusive(mode).unwrap_err();
-            assert!(matches!(err, LockError::WouldBlock), "{err:?}");
-        }
-        second.try_lock_exclusive(LockMode::Disabled).unwrap();
+        let first = FileBackend::open_exclusive(&path, LockMode::Enabled).unwrap();
+        let err = FileBackend::open_exclusive(&path, LockMode::Enabled).unwrap_err();
+        assert!(
+            matches!(err, FileError::WouldBlock(actual) if actual == path),
+            "{err:?}"
+        );
 
         drop(first);
-        second.try_lock_exclusive(LockMode::Enabled).unwrap();
+        let second = FileBackend::open_exclusive(&path, LockMode::Enabled).unwrap();
+        assert_eq!(Source::len(&second), 4);
         drop(second);
+    }
+
+    #[test]
+    fn create_exclusive_truncates_only_after_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("create-exclusive.bin");
+        fs::write(&path, b"original").unwrap();
+
+        let held = FileBackend::open_exclusive(&path, LockMode::Enabled).unwrap();
+        let err = FileBackend::create_exclusive(&path, LockMode::Enabled).unwrap_err();
+        assert!(
+            matches!(err, FileError::WouldBlock(actual) if actual == path),
+            "{err:?}"
+        );
+        drop(held);
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+
+        let mut created = FileBackend::create_exclusive(&path, LockMode::Enabled).unwrap();
+        assert_eq!(Source::len(&created), 0);
+        created.write_all_at(0, b"new").unwrap();
+        drop(created);
+        assert_eq!(fs::read(&path).unwrap(), b"new");
     }
 
     #[test]
@@ -651,7 +675,7 @@ mod tests {
     }
 
     #[test]
-    fn from_std_and_into_std_preserve_file_handle_and_positioned_io_is_cursor_independent() {
+    fn positioned_io_through_a_wrapped_handle_is_cursor_independent() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cursor.bin");
         fs::write(&path, b"0123456789").unwrap();
@@ -676,7 +700,7 @@ mod tests {
         backend.read_at(0, &mut source_buf).unwrap();
         assert_eq!(&source_buf, b"0AB3");
 
-        let mut handle = backend.into_std();
+        let mut handle = backend.file;
         #[cfg(unix)]
         {
             assert_eq!(handle.stream_position().unwrap(), 3);

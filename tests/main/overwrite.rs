@@ -378,6 +378,27 @@ fn file_builder_writes_to_a_pipe_without_locking_it() {
 }
 
 #[cfg(unix)]
+#[rstest]
+#[case::file_builder(Writer::FileBuilder)]
+#[case::repack(Writer::Repack)]
+#[case::repack_to_path(Writer::RepackToPath)]
+fn a_destination_without_read_permission_is_overwritten(#[case] writer: Writer) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("data.h5");
+    fs::write(&path, b"previous contents").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o200)).unwrap();
+
+    writer.write(&path).unwrap();
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let fresh = directory.path().join("fresh.h5");
+    writer.write(&fresh).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), fs::read(&fresh).unwrap());
+}
+
+#[cfg(unix)]
 #[test]
 fn file_builder_creates_the_target_of_a_dangling_symbolic_link() {
     let directory = tempfile::tempdir().unwrap();
