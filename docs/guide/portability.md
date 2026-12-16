@@ -170,7 +170,8 @@ file in this crate's older default. The `mat` writer therefore emits the HDF5
 1.8 format by default ([`mat::Options::libver`](crate::mat::Options::libver)), which
 every one of those releases reads, and
 [`FileBuilder::with_libver_bounds`](crate::FileBuilder::with_libver_bounds)
-reaches the same format for a plain `.h5` file destined for an old reader.
+reaches the same format for a plain `.h5` file destined for an old reader, with a lower
+bound of [`LibVer::V18`](crate::LibVer::V18).
 Around R2021b MathWorks also shipped two libraries at once, keeping 1.8.12 on
 the MAT v7.3 path while `h5read` and `h5disp` used 1.10.7, the split behind the
 odd symptom of a file `h5disp` prints and `load` rejects. R2021b is not alone in
@@ -192,7 +193,9 @@ The 1.8 output format is the one claim those tests cannot make, since every
 library they link is 1.10 or newer and reads both formats.
 `crates/crosscheck/tests/main/libver_matrix.rs` covers it against every release the
 interop workflow builds, 1.8.23 included: the 1.10 format cannot be opened at
-all before 1.10, and the 1.8 format reads completely everywhere. That measures
+all before 1.10, and the 1.8 format reads completely everywhere. Every release opens a 1.8
+file that also holds a chunked or native complex dataset and reads every other object in it. Only the
+chunked dataset is out of reach in 1.8, and only the native complex one before 2.0. That measures
 the format boundary, which is a different thing from a particular MathWorks
 build. Only MATLAB itself confirms one, and
 `crates/hdf5-pure-mat/examples/octave/check_format.m` runs that check under it.

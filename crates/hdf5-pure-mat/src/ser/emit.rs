@@ -19,7 +19,6 @@ use hdf5_pure_engine::DatasetBuilder;
 use hdf5_pure_engine::FileBuilder;
 use hdf5_pure_engine::FinishedGroup;
 use hdf5_pure_engine::GroupBuilder;
-use hdf5_pure_engine::LibVer;
 
 use super::value::{Leaf, Value};
 use crate::builder::{self, RefsH5Path};
@@ -49,7 +48,8 @@ pub(crate) fn emit_file_to_path(fields: Vec<(String, Value)>, path: &Path) -> Re
 fn build_file(fields: Vec<(String, Value)>) -> FileBuilder {
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::MIN);
-    builder.with_libver_bounds(LibVer::Earliest, Options::default().libver());
+    let libver = Options::default().libver();
+    builder.with_libver_bounds(libver, libver);
     let mut refs = RefsAccumulator::new();
 
     for (name, value) in fields {

@@ -493,7 +493,7 @@ An open [`File`](crate::File) reports its size and the format version it require
 | [`LibVer::V114`](crate::LibVer::V114) | 1.14 |
 | [`LibVer::V200`](crate::LibVer::V200) | 2.0 (native complex datatype), the value of [`LibVer::LATEST`](crate::LibVer::LATEST) |
 
-[`libver_bound()`](crate::File::libver_bound) never returns [`V112`](crate::LibVer::V112), [`V114`](crate::LibVer::V114) or [`V200`](crate::LibVer::V200): it derives from the superblock version, whose newest value is the version 3 of HDF5 1.10, so it caps at [`V110`](crate::LibVer::V110). Both are still meaningful to [`with_libver_bounds`](crate::FileBuilder::with_libver_bounds), where a lower bound of [`V112`](crate::LibVer::V112), [`V114`](crate::LibVer::V114) or [`LATEST`](crate::LibVer::LATEST) selects the 1.10 format. A low bound licenses newer encodings and does not demand them.
+[`libver_bound()`](crate::File::libver_bound) never returns [`V112`](crate::LibVer::V112), [`V114`](crate::LibVer::V114) or [`V200`](crate::LibVer::V200): it derives from the superblock version, whose newest value is the version 3 of HDF5 1.10, so it caps at [`V110`](crate::LibVer::V110). They still matter to [`with_libver_bounds`](crate::FileBuilder::with_libver_bounds), where the writer writes the 1.10 format, the newest it emits, for a lower bound of [`V112`](crate::LibVer::V112), [`V114`](crate::LibVer::V114) or [`LATEST`](crate::LibVer::LATEST), and allows native complex datatypes under an upper bound of [`V200`](crate::LibVer::V200).
 
 ```rust
 # let dir = tempfile::tempdir()?;

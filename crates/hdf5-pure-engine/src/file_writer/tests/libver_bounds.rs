@@ -8,42 +8,32 @@ use rstest::rstest;
 use super::super::*;
 use crate::object_path::ObjectPath;
 
-// The writer selects both the superblock and data-layout message versions from the upper bound.
-#[test]
-fn libver_bounds_select_the_superblock_and_layout_versions() {
-    for (bounds, superblock, layout) in [
-        (None, 3, 4),
-        (Some((LibVer::Earliest, LibVer::LATEST)), 3, 4),
-        (Some((LibVer::Earliest, LibVer::V110)), 3, 4),
-        (Some((LibVer::V110, LibVer::LATEST)), 3, 4),
-        // Under a lower bound above v1.10, the writer does not require newer
-        // encodings and writes the v1.10 format.
-        (Some((LibVer::LATEST, LibVer::LATEST)), 3, 4),
-        (Some((LibVer::V112, LibVer::V112)), 3, 4),
-        (Some((LibVer::Earliest, LibVer::V18)), 2, 3),
-        (Some((LibVer::V18, LibVer::V18)), 2, 3),
-    ] {
-        let bytes = write_bounded(bounds).expect("these bounds are satisfiable");
-        let sig =
-            usize::try_from(superblock::read(bytes.as_slice()).unwrap().address.get()).unwrap();
-        assert_eq!(
-            bytes[sig + 8],
-            superblock,
-            "superblock version under bounds {bounds:?}"
-        );
-        assert_eq!(
-            layout_message_version(&bytes, "values"),
-            layout,
-            "data-layout message version under bounds {bounds:?}"
-        );
-    }
+#[rstest]
+#[case::unbounded(None, 3, 4)]
+#[case::earliest_to_v18(Some((LibVer::Earliest, LibVer::V18)), 2, 3)]
+#[case::earliest_to_v110(Some((LibVer::Earliest, LibVer::V110)), 2, 3)]
+#[case::earliest_to_latest(Some((LibVer::Earliest, LibVer::LATEST)), 2, 3)]
+#[case::v18_only(Some((LibVer::V18, LibVer::V18)), 2, 3)]
+#[case::v18_to_latest(Some((LibVer::V18, LibVer::LATEST)), 2, 3)]
+#[case::v110_only(Some((LibVer::V110, LibVer::V110)), 3, 4)]
+#[case::v110_to_latest(Some((LibVer::V110, LibVer::LATEST)), 3, 4)]
+#[case::v112_only(Some((LibVer::V112, LibVer::V112)), 3, 4)]
+#[case::latest_only(Some((LibVer::LATEST, LibVer::LATEST)), 3, 4)]
+fn the_lower_bound_selects_the_superblock_and_layout_versions(
+    #[case] bounds: Option<(LibVer, LibVer)>,
+    #[case] superblock_version: u8,
+    #[case] layout_version: u8,
+) {
+    let bytes = write_bounded(bounds).unwrap();
+    assert_eq!(bytes[8], superblock_version);
+    assert_eq!(layout_message_version(&bytes, "values"), layout_version);
 }
 
 // Compare complete output, accounting for version bytes and their checksums.
 #[test]
 fn v18_and_v110_outputs_differ_only_in_versions_and_checksums() {
-    let newer = write_bounded(Some((LibVer::Earliest, LibVer::V110))).unwrap();
-    let older = write_bounded(Some((LibVer::Earliest, LibVer::V18))).unwrap();
+    let newer = write_bounded(Some((LibVer::V110, LibVer::V110))).unwrap();
+    let older = write_bounded(Some((LibVer::V18, LibVer::V18))).unwrap();
     assert_eq!(newer.len(), older.len(), "the two formats differ in size");
 
     let differing: Vec<usize> = (0..newer.len()).filter(|&i| newer[i] != older[i]).collect();

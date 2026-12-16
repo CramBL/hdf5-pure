@@ -144,7 +144,7 @@ fn repack_constrains_only_retained_datatypes(
     assert_eq!(output.root().datasets().unwrap(), ["keep"]);
     assert_eq!(output.root().groups().unwrap(), Vec::<String>::new());
     assert_eq!(output.dataset("keep").unwrap().read_i32().unwrap(), [3, 7]);
-    assert_eq!(output.libver_bound(), ceiling.min(LibVer::WRITER_DEFAULT));
+    assert_eq!(output.libver_bound(), LibVer::V18);
 }
 
 #[derive(Clone, Copy)]

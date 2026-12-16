@@ -5,6 +5,7 @@ use hdf5_pure_engine::{File, LibVer};
 use hdf5_pure_mat::{
     Compression, InvalidNamePolicy, MatBuilder, MatClass, MatError, Options, StringClass,
 };
+use rstest::rstest;
 use test_util::bytes;
 use test_util::superblock;
 use test_util_hdf5::mat_file;
@@ -251,6 +252,18 @@ fn the_default_mat_file_is_in_the_1_8_format() {
         3,
         "opting into 1.10 must raise the superblock version"
     );
+}
+
+#[rstest]
+#[case::v18(LibVer::V18, 2)]
+#[case::v110(LibVer::V110, 3)]
+#[case::v112(LibVer::V112, 3)]
+#[case::v114(LibVer::V114, 3)]
+#[case::v200(LibVer::V200, 3)]
+fn the_libver_option_selects_the_superblock_version(#[case] libver: LibVer, #[case] version: u8) {
+    let mut mb = MatBuilder::new(Options::new().with_libver(libver));
+    mb.write_f64("values", &[3, 1], &[1.0, 2.0, 3.0]).unwrap();
+    assert_eq!(superblock::version_at(&mb.finish().unwrap(), 512), version);
 }
 
 /// Compression needs chunked storage, whose chunk indices need 1.10, so it

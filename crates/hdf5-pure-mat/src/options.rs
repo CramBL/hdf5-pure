@@ -153,7 +153,8 @@ impl Options {
         self
     }
 
-    /// Sets the HDF5 file format upper bound.
+    /// Sets the HDF5 file format, which the writers pass as both the lower and the upper
+    /// library-version bound.
     ///
     /// Defaults to [`LibVer::V18`] for compatibility with MATLAB's `load`. Set to [`LibVer::V110`]
     /// when enabling [`Compression::Deflate`].
@@ -219,7 +220,8 @@ impl Options {
         self.empty_marker_encoding
     }
 
-    /// Returns the HDF5 file format upper bound.
+    /// Returns the HDF5 file format, which the writers pass as both the lower and the upper
+    /// library-version bound.
     ///
     /// Defaults to [`LibVer::V18`].
     pub const fn libver(&self) -> LibVer {

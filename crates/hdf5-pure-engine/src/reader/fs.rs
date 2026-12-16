@@ -169,8 +169,8 @@ impl FileInner {
     /// # Errors
     ///
     /// Returns [`Error::Format`] if `properties` holds unsatisfiable library-version bounds, and
-    /// [`Error::EditUnsupported`] if the caller configures a page buffer or library-version bounds
-    /// below [`LibVer::V110`]. Returns the opening errors of [`WriteEngine::open_swmr_prepared`]
+    /// [`Error::EditUnsupported`] if the caller configures a page buffer or an upper
+    /// library-version bound below [`LibVer::V110`]. Returns the opening errors of [`WriteEngine::open_swmr_prepared`]
     /// and the configuration or address errors of
     /// [`from_opening_session`](Self::from_opening_session).
     fn open_swmr_writer<P: AsRef<Path>>(
@@ -178,15 +178,16 @@ impl FileInner {
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
         // SWMR requires a version 3 superblock because neither library reads
-        // the SWMR-write flag on older superblocks. Reject bounds that restrict
-        // output to the 1.8 format before writing status flags.
-        if let Some((low, high)) = properties.libver_bounds
-            && LibVer::resolve_writable(Some((low, high))).map_err(Error::Format)? < LibVer::V110
-        {
-            return Err(Error::EditUnsupported(
-                "the SWMR writer requires a version 3 superblock, which is the v1.10 format; \
-                 raise the FileAccessProperties library-version bound to open it",
-            ));
+        // the SWMR-write flag on older superblocks. Reject an upper bound that
+        // restricts output to the 1.8 format before writing status flags.
+        if let Some((low, high)) = properties.libver_bounds {
+            LibVer::resolve_writable(Some((low, high)))?;
+            if high < LibVer::V110 {
+                return Err(Error::EditUnsupported(
+                    "the SWMR writer requires a version 3 superblock, which is the v1.10 format; \
+                     raise the upper FileAccessProperties library-version bound to open it",
+                ));
+            }
         }
         // A SWMR reader follows the writer's ordered phases as they become
         // visible, so coalescing writes would expose an inconsistent state.
@@ -583,8 +584,8 @@ impl File {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] if the caller configures a page buffer or
-    /// library-version bounds below [`LibVer::V110`] in `properties`. Returns [`Error::Format`]
+    /// Returns [`Error::EditUnsupported`] if the caller configures a page buffer or an upper
+    /// library-version bound below [`LibVer::V110`] in `properties`. Returns [`Error::Format`]
     /// if `properties` holds unsatisfiable library-version bounds or the file metadata is
     /// malformed, [`Error::Io`] if opening, reading, writing, or syncing fails, and
     /// [`Error::SwmrAppendUnsupported`] or [`Error::FileMarkedInUse`] as documented on
@@ -673,7 +674,7 @@ impl File {
     ///
     /// Returns [`Error::EditUnsupported`] if the creation and access properties cannot be used
     /// together, such as a page buffer combined with [`SyncPolicy::Always`], nonpersistent PAGE
-    /// allocation, or bounds below [`LibVer::V110`].
+    /// allocation, or a lower library-version bound below [`LibVer::V110`].
     /// These combinations are rejected before writing. Returns [`Error::Format`] if content or
     /// allocation exceeds the selected widths, or if the library-version bounds in `access` are
     /// unsatisfiable. Returns [`Error::FileLocked`] if another handle holds a conflicting lock on

@@ -1,9 +1,9 @@
 //! Library-version boundaries for output format selection.
 //!
-//! [`LibVer::WRITER_DEFAULT`] is the default superblock and layout profile. Datatypes can
-//! require a newer library than these structures. During file creation, the writer constrains
-//! emitted content according to the bounds configured through
-//! `FileBuilder::with_libver_bounds`.
+//! The writer takes the superblock and layout profile from the lower bound, between
+//! [`LibVer::WRITER_OLDEST`] and [`LibVer::WRITER_DEFAULT`], and uses [`LibVer::WRITER_DEFAULT`]
+//! without bounds. Content that needs a newer format than the profile, such as a chunked dataset
+//! or a native complex datatype, uses it for its own object while the upper bound allows it.
 
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FormatError;
@@ -54,19 +54,18 @@ impl LibVer {
 
     /// The default superblock and layout profile, introduced in HDF5 1.10.
     ///
-    /// `FileBuilder` writes a version 3 superblock under this profile.
-    /// Emitted datatypes can require a newer library version. Without explicit bounds, the
-    /// writer permits native complex datatypes, which require HDF5 2.0.
-    /// `FileBuilder::with_libver_bounds` selects a
-    /// profile and constrains emitted content. The oldest supported profile is
-    /// [`WRITER_OLDEST`](Self::WRITER_OLDEST).
+    /// `FileBuilder` writes a version 3 superblock and version 4 contiguous layout messages under
+    /// this profile. It applies without bounds and under a lower bound of [`V110`](Self::V110) or
+    /// newer. Without bounds, the writer allows native complex datatypes, which require HDF5 2.0.
+    /// The oldest supported profile is [`WRITER_OLDEST`](Self::WRITER_OLDEST).
     pub const WRITER_DEFAULT: LibVer = LibVer::V110;
 
     /// The oldest superblock and layout profile the writer supports.
     ///
     /// Under this HDF5 1.8 profile, the writer uses a version 2 superblock and version 3
-    /// layout messages. An upper bound of [`Earliest`](Self::Earliest) is rejected with
-    /// [`FormatError::LibverBoundsUnsatisfiable`].
+    /// contiguous layout messages. The writer uses it under a lower bound of
+    /// [`Earliest`](Self::Earliest) or [`V18`](Self::V18). An upper bound of
+    /// [`Earliest`](Self::Earliest) is rejected with [`FormatError::LibverBoundsUnsatisfiable`].
     pub const WRITER_OLDEST: LibVer = LibVer::V18;
 
     /// Returns the minimum library version required by a superblock version.
@@ -99,11 +98,11 @@ impl LibVer {
 /// Workspace crates import this trait from the hidden `__private` module, outside the supported
 /// public API.
 pub trait LibVerExt: Sized {
-    /// Returns the newest supported superblock and layout profile permitted by `bounds`.
+    /// Returns the superblock and layout profile the writer uses for `bounds`.
     ///
-    /// Uses [`LibVer::WRITER_DEFAULT`] when bounds are omitted or when the lower bound exceeds
-    /// that profile. [`WritableTarget::require_datatypes`] checks datatype requirements against the
-    /// explicit upper bound.
+    /// The profile is the lower bound, no older than [`LibVer::WRITER_OLDEST`] and no newer than
+    /// [`LibVer::WRITER_DEFAULT`], and [`LibVer::WRITER_DEFAULT`] without bounds. The `require_*`
+    /// methods of [`WritableTarget`] check content against the upper bound.
     ///
     /// # Errors
     ///
@@ -117,31 +116,22 @@ impl LibVerExt for LibVer {
         let Some((low, high)) = bounds else {
             return Ok(LibVer::WRITER_DEFAULT);
         };
-        if low > high {
+        if low > high || high < LibVer::WRITER_OLDEST {
             return Err(FormatError::LibverBoundsUnsatisfiable {
                 writes: LibVer::WRITER_DEFAULT.name(),
                 requested_low: low.name(),
                 requested_high: high.name(),
             });
         }
-        let effective_low = low.min(LibVer::WRITER_DEFAULT);
-        for candidate in [LibVer::WRITER_DEFAULT, LibVer::WRITER_OLDEST] {
-            if candidate >= effective_low && candidate <= high {
-                return Ok(candidate);
-            }
-        }
-        Err(FormatError::LibverBoundsUnsatisfiable {
-            writes: LibVer::WRITER_DEFAULT.name(),
-            requested_low: low.name(),
-            requested_high: high.name(),
-        })
+        Ok(low.clamp(LibVer::WRITER_OLDEST, LibVer::WRITER_DEFAULT))
     }
 }
 
-/// A parsed output target with a superblock and layout profile and an optional feature ceiling.
+/// A parsed output target: the superblock and layout profile and the upper bound on content.
 ///
-/// The parser retains the explicit upper bound separately from the selected profile. The writer
-/// checks datatype requirements through [`Self::require_datatypes`] before emission.
+/// [`Self::parse`] derives the profile from the lower bound and stores the upper bound. The writer
+/// calls the `require_*` methods before emission, one for each kind of content that needs a newer
+/// format than the profile.
 #[derive(Clone, Copy)]
 pub struct WritableTarget {
     profile: LibVer,
@@ -242,60 +232,21 @@ mod tests {
 
     use super::{LibVer, LibVerExt};
 
-    /// Unbounded, and any bound admitting the 1.10 format, resolve to it.
-    #[test]
-    fn bounds_admitting_the_default_format_resolve_to_it() {
-        assert_eq!(LibVer::resolve_writable(None).unwrap(), LibVer::V110);
-        for (low, high) in [
-            (LibVer::Earliest, LibVer::LATEST),
-            (LibVer::Earliest, LibVer::V110),
-            (LibVer::V110, LibVer::V110),
-        ] {
-            assert_eq!(
-                LibVer::resolve_writable(Some((low, high))).unwrap(),
-                LibVer::V110,
-                "bounds [{}, {}]",
-                low.name(),
-                high.name()
-            );
-        }
-    }
-
-    /// A lower bound newer than the 1.10 format this crate writes permits
-    /// newer encodings without requiring them, so it resolves to the 1.10 format
-    /// written.
-    #[test]
-    fn a_lower_bound_above_the_default_format_is_satisfied_by_it() {
-        for (low, high) in [
-            (LibVer::LATEST, LibVer::LATEST),
-            (LibVer::V112, LibVer::LATEST),
-            (LibVer::V112, LibVer::V112),
-            (LibVer::V114, LibVer::V114),
-        ] {
-            assert_eq!(
-                LibVer::resolve_writable(Some((low, high))).unwrap(),
-                LibVer::V110,
-                "bounds [{}, {}]",
-                low.name(),
-                high.name()
-            );
-        }
-    }
-
-    /// An upper bound of 1.8 selects the older format, since `high` is what picks
-    /// between the two. Only a lower bound the 1.8 format satisfies gets there:
-    /// `(V110, V18)` is inverted and rejected.
-    #[test]
-    fn an_upper_bound_of_1_8_selects_the_older_format() {
-        for (low, high) in [(LibVer::Earliest, LibVer::V18), (LibVer::V18, LibVer::V18)] {
-            assert_eq!(
-                LibVer::resolve_writable(Some((low, high))).unwrap(),
-                LibVer::V18,
-                "bounds [{}, {}]",
-                low.name(),
-                high.name()
-            );
-        }
+    #[rstest::rstest]
+    #[case::unbounded(None, LibVer::V110)]
+    #[case::earliest_to_v18(Some((LibVer::Earliest, LibVer::V18)), LibVer::V18)]
+    #[case::earliest_to_latest(Some((LibVer::Earliest, LibVer::LATEST)), LibVer::V18)]
+    #[case::v18_only(Some((LibVer::V18, LibVer::V18)), LibVer::V18)]
+    #[case::v18_to_latest(Some((LibVer::V18, LibVer::LATEST)), LibVer::V18)]
+    #[case::v110_only(Some((LibVer::V110, LibVer::V110)), LibVer::V110)]
+    #[case::v110_to_latest(Some((LibVer::V110, LibVer::LATEST)), LibVer::V110)]
+    #[case::v112_only(Some((LibVer::V112, LibVer::V112)), LibVer::V110)]
+    #[case::latest_only(Some((LibVer::LATEST, LibVer::LATEST)), LibVer::V110)]
+    fn the_lower_bound_selects_the_written_format(
+        #[case] bounds: Option<(LibVer, LibVer)>,
+        #[case] expected: LibVer,
+    ) {
+        assert_eq!(LibVer::resolve_writable(bounds).unwrap(), expected);
     }
 
     #[rstest::rstest]

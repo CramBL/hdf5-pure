@@ -3238,7 +3238,7 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
     );
     untouched("page buffer under Always", &paged, &before);
 
-    // The builder writes PAGE only at version 3 or later.
+    // A paged file with a version 2 superblock, made by rewriting the version 3 one.
     let old_format = dir.path().join("v2.h5");
     std::fs::copy(&paged, &old_format).unwrap();
     {
@@ -3272,7 +3272,7 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
         matches!(
             &refused,
             Err(Error::EditUnsupported(
-                "a page buffer marks the file for the life of the session, so that a session that crashes leaves one every reader refuses rather than one that reads clean; only a version-3 superblock carries a status-flags byte any library reads back, and this file's is older. Rewrite it at the 1.10 format (repack, or FileBuilder's default bounds), or drop the page buffer"
+                "a page buffer marks the file for the life of the session, so that a session that crashes leaves one every reader refuses rather than one that reads clean; only a version-3 superblock carries a status-flags byte any library reads back, and this file's is older. Write or repack it with a lower library-version bound of LibVer::V110, or drop the page buffer"
             ))
         ),
         "a page buffer on a pre-v3 superblock must be refused, got {refused:?}"
@@ -3389,7 +3389,12 @@ fn default_access_properties_open_without_a_page_buffer(#[case] mode: DefaultOpe
 #[case::v18(
     crate::FileCreateProperties::new().with_libver_bounds(crate::LibVer::Earliest, crate::LibVer::V18),
     1 << 20, SyncPolicy::OnClose,
-    "a page buffer marks the file in a version-3 superblock, and these bounds write the 1.8 format, so creating one this way would write the file and then fail to open it; raise with_libver_bounds to admit LibVer::V110, or drop the page buffer",
+    "a page buffer marks the file in a version-3 superblock, and these bounds write the 1.8 format, so creating one this way would write the file and then fail to open it; raise the lower bound of with_libver_bounds to LibVer::V110, or drop the page buffer",
+)]
+#[case::v18_to_latest(
+    crate::FileCreateProperties::new().with_libver_bounds(crate::LibVer::V18, crate::LibVer::LATEST),
+    1 << 20, SyncPolicy::OnClose,
+    "a page buffer marks the file in a version-3 superblock, and these bounds write the 1.8 format, so creating one this way would write the file and then fail to open it; raise the lower bound of with_libver_bounds to LibVer::V110, or drop the page buffer",
 )]
 #[case::budget_under_one_page(
     paged_create_properties(FileSpacePageSize::try_from(16 * 1024).unwrap()),

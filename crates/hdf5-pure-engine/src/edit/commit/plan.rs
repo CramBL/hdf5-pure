@@ -653,7 +653,7 @@ impl WriteEngine {
                     &self.opened_source(),
                     &region,
                     &ops,
-                    self.libver_ceiling,
+                    self.libver_target,
                 )?;
                 edits
                     .collections
@@ -921,7 +921,7 @@ impl WriteEngine {
                     &self.opened_source(),
                     &region,
                     ops,
-                    self.libver_ceiling,
+                    self.libver_target,
                 )?;
                 if let Some(replaced) = &node.prepared.replaces {
                     collections.extend(
@@ -1016,7 +1016,7 @@ impl WriteEngine {
             let opened = self.opened_source();
             for key in keys {
                 for (_, tree) in &nodes[key].prepared.copies {
-                    if let Some(target) = self.libver_ceiling {
+                    if let Some(target) = self.libver_target {
                         tree.check_libver(&opened, target)?;
                     }
                     copy::screen_copied_references(
@@ -1028,7 +1028,7 @@ impl WriteEngine {
                 }
             }
             for (_, tree) in staged.cross_copies() {
-                if let Some(target) = self.libver_ceiling {
+                if let Some(target) = self.libver_target {
                     tree.check_libver(&opened, target)?;
                 }
             }

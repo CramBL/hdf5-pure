@@ -678,13 +678,14 @@ pub struct WriteEngine {
     /// is what lets a file the C library wrote under its own bounds be edited at
     /// all.
     ///
-    /// When bounds are configured, the editor rejects newly added chunked storage
-    /// below [`LibVer::V110`] and newly emitted native complex datatypes under every
-    /// explicit upper bound. This ceiling is independent of the file's superblock
-    /// version.
+    /// When bounds are configured, the editor rejects newly added chunked storage, copied version
+    /// 4 layout messages, and the relocation of a version 1 chunk B-tree under an upper bound below
+    /// [`LibVer::V110`]. It rejects newly emitted native complex datatypes under an upper bound
+    /// below [`LibVer::V200`]. It takes the layout message version of added contiguous datasets
+    /// from the lower bound, and the superblock version stays the file's.
     ///
     /// [`FileAccessProperties::with_libver_bounds`]: crate::FileAccessProperties::with_libver_bounds
-    libver_ceiling: Option<WritableTarget>,
+    libver_target: Option<WritableTarget>,
     /// The physical file length associated with the persisted free-space state.
     ///
     /// [`finalize_persist`](Self::finalize_persist) compares this length with the image length
@@ -847,14 +848,10 @@ pub(crate) fn create_would_refuse_reopen(
                  with_persistence(true) on FileSpaceSettings::page(), or drop the page buffer",
             );
         }
-        // The version-3 counterpart. It used to need none: a page buffer required
-        // a paged file, and `FileSpaceStrategy::Page` below the 1.10 format is
-        // refused by the builder itself before anything is written, so that pair
-        // never reached an open. Issue #357 lifted the paged requirement, and an
-        // *unpaged* file at `LibVer::V18` is an ordinary, buildable file with a
-        // version-2 superblock — one whose status-flags byte no library reads
-        // back, so the mark could not be raised on it. Without this the pair
-        // would write the file and fail the open it promised.
+        // Under a lower bound below 1.10 the writer writes a version 2 superblock, even with
+        // file-space settings. Its status-flags byte is one no library reads back, so the page
+        // buffer could not mark the file. Without this check, the pair would write the file and
+        // fail the open it promised.
         //
         // Unsatisfiable bounds are left to the builder, which reports which
         // format it can write; this is not the place to restate that.
@@ -865,8 +862,8 @@ pub(crate) fn create_would_refuse_reopen(
             return Some(
                 "a page buffer marks the file in a version-3 superblock, and these bounds \
                  write the 1.8 format, so creating one this way would write the file and then \
-                 fail to open it; raise with_libver_bounds to admit LibVer::V110, or drop the \
-                 page buffer",
+                 fail to open it; raise the lower bound of with_libver_bounds to LibVer::V110, \
+                 or drop the page buffer",
             );
         }
         // An unpaged file has no page size of its own and merges within
@@ -1515,7 +1512,7 @@ impl WriteEngine {
             committed: false,
             resolved: SessionCache::new(),
             batched_appends: false,
-            libver_ceiling: None,
+            libver_target: None,
             fsm_len: len,
             fsm_dirty: false,
             publication: PublicationState::Ready,
@@ -1645,8 +1642,8 @@ impl WriteEngine {
                 "a page buffer marks the file for the life of the session, so that a session \
                  that crashes leaves one every reader refuses rather than one that reads \
                  clean; only a version-3 superblock carries a status-flags byte any library \
-                 reads back, and this file's is older. Rewrite it at the 1.10 format \
-                 (repack, or FileBuilder's default bounds), or drop the page buffer",
+                 reads back, and this file's is older. Write or repack it with a lower \
+                 library-version bound of LibVer::V110, or drop the page buffer",
             ));
         }
         // Before the mode change, and durable: from here on a write may sit in
@@ -2236,35 +2233,33 @@ impl WriteEngine {
         Ok(())
     }
 
-    /// The on-disk format this session writes, read from the file it opened
-    /// rather than chosen fresh, since a commit preserves the superblock version
-    /// it found.
+    /// The format whose layout message version this session writes for the contiguous datasets
+    /// it adds. It is the profile of the lower bound when the session has bounds, and the format
+    /// of the superblock the session opened otherwise. A commit preserves the superblock version
+    /// it found under either.
     ///
-    /// This decides the *contiguous* data-layout message version, where the
-    /// older number costs nothing: versions 3 and 4 have identical bodies there,
-    /// so a dataset added to a 1.8 file stays readable by a 1.8 library.
+    /// Without bounds, and under a `low` of [`LibVer::V18`] or older, a contiguous dataset added
+    /// to a 1.8 file has layout message version 3, which a 1.8 library reads. Version 4 has an
+    /// identical body.
     ///
-    /// It does not gate chunked storage. A chunked dataset needs the version 4
-    /// layout and a 1.10 chunk index whatever the superblock says, so adding one
-    /// to an older file does make that file need 1.10 — deliberately, since the
-    /// alternative is a version 1 B-tree index this crate does not write, and
-    /// refusing instead would take away in-place editing of every file the C
-    /// library wrote with its own default bounds. `crates/crosscheck/tests/main/edit.rs`
-    /// covers exactly that case (issue #101).
-    ///
-    /// That is a default, not a verdict: a caller who needs the file to stay
-    /// loadable by an old reader asks for it with
-    /// [`FileAccessProperties::with_libver_bounds`], which sets
-    /// [`libver_ceiling`](Self::libver_ceiling) and turns the addition into a
-    /// refusal at commit rather than a silent format bump.
+    /// It does not gate chunked storage. A chunked dataset needs the version 4 layout and a 1.10
+    /// chunk index whatever the superblock says, since the only chunk indices this crate writes
+    /// arrived in 1.10. Adding one to an older file makes that file need 1.10, unless a caller who needs
+    /// the file to stay loadable by an old reader sets an upper bound below 1.10 through
+    /// [`FileAccessProperties::with_libver_bounds`]. That sets
+    /// [`libver_target`](Self::libver_target) and turns the addition into a rejection at commit.
+    /// `crates/crosscheck/tests/main/edit.rs` covers the case of the unbounded session.
     ///
     /// [`FileAccessProperties::with_libver_bounds`]: crate::FileAccessProperties::with_libver_bounds
     pub(crate) fn libver(&self) -> LibVer {
-        LibVer::from_superblock_version(self.context.superblock().version())
+        self.libver_target.map_or_else(
+            || LibVer::from_superblock_version(self.context.superblock().version()),
+            WritableTarget::profile,
+        )
     }
 
     /// Constrain what this session may add, from the fapl's library-version
-    /// bounds. See [`libver_ceiling`](Self::libver_ceiling).
+    /// bounds. See [`libver_target`](Self::libver_target).
     ///
     /// Resolved through [`LibVer::resolve_writable`], the same rule the
     /// whole-file writer applies, so bounds admitting no format this crate
@@ -2276,7 +2271,7 @@ impl WriteEngine {
         bounds: Option<(LibVer, LibVer)>,
     ) -> Result<(), Error> {
         let target = WritableTarget::parse(bounds)?;
-        self.libver_ceiling = bounds.map(|_| target);
+        self.libver_target = bounds.map(|_| target);
         Ok(())
     }
 
@@ -2294,7 +2289,7 @@ impl WriteEngine {
         &self,
         datasets: impl IntoIterator<Item = &'a FlatDataset>,
     ) -> Result<(), Error> {
-        let Some(target) = self.libver_ceiling else {
+        let Some(target) = self.libver_target else {
             return Ok(());
         };
         for dataset in datasets {

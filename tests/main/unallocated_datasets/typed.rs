@@ -265,7 +265,7 @@ fn typed_unallocated_storage_preserves_supported_file_versions<T>(
     T: H5Element + PartialEq + Debug,
 {
     let mut builder = FileBuilder::new();
-    builder.with_libver_bounds(LibVer::Earliest, version);
+    builder.with_libver_bounds(version, version);
     builder
         .create_dataset("schema")
         .with_unallocated_storage_for::<T>(&[3])
