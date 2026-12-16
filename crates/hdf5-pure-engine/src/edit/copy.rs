@@ -21,6 +21,7 @@ use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::Narrow;
@@ -457,13 +458,16 @@ pub(crate) struct CopyTree {
 }
 
 impl CopyTree {
-    /// Screens copied datatypes, dense attributes, and chunked layouts against `target`.
+    /// Screens copied datatypes, dense attributes, chunked storage, and data layout message
+    /// versions against `target`.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::LibverTooOldForContent`] if a datatype or layout exceeds the target
     /// ceiling, or [`FormatError::UnsupportedSohmReference`] if a retained attribute is shared.
-    /// Propagates source-read, header-record, and datatype-parsing errors.
+    /// Returns [`Error::EditUnsupported`] if a data layout message is empty, and
+    /// [`FormatError::InvalidLayoutVersion`] if its version is neither 3 nor 4. Propagates
+    /// source-read, header-record, and datatype-parsing errors.
     pub(super) fn check_libver(
         &self,
         source: &(impl OriginalSource + ?Sized),
@@ -515,6 +519,12 @@ impl CopyTree {
                                 &resolver,
                             )?;
                         target.require_datatypes([datatype.value()])?;
+                    }
+                    MessageType::DATA_LAYOUT => {
+                        let &[version, ..] = record.body() else {
+                            return Err(Error::EditUnsupported("malformed data layout"));
+                        };
+                        target.require_layout_version(LayoutVersion::try_from(version)?)?;
                     }
                     _ => {}
                 }

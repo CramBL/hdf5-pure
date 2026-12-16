@@ -274,7 +274,9 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::EditUnsupported`] for incompatible values or unsupported storage. Returns
-    /// metadata read, parse, and chunk-encoding errors.
+    /// [`FormatError::LibverTooOldForContent`] if the session's upper bound is below HDF5 1.10
+    /// and the write moves the chunks of a dataset indexed by a version 1 B-tree.
+    /// Returns metadata read, parse, and chunk-encoding errors.
     pub(super) fn prepare_write(
         &self,
         addr: ObjectId,
@@ -457,8 +459,17 @@ impl WriteEngine {
                     dt: fd.dt.clone(),
                 };
 
+                // Relocation replaces a version 1 B-tree with a chunk index of layout version 4.
+                let require_relocatable = || match self.libver_target {
+                    Some(target) if version == LayoutVersion::Three.get() => {
+                        target.require_chunked_storage()
+                    }
+                    _ => Ok(()),
+                };
+
                 // Heap addresses affect encoded chunk lengths, so resolve them before splitting.
                 if !fd.elements_resolved() {
+                    require_relocatable()?;
                     return Ok(WritePlan::Moving(MovingWrite::Chunked {
                         region,
                         overwrite,
@@ -487,6 +498,7 @@ impl WriteEngine {
                     return Ok(WritePlan::InPlaceChunks { writes, source });
                 }
 
+                require_relocatable()?;
                 Ok(WritePlan::Moving(MovingWrite::Chunked {
                     region,
                     overwrite,
