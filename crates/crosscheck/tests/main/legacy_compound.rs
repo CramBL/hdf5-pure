@@ -37,6 +37,26 @@ fn libhdf5_reads_encoded_version_one_compound_inline_array_members() {
 }
 
 #[test]
+fn libhdf5_reads_rewritten_version_one_compound_with_nonzero_member_permutation() {
+    let integer = DatatypeMessage::new(
+        DatatypeVersion::One,
+        DatatypeProperties::FixedPoint(FixedPointType::i32()),
+    )
+    .unwrap();
+    let base = integer.serialize(OffsetWidth::Eight).unwrap();
+    let source = test_util::legacy_compound::raw_member(16, 0, 1, 0x0000_0100, [4, 0, 0, 0], &base);
+    let message = DatatypeMessage::parse(&source).unwrap();
+    assert_eq!(message, version_one_compound());
+    let bytes = message.serialize(OffsetWidth::Eight).unwrap();
+    assert_native_record(
+        test_util::legacy_compound::file_with_datatype(bytes),
+        Record {
+            arr: [11, 22, 33, 44],
+        },
+    );
+}
+
+#[test]
 fn libhdf5_reads_encoded_version_two_compound_members() {
     let description = DatatypeMessage::new(
         DatatypeVersion::Two,

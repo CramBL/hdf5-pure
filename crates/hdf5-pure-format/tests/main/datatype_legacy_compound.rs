@@ -122,6 +122,62 @@ fn retained_version_one_scalar_preserves_inactive_extents() {
     assert_eq!((decoded.into_datatype(), bytes_read), (projected, consumed));
 }
 
+#[rstest]
+#[case::scalar(0, [3, 0, u32::MAX, 7], &[], 0x0000_0001)]
+#[case::rank_one(1, [4, 0, 0, 0], &[4], 0x0000_0100)]
+#[case::rank_two(2, [5, 6, 0, 0], &[5, 6], 0x1234_5678)]
+#[case::rank_three(3, [2, 3, 4, 0], &[2, 3, 4], 0x8000_0000)]
+#[case::rank_four(4, [2, 3, 4, 5], &[2, 3, 4, 5], u32::MAX)]
+fn version_one_compound_members_with_nonzero_permutation_match_zero_permutation(
+    #[case] rank: u8,
+    #[case] extents: [u32; 4],
+    #[case] dimensions: &[u32],
+    #[case] permutation: u32,
+) {
+    let byte = leaf::unsigned_byte(Version::One);
+    let size = MEMBER_OFFSET + dimensions.iter().product::<u32>();
+    let zero = legacy_compound::raw_member(size, MEMBER_OFFSET, rank, 0, extents, &byte);
+    let permuted =
+        legacy_compound::raw_member(size, MEMBER_OFFSET, rank, permutation, extents, &byte);
+
+    let zero_message = DatatypeMessage::parse(&zero).unwrap();
+    let permuted_message = DatatypeMessage::parse(&permuted).unwrap();
+    assert_eq!(permuted_message, zero_message);
+    let DatatypeProperties::CompoundV1 { members, .. } = permuted_message.properties() else {
+        panic!("expected a version 1 compound");
+    };
+    let [member] = members.as_slice() else {
+        panic!("expected one member");
+    };
+    assert_eq!(member.shape().rank(), rank);
+    assert_eq!(member.shape().extents(), extents);
+
+    let (zero_read, zero_consumed) = read::Datatype::parse_prefix(&zero).unwrap();
+    let (permuted_read, permuted_consumed) = read::Datatype::parse_prefix(&permuted).unwrap();
+    assert_eq!(permuted_consumed, zero_consumed);
+    let expected = zero_read.into_datatype();
+    assert_eq!(permuted_read.into_datatype(), expected);
+    assert_eq!(permuted_message.to_datatype().unwrap(), expected);
+    let Datatype::Compound(compound) = &expected else {
+        panic!("expected a compound datatype, got {expected:?}");
+    };
+    let [member] = compound.members() else {
+        panic!("expected one member, got {:?}", compound.members());
+    };
+    let expected_field = if dimensions.is_empty() {
+        Datatype::FixedPoint(FixedPointType::u8())
+    } else {
+        Datatype::Array(
+            hdf5_pure_core::ArrayType::new(
+                Datatype::FixedPoint(FixedPointType::u8()),
+                dimensions.to_vec(),
+            )
+            .unwrap(),
+        )
+    };
+    assert_eq!(member.datatype(), &expected_field);
+}
+
 #[test]
 fn retained_version_two_compound_preserves_name_bytes_and_nested_versions() {
     let byte = leaf::unsigned_byte(Version::Two);
@@ -208,18 +264,16 @@ fn retained_version_two_compound_preserves_name_bytes_and_nested_versions() {
 }
 
 #[rstest]
-#[case::rank_above_four(5, 0, [1; 4], FormatError::InvalidCompoundV1Rank(5))]
-#[case::zero_active_extent(4, 0, [1, 1, 0, 1], FormatError::InvalidCompoundV1Extent { dimension: 2 })]
-#[case::nonzero_permutation(1, 0x12_3456, [1; 4], FormatError::UnsupportedCompoundV1Permutation(0x12_3456))]
-#[case::product_overflow(2, 0, [u32::MAX, 2, 0, 0], FormatError::CompoundArraySizeOverflow { size: u32::MAX, extent: 2 })]
+#[case::rank_above_four(5, [1; 4], FormatError::InvalidCompoundV1Rank(5))]
+#[case::zero_active_extent(4, [1, 1, 0, 1], FormatError::InvalidCompoundV1Extent { dimension: 2 })]
+#[case::product_overflow(2, [u32::MAX, 2, 0, 0], FormatError::CompoundArraySizeOverflow { size: u32::MAX, extent: 2 })]
 fn datatype_parsers_reject_invalid_inline_array_fields(
     #[case] rank: u8,
-    #[case] permutation: u32,
     #[case] extents: [u32; 4],
     #[case] expected: FormatError,
 ) {
     let byte = leaf::unsigned_byte(Version::One);
-    let bytes = legacy_compound::raw_member(u32::MAX, 0, rank, permutation, extents, &byte);
+    let bytes = legacy_compound::raw_member(u32::MAX, 0, rank, 0, extents, &byte);
     assert_eq!(DatatypeMessage::parse(&bytes).unwrap_err(), expected);
     assert_eq!(read::Datatype::parse_prefix(&bytes).unwrap_err(), expected);
 }
@@ -245,23 +299,37 @@ fn retained_version_one_compound_rejects_nonzero_reserved_bytes(
     );
 }
 
-#[rstest]
-#[case::reserved_byte_before_permutation(
-    DIMENSION_BLOCK_OFFSET + 1,
-    FormatError::InvalidCompoundV1ReservedByte { offset: DIMENSION_BLOCK_OFFSET + 1, byte: 0x10 },
-)]
-#[case::reserved_byte_after_permutation(
-    DIMENSION_BLOCK_OFFSET + 11,
-    FormatError::UnsupportedCompoundV1Permutation(1),
-)]
-fn retained_version_one_compound_checks_reserved_and_permutation_fields_in_order(
-    #[case] reserved_offset: usize,
-    #[case] expected: FormatError,
-) {
+#[test]
+fn retained_version_one_compound_reports_the_first_invalid_dimension_block_field() {
     let child = leaf::unsigned_byte(Version::One);
+    let mut bytes = legacy_compound::raw_member(1, 0, 5, 1, [0; 4], &child);
+    bytes[DIMENSION_BLOCK_OFFSET + 1] = 0x10;
+    bytes[DIMENSION_BLOCK_OFFSET + 11] = 0x20;
+    assert_eq!(
+        DatatypeMessage::parse(&bytes).unwrap_err(),
+        FormatError::InvalidCompoundV1Rank(5)
+    );
+
     let mut bytes = legacy_compound::raw_member(1, 0, 0, 1, [0; 4], &child);
-    bytes[reserved_offset] = 0x10;
-    assert_eq!(DatatypeMessage::parse(&bytes).unwrap_err(), expected);
+    bytes[DIMENSION_BLOCK_OFFSET + 1] = 0x10;
+    bytes[DIMENSION_BLOCK_OFFSET + 11] = 0x20;
+    assert_eq!(
+        DatatypeMessage::parse(&bytes).unwrap_err(),
+        FormatError::InvalidCompoundV1ReservedByte {
+            offset: DIMENSION_BLOCK_OFFSET + 1,
+            byte: 0x10,
+        }
+    );
+
+    let mut bytes = legacy_compound::raw_member(1, 0, 1, 1, [0; 4], &child);
+    bytes[DIMENSION_BLOCK_OFFSET + 11] = 0x20;
+    assert_eq!(
+        DatatypeMessage::parse(&bytes).unwrap_err(),
+        FormatError::InvalidCompoundV1ReservedByte {
+            offset: DIMENSION_BLOCK_OFFSET + 11,
+            byte: 0x20,
+        }
+    );
 }
 
 #[rstest]
@@ -535,6 +603,17 @@ fn retained_version_one_compound_encodes_all_extent_slots(
     let child = leaf::unsigned_byte(Version::One);
     let expected = legacy_compound::raw_member(size, MEMBER_OFFSET, rank, 0, extents, &child);
     assert_eq!(message.serialize(OffsetWidth::Eight).unwrap(), expected,);
+}
+
+#[test]
+fn retained_version_one_compound_encodes_nonzero_permutation_as_zero() {
+    let byte = leaf::unsigned_byte(Version::One);
+    let extents = [2, 3, 0, 0];
+    let size = MEMBER_OFFSET + 6;
+    let source = legacy_compound::raw_member(size, MEMBER_OFFSET, 2, 0x12_3456, extents, &byte);
+    let message = DatatypeMessage::parse(&source).unwrap();
+    let expected = legacy_compound::raw_member(size, MEMBER_OFFSET, 2, 0, extents, &byte);
+    assert_eq!(message.serialize(OffsetWidth::Eight).unwrap(), expected);
 }
 
 #[test]

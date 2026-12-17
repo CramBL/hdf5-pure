@@ -230,27 +230,42 @@ fn compound_v1_scalar_ignores_dimension_slots() {
 }
 
 #[rstest]
-#[case::unsupported_rank(5, [1; 4], 0, FormatError::InvalidCompoundV1Rank(5))]
-#[case::zero_first_extent(1, [0; 4], 0, FormatError::InvalidCompoundV1Extent { dimension: 0 })]
-#[case::zero_later_extent(4, [1, 1, 1, 0], 0, FormatError::InvalidCompoundV1Extent { dimension: 3 })]
-#[case::overflow(2, [65_536, 65_536, 0, 0], 0, FormatError::CompoundArraySizeOverflow { size: 262_144, extent: 65_536 })]
-#[case::nonzero_permutation(1, [4, 0, 0, 0], 1, FormatError::UnsupportedCompoundV1Permutation(1))]
-#[case::scalar_permutation(0, [0; 4], 0x0102_0304, FormatError::UnsupportedCompoundV1Permutation(0x0102_0304))]
+#[case::unsupported_rank(5, [1; 4], FormatError::InvalidCompoundV1Rank(5))]
+#[case::zero_first_extent(1, [0; 4], FormatError::InvalidCompoundV1Extent { dimension: 0 })]
+#[case::zero_later_extent(4, [1, 1, 1, 0], FormatError::InvalidCompoundV1Extent { dimension: 3 })]
+#[case::overflow(2, [65_536, 65_536, 0, 0], FormatError::CompoundArraySizeOverflow { size: 262_144, extent: 65_536 })]
 fn compound_v1_rejects_invalid_dimensions(
     #[case] rank: u8,
     #[case] dimensions: [u32; 4],
-    #[case] permutation: u32,
     #[case] expected: FormatError,
 ) {
     let buf = test_util::legacy_compound::raw_member(
         u32::MAX,
         0,
         rank,
-        permutation,
+        0,
         dimensions,
         &fixtures::build_fixed_point(4, false, true, 0, 32),
     );
     assert_eq!(read::Datatype::parse_prefix(&buf).unwrap_err(), expected);
+}
+
+#[rstest]
+#[case::array(1, [4, 0, 0, 0], 0x0000_0100)]
+#[case::scalar(0, [0; 4], 0x0102_0304)]
+fn compound_v1_ignores_dimension_permutation(
+    #[case] rank: u8,
+    #[case] dimensions: [u32; 4],
+    #[case] permutation: u32,
+) {
+    let base = fixtures::build_fixed_point(4, false, true, 0, 32);
+    let zero = test_util::legacy_compound::raw_member(u32::MAX, 0, rank, 0, dimensions, &base);
+    let permuted =
+        test_util::legacy_compound::raw_member(u32::MAX, 0, rank, permutation, dimensions, &base);
+    let (zero, zero_consumed) = read::Datatype::parse_prefix(&zero).unwrap();
+    let (permuted, permuted_consumed) = read::Datatype::parse_prefix(&permuted).unwrap();
+    assert_eq!(permuted_consumed, zero_consumed);
+    assert_eq!(permuted.into_datatype(), zero.into_datatype());
 }
 
 #[rstest]
