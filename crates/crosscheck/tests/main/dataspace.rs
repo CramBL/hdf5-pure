@@ -8,6 +8,7 @@ use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::FormatWidths;
 use libhdf5::Extents;
@@ -15,7 +16,17 @@ use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::Sizeof;
 use libhdf5::plist::file_create::SizeofInfo;
 use rstest::rstest;
+use test_util::data_layout;
 use test_util::dataspace;
+use test_util::datatype::leaf;
+use test_util::image::Image;
+use test_util::link_info;
+use test_util::link_info::{CreationIndex, Width};
+use test_util::link_message::HardLink;
+use test_util::object_header::v2::Header as ObjectHeader;
+use test_util::object_header::{Message, MessageType as RecordMessageType};
+use test_util::superblock::v2::Superblock;
+use test_util::widths::Widths;
 use test_util_hdf5::__private::c_object;
 
 #[rstest]
@@ -115,6 +126,72 @@ fn dataspace_dimension_arrays_preserve_native_values_and_ranges(
     );
     drop(pure);
     directory.close().unwrap();
+}
+
+#[test]
+fn libhdf5_reads_rewritten_version_one_dataspace_with_permutation_indices() {
+    let flags = dataspace::Flags(dataspace::Flags::MAX_DIMS.0 | dataspace::Flags::PERMUTATION.0);
+    let mut source = dataspace::v1(2, flags, &[3, 5], Some(&[7, 9]));
+    source.extend_from_slice(&1u64.to_le_bytes());
+    source.extend_from_slice(&0u64.to_le_bytes());
+    let record =
+        DataspaceRecord::decode(BorrowedBody::exact_object(&source), LengthWidth::Eight).unwrap();
+    let rewritten = record.with_first_dimension(6).unwrap();
+
+    let mut expected = dataspace::v1(2, flags, &[6, 5], Some(&[7, 9]));
+    expected.extend_from_slice(&1u64.to_le_bytes());
+    expected.extend_from_slice(&0u64.to_le_bytes());
+    assert_eq!(rewritten, expected);
+
+    let datatype = leaf::unsigned_byte(leaf::Version::One);
+    let payload = [0x5a; 30];
+    let superblock = Superblock::new(Widths::EIGHT);
+    let mut image = Image::starting_with(&superblock.build());
+    let dataset = image.append(
+        &ObjectHeader::new()
+            .messages([
+                Message::new(RecordMessageType::DATASPACE, &rewritten),
+                Message::new(RecordMessageType::DATATYPE, &datatype),
+                Message::new(
+                    RecordMessageType::DATA_LAYOUT,
+                    &data_layout::compact(&payload),
+                ),
+            ])
+            .build(),
+    );
+    let link_info = link_info::Body::new(Width::Eight, None, None, None, CreationIndex::Absent)
+        .unwrap()
+        .build();
+    let root = image.append(
+        &ObjectHeader::new()
+            .messages([
+                Message::new(RecordMessageType::LINK_INFO, &link_info),
+                Message::new(
+                    RecordMessageType::LINK,
+                    &HardLink::new("values", dataset as u64).build(Widths::EIGHT),
+                ),
+            ])
+            .build(),
+    );
+    image.place(
+        0,
+        &superblock
+            .root_header_address(root as u64)
+            .eof_address(image.as_bytes().len() as u64)
+            .build(),
+    );
+    let bytes = image.build();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("permuted.h5");
+    std::fs::write(&path, bytes).unwrap();
+    let file = libhdf5::File::open(&path).unwrap();
+    let dataset = file.dataset("values").unwrap();
+    let dimensions: Vec<_> = dataset
+        .shape()
+        .into_iter()
+        .map(|dimension| u64::try_from(dimension).unwrap())
+        .collect();
+    assert_eq!(dimensions, [6, 5]);
 }
 
 #[derive(Clone, Copy, Debug)]

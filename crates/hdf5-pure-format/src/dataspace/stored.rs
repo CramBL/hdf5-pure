@@ -20,10 +20,8 @@ pub trait DataspaceFormatExt: Sized {
     /// Returns [`FormatError::InvalidDataspaceVersion`] if the version is unsupported,
     /// [`FormatError::InvalidDataspaceType`] if a version 2 type byte is invalid, or
     /// [`FormatError::UnexpectedEof`] if the message ends within a field. Returns
-    /// [`FormatError::TrailingMetadataBytes`] if bytes follow the declared fields, or
-    /// [`FormatError::UnsupportedDataspacePermutation`] if a version 1 permutation index
-    /// differs from its zero-based dimension number. Propagates the shape errors of
-    /// [`Dataspace::new`].
+    /// [`FormatError::TrailingMetadataBytes`] if bytes follow the declared fields. Propagates the
+    /// shape errors of [`Dataspace::new`].
     fn parse(data: &[u8], width: LengthWidth) -> Result<Self, FormatError>;
 
     /// Reads the shape from the start of an object header record body.
@@ -102,14 +100,11 @@ pub fn stored_max_extent(length_width: LengthWidth, max: MaxExtent) -> MaxExtent
 }
 
 /// A dataspace header and its complete dimension lists borrowed from the input.
-///
-/// Version 1 permutation indices retain their stored values until conversion to a shape.
 #[derive(Debug)]
 pub(crate) struct StoredDataspace<'a> {
     header: Header,
     current: DimensionFields<'a>,
     maxima: Option<DimensionFields<'a>>,
-    permutation: Option<DimensionFields<'a>>,
 }
 
 impl StoredDataspace<'_> {
@@ -126,19 +121,13 @@ impl StoredDataspace<'_> {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnsupportedDataspacePermutation`] at the first dimension whose
-    /// stored permutation index differs from its position. Propagates the shape errors of
-    /// [`Dataspace::new`].
+    /// Propagates the shape errors of [`Dataspace::new`].
     pub(crate) fn into_dataspace(self) -> Result<Dataspace, FormatError> {
         let Self {
             header,
             current,
             maxima,
-            permutation,
         } = self;
-        if let Some(indices) = permutation {
-            indices.require_identity(header.rank)?;
-        }
         Dataspace::new(
             match header.kind {
                 Kind::VersionOne if header.rank == 0 => DataspaceType::Scalar,
@@ -163,16 +152,16 @@ impl<'a> DecodePrefix<'a> for StoredDataspace<'a> {
         let maxima = (header.flags & MAX_DIMENSIONS_FLAG != 0)
             .then(&mut read_list)
             .transpose()?;
-        let permutation = (matches!(header.kind, Kind::VersionOne)
-            && header.flags & PERMUTATION_FLAG != 0)
-            .then(read_list)
-            .transpose()?;
+        if matches!(header.kind, Kind::VersionOne) && header.flags & PERMUTATION_FLAG != 0 {
+            // `H5O__sdspace_decode` in `H5Osdspace.c`, HDF5 2.2.0, ignores a version 1
+            // permutation index list. Reading it finds the end of the message.
+            read_list()?;
+        }
         Ok(Parsed::from_cursor(
             Self {
                 header,
                 current,
                 maxima,
-                permutation,
             },
             &cursor,
         ))
@@ -276,34 +265,6 @@ impl<'a> DimensionFields<'a> {
             Self::Eight(fields) => values(fields, |bytes| convert(u64::from_le_bytes(bytes))),
         }
     }
-
-    fn require_identity(self, rank: u8) -> Result<(), FormatError> {
-        fn identity(rank: u8, indices: impl Iterator<Item = u64>) -> Result<(), FormatError> {
-            for (dimension, index) in (0..rank).zip(indices) {
-                if index != u64::from(dimension) {
-                    return Err(FormatError::UnsupportedDataspacePermutation { dimension, index });
-                }
-            }
-            Ok(())
-        }
-        match self {
-            Self::Two(fields) => identity(
-                rank,
-                fields
-                    .iter()
-                    .map(|&bytes| u64::from(u16::from_le_bytes(bytes))),
-            ),
-            Self::Four(fields) => identity(
-                rank,
-                fields
-                    .iter()
-                    .map(|&bytes| u64::from(u32::from_le_bytes(bytes))),
-            ),
-            Self::Eight(fields) => {
-                identity(rank, fields.iter().map(|&bytes| u64::from_le_bytes(bytes)))
-            }
-        }
-    }
 }
 
 // Section `subsubsec_fmt4_dataobject_hdr_msg_simple`, version 4.0, defines the dataspace headers, types and maximum-dimensions flag.
@@ -331,19 +292,59 @@ mod tests {
     use crate::dataspace::DataspaceRecord;
     use crate::object_header::{BorrowedBody, MessageRecordLayout};
 
-    #[test]
-    fn version_one_permutation_is_retained_before_semantic_conversion() {
-        let raw = [1, 2, 2, 0, 0, 0, 0, 0, 3, 0, 5, 0, 0, 0, 0xfe, 0xff];
-        let stored = StoredDataspace::decode_frame(&raw, LengthWidth::Two).unwrap();
+    #[rstest::rstest]
+    #[case::two_reversed(LengthWidth::Two, [2, 1, 0])]
+    #[case::four_rotated(LengthWidth::Four, [2, 0, 1])]
+    #[case::eight_wide(LengthWidth::Eight, [u64::MAX, 0, 1])]
+    fn version_one_permutation_indices_read_the_stored_dimensions(
+        #[case] width: LengthWidth,
+        #[case] indices: [u64; 3],
+        #[values(false, true)] maxima: bool,
+    ) {
+        let dimensions = [3, 5, 7];
+        let maximum_dimensions = maxima.then_some([7, 9, 11]);
+        let maximum_dimensions = maximum_dimensions.as_ref().map(<[u64; 3]>::as_slice);
+        let mut raw = Version::One.body(&dimensions, maximum_dimensions, width);
+        raw[2] |= dataspace::Flags::PERMUTATION.0;
+        let size = usize::from(width.get());
+        for index in indices {
+            raw.extend_from_slice(&index.to_le_bytes()[..size]);
+        }
+        let end = raw.len();
+        let expected = Dataspace::simple(
+            dimensions.to_vec(),
+            maximum_dimensions.map(|values| {
+                values
+                    .iter()
+                    .map(|&value| MaxExtent::fixed(value).unwrap())
+                    .collect()
+            }),
+        )
+        .unwrap();
+        let range = dataspace::V1_HEADER_LEN..dataspace::V1_HEADER_LEN + dimensions.len() * size;
+        let without = Version::One.body(&dimensions, maximum_dimensions, width);
+
+        assert_eq!(Dataspace::parse(&without, width).unwrap(), expected);
+        assert_eq!(Dataspace::parse(&raw, width).unwrap(), expected);
+        assert_eq!(Dataspace::from_record(&raw, width).unwrap(), expected);
+
+        let record = DataspaceRecord::decode(BorrowedBody::exact_object(&raw), width).unwrap();
+        assert_eq!(record.shape(), &expected);
+        assert_eq!(record.dimension_fields(), range);
+        assert!(record.body().tail().is_empty());
+
+        raw.extend_from_slice(&[0xef, 0xbe, 0xad, 0xde]);
+        let bytes = record_bytes(&raw);
+        let record = decode_record(&bytes, width);
+        assert_eq!(record.dimension_fields(), range);
+        assert_eq!(record.body().tail(), &raw[end..]);
+        assert_eq!(record.into_shape(), expected);
+
         assert_eq!(
-            stored.permutation,
-            Some(DimensionFields::Two(&[[0, 0], [0xfe, 0xff]]))
-        );
-        assert_eq!(
-            stored.into_dataspace().unwrap_err(),
-            FormatError::UnsupportedDataspacePermutation {
-                dimension: 1,
-                index: 0xfffe
+            Dataspace::parse(&raw, width).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: end,
+                frame_len: end + 4,
             }
         );
     }
@@ -468,7 +469,7 @@ mod tests {
     }
 
     #[rstest::rstest]
-    fn version_one_permutation_completes_the_prefix(
+    fn version_one_permutation_index_list_completes_the_prefix(
         #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] width: LengthWidth,
         #[values(false, true)] maxima: bool,
     ) {
@@ -477,8 +478,7 @@ mod tests {
             Version::One.body(&[3, 5, 7], maxima.as_ref().map(<[u64; 3]>::as_slice), width);
         raw[2] |= dataspace::Flags::PERMUTATION.0;
         let size = usize::from(width.get());
-        let permutation_at = raw.len();
-        for index in [0u64, 1, 2] {
+        for index in [2u64, 0, 1] {
             raw.extend_from_slice(&index.to_le_bytes()[..size]);
         }
         let end = raw.len();
@@ -498,6 +498,23 @@ mod tests {
                 })
                 .as_deref()
         );
+    }
+
+    #[rstest::rstest]
+    fn truncated_version_one_permutation_index_list_reports_first_incomplete_field(
+        #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] width: LengthWidth,
+        #[values(false, true)] maxima: bool,
+    ) {
+        let maxima = maxima.then_some([7, 9, 11]);
+        let mut raw =
+            Version::One.body(&[3, 5, 7], maxima.as_ref().map(<[u64; 3]>::as_slice), width);
+        raw[2] |= dataspace::Flags::PERMUTATION.0;
+        let size = usize::from(width.get());
+        let permutation_at = raw.len();
+        for index in [2u64, 0, 1] {
+            raw.extend_from_slice(&index.to_le_bytes()[..size]);
+        }
+        let end = raw.len();
         for available in permutation_at..end {
             let complete = (available - permutation_at) / size;
             assert_eq!(
@@ -508,6 +525,37 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[rstest::rstest]
+    #[case::unlimited_current(
+        &[3, u64::MAX],
+        None,
+        FormatError::DatasetDimensionUnlimited { dimension: 1 }
+    )]
+    #[case::small_maximum(
+        &[3, 5],
+        Some([4, 2].as_slice()),
+        FormatError::DataspaceMaximumTooSmall { dimension: 1, current: 5, maximum: 2 }
+    )]
+    fn version_one_permutation_preserves_shape_errors(
+        #[case] dimensions: &[u64],
+        #[case] maxima: Option<&[u64]>,
+        #[case] expected: FormatError,
+    ) {
+        let mut raw = Version::One.body(dimensions, maxima, LengthWidth::Eight);
+        raw[2] |= dataspace::Flags::PERMUTATION.0;
+        for index in [1u64, 0] {
+            raw.extend_from_slice(&index.to_le_bytes());
+        }
+        assert_eq!(
+            Dataspace::parse(&raw, LengthWidth::Eight).unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            Dataspace::from_record(&raw, LengthWidth::Eight).unwrap_err(),
+            expected
+        );
     }
 
     #[derive(Clone, Copy, Debug)]

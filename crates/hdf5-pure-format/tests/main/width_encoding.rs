@@ -229,8 +229,8 @@ fn resizing_a_version_one_dataspace_preserves_other_fields_and_the_record_tail(
             Widths::new(8, size),
         );
         body[3..8].copy_from_slice(&[1, 2, 3, 4, 5]);
-        body.extend_from_slice(&0_u64.to_le_bytes()[..size]);
         body.extend_from_slice(&1_u64.to_le_bytes()[..size]);
+        body.extend_from_slice(&0_u64.to_le_bytes()[..size]);
         body.extend_from_slice(&[0xaa, 0, 0xbb]);
         body
     };
@@ -246,6 +246,32 @@ fn resizing_a_version_one_dataspace_preserves_other_fields_and_the_record_tail(
     let record = DataspaceRecord::decode(message.body_with_origin(), width).unwrap();
     assert_eq!(record.body().tail(), &[0xaa, 0, 0xbb]);
     assert_eq!(record.with_first_dimension(6).unwrap(), description(6));
+}
+
+#[rstest]
+fn resizing_a_version_one_dataspace_without_permutation_keeps_no_permutation_flag_or_index_list(
+    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] width: LengthWidth,
+) {
+    let size = usize::from(width.get());
+    let widths = Widths::new(8, size);
+    let body = dataspace::v1_with_widths(
+        2,
+        dataspace::Flags::MAX_DIMS,
+        &[2, 3],
+        Some(&[7, 8]),
+        widths,
+    );
+    let record = DataspaceRecord::decode(BorrowedBody::exact_object(&body), width).unwrap();
+    let rewritten = record.with_first_dimension(6).unwrap();
+    let expected = dataspace::v1_with_widths(
+        2,
+        dataspace::Flags::MAX_DIMS,
+        &[6, 3],
+        Some(&[7, 8]),
+        widths,
+    );
+    assert_eq!(rewritten, expected);
+    assert_eq!(rewritten[2] & dataspace::Flags::PERMUTATION.0, 0);
 }
 
 #[test]
