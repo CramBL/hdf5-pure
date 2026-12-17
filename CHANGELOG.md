@@ -271,6 +271,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Deprecated
 
+- `FormatError::UnsupportedDataspacePermutation` is deprecated
+  ([#1591](https://github.com/CramBL/hdf5-pure/pull/1591)).
 - `DType` and `Dataset::dtype` are deprecated in favor of `Datatype` and `Datatype::numeric_kind`
   ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - `make_f64_type` and the matching root scalar datatype constructor functions are deprecated in
@@ -354,9 +356,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   record bytes when relocating a chunked dataset ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432)).
 - Fixed `Dataset::shape` and related reads accepting a rank inconsistent with the dataspace
   kind, an unlimited current dimension, or a maximum smaller than its current dimension ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432)).
-- Fixed `Dataset::shape` and related reads ignoring version 1 dataspace permutation indices,
-  including truncated lists. Attribute reads also reject trailing bytes in an inline dataspace
-  field ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432)).
+- Fixed `Dataset::shape` and related reads accepting truncated version 1 dataspace permutation
+  index lists. Attribute reads also reject trailing bytes in an inline dataspace field
+  ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432), [#1591](https://github.com/CramBL/hdf5-pure/pull/1591)).
 - Fixed `Group::attrs` and related attribute reads accepting trailing bytes in an inline
   datatype field ([#1431](https://github.com/CramBL/hdf5-pure/pull/1431)).
 - Fixed `Dataset::fill_time` reporting field errors for truncated version 1 fill value
