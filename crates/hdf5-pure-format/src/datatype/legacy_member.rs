@@ -119,10 +119,6 @@ impl CompoundV1Shape {
             Ok(())
         };
         check_reserved(RESERVED_BEFORE_PERMUTATION)?;
-        let permutation = LittleEndian::read_u32(&block[PERMUTATION]);
-        if permutation != 0 {
-            return Err(FormatError::UnsupportedCompoundV1Permutation(permutation));
-        }
         check_reserved(RESERVED_AFTER_PERMUTATION)?;
         let mut extents = [0; 4];
         LittleEndian::read_u32_into(&block[DIMENSION_SIZES_OFFSET..], &mut extents);
@@ -184,8 +180,8 @@ enum Shape {
 
 // "The Datatype Message" in format specification version 4.0 places the permutation
 // between the two reserved fields in a version 1 compound member's dimension block.
+// `H5O__dtype_decode_helper` in `H5Odtype.c`, HDF5 2.2.0, skips the permutation field.
 const RESERVED_BEFORE_PERMUTATION: core::ops::Range<usize> = 1..4;
-const PERMUTATION: core::ops::Range<usize> = 4..8;
 const RESERVED_AFTER_PERMUTATION: core::ops::Range<usize> = 8..12;
 
 /// The dimension block's byte length in "The Datatype Message" of the [format specification,

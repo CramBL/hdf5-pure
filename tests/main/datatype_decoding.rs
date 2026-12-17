@@ -116,6 +116,39 @@ fn dataset_datatype_reads_a_narrow_legacy_sequence_member(
 }
 
 #[test]
+fn dataset_reads_compound_v1_array_member_with_nonzero_permutation() {
+    let base = leaf::unsigned_byte(Version::One);
+    let datatype = legacy_compound::raw_member(30, 0, 2, 0x0000_0100, [5, 6, 0, 0], &base);
+    let payload = [0xa5; 30];
+    let file = dataset_file(
+        &datatype,
+        &dataspace::VersionTwo::scalar().build(),
+        &data_layout::compact(&payload),
+    );
+    let dataset = file.dataset("value").unwrap();
+    let datatype = dataset.datatype().unwrap();
+    let Datatype::Compound(compound) = datatype else {
+        panic!("expected a compound datatype, got {datatype:?}");
+    };
+    let [member] = compound.members() else {
+        panic!("expected one member, got {:?}", compound.members());
+    };
+    let expected = Datatype::Array(
+        ArrayType::new(Datatype::FixedPoint(FixedPointType::u8()), vec![5, 6]).unwrap(),
+    );
+    assert_eq!(
+        (
+            compound.size().get(),
+            member.name().as_str().unwrap(),
+            member.byte_offset(),
+            member.datatype()
+        ),
+        (30, "arr", 0, &expected),
+    );
+    assert_eq!(dataset.read_raw().unwrap(), payload);
+}
+
+#[test]
 fn chunked_dataset_rejects_zero_width_string_elements() {
     let datatype = datatype::header(Class::STRING, Version::One.get(), [0; 3], 0);
     let file = dataset_file(
