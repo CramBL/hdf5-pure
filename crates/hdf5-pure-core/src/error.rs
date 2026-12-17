@@ -1714,7 +1714,11 @@ pub enum FormatError {
     ///
     /// Contains the raw permutation field.
     UnsupportedCompoundV1Permutation(u32),
-    /// A version 1 dataspace stores a permutation index different from its dimension number.
+    /// A deprecated variant for a version 1 dataspace whose stored permutation index differs from
+    /// its dimension number.
+    ///
+    /// Version 1 permutation indices are read and do not affect the shape.
+    #[deprecated(note = "no read path produces this variant")]
     UnsupportedDataspacePermutation {
         /// The first zero-based dimension whose stored index differs from its position.
         dimension: u8,
@@ -2352,6 +2356,10 @@ impl fmt::Display for FormatError {
                 f,
                 "version 1 compound member has reserved byte {byte:#04x} at byte {offset}"
             ),
+            #[expect(
+                deprecated,
+                reason = "the display implementation formats every FormatError variant"
+            )]
             Self::UnsupportedDataspacePermutation { dimension, index } => write!(
                 f,
                 "unsupported dataspace permutation index {index} for dimension {dimension}"
@@ -3568,6 +3576,10 @@ impl Error for FormatError {
             Self::AllocationFailed { source, .. } => Some(source),
             Self::InvalidLocalHeapName { source, .. }
             | Self::InvalidSoftLinkEncoding { source } => Some(source),
+            #[expect(
+                deprecated,
+                reason = "the source implementation classifies every FormatError variant"
+            )]
             Self::AddressBelowBase { .. }
             | Self::AddressTooLarge { .. }
             | Self::AttributeFieldTooLong { .. }
