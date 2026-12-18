@@ -431,7 +431,7 @@ test-util-hdf5.workspace = true
 name = "ndarray_io"
 required-features = ["ndarray"]
 
-# Measure chunked dataset writes and reads, unfiltered and with shuffle and Deflate.
+# Measure chunked dataset writes, whole reads and deferred decoding on one or four threads.
 [[bench]]
 name = "chunked_dataset"
 harness = false

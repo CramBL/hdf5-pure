@@ -232,6 +232,11 @@ fn uncached_swmr_reader_reads_appended_chunks_after_external_growth_before_refre
     Unlimited::new("d", &(0..16).collect::<Vec<i32>>(), 4).pure_create(&path);
 
     let mut reader = File::open_swmr(&path).unwrap();
+    assert!(matches!(
+        reader.dataset("d").unwrap().chunk_reads(),
+        Err(Error::Format(hdf5_pure::FormatError::ChunkedReadError(message)))
+            if message == "deferred chunk reads require a stable read-only file"
+    ));
     let initial_size = reader.file_size();
     let initial_eof = reader.superblock().eof_address();
     assert_eq!(

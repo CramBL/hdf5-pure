@@ -560,6 +560,11 @@ fn chunk_introspection_works_on_rw_files() {
     let mut ds = file.dataset("d").unwrap();
     let chunks = ds.chunks().unwrap();
     assert_eq!(chunks.len(), 2);
+    assert!(matches!(
+        ds.chunk_reads(),
+        Err(Error::Format(hdf5_pure::FormatError::ChunkedReadError(message)))
+            if message == "deferred chunk reads require a stable read-only file"
+    ));
     ds.append(&[8i32, 9]).unwrap();
     let chunks = file.dataset("d").unwrap().chunks().unwrap();
     assert_eq!(chunks.len(), 3);

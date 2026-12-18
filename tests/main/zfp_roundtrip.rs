@@ -68,6 +68,21 @@ fn read_reference_zfp_then_deflate_partial_block() {
 }
 
 #[test]
+fn a_reference_zfp_then_deflate_chunk_decodes_to_its_elements() {
+    let bytes = include_bytes!("../data/h5py/zfp/f32_1d_2_partial_rate32_zfp_deflate.h5");
+    let file = File::from_bytes(bytes.to_vec()).unwrap();
+    let dataset = file.dataset("v").unwrap();
+    let mut reads = dataset.chunk_reads().unwrap();
+    assert_eq!(reads.len(), 1);
+    let decoded = reads.next().unwrap().read().unwrap().decode().unwrap();
+    let expected: Vec<u8> = [0.0_f32, 1.0]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    assert_eq!(decoded[..expected.len()], expected);
+}
+
+#[test]
 fn zfp_f32_roundtrip_rate16() {
     let vals: Vec<f32> = (0..32).map(|i| i as f32 * 0.25).collect();
     let mut builder = FileBuilder::new();

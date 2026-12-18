@@ -102,7 +102,6 @@ use self::sync::{ClosedFlag, HandleLock, RevisionCounter, SessionLock, Shared};
 use crate::LinkPhaseChange;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
-use crate::chunked_read::ChunkRead;
 use crate::chunked_write::{PartialEdgeFiltering, PartialEdgeFilteringExt};
 use crate::data_read;
 use crate::edit::AppendBuilder;
@@ -163,6 +162,7 @@ use crate::types;
 )]
 use crate::types::DType;
 
+mod deferred;
 #[cfg(feature = "fs")]
 mod fs;
 mod opened_source;
@@ -171,6 +171,7 @@ mod sync;
 
 #[cfg(feature = "fs")]
 pub use self::fs::is_hdf5;
+pub use deferred::{ChunkRead, StoredChunk};
 pub(crate) use parsed_header::ParsedHeader;
 
 #[cfg(all(test, feature = "fs"))]
@@ -7002,8 +7003,9 @@ the same commit to replace it",
             let pass = self.chunk_cache.begin_pass();
             let indexes = source.physical_view().stored();
 
-            let mut chunks = matches!(spec.storage(), RawReadStorage::Chunked { .. })
-                .then(|| ChunkRead::new(spec, self.file.widths, &self.chunk_cache, pass));
+            let mut chunks = matches!(spec.storage(), RawReadStorage::Chunked { .. }).then(|| {
+                crate::chunked_read::ChunkRead::new(spec, self.file.widths, &self.chunk_cache, pass)
+            });
             let mut read_rows = |start, count| match &mut chunks {
                 Some(chunks) => chunks.read_rows(&indexes, start, count),
                 None => {

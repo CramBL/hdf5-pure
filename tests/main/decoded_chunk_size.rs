@@ -25,7 +25,22 @@ use test_util_hdf5::reader::ReadBackend;
 #[test]
 fn a_present_short_chunk_returns_a_size_mismatch() {
     let file = File::from_bytes(chunk_file(Some(&7_i32.to_le_bytes()), 2, false, 0)).unwrap();
-    let read = file.dataset("d").unwrap().read_i32();
+    let dataset = file.dataset("d").unwrap();
+    let stored = dataset
+        .chunk_reads()
+        .unwrap()
+        .next()
+        .unwrap()
+        .read()
+        .unwrap();
+    assert!(matches!(
+        stored.decode(),
+        Err(Error::Format(FormatError::DataSizeMismatch {
+            expected: 8,
+            actual: 4
+        }))
+    ));
+    let read = dataset.read::<i32>();
     let Err(Error::Format(FormatError::DataSizeMismatch { expected, actual })) = read else {
         panic!("expected DataSizeMismatch, got {read:?}");
     };
@@ -111,6 +126,10 @@ fn complete_edge_chunks_and_absent_chunks_retain_their_values(
     let file = File::from_bytes(chunk_file(stored.as_deref(), extent, skipped, 17)).unwrap();
     let dataset = file.dataset("d").unwrap();
     assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(
+        dataset.chunk_reads().unwrap().len(),
+        usize::from(stored.is_some())
+    );
     let before = dataset.chunk_cache_stats();
     assert_eq!(dataset.read_i32().unwrap(), expected);
     assert_eq!(dataset.read_i32_rows(0, extent).unwrap(), expected);
@@ -126,6 +145,16 @@ fn complete_edge_chunks_and_absent_chunks_retain_their_values(
     if stored.is_some() {
         assert!(dataset.chunk_cache_stats().hits() > before.hits());
     }
+}
+
+#[test]
+fn a_chunk_decodes_without_the_filter_its_mask_skips() {
+    let stored: Vec<u8> = [7_i32, 8].into_iter().flat_map(i32::to_le_bytes).collect();
+    let file = File::from_bytes(chunk_file(Some(&stored), 2, true, 0)).unwrap();
+    let dataset = file.dataset("d").unwrap();
+    let read = dataset.chunk_reads().unwrap().next().unwrap();
+    assert_eq!(read.chunk().filter_mask().raw_bits(), SHUFFLE_FILTER_MASK);
+    assert_eq!(read.read().unwrap().decode().unwrap(), stored);
 }
 
 #[derive(Clone, Copy)]

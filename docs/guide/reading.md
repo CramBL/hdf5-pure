@@ -276,6 +276,13 @@ inspection. Bits outside the pipeline are preserved and ignored during decoding,
 available separately through
 [`ChunkFilterView::uninterpreted_bits`](crate::ChunkFilterView::uninterpreted_bits).
 
+To control read order on a stable, read-only file, select or sort the requests from
+[`Dataset::chunk_reads`](crate::Dataset::chunk_reads) by their chunk offsets or file addresses.
+[`ChunkRead::read`](crate::ChunkRead::read) fetches one payload. A worker can then call
+[`StoredChunk::decode`](crate::StoredChunk::decode) without accessing the file. Each result
+contains a whole chunk in the stored byte order. For a partial edge chunk, use only the
+elements inside the dataset shape.
+
 ## Reading dataset data
 
 ### Typed reads
