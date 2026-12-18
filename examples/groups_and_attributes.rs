@@ -26,15 +26,15 @@ fn main() {
     sensors.set_attr("channels", AttrValue::I64Array(vec![0, 1, 2]));
     sensors
         .create_dataset("pressure")
-        .with_f32_data(&[101.3, 101.5, 101.4]);
+        .with_data(&[101.3_f32, 101.5, 101.4]);
     sensors
         .create_dataset("humidity")
-        .with_f32_data(&[40.0, 41.5]);
+        .with_data(&[40.0_f32, 41.5]);
 
     // A nested sub-group. Build it, finish it, and attach it to its parent.
     let mut imu = sensors.create_group("imu");
     imu.set_attr("model", AttrValue::String("MPU-9250".into()));
-    imu.create_dataset("accel").with_f64_data(&[0.0, 0.0, 9.81]);
+    imu.create_dataset("accel").with_data(&[0.0, 0.0, 9.81]);
     sensors.add_group(imu.finish());
 
     builder.add_group(sensors.finish());
@@ -59,14 +59,14 @@ fn main() {
     // Datasets are addressable by full path from the file, or by name from
     // their parent group.
     let accel = file.dataset("sensors/imu/accel").unwrap();
-    println!("\n/sensors/imu/accel = {:?}", accel.read_f64().unwrap());
+    println!("\n/sensors/imu/accel = {:?}", accel.read::<f64>().unwrap());
 
     assert_eq!(
         sorted(sensors.datasets().unwrap()),
         ["humidity", "pressure"]
     );
     assert_eq!(sensors.groups().unwrap(), ["imu"]);
-    assert_eq!(accel.read_f64().unwrap(), vec![0.0, 0.0, 9.81]);
+    assert_eq!(accel.read::<f64>().unwrap(), vec![0.0, 0.0, 9.81]);
     println!("\nhierarchy verified");
 }
 

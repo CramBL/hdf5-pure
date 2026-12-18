@@ -142,7 +142,7 @@ fn ea_publication_preserves_native_values_and_recorded_widths(
         native.close().unwrap();
         let reopened = crate::File::from_bytes(store.data.clone()).unwrap();
         assert_eq!(
-            reopened.dataset("d").unwrap().read_i32().unwrap(),
+            reopened.dataset("d").unwrap().read::<i32>().unwrap(),
             (0..end).collect::<Vec<_>>()
         );
         reopened.close().unwrap();
@@ -246,7 +246,10 @@ fn finite_layout_field_encoders_match_native_storage(
     };
     assert_eq!(&body[range], encoded.as_bytes());
     let reopened = crate::File::from_bytes(store.data).unwrap();
-    assert_eq!(reopened.dataset("d").unwrap().read_i32().unwrap(), values);
+    assert_eq!(
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
+        values
+    );
     reopened.close().unwrap();
     directory.close().unwrap();
 }
@@ -388,7 +391,7 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
     drop(dataset);
     native.close().unwrap();
     let reopened = crate::File::from_bytes(fs::read(&path).unwrap()).unwrap();
-    assert_eq!(reopened.dataset("d").unwrap().read_i32().unwrap(), [37]);
+    assert_eq!(reopened.dataset("d").unwrap().read::<i32>().unwrap(), [37]);
     reopened.close().unwrap();
     let rewritten = WindowProbeStore::open(fs::read(&path).unwrap());
     let bytes = rewritten
@@ -615,8 +618,11 @@ fn assert_fixed_native(
     );
     native.close().unwrap();
     let pure = PureFile::open(path).unwrap();
-    assert_eq!(pure.dataset("d").unwrap().read_i32().unwrap(), expected);
-    assert_eq!(pure.dataset("alias").unwrap().read_i32().unwrap(), expected);
+    assert_eq!(pure.dataset("d").unwrap().read::<i32>().unwrap(), expected);
+    assert_eq!(
+        pure.dataset("alias").unwrap().read::<i32>().unwrap(),
+        expected
+    );
     pure.close().unwrap();
 }
 
@@ -805,7 +811,10 @@ fn single_chunk_appends_preserve_native_values_and_widths(
         drop(dataset);
         native.close().unwrap();
         let reopened = crate::File::from_bytes(store.data.clone()).unwrap();
-        assert_eq!(reopened.dataset("d").unwrap().read_i32().unwrap(), expected);
+        assert_eq!(
+            reopened.dataset("d").unwrap().read::<i32>().unwrap(),
+            expected
+        );
         reopened.close().unwrap();
         let located = edit::locate_dataset_state(&mut store, address).unwrap();
         assert!(matches!(located.index, AppendIndex::Single(_)));
@@ -853,7 +862,7 @@ fn finite_chunk_lossy_completion_preserves_raw_prefix_until_extent_publication(
     builder.with_file_space_settings(storage_settings());
     builder
         .create_dataset("d")
-        .with_f32_data(&expected[..1])
+        .with_data::<f32>(&expected[..1])
         .with_maxshape(&[MaxExtent::fixed(kind.maximum()).unwrap()])
         .with_create_properties(
             crate::DatasetCreateProperties::new()
@@ -893,7 +902,7 @@ fn finite_chunk_lossy_completion_preserves_raw_prefix_until_extent_publication(
         let [chunk] = chunks.as_slice() else {
             panic!("expected one chunk");
         };
-        let values = dataset.read_f32().unwrap();
+        let values = dataset.read::<f32>().unwrap();
         let state = (values.len(), chunk.filter_mask().raw_bits());
         let storage = chunk_storage(chunk);
         match state {
@@ -1016,7 +1025,7 @@ impl Producer {
                     .with_length_width(widths.lengths);
                 let dataset = builder
                     .create_dataset("d")
-                    .with_i32_data(values)
+                    .with_data::<i32>(values)
                     .with_shape(&[values.len().to_u64()])
                     .with_maxshape(&[MaxExtent::fixed(maximum.to_u64()).unwrap()])
                     .with_chunks(&[4]);
@@ -1056,7 +1065,7 @@ impl Producer {
                     .with_length_width(widths.lengths);
                 let dataset = builder
                     .create_dataset("d")
-                    .with_i32_data(&values)
+                    .with_data::<i32>(&values)
                     .with_shape(&[u64::try_from(initial).unwrap()])
                     .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[chunk]);

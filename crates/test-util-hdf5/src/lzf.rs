@@ -60,23 +60,23 @@ impl Fixture {
         let mut builder = FileBuilder::new();
         builder
             .create_dataset("plain_i32")
-            .with_i32_data(integers)
+            .with_data::<i32>(integers)
             .with_chunks(&[256])
             .with_lzf();
         builder
             .create_dataset("shuffle_f64")
-            .with_f64_data(shuffled)
+            .with_data::<f64>(shuffled)
             .with_chunks(&[128])
             .with_shuffle()
             .with_lzf();
         builder
             .create_dataset("multichunk_i64")
-            .with_i64_data(partial)
+            .with_data::<i64>(partial)
             .with_chunks(&[128])
             .with_lzf();
         builder
             .create_dataset("incompressible_u8")
-            .with_u8_data(noise)
+            .with_data::<u8>(noise)
             .with_chunks(&[1024])
             .with_lzf();
         builder.finish().unwrap()
@@ -89,21 +89,24 @@ impl Fixture {
     /// Panics if a dataset cannot be opened or read, or its values or pipeline differ.
     pub fn assert_pure(&self, file: &File) {
         assert_eq!(
-            file.dataset("plain_i32").unwrap().read_i32().unwrap(),
+            file.dataset("plain_i32").unwrap().read::<i32>().unwrap(),
             self.integers
         );
         assert_eq!(
-            file.dataset("shuffle_f64").unwrap().read_f64().unwrap(),
+            file.dataset("shuffle_f64").unwrap().read::<f64>().unwrap(),
             self.shuffled
         );
         assert_eq!(
-            file.dataset("multichunk_i64").unwrap().read_i64().unwrap(),
+            file.dataset("multichunk_i64")
+                .unwrap()
+                .read::<i64>()
+                .unwrap(),
             self.partial
         );
         assert_eq!(
             file.dataset("incompressible_u8")
                 .unwrap()
-                .read_u8()
+                .read::<u8>()
                 .unwrap(),
             self.noise
         );

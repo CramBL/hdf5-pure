@@ -72,7 +72,7 @@ fn reads_c_written_dense_link_groups_across_sizes() {
             let v = buffered
                 .dataset(format!("g/d{i}").as_str())
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap();
             assert_eq!(v, vec![i as i32], "buffered n={n} d{i}");
         }
@@ -84,7 +84,7 @@ fn reads_c_written_dense_link_groups_across_sizes() {
             let v = streaming
                 .dataset(format!("g/d{i}").as_str())
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap();
             assert_eq!(v, vec![i as i32], "streaming n={n} d{i}");
         }
@@ -191,7 +191,7 @@ fn indexed_named_lookups_preserve_relocated_dense_groups(
     let reader = open_dense_reader(&path, streaming);
     let name = format!("g/d{}", count - 1);
     assert_eq!(
-        reader.dataset(&name).unwrap().read_i32().unwrap(),
+        reader.dataset(&name).unwrap().read::<i32>().unwrap(),
         [i32::try_from(count - 1).unwrap()]
     );
     assert_eq!(
@@ -230,7 +230,7 @@ fn dense_named_lookup_reads_at_most_one_btree_node_per_depth(
         };
         assert_eq!(error, FormatError::PathNotFound("g/absent".into()));
     } else {
-        assert_eq!(reader.dataset("g/d0").unwrap().read_i32().unwrap(), [0]);
+        assert_eq!(reader.dataset("g/d0").unwrap().read::<i32>().unwrap(), [0]);
     }
     let visited = node_reads.load(Ordering::Relaxed);
     assert!(visited > 0);
@@ -298,7 +298,7 @@ fn indexed_colliding_names_preserve_link_targets(
             );
         } else {
             assert_eq!(
-                reader.dataset(&path).unwrap().read_i32().unwrap(),
+                reader.dataset(&path).unwrap().read::<i32>().unwrap(),
                 [expected]
             );
             assert_eq!(
@@ -371,7 +371,7 @@ fn indexed_matches_validate_only_the_selected_path(
             reader
                 .dataset(&format!("g/d{index}"))
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             [index]
         );
@@ -550,7 +550,7 @@ fn indexed_lookup_validates_prefixes_when_the_name_hash_matches(
         };
         assert_eq!(error, FormatError::InvalidLinkVersion(2));
     } else {
-        assert_eq!(reader.dataset(name).unwrap().read_i32().unwrap(), [1]);
+        assert_eq!(reader.dataset(name).unwrap().read::<i32>().unwrap(), [1]);
     }
     let Error::Format(error) = reader.group("g").unwrap().datasets().unwrap_err() else {
         panic!("expected bad prefix in enumeration");
@@ -622,7 +622,7 @@ fn dense_lookup_preserves_replacement_character_names(
         reader
             .dataset(&format!("g/{wanted}"))
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [0]
     );
@@ -867,7 +867,7 @@ fn caller_supplied_regions_parse_c_written_heap_blocks(
             "x".repeat(name_len.saturating_sub(prefix.len()))
         );
         assert_eq!(
-            group.dataset(&name).unwrap().read_i32().unwrap(),
+            group.dataset(&name).unwrap().read::<i32>().unwrap(),
             vec![i32::try_from(index).unwrap()]
         );
     }
@@ -938,7 +938,7 @@ fn edits_reject_corrupt_checksummed_direct_blocks() {
             .unwrap()
             .dataset("g/d0")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![0]
     );
@@ -947,7 +947,7 @@ fn edits_reject_corrupt_checksummed_direct_blocks() {
             .unwrap()
             .dataset("g/d0")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![0]
     );

@@ -63,7 +63,7 @@ fn libhdf5_reads_an_overwrite_through_the_first_layout(
         file.dataset("d")
             .unwrap()
             .write_staged(|dataset| {
-                dataset.with_u8_data(&NEW_VALUES);
+                dataset.with_data::<u8>(&NEW_VALUES);
             })
             .unwrap();
         file.commit().unwrap();

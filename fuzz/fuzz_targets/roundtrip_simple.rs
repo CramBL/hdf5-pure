@@ -82,13 +82,13 @@ impl ExpectedDataset {
     fn assert_readback(&self, dataset: &hdf5_pure::Dataset) {
         match self {
             Self::I32(expected) => {
-                assert_eq!(dataset.read_i32().expect("read i32"), *expected);
+                assert_eq!(dataset.read::<i32>().expect("read i32"), *expected);
             }
             Self::U8(expected) => {
-                assert_eq!(dataset.read_u8().expect("read u8"), *expected);
+                assert_eq!(dataset.read::<u8>().expect("read u8"), *expected);
             }
             Self::F64(expected) => {
-                let actual = dataset.read_f64().expect("read f64");
+                let actual = dataset.read::<f64>().expect("read f64");
                 assert_eq!(actual.len(), expected.len());
                 for (actual, expected) in actual.iter().zip(expected) {
                     assert_eq!(actual.to_bits(), expected.to_bits());
@@ -103,13 +103,13 @@ fn build_file(in_group: bool, expected: &ExpectedDataset) -> Vec<u8> {
         ($builder:expr) => {
             match expected {
                 ExpectedDataset::I32(values) => {
-                    $builder.with_i32_data(values);
+                    $builder.with_data(values);
                 }
                 ExpectedDataset::U8(values) => {
-                    $builder.with_u8_data(values);
+                    $builder.with_data(values);
                 }
                 ExpectedDataset::F64(values) => {
-                    $builder.with_f64_data(values);
+                    $builder.with_data(values);
                 }
             }
         };

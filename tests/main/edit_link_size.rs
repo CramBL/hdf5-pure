@@ -25,7 +25,7 @@ fn write_original(path: &Path) {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("original")
-        .with_i32_data(&[7, 11, 13]);
+        .with_data::<i32>(&[7, 11, 13]);
     builder.write(path).unwrap();
 }
 
@@ -53,7 +53,7 @@ fn assert_published_data(path: &Path) {
     assert!(reopened.root().groups().unwrap().is_empty());
     assert_eq!(reopened.root().datasets().unwrap(), ["original"]);
     assert_eq!(
-        reopened.dataset("original").unwrap().read_i32().unwrap(),
+        reopened.dataset("original").unwrap().read::<i32>().unwrap(),
         [7, 11, 13]
     );
     reopened.close().unwrap();
@@ -78,7 +78,7 @@ fn oversized_destinations_reject_every_staged_insertion(
     file.root().create_group("valid_group").unwrap();
     file.root()
         .create_dataset("valid_dataset", |dataset| {
-            dataset.with_i32_data(&[41]);
+            dataset.with_data::<i32>(&[41]);
         })
         .unwrap();
     let name = "x".repeat(65_532);
@@ -90,7 +90,7 @@ fn oversized_destinations_reject_every_staged_insertion(
                 .create_group(&name)
                 .unwrap()
                 .create_dataset("child", |dataset| {
-                    dataset.with_i32_data(&[43]);
+                    dataset.with_data::<i32>(&[43]);
                 })
                 .unwrap();
         }
@@ -126,12 +126,12 @@ fn oversized_dataset_staging_preserves_accepted_names_and_pending_edits(#[case] 
     let accepted = "a".repeat(65_515);
     group
         .create_dataset(&accepted, |dataset| {
-            dataset.with_i32_data(&[47]);
+            dataset.with_data::<i32>(&[47]);
         })
         .unwrap();
     let error = group
         .create_dataset(&"x".repeat(65_532), |dataset| {
-            dataset.with_i32_data(&[53]);
+            dataset.with_data::<i32>(&[53]);
         })
         .unwrap_err();
     assert!(
@@ -143,7 +143,7 @@ fn oversized_dataset_staging_preserves_accepted_names_and_pending_edits(#[case] 
     );
     group
         .create_dataset("short", |dataset| {
-            dataset.with_i32_data(&[59]);
+            dataset.with_data::<i32>(&[59]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -153,14 +153,14 @@ fn oversized_dataset_staging_preserves_accepted_names_and_pending_edits(#[case] 
     assert_eq!(
         file.dataset(&destination_path(parent, &accepted))
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [47]
     );
     assert_eq!(
         file.dataset(&destination_path(parent, "short"))
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [59]
     );
@@ -182,32 +182,35 @@ fn write_destination_fixture(path: &Path) {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("original")
-        .with_i32_data(&[7, 11, 13]);
+        .with_data::<i32>(&[7, 11, 13]);
     let mut parent = builder.create_group("parent");
     parent.set_attr("kept", AttrValue::I64(37));
-    parent.create_dataset("nested").with_i32_data(&[17, 19]);
+    parent.create_dataset("nested").with_data::<i32>(&[17, 19]);
     builder.add_group(parent.finish());
     let mut template = builder.create_group("template");
     template
         .create_dataset("payload")
-        .with_i32_data(&[23, 29, 31]);
+        .with_data::<i32>(&[23, 29, 31]);
     builder.add_group(template.finish());
     builder.write(path).unwrap();
 }
 
 fn assert_destination_values(file: &File) {
     assert_eq!(
-        file.dataset("original").unwrap().read_i32().unwrap(),
+        file.dataset("original").unwrap().read::<i32>().unwrap(),
         [7, 11, 13]
     );
     assert_eq!(
-        file.dataset("parent/nested").unwrap().read_i32().unwrap(),
+        file.dataset("parent/nested")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         [17, 19]
     );
     assert_eq!(
         file.dataset("template/payload")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [23, 29, 31]
     );

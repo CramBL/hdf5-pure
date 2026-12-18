@@ -39,7 +39,7 @@ fn finite_appends_reuse_the_ownership_proof_until_commit(
     for name in ["d", "e"] {
         builder
             .create_dataset(name)
-            .with_i32_data(&[0])
+            .with_data::<i32>(&[0])
             .with_maxshape(&[MaxExtent::fixed(index.maximum() * 4).unwrap()])
             .with_chunks(&[16]);
     }
@@ -80,8 +80,8 @@ fn finite_appends_reuse_the_ownership_proof_until_commit(
     file.close().unwrap();
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [0, 1, 4]);
-    assert_eq!(file.dataset("e").unwrap().read_i32().unwrap(), [0, 2, 3]);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [0, 1, 4]);
+    assert_eq!(file.dataset("e").unwrap().read::<i32>().unwrap(), [0, 2, 3]);
     assert_eq!(file.root().groups().unwrap().len(), groups + 1);
     file.close().unwrap();
 }

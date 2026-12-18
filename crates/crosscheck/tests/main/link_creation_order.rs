@@ -192,16 +192,16 @@ fn libhdf5_reads_mixed_creation_order_policies_in_one_file(
     builder.with_create_properties(
         FileCreateProperties::new().with_root_group_link_creation_order(root_order),
     );
-    builder.create_dataset("z_root").with_i32_data(&[1]);
+    builder.create_dataset("z_root").with_data::<i32>(&[1]);
     builder
         .create_group_with("parent", |parent| {
             parent.with_link_creation_order(parent_order);
-            parent.create_dataset("z_parent").with_i32_data(&[2]);
+            parent.create_dataset("z_parent").with_data::<i32>(&[2]);
             let mut child = parent.create_group("child");
             child
                 .with_link_creation_order(child_order)
                 .with_link_phase_change(LinkPhaseChange::AlwaysDense);
-            child.create_dataset("z_child").with_i32_data(&[3]);
+            child.create_dataset("z_child").with_data::<i32>(&[3]);
             child.commit_datatype("a_type", Datatype::i32());
             parent.add_group(child.finish());
             Ok(())
@@ -257,7 +257,7 @@ fn libhdf5_verifies_in_place_edits_and_continues_creation_order_on_written_group
     let group = file.group(target.path()).unwrap();
     group
         .create_dataset("c_added_by_pure", |dataset| {
-            dataset.with_i32_data(&[100]);
+            dataset.with_data::<i32>(&[100]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -284,7 +284,7 @@ fn libhdf5_verifies_in_place_edits_and_continues_creation_order_on_written_group
     group.delete(&first_name).unwrap();
     group
         .create_dataset("a_after_delete", |dataset| {
-            dataset.with_i32_data(&[101]);
+            dataset.with_data::<i32>(&[101]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -402,11 +402,11 @@ fn populate_root(builder: &mut FileBuilder, count: usize) -> Vec<(String, u64)> 
             0 => {
                 builder
                     .create_dataset(&name)
-                    .with_i32_data(&[i32::try_from(index).unwrap(), 17]);
+                    .with_data::<i32>(&[i32::try_from(index).unwrap(), 17]);
             }
             1 => {
                 let mut child = builder.create_group(&name);
-                child.create_dataset("payload").with_i32_data(&[23]);
+                child.create_dataset("payload").with_data::<i32>(&[23]);
                 builder.add_group(child.finish());
             }
             2 => {
@@ -415,7 +415,7 @@ fn populate_root(builder: &mut FileBuilder, count: usize) -> Vec<(String, u64)> 
             _ => {
                 builder
                     .create_group_with(&name, |child| {
-                        child.create_dataset("payload").with_i32_data(&[29]);
+                        child.create_dataset("payload").with_data::<i32>(&[29]);
                         Ok(())
                     })
                     .unwrap();
@@ -434,11 +434,11 @@ fn populate_group(builder: &mut GroupBuilder, count: usize) -> Vec<(String, u64)
             0 => {
                 builder
                     .create_dataset(&name)
-                    .with_i32_data(&[i32::try_from(index).unwrap(), 17]);
+                    .with_data::<i32>(&[i32::try_from(index).unwrap(), 17]);
             }
             1 => {
                 let mut child = builder.create_group(&name);
-                child.create_dataset("payload").with_i32_data(&[23]);
+                child.create_dataset("payload").with_data::<i32>(&[23]);
                 builder.add_group(child.finish());
             }
             2 => {
@@ -447,7 +447,7 @@ fn populate_group(builder: &mut GroupBuilder, count: usize) -> Vec<(String, u64)
             _ => {
                 builder
                     .create_group_with(&name, |child| {
-                        child.create_dataset("payload").with_i32_data(&[29]);
+                        child.create_dataset("payload").with_data::<i32>(&[29]);
                         Ok(())
                     })
                     .unwrap();

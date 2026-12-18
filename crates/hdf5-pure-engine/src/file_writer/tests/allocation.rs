@@ -124,7 +124,7 @@ fn paged_creation_bounds_metadata_and_reads_each_payload_once(
         };
         assert_eq!(size, 16);
         assert_eq!(
-            dataset.read_i32().unwrap(),
+            dataset.read::<i32>().unwrap(),
             [i32::try_from(index).unwrap(); 4]
         );
     }

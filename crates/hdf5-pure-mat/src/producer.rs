@@ -97,7 +97,7 @@ impl Block {
 ///
 /// let file = File::from_bytes(bytes)?;
 /// assert_eq!(
-///     file.dataset("values")?.read_f64()?,
+///     file.dataset("values")?.read::<f64>()?,
 ///     vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0],
 /// );
 /// # Ok::<(), MatError>(())

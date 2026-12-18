@@ -30,13 +30,13 @@ fn failed_staged_write_restores_aggregate_state(
     let path = directory.path().join("failed.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
-    builder.create_dataset("keep").with_i32_data(&[7]);
+    builder.create_dataset("keep").with_data::<i32>(&[7]);
     builder.write(&path).unwrap();
     let end = std::fs::metadata(&path).unwrap().len();
     let mut engine = WriteEngine::open_torn_writes(&path, end..u64::MAX).unwrap();
     let original = engine.aggregation;
     let mut dataset = DatasetBuilder::new("");
-    dataset.with_i32_data(&[11; 16]);
+    dataset.with_data::<i32>(&[11; 16]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("/failed"), dataset)
         .unwrap();
@@ -50,7 +50,7 @@ fn failed_staged_write_restores_aggregate_state(
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), ["keep"]);
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [7]);
+    assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [7]);
 }
 
 #[rstest]
@@ -65,14 +65,14 @@ fn failed_staged_write_restores_existing_aggregate_state(
     let start = std::fs::metadata(&path).unwrap().len();
     let mut engine = WriteEngine::open_torn_writes(&path, start + 64..start + 128).unwrap();
     let mut first = DatasetBuilder::new("");
-    first.with_i32_data(&[43; 16]);
+    first.with_data::<i32>(&[43; 16]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("/first"), first)
         .unwrap();
     engine.commit().unwrap();
     let state = engine.aggregation;
     let mut second = DatasetBuilder::new("");
-    second.with_i32_data(&[47; 16]);
+    second.with_data::<i32>(&[47; 16]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("/second"), second)
         .unwrap();
@@ -87,7 +87,10 @@ fn failed_staged_write_restores_existing_aggregate_state(
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), ["first"]);
-    assert_eq!(file.dataset("first").unwrap().read_i32().unwrap(), [43; 16]);
+    assert_eq!(
+        file.dataset("first").unwrap().read::<i32>().unwrap(),
+        [43; 16]
+    );
 }
 
 #[rstest]
@@ -102,7 +105,7 @@ fn failed_publish_keeps_consumed_aggregate_space(
     let mut engine = WriteEngine::open_torn_writes(&path, 0..48).unwrap();
     let original = engine.aggregation;
     let mut dataset = DatasetBuilder::new("");
-    dataset.with_i32_data(&[13; 16]);
+    dataset.with_data::<i32>(&[13; 16]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("/values"), dataset)
         .unwrap();
@@ -116,7 +119,7 @@ fn failed_publish_keeps_consumed_aggregate_space(
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         [13; 16]
     );
 }
@@ -134,7 +137,7 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     let path = directory.path().join("transient.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
-    builder.create_dataset("keep").with_i32_data(&[41]);
+    builder.create_dataset("keep").with_data::<i32>(&[41]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, length| {
         Ok(Box::new(TransientPublicationImage {
@@ -153,7 +156,7 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
     let mut dataset = DatasetBuilder::new("");
-    dataset.with_i32_data(&[37; 16]);
+    dataset.with_data::<i32>(&[37; 16]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("/values"), dataset)
         .unwrap();
@@ -178,7 +181,7 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     assert_eq!(published.root().datasets().unwrap(), expected);
     if applied {
         assert_eq!(
-            published.dataset("values").unwrap().read_i32().unwrap(),
+            published.dataset("values").unwrap().read::<i32>().unwrap(),
             [37; 16]
         );
     }
@@ -203,10 +206,10 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), expected);
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [41]);
+    assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [41]);
     if applied {
         assert_eq!(
-            file.dataset("values").unwrap().read_i32().unwrap(),
+            file.dataset("values").unwrap().read::<i32>().unwrap(),
             [37; 16]
         );
     }

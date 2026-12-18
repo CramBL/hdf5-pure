@@ -494,7 +494,7 @@ pub(super) fn warmed_base_padded(
     }
     {
         let d = b.create_dataset("d");
-        d.with_i32_data(&[0i32])
+        d.with_data::<i32>(&[0i32])
             .with_shape(&[1])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[CHUNK]);
@@ -521,7 +521,7 @@ pub(super) fn warmed_base_padded(
 /// Appends `count` consecutive `i32` elements starting at `from` to dataset `d`.
 pub(super) fn append(s: &mut WriteEngine, from: i32, count: i32) {
     let mut b = AppendBuilder::new();
-    b.append_i32(&(from..from + count).collect::<Vec<_>>());
+    b.append::<i32>(&(from..from + count).collect::<Vec<_>>());
     s.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &b)
         .unwrap();
 }
@@ -534,7 +534,7 @@ pub(super) fn appended_prefix_is_intact(path: &Path, lo: i32, hi: i32) -> Verdic
     if let Err(why) = recorded_eof_covers_the_file(path) {
         return Verdict::Silent(why);
     }
-    let read = crate::reader::File::open(path).and_then(|f| f.dataset("d")?.read_i32());
+    let read = crate::reader::File::open(path).and_then(|f| f.dataset("d")?.read::<i32>());
     Verdict::of(read, |data| {
         let n = data.len() as i32;
         if !(lo..=hi).contains(&n) {
@@ -588,7 +588,7 @@ pub(super) fn recorded_eof_covers_the_file(path: &Path) -> Result<(), String> {
 /// Returns `Err` if opening or reading `d` fails, or if its length differs from `hi`.
 pub(super) fn appended_all_the_way(path: &Path, hi: i32) -> Result<(), String> {
     let data = crate::reader::File::open(path)
-        .and_then(|f| f.dataset("d")?.read_i32())
+        .and_then(|f| f.dataset("d")?.read::<i32>())
         .map_err(|e| std::format!("the finished file does not read: {e:?}"))?;
     if data.len() as i32 != hi {
         return Err(std::format!(

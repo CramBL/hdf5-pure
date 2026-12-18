@@ -35,7 +35,7 @@ fn empty_file_root_group_only() {
 fn file_with_dataset_attrs() {
     let mut fw = FileWriter::new();
     fw.create_dataset("data")
-        .with_f64_data(&[1.0, 2.0])
+        .with_data::<f64>(&[1.0, 2.0])
         .set_attr("scale", AttrValue::F64(0.5));
     let bytes = fw.finish().unwrap();
     assert_eq!(support::read_dataset_f64(&bytes, "data"), vec![1.0, 2.0]);
@@ -67,7 +67,7 @@ fn file_with_dataset_attrs() {
 fn file_with_group_and_dataset() {
     let mut fw = FileWriter::new();
     let mut gb = fw.create_group("grp");
-    gb.create_dataset("vals").with_f64_data(&[10.0, 20.0]);
+    gb.create_dataset("vals").with_data::<f64>(&[10.0, 20.0]);
     fw.add_group(gb.finish());
     let bytes = fw.finish().unwrap();
     assert_eq!(
@@ -92,7 +92,7 @@ fn root_group_carries_no_timestamps() {
 fn sub_group_carries_no_timestamps() {
     let mut fw = FileWriter::new();
     let mut gb = fw.create_group("grp");
-    gb.create_dataset("vals").with_f64_data(&[1.0]);
+    gb.create_dataset("vals").with_data::<f64>(&[1.0]);
     fw.add_group(gb.finish());
     let bytes = fw.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;

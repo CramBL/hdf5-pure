@@ -74,7 +74,7 @@ fn created_page_metadata_tail_survives_reopen_and_reuse(
         );
     }
     assert_eq!(
-        file.dataset("d").unwrap().read_u8().unwrap(),
+        file.dataset("d").unwrap().read::<u8>().unwrap(),
         vec![7; raw_len]
     );
     assert_eq!(
@@ -86,17 +86,17 @@ fn created_page_metadata_tail_survives_reopen_and_reuse(
     assert_eq!(file.reusable_free_sections().unwrap(), initial);
     file.root()
         .create_dataset("added", |builder| {
-            builder.with_u8_data(&[9; 32]);
+            builder.with_data::<u8>(&[9; 32]);
         })
         .unwrap();
     file.commit().unwrap();
     let reusable = file.reusable_free_sections().unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_u8().unwrap(),
+        file.dataset("d").unwrap().read::<u8>().unwrap(),
         vec![7; raw_len]
     );
     assert_eq!(
-        file.dataset("added").unwrap().read_u8().unwrap(),
+        file.dataset("added").unwrap().read::<u8>().unwrap(),
         vec![9; 32]
     );
     file.close().unwrap();
@@ -114,11 +114,11 @@ fn created_page_metadata_tail_survives_reopen_and_reuse(
     }
     assert_eq!(reopened.reusable_free_sections().unwrap(), reusable);
     assert_eq!(
-        reopened.dataset("d").unwrap().read_u8().unwrap(),
+        reopened.dataset("d").unwrap().read::<u8>().unwrap(),
         vec![7; raw_len]
     );
     assert_eq!(
-        reopened.dataset("added").unwrap().read_u8().unwrap(),
+        reopened.dataset("added").unwrap().read::<u8>().unwrap(),
         vec![9; 32]
     );
     reopened.close().unwrap();
@@ -153,9 +153,9 @@ fn paged_persist_roundtrip() {
     );
 
     // Every dataset reads back.
-    assert_eq!(f.dataset("a").unwrap().read_i32().unwrap(), small_a);
-    assert_eq!(f.dataset("b").unwrap().read_i32().unwrap(), small_b);
-    assert_eq!(f.dataset("big").unwrap().read_i32().unwrap(), big);
+    assert_eq!(f.dataset("a").unwrap().read::<i32>().unwrap(), small_a);
+    assert_eq!(f.dataset("b").unwrap().read::<i32>().unwrap(), small_b);
+    assert_eq!(f.dataset("big").unwrap().read::<i32>().unwrap(), big);
 }
 
 /// A non-persisting paged file is still page-aligned, but records no managers.
@@ -164,7 +164,7 @@ fn paged_non_persist_is_aligned_without_managers() {
     let path = temp::repo_temp_path("pure_paged_b1_nopersist.h5");
     let data: Vec<i32> = (0..300).collect();
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&data);
+    b.create_dataset("d").with_data::<i32>(&data);
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_threshold(0)
@@ -183,7 +183,7 @@ fn paged_non_persist_is_aligned_without_managers() {
         "non-persist records no managers"
     );
     assert_eq!(f.persisted_free_sections().unwrap(), None);
-    assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), data);
+    assert_eq!(f.dataset("d").unwrap().read::<i32>().unwrap(), data);
 }
 
 /// A metadata-only paged file (no datasets) is one metadata page, page-aligned.
@@ -230,8 +230,8 @@ fn paged_chunked_roundtrip() {
         panic!("expected Defined eoa_pre_fsm");
     };
     assert_eq!(eoa.get() % PAGE, 0);
-    assert_eq!(f.dataset("s").unwrap().read_f64().unwrap(), small);
-    assert_eq!(f.dataset("big").unwrap().read_f64().unwrap(), big);
+    assert_eq!(f.dataset("s").unwrap().read::<f64>().unwrap(), small);
+    assert_eq!(f.dataset("big").unwrap().read::<f64>().unwrap(), big);
 }
 
 /// A large block that is an exact multiple of the page size leaves no fragment
@@ -242,7 +242,7 @@ fn paged_exact_page_multiple_large_block() {
     // 4096 i32 = 16384 bytes = exactly one page.
     let big: Vec<i32> = (0..4096).collect();
     let mut b = FileBuilder::new();
-    b.create_dataset("exact").with_i32_data(&big);
+    b.create_dataset("exact").with_data::<i32>(&big);
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -254,7 +254,7 @@ fn paged_exact_page_multiple_large_block() {
     let bytes = std::fs::read(&path).unwrap();
     assert_eq!(bytes.len() as u64 % PAGE, 0);
     let f = File::open(&path).unwrap();
-    assert_eq!(f.dataset("exact").unwrap().read_i32().unwrap(), big);
+    assert_eq!(f.dataset("exact").unwrap().read::<i32>().unwrap(), big);
     // No large fragment: the generic-large manager (slot 6) is undefined.
     assert_eq!(
         f.file_space_info().unwrap().unwrap().manager_addrs()[6],
@@ -272,13 +272,14 @@ fn paged_groups_attrs_vlen() {
     let mut b = FileBuilder::new();
     b.set_attr("title", AttrValue::String("paged file".into()));
     {
-        let ds = b.create_dataset("temps").with_f64_data(&[1.0, 2.0, 3.0]);
+        let ds = b.create_dataset("temps").with_data::<f64>(&[1.0, 2.0, 3.0]);
         ds.set_attr("unit", AttrValue::String("celsius".into()));
     }
     b.create_dataset("labels")
         .with_vlen_strings(&["alpha", "beta", "gamma", "delta"]);
     let mut grp = b.create_group("sensors");
-    grp.create_dataset("readings").with_i32_data(&[10, 20, 30]);
+    grp.create_dataset("readings")
+        .with_data::<i32>(&[10, 20, 30]);
     b.add_group(grp.finish());
     b.with_file_space_settings(
         FileSpaceSettings::page()
@@ -294,11 +295,14 @@ fn paged_groups_attrs_vlen() {
     let f = File::open(&path).unwrap();
     assert!(f.file_space_info().unwrap().unwrap().persist());
     assert_eq!(
-        f.dataset("temps").unwrap().read_f64().unwrap(),
+        f.dataset("temps").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0]
     );
     assert_eq!(
-        f.dataset("sensors/readings").unwrap().read_i32().unwrap(),
+        f.dataset("sensors/readings")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         vec![10, 20, 30]
     );
     let labels = f

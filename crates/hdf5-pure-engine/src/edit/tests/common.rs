@@ -19,7 +19,7 @@ pub(super) fn build_appendable(path: &Path, n: i32, chunk: u64) {
     let data: Vec<i32> = (0..n).collect();
     let mut b = crate::writer::FileBuilder::new();
     b.create_dataset("d")
-        .with_i32_data(&data)
+        .with_data::<i32>(&data)
         .with_shape(&[n as u64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[chunk]);
@@ -63,7 +63,7 @@ pub(super) fn gather_fixture(path: &std::path::Path, tables: usize, paged: bool)
     }
     for t in 0..tables {
         b.create_dataset(&std::format!("t{t}"))
-            .with_i32_data(&(0..256).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..256).collect::<Vec<_>>())
             .with_shape(&[256])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[64]);

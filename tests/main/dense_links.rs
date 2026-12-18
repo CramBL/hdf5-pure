@@ -16,7 +16,7 @@ use test_util_hdf5::reader::ReadBackend;
 fn dense_links_enforce_managed_object_limit(#[case] encoded_len: u64, #[case] rejected: bool) {
     let mut builder = compact_builder();
     let link_name = "a".repeat(usize::try_from(encoded_len).unwrap() - HARD_LINK_OVERHEAD);
-    builder.create_dataset(&link_name).with_i32_data(&[7]);
+    builder.create_dataset(&link_name).with_data::<i32>(&[7]);
     if rejected {
         let error = builder.finish().unwrap_err();
         let Error::Format(error) = error else {
@@ -31,14 +31,17 @@ fn dense_links_enforce_managed_object_limit(#[case] encoded_len: u64, #[case] re
         );
     } else {
         let file = File::from_bytes(builder.finish().unwrap()).unwrap();
-        assert_eq!(file.dataset(&link_name).unwrap().read_i32().unwrap(), [7]);
+        assert_eq!(
+            file.dataset(&link_name).unwrap().read::<i32>().unwrap(),
+            [7]
+        );
     }
 }
 
 #[test]
 fn dense_links_reject_duplicate_names() {
     let mut builder = compact_builder();
-    builder.create_dataset("data_0000_λ").with_i32_data(&[7]);
+    builder.create_dataset("data_0000_λ").with_data::<i32>(&[7]);
     let error = builder.finish().unwrap_err();
     let Error::Format(error) = error else {
         panic!("expected a format error, got {error:?}");
@@ -73,7 +76,7 @@ fn compact_builder() -> FileBuilder {
     for index in 0..MAX_COMPACT_LINKS {
         builder
             .create_dataset(&format!("data_{index:04}_λ"))
-            .with_i32_data(&[i32::try_from(index).unwrap()]);
+            .with_data::<i32>(&[i32::try_from(index).unwrap()]);
     }
     builder
 }

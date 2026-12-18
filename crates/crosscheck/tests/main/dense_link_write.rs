@@ -236,7 +236,7 @@ fn libhdf5_reads_planned_dense_links_and_creation_indexes(
     );
     if count > 0 {
         assert_eq!(
-            pure.dataset("k69209").unwrap().read_i32().unwrap(),
+            pure.dataset("k69209").unwrap().read::<i32>().unwrap(),
             vec![1, 2, 3]
         );
     }

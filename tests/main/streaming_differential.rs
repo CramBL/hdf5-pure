@@ -521,7 +521,7 @@ fn group_listings_reject_repeated_btree_metadata_nodes(
         assert_eq!(root.groups().unwrap(), Vec::<String>::new());
         assert_eq!(root.datasets().unwrap(), ["data"]);
         assert_eq!(
-            file.dataset("data").unwrap().read_f64().unwrap(),
+            file.dataset("data").unwrap().read::<f64>().unwrap(),
             [1.0, 2.0, 3.0]
         );
     }
@@ -621,7 +621,7 @@ impl Image {
                 for index in 0..9 {
                     builder
                         .create_dataset(&format!("data_{index}"))
-                        .with_i32_data(&[index]);
+                        .with_data::<i32>(&[index]);
                     let group = builder.create_group(&format!("group_{index}"));
                     builder.add_group(group.finish());
                 }
@@ -636,7 +636,7 @@ impl Image {
                 );
                 builder
                     .create_dataset("data")
-                    .with_i32_data(&[1, 2, 3])
+                    .with_data::<i32>(&[1, 2, 3])
                     .set_attr("nan", AttrValue::F64Array(vec![f64::NAN, 1.0]));
                 builder.finish().unwrap()
             }

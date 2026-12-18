@@ -231,17 +231,17 @@ fn creation_order_api_is_public() {
 
     let mut builder = FileBuilder::new();
     builder.with_create_properties(INDEXED_PROPERTIES);
-    builder.create_dataset("z").with_i32_data(&[1]);
+    builder.create_dataset("z").with_data::<i32>(&[1]);
     builder
         .create_group_with("a", |group| {
             group.with_link_creation_order(CreationOrder::Tracked);
-            group.create_dataset("child").with_i32_data(&[2]);
+            group.create_dataset("child").with_data::<i32>(&[2]);
             Ok(())
         })
         .unwrap();
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
-    assert_eq!(file.dataset("z").unwrap().read_i32().unwrap(), [1]);
-    assert_eq!(file.dataset("a/child").unwrap().read_i32().unwrap(), [2]);
+    assert_eq!(file.dataset("z").unwrap().read::<i32>().unwrap(), [1]);
+    assert_eq!(file.dataset("a/child").unwrap().read::<i32>().unwrap(), [2]);
 }
 
 #[test]
@@ -322,7 +322,9 @@ fn deprecated_make_type_helpers_match_datatype_constructors() {
 #[test]
 fn deprecated_dtype_and_dataset_dtype_remain_callable() {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("values").with_i32_data(&[1, 2, 3]);
+    builder
+        .create_dataset("values")
+        .with_data::<i32>(&[1, 2, 3]);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let dtype: hdf5_pure::DType = file.dataset("values").unwrap().dtype().unwrap();
     assert_eq!(dtype, hdf5_pure::DType::I32);
@@ -763,11 +765,11 @@ fn provenance_facade_writes_and_verifies_dataset_hashes() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("verified")
-        .with_f64_data(&[1.0, 2.0, 3.0])
+        .with_data::<f64>(&[1.0, 2.0, 3.0])
         .with_provenance("rig", "2026-06-16T00:00:00Z", Some("sensor"));
     builder
         .create_dataset("plain")
-        .with_f64_data(&[4.0, 5.0, 6.0]);
+        .with_data::<f64>(&[4.0, 5.0, 6.0]);
     let bytes = builder.finish().unwrap();
 
     let file = File::from_bytes(bytes).unwrap();
@@ -791,7 +793,7 @@ fn deflate_facade_writes_and_reads_compressed_chunked_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("compressed")
-        .with_i32_data(&values)
+        .with_data::<i32>(&values)
         .with_chunks(&[1024])
         .with_deflate(DeflateLevel::Six);
     let bytes = builder.finish().unwrap();
@@ -817,7 +819,7 @@ fn deflate_facade_writes_and_reads_compressed_chunked_dataset() {
     for chunk in &chunks {
         assert!(chunk.storage_size() < 1024 * 4, "{chunk:?}");
     }
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
 }
 
 #[cfg(feature = "mat")]
@@ -877,7 +879,7 @@ fn mat_reexport_matches_hdf5_pure_mat_and_builds_in_memory() {
     assert_eq!(reason, "file too short for MAT v7.3 userblock");
 
     let file = File::from_bytes(bytes).unwrap();
-    assert_eq!(file.dataset("x").unwrap().read_f64().unwrap(), vec![3.5]);
+    assert_eq!(file.dataset("x").unwrap().read::<f64>().unwrap(), vec![3.5]);
 }
 
 #[cfg(all(feature = "mat", feature = "std"))]
@@ -906,7 +908,10 @@ fn mat_reexport_with_std_writes_to_writer_and_path() {
     userblock::verify_header(&on_disk).unwrap();
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("x").unwrap().read_f64().unwrap(), vec![7.25]);
+    assert_eq!(
+        file.dataset("x").unwrap().read::<f64>().unwrap(),
+        vec![7.25]
+    );
     drop(file);
     drop(dir);
 }

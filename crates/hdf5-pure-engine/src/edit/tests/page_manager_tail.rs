@@ -67,13 +67,13 @@ fn final_typed_manager_sections_survive_commit_finalization_and_reopen(
     if base != 0 {
         builder.with_userblock_content(b"typed manager tail");
     }
-    builder.create_dataset("keep").with_u8_data(&[7; 100]);
+    builder.create_dataset("keep").with_data::<u8>(&[7; 100]);
     builder.write(&path).unwrap();
     let original = fs::read(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     for index in 0..6 {
         let mut dataset = DatasetBuilder::new("");
-        dataset.with_u8_data(&[9; 100]);
+        dataset.with_data::<u8>(&[9; 100]);
         engine
             .stage_created_dataset(&ObjectPathBuf::parse(&format!("added{index}")), dataset)
             .unwrap();
@@ -96,12 +96,15 @@ fn final_typed_manager_sections_survive_commit_finalization_and_reopen(
         &original[..base as usize]
     );
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [7; 100]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        [7; 100]
+    );
     for index in 0..6 {
         assert_eq!(
             file.dataset(&format!("added{index}"))
                 .unwrap()
-                .read_u8()
+                .read::<u8>()
                 .unwrap(),
             [9; 100]
         );
@@ -114,8 +117,8 @@ fn append_ownership_publication_and_finalization_persist_their_final_sections() 
     let path = dir.path().join("reserve.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
-    builder.create_dataset("keep").with_u8_data(&[7; 100]);
-    builder.create_dataset("hole").with_u8_data(&[3; 16_384]);
+    builder.create_dataset("keep").with_data::<u8>(&[7; 100]);
+    builder.create_dataset("hole").with_data::<u8>(&[3; 16_384]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine.delete(&ObjectPathBuf::parse("hole")).unwrap();
@@ -146,7 +149,7 @@ fn append_ownership_publication_and_finalization_persist_their_final_sections() 
             .unwrap()
             .dataset("keep")
             .unwrap()
-            .read_u8()
+            .read::<u8>()
             .unwrap(),
         [7; 100]
     );
@@ -158,7 +161,7 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
     let path = dir.path().join("reuse.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
-    builder.create_dataset("keep").with_u8_data(&[7; 100]);
+    builder.create_dataset("keep").with_data::<u8>(&[7; 100]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine.space = hdf5_pure_space::__private::SessionSpace::from_strategy(
@@ -211,7 +214,10 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
         file.root().attrs().unwrap()["large"],
         AttrValue::U8Array(vec![1; 700])
     );
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [7; 100]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        [7; 100]
+    );
 }
 
 fn typed_sections(engine: &WriteEngine) -> Vec<(ManagerKind, Vec<Extent>)> {
@@ -248,9 +254,9 @@ fn manager_metadata_failures_preserve_ownership_and_reopen_the_issued_state(
     let control_path = dir.path().join("control.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
-    builder.create_dataset("keep").with_u8_data(&[7; 100]);
-    builder.create_dataset("replace").with_u8_data(&[3; 100]);
-    builder.create_dataset("remove").with_u8_data(&[5; 100]);
+    builder.create_dataset("keep").with_data::<u8>(&[7; 100]);
+    builder.create_dataset("replace").with_data::<u8>(&[3; 100]);
+    builder.create_dataset("remove").with_data::<u8>(&[5; 100]);
     builder.write(&path).unwrap();
     fs::copy(&path, &control_path).unwrap();
     let mut control = WriteEngine::open_with_locking(&control_path, FileLocking::Enabled).unwrap();
@@ -351,15 +357,15 @@ fn manager_metadata_failures_preserve_ownership_and_reopen_the_issued_state(
         );
         let previous = File::from_bytes(issued_bytes(&engine)).unwrap();
         assert_eq!(
-            previous.dataset("keep").unwrap().read_u8().unwrap(),
+            previous.dataset("keep").unwrap().read::<u8>().unwrap(),
             [7; 100]
         );
         assert_eq!(
-            previous.dataset("replace").unwrap().read_u8().unwrap(),
+            previous.dataset("replace").unwrap().read::<u8>().unwrap(),
             [3; 100]
         );
         assert_eq!(
-            previous.dataset("remove").unwrap().read_u8().unwrap(),
+            previous.dataset("remove").unwrap().read::<u8>().unwrap(),
             [5; 100]
         );
         let error = previous.dataset("added").unwrap_err();
@@ -372,12 +378,18 @@ fn manager_metadata_failures_preserve_ownership_and_reopen_the_issued_state(
     }
     drop(engine);
     let file = File::open_rw(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [7; 100]);
     assert_eq!(
-        file.dataset("replace").unwrap().read_u8().unwrap(),
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        [7; 100]
+    );
+    assert_eq!(
+        file.dataset("replace").unwrap().read::<u8>().unwrap(),
         [17; 100]
     );
-    assert_eq!(file.dataset("added").unwrap().read_u8().unwrap(), [9; 100]);
+    assert_eq!(
+        file.dataset("added").unwrap().read::<u8>().unwrap(),
+        [9; 100]
+    );
     let error = file.dataset("remove").unwrap_err();
     assert!(
         matches!(error, Error::Format(FormatError::PathNotFound(ref path)) if path == "remove"),
@@ -391,12 +403,12 @@ fn manager_metadata_failures_preserve_ownership_and_reopen_the_issued_state(
 
 fn stage_batch(engine: &mut WriteEngine) {
     let mut dataset = DatasetBuilder::new("");
-    dataset.with_u8_data(&[9; 100]);
+    dataset.with_data::<u8>(&[9; 100]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("added"), dataset)
         .unwrap();
     let mut dataset = DatasetBuilder::new("");
-    dataset.with_u8_data(&[17; 100]);
+    dataset.with_data::<u8>(&[17; 100]);
     engine
         .stage_dataset_write(&ObjectPathBuf::parse("replace"), dataset)
         .unwrap();

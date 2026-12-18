@@ -84,7 +84,7 @@ fn run_churn_inner(
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("sentinel")
-        .with_i32_data(&[7, 11, 13, 17]);
+        .with_data::<i32>(&[7, 11, 13, 17]);
     strategy.configure(&mut builder);
     let stamped = base.write(&path, builder);
     assert!(base.image_size(&path) <= MAX_FILE_BYTES);
@@ -292,7 +292,7 @@ fn run_churn_inner(
     let file = session.as_ref().unwrap();
     let coverage = epoch::validate_all_epochs(file, &live, epochs_written);
     assert_eq!(
-        file.dataset("sentinel").unwrap().read_i32().unwrap(),
+        file.dataset("sentinel").unwrap().read::<i32>().unwrap(),
         vec![7, 11, 13, 17]
     );
     let final_state = final_state(&path, base, file, &live);
@@ -315,7 +315,7 @@ fn run_churn_inner(
     file_space::assert_eof_matches_physical_size(&path);
     let reader = File::open(&path).unwrap();
     assert_eq!(
-        reader.dataset("sentinel").unwrap().read_i32().unwrap(),
+        reader.dataset("sentinel").unwrap().read::<i32>().unwrap(),
         vec![7, 11, 13, 17]
     );
     let after_close_free = reader

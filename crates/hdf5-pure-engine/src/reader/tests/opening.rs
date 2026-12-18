@@ -70,7 +70,7 @@ fn resident_opening_preserves_complete_extension_values(
             "{error:?}"
         );
         assert_eq!(
-            file.dataset("keep").unwrap().read_i32().unwrap(),
+            file.dataset("keep").unwrap().read::<i32>().unwrap(),
             [11, 22, 33, 44]
         );
     }
@@ -95,7 +95,7 @@ fn streaming_opening_preserves_v1_continuation_depth(#[case] depth: usize, #[cas
             "{error:?}"
         );
         assert_eq!(
-            file.dataset("keep").unwrap().read_i32().unwrap(),
+            file.dataset("keep").unwrap().read::<i32>().unwrap(),
             [11, 22, 33, 44]
         );
     }
@@ -356,8 +356,10 @@ fn public_file_space_queries_observe_publication_after_opening() {
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder
         .create_dataset("keep")
-        .with_i32_data(&[11, 22, 33, 44]);
-    builder.create_dataset("remove").with_u8_data(&[7; 8_192]);
+        .with_data::<i32>(&[11, 22, 33, 44]);
+    builder
+        .create_dataset("remove")
+        .with_data::<u8>(&[7; 8_192]);
     builder.write(&path).unwrap();
     let file = File::open_rw_with_options(&path, properties()).unwrap();
     let before = file.file_space_info().unwrap().unwrap();
@@ -371,7 +373,7 @@ fn public_file_space_queries_observe_publication_after_opening() {
         Some(after)
     );
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         [11, 22, 33, 44]
     );
     file.close().unwrap();
@@ -447,7 +449,7 @@ impl PreviousOpening {
 fn assert_file(file: &File, info: &FileSpaceInfo) {
     assert_eq!(file.file_space_info().unwrap().as_ref(), Some(info));
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         [11, 22, 33, 44]
     );
     assert_eq!(
@@ -580,7 +582,7 @@ impl Fixture {
         builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
         builder
             .create_dataset("keep")
-            .with_i32_data(&[11, 22, 33, 44]);
+            .with_data::<i32>(&[11, 22, 33, 44]);
         let mut bytes = builder.finish().unwrap();
         let original = File::from_bytes(bytes.clone()).unwrap();
         let mut block = original.superblock().clone();

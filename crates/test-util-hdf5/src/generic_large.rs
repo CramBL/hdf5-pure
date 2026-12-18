@@ -140,7 +140,7 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder, state: State) {
         dataset.datatype().unwrap(),
         Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(order))
     );
-    assert_eq!(dataset.read_f64().unwrap(), [1.0; 64]);
+    assert_eq!(dataset.read::<f64>().unwrap(), [1.0; 64]);
     assert_eq!(dataset.chunk_shape().unwrap(), None);
     assert!(dataset.filter_pipeline().unwrap().is_empty());
     assert!(matches!(

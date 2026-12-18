@@ -63,11 +63,11 @@ fn write_v18(path: &std::path::Path) {
     b.with_userblock(UserblockSize::MIN);
     b.set_attr("root_attr", AttrValue::AsciiString("r".into()));
     b.create_dataset("values")
-        .with_f64_data(&[1.0, 2.0, 3.0])
+        .with_data::<f64>(&[1.0, 2.0, 3.0])
         .set_attr("MATLAB_class", AttrValue::AsciiString("double".into()));
     let mut g = b.create_group("grp");
     g.set_attr("tag", AttrValue::I64(7));
-    g.create_dataset("inner").with_i32_data(&[7, 8]);
+    g.create_dataset("inner").with_data::<i32>(&[7, 8]);
     let g = g.finish();
     b.add_group(g);
     b.write(path).unwrap();
@@ -123,9 +123,10 @@ fn c_writes_into_a_1_8_format_file() {
     let path = dir.path().join("v18_rw.h5");
     let mut b = FileBuilder::new();
     b.with_libver_bounds(LibVer::Earliest, LibVer::V18);
-    b.create_dataset("values").with_f64_data(&[1.0, 2.0, 3.0]);
+    b.create_dataset("values")
+        .with_data::<f64>(&[1.0, 2.0, 3.0]);
     let mut g = b.create_group("grp");
-    g.create_dataset("inner").with_i32_data(&[7, 8]);
+    g.create_dataset("inner").with_data::<i32>(&[7, 8]);
     let g = g.finish();
     b.add_group(g);
     b.write(&path).unwrap();
@@ -152,15 +153,15 @@ fn c_writes_into_a_1_8_format_file() {
     let f = File::open(&path).unwrap();
     assert_eq!(f.libver_bound(), LibVer::V18);
     assert_eq!(
-        f.dataset("added").unwrap().read_i32().unwrap(),
+        f.dataset("added").unwrap().read::<i32>().unwrap(),
         vec![4, 5, 6]
     );
     assert_eq!(
-        f.dataset("values").unwrap().read_f64().unwrap(),
+        f.dataset("values").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0]
     );
     assert_eq!(
-        f.dataset("grp/added_inner").unwrap().read_f64().unwrap(),
+        f.dataset("grp/added_inner").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5]
     );
 }
@@ -185,7 +186,7 @@ fn an_edit_session_keeps_a_1_8_file_in_the_1_8_format() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("flat", |d| {
-                d.with_i32_data(&[1, 2, 3]);
+                d.with_data::<i32>(&[1, 2, 3]);
             })
             .unwrap();
         s.dataset("values")
@@ -207,7 +208,7 @@ fn an_edit_session_keeps_a_1_8_file_in_the_1_8_format() {
     let f = File::open(&path).unwrap();
     assert_eq!(f.libver_bound(), LibVer::V18, "the file stayed 1.8");
     assert_eq!(
-        f.dataset("flat").unwrap().read_i32().unwrap(),
+        f.dataset("flat").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     drop(f);
@@ -238,7 +239,8 @@ fn c_reads_a_file_written_at_a_lower_bound_of_latest() {
     let mut b = FileBuilder::new();
     b.with_libver_bounds(LibVer::LATEST, LibVer::LATEST);
     b.set_attr("root_attr", AttrValue::AsciiString("r".into()));
-    b.create_dataset("values").with_f64_data(&[1.0, 2.0, 3.0]);
+    b.create_dataset("values")
+        .with_data::<f64>(&[1.0, 2.0, 3.0]);
     b.write(&via_builder).unwrap();
 
     let via_properties = dir.path().join("latest_created.h5");
@@ -251,7 +253,7 @@ fn c_reads_a_file_written_at_a_lower_bound_of_latest() {
         .expect("a lower bound of LATEST is satisfied by the 1.10 format");
         f.root()
             .create_dataset("values", |d| {
-                d.with_f64_data(&[1.0, 2.0, 3.0]);
+                d.with_data::<f64>(&[1.0, 2.0, 3.0]);
             })
             .unwrap();
         f.root()
@@ -395,7 +397,7 @@ impl OverwrittenValues {
             .unwrap()
             .write_staged(|dataset| {
                 match self {
-                    Self::Integer => dataset.with_i32_data(&Self::integers()),
+                    Self::Integer => dataset.with_data::<i32>(&Self::integers()),
                     Self::VariableLengthString => dataset.with_vlen_strings(&Self::STRINGS),
                 };
             })
@@ -436,7 +438,7 @@ fn userblock_sizes_roundtrip_through_both_libraries(#[case] raw_size: u64) {
     if size != UserblockSize::NONE {
         builder.with_userblock_content(b"wrapper");
     }
-    builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
     builder.write(&pure_path).unwrap();
     let c_file = libhdf5::File::open(&pure_path).unwrap();
     assert_eq!(c_file.userblock(), size.get());
@@ -464,7 +466,7 @@ fn userblock_sizes_roundtrip_through_both_libraries(#[case] raw_size: u64) {
     let file = File::open(&c_path).unwrap();
     assert_eq!(file.superblock().base_address().get(), size.get());
     assert_eq!(
-        file.dataset("data").unwrap().read_i32().unwrap(),
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
 }

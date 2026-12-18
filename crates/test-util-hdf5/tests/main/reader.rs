@@ -20,7 +20,7 @@ fn an_opened_image_reads_back_with_its_access_properties(
         .unwrap();
     assert_eq!(file.access_properties(), properties);
     assert_eq!(
-        file.dataset("data").unwrap().read_f64().unwrap(),
+        file.dataset("data").unwrap().read::<f64>().unwrap(),
         [1.0, 2.0, 3.0]
     );
     file.close().unwrap();

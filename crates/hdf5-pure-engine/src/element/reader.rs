@@ -99,7 +99,7 @@ impl Dataset {
     /// let mut builder = FileBuilder::new();
     /// builder
     ///     .create_dataset("grid")
-    ///     .with_f64_data(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0])
+    ///     .with_data(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0])
     ///     .with_shape(&[3, 4]);
     /// let file = File::from_bytes(builder.finish()?)?;
     /// let dataset = file.dataset("grid")?;
@@ -161,7 +161,7 @@ impl Dataset {
     /// let mut builder = FileBuilder::new();
     /// builder
     ///     .create_dataset("rows")
-    ///     .with_u32_data(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    ///     .with_data(&[0u32, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
     ///     .with_shape(&[3, 4]);
     /// let file = File::from_bytes(builder.finish()?)?;
     /// let dataset = file.dataset("rows")?;
@@ -197,8 +197,8 @@ impl Dataset {
     /// use hdf5_pure_engine::{File, FileBuilder};
     ///
     /// let mut fb = FileBuilder::new();
-    /// fb.create_dataset("with").with_f64_data(&[1.0]).with_fill_value(9.5_f64);
-    /// fb.create_dataset("without").with_f64_data(&[1.0]);
+    /// fb.create_dataset("with").with_data(&[1.0]).with_fill_value(9.5_f64);
+    /// fb.create_dataset("without").with_data(&[1.0]);
     /// let file = File::from_bytes(fb.finish().unwrap()).unwrap();
     ///
     /// assert_eq!(file.dataset("with").unwrap().fill_value::<f64>().unwrap(), Some(9.5));

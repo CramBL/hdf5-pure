@@ -16,12 +16,12 @@ fn native_reader_observes_both_chunked_datasets() {
     let mut writer = FileWriter::new();
     writer
         .create_dataset("a")
-        .with_f64_data(&first)
+        .with_data::<f64>(&first)
         .with_shape(&[50])
         .with_chunks(&[25]);
     writer
         .create_dataset("b")
-        .with_f64_data(&second)
+        .with_data::<f64>(&second)
         .with_shape(&[30])
         .with_chunks(&[10]);
     std::fs::write(&path, writer.finish().unwrap()).unwrap();
@@ -50,7 +50,7 @@ fn native_reader_observes_chunked_values_and_string_attribute() {
     let mut writer = FileWriter::new();
     writer
         .create_dataset("data")
-        .with_f64_data(&expected)
+        .with_data::<f64>(&expected)
         .with_shape(&[50])
         .with_chunks(&[25])
         .set_attr("units", AttrValue::String("meters".to_owned()));

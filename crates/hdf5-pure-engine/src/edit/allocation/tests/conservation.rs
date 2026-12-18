@@ -155,7 +155,7 @@ fn repeated_interrupted_appends_reuse_the_surviving_unique_interval(
         let before = fs::read(&path).unwrap();
         let reader = File::open(&path).unwrap();
         assert_eq!(
-            reader.dataset("d").unwrap().read_i32().unwrap(),
+            reader.dataset("d").unwrap().read::<i32>().unwrap(),
             observation.values
         );
         drop(reader);
@@ -240,7 +240,7 @@ fn readable_file_controls_reject_lost_unused_or_free_live_storage(#[case] contro
     assert_eq!(conflicting, Coverage::new([changed]));
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         before.values
     );
     drop(file);
@@ -963,7 +963,7 @@ impl Observation {
             }
         }
         let dataset = file.dataset("d").unwrap();
-        let values = dataset.read_i32().unwrap();
+        let values = dataset.read::<i32>().unwrap();
         assert_eq!(
             values,
             (0..values.len())
@@ -991,7 +991,7 @@ impl Observation {
                 .map(|(_, address, size, _)| Fact::new(AllocationKind::Payload, *address, *size)),
         );
         assert_eq!(
-            file.dataset("ceiling").unwrap().read_u8().unwrap(),
+            file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
             [9; CEILING]
         );
         let mut raw_live = live.iter().map(|fact| fact.range).collect::<Vec<_>>();
@@ -1175,7 +1175,7 @@ fn pure_fixture_with_threshold(
     } else {
         builder
             .create_dataset("d")
-            .with_i32_data(&(0..i32::try_from(CHUNK).unwrap()).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..i32::try_from(CHUNK).unwrap()).collect::<Vec<_>>())
     };
     configure(target);
     target
@@ -1183,10 +1183,10 @@ fn pure_fixture_with_threshold(
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
-        .with_u8_data(&vec![7; HOLE]);
+        .with_data::<u8>(&vec![7; HOLE]);
     builder
         .create_dataset("ceiling")
-        .with_u8_data(&[9; CEILING]);
+        .with_data::<u8>(&[9; CEILING]);
     builder.write(path).unwrap();
     let file = File::open(path).unwrap();
     let DataLayout::Contiguous {

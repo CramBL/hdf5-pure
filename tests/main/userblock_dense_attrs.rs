@@ -38,7 +38,9 @@ fn write_source(path: &std::path::Path) {
     builder.with_userblock(UserblockSize::try_from(USERBLOCK).unwrap());
     builder.set_attr("big", one_big());
     {
-        let dataset = builder.create_dataset("payload").with_f64_data(&[1.5, 2.5]);
+        let dataset = builder
+            .create_dataset("payload")
+            .with_data::<f64>(&[1.5, 2.5]);
         for (name, value) in many() {
             dataset.set_attr(&name, AttrValue::I64(value));
         }
@@ -48,7 +50,7 @@ fn write_source(path: &std::path::Path) {
         for (name, value) in many() {
             group.set_attr(&name, AttrValue::I64(value));
         }
-        group.create_dataset("inner").with_i32_data(&[7, 8]);
+        group.create_dataset("inner").with_data::<i32>(&[7, 8]);
         builder.add_group(group.finish());
     }
     builder.write(path).unwrap();
@@ -147,7 +149,7 @@ fn same_file_copy_reproduces_dense_attributes_past_a_userblock() {
         .collect();
     assert_eq!(got, expected);
     assert_eq!(
-        file.dataset("payload_copy").unwrap().read_f64().unwrap(),
+        file.dataset("payload_copy").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5]
     );
 }
@@ -165,7 +167,7 @@ fn cross_file_copy_still_refuses_a_userblock_source() {
     write_source(&src);
     {
         let mut builder = FileBuilder::new();
-        builder.create_dataset("keep").with_f64_data(&[0.0]);
+        builder.create_dataset("keep").with_data::<f64>(&[0.0]);
         builder.write(&dst).unwrap();
     }
 

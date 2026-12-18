@@ -32,7 +32,7 @@ fn userblock_chunked_add_roundtrip() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     b.create_dataset("contig")
-        .with_f64_data(&[1.0, 2.0, 3.0, 4.0]);
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
     let userblock = userblock::write(&path, b, UB, MARKER);
 
     let added: Vec<f64> = (0..1000).map(|i| (i % 13) as f64 * 0.25).collect();
@@ -40,7 +40,7 @@ fn userblock_chunked_add_roundtrip() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("chunked", |b| {
-                b.with_f64_data(&added)
+                b.with_data::<f64>(&added)
                     .with_shape(&[1000])
                     .with_chunks(&[64])
                     .with_deflate(DeflateLevel::Six);
@@ -50,9 +50,12 @@ fn userblock_chunked_add_roundtrip() {
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("chunked").unwrap().read_f64().unwrap(), added);
     assert_eq!(
-        file.dataset("contig").unwrap().read_f64().unwrap(),
+        file.dataset("chunked").unwrap().read::<f64>().unwrap(),
+        added
+    );
+    assert_eq!(
+        file.dataset("contig").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     userblock.assert_unchanged(&path);
@@ -68,7 +71,7 @@ fn userblock_chunked_unfiltered_inplace_overwrite() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     b.create_dataset("c")
-        .with_f64_data(&original)
+        .with_data::<f64>(&original)
         .with_shape(&[200])
         .with_chunks(&[32]);
     let userblock = userblock::write(&path, b, UB, MARKER);
@@ -80,7 +83,7 @@ fn userblock_chunked_unfiltered_inplace_overwrite() {
         s.dataset("c")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&updated);
+                b.with_data::<f64>(&updated);
             })
             .unwrap();
         s.commit().unwrap();
@@ -96,7 +99,7 @@ fn userblock_chunked_unfiltered_inplace_overwrite() {
             .unwrap()
             .dataset("c")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         updated
     );
@@ -117,7 +120,7 @@ fn userblock_chunked_shrinking_inplace_overwrite() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     b.create_dataset("c")
-        .with_f64_data(&original)
+        .with_data::<f64>(&original)
         .with_shape(&[400])
         .with_chunks(&[40])
         .with_deflate(DeflateLevel::Six);
@@ -130,7 +133,7 @@ fn userblock_chunked_shrinking_inplace_overwrite() {
         s.dataset("c")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&updated);
+                b.with_data::<f64>(&updated);
             })
             .unwrap();
         s.commit().unwrap();
@@ -146,7 +149,7 @@ fn userblock_chunked_shrinking_inplace_overwrite() {
             .unwrap()
             .dataset("c")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         updated
     );
@@ -167,7 +170,7 @@ fn real_mat_add_chunked_dataset_preserves_userblock() {
         .unwrap()
         .dataset("string_scalar")
         .unwrap()
-        .read_u32()
+        .read::<u32>()
         .unwrap();
 
     let added: Vec<f64> = (0..600).map(|i| (i % 17) as f64 * 0.5).collect();
@@ -175,7 +178,7 @@ fn real_mat_add_chunked_dataset_preserves_userblock() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("hdf5_pure_chunk_probe", |b| {
-                b.with_f64_data(&added)
+                b.with_data::<f64>(&added)
                     .with_shape(&[600])
                     .with_chunks(&[64])
                     .with_deflate(DeflateLevel::Six);
@@ -188,12 +191,15 @@ fn real_mat_add_chunked_dataset_preserves_userblock() {
     assert_eq!(
         file.dataset("hdf5_pure_chunk_probe")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         added
     );
     assert_eq!(
-        file.dataset("string_scalar").unwrap().read_u32().unwrap(),
+        file.dataset("string_scalar")
+            .unwrap()
+            .read::<u32>()
+            .unwrap(),
         before
     );
     assert_eq!(
@@ -212,7 +218,7 @@ fn userblock_extensible_array_add_and_overwrite_roundtrip() {
     let path = temp::temp_path("hdf5_pure_ub_ea.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
-    b.create_dataset("keep").with_i32_data(&[7, 8, 9]);
+    b.create_dataset("keep").with_data::<i32>(&[7, 8, 9]);
     let userblock = userblock::write(&path, b, UB, MARKER);
 
     let added: Vec<f64> = (0..500).map(|i| (i as f64).sin() * 1e3).collect();
@@ -220,7 +226,7 @@ fn userblock_extensible_array_add_and_overwrite_roundtrip() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("ea", |b| {
-                b.with_f64_data(&added)
+                b.with_data::<f64>(&added)
                     .with_shape(&[500])
                     .with_chunks(&[40])
                     .with_maxshape(&[MaxExtent::unlimited()])
@@ -234,7 +240,7 @@ fn userblock_extensible_array_add_and_overwrite_roundtrip() {
             .unwrap()
             .dataset("ea")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         added
     );
@@ -247,16 +253,16 @@ fn userblock_extensible_array_add_and_overwrite_roundtrip() {
         s.dataset("ea")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&updated);
+                b.with_data::<f64>(&updated);
             })
             .unwrap();
         s.commit().unwrap();
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("ea").unwrap().read_f64().unwrap(), updated);
+    assert_eq!(file.dataset("ea").unwrap().read::<f64>().unwrap(), updated);
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![7, 8, 9]
     );
     userblock.assert_unchanged(&path);
@@ -277,7 +283,7 @@ fn userblock_single_chunk_index_add_and_overwrite() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("sc", |b| {
-                b.with_f64_data(&added)
+                b.with_data::<f64>(&added)
                     .with_shape(&[50])
                     .with_chunks(&[50])
                     .with_deflate(DeflateLevel::Six);
@@ -290,7 +296,7 @@ fn userblock_single_chunk_index_add_and_overwrite() {
             .unwrap()
             .dataset("sc")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         added
     );
@@ -301,13 +307,13 @@ fn userblock_single_chunk_index_add_and_overwrite() {
         s.dataset("sc")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&updated);
+                b.with_data::<f64>(&updated);
             })
             .unwrap();
         s.commit().unwrap();
     }
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("sc").unwrap().read_f64().unwrap(), updated);
+    assert_eq!(file.dataset("sc").unwrap().read::<f64>().unwrap(), updated);
     userblock.assert_unchanged(&path);
 }
 
@@ -322,9 +328,9 @@ fn userblock_chunked_relocating_overwrite_roundtrip() {
     let original = vec![7.0f64; 500];
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
-    b.create_dataset("keep").with_i32_data(&[11, 22, 33]);
+    b.create_dataset("keep").with_data::<i32>(&[11, 22, 33]);
     b.create_dataset("c")
-        .with_f64_data(&original)
+        .with_data::<f64>(&original)
         .with_shape(&[500])
         .with_chunks(&[50])
         .with_deflate(DeflateLevel::Six);
@@ -336,16 +342,16 @@ fn userblock_chunked_relocating_overwrite_roundtrip() {
         s.dataset("c")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&updated);
+                b.with_data::<f64>(&updated);
             })
             .unwrap();
         s.commit().unwrap();
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("c").unwrap().read_f64().unwrap(), updated);
+    assert_eq!(file.dataset("c").unwrap().read::<f64>().unwrap(), updated);
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![11, 22, 33]
     );
     userblock.assert_unchanged(&path);
@@ -365,12 +371,12 @@ fn userblock_chunked_add_reuses_a_freed_chunk_hole() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     b.create_dataset("victim")
-        .with_f64_data(&victim)
+        .with_data::<f64>(&victim)
         .with_shape(&[2048])
         .with_chunks(&[256]);
     // Above the victim, so the delete leaves an interior hole rather than a
     // trailing run the commit would truncate away.
-    b.create_dataset("ceiling").with_i32_data(&[11, 22, 33]);
+    b.create_dataset("ceiling").with_data::<i32>(&[11, 22, 33]);
     let userblock = userblock::write(&path, b, UB, MARKER);
     let len_start = std::fs::metadata(&path).unwrap().len();
 
@@ -381,7 +387,7 @@ fn userblock_chunked_add_reuses_a_freed_chunk_hole() {
         s.commit().unwrap();
         s.root()
             .create_dataset("fresh", |b| {
-                b.with_f64_data(&replacement)
+                b.with_data::<f64>(&replacement)
                     .with_shape(&[2048])
                     .with_chunks(&[256]);
             })
@@ -397,11 +403,11 @@ fn userblock_chunked_add_reuses_a_freed_chunk_hole() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("fresh").unwrap().read_f64().unwrap(),
+        file.dataset("fresh").unwrap().read::<f64>().unwrap(),
         replacement
     );
     assert_eq!(
-        file.dataset("ceiling").unwrap().read_i32().unwrap(),
+        file.dataset("ceiling").unwrap().read::<i32>().unwrap(),
         vec![11, 22, 33]
     );
     test_util_hdf5::assertion::path_not_found(file.dataset("victim").unwrap_err(), "victim");
@@ -427,9 +433,9 @@ fn userblock_chunked_overwrite_reuses_reclaimed_space() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     b.create_dataset("keep")
-        .with_f64_data(&[1.0, 2.0, 3.0, 4.0, 5.0]);
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0, 5.0]);
     b.create_dataset("c")
-        .with_f64_data(&original)
+        .with_data::<f64>(&original)
         .with_shape(&[1200])
         .with_chunks(&[60])
         .with_deflate(DeflateLevel::Six);
@@ -445,7 +451,7 @@ fn userblock_chunked_overwrite_reuses_reclaimed_space() {
         s.dataset("c")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&updated);
+                b.with_data::<f64>(&updated);
             })
             .unwrap();
         s.commit().unwrap();
@@ -453,7 +459,7 @@ fn userblock_chunked_overwrite_reuses_reclaimed_space() {
         // Commit 2: add a small contiguous dataset that fits the reclaimed hole.
         s.root()
             .create_dataset("reuse", |b| {
-                b.with_f64_data(&reuse);
+                b.with_data::<f64>(&reuse);
             })
             .unwrap();
         s.commit().unwrap();
@@ -469,10 +475,10 @@ fn userblock_chunked_overwrite_reuses_reclaimed_space() {
     );
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("c").unwrap().read_f64().unwrap(), updated);
-    assert_eq!(file.dataset("reuse").unwrap().read_f64().unwrap(), reuse);
+    assert_eq!(file.dataset("c").unwrap().read::<f64>().unwrap(), updated);
+    assert_eq!(file.dataset("reuse").unwrap().read::<f64>().unwrap(), reuse);
     assert_eq!(
-        file.dataset("keep").unwrap().read_f64().unwrap(),
+        file.dataset("keep").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0, 5.0]
     );
     userblock.assert_unchanged(&path);

@@ -282,7 +282,7 @@ pub(super) fn run(
         [u64::try_from(initial).unwrap()]
     );
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         before.values
     );
 
@@ -304,7 +304,7 @@ pub(super) fn run(
     inspect(&fs::read(path).unwrap(), completed_length);
     let file = File::open_rw_with_options(path, properties).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         values(0, completed_length)
     );
     writer.fail(&file, completed_length);
@@ -355,7 +355,9 @@ fn fixture(path: &Path, paged: bool, deferred: bool, encoding: Encoding) {
             .create_dataset("d")
             .with_unallocated_storage(Datatype::i32(), &[0])
     } else {
-        builder.create_dataset("d").with_i32_data(&values(0, CHUNK))
+        builder
+            .create_dataset("d")
+            .with_data::<i32>(&values(0, CHUNK))
     };
     target
         .with_chunks(&[u64::try_from(CHUNK).unwrap()])
@@ -371,7 +373,7 @@ fn fixture(path: &Path, paged: bool, deferred: bool, encoding: Encoding) {
     }
     builder
         .create_dataset("ceiling")
-        .with_u8_data(&[9; super::CEILING]);
+        .with_data::<u8>(&[9; super::CEILING]);
     builder.write(path).unwrap();
     if deferred {
         let mut bytes = fs::read(path).unwrap();

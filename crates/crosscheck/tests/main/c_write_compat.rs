@@ -27,9 +27,9 @@ fn c_library_adds_objects_to_our_file() {
 
     // hdf5-pure writes a root dataset and a subgroup holding a dataset.
     let mut b = FileBuilder::new();
-    b.create_dataset("root_ds").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("root_ds").with_data::<i32>(&[1, 2, 3]);
     let mut grp = b.create_group("grp");
-    grp.create_dataset("inner").with_i32_data(&[4, 5, 6]);
+    grp.create_dataset("inner").with_data::<i32>(&[4, 5, 6]);
     b.add_group(grp.finish());
     b.write(&path).unwrap();
 
@@ -56,21 +56,21 @@ fn c_library_adds_objects_to_our_file() {
     // hdf5-pure reads back every object: the originals and the C-added ones.
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("root_ds").unwrap().read_i32().unwrap(),
+        f.dataset("root_ds").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     assert_eq!(
-        f.dataset("grp/inner").unwrap().read_i32().unwrap(),
+        f.dataset("grp/inner").unwrap().read::<i32>().unwrap(),
         vec![4, 5, 6]
     );
     assert_eq!(
-        f.dataset("added_to_root").unwrap().read_i32().unwrap(),
+        f.dataset("added_to_root").unwrap().read::<i32>().unwrap(),
         vec![7, 8, 9]
     );
     assert_eq!(
         f.dataset("grp/added_to_subgroup")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![10, 11]
     );
@@ -85,7 +85,7 @@ fn c_library_writes_after_an_in_place_edit() {
     let path = dir.path().join("edited.h5");
 
     let mut b = FileBuilder::new();
-    b.create_dataset("a").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("a").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
     // Edit in place: adding a group rewrites the root group's object header (via
@@ -117,15 +117,18 @@ fn c_library_writes_after_an_in_place_edit() {
     }
 
     let f = File::open(&path).unwrap();
-    assert_eq!(f.dataset("a").unwrap().read_i32().unwrap(), vec![1, 2, 3]);
     assert_eq!(
-        f.dataset("c_after_edit").unwrap().read_i32().unwrap(),
+        f.dataset("a").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3]
+    );
+    assert_eq!(
+        f.dataset("c_after_edit").unwrap().read::<i32>().unwrap(),
         vec![42]
     );
     assert_eq!(
         f.dataset("edited_grp/c_in_edited")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![99]
     );
@@ -152,7 +155,7 @@ fn c_library_converts_our_large_group_to_dense() {
     let mut g = b.create_group("g");
     for i in 0..8 {
         g.create_dataset(format!("d{i}").as_str())
-            .with_i32_data(&[i]);
+            .with_data::<i32>(&[i]);
     }
     b.add_group(g.finish());
     b.write(&path).unwrap();
@@ -178,7 +181,7 @@ fn c_library_converts_our_large_group_to_dense() {
         assert_eq!(
             f.dataset(format!("g/d{i}").as_str())
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             vec![i],
             "link d{i} after C dense conversion"

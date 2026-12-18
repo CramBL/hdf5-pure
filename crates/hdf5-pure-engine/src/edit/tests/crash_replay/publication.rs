@@ -212,7 +212,7 @@ fn publication_writes_stay_complete_across_gather_pages(
     );
     let file = File::from_bytes(completed).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..WARMUP + ROUND).collect::<Vec<_>>()
     );
 }

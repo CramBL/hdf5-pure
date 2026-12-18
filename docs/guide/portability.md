@@ -32,7 +32,7 @@ suite. `just portability::test-wasm` executes it under Node, with the
 use hdf5_pure::FileBuilder;
 
 let mut builder = FileBuilder::new();
-builder.create_dataset("x").with_f64_data(&[1.0, 2.0]);
+builder.create_dataset("x").with_data(&[1.0, 2.0]);
 
 let bytes: Vec<u8> = builder.finish()?; // in memory, no filesystem
 # assert!(hdf5_pure::is_hdf5_bytes(&bytes));
@@ -43,12 +43,12 @@ Reading is symmetric:
 
 ```rust
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("x").with_f64_data(&[1.0, 2.0]);
+# builder.create_dataset("x").with_data(&[1.0, 2.0]);
 # let bytes = builder.finish()?;
 use hdf5_pure::File;
 
 let file = File::from_bytes(bytes)?;
-let values = file.dataset("x")?.read_f64()?;
+let values = file.dataset("x")?.read::<f64>()?;
 # assert_eq!(values, vec![1.0, 2.0]);
 # Ok::<(), hdf5_pure::Error>(())
 ```

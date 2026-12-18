@@ -270,7 +270,7 @@ fn file_with_huge_attributes(count: usize) -> Vec<u8> {
             crate::AttrValue::StringArray(vec![format!("{i:0700}"); 100]),
         );
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.finish().unwrap()
 }
 
@@ -281,7 +281,7 @@ fn file_with_managed_attributes(count: usize) -> Vec<u8> {
     for i in 0..count {
         builder.set_attr(&format!("a{i}"), crate::AttrValue::I64(i as i64));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.finish().unwrap()
 }
 

@@ -21,7 +21,7 @@ fn replaced_attributes_discard_unresolved_committed_paths(
     builder.set_attr_committed("replace", AttrValue::I32(7), "missing_type");
     builder.set_attr("last", AttrValue::I32(3));
     builder.set_attr("replace", value.clone());
-    let dataset = builder.create_dataset("data").with_i32_data(&[1]);
+    let dataset = builder.create_dataset("data").with_data::<i32>(&[1]);
     dataset.set_attr("first", AttrValue::VarLenString("preserved".into()));
     dataset.set_attr_committed("replace", AttrValue::I32(7), "missing_type");
     dataset.set_attr("last", AttrValue::I32(3));

@@ -210,7 +210,7 @@ fn attr_width(file: &File, dataset: &str, attr: &str) -> u32 {
 fn a_declared_attribute_width_round_trips_through_a_file() {
     let mut b = FileBuilder::new();
     b.create_dataset("reading")
-        .with_i32_data(&[1])
+        .with_data::<i32>(&[1])
         .set_attr("units", AttrValue::ascii_string_sized("ok", 64).unwrap())
         .set_attr(
             "labels",
@@ -239,7 +239,7 @@ fn a_declared_slot_keeps_its_width_when_it_is_rewritten() {
 
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_i32_data(&[1])
+        .with_data::<i32>(&[1])
         .set_attr("sized", AttrValue::ascii_string_sized("hello", 64).unwrap())
         .set_attr("plain", AttrValue::AsciiString("hello".into()));
     b.write(&path).unwrap();
@@ -287,7 +287,7 @@ fn a_slot_read_back_can_be_rewritten_without_measuring_it() {
     let path = dir.path().join("reuse.h5");
 
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1]).set_attr(
+    b.create_dataset("d").with_data::<i32>(&[1]).set_attr(
         "units",
         AttrValue::ascii_string_sized("metres", 32).unwrap(),
     );
@@ -328,7 +328,7 @@ fn a_group_attribute_keeps_a_declared_width_through_an_edit() {
 
     let mut b = FileBuilder::new();
     let mut g = b.create_group("run");
-    g.create_dataset("d").with_i32_data(&[1]);
+    g.create_dataset("d").with_data::<i32>(&[1]);
     b.add_group(g.finish());
     b.write(&path).unwrap();
 

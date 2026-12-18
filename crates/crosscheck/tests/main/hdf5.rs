@@ -39,7 +39,7 @@ fn crosscheck_f64_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&[1.0, 2.0, 3.0, 4.0, 5.0])
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0, 5.0])
         .with_shape(&[5]);
     builder.write(&path).unwrap();
 
@@ -57,7 +57,7 @@ fn crosscheck_f32_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f32_data(&[1.5f32, 2.5, 3.5]);
+        .with_data::<f32>(&[1.5f32, 2.5, 3.5]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -74,7 +74,7 @@ fn crosscheck_i8_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i8_data(&[-128, -1, 0, 1, 127]);
+        .with_data::<i8>(&[-128, -1, 0, 1, 127]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -91,7 +91,7 @@ fn crosscheck_i16_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i16_data(&[-32768, 0, 32767]);
+        .with_data::<i16>(&[-32768, 0, 32767]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -108,7 +108,7 @@ fn crosscheck_i32_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i32_data(&[-100, 0, 100, i32::MAX]);
+        .with_data::<i32>(&[-100, 0, 100, i32::MAX]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -125,7 +125,7 @@ fn crosscheck_i64_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i64_data(&[i64::MIN, 0, i64::MAX]);
+        .with_data::<i64>(&[i64::MIN, 0, i64::MAX]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -140,7 +140,9 @@ fn crosscheck_u8_dataset() {
     let path = dir.path().join("u8.h5");
 
     let mut builder = FileBuilder::new();
-    builder.create_dataset("data").with_u8_data(&[0, 128, 255]);
+    builder
+        .create_dataset("data")
+        .with_data::<u8>(&[0, 128, 255]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -157,7 +159,7 @@ fn crosscheck_u16_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_u16_data(&[0, 1000, 65535]);
+        .with_data::<u16>(&[0, 1000, 65535]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -174,7 +176,7 @@ fn crosscheck_u32_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_u32_data(&[0, 1_000_000, u32::MAX]);
+        .with_data::<u32>(&[0, 1_000_000, u32::MAX]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -191,7 +193,7 @@ fn crosscheck_u64_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_u64_data(&[0, 1, u64::MAX]);
+        .with_data::<u64>(&[0, 1, u64::MAX]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -213,7 +215,7 @@ fn crosscheck_2d_f64_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("matrix")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[2, 3]);
     builder.write(&path).unwrap();
 
@@ -235,9 +237,11 @@ fn crosscheck_multiple_datasets() {
     let path = dir.path().join("multi.h5");
 
     let mut builder = FileBuilder::new();
-    builder.create_dataset("x").with_f64_data(&[1.0, 2.0, 3.0]);
-    builder.create_dataset("y").with_i32_data(&[10, 20, 30]);
-    builder.create_dataset("z").with_u8_data(&[0xFF, 0x00]);
+    builder
+        .create_dataset("x")
+        .with_data::<f64>(&[1.0, 2.0, 3.0]);
+    builder.create_dataset("y").with_data::<i32>(&[10, 20, 30]);
+    builder.create_dataset("z").with_data::<u8>(&[0xFF, 0x00]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -264,7 +268,7 @@ fn crosscheck_group_with_dataset() {
     let mut builder = FileBuilder::new();
     let mut grp = builder.create_group("sensors");
     grp.create_dataset("temperature")
-        .with_f64_data(&[20.5, 21.0, 22.3]);
+        .with_data::<f64>(&[20.5, 21.0, 22.3]);
     builder.add_group(grp.finish());
     builder.write(&path).unwrap();
 
@@ -285,12 +289,12 @@ fn crosscheck_nested_groups() {
 
     let mut builder = FileBuilder::new();
     let mut outer = builder.create_group("outer");
-    outer.create_dataset("outer_data").with_f64_data(&[1.0]);
+    outer.create_dataset("outer_data").with_data::<f64>(&[1.0]);
 
     let mut inner = outer.create_group("inner");
     inner
         .create_dataset("inner_data")
-        .with_f64_data(&[2.0, 3.0]);
+        .with_data::<f64>(&[2.0, 3.0]);
     outer.add_group(inner.finish());
     builder.add_group(outer.finish());
     builder.write(&path).unwrap();
@@ -333,7 +337,7 @@ fn crosscheck_f64_attribute() {
 
     let mut builder = FileBuilder::new();
     builder.set_attr("scale", AttrValue::F64(0.5));
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -349,7 +353,7 @@ fn crosscheck_i64_attribute() {
 
     let mut builder = FileBuilder::new();
     builder.set_attr("version", AttrValue::I64(42));
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -365,7 +369,7 @@ fn crosscheck_i32_attribute() {
 
     let mut builder = FileBuilder::new();
     builder.set_attr("MATLAB_int_decode", AttrValue::I32(1));
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -381,7 +385,7 @@ fn crosscheck_u32_attribute() {
 
     let mut builder = FileBuilder::new();
     builder.set_attr("MATLAB_empty", AttrValue::U32(1));
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -397,7 +401,7 @@ fn crosscheck_string_attribute() {
 
     let mut builder = FileBuilder::new();
     builder.set_attr("description", AttrValue::String("test data".into()));
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -425,7 +429,7 @@ fn crosscheck_ascii_string_attribute() {
 
     let mut builder = FileBuilder::new();
     builder.set_attr("MATLAB_class", AttrValue::AsciiString("double".into()));
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -451,7 +455,7 @@ fn crosscheck_dataset_attributes() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&[1.0, 2.0])
+        .with_data::<f64>(&[1.0, 2.0])
         .set_attr("unit", AttrValue::String("m/s".into()))
         .set_attr("scale", AttrValue::F64(0.001));
     builder.write(&path).unwrap();
@@ -485,7 +489,7 @@ fn crosscheck_group_attributes() {
     let mut builder = FileBuilder::new();
     let mut grp = builder.create_group("sensors");
     grp.set_attr("location", AttrValue::String("lab".into()));
-    grp.create_dataset("temp").with_f64_data(&[20.0]);
+    grp.create_dataset("temp").with_data::<f64>(&[20.0]);
     builder.add_group(grp.finish());
     builder.write(&path).unwrap();
 
@@ -518,7 +522,7 @@ fn crosscheck_userblock() {
     builder.with_userblock(UserblockSize::MIN);
     builder
         .create_dataset("data")
-        .with_f64_data(&[1.0, 2.0, 3.0]);
+        .with_data::<f64>(&[1.0, 2.0, 3.0]);
     let mut bytes = builder.finish().unwrap();
 
     // Write MATLAB-style header into userblock
@@ -545,7 +549,7 @@ fn crosscheck_chunked_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_chunks(&[25]);
     builder.write(&path).unwrap();
 
@@ -571,7 +575,7 @@ fn crosscheck_paged_fixed_array() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[n as u64])
         .with_chunks(&[1]);
     builder.write(&path).unwrap();
@@ -597,7 +601,7 @@ fn crosscheck_paged_fixed_array_deflate() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[n as u64])
         .with_chunks(&[1])
         .with_deflate(DeflateLevel::Four);
@@ -638,7 +642,7 @@ fn crosscheck_read_paged_fixed_array_from_c_lib() {
     let bytes = std::fs::read(&path).unwrap();
     let file = hdf5_pure::File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
-    let values = ds.read_f64().unwrap();
+    let values = ds.read::<f64>().unwrap();
     assert_eq!(values.len(), n);
     for (i, &v) in values.iter().enumerate() {
         assert!((v - i as f64 * 0.25).abs() < 1e-10);
@@ -674,7 +678,7 @@ fn crosscheck_read_paged_fixed_array_with_uninitialized_page() {
     let bytes = std::fs::read(&path).unwrap();
     let file = hdf5_pure::File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
-    let values = ds.read_f64().unwrap();
+    let values = ds.read::<f64>().unwrap();
     assert_eq!(values.len(), n);
     for (i, &v) in values.iter().enumerate() {
         let expected = if i < written { (i + 1) as f64 } else { 0.0 };
@@ -694,7 +698,7 @@ fn crosscheck_deflate_compressed() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_chunks(&[50])
         .with_deflate(DeflateLevel::Six);
     builder.write(&path).unwrap();
@@ -717,7 +721,7 @@ fn crosscheck_shuffle_deflate() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_chunks(&[25])
         .with_shuffle()
         .with_deflate(DeflateLevel::Four);
@@ -741,7 +745,7 @@ fn crosscheck_fletcher32_all_ones_written_by_pure_read_by_c() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i32_data(&data)
+        .with_data::<i32>(&data)
         .with_chunks(&[64])
         .with_fletcher32();
     builder.write(&path).unwrap();
@@ -774,7 +778,7 @@ fn crosscheck_fletcher32_all_ones_written_by_c_read_by_pure() {
     let bytes = std::fs::read(&path).unwrap();
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), data);
+    assert_eq!(ds.read::<i32>().unwrap(), data);
 }
 
 // ---------------------------------------------------------------------------
@@ -1116,7 +1120,7 @@ fn crosscheck_large_dataset() {
     let data: Vec<f64> = (0..n).map(|i| i as f64).collect();
 
     let mut builder = FileBuilder::new();
-    builder.create_dataset("big").with_f64_data(&data);
+    builder.create_dataset("big").with_data::<f64>(&data);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -1158,7 +1162,7 @@ fn crosscheck_varlen_ascii_array_attr() {
         "MATLAB_fields",
         AttrValue::VarLenAsciiCharArray(vec!["x".into(), "y".into(), "velocity".into()]),
     );
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     // C library should be able to open and read the VL attribute
@@ -1192,7 +1196,7 @@ fn crosscheck_varlen_ascii_array_attr_in_dense_storage() {
     for i in 0..12 {
         builder.set_attr(&format!("filler_{i}"), AttrValue::I64(i));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -1213,7 +1217,7 @@ fn crosscheck_dense_attributes_past_a_userblock() {
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::MIN);
     let ds = builder.create_dataset("data");
-    ds.with_f64_data(&[1.0, 2.0]);
+    ds.with_data::<f64>(&[1.0, 2.0]);
     for i in 0..12 {
         ds.set_attr(&format!("attr_{i:02}"), AttrValue::I64(100 + i));
     }
@@ -1239,7 +1243,7 @@ fn crosscheck_dense_attributes() {
 
     let mut builder = FileBuilder::new();
     let ds = builder.create_dataset("data");
-    ds.with_f64_data(&[1.0, 2.0, 3.0]);
+    ds.with_data::<f64>(&[1.0, 2.0, 3.0]);
     for i in 0..20 {
         ds.set_attr(&format!("attr_{i:03}"), AttrValue::F64(i as f64 * 1.5));
     }
@@ -1299,7 +1303,7 @@ fn crosscheck_matlab_empty_shape_marker() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_u64_data(&shape_data)
+        .with_data::<u64>(&shape_data)
         .set_attr("MATLAB_class", AttrValue::AsciiString("double".into()))
         .set_attr("MATLAB_empty", AttrValue::U32(1));
     builder.write(&path).unwrap();
@@ -1401,7 +1405,7 @@ fn crosscheck_varlen_ascii_array_encoding_vs_metno() {
         "MATLAB_fields",
         AttrValue::VarLenAsciiCharArray(fields.clone()),
     );
-    builder.create_dataset("dummy").with_f64_data(&[1.0]);
+    builder.create_dataset("dummy").with_data::<f64>(&[1.0]);
     builder.write(&forge_path).unwrap();
 
     // --- Verify raw bytes: GCOL present and well-formed ---
@@ -1507,8 +1511,8 @@ fn crosscheck_userblock_all_address_types() {
     // Nested group with its own VL attribute (its strings share the root's GCOL)
     let mut grp = builder.create_group("inner");
     grp.create_dataset("vals")
-        .with_f64_data(&[10.0, 20.0, 30.0]);
-    grp.create_dataset("ids").with_i32_data(&[1, 2, 3]);
+        .with_data::<f64>(&[10.0, 20.0, 30.0]);
+    grp.create_dataset("ids").with_data::<i32>(&[1, 2, 3]);
     grp.set_attr(
         "MATLAB_fields",
         AttrValue::VarLenAsciiCharArray(vec!["vals".into(), "ids".into()]),
@@ -1516,8 +1520,10 @@ fn crosscheck_userblock_all_address_types() {
     builder.add_group(grp.finish());
 
     // Root contiguous dataset (data address must be relative to base)
-    builder.create_dataset("alpha").with_f64_data(&[1.0, 2.0]);
-    builder.create_dataset("beta").with_i32_data(&[42]);
+    builder
+        .create_dataset("alpha")
+        .with_data::<f64>(&[1.0, 2.0]);
+    builder.create_dataset("beta").with_data::<i32>(&[42]);
 
     // Reference dataset (resolved addresses must be relative to base)
     builder
@@ -1629,10 +1635,13 @@ fn crosscheck_long_ascii_class_attr() {
     let path = dir.path().join("long_class.h5");
 
     let mut builder = FileBuilder::new();
-    builder.create_dataset("x").with_f64_data(&[1.0]).set_attr(
-        "MATLAB_class",
-        AttrValue::AsciiString("canonical empty".into()),
-    );
+    builder
+        .create_dataset("x")
+        .with_data::<f64>(&[1.0])
+        .set_attr(
+            "MATLAB_class",
+            AttrValue::AsciiString("canonical empty".into()),
+        );
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -1662,10 +1671,10 @@ fn crosscheck_matlab_struct_pattern() {
     let mut g = builder.create_group("mystruct");
     g.set_attr("MATLAB_class", AttrValue::AsciiString("struct".into()));
     g.create_dataset("field1")
-        .with_f64_data(&[1.0])
+        .with_data::<f64>(&[1.0])
         .set_attr("MATLAB_class", AttrValue::AsciiString("double".into()));
     g.create_dataset("field2")
-        .with_i32_data(&[10, 20])
+        .with_data::<i32>(&[10, 20])
         .set_attr("MATLAB_class", AttrValue::AsciiString("int32".into()));
     g.set_attr(
         "MATLAB_fields",
@@ -1723,8 +1732,8 @@ fn crosscheck_matlab_cell_array() {
 
     let mut builder = FileBuilder::new();
     let mut refs_group = builder.create_group("#refs#");
-    refs_group.create_dataset("ref_0").with_f64_data(&[1.0]);
-    refs_group.create_dataset("ref_1").with_i32_data(&[42]);
+    refs_group.create_dataset("ref_0").with_data::<f64>(&[1.0]);
+    refs_group.create_dataset("ref_1").with_data::<i32>(&[42]);
     builder.add_group(refs_group.finish());
 
     builder
@@ -1772,7 +1781,7 @@ fn crosscheck_matlab_userblock_header() {
 
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::MIN);
-    builder.create_dataset("data").with_f64_data(&[3.14]);
+    builder.create_dataset("data").with_data::<f64>(&[3.14]);
     let mut bytes = builder.finish().unwrap();
 
     // Write MATLAB "IM" marker at offsets 126-127
@@ -1822,7 +1831,7 @@ fn crosscheck_read_scale_offset_int_from_c_lib() {
     let bytes = std::fs::read(&path).unwrap();
     let file = hdf5_pure::File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), data);
+    assert_eq!(ds.read::<i32>().unwrap(), data);
 }
 
 #[test]
@@ -1851,7 +1860,7 @@ fn crosscheck_read_scale_offset_float_from_c_lib() {
     let bytes = std::fs::read(&path).unwrap();
     let file = hdf5_pure::File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
-    let got = ds.read_f64().unwrap();
+    let got = ds.read::<f64>().unwrap();
     let tol = 0.5 * 10f64.powi(-(decimals as i32));
     assert_eq!(got.len(), n);
     for (g, w) in got.iter().zip(data.iter()) {
@@ -1870,7 +1879,7 @@ fn crosscheck_scale_offset_int_compressed() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i32_data(&data)
+        .with_data::<i32>(&data)
         .with_shape(&[n as u64])
         .with_chunks(&[40])
         .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0));
@@ -1895,7 +1904,7 @@ fn crosscheck_scale_offset_float_dscale() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[n as u64])
         .with_chunks(&[50])
         .with_scale_offset(hdf5_pure::ScaleOffset::FloatDScale(decimals));
@@ -1922,7 +1931,7 @@ fn crosscheck_scale_offset_then_deflate() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i32_data(&data)
+        .with_data::<i32>(&data)
         .with_shape(&[n as u64])
         .with_chunks(&[64])
         .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0))
@@ -2023,7 +2032,7 @@ fn an_empty_string_attribute_does_not_hide_its_neighbours() {
     builder.set_attr("empty_ascii", AttrValue::AsciiString(String::new()));
     builder.set_attr("all_empty", AttrValue::StringArray(vec![String::new(); 2]));
     builder.set_attr("healthy", AttrValue::AsciiString("v".into()));
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();

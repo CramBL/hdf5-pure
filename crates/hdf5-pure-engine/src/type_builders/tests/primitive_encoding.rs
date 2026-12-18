@@ -9,7 +9,7 @@ use rstest::rstest;
 use crate::type_builders::{self, DatasetBuilder, DatasetBuilderExt};
 
 macro_rules! encode_test {
-    ($name:ident, $ty:ty, $setter:ident, $attr:ident, $samples:expr) => {
+    ($name:ident, $ty:ty, $attr:ident, $samples:expr) => {
         #[rstest]
         #[case::empty(0)]
         #[case::single(1)]
@@ -24,16 +24,16 @@ macro_rules! encode_test {
                 .collect();
 
             let mut dataset = DatasetBuilder::new("values");
-            dataset.$setter(&values);
+            dataset.with_data(&values);
             let datatype = dataset.datatype.clone().unwrap();
             assert_eq!(dataset.data.as_ref().unwrap().as_ref().unwrap(), &expected);
             assert_eq!(dataset.shape, Some(vec![count as u64]));
             dataset.with_vlen_strings(&["previous"]);
-            dataset.$setter(&values);
+            dataset.with_data(&values);
             assert!(dataset.vl_string_staging.is_none());
             assert_eq!(dataset.data.as_ref().unwrap().as_ref().unwrap(), &expected);
             dataset.with_path_references(&["target"]);
-            dataset.$setter(&values);
+            dataset.with_data(&values);
             assert!(dataset.reference_targets.is_none());
             assert_eq!(dataset.data.as_ref().unwrap().as_ref().unwrap(), &expected);
             assert_eq!(dataset.datatype.as_ref(), Some(&datatype));
@@ -51,36 +51,17 @@ macro_rules! encode_test {
     };
 }
 
-encode_test!(encode_i8, i8, with_i8_data, I8Array, [i8::MIN, 0, i8::MAX]);
-encode_test!(
-    encode_i16,
-    i16,
-    with_i16_data,
-    I16Array,
-    [i16::MIN, 0, i16::MAX]
-);
-encode_test!(
-    encode_i32,
-    i32,
-    with_i32_data,
-    I32Array,
-    [i32::MIN, 0, i32::MAX]
-);
-encode_test!(
-    encode_i64,
-    i64,
-    with_i64_data,
-    I64Array,
-    [i64::MIN, 0, i64::MAX]
-);
-encode_test!(encode_u8, u8, with_u8_data, U8Array, [0, 1, u8::MAX]);
-encode_test!(encode_u16, u16, with_u16_data, U16Array, [0, 1, u16::MAX]);
-encode_test!(encode_u32, u32, with_u32_data, U32Array, [0, 1, u32::MAX]);
-encode_test!(encode_u64, u64, with_u64_data, U64Array, [0, 1, u64::MAX]);
+encode_test!(encode_i8, i8, I8Array, [i8::MIN, 0, i8::MAX]);
+encode_test!(encode_i16, i16, I16Array, [i16::MIN, 0, i16::MAX]);
+encode_test!(encode_i32, i32, I32Array, [i32::MIN, 0, i32::MAX]);
+encode_test!(encode_i64, i64, I64Array, [i64::MIN, 0, i64::MAX]);
+encode_test!(encode_u8, u8, U8Array, [0, 1, u8::MAX]);
+encode_test!(encode_u16, u16, U16Array, [0, 1, u16::MAX]);
+encode_test!(encode_u32, u32, U32Array, [0, 1, u32::MAX]);
+encode_test!(encode_u64, u64, U64Array, [0, 1, u64::MAX]);
 encode_test!(
     encode_f32,
     f32,
-    with_f32_data,
     F32Array,
     [
         0.0,
@@ -96,7 +77,6 @@ encode_test!(
 encode_test!(
     encode_f64,
     f64,
-    with_f64_data,
     F64Array,
     [
         0.0,

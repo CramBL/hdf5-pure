@@ -165,7 +165,7 @@ fn values(shape: &[u64]) -> Vec<u32> {
 fn pure_write(path: &std::path::Path, shape: &[u64], chunks: &[u64], maxshape: &[MaxExtent]) {
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_u32_data(&values(shape))
+        .with_data::<u32>(&values(shape))
         .with_shape(shape)
         .with_maxshape(maxshape)
         .with_chunks(chunks);
@@ -240,7 +240,7 @@ fn c_library_accepts(shape: &[u64], chunks: &[u64]) -> bool {
 
 fn pure_read(path: &std::path::Path) -> Vec<u32> {
     let file = File::open(path).unwrap();
-    file.dataset("d").unwrap().read_u32().unwrap()
+    file.dataset("d").unwrap().read::<u32>().unwrap()
 }
 
 /// The pure writer's files must read back correctly *through the C library*.
@@ -309,7 +309,7 @@ fn pure_reads_an_implicit_index_numbered_over_the_maximum_grid() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_u32()
+            .read::<u32>()
             .unwrap(),
         expected,
         "buffered reader"
@@ -416,7 +416,7 @@ fn two_unlimited_dimensions_are_refused() {
     let path = dir.path().join("two.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_u32_data(&values(&[3, 3]))
+        .with_data::<u32>(&values(&[3, 3]))
         .with_shape(&[3, 3])
         .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::unlimited()])
         .with_chunks(&[2, 2]);
@@ -442,7 +442,7 @@ fn two_unlimited_dimensions_are_refused_in_a_session_too() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("session.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("seed").with_u32_data(&[1, 2, 3]);
+    b.create_dataset("seed").with_data::<u32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
     // Scoped, so the session's file lock is gone before either library reopens
@@ -452,7 +452,7 @@ fn two_unlimited_dimensions_are_refused_in_a_session_too() {
         let err = session
             .root()
             .create_dataset("d", |b| {
-                b.with_u32_data(&values(&[3, 3]))
+                b.with_data::<u32>(&values(&[3, 3]))
                     .with_shape(&[3, 3])
                     .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::unlimited()])
                     .with_chunks(&[2, 2]);
@@ -496,7 +496,7 @@ fn a_maximum_shape_needing_a_mostly_empty_index_is_refused() {
     let path = dir.path().join("huge.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_u32_data(&values(&[3, 3]))
+        .with_data::<u32>(&values(&[3, 3]))
         .with_shape(&[3, 3])
         .with_maxshape(&[
             MaxExtent::fixed(2_000_000).unwrap(),
@@ -516,7 +516,7 @@ fn a_maximum_shape_needing_a_mostly_empty_index_is_refused() {
     // points at, and it is accepted.
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_u32_data(&values(&[3, 3]))
+        .with_data::<u32>(&values(&[3, 3]))
         .with_shape(&[3, 3])
         .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()])
         .with_chunks(&[2, 2]);
@@ -529,7 +529,7 @@ fn a_maximum_shape_needing_a_mostly_empty_index_is_refused() {
     // the span refused this.
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_u32_data(&values(&[8, 8]))
+        .with_data::<u32>(&values(&[8, 8]))
         .with_shape(&[8, 8])
         .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(131_072).unwrap()])
         .with_chunks(&[1, 1]);
@@ -623,7 +623,7 @@ fn repack_preserves_a_resizable_multidimensional_dataset() {
     let data: Vec<u32> = (1..=64).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_u32_data(&data)
+        .with_data::<u32>(&data)
         .with_shape(&[8, 8])
         .with_maxshape(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(16).unwrap()])
         .with_chunks(&[4, 4])
@@ -658,7 +658,7 @@ fn a_shrinking_inplace_overwrite_keeps_each_chunk_in_its_slot() {
         .collect();
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_u32_data(&noisy)
+        .with_data::<u32>(&noisy)
         .with_shape(&[8, 8])
         .with_maxshape(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(16).unwrap()])
         .with_chunks(&[4, 4])
@@ -675,7 +675,7 @@ fn a_shrinking_inplace_overwrite_keeps_each_chunk_in_its_slot() {
             .dataset("d")
             .unwrap()
             .write_staged(|b| {
-                b.with_u32_data(&tidy).with_shape(&[8, 8]);
+                b.with_data::<u32>(&tidy).with_shape(&[8, 8]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -711,7 +711,7 @@ fn a_paged_data_block_with_an_empty_first_page_keeps_its_chunks() {
     let data = values(&shape);
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_u32_data(&data)
+        .with_data::<u32>(&data)
         .with_shape(&shape)
         .with_chunks(&[1, 1])
         .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3500).unwrap()]);
@@ -746,7 +746,7 @@ fn pure_reads_a_c_written_block_whose_pages_are_not_leading() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_u32()
+            .read::<u32>()
             .unwrap(),
         data,
         "buffered reader"
@@ -756,7 +756,7 @@ fn pure_reads_a_c_written_block_whose_pages_are_not_leading() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_u32()
+            .read::<u32>()
             .unwrap(),
         data,
         "streaming reader"
@@ -776,7 +776,7 @@ fn a_shrinking_inplace_overwrite_keeps_ea_chunks_in_their_slots() {
         .collect();
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_u32_data(&noisy)
+        .with_data::<u32>(&noisy)
         .with_shape(&[8, 8])
         .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(16).unwrap()])
         .with_chunks(&[4, 4])
@@ -801,7 +801,7 @@ fn a_shrinking_inplace_overwrite_keeps_ea_chunks_in_their_slots() {
             .dataset("d")
             .unwrap()
             .write_staged(|b| {
-                b.with_u32_data(&tidy).with_shape(&[8, 8]);
+                b.with_data::<u32>(&tidy).with_shape(&[8, 8]);
             })
             .unwrap();
         session.commit().unwrap();

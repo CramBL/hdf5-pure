@@ -24,12 +24,12 @@ pub fn assert_links_resolve(path: &Path, names: &[String]) {
             vec![i32::try_from(i).unwrap()]
         );
         assert_eq!(
-            buffered.dataset(&p).unwrap().read_i32().unwrap(),
+            buffered.dataset(&p).unwrap().read::<i32>().unwrap(),
             vec![i as i32],
             "buffered link {i}"
         );
         assert_eq!(
-            streaming.dataset(&p).unwrap().read_i32().unwrap(),
+            streaming.dataset(&p).unwrap().read::<i32>().unwrap(),
             vec![i as i32],
             "streaming link {i}"
         );
@@ -57,7 +57,10 @@ pub fn assert_edit_round_trip(path: &Path) {
         .unwrap();
     file.close().unwrap();
     let file = File::open(path).unwrap();
-    assert_eq!(file.dataset("c_probe").unwrap().read_i32().unwrap(), [23]);
+    assert_eq!(
+        file.dataset("c_probe").unwrap().read::<i32>().unwrap(),
+        [23]
+    );
 }
 
 /// Writes a dense group with tiny-object links and returns its sorted member names.

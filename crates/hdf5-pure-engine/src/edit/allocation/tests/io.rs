@@ -50,7 +50,7 @@ fn ownership_confirmation_follows_content_and_complete_eof_publication(
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_i32_data(&[0, 1, 2, 3])
+        .with_data::<i32>(&[0, 1, 2, 3])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     builder.write(&path).unwrap();
@@ -138,7 +138,7 @@ fn uncertain_ownership_prevents_later_allocation_and_reference_writes(#[case] fa
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_i32_data(&[0, 1, 2, 3]);
+        .with_data::<i32>(&[0, 1, 2, 3]);
     builder.write(&path).unwrap();
     let events = Arc::new(Mutex::new(Vec::new()));
     let mut engine = open(&path, SyncPolicy::Always, failure, &events);
@@ -211,7 +211,7 @@ fn failed_provisional_tail_truncation_blocks_later_publication() {
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder
         .create_dataset("values")
-        .with_i32_data(&[0, 1, 2, 3]);
+        .with_data::<i32>(&[0, 1, 2, 3]);
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
     let events = Arc::new(Mutex::new(Vec::new()));

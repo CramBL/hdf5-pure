@@ -81,7 +81,7 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
                 humidity.datatype().unwrap(),
                 Datatype::FixedPoint(FixedPointType::new(4, byte_order, true, 0, 32).unwrap())
             );
-            assert_eq!(humidity.read_i32().unwrap(), [45, 50, 55]);
+            assert_eq!(humidity.read::<i32>().unwrap(), [45, 50, 55]);
             assert!(humidity.attrs().unwrap().is_empty());
             assert_contiguous(&humidity.layout().unwrap(), 12);
         }
@@ -304,7 +304,7 @@ fn assert_f64(file: &File, path: &str, expected: &[f64], byte_order: DatatypeByt
         dataset.datatype().unwrap(),
         Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(byte_order))
     );
-    assert_eq!(dataset.read_f64().unwrap(), expected);
+    assert_eq!(dataset.read::<f64>().unwrap(), expected);
     assert!(dataset.attrs().unwrap().is_empty());
     assert_contiguous(&dataset.layout().unwrap(), expected.len() as u64 * 8);
 }

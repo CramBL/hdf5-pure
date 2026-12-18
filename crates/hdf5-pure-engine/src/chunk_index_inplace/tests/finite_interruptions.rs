@@ -20,7 +20,7 @@ pub(super) fn allocated(widths: FormatWidths, maximum: u64, filtered: bool) -> V
         .with_file_space_settings(storage_settings());
     let dataset = builder
         .create_dataset("d")
-        .with_i32_data(&[0])
+        .with_data::<i32>(&[0])
         .with_maxshape(&[MaxExtent::fixed(maximum).unwrap()])
         .with_chunks(&[4]);
     if filtered {
@@ -63,7 +63,7 @@ pub(super) fn check(
     assert_eq!(file.superblock().offset_size(), widths.offsets);
     assert_eq!(file.superblock().length_size(), widths.lengths);
     assert_eq!(dataset.chunk_index().unwrap(), Some(index));
-    assert_eq!(dataset.read_i32().unwrap(), initial);
+    assert_eq!(dataset.read::<i32>().unwrap(), initial);
     let original = dataset.chunks().unwrap().into_iter().next();
     let values = (initial.len() as i32..end).collect::<Vec<_>>();
     let complete = [initial, &values].concat();
@@ -82,7 +82,10 @@ pub(super) fn check(
     }
     file.close().unwrap();
     let reopened = File::open(&path).unwrap();
-    assert_eq!(reopened.dataset("d").unwrap().read_i32().unwrap(), complete);
+    assert_eq!(
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
+        complete
+    );
     reopened.close().unwrap();
 
     let mut image = base.clone();
@@ -95,7 +98,7 @@ pub(super) fn check(
             trace.operations[operation].apply(&mut image);
             let file = File::from_bytes(image.clone()).unwrap();
             let dataset = file.dataset("d").unwrap();
-            let visible = dataset.read_i32().unwrap();
+            let visible = dataset.read::<i32>().unwrap();
             if visible == complete {
                 published = true;
             } else {
@@ -112,7 +115,7 @@ pub(super) fn check(
             retry.close().unwrap();
             let reopened = File::open(&path).unwrap();
             assert_eq!(
-                reopened.dataset("d").unwrap().read_i32().unwrap(),
+                reopened.dataset("d").unwrap().read::<i32>().unwrap(),
                 [visible.as_slice(), &[99]].concat()
             );
             reopened.close().unwrap();
@@ -165,7 +168,7 @@ pub(super) fn check(
 
             let reopened = File::open(&path).unwrap();
             assert_eq!(
-                reopened.dataset("d").unwrap().read_i32().unwrap(),
+                reopened.dataset("d").unwrap().read::<i32>().unwrap(),
                 if published { &complete } else { initial }
             );
             reopened.close().unwrap();

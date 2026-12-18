@@ -75,7 +75,7 @@ fn libhdf5_reads_dense_link_at_managed_object_limit(#[case] producer: Producer) 
             .unwrap()
             .dataset(&name)
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [42]
     );
@@ -127,7 +127,10 @@ fn crosscheck(
                 assert_eq!(index % 3, 0);
                 let expected = [i32::try_from(index).unwrap(), 17];
                 assert_eq!(values, expected);
-                assert_eq!(pure.dataset(&path).unwrap().read_i32().unwrap(), expected);
+                assert_eq!(
+                    pure.dataset(&path).unwrap().read::<i32>().unwrap(),
+                    expected
+                );
             }
             ChildObservation::Datatype { size, byte_order } => {
                 assert_eq!(index % 3, 2);
@@ -152,7 +155,7 @@ fn crosscheck(
                 assert_eq!(
                     pure.dataset(&format!("{path}/payload"))
                         .unwrap()
-                        .read_i32()
+                        .read::<i32>()
                         .unwrap(),
                     [23]
                 );
@@ -183,21 +186,21 @@ fn pure_fixture(count: usize, userblock: u64) -> FileBuilder {
         match index % 3 {
             0 => {
                 let data = [i32::try_from(index).unwrap(), 17];
-                let root_dataset = builder.create_dataset(&name).with_i32_data(&data);
+                let root_dataset = builder.create_dataset(&name).with_data::<i32>(&data);
                 if index % 6 == 0 && cfg!(feature = "__libhdf5-1.10") {
                     root_dataset.with_chunks(&[1]);
                 }
-                let dataset = group.create_dataset(&name).with_i32_data(&data);
+                let dataset = group.create_dataset(&name).with_data::<i32>(&data);
                 if index % 6 == 0 && cfg!(feature = "__libhdf5-1.10") {
                     dataset.with_chunks(&[1]);
                 }
             }
             1 => {
                 let mut root_child = builder.create_group(&name);
-                root_child.create_dataset("payload").with_i32_data(&[23]);
+                root_child.create_dataset("payload").with_data::<i32>(&[23]);
                 builder.add_group(root_child.finish());
                 let mut child = group.create_group(&name);
-                child.create_dataset("payload").with_i32_data(&[23]);
+                child.create_dataset("payload").with_data::<i32>(&[23]);
                 group.add_group(child.finish());
             }
             _ => {

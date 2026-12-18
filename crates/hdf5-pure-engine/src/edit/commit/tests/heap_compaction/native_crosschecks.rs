@@ -82,7 +82,10 @@ fn native_page_heap_candidates_survive_publication_recovery() {
     )
     .unwrap();
     assert_eq!(file.disk_bytes().unwrap(), original);
-    assert_eq!(file.dataset("numbers").unwrap().read_i32().unwrap(), [17]);
+    assert_eq!(
+        file.dataset("numbers").unwrap().read::<i32>().unwrap(),
+        [17]
+    );
     let before = file.root().attrs().unwrap();
     assert_eq!(before.len(), 2);
     assert_eq!(
@@ -162,7 +165,7 @@ fn stage(file: &File) {
     file.dataset("numbers")
         .unwrap()
         .write_staged(|builder| {
-            builder.with_i32_data(&[23]);
+            builder.with_data::<i32>(&[23]);
         })
         .unwrap();
 }
@@ -178,5 +181,8 @@ fn assert_values(file: &File, has_followup: bool) {
         attrs.get("after"),
         has_followup.then_some(&AttrValue::I64(31))
     );
-    assert_eq!(file.dataset("numbers").unwrap().read_i32().unwrap(), [23]);
+    assert_eq!(
+        file.dataset("numbers").unwrap().read::<i32>().unwrap(),
+        [23]
+    );
 }

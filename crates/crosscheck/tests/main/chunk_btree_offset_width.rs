@@ -57,12 +57,12 @@ fn read_chunked_dataset_with_various_offset_and_length_sizes(
 
     let pure_file = File::open(&path).unwrap();
     let pure_ds = pure_file.dataset("dset1d").unwrap();
-    let read_back: Vec<i32> = pure_ds.read_i32().unwrap();
+    let read_back: Vec<i32> = pure_ds.read::<i32>().unwrap();
     let expected: Vec<i32> = (0..10).collect();
     assert_eq!(read_back, expected);
 
     let pure_ds2d = pure_file.dataset("dset2d").unwrap();
-    let read_back2d: Vec<i32> = pure_ds2d.read_i32().unwrap();
+    let read_back2d: Vec<i32> = pure_ds2d.read::<i32>().unwrap();
     let expected2d: Vec<i32> = (0..16).collect();
     assert_eq!(read_back2d, expected2d);
 }

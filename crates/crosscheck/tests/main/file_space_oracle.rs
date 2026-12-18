@@ -289,7 +289,7 @@ fn edits_by_both_libraries_preserve_matching_free_sections(
         for (name, value, len) in [("a", 1, 100), ("b", 2, 4096), ("c", 3, 100)] {
             builder
                 .create_dataset(name)
-                .with_i32_data(&vec![value; len]);
+                .with_data::<i32>(&vec![value; len]);
         }
         builder.write(&path).unwrap();
     }
@@ -305,7 +305,7 @@ fn edits_by_both_libraries_preserve_matching_free_sections(
         let file = session::open_rw(&path).unwrap();
         file.root()
             .create_dataset("replacement", |b| {
-                b.with_i32_data(&vec![9; 3000 + iteration * 100]);
+                b.with_data::<i32>(&vec![9; 3000 + iteration * 100]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -352,11 +352,11 @@ fn edits_by_both_libraries_preserve_matching_free_sections(
     append_checkpoint(&mut observations, &path, &case, "c-delete", persist);
     let reader = File::open(&path).unwrap();
     assert_eq!(
-        reader.dataset("a").unwrap().read_i32().unwrap(),
+        reader.dataset("a").unwrap().read::<i32>().unwrap(),
         vec![1; 100]
     );
     assert_eq!(
-        reader.dataset("c").unwrap().read_i32().unwrap(),
+        reader.dataset("c").unwrap().read::<i32>().unwrap(),
         vec![3; 100]
     );
     oracle_test_util::snapshot(
@@ -385,7 +385,7 @@ fn records_stored_eof_separately_from_trailing_bytes(
     for (name, value, len) in [("a", 1, 100), ("b", 2, 1024), ("c", 3, 100)] {
         builder
             .create_dataset(name)
-            .with_i32_data(&vec![value; len]);
+            .with_data::<i32>(&vec![value; len]);
     }
     builder.write(&path).unwrap();
     let file = session::open_rw(&path).unwrap();
@@ -429,11 +429,11 @@ fn records_stored_eof_separately_from_trailing_bytes(
     assert!(fs::read(&path).unwrap().ends_with(&slack));
     let reader = File::open(&path).unwrap();
     assert_eq!(
-        reader.dataset("a").unwrap().read_i32().unwrap(),
+        reader.dataset("a").unwrap().read::<i32>().unwrap(),
         vec![1; 100]
     );
     assert_eq!(
-        reader.dataset("c").unwrap().read_i32().unwrap(),
+        reader.dataset("c").unwrap().read::<i32>().unwrap(),
         vec![3; 100]
     );
     oracle_test_util::snapshot(

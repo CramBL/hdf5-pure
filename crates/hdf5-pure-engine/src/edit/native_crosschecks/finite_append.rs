@@ -80,8 +80,11 @@ fn public_finite_chunk_publication_matches_native_values_and_managers(
             AppendMode::Staged => panic!("unexpected staged append mode"),
         }
         let expected = (0..=value).collect::<Vec<_>>();
-        assert_eq!(target.read_i32().unwrap(), expected);
-        assert_eq!(file.dataset("alias").unwrap().read_i32().unwrap(), expected);
+        assert_eq!(target.read::<i32>().unwrap(), expected);
+        assert_eq!(
+            file.dataset("alias").unwrap().read::<i32>().unwrap(),
+            expected
+        );
         let snapshot = directory.path().join("issued.h5");
         fs::write(&snapshot, file.disk_bytes().unwrap()).unwrap();
         assert_index(&snapshot, index, true);
@@ -141,7 +144,10 @@ fn empty_finite_chunk_buffers_publish_automatic_writes(
         let mut appender = target.into_buffered_appender().unwrap();
         appender.append(&[0_i32, 1, 2, 3]).unwrap();
         assert_eq!(appender.unwritten(), b"");
-        assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [0, 1, 2, 3]);
+        assert_eq!(
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
+            [0, 1, 2, 3]
+        );
         let before = file.disk_bytes().unwrap();
         appender.finish().unwrap();
         assert_eq!(file.disk_bytes().unwrap(), before);
@@ -150,7 +156,10 @@ fn empty_finite_chunk_buffers_publish_automatic_writes(
         let mut appender = target.buffered_appender().unwrap();
         appender.append(&[0_i32, 1, 2, 3]).unwrap();
         assert_eq!(appender.unwritten(), b"");
-        assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [0, 1, 2, 3]);
+        assert_eq!(
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
+            [0, 1, 2, 3]
+        );
         let before = file.disk_bytes().unwrap();
         appender.finish().unwrap();
         assert_eq!(file.disk_bytes().unwrap(), before);
@@ -220,7 +229,7 @@ fn deferred_fixed_arrays_preserve_complete_page_metadata_allocations(
         dataset
             .append(&(previous..end).collect::<Vec<i32>>())
             .unwrap();
-        assert_eq!(dataset.read_i32().unwrap(), (0..end).collect::<Vec<_>>());
+        assert_eq!(dataset.read::<i32>().unwrap(), (0..end).collect::<Vec<_>>());
         let address = dataset.header_address().unwrap();
         drop(dataset);
         file.close().unwrap();
@@ -428,7 +437,7 @@ fn staged_append_publishes_with_heap_attribute_removal(#[case] tail: AppendTail)
     file.dataset("d")
         .unwrap()
         .append_staged(|append| {
-            append.append_u8(&values);
+            append.append::<u8>(&values);
         })
         .unwrap();
 
@@ -446,11 +455,11 @@ fn pending_dataset_append_publishes_with_heap_attribute_removal() {
     let values = vec![0x5a; 8_192];
     file.root()
         .create_dataset("pending", |builder| {
-            builder.with_u8_data(&[11]);
+            builder.with_data::<u8>(&[11]);
         })
         .unwrap()
         .append_staged(|append| {
-            append.append_u8(&values);
+            append.append::<u8>(&values);
         })
         .unwrap();
 

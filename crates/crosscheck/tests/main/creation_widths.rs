@@ -205,7 +205,7 @@ fn unlimited_maxima_at_narrow_lengths_reopen_with_the_length_width_maximum(
     let values: Vec<i32> = (0..i32::try_from(shape.iter().product::<u64>()).unwrap()).collect();
     let configure = |dataset: &mut DatasetBuilder| {
         dataset
-            .with_i32_data(&values)
+            .with_data::<i32>(&values)
             .with_shape(shape)
             .with_chunks(chunks)
             .with_maxshape(&declared);
@@ -256,7 +256,7 @@ fn unlimited_maxima_at_narrow_lengths_reopen_with_the_length_width_maximum(
             ..
         }
     ));
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
     drop(dataset);
     file.close().unwrap();
     let native = libhdf5::File::open(&path).unwrap();
@@ -345,7 +345,7 @@ fn assert_creates_file(
         (expected, actual) => panic!("expected {expected:?}, got {actual:?}"),
     }
     assert_eq!(
-        file.dataset("numbers").unwrap().read_i32().unwrap(),
+        file.dataset("numbers").unwrap().read::<i32>().unwrap(),
         [3, 5, 7]
     );
     assert_eq!(
@@ -357,9 +357,9 @@ fn assert_creates_file(
         .unwrap()
         .as_ref()
         .map_or(0, |report| report.free_bytes());
-    assert_eq!(file.dataset("scalar").unwrap().read_i32().unwrap(), [11]);
+    assert_eq!(file.dataset("scalar").unwrap().read::<i32>().unwrap(), [11]);
     assert_eq!(
-        file.dataset("empty").unwrap().read_i32().unwrap(),
+        file.dataset("empty").unwrap().read::<i32>().unwrap(),
         Vec::<i32>::new()
     );
     file.close().unwrap();
@@ -454,7 +454,7 @@ fn file_builder(
     builder.commit_datatype("integer_type", Datatype::i32());
     let numbers = builder.create_dataset("numbers");
     numbers
-        .with_i32_data(&[3, 5, 7])
+        .with_data::<i32>(&[3, 5, 7])
         .with_committed_datatype("integer_type");
     configure_dataset(numbers, layout, 3);
     if dense {
@@ -467,11 +467,11 @@ fn file_builder(
     configure_dataset(strings, layout, 2);
     builder
         .create_dataset("scalar")
-        .with_i32_data(&[11])
+        .with_data::<i32>(&[11])
         .with_shape(&[]);
     builder
         .create_dataset("empty")
-        .with_i32_data(&[])
+        .with_data::<i32>(&[])
         .with_shape(&[0]);
     if dense {
         for index in 0..9 {
@@ -536,7 +536,7 @@ fn userblocks_unallocated_storage_and_large_attributes_preserve_widths(
     }
     builder
         .create_dataset("values")
-        .with_i32_data(&[7, 11])
+        .with_data::<i32>(&[7, 11])
         .with_chunks(&[1])
         .with_maxshape(&[MaxExtent::fixed(4).unwrap()]);
     builder
@@ -554,9 +554,12 @@ fn userblocks_unallocated_storage_and_large_attributes_preserve_widths(
     let pure = File::open(&path).unwrap();
     assert_eq!(pure.superblock().base_address().get(), base);
     assert_eq!(pure.superblock().eof_address().get(), bytes.len() as u64);
-    assert_eq!(pure.dataset("values").unwrap().read_i32().unwrap(), [7, 11]);
     assert_eq!(
-        pure.dataset("unallocated").unwrap().read_i32().unwrap(),
+        pure.dataset("values").unwrap().read::<i32>().unwrap(),
+        [7, 11]
+    );
+    assert_eq!(
+        pure.dataset("unallocated").unwrap().read::<i32>().unwrap(),
         [0, 0]
     );
     pure.close().unwrap();
@@ -585,7 +588,7 @@ fn userblocks_unallocated_storage_and_large_attributes_preserve_widths(
     assert_eq!(repacked.superblock().offset_size(), OffsetWidth::Eight);
     assert_eq!(repacked.superblock().length_size(), LengthWidth::Eight);
     assert_eq!(
-        repacked.dataset("values").unwrap().read_i32().unwrap(),
+        repacked.dataset("values").unwrap().read::<i32>().unwrap(),
         [7, 11]
     );
     repacked.close().unwrap();
@@ -619,7 +622,7 @@ fn legacy_reference_creation_and_repack_check_the_offset_width(
     builder
         .with_offset_width(offsets)
         .with_length_width(lengths);
-    builder.create_dataset("target").with_i32_data(&[7]);
+    builder.create_dataset("target").with_data::<i32>(&[7]);
     builder
         .create_dataset("references")
         .with_path_references(&["target"]);

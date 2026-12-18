@@ -55,7 +55,7 @@ store(&mut builder, "bytes", &[[0u8, 255], [128, 42]]);
 let labels = [FixedAscii::<4>::new("ab")?, FixedAscii::new("wxyz")?];
 store(&mut builder, "labels", &labels);
 # let file = hdf5_pure::File::from_bytes(builder.finish()?)?;
-# assert_eq!(file.dataset("u32s")?.read_u32()?, vec![1, 2, 3]);
+# assert_eq!(file.dataset("u32s")?.read::<u32>()?, vec![1, 2, 3]);
 assert_eq!(file.dataset("bytes")?.read::<[u8; 2]>()?, [[0, 255], [128, 42]]);
 assert_eq!(file.dataset("labels")?.read::<FixedAscii<4>>()?, labels);
 # Ok::<(), Box<dyn std::error::Error>>(())

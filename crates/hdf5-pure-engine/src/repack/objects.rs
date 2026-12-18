@@ -774,7 +774,7 @@ mod tests {
         }
         let mut outer = GroupBuilder::new("outer");
         let mut inner = GroupBuilder::new("inner");
-        inner.create_dataset("values").with_i32_data(&[3]);
+        inner.create_dataset("values").with_data::<i32>(&[3]);
         outer.add_group(inner.finish());
         outer.commit_datatype("type", Datatype::i32());
         builder.add_group(outer.finish());
@@ -807,7 +807,7 @@ mod tests {
     #[test]
     fn discovery_stores_one_record_per_object_and_one_name_per_link() {
         let mut group = GroupBuilder::new("g");
-        group.create_dataset("values").with_i32_data(&[3]);
+        group.create_dataset("values").with_data::<i32>(&[3]);
         let group = (1..MAX_DEPTH).fold(group.finish(), |child, _| {
             let mut parent = GroupBuilder::new("g");
             parent.add_group(child);

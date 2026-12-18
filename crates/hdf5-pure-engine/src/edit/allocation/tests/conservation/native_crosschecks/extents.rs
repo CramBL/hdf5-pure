@@ -72,7 +72,7 @@ fn native_observations_cover_complete_secondary_and_paged_storage(
     let before = fs::read(&replay).unwrap();
     let reader = File::open(&replay).unwrap();
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         workload.snapshots.last().unwrap().values
     );
     drop(reader);

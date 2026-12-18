@@ -303,7 +303,7 @@ fn single_chunk_barrier_failures_keep_unconfirmed_extents_unavailable(
     );
     let file = File::from_bytes(store.data).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         if synchronization == 4 {
             vec![0, 1]
         } else {
@@ -374,12 +374,12 @@ fn single_chunk_overlapping_live_storage_is_rejected_before_publication(#[case] 
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("d")
-        .with_i32_data(&[0])
+        .with_data::<i32>(&[0])
         .with_maxshape(&[MaxExtent::fixed(4).unwrap()])
         .with_chunks(&[4]);
     builder
         .create_dataset("other")
-        .with_i32_data(&[7])
+        .with_data::<i32>(&[7])
         .with_maxshape(&[MaxExtent::fixed(4).unwrap()])
         .with_chunks(&[4]);
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
@@ -483,7 +483,7 @@ fn single_chunk_overlapping_live_storage_is_rejected_before_publication(#[case] 
     file.close().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), before);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("other").unwrap().read_i32().unwrap(), [7]);
+    assert_eq!(file.dataset("other").unwrap().read::<i32>().unwrap(), [7]);
     assert_eq!(file.root().datasets().unwrap(), ["d", "other"]);
     file.close().unwrap();
 }
@@ -555,7 +555,7 @@ fn single_chunk_storage_requires_complete_reachable_ownership(#[case] ownership:
     drop(engine);
     assert_eq!(std::fs::read(&path).unwrap(), before);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [0]);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [0]);
     file.close().unwrap();
 }
 
@@ -604,7 +604,7 @@ fn single_chunk_address_overflow_preserves_the_previous_reference() {
     assert_eq!(*store.allocations.borrow(), []);
     assert_eq!(store.retired, []);
     let file = File::from_bytes(store.data).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [0]);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [0]);
     file.close().unwrap();
 }
 
@@ -685,7 +685,7 @@ fn single_chunk_planning_retains_one_logical_chunk(
     assert_eq!(*store.allocations.borrow(), []);
     index.apply(&mut store, plan).unwrap();
     let file = File::from_bytes(store.data).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [0, 1]);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [0, 1]);
     file.close().unwrap();
 }
 
@@ -694,12 +694,12 @@ fn single_chunk_plans_reject_a_different_dataset_before_allocating() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("d")
-        .with_i32_data(&[0])
+        .with_data::<i32>(&[0])
         .with_maxshape(&[MaxExtent::fixed(4).unwrap()])
         .with_chunks(&[4]);
     builder
         .create_dataset("other")
-        .with_i32_data(&[7])
+        .with_data::<i32>(&[7])
         .with_maxshape(&[MaxExtent::fixed(4).unwrap()])
         .with_chunks(&[4]);
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
@@ -756,7 +756,7 @@ fn fixture_chunk(widths: FormatWidths, filtered: bool, chunk: u64) -> WindowProb
         .with_length_width(widths.lengths);
     let target = builder
         .create_dataset("d")
-        .with_i32_data(&[0])
+        .with_data::<i32>(&[0])
         .with_maxshape(&[MaxExtent::fixed(chunk).unwrap()])
         .with_chunks(&[chunk]);
     if filtered {

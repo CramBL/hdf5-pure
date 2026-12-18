@@ -16,7 +16,7 @@ fn lzf_i32_roundtrip() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_i32_data(&vals)
+        .with_data::<i32>(&vals)
         .with_chunks(&[256])
         .with_lzf();
     let bytes = builder.finish().unwrap();
@@ -24,7 +24,7 @@ fn lzf_i32_roundtrip() {
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("v").unwrap();
     assert_eq!(ds.filters().unwrap(), vec![FilterId::Lzf]);
-    assert_eq!(ds.read_i32().unwrap(), vals);
+    assert_eq!(ds.read::<i32>().unwrap(), vals);
 }
 
 #[test]
@@ -33,7 +33,7 @@ fn lzf_shuffle_f64_roundtrip() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_f64_data(&vals)
+        .with_data::<f64>(&vals)
         .with_chunks(&[128])
         .with_shuffle()
         .with_lzf();
@@ -45,7 +45,7 @@ fn lzf_shuffle_f64_roundtrip() {
         ds.filters().unwrap(),
         vec![FilterId::Shuffle, FilterId::Lzf]
     );
-    assert_eq!(ds.read_f64().unwrap(), vals);
+    assert_eq!(ds.read::<f64>().unwrap(), vals);
 }
 
 #[test]
@@ -55,13 +55,13 @@ fn lzf_multi_chunk_partial_edge_roundtrip() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_i64_data(&vals)
+        .with_data::<i64>(&vals)
         .with_chunks(&[128])
         .with_lzf();
     let bytes = builder.finish().unwrap();
 
     let file = File::from_bytes(bytes).unwrap();
-    assert_eq!(file.dataset("v").unwrap().read_i64().unwrap(), vals);
+    assert_eq!(file.dataset("v").unwrap().read::<i64>().unwrap(), vals);
 }
 
 #[test]
@@ -74,13 +74,13 @@ fn lzf_incompressible_roundtrip() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_u8_data(&vals)
+        .with_data::<u8>(&vals)
         .with_chunks(&[1024])
         .with_lzf();
     let bytes = builder.finish().unwrap();
 
     let file = File::from_bytes(bytes).unwrap();
-    assert_eq!(file.dataset("v").unwrap().read_u8().unwrap(), vals);
+    assert_eq!(file.dataset("v").unwrap().read::<u8>().unwrap(), vals);
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn lzf_records_h5py_cd_values() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_i32_data(&vals)
+        .with_data::<i32>(&vals)
         .with_chunks(&[64])
         .with_lzf();
     let bytes = builder.finish().unwrap();
@@ -115,7 +115,7 @@ fn lzf_plus_deflate_refused() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_chunks(&[4])
         .with_lzf()
         .with_deflate(DeflateLevel::Six);
@@ -138,7 +138,7 @@ fn add_lzf_dataset_in_place() {
     let path = temp::temp_path("hdf5_pure_edit_add_lzf.h5");
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("original").with_f64_data(&[1.0, 2.0]);
+        b.create_dataset("original").with_data::<f64>(&[1.0, 2.0]);
         b.write(&path).unwrap();
     }
 
@@ -148,14 +148,14 @@ fn add_lzf_dataset_in_place() {
         session
             .root()
             .create_dataset("lzf", |b| {
-                b.with_i32_data(&data).with_chunks(&[64]).with_lzf();
+                b.with_data::<i32>(&data).with_chunks(&[64]).with_lzf();
             })
             .unwrap();
         session.commit().unwrap();
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("lzf").unwrap().read_i32().unwrap(), data);
+    assert_eq!(file.dataset("lzf").unwrap().read::<i32>().unwrap(), data);
 }
 
 /// Overwriting an LZF dataset in place re-encodes its chunks through the LZF
@@ -168,7 +168,7 @@ fn overwrite_lzf_dataset_in_place() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("v")
-            .with_i32_data(&before)
+            .with_data::<i32>(&before)
             .with_chunks(&[64])
             .with_lzf();
         b.write(&path).unwrap();
@@ -181,7 +181,7 @@ fn overwrite_lzf_dataset_in_place() {
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("v").unwrap().read_i32().unwrap(), after);
+    assert_eq!(file.dataset("v").unwrap().read::<i32>().unwrap(), after);
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn reads_h5py_lzf_masked_chunk() {
     let ds = file.dataset("v").unwrap();
     assert_eq!(ds.filters().unwrap(), vec![FilterId::Lzf]);
     let expected = std::fs::read(test_util::data("h5py/lzf/u8_noise.raw.bin")).unwrap();
-    assert_eq!(ds.read_u8().unwrap(), expected);
+    assert_eq!(ds.read::<u8>().unwrap(), expected);
     let chunks = ds.chunks().unwrap();
     assert_eq!(chunks.len(), 1);
     let (filter, disposition) = chunks[0].filters().filter(0).unwrap();
@@ -223,7 +223,7 @@ fn reads_h5py_shuffle_lzf() {
         .iter()
         .map(|b| f64::from_le_bytes(*b))
         .collect();
-    assert_eq!(ds.read_f64().unwrap(), expected);
+    assert_eq!(ds.read::<f64>().unwrap(), expected);
 }
 
 /// A multi-chunk h5py LZF dataset (with a partial edge chunk) reads through.
@@ -238,7 +238,7 @@ fn reads_h5py_lzf_multichunk() {
         .iter()
         .map(|b| i64::from_le_bytes(*b))
         .collect();
-    assert_eq!(ds.read_i64().unwrap(), expected);
+    assert_eq!(ds.read::<i64>().unwrap(), expected);
 }
 
 /// Repack carries an LZF dataset through: the dense chunked path copies
@@ -251,7 +251,7 @@ fn repack_roundtrips_lzf() {
     let data: Vec<f64> = (0..1024).map(|i| (i as f64).cos()).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("vals")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_chunks(&[256])
         .with_shuffle()
         .with_lzf();
@@ -265,5 +265,5 @@ fn repack_roundtrips_lzf() {
         ds.filters().unwrap(),
         vec![FilterId::Shuffle, FilterId::Lzf]
     );
-    assert_eq!(ds.read_f64().unwrap(), data);
+    assert_eq!(ds.read::<f64>().unwrap(), data);
 }

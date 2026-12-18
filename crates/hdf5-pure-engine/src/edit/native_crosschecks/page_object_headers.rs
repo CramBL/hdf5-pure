@@ -49,7 +49,7 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
         Operation::Create => {
             nested
                 .create_dataset("added", |builder| {
-                    builder.with_i32_data(&[11, 12, 13, 14]);
+                    builder.with_data::<i32>(&[11, 12, 13, 14]);
                     builder.set_attr("padding", attr.clone());
                     if matches!(layout, SourceLayout::Chunked) {
                         builder.with_chunks(&[2]);
@@ -61,7 +61,7 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
             file.dataset("parent/nested/data")
                 .unwrap()
                 .write_staged(|builder| {
-                    builder.with_i32_data(&[11, 12, 13, 14]);
+                    builder.with_data::<i32>(&[11, 12, 13, 14]);
                 })
                 .unwrap();
             expected = vec![11, 12, 13, 14];
@@ -76,7 +76,7 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
             file.dataset("parent/nested/data")
                 .unwrap()
                 .append_staged(|builder| {
-                    builder.append_i32(&[5, 6]);
+                    builder.append::<i32>(&[5, 6]);
                 })
                 .unwrap();
             expected.extend([5, 6]);

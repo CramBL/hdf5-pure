@@ -425,7 +425,7 @@ fn fixture(session: bool) -> (TempPath, WriteEngine, PhysicalAddress, Vec<u8>) {
     let mut builder = FileBuilder::new();
     let mut data = bytes.clone();
     data.extend_from_slice(&[0; 8]);
-    builder.create_dataset("bytes").with_u8_data(&data);
+    builder.create_dataset("bytes").with_data::<u8>(&data);
     builder.write(&path).unwrap();
     let start = {
         let file = File::open(&path).unwrap();

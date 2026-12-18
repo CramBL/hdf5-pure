@@ -153,7 +153,7 @@ fn c_library_accepts_persisted_reclaimed_dense_attribute_indexes() {
                 .unwrap()
                 .dataset("after")
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             vec![4, 3, 2, 1]
         );
@@ -403,7 +403,10 @@ fn c_library_accepts_reclaimed_dense_group_indexes() {
         };
         assert_eq!(missing, "g");
         assert_eq!(
-            pure.dataset("shared_survivor").unwrap().read_i32().unwrap(),
+            pure.dataset("shared_survivor")
+                .unwrap()
+                .read::<i32>()
+                .unwrap(),
             vec![4, 3, 2, 1]
         );
         drop(pure);
@@ -462,7 +465,7 @@ fn a_surviving_dense_group_hard_link_keeps_its_indexes_live() {
             .unwrap()
             .dataset("alias/shared")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![4, 3, 2, 1]
     );
@@ -1187,7 +1190,7 @@ fn a_surviving_hard_link_keeps_a_dense_heap_live(#[values(false, true)] managed_
             .unwrap()
             .dataset(&format!("alias/{}", names.links[0]))
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![0]
     );

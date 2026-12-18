@@ -32,7 +32,7 @@ fn main() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("samples")
-        .with_i32_data(&initial)
+        .with_data(&initial)
         .with_shape(&[initial.len() as u64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4])
@@ -70,7 +70,7 @@ fn main() {
             .dataset("samples")
             .unwrap()
             .append_staged(|b| {
-                b.append_i32(&[8, 9, 10, 11, 12, 13, 14, 15]);
+                b.append(&[8, 9, 10, 11, 12, 13, 14, 15]);
             })
             .unwrap();
         session.commit().expect("commit aligned append");
@@ -86,7 +86,7 @@ fn main() {
             .dataset("samples")
             .unwrap()
             .append_staged(|b| {
-                b.append_i32(&[16, 17, 18, 19, 20]);
+                b.append(&[16, 17, 18, 19, 20]);
             })
             .unwrap();
         session.commit().expect("commit unaligned append");
@@ -94,7 +94,7 @@ fn main() {
 
     // ---- Verify ---------------------------------------------------------
     let file = File::open(&path).expect("reopen");
-    let all = file.dataset("samples").unwrap().read_i32().unwrap();
+    let all = file.dataset("samples").unwrap().read::<i32>().unwrap();
     println!("dataset now holds {} samples: {all:?}", all.len());
     assert_eq!(all, (0..21).collect::<Vec<_>>());
     println!("in-place append verified");

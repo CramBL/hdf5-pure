@@ -105,7 +105,7 @@ fn the_superblock_and_its_base_address_can_both_be_named() {
     let path = temp::temp_path("hdf5_pure_api_surface_superblock.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::MIN);
-    b.create_dataset("alpha").with_f64_data(&[1.0]);
+    b.create_dataset("alpha").with_data::<f64>(&[1.0]);
     std::fs::write(&path, b.finish().unwrap()).unwrap();
 
     let file = File::open(&path).unwrap();
@@ -132,7 +132,7 @@ fn the_superblock_and_its_base_address_can_both_be_named() {
     let old = temp::temp_path("hdf5_pure_api_surface_libver18.h5");
     let mut b = FileBuilder::new();
     b.with_libver_bounds(LibVer::Earliest, LibVer::V18);
-    b.create_dataset("alpha").with_f64_data(&[1.0]);
+    b.create_dataset("alpha").with_data::<f64>(&[1.0]);
     std::fs::write(&old, b.finish().unwrap()).unwrap();
     let file = File::open(&old).unwrap();
     assert_eq!(format_of(file.superblock()), LibVer::V18);
@@ -658,7 +658,7 @@ fn dataset_data_producer_types_and_builder_method_are_public() {
     )
     .unwrap();
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
-    assert_eq!(file.dataset("scalar").unwrap().read_i32().unwrap(), [42]);
+    assert_eq!(file.dataset("scalar").unwrap().read::<i32>().unwrap(), [42]);
     let block = observed.lock().unwrap().unwrap();
     let index: usize = block.index();
     let first: u64 = block.first_element();

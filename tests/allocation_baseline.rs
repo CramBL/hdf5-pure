@@ -71,7 +71,7 @@ fn writing_and_reading_a_chunked_dataset_matches_its_recorded_figures() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("t")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[N0 as u64])
         .with_chunks(&[CHUNK_ELEMS]);
     // The appends below need an unlimited dimension, and it must be a *second*
@@ -82,7 +82,7 @@ fn writing_and_reading_a_chunked_dataset_matches_its_recorded_figures() {
     // at all.
     builder
         .create_dataset("growing")
-        .with_f64_data(&data[..CHUNK_ELEMS as usize])
+        .with_data::<f64>(&data[..CHUNK_ELEMS as usize])
         .with_shape(&[CHUNK_ELEMS])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK_ELEMS]);
@@ -130,7 +130,7 @@ fn writing_and_reading_a_chunked_dataset_matches_its_recorded_figures() {
         let dataset = file.dataset("growing").unwrap();
         let batch: Vec<_> = (0..CHUNK_ELEMS).map(|index| index as f64).collect();
         assert_eq!(dataset.shape().unwrap(), &[CHUNK_ELEMS * 17]);
-        assert_eq!(dataset.read_f64().unwrap(), batch.repeat(17));
+        assert_eq!(dataset.read::<f64>().unwrap(), batch.repeat(17));
     }
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -228,7 +228,7 @@ fn chunked_dataset_operations_match_recorded_figures(profiler: &heapscope::Profi
         let mut builder = FileBuilder::new();
         builder
             .create_dataset("samples")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[ELEMENTS as u64])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[CHUNK_ELEMENTS as u64]);
@@ -252,7 +252,7 @@ fn chunked_dataset_operations_match_recorded_figures(profiler: &heapscope::Profi
     assert!(!dataset.chunk_cache_stats().index_loaded());
     let (values, read) =
         allocation::measure_with_profiler(profiler, "chunked_cold_typed_read", || {
-            dataset.read_f64().unwrap()
+            dataset.read::<f64>().unwrap()
         });
     assert_eq!(values, data);
     assert!(dataset.chunk_cache_stats().index_loaded());
@@ -292,7 +292,7 @@ fn chunked_dataset_operations_match_recorded_figures(profiler: &heapscope::Profi
         .map(|index| index as f64)
         .collect();
     assert_eq!(dataset.shape().unwrap(), vec![expected.len() as u64]);
-    assert_eq!(dataset.read_f64().unwrap(), expected);
+    assert_eq!(dataset.read::<f64>().unwrap(), expected);
 
     let creation_report = format!(
         "Operation: Create an unlimited f64 dataset in memory\nElements: 16,384\nChunk elements: 512\n{}",

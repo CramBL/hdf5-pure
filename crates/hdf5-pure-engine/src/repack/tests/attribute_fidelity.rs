@@ -48,7 +48,7 @@ fn a_position_independent_attribute_crosses_a_repack_unchanged() {
     for (name, value) in attrs() {
         b.set_attr(name, value);
     }
-    let ds = b.create_dataset("data").with_f64_data(&[1.0, 2.0]);
+    let ds = b.create_dataset("data").with_data::<f64>(&[1.0, 2.0]);
     for (name, value) in attrs() {
         ds.set_attr(name, value);
     }
@@ -56,7 +56,7 @@ fn a_position_independent_attribute_crosses_a_repack_unchanged() {
     for (name, value) in attrs() {
         g.set_attr(name, value);
     }
-    g.create_dataset("inner").with_i32_data(&[1]);
+    g.create_dataset("inner").with_data::<i32>(&[1]);
     b.add_group(g.finish());
     b.write(&src).unwrap();
 
@@ -101,7 +101,7 @@ fn an_attribute_addressing_the_heap_is_re_encoded_not_copied() {
     let mut b = FileBuilder::new();
     // Bulk that only the source carries, so the destination's heap cannot
     // land at the source's address by coincidence.
-    b.create_dataset("bulk").with_f64_data(&vec![0.0; 4096]);
+    b.create_dataset("bulk").with_data::<f64>(&vec![0.0; 4096]);
     b.set_attr("fields", AttrValue::VarLenAsciiCharArray(fields.clone()));
     b.write(&src).unwrap();
 

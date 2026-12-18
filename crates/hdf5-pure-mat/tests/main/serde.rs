@@ -70,7 +70,7 @@ fn to_bytes_serializes_scalars_vectors_strings_and_nested_structs() {
 
     assert_eq!(support::dataset_class(&file, "flag"), "logical");
     assert_eq!(file.dataset("flag").unwrap().shape().unwrap(), vec![1, 1]);
-    assert_eq!(file.dataset("flag").unwrap().read_u8().unwrap(), vec![1]);
+    assert_eq!(file.dataset("flag").unwrap().read::<u8>().unwrap(), vec![1]);
     assert_eq!(
         support::i32_attr(
             &file.dataset("flag").unwrap().attrs().unwrap(),
@@ -81,53 +81,59 @@ fn to_bytes_serializes_scalars_vectors_strings_and_nested_structs() {
 
     assert_eq!(support::dataset_class(&file, "f32_val"), "single");
     assert_eq!(
-        file.dataset("f32_val").unwrap().read_f32().unwrap(),
+        file.dataset("f32_val").unwrap().read::<f32>().unwrap(),
         vec![-1.25]
     );
     assert_eq!(support::dataset_class(&file, "f64_val"), "double");
     assert_eq!(
-        file.dataset("f64_val").unwrap().read_f64().unwrap(),
+        file.dataset("f64_val").unwrap().read::<f64>().unwrap(),
         vec![3.5]
     );
     assert_eq!(support::dataset_class(&file, "i8_val"), "int8");
-    assert_eq!(file.dataset("i8_val").unwrap().read_i8().unwrap(), vec![-8]);
+    assert_eq!(
+        file.dataset("i8_val").unwrap().read::<i8>().unwrap(),
+        vec![-8]
+    );
     assert_eq!(support::dataset_class(&file, "i16_val"), "int16");
     assert_eq!(
-        file.dataset("i16_val").unwrap().read_i16().unwrap(),
+        file.dataset("i16_val").unwrap().read::<i16>().unwrap(),
         vec![-16]
     );
     assert_eq!(support::dataset_class(&file, "i32_val"), "int32");
     assert_eq!(
-        file.dataset("i32_val").unwrap().read_i32().unwrap(),
+        file.dataset("i32_val").unwrap().read::<i32>().unwrap(),
         vec![-32]
     );
     assert_eq!(support::dataset_class(&file, "i64_val"), "int64");
     assert_eq!(
-        file.dataset("i64_val").unwrap().read_i64().unwrap(),
+        file.dataset("i64_val").unwrap().read::<i64>().unwrap(),
         vec![-64]
     );
     assert_eq!(support::dataset_class(&file, "u8_val"), "uint8");
-    assert_eq!(file.dataset("u8_val").unwrap().read_u8().unwrap(), vec![8]);
+    assert_eq!(
+        file.dataset("u8_val").unwrap().read::<u8>().unwrap(),
+        vec![8]
+    );
     assert_eq!(support::dataset_class(&file, "u16_val"), "uint16");
     assert_eq!(
-        file.dataset("u16_val").unwrap().read_u16().unwrap(),
+        file.dataset("u16_val").unwrap().read::<u16>().unwrap(),
         vec![16]
     );
     assert_eq!(support::dataset_class(&file, "u32_val"), "uint32");
     assert_eq!(
-        file.dataset("u32_val").unwrap().read_u32().unwrap(),
+        file.dataset("u32_val").unwrap().read::<u32>().unwrap(),
         vec![32]
     );
     assert_eq!(support::dataset_class(&file, "u64_val"), "uint64");
     assert_eq!(
-        file.dataset("u64_val").unwrap().read_u64().unwrap(),
+        file.dataset("u64_val").unwrap().read::<u64>().unwrap(),
         vec![64]
     );
 
     assert_eq!(support::dataset_class(&file, "label"), "char");
     assert_eq!(file.dataset("label").unwrap().shape().unwrap(), vec![4, 1]);
     assert_eq!(
-        file.dataset("label").unwrap().read_u16().unwrap(),
+        file.dataset("label").unwrap().read::<u16>().unwrap(),
         vec![
             u16::from(b'r'),
             u16::from(b'u'),
@@ -149,7 +155,7 @@ fn to_bytes_serializes_scalars_vectors_strings_and_nested_structs() {
         vec![1, 3]
     );
     assert_eq!(
-        file.dataset("samples").unwrap().read_f64().unwrap(),
+        file.dataset("samples").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0]
     );
 
@@ -166,7 +172,7 @@ fn to_bytes_serializes_scalars_vectors_strings_and_nested_structs() {
         ]))
     );
     assert_eq!(
-        file.dataset("nested/count").unwrap().read_u16().unwrap(),
+        file.dataset("nested/count").unwrap().read::<u16>().unwrap(),
         vec![7]
     );
 }
@@ -219,14 +225,14 @@ fn matrix_serializes_column_major_and_preserves_empty_shapes() {
     assert_eq!(support::dataset_class(&file, "f64_mat"), "double");
     assert_eq!(f64_ds.shape().unwrap(), vec![3, 2]);
     assert_eq!(
-        f64_ds.read_f64().unwrap(),
+        f64_ds.read::<f64>().unwrap(),
         vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0]
     );
 
     let bool_ds = file.dataset("bool_mat").unwrap();
     assert_eq!(support::dataset_class(&file, "bool_mat"), "logical");
     assert_eq!(bool_ds.shape().unwrap(), vec![2, 2]);
-    assert_eq!(bool_ds.read_u8().unwrap(), vec![1, 0, 0, 1]);
+    assert_eq!(bool_ds.read::<u8>().unwrap(), vec![1, 0, 0, 1]);
 
     let complex_ds = file.dataset("complex_mat").unwrap();
     assert_eq!(support::dataset_class(&file, "complex_mat"), "int16");
@@ -243,7 +249,7 @@ fn matrix_serializes_column_major_and_preserves_empty_shapes() {
         support::u32_attr(&empty_f64_ds.attrs().unwrap(), "MATLAB_empty"),
         1
     );
-    assert_eq!(empty_f64_ds.read_u64().unwrap(), vec![0, 3]);
+    assert_eq!(empty_f64_ds.read::<u64>().unwrap(), vec![0, 3]);
 
     let empty_complex_ds = file.dataset("empty_complex").unwrap();
     assert_eq!(support::dataset_class(&file, "empty_complex"), "int16");
@@ -356,12 +362,12 @@ fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policie
     );
     assert_eq!(support::dataset_class(&file, "fast_mode"), "uint32");
     assert_eq!(
-        file.dataset("fast_mode").unwrap().read_u32().unwrap(),
+        file.dataset("fast_mode").unwrap().read::<u32>().unwrap(),
         vec![0]
     );
     assert_eq!(support::dataset_class(&file, "slow_mode"), "uint32");
     assert_eq!(
-        file.dataset("slow_mode").unwrap().read_u32().unwrap(),
+        file.dataset("slow_mode").unwrap().read::<u32>().unwrap(),
         vec![1]
     );
     assert_eq!(support::dataset_class(&file, "empty"), "cell");
@@ -374,7 +380,7 @@ fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policie
     let named = support::open_verified(hdf5_pure_mat::to_bytes(&record).unwrap());
     assert_eq!(support::dataset_class(&named, "fast_mode"), "char");
     assert_eq!(
-        named.dataset("fast_mode").unwrap().read_u16().unwrap(),
+        named.dataset("fast_mode").unwrap().read::<u16>().unwrap(),
         vec![
             u16::from(b'F'),
             u16::from(b'a'),
@@ -424,11 +430,11 @@ fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policie
         hdf5_pure_mat::to_bytes_with_options(&bad_names, &sanitized_opts).unwrap(),
     );
     assert_eq!(
-        sanitized.dataset("x1_bad").unwrap().read_f64().unwrap(),
+        sanitized.dataset("x1_bad").unwrap().read::<f64>().unwrap(),
         vec![1.0]
     );
     assert_eq!(
-        sanitized.dataset("end_").unwrap().read_f64().unwrap(),
+        sanitized.dataset("end_").unwrap().read::<f64>().unwrap(),
         vec![2.0]
     );
 }
@@ -694,7 +700,7 @@ fn to_file_and_to_file_with_options_write_verified_files_and_preserve_existing_o
     );
     let opened = File::open(&default_path).unwrap();
     assert_eq!(
-        opened.dataset("data").unwrap().read_i32().unwrap(),
+        opened.dataset("data").unwrap().read::<i32>().unwrap(),
         vec![1, 3, 2, 4]
     );
     drop(opened);

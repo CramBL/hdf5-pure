@@ -115,7 +115,7 @@ fn named_attribute_builder(owner: Owner, name: &str, dense: bool) -> FileBuilder
     let mut group = builder.create_group("group");
     match owner {
         Owner::Dataset => {
-            let dataset = builder.create_dataset("data").with_i32_data(&[1]);
+            let dataset = builder.create_dataset("data").with_data::<i32>(&[1]);
             stage_attributes(
                 |name, value| {
                     dataset.set_attr(name, value);

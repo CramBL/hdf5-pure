@@ -145,7 +145,7 @@ fn released_tail_storage_requires_persisted_free_coverage(
     assert_eq!(missing, Coverage::new([removed]));
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         final_snapshot.values
     );
     drop(file);

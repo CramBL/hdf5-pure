@@ -42,7 +42,7 @@ fn a_dereferenced_handle_can_append() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         (0..12).collect::<Vec<_>>()
     );
@@ -64,7 +64,7 @@ fn a_dereferenced_handle_can_append_with_on_close_sync() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         (0..12).collect::<Vec<_>>()
     );
@@ -113,7 +113,7 @@ fn appending_by_reference_after_a_commit_is_refused_not_silently_lost() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         (0..16).collect::<Vec<_>>(),
         "the rows must be in the live dataset, not a vacated header"
@@ -179,7 +179,7 @@ fn a_handle_dereferenced_after_a_rejected_commit_can_append() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         (0..10).collect::<Vec<_>>()
     );

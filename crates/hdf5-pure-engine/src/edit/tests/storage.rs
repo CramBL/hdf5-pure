@@ -46,8 +46,10 @@ use crate::writer::FileBuilder;
 fn in_memory_storage_creates_overwrites_deletes_groups_datasets_and_attributes() {
     let mut builder = FileBuilder::new();
     builder.set_attr("version", AttrValue::I64(1));
-    builder.create_dataset("existing").with_i32_data(&[1, 2, 3]);
-    builder.create_dataset("obsolete").with_i32_data(&[99]);
+    builder
+        .create_dataset("existing")
+        .with_data::<i32>(&[1, 2, 3]);
+    builder.create_dataset("obsolete").with_data::<i32>(&[99]);
     let initial = builder.finish().unwrap();
 
     let mut engine = WriteEngine::open_storage(
@@ -66,12 +68,12 @@ fn in_memory_storage_creates_overwrites_deletes_groups_datasets_and_attributes()
     engine.create_group(&nested).unwrap();
     let mut added = DatasetBuilder::new("added");
     added
-        .with_f64_data(&[1.5, 2.5, 3.5])
+        .with_data::<f64>(&[1.5, 2.5, 3.5])
         .set_attr("unit", AttrValue::String("m".into()));
     engine.stage_created_dataset(&added_path, added).unwrap();
 
     let mut replacement = DatasetBuilder::new("");
-    replacement.with_i32_data(&[10, 20, 30]);
+    replacement.with_data::<i32>(&[10, 20, 30]);
     engine.stage_dataset_write(&existing, replacement).unwrap();
 
     engine.delete(&obsolete).unwrap();
@@ -151,17 +153,17 @@ fn in_memory_storage_appends_immediately_and_staged() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("stream")
-        .with_i32_data(&[1, 2])
+        .with_data::<i32>(&[1, 2])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     builder
         .create_dataset("stream_b")
-        .with_i32_data(&[100])
+        .with_data::<i32>(&[100])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     builder
         .create_dataset("staged")
-        .with_i32_data(&[10, 20])
+        .with_data::<i32>(&[10, 20])
         .with_maxshape(&[MaxExtent::fixed(8).unwrap()])
         .with_chunks(&[4]);
     let initial = builder.finish().unwrap();
@@ -178,19 +180,19 @@ fn in_memory_storage_appends_immediately_and_staged() {
     let staged = ObjectPathBuf::parse("staged");
 
     let mut immediate = AppendBuilder::new();
-    immediate.append_i32(&[3, 4, 5, 6]);
+    immediate.append::<i32>(&[3, 4, 5, 6]);
     engine
         .append_inplace_gathered(AppendTarget::Path(&stream), &immediate)
         .unwrap();
 
     let mut second_immediate = AppendBuilder::new();
-    second_immediate.append_i32(&[200, 300]);
+    second_immediate.append::<i32>(&[200, 300]);
     engine
         .append_inplace_gathered(AppendTarget::Path(&stream_b), &second_immediate)
         .unwrap();
 
     let mut deferred = AppendBuilder::new();
-    deferred.append_i32(&[30, 40, 50]);
+    deferred.append::<i32>(&[30, 40, 50]);
     engine.stage_dataset_append(&staged, deferred).unwrap();
 
     let final_bytes = close_engine(&mut engine);
@@ -219,13 +221,15 @@ fn in_memory_storage_recovers_persisted_free_space_across_reopen(
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
         managed.with_persistence(true)
     }));
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3, 4]);
+    builder
+        .create_dataset("keep")
+        .with_data::<i32>(&[1, 2, 3, 4]);
     builder
         .create_dataset("reclaim")
-        .with_u8_data(&vec![7_u8; 4096]);
+        .with_data::<u8>(&vec![7_u8; 4096]);
     builder
         .create_dataset("anchor")
-        .with_i32_data(&[5, 6, 7, 8]);
+        .with_data::<i32>(&[5, 6, 7, 8]);
     let initial = builder.finish().unwrap();
 
     let mut first = WriteEngine::open_storage(
@@ -250,7 +254,7 @@ fn in_memory_storage_recovers_persisted_free_space_across_reopen(
     );
 
     let mut reused = DatasetBuilder::new("reused");
-    reused.with_u8_data(&vec![9_u8; 1024]);
+    reused.with_data::<u8>(&vec![9_u8; 1024]);
     reopened
         .stage_created_dataset(&ObjectPathBuf::parse("reused"), reused)
         .unwrap();
@@ -269,7 +273,7 @@ fn in_memory_storage_recovers_persisted_free_space_across_reopen(
 fn in_memory_storage_page_buffer_sets_and_clears_status_flags_and_flushes_on_close() {
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
-    builder.create_dataset("seed").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("seed").with_data::<i32>(&[1, 2, 3]);
     let initial = builder.finish().unwrap();
 
     let mut engine = WriteEngine::open_storage(
@@ -308,7 +312,7 @@ fn in_memory_storage_page_buffer_sets_and_clears_status_flags_and_flushes_on_clo
     );
 
     let mut buffered = DatasetBuilder::new("buffered");
-    buffered.with_i32_data(&[42, 43, 44]);
+    buffered.with_data::<i32>(&[42, 43, 44]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("buffered"), buffered)
         .unwrap();
@@ -333,11 +337,11 @@ fn in_memory_storage_page_buffer_sets_and_clears_status_flags_and_flushes_on_clo
 fn in_memory_storage_rejects_corrupt_persisted_managers_under_strict_and_ignores_under_tolerant() {
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
-    builder.create_dataset("keep").with_i32_data(&[1]);
+    builder.create_dataset("keep").with_data::<i32>(&[1]);
     builder
         .create_dataset("reclaim")
-        .with_u8_data(&vec![3_u8; 4096]);
-    builder.create_dataset("anchor").with_i32_data(&[2]);
+        .with_data::<u8>(&vec![3_u8; 4096]);
+    builder.create_dataset("anchor").with_data::<i32>(&[2]);
     let initial = builder.finish().unwrap();
 
     let mut first = WriteEngine::open_storage(

@@ -640,8 +640,8 @@ fn deleting_a_replacement_character_name_rejects_invalid_utf8_before_writing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("names.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("a").with_i32_data(&[1]);
-    builder.create_dataset("�").with_i32_data(&[2]);
+    builder.create_dataset("a").with_data::<i32>(&[1]);
+    builder.create_dataset("�").with_data::<i32>(&[2]);
     builder.write(&path).unwrap();
     let file = File::open(&path).unwrap();
     let root = usize::try_from(file.superblock().root_group_address().get()).unwrap();
@@ -857,7 +857,9 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
             .create_group_with(&format!("group_{index}"), |_| Ok(()))
             .unwrap();
     }
-    builder.create_dataset("payload").with_i32_data(&[7; 4096]);
+    builder
+        .create_dataset("payload")
+        .with_data::<i32>(&[7; 4096]);
     builder.with_file_space_settings(
         hdf5_pure_core::FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
@@ -913,7 +915,7 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().groups().unwrap().len(), 13);
     assert_eq!(
-        file.dataset("payload").unwrap().read_i32().unwrap(),
+        file.dataset("payload").unwrap().read::<i32>().unwrap(),
         [7; 4096]
     );
     drop(file);

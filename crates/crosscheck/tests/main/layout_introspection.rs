@@ -62,7 +62,7 @@ fn unallocated_finite_indexes_report_append_capability(
     );
     assert_eq!(target.chunks().unwrap(), vec![]);
     target.append(&[1_i32, 2, 3]).unwrap();
-    assert_eq!(target.read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(target.read::<i32>().unwrap(), [1, 2, 3]);
     assert_eq!(target.shape().unwrap(), [3]);
     drop(target);
     file.close().unwrap();
@@ -101,12 +101,14 @@ fn chunk_dimensions_written_by_pure_are_readable_by_libhdf5(
     let wide: Vec<i64> = values.iter().copied().map(i64::from).collect();
     let mut builder = FileBuilder::new();
     let narrow_builder = builder.create_dataset("i32");
-    narrow_builder.with_i32_data(&values).with_chunks(&[chunk]);
+    narrow_builder
+        .with_data::<i32>(&values)
+        .with_chunks(&[chunk]);
     if index == ChunkIndex::ExtensibleArray {
         narrow_builder.with_maxshape(&[MaxExtent::unlimited()]);
     }
     let wide_builder = builder.create_dataset("i64");
-    wide_builder.with_i64_data(&wide).with_chunks(&[chunk]);
+    wide_builder.with_data::<i64>(&wide).with_chunks(&[chunk]);
     if index == ChunkIndex::ExtensibleArray {
         wide_builder.with_maxshape(&[MaxExtent::unlimited()]);
     }
@@ -115,7 +117,7 @@ fn chunk_dimensions_written_by_pure_are_readable_by_libhdf5(
         let file = File::open_rw(&path).unwrap();
         file.root()
             .create_dataset("edited", |builder| {
-                builder.with_i32_data(&values).with_chunks(&[chunk]);
+                builder.with_data::<i32>(&values).with_chunks(&[chunk]);
                 if index == ChunkIndex::ExtensibleArray {
                     builder.with_maxshape(&[MaxExtent::unlimited()]);
                 }
@@ -212,8 +214,8 @@ fn chunk_dimensions_written_by_libhdf5_are_readable_by_pure(
         narrow_dataset.chunk_index().unwrap(),
         Some(ChunkIndex::ExtensibleArray)
     );
-    assert_eq!(narrow_dataset.read_i32().unwrap(), values);
-    assert_eq!(wide_dataset.read_i64().unwrap(), wide);
+    assert_eq!(narrow_dataset.read::<i32>().unwrap(), values);
+    assert_eq!(wide_dataset.read::<i64>().unwrap(), wide);
 }
 
 fn chunk_dimension_encoding_length(file: &libhdf5::File, path: &Path, name: &str) -> u8 {
@@ -320,7 +322,7 @@ fn c_compact_classifies() {
     };
     assert_eq!(reason, "chunk enumeration requires a chunked dataset");
     // The data still round-trips.
-    assert_eq!(ds.read_i32().unwrap(), vec![10, 20, 30, 40]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![10, 20, 30, 40]);
 }
 
 // ---- v4 chunk indices -------------------------------------------------------
@@ -444,7 +446,7 @@ fn c_legacy_btree_v1_classifies_and_reads() {
     assert_eq!(chunk_i32_at(&path, &chunks[1]), vec![4, 5, 6, 7]);
     // Pure whole-dataset read agrees with the reference library.
     assert_eq!(
-        ds.read_i32().unwrap(),
+        ds.read::<i32>().unwrap(),
         dataset::read_libhdf5::<i32>(&path, "d")
     );
 }
@@ -569,7 +571,7 @@ fn c_btree_v2_unfiltered_enumerates_multi_level_tree() {
     assert_eq!(chunks[143].offset(), &[22, 22]);
     assert_eq!(chunk_i32_at(&path, &chunks[143]), vec![550, 551, 574, 575]);
     assert_eq!(
-        ds.read_i32().unwrap(),
+        ds.read::<i32>().unwrap(),
         dataset::read_libhdf5::<i32>(&path, "d")
     );
 }
@@ -609,9 +611,9 @@ fn c_btree_v2_filtered_reads_type_11_records() {
             .iter()
             .all(|chunk| chunk.storage_size() > 0 && chunk.storage_size() < 4 * 4 * 4)
     );
-    assert_eq!(ds.read_i32().unwrap(), values);
+    assert_eq!(ds.read::<i32>().unwrap(), values);
     assert_eq!(
-        ds.read_i32().unwrap(),
+        ds.read::<i32>().unwrap(),
         dataset::read_libhdf5::<i32>(&path, "d")
     );
 }

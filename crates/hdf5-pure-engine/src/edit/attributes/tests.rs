@@ -252,7 +252,7 @@ fn root_attribute_edit_rejects_a_corrupted_header_checksum() {
     for index in 0..9 {
         writer.set_attr(&format!("a{index}"), AttrValue::I64(index));
     }
-    writer.create_dataset("kept").with_i32_data(&[7, 11]);
+    writer.create_dataset("kept").with_data::<i32>(&[7, 11]);
     writer.write(&path).unwrap();
     let file = File::open(&path).unwrap();
     let root = usize::try_from(

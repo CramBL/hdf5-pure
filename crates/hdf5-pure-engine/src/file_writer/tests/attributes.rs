@@ -78,7 +78,7 @@ fn native_complex_attribute_creation_honors_explicit_content_ceilings(
     let mut group = writer.create_group("group");
     let mut owner = match target {
         AttributeTarget::Dataset => {
-            AttributeOwner::Dataset(writer.create_dataset("data").with_i32_data(&[1]))
+            AttributeOwner::Dataset(writer.create_dataset("data").with_data::<i32>(&[1]))
         }
         AttributeTarget::Group => AttributeOwner::Group(&mut group),
         AttributeTarget::Root => AttributeOwner::Root(&mut writer),
@@ -154,7 +154,7 @@ fn rejects_attribute_names_before_writer_output(
     {
         let mut owner = match target {
             AttributeTarget::Dataset => {
-                AttributeOwner::Dataset(writer.create_dataset("data").with_i32_data(&[1]))
+                AttributeOwner::Dataset(writer.create_dataset("data").with_data::<i32>(&[1]))
             }
             AttributeTarget::Group => AttributeOwner::Group(&mut group),
             AttributeTarget::Root => AttributeOwner::Root(&mut writer),
@@ -208,7 +208,7 @@ fn attribute_names_retain_encoding_across_staging_forms(
     let mut writer = attribute_writer(paged);
     stage_encoded_name_attributes(AttributeOwner::Root(&mut writer), name, form, dense);
     stage_encoded_name_attributes(
-        AttributeOwner::Dataset(writer.create_dataset("data").with_i32_data(&[1])),
+        AttributeOwner::Dataset(writer.create_dataset("data").with_data::<i32>(&[1])),
         name,
         form,
         dense,
@@ -399,7 +399,7 @@ fn repeated_attributes_replace_complete_specs(
 fn inline_attrs_below_threshold() {
     let mut fw = FileWriter::new();
     let ds = fw.create_dataset("data");
-    ds.with_f64_data(&[1.0]);
+    ds.with_data::<f64>(&[1.0]);
     for i in 0..5 {
         ds.set_attr(&format!("a{i}"), AttrValue::F64(i as f64));
     }
@@ -462,7 +462,7 @@ fn compact_attr_at_the_message_size_limit_is_written() {
 
     let mut fw = FileWriter::new();
     fw.set_root_attr("boundary", AttrValue::I64Array(vec![7i64; n]));
-    fw.create_dataset("d").with_f64_data(&[1.0]);
+    fw.create_dataset("d").with_data::<f64>(&[1.0]);
     let bytes = fw.finish().unwrap();
 
     let file = crate::reader::File::from_bytes(bytes).unwrap();
@@ -490,7 +490,7 @@ fn an_attr_past_the_message_size_limit_moves_to_dense_storage() {
 
     let mut fw = FileWriter::new();
     fw.set_root_attr("boundary", AttrValue::I64Array(vec![7i64; n]));
-    fw.create_dataset("d").with_f64_data(&[1.0]);
+    fw.create_dataset("d").with_data::<f64>(&[1.0]);
     let bytes = fw.finish().expect("written, not refused");
 
     let file = crate::reader::File::from_bytes(bytes).unwrap();
@@ -535,7 +535,7 @@ fn replacement_writer(
     let mut writer = attribute_writer(paged);
     replacement_attrs(AttributeOwner::Root(&mut writer), before, after, dense);
     replacement_attrs(
-        AttributeOwner::Dataset(writer.create_dataset("data").with_i32_data(&[1])),
+        AttributeOwner::Dataset(writer.create_dataset("data").with_data::<i32>(&[1])),
         before,
         after,
         dense,

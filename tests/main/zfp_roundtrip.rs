@@ -16,9 +16,9 @@ fn thirty_two_bit_datasets_reject_a_sixty_four_bit_zfp_rate(#[case] integer: boo
     let mut builder = FileBuilder::new();
     let dataset = builder.create_dataset("v");
     if integer {
-        dataset.with_i32_data(&[0; 4]);
+        dataset.with_data::<i32>(&[0; 4]);
     } else {
-        dataset.with_f32_data(&[0.0; 4]);
+        dataset.with_data::<f32>(&[0.0; 4]);
     }
     dataset
         .with_chunks(&[4])
@@ -39,7 +39,7 @@ fn dataset_resolution_rejects_zero_bit_zfp_budgets() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_i32_data(&[0; 4])
+        .with_data::<i32>(&[0; 4])
         .with_chunks(&[4])
         .with_zfp(ZfpRate::try_from(f64::MIN_POSITIVE).unwrap());
     let error = builder.finish().unwrap_err();
@@ -62,7 +62,7 @@ fn read_reference_zfp_then_deflate_partial_block() {
     let bytes = include_bytes!("../data/h5py/zfp/f32_1d_2_partial_rate32_zfp_deflate.h5");
     let file = File::from_bytes(bytes.to_vec()).unwrap();
     assert_eq!(
-        file.dataset("v").unwrap().read_f32().unwrap(),
+        file.dataset("v").unwrap().read::<f32>().unwrap(),
         vec![0.0, 1.0]
     );
 }
@@ -73,14 +73,14 @@ fn zfp_f32_roundtrip_rate16() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_f32_data(&vals)
+        .with_data::<f32>(&vals)
         .with_chunks(&[32])
         .with_zfp(ZfpRate::try_from(16.0).unwrap());
     let bytes = builder.finish().unwrap();
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("v").unwrap();
-    let back = ds.read_f32().unwrap();
+    let back = ds.read::<f32>().unwrap();
     assert_eq!(back.len(), vals.len());
     // Rate 16 on f32 should give very small error for this simple ramp.
     assert!(
@@ -96,14 +96,14 @@ fn zfp_f64_roundtrip_rate32() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_f64_data(&vals)
+        .with_data::<f64>(&vals)
         .with_chunks(&[32])
         .with_zfp(ZfpRate::try_from(32.0).unwrap());
     let bytes = builder.finish().unwrap();
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("v").unwrap();
-    let back = ds.read_f64().unwrap();
+    let back = ds.read::<f64>().unwrap();
     assert_eq!(back.len(), vals.len());
     let max_err = vals
         .iter()
@@ -119,14 +119,14 @@ fn zfp_i32_roundtrip_rate32() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_i32_data(&vals)
+        .with_data::<i32>(&vals)
         .with_chunks(&[16])
         .with_zfp(ZfpRate::try_from(32.0).unwrap());
     let bytes = builder.finish().unwrap();
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("v").unwrap();
-    let back = ds.read_i32().unwrap();
+    let back = ds.read::<i32>().unwrap();
     assert_eq!(back.len(), vals.len());
     // ZFP integer mode at max rate is not bit-identical but should be close.
     let max_err = vals
@@ -144,14 +144,14 @@ fn zfp_i64_roundtrip_rate64() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_i64_data(&vals)
+        .with_data::<i64>(&vals)
         .with_chunks(&[16])
         .with_zfp(ZfpRate::try_from(64.0).unwrap());
     let bytes = builder.finish().unwrap();
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("v").unwrap();
-    let back = ds.read_i64().unwrap();
+    let back = ds.read::<i64>().unwrap();
     assert_eq!(back.len(), vals.len());
     let max_err = vals
         .iter()
@@ -171,14 +171,14 @@ fn zfp_f32_partial_chunk_1d() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_f32_data(&vals)
+        .with_data::<f32>(&vals)
         .with_chunks(&[13])
         .with_zfp(ZfpRate::try_from(16.0).unwrap());
     let bytes = builder.finish().unwrap();
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("v").unwrap();
-    let back = ds.read_f32().unwrap();
+    let back = ds.read::<f32>().unwrap();
     assert_eq!(back.len(), vals.len());
     assert!(
         max_abs_err(&vals, &back) < 0.05,
@@ -197,7 +197,7 @@ fn zfp_f64_partial_chunk_2d() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_f64_data(&vals)
+        .with_data::<f64>(&vals)
         .with_shape(&[dims[0] as u64, dims[1] as u64])
         .with_chunks(&[dims[0] as u64, dims[1] as u64])
         .with_zfp(ZfpRate::try_from(32.0).unwrap());
@@ -205,7 +205,7 @@ fn zfp_f64_partial_chunk_2d() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("v").unwrap();
-    let back = ds.read_f64().unwrap();
+    let back = ds.read::<f64>().unwrap();
     assert_eq!(back.len(), vals.len());
     let max_err = vals
         .iter()
@@ -222,7 +222,7 @@ fn zfp_f32_roundtrip_2d() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_f32_data(&vals)
+        .with_data::<f32>(&vals)
         .with_shape(&[8, 12])
         .with_chunks(&[8, 12])
         .with_zfp(ZfpRate::try_from(16.0).unwrap());
@@ -230,7 +230,7 @@ fn zfp_f32_roundtrip_2d() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("v").unwrap();
-    let back = ds.read_f32().unwrap();
+    let back = ds.read::<f32>().unwrap();
     assert_eq!(back.len(), vals.len());
     assert!(
         max_abs_err(&vals, &back) < 0.1,
@@ -247,7 +247,7 @@ fn zfp_f64_roundtrip_3d() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_f64_data(&vals)
+        .with_data::<f64>(&vals)
         .with_shape(&[dims[0] as u64, dims[1] as u64, dims[2] as u64])
         .with_chunks(&[dims[0] as u64, dims[1] as u64, dims[2] as u64])
         .with_zfp(ZfpRate::try_from(32.0).unwrap());
@@ -255,7 +255,7 @@ fn zfp_f64_roundtrip_3d() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("v").unwrap();
-    let back = ds.read_f64().unwrap();
+    let back = ds.read::<f64>().unwrap();
     assert_eq!(back.len(), vals.len());
     let max_err = vals
         .iter()
@@ -273,7 +273,7 @@ fn zfp_f32_roundtrip_4d() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_f32_data(&vals)
+        .with_data::<f32>(&vals)
         .with_shape(&dims.map(|d| d as u64))
         .with_chunks(&dims.map(|d| d as u64))
         .with_zfp(ZfpRate::try_from(16.0).unwrap());
@@ -281,7 +281,7 @@ fn zfp_f32_roundtrip_4d() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("v").unwrap();
-    let back = ds.read_f32().unwrap();
+    let back = ds.read::<f32>().unwrap();
     assert_eq!(back.len(), vals.len());
     assert!(
         max_abs_err(&vals, &back) < 0.1,
@@ -297,7 +297,7 @@ fn zfp_on_unsupported_scalar_errors_not_panics() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_u8_data(&[1u8, 2, 3, 4])
+        .with_data::<u8>(&[1u8, 2, 3, 4])
         .with_chunks(&[4])
         .with_zfp(ZfpRate::try_from(16.0).unwrap());
     let err = builder
@@ -324,7 +324,7 @@ fn zfp_dtype_is_sole_source_of_truth() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_u8_data(&raw)
+        .with_data::<u8>(&raw)
         .with_dtype(Datatype::f32())
         .with_shape(&[vals.len() as u64])
         .with_chunks(&[vals.len() as u64])
@@ -333,7 +333,7 @@ fn zfp_dtype_is_sole_source_of_truth() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("v").unwrap();
-    let back = ds.read_f32().unwrap();
+    let back = ds.read::<f32>().unwrap();
     assert_eq!(back.len(), vals.len());
     assert!(
         max_abs_err(&vals, &back) < 0.1,
@@ -350,7 +350,7 @@ fn zfp_with_5d_chunks_errors_not_panics() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_f32_data(&vals)
+        .with_data::<f32>(&vals)
         .with_shape(&[2, 2, 2, 2, 2])
         .with_chunks(&[2, 2, 2, 2, 2])
         .with_zfp(ZfpRate::try_from(16.0).unwrap());

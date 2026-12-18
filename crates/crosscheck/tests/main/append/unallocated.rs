@@ -43,9 +43,12 @@ fn deferred_indexes_initialize_and_resume_through_both_libraries(
     .unwrap();
     let count = operation.run(file.dataset("d").unwrap());
     let target = file.dataset("d").unwrap();
-    assert_eq!(target.read_i32().unwrap(), (0..count).collect::<Vec<_>>());
+    assert_eq!(
+        target.read::<i32>().unwrap(),
+        (0..count).collect::<Vec<_>>()
+    );
     operation.write(file.dataset("d").unwrap(), &(count..40).collect::<Vec<_>>());
-    assert_eq!(target.read_i32().unwrap(), (0..40).collect::<Vec<_>>());
+    assert_eq!(target.read::<i32>().unwrap(), (0..40).collect::<Vec<_>>());
     drop(target);
     file.close().unwrap();
     unallocated_append::inspect_initialized_index(&path, header, parameters);
@@ -57,7 +60,7 @@ fn deferred_indexes_initialize_and_resume_through_both_libraries(
         array_index::libhdf5_chunks(&path, 0)
     );
     assert_eq!(
-        pure.dataset("d").unwrap().read_i32().unwrap(),
+        pure.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..40).collect::<Vec<_>>()
     );
     pure.close().unwrap();
@@ -75,7 +78,7 @@ fn deferred_indexes_initialize_and_resume_through_both_libraries(
     native.close().unwrap();
     let file = File::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
-    assert_eq!(target.read_i32().unwrap(), (0..44).collect::<Vec<_>>());
+    assert_eq!(target.read::<i32>().unwrap(), (0..44).collect::<Vec<_>>());
     target.append(&(44..47).collect::<Vec<i32>>()).unwrap();
     drop(target);
     file.close().unwrap();
@@ -178,7 +181,7 @@ fn deferred_indexes_preserve_storage_during_read_only_append_operations(
     let target = file.dataset("d").unwrap();
     assert_eq!(target.shape().unwrap(), [0]);
     assert_eq!(target.chunk_shape().unwrap(), Some(vec![4]));
-    assert!(target.read_i32().unwrap().is_empty());
+    assert!(target.read::<i32>().unwrap().is_empty());
     assert!(target.chunks().unwrap().is_empty());
     drop(target);
     file.close().unwrap();
@@ -328,7 +331,7 @@ impl Creation {
             if unallocated {
                 dataset.with_unallocated_storage_for::<i32>(&[0]);
             } else {
-                dataset.with_i32_data(&[]).with_shape(&[0]);
+                dataset.with_data::<i32>(&[]).with_shape(&[0]);
             }
             dataset
                 .with_chunks(&[4])
@@ -406,7 +409,7 @@ fn native_first_writes_initialize_pure_deferred_indexes(
     native.close().unwrap();
     let file = File::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
-    assert_eq!(target.read_i32().unwrap(), [0, 1, 2]);
+    assert_eq!(target.read::<i32>().unwrap(), [0, 1, 2]);
     target.append(&[3_i32, 4, 5]).unwrap();
     drop(target);
     file.close().unwrap();

@@ -48,10 +48,10 @@ fn fixed_width_root_updates_reach_stable_physical_length(
     );
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.set_attr("generation", AttrValue::I64(-1));
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     if tracked {
-        builder.create_dataset("hole").with_u8_data(&[9; 8_192]);
-        builder.create_dataset("guard").with_u8_data(&[7; 8_192]);
+        builder.create_dataset("hole").with_data::<u8>(&[9; 8_192]);
+        builder.create_dataset("guard").with_data::<u8>(&[7; 8_192]);
     }
     builder.write(&path).unwrap();
     let original = fs::read(&path).unwrap();
@@ -114,7 +114,10 @@ fn fixed_width_root_updates_reach_stable_physical_length(
     if threshold > 1 && !tracked {
         assert_eq!(file.superblock().root_group_address(), root);
     }
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
     assert_eq!(
         file.root().attrs().unwrap()["generation"],
         AttrValue::I64(11)
@@ -205,7 +208,7 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
             .with_threshold(u64::MAX),
     );
     builder.set_attr("generation", AttrValue::I64(-1));
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     if references {
         builder
             .create_dataset("refs")
@@ -244,7 +247,7 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
     if references {
         engine.delete(&ObjectPathBuf::parse("refs")).unwrap();
         let mut replacement = DatasetBuilder::new("");
-        replacement.with_i32_data(&[5]);
+        replacement.with_data::<i32>(&[5]);
         engine
             .stage_created_dataset(&ObjectPathBuf::parse("refs"), replacement)
             .unwrap();
@@ -283,7 +286,10 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
         file.root().attrs().unwrap()["generation"],
         AttrValue::I64(if updated { 7 } else { -1 })
     );
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
     if references {
         let refs = file.dataset("refs").unwrap().dereference().unwrap();
         let [Object::Dataset(dataset)] = refs.as_slice() else {
@@ -318,8 +324,8 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
             .with_threshold(4_096),
     );
     builder.set_attr("generation", AttrValue::I64(-1));
-    builder.create_dataset("hole").with_u8_data(&[9; 8_192]);
-    builder.create_dataset("keep").with_u8_data(&[7; 8_192]);
+    builder.create_dataset("hole").with_data::<u8>(&[9; 8_192]);
+    builder.create_dataset("keep").with_data::<u8>(&[7; 8_192]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     file.root().delete("hole").unwrap();
@@ -387,7 +393,10 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
         file.root().attrs().unwrap()["generation"],
         AttrValue::I64(if updated { 7 } else { -1 })
     );
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [7; 8_192]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        [7; 8_192]
+    );
     assert!(
         file.persisted_free_sections()
             .unwrap()
@@ -397,7 +406,10 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     );
     drop(file);
     let file = File::open_rw(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [7; 8_192]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        [7; 8_192]
+    );
     file.close().unwrap();
 }
 
@@ -411,14 +423,14 @@ fn empty_manager_recycling_recovers_exact_allocation_after_reopen() {
             .with_persistence(true)
             .with_threshold(4_096),
     );
-    builder.create_dataset("hole").with_u8_data(&[9; 8_192]);
-    builder.create_dataset("keep").with_u8_data(&[7; 8_192]);
+    builder.create_dataset("hole").with_data::<u8>(&[9; 8_192]);
+    builder.create_dataset("keep").with_data::<u8>(&[7; 8_192]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine.delete(&ObjectPathBuf::parse("hole")).unwrap();
     engine.commit().unwrap();
     let mut replacement = DatasetBuilder::new("");
-    replacement.with_u8_data(&[5; 8_192]);
+    replacement.with_data::<u8>(&[5; 8_192]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("replacement"), replacement)
         .unwrap();
@@ -443,7 +455,7 @@ fn empty_manager_recycling_recovers_exact_allocation_after_reopen() {
             .all(|addr| *addr == DecodedRelativeAddress::Undefined)
     );
     assert_eq!(
-        file.dataset("replacement").unwrap().read_u8().unwrap(),
+        file.dataset("replacement").unwrap().read::<u8>().unwrap(),
         [5; 8_192]
     );
     drop(file);

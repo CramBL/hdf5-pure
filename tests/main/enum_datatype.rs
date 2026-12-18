@@ -85,10 +85,10 @@ fn i32_enum_dataset_reads_back_through_base_type() {
     });
     let ds = file.dataset("color").unwrap();
 
-    assert_eq!(ds.read_i32().unwrap(), vec![0, 1, 2, 1]);
-    assert_eq!(ds.read_i64().unwrap(), vec![0, 1, 2, 1]);
-    assert_eq!(ds.read_u32().unwrap(), vec![0, 1, 2, 1]);
-    assert_eq!(ds.read_f64().unwrap(), vec![0.0, 1.0, 2.0, 1.0]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![0, 1, 2, 1]);
+    assert_eq!(ds.read::<i64>().unwrap(), vec![0, 1, 2, 1]);
+    assert_eq!(ds.read::<u32>().unwrap(), vec![0, 1, 2, 1]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![0.0, 1.0, 2.0, 1.0]);
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn enum_dataset_preserves_byte_names_in_dtype() {
         ])
     );
     assert_eq!(dtype.to_string(), "enum[\\xff, \\xfe]");
-    assert_eq!(dataset.read_u8().unwrap(), [1, 2]);
+    assert_eq!(dataset.read::<u8>().unwrap(), [1, 2]);
 }
 
 #[test]
@@ -196,8 +196,8 @@ fn u8_enum_dataset_roundtrips() {
     // One byte per element on disk.
     assert_eq!(ds.read_raw().unwrap().len(), 4);
     // read_u8 already worked (it returns raw bytes); read_i32 works via the base.
-    assert_eq!(ds.read_u8().unwrap(), vec![0, 1, 1, 0]);
-    assert_eq!(ds.read_i32().unwrap(), vec![0, 1, 1, 0]);
+    assert_eq!(ds.read::<u8>().unwrap(), vec![0, 1, 1, 0]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![0, 1, 1, 0]);
 }
 
 #[test]
@@ -214,15 +214,15 @@ fn u8_enum_reads_identically_to_a_plain_u8_dataset() {
         .into();
     let file = file_builder::build_and_open(|b| {
         b.create_dataset("level").with_enum_u8_data(dt, &[0, 255]);
-        b.create_dataset("plain").with_u8_data(&[0, 255]);
+        b.create_dataset("plain").with_data::<u8>(&[0, 255]);
     });
     let level = file.dataset("level").unwrap();
     let plain = file.dataset("plain").unwrap();
 
-    assert_eq!(level.read_u8().unwrap(), vec![0, 255]);
-    assert_eq!(level.read_u32().unwrap(), vec![0, 255]);
-    assert_eq!(level.read_i32().unwrap(), plain.read_i32().unwrap());
-    assert_eq!(level.read_u32().unwrap(), plain.read_u32().unwrap());
+    assert_eq!(level.read::<u8>().unwrap(), vec![0, 255]);
+    assert_eq!(level.read::<u32>().unwrap(), vec![0, 255]);
+    assert_eq!(level.read::<i32>().unwrap(), plain.read::<i32>().unwrap());
+    assert_eq!(level.read::<u32>().unwrap(), plain.read::<u32>().unwrap());
 }
 
 #[test]
@@ -259,14 +259,14 @@ fn non_enum_reads_are_unaffected_by_the_enum_unwrap() {
     // The enum-unwrap on the read path must be a no-op for ordinary datatypes,
     // and a genuinely non-numeric datatype must still be rejected.
     let file = file_builder::build_and_open(|b| {
-        b.create_dataset("ints").with_i32_data(&[10, 20, 30]);
+        b.create_dataset("ints").with_data::<i32>(&[10, 20, 30]);
         b.create_dataset("text").with_vlen_strings(&["a", "bc"]);
     });
     assert_eq!(
-        file.dataset("ints").unwrap().read_i32().unwrap(),
+        file.dataset("ints").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30]
     );
-    let err = file.dataset("text").unwrap().read_i32().unwrap_err();
+    let err = file.dataset("text").unwrap().read::<i32>().unwrap_err();
     let Error::Format(actual) = err else {
         panic!("{err:?}");
     };
@@ -507,7 +507,7 @@ fn repack_preserves_a_decoded_enumeration_with_a_floating_point_base() {
                 1.0f32.to_le_bytes().to_vec()
             )]
         );
-        assert_eq!(dataset.read_f32().unwrap(), [1.0]);
+        assert_eq!(dataset.read::<f32>().unwrap(), [1.0]);
     }
 }
 

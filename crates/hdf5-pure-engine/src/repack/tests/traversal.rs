@@ -83,14 +83,14 @@ fn a_repack_within_its_budget_stages_every_object() {
     .unwrap();
     let file = File::from_bytes(bytes).unwrap();
     assert_eq!(file.group("g").unwrap().datasets().unwrap(), ["a", "b"]);
-    assert_eq!(file.dataset("g/a").unwrap().read_i32().unwrap(), [1]);
-    assert_eq!(file.dataset("g/b").unwrap().read_i32().unwrap(), [2]);
+    assert_eq!(file.dataset("g/a").unwrap().read::<i32>().unwrap(), [1]);
+    assert_eq!(file.dataset("g/b").unwrap().read::<i32>().unwrap(), [2]);
 }
 
 #[test]
 fn a_repack_rejects_a_root_that_is_not_a_group() {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("plain").with_i32_data(&[1]);
+    builder.create_dataset("plain").with_data::<i32>(&[1]);
     let mut bytes = builder.finish().unwrap();
     let dataset = File::from_bytes(bytes.clone())
         .unwrap()
@@ -249,7 +249,7 @@ fn chain_source_with(depth: usize, innermost: GroupBuilder) -> File {
 
 fn leaf_group() -> GroupBuilder {
     let mut group = GroupBuilder::new("g");
-    group.create_dataset("leaf").with_i32_data(&[1]);
+    group.create_dataset("leaf").with_data::<i32>(&[1]);
     group
 }
 
@@ -257,8 +257,8 @@ fn leaf_group() -> GroupBuilder {
 fn budget_source() -> File {
     let mut builder = FileBuilder::new();
     let mut group = builder.create_group("g");
-    group.create_dataset("a").with_i32_data(&[1]);
-    group.create_dataset("b").with_i32_data(&[2]);
+    group.create_dataset("a").with_data::<i32>(&[1]);
+    group.create_dataset("b").with_data::<i32>(&[2]);
     builder.add_group(group.finish());
     File::from_bytes(builder.finish().unwrap()).unwrap()
 }

@@ -25,14 +25,14 @@ output size also depends on its allocation policy.
 # let input = dir.path().join("input.h5");
 # let compact = dir.path().join("compact.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("keep").with_f64_data(&[1.0, 2.0, 3.0]);
+# builder.create_dataset("keep").with_data(&[1.0, 2.0, 3.0]);
 # builder.write(&input)?;
 use hdf5_pure::{repack, RepackOptions};
 
 // Pure compaction copy: drop nothing, just remove dead space.
 repack(&input, &compact, &RepackOptions::new())?;
 # assert_eq!(
-#     hdf5_pure::File::open(&compact)?.dataset("keep")?.read_f64()?,
+#     hdf5_pure::File::open(&compact)?.dataset("keep")?.read::<f64>()?,
 #     vec![1.0, 2.0, 3.0]
 # );
 # Ok::<(), hdf5_pure::Error>(())
@@ -47,10 +47,10 @@ repack(&input, &compact, &RepackOptions::new())?;
 # let input = dir.path().join("input.h5");
 # let compact = dir.path().join("compact.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("keep").with_f64_data(&[1.0, 2.0, 3.0]);
-# builder.create_dataset("scratch").with_f64_data(&vec![0.0; 1024]);
+# builder.create_dataset("keep").with_data(&[1.0, 2.0, 3.0]);
+# builder.create_dataset("scratch").with_data(&vec![0.0; 1024]);
 # let mut runs = builder.create_group("runs");
-# runs.create_dataset("aborted").with_i32_data(&[1, 2, 3]);
+# runs.create_dataset("aborted").with_data(&[1, 2, 3]);
 # builder.add_group(runs.finish());
 # builder.write(&input)?;
 use hdf5_pure::{repack, RepackOptions};
@@ -88,7 +88,7 @@ omits free-space managers. The output remains writable.
 #     hdf5_pure::FileSpaceSettings::page()
 #         .with_persistence(true),
 # );
-# builder.create_dataset("values").with_i32_data(&[1, 2, 3]);
+# builder.create_dataset("values").with_data(&[1, 2, 3]);
 # builder.write(&input)?;
 use hdf5_pure::{File, FileSpaceSettings, RepackOptions, repack};
 
@@ -99,7 +99,7 @@ repack(&input, &compact, &options)?;
 let file = File::open(&compact)?;
 assert_eq!(file.file_space_settings()?, Some(settings));
 assert!(file.file_space_info()?.unwrap().manager_addrs().is_empty());
-assert_eq!(file.dataset("values")?.read_i32()?, [1, 2, 3]);
+assert_eq!(file.dataset("values")?.read::<i32>()?, [1, 2, 3]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -193,10 +193,10 @@ After a repack, the surviving objects open exactly as before and the dropped obj
 # let input = dir.path().join("input.h5");
 # let compact = dir.path().join("compact.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("keep").with_f64_data(&[1.0, 2.0, 3.0]);
-# builder.create_dataset("scratch").with_f64_data(&vec![0.0; 1024]);
+# builder.create_dataset("keep").with_data(&[1.0, 2.0, 3.0]);
+# builder.create_dataset("scratch").with_data(&vec![0.0; 1024]);
 # let mut runs = builder.create_group("runs");
-# runs.create_dataset("aborted").with_i32_data(&[1, 2, 3]);
+# runs.create_dataset("aborted").with_data(&[1, 2, 3]);
 # builder.add_group(runs.finish());
 # builder.write(&input)?;
 # let options = hdf5_pure::RepackOptions::new().drop_path("scratch").drop_path("runs");
@@ -204,7 +204,7 @@ After a repack, the surviving objects open exactly as before and the dropped obj
 use hdf5_pure::{Error, File, FormatError};
 
 let file = File::open(&compact)?;
-let keep = file.dataset("keep")?.read_f64()?;
+let keep = file.dataset("keep")?.read::<f64>()?;
 assert_eq!(keep, vec![1.0, 2.0, 3.0]);
 
 // Dropped objects are absent.

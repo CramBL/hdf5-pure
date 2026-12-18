@@ -95,7 +95,7 @@ fn assert_live_heap_storage(path: &Path, heap: &Heap<'_>) {
     storage::assert_unavailable(&file, &allocations);
     file.root()
         .create_dataset("probe", |builder| {
-            builder.with_i32_data(&[19; 32]);
+            builder.with_data::<i32>(&[19; 32]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -180,7 +180,7 @@ fn reads_dense_attributes_stored_as_huge_objects() {
 
     let f = File::open(&path).unwrap();
     let ds = f.dataset("data").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), vec![7]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![7]);
 
     let attrs = ds.attrs().unwrap();
     assert_eq!(attrs.len(), 30, "all dense attributes resolved");

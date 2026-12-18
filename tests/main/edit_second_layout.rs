@@ -40,7 +40,7 @@ fn an_overwrite_writes_through_the_first_layout(
         file.dataset("d")
             .unwrap()
             .write_staged(|dataset| {
-                dataset.with_u8_data(&NEW_VALUES);
+                dataset.with_data::<u8>(&NEW_VALUES);
             })
             .unwrap();
         file.commit().unwrap();
@@ -62,7 +62,7 @@ fn an_overwrite_writes_through_the_first_layout(
             "{layout:?}"
         );
     }
-    assert_eq!(dataset.read_u8().unwrap(), NEW_VALUES);
+    assert_eq!(dataset.read::<u8>().unwrap(), NEW_VALUES);
 }
 
 /// Writes a file to `path` whose dataset `d` holds `first_layout` as its first Data Layout
@@ -72,7 +72,7 @@ fn write_two_layouts(path: &Path, first_layout: Option<&[u8]>, second_layout: &[
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("d")
-        .with_u8_data(&[1; ELEMENTS as usize])
+        .with_data::<u8>(&[1; ELEMENTS as usize])
         .set_attr("a", AttrValue::I32Array(vec![0; 8]));
     let mut image = builder.finish().unwrap();
     let header_at = *bytes::signature_offsets(&image, v2::SIGNATURE)

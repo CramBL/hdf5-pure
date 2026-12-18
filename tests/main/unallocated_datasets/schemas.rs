@@ -54,7 +54,7 @@ fn schemas_read_as_fill_without_element_storage(
     assert_eq!(dataset.shape().unwrap(), shape);
     assert_eq!(dataset.datatype().unwrap(), Datatype::i32());
     assert_eq!(
-        dataset.read_i32().unwrap(),
+        dataset.read::<i32>().unwrap(),
         vec![fill; shape.iter().product::<u64>() as usize]
     );
     if chunked {
@@ -102,7 +102,7 @@ fn unallocated_storage_rejects_element_payloads(#[case] schema_first: bool, #[ca
     if schema_first {
         dataset.with_unallocated_storage(Datatype::i32(), &[3]);
     }
-    dataset.with_i32_data(data);
+    dataset.with_data::<i32>(data);
     if !schema_first {
         dataset.with_unallocated_storage(Datatype::i32(), &[3]);
     }

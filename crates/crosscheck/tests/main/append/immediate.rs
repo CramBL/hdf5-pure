@@ -127,7 +127,7 @@ fn appender_values_persist_across_staged_commits_and_native_writes(
         drop(file.root().create_group("unrelated").unwrap());
         file.commit().unwrap();
         appender.flush().unwrap();
-        assert_eq!(target.read_u8().unwrap(), (0..6).collect::<Vec<_>>());
+        assert_eq!(target.read::<u8>().unwrap(), (0..6).collect::<Vec<_>>());
         appender.append(&(6..14).collect::<Vec<u8>>()).unwrap();
         assert_eq!(appender.buffered_elements(), 2);
         drop(file.root().create_group("later").unwrap());
@@ -140,7 +140,7 @@ fn appender_values_persist_across_staged_commits_and_native_writes(
         file.commit().unwrap();
         appender.flush().unwrap();
         assert_eq!(
-            file.dataset("d").unwrap().read_u8().unwrap(),
+            file.dataset("d").unwrap().read::<u8>().unwrap(),
             (0..6).collect::<Vec<_>>()
         );
         appender.append(&(6..14).collect::<Vec<u8>>()).unwrap();
@@ -149,7 +149,7 @@ fn appender_values_persist_across_staged_commits_and_native_writes(
         file.commit().unwrap();
         appender.finish().unwrap();
     }
-    assert_eq!(target.read_u8().unwrap(), (0..14).collect::<Vec<_>>());
+    assert_eq!(target.read::<u8>().unwrap(), (0..14).collect::<Vec<_>>());
     drop(target);
     file.close().unwrap();
     let completed = std::fs::read(&path).unwrap();
@@ -182,16 +182,16 @@ fn appender_values_persist_across_staged_commits_and_native_writes(
     native.close().unwrap();
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_u8().unwrap(),
+        file.dataset("d").unwrap().read::<u8>().unwrap(),
         (0..14).collect::<Vec<_>>()
     );
     assert_eq!(
-        file.dataset("ceiling").unwrap().read_u8().unwrap(),
+        file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
         [73; 8192]
     );
     if native_metadata {
         assert_eq!(
-            file.dataset("native").unwrap().read_u8().unwrap(),
+            file.dataset("native").unwrap().read::<u8>().unwrap(),
             [73; 8192]
         );
     }
@@ -283,7 +283,7 @@ fn immediate_replacement_reclaims_native_tail_at_each_record_location(
     assert_ne!(current[0].address().get(), original[0].address());
     let mut expected = vec![0; len - 1];
     expected.extend([7, 8, 9]);
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     drop(dataset);
     file.commit().unwrap();
     file.close().unwrap();
@@ -339,7 +339,7 @@ fn narrow_native_tail_appends_preserve_values_and_ownership(#[case] width: Sizeo
     let file = File::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     dataset.append(&[4_i32, 5]).unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), [1, 2, 3, 4, 5]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3, 4, 5]);
     let chunks = dataset.chunks().unwrap();
     for section in file.reusable_free_sections().unwrap().sections() {
         for chunk in &chunks {
@@ -384,7 +384,7 @@ fn immediate_append_rejects_big_endian_storage_without_changing_the_file() {
     let bytes = std::fs::read(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3]);
     let original = dataset.chunks().unwrap();
     let error = dataset.append(&[4_i32]).unwrap_err();
     let Error::AppendInPlaceUnsupported(reason) = error else {
@@ -396,7 +396,7 @@ fn immediate_append_rejects_big_endian_storage_without_changing_the_file() {
     );
     assert_eq!(dataset.chunks().unwrap(), original);
     assert_eq!(dataset.shape().unwrap(), [3]);
-    assert_eq!(dataset.read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3]);
     drop(dataset);
     file.close().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), bytes);

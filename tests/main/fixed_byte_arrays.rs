@@ -188,7 +188,7 @@ fn invalid_byte_array_appends_preserve_target_state<const N: usize>(
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_u8_data(&[11, 22])
+        .with_data::<u8>(&[11, 22])
         .with_chunks(&[4])
         .with_maxshape(&[hdf5_pure::MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
@@ -200,7 +200,7 @@ fn invalid_byte_array_appends_preserve_target_state<const N: usize>(
             AppendMode::Immediate => dataset.append(values).unwrap_err(),
             AppendMode::Staged => dataset
                 .append_staged(|append| {
-                    append.append(values).append_u8(&[33]);
+                    append.append(values).append::<u8>(&[33]);
                 })
                 .unwrap_err(),
             AppendMode::Buffered => {
@@ -244,12 +244,12 @@ fn zero_width_appends_preserve_a_staged_creation() {
         let mut dataset = file
             .root()
             .create_dataset("values", |builder| {
-                builder.with_u8_data(&[11, 22]);
+                builder.with_data::<u8>(&[11, 22]);
             })
             .unwrap();
         let error = dataset
             .append_staged(|append| {
-                append.append(&[[]]).append_u8(&[33]);
+                append.append(&[[]]).append::<u8>(&[33]);
             })
             .unwrap_err();
         assert_format_error(error, FormatError::ZeroSizedDatatype { class: ARRAY_CLASS });
@@ -271,7 +271,7 @@ fn zero_width_appends_preserve_buffered_input_and_allow_recovery() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_u8_data(&[11, 22])
+        .with_data::<u8>(&[11, 22])
         .with_chunks(&[4])
         .with_maxshape(&[hdf5_pure::MaxExtent::unlimited()]);
     builder.write(&path).unwrap();

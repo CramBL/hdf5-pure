@@ -9,7 +9,7 @@ fn chunked_file_bytes() -> Vec<u8> {
     let data: Vec<i32> = (0..256).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("chunked")
-        .with_i32_data(&data)
+        .with_data::<i32>(&data)
         .with_shape(&[256])
         .with_chunks(&[32]);
     b.finish().unwrap()
@@ -37,7 +37,7 @@ fn enabled_cache_reports_retained_index_and_chunks_after_read() {
     )
     .unwrap();
     let ds = file.dataset("chunked").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), (0..256).collect::<Vec<i32>>());
+    assert_eq!(ds.read::<i32>().unwrap(), (0..256).collect::<Vec<i32>>());
 
     let stats = ds.chunk_cache_stats();
     assert!(stats.index_loaded());
@@ -54,7 +54,7 @@ fn disabled_cache_reports_nothing_retained_after_read() {
     .unwrap();
     let ds = file.dataset("chunked").unwrap();
     // Reads still return correct data; the cache simply retains nothing.
-    assert_eq!(ds.read_i32().unwrap(), (0..256).collect::<Vec<i32>>());
+    assert_eq!(ds.read::<i32>().unwrap(), (0..256).collect::<Vec<i32>>());
 
     let stats = ds.chunk_cache_stats();
     assert!(!stats.index_loaded());
@@ -77,7 +77,7 @@ fn oversized_file_bytes() -> Vec<u8> {
     let data = oversized_values();
     let mut b = FileBuilder::new();
     b.create_dataset("grid")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[ROWS, COLS])
         .with_chunks(&[CHUNK_ROWS, COLS]);
     b.finish().unwrap()
@@ -105,7 +105,7 @@ fn oversized_values() -> Vec<f64> {
 fn a_read_larger_than_the_cache_reports_rejections_and_no_evictions() {
     let file = oversized_file();
     let ds = file.dataset("grid").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), oversized_values());
+    assert_eq!(ds.read::<f64>().unwrap(), oversized_values());
 
     let stats = ds.chunk_cache_stats();
     let slots = ds.chunk_cache_config().max_slots() as u64;
@@ -136,7 +136,7 @@ fn a_windowed_read_reports_the_reverse_of_a_whole_one() {
     let mut row = 0;
     while row < ROWS {
         let n = 40.min(ROWS - row);
-        read.extend(ds.read_f64_rows(row, n).unwrap());
+        read.extend(ds.read_rows::<f64>(row..row + n).unwrap());
         row += n;
     }
     assert_eq!(read, oversized_values());
@@ -160,12 +160,12 @@ fn a_repeat_read_hits_every_chunk_the_first_read_retained() {
     let file = oversized_file();
     let ds = file.dataset("grid").unwrap();
     let expected = oversized_values();
-    assert_eq!(ds.read_f64().unwrap(), expected);
+    assert_eq!(ds.read::<f64>().unwrap(), expected);
     let slots = ds.chunk_cache_config().max_slots() as u64;
     assert_eq!(ds.chunk_cache_stats().cached_chunks() as u64, slots);
 
     ds.reset_chunk_cache_stats();
-    assert_eq!(ds.read_f64().unwrap(), expected);
+    assert_eq!(ds.read::<f64>().unwrap(), expected);
 
     let stats = ds.chunk_cache_stats();
     assert_eq!(stats.hits(), slots);
@@ -189,11 +189,11 @@ fn a_dataset_read_over_and_over_keeps_hitting_what_it_retained() {
     let ds = file.dataset("grid").unwrap();
     let slots = ds.chunk_cache_config().max_slots() as u64;
     let expected = oversized_values();
-    assert_eq!(ds.read_f64().unwrap(), expected);
+    assert_eq!(ds.read::<f64>().unwrap(), expected);
 
     for pass in 2..=5 {
         ds.reset_chunk_cache_stats();
-        assert_eq!(ds.read_f64().unwrap(), expected);
+        assert_eq!(ds.read::<f64>().unwrap(), expected);
         let stats = ds.chunk_cache_stats();
         assert_eq!(stats.hits(), slots, "read {pass} hit a different count");
         // Steady state costs nothing: no chunk is placed and none given up.
@@ -217,15 +217,15 @@ fn a_read_that_wants_different_chunks_still_takes_the_slots() {
     let expected = oversized_values();
 
     // Fill from the head of the dataset, repeatedly, so the set is settled.
-    assert_eq!(ds.read_f64().unwrap(), expected);
-    assert_eq!(ds.read_f64().unwrap(), expected);
+    assert_eq!(ds.read::<f64>().unwrap(), expected);
+    assert_eq!(ds.read::<f64>().unwrap(), expected);
     assert_eq!(ds.chunk_cache_stats().cached_chunks() as u64, slots);
 
     // Now ask for the far end, which none of that retained.
     ds.reset_chunk_cache_stats();
     let tail_start = usize::try_from((ROWS - 200) * COLS).unwrap();
     assert_eq!(
-        ds.read_f64_rows(ROWS - 200, 200).unwrap(),
+        ds.read_rows::<f64>(ROWS - 200..ROWS).unwrap(),
         expected[tail_start..]
     );
 
@@ -251,7 +251,7 @@ fn a_chunk_larger_than_the_byte_budget_is_counted_apart_from_rejections() {
     )
     .unwrap();
     let ds = file.dataset("chunked").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), (0..256).collect::<Vec<i32>>());
+    assert_eq!(ds.read::<i32>().unwrap(), (0..256).collect::<Vec<i32>>());
 
     let stats = ds.chunk_cache_stats();
     assert_eq!(stats.cached_chunks(), 0);
@@ -309,7 +309,7 @@ fn a_disabled_cache_counts_no_rejections_for_chunks_it_never_wanted() {
     )
     .unwrap();
     let ds = file.dataset("chunked").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), (0..256).collect::<Vec<i32>>());
+    assert_eq!(ds.read::<i32>().unwrap(), (0..256).collect::<Vec<i32>>());
 
     let stats = ds.chunk_cache_stats();
     assert_eq!(stats.misses(), 8);
@@ -322,7 +322,7 @@ fn a_disabled_cache_counts_no_rejections_for_chunks_it_never_wanted() {
 fn resetting_the_counters_leaves_the_retained_chunks_in_place() {
     let file = oversized_file();
     let ds = file.dataset("grid").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), oversized_values());
+    assert_eq!(ds.read::<f64>().unwrap(), oversized_values());
 
     let before = ds.chunk_cache_stats();
     assert!(before.misses() > 0);
@@ -367,7 +367,7 @@ fn a_write_anywhere_in_the_session_invalidates_a_reading_handle() {
 
     let session = File::open_rw(&path).unwrap();
     let reader = session.dataset("log").unwrap();
-    assert_eq!(reader.read_i32().unwrap().len(), 64);
+    assert_eq!(reader.read::<i32>().unwrap().len(), 64);
     let retained = reader.chunk_cache_stats().cached_chunks();
     assert!(retained > 0, "the read should have retained chunks to lose");
     reader.reset_chunk_cache_stats();
@@ -398,7 +398,7 @@ fn resetting_charges_a_pending_invalidation_to_the_window_it_closes() {
 
     let session = File::open_rw(&path).unwrap();
     let reader = session.dataset("log").unwrap();
-    assert_eq!(reader.read_i32().unwrap().len(), 64);
+    assert_eq!(reader.read::<i32>().unwrap().len(), 64);
     assert!(reader.chunk_cache_stats().cached_chunks() > 0);
 
     session.dataset("other").unwrap().append(&[64i32]).unwrap();

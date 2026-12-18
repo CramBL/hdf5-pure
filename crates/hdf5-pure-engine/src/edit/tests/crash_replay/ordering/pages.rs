@@ -230,7 +230,7 @@ fn page_initialization_errors_prevent_later_references_and_reuse(
         ),
     }
     let mut append = AppendBuilder::new();
-    append.append_i32(&(fixture.start..fixture.start + 4).collect::<Vec<_>>());
+    append.append::<i32>(&(fixture.start..fixture.start + 4).collect::<Vec<_>>());
     let error = engine
         .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &append)
         .unwrap_err();
@@ -288,7 +288,7 @@ fn page_initialization_errors_prevent_later_references_and_reuse(
     }
     assert_eq!(replay, interrupted);
     let file = File::from_bytes(interrupted.clone()).unwrap();
-    let values = file.dataset("d").unwrap().read_i32();
+    let values = file.dataset("d").unwrap().read::<i32>();
     if target == gate.reference && matches!(fault, Fault::Write(WriteFailure::Partial)) {
         let block = fixture
             .page
@@ -417,7 +417,7 @@ impl Fixture {
         for (point, operation) in observed.trace.operations.iter().enumerate() {
             operation.apply(&mut image);
             let file = File::from_bytes(image.clone()).unwrap();
-            let values = file.dataset("d").unwrap().read_i32().unwrap();
+            let values = file.dataset("d").unwrap().read::<i32>().unwrap();
             assert!(
                 values == (0..self.start).collect::<Vec<_>>()
                     || values == (0..self.start + 4).collect::<Vec<_>>(),

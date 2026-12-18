@@ -49,15 +49,15 @@ pub fn session(path: &Path) -> File {
     );
     builder
         .create_dataset("d")
-        .with_i32_data(&(0..CHUNK as i32).collect::<Vec<_>>())
+        .with_data::<i32>(&(0..CHUNK as i32).collect::<Vec<_>>())
         .with_chunks(&[CHUNK as u64])
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
-        .with_u8_data(&vec![7; 4 * 1024 * 1024]);
+        .with_data::<u8>(&vec![7; 4 * 1024 * 1024]);
     builder
         .create_dataset("ceiling")
-        .with_u8_data(&[9; CEILING]);
+        .with_data::<u8>(&[9; CEILING]);
     builder.write(path).unwrap();
     let file = open(path);
     let hole = file_space::contiguous_extent(&file, "scratch");
@@ -110,13 +110,13 @@ pub fn verify(path: &Path, chunks: usize) {
         [(chunks + 1) as u64 * CHUNK as u64]
     );
     assert_eq!(
-        dataset.read_i32().unwrap(),
+        dataset.read::<i32>().unwrap(),
         (0..(chunks + 1) * CHUNK)
             .map(|value| i32::try_from(value).unwrap())
             .collect::<Vec<_>>()
     );
     assert_eq!(
-        file.dataset("ceiling").unwrap().read_u8().unwrap(),
+        file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
         [9; CEILING]
     );
 }

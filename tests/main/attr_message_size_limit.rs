@@ -42,7 +42,7 @@ fn root_vlen_attr_past_the_limit_moves_to_heap_storage() {
 
     let mut builder = FileBuilder::new();
     builder.set_attr("labels", oversized_vlen());
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
     let bytes = builder.finish().expect("written, not refused");
     assert!(fractal_heap::has_fractal_heap(&bytes));
@@ -69,11 +69,11 @@ fn fixed_width_attrs_past_the_limit_move_to_heap_storage() {
     builder.set_attr("big", oversized_fixed());
     builder
         .create_dataset("x")
-        .with_f64_data(&[1.0])
+        .with_data::<f64>(&[1.0])
         .set_attr("big", oversized_fixed());
     let mut group = builder.create_group("g");
     group.set_attr("big", oversized_fixed());
-    group.create_dataset("y").with_f64_data(&[2.0]);
+    group.create_dataset("y").with_data::<f64>(&[2.0]);
     builder.add_group(group.finish());
 
     let bytes = builder.finish().expect("written, not refused");
@@ -110,7 +110,7 @@ fn write_to_disk_refuses_without_touching_the_destination() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset(&"a".repeat(70_000))
-        .with_f64_data(&[1.0]);
+        .with_data::<f64>(&[1.0]);
 
     let Error::Format(actual) = builder.write(&path).unwrap_err() else {
         panic!("expected a format error");
@@ -142,7 +142,7 @@ fn a_small_vlen_attribute_swept_into_the_heap_keeps_its_values() {
         "labels",
         AttrValue::VarLenAsciiCharArray(vec!["a".to_string(), "b".to_string()]),
     );
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
     let bytes = builder.finish().expect("written, not refused");
     assert!(fractal_heap::has_fractal_heap(&bytes));
@@ -162,7 +162,7 @@ fn oversized_link_message_hits_the_writer_backstop() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset(&"a".repeat(70_000))
-        .with_f64_data(&[1.0]);
+        .with_data::<f64>(&[1.0]);
 
     let err = builder.finish().unwrap_err();
     let Error::Format(actual) = err else {
@@ -190,11 +190,11 @@ fn large_but_fitting_attrs_still_round_trip() {
     builder.set_attr("labels", AttrValue::VarLenAsciiCharArray(labels.clone()));
     builder
         .create_dataset("x")
-        .with_f64_data(&[1.0])
+        .with_data::<f64>(&[1.0])
         .set_attr("labels", AttrValue::VarLenAsciiCharArray(labels.clone()));
     let mut group = builder.create_group("g");
     group.set_attr("labels", AttrValue::VarLenAsciiCharArray(labels));
-    group.create_dataset("y").with_f64_data(&[2.0]);
+    group.create_dataset("y").with_data::<f64>(&[2.0]);
     builder.add_group(group.finish());
 
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();

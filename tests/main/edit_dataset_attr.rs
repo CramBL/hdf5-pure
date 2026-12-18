@@ -13,7 +13,7 @@ use test_util_hdf5::dataset::Unlimited;
 
 fn build_contig(path: &std::path::Path) {
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3, 4]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3, 4]);
     b.write(path).unwrap();
 }
 
@@ -42,7 +42,7 @@ fn set_fixed_attrs_preserves_data() {
 
     let f = File::open(&p).unwrap();
     let d = f.dataset("d").unwrap();
-    assert_eq!(d.read_i32().unwrap(), vec![1, 2, 3, 4]); // data untouched
+    assert_eq!(d.read::<i32>().unwrap(), vec![1, 2, 3, 4]); // data untouched
     let attrs = d.attrs().unwrap();
     assert_eq!(attrs.get("count"), Some(&AttrValue::I64(42)));
     assert_eq!(attrs.get("unit"), Some(&AttrValue::String("m/s".into())));
@@ -134,7 +134,7 @@ fn attr_edit_on_chunked_preserves_data_and_index() {
 
     let f = File::open(&p).unwrap();
     let d = f.dataset("d").unwrap();
-    assert_eq!(d.read_i32().unwrap(), (0..14).collect::<Vec<_>>());
+    assert_eq!(d.read::<i32>().unwrap(), (0..14).collect::<Vec<_>>());
     assert_eq!(d.attrs().unwrap().get("tag"), Some(&AttrValue::I64(5)));
 }
 
@@ -173,7 +173,7 @@ fn attr_edit_plus_append_dataset_same_commit_refused() {
     s.dataset("d")
         .unwrap()
         .append_staged(|b| {
-            b.append_i32(&[8, 9, 10, 11]);
+            b.append::<i32>(&[8, 9, 10, 11]);
         })
         .unwrap();
     let err = s.commit().unwrap_err();
@@ -192,7 +192,7 @@ fn the_ninth_attribute_moves_the_set_out_of_the_header() {
     let p = dir.path().join("d.h5");
     {
         let mut b = FileBuilder::new();
-        let ds = b.create_dataset("d").with_i32_data(&[1, 2, 3, 4]);
+        let ds = b.create_dataset("d").with_data::<i32>(&[1, 2, 3, 4]);
         for i in 0..7i64 {
             ds.set_attr(&format!("a{i}"), AttrValue::I64(i));
         }
@@ -229,7 +229,7 @@ fn the_ninth_attribute_moves_the_set_out_of_the_header() {
     );
     let f = File::open(&p).unwrap();
     let d = f.dataset("d").unwrap();
-    assert_eq!(d.read_i32().unwrap(), vec![1, 2, 3, 4]);
+    assert_eq!(d.read::<i32>().unwrap(), vec![1, 2, 3, 4]);
     let attrs = d.attrs().unwrap();
     assert_eq!(attrs.len(), 9);
     for i in 0..8i64 {

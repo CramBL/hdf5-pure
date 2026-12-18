@@ -77,7 +77,7 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
     if userblock > 0 {
         builder.with_userblock_content(b"preserve this userblock");
     }
-    builder.create_dataset("keep").with_u8_data(&[7; 64]);
+    builder.create_dataset("keep").with_data::<u8>(&[7; 64]);
     builder.write(&path).unwrap();
     let mut original = fs::read(&path).unwrap();
     let stored = superblock::read(original.as_slice()).unwrap();
@@ -188,8 +188,11 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
         &original[publication + superblock_len..]
     );
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [7; 64]);
-    assert_eq!(file.dataset("added").unwrap().read_u8().unwrap(), [9; 64]);
+    assert_eq!(file.dataset("keep").unwrap().read::<u8>().unwrap(), [7; 64]);
+    assert_eq!(
+        file.dataset("added").unwrap().read::<u8>().unwrap(),
+        [9; 64]
+    );
     assert_eq!(file.file_space_info().unwrap().unwrap(), info);
     assert_eq!(file.persisted_free_sections().unwrap(), None);
     drop(file);
@@ -208,7 +211,7 @@ impl WriteEngine {
     /// Returns the stored addresses of the raw data, dataset header, and root header, in that order.
     fn place_dataset_and_root(&mut self) -> (u64, u64, u64) {
         let mut builder = DatasetBuilder::new("added");
-        builder.with_u8_data(&[9; 64]);
+        builder.with_data::<u8>(&[9; 64]);
         let dataset = edit::dataset::flatten_dataset(
             crate::file_writer::WIDTHS,
             builder,
@@ -315,7 +318,7 @@ fn assert_publication_prefixes(
         }
         operation.apply(&mut replay);
         let file = File::from_bytes(replay.clone()).unwrap();
-        assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [7; 64]);
+        assert_eq!(file.dataset("keep").unwrap().read::<u8>().unwrap(), [7; 64]);
         assert_eq!(
             file.root().datasets().unwrap(),
             if published {
@@ -325,7 +328,10 @@ fn assert_publication_prefixes(
             }
         );
         if published {
-            assert_eq!(file.dataset("added").unwrap().read_u8().unwrap(), [9; 64]);
+            assert_eq!(
+                file.dataset("added").unwrap().read::<u8>().unwrap(),
+                [9; 64]
+            );
         }
     }
     assert_eq!(publications, 1);
@@ -347,13 +353,13 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
     builder.with_file_space_settings(
         FileSpaceSettings::page().with_page_size(FileSpacePageSize::try_from(page_size).unwrap()),
     );
-    builder.create_dataset("keep").with_u8_data(&[7; 64]);
-    builder.create_dataset("replace").with_u8_data(&[3; 64]);
+    builder.create_dataset("keep").with_data::<u8>(&[7; 64]);
+    builder.create_dataset("replace").with_data::<u8>(&[3; 64]);
     builder
         .create_dataset("chunks")
-        .with_u8_data(&[4; 64])
+        .with_data::<u8>(&[4; 64])
         .with_chunks(&[16]);
-    builder.create_dataset("remove").with_u8_data(&[5; 64]);
+    builder.create_dataset("remove").with_data::<u8>(&[5; 64]);
     let mut group = builder.create_group("group");
     group.set_attr("attribute", AttrValue::I32(9));
     builder.add_group(group.finish());
@@ -371,12 +377,12 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
     .unwrap();
     engine.set_sync_policy(sync);
     let mut replacement = DatasetBuilder::new("replace");
-    replacement.with_u8_data(&[8; 64]);
+    replacement.with_data::<u8>(&[8; 64]);
     engine
         .stage_dataset_write(&ObjectPathBuf::parse("replace"), replacement)
         .unwrap();
     let mut chunks = DatasetBuilder::new("chunks");
-    chunks.with_u8_data(&[9; 64]);
+    chunks.with_data::<u8>(&[9; 64]);
     engine
         .stage_dataset_write(&ObjectPathBuf::parse("chunks"), chunks)
         .unwrap();
@@ -461,13 +467,13 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
         }
         operation.apply(&mut replay);
         let file = File::from_bytes(replay.clone()).unwrap();
-        assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [7; 64]);
+        assert_eq!(file.dataset("keep").unwrap().read::<u8>().unwrap(), [7; 64]);
         assert_eq!(
-            file.dataset("replace").unwrap().read_u8().unwrap(),
+            file.dataset("replace").unwrap().read::<u8>().unwrap(),
             [if published { 8 } else { 3 }; 64]
         );
         assert_eq!(
-            file.dataset("chunks").unwrap().read_u8().unwrap(),
+            file.dataset("chunks").unwrap().read::<u8>().unwrap(),
             [if published { 9 } else { 4 }; 64]
         );
     }
@@ -484,13 +490,16 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
     let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("second", |dataset| {
-            dataset.with_u8_data(&[11; 64]);
+            dataset.with_data::<u8>(&[11; 64]);
         })
         .unwrap();
     file.commit().unwrap();
     drop(file);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("second").unwrap().read_u8().unwrap(), [11; 64]);
+    assert_eq!(
+        file.dataset("second").unwrap().read::<u8>().unwrap(),
+        [11; 64]
+    );
     assert!(!file.file_space_info().unwrap().unwrap().persist());
     assert_eq!(file.persisted_free_sections().unwrap(), None);
     assert_eq!(
@@ -545,7 +554,7 @@ fn prospective_reference_storage_is_rejected_before_mutation(#[case] operation: 
     let path = dir.path().join("prospective.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::page());
-    builder.create_dataset("keep").with_u8_data(&[7; 64]);
+    builder.create_dataset("keep").with_data::<u8>(&[7; 64]);
     builder.write(&path).unwrap();
     let original = fs::read(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
@@ -559,7 +568,7 @@ fn prospective_reference_storage_is_rejected_before_mutation(#[case] operation: 
                 .unwrap();
         }
         PendingPageEdit::DenseDataset | PendingPageEdit::DenseCopy => {
-            dataset.with_u8_data(&[7; 64]);
+            dataset.with_data::<u8>(&[7; 64]);
             for index in 0..9 {
                 dataset.set_attr(&format!("attribute{index}"), AttrValue::I32(index));
             }
@@ -636,7 +645,7 @@ fn assert_preflight_rejection(engine: &mut WriteEngine) {
 
 fn stage_byte_dataset(engine: &mut WriteEngine, path: &str, value: u8) {
     let mut dataset = DatasetBuilder::new(path);
-    dataset.with_u8_data(&[value; 64]);
+    dataset.with_data::<u8>(&[value; 64]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse(path), dataset)
         .unwrap();
@@ -948,9 +957,9 @@ fn write_page_failure_fixture(path: &Path, userblock: u64) -> Vec<u8> {
     if userblock > 0 {
         builder.with_userblock_content(b"preserve the userblock across publication recovery");
     }
-    builder.create_dataset("keep").with_u8_data(&[7; 64]);
-    builder.create_dataset("replace").with_u8_data(&[3; 64]);
-    builder.create_dataset("remove").with_u8_data(&[5; 64]);
+    builder.create_dataset("keep").with_data::<u8>(&[7; 64]);
+    builder.create_dataset("replace").with_data::<u8>(&[3; 64]);
+    builder.create_dataset("remove").with_data::<u8>(&[5; 64]);
     builder.write(path).unwrap();
     fs::read(path).unwrap()
 }
@@ -992,7 +1001,7 @@ impl WriteEngine {
     fn stage_page_edits(&mut self) {
         stage_byte_dataset(self, "added", 9);
         let mut replacement = DatasetBuilder::new("replace");
-        replacement.with_u8_data(&[17; 64]);
+        replacement.with_data::<u8>(&[17; 64]);
         self.stage_dataset_write(&ObjectPathBuf::parse("replace"), replacement)
             .unwrap();
         self.delete(&ObjectPathBuf::parse("remove")).unwrap();
@@ -1197,7 +1206,10 @@ impl Failure {
             expected.iter().map(|(path, _)| *path).collect::<Vec<_>>()
         );
         for (path, value) in expected {
-            assert_eq!(file.dataset(path).unwrap().read_u8().unwrap(), [value; 64]);
+            assert_eq!(
+                file.dataset(path).unwrap().read::<u8>().unwrap(),
+                [value; 64]
+            );
         }
     }
 
@@ -1258,7 +1270,7 @@ fn invalid_page_eoa_is_rejected_before_mutation(#[case] eoa: u64) {
     let path = dir.path().join("invalid_eoa.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::page());
-    builder.create_dataset("keep").with_u8_data(&[7; 64]);
+    builder.create_dataset("keep").with_data::<u8>(&[7; 64]);
     builder.write(&path).unwrap();
     let mut bytes = fs::read(&path).unwrap();
     let header_at = bytes

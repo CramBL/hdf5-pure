@@ -55,7 +55,7 @@ impl Origin {
             Self::OtherFile => {
                 let path = dir.join("destination.h5");
                 let mut builder = FileBuilder::new();
-                builder.create_dataset("target").with_i32_data(&[7]);
+                builder.create_dataset("target").with_data::<i32>(&[7]);
                 builder.write(&path).unwrap();
                 path
             }

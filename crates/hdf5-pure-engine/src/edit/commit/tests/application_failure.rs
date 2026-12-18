@@ -18,8 +18,10 @@ fn application_failure_before_publication_discards_the_batch(
 ) {
     let path = test_util::temp::temp_path("application-failure.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("value").with_i32_data(&[7, 11]);
-    builder.create_dataset("removed").with_i32_data(&[0; 1_024]);
+    builder.create_dataset("value").with_data::<i32>(&[7, 11]);
+    builder
+        .create_dataset("removed")
+        .with_data::<i32>(&[0; 1_024]);
     builder.write(&path).unwrap();
     let file = File::open_rw_with_options(
         &path,
@@ -40,7 +42,7 @@ fn application_failure_before_publication_discards_the_batch(
     let created = file
         .root()
         .create_dataset("created", |builder| {
-            builder.with_i32_data(&[19]);
+            builder.with_data::<i32>(&[19]);
         })
         .unwrap();
     disk_log::start();
@@ -63,8 +65,8 @@ fn application_failure_before_publication_discards_the_batch(
     assert!(!file.has_staged_edits());
     assert_eq!(file.reusable_free_sections().unwrap(), free);
     assert_eq!(file.root().header_address().unwrap(), root);
-    assert_eq!(value.read_i32().unwrap(), [7, 11]);
-    let error = created.read_i32().unwrap_err();
+    assert_eq!(value.read::<i32>().unwrap(), [7, 11]);
+    let error = created.read::<i32>().unwrap_err();
     assert!(
         matches!(&error, Error::StagingWithdrawn(path) if path == "created"),
         "{error:?}"
@@ -72,7 +74,7 @@ fn application_failure_before_publication_discards_the_batch(
 
     file.root().create_group("unrelated").unwrap();
     file.commit().unwrap();
-    let error = created.read_i32().unwrap_err();
+    let error = created.read::<i32>().unwrap_err();
     assert!(
         matches!(&error, Error::StagingWithdrawn(path) if path == "created"),
         "{error:?}"
@@ -85,7 +87,7 @@ fn application_failure_before_publication_discards_the_batch(
     assert_eq!(reopened.root().groups().unwrap(), ["unrelated"]);
     assert!(reopened.root().attrs().unwrap().is_empty());
     assert_eq!(
-        reopened.dataset("value").unwrap().read_i32().unwrap(),
+        reopened.dataset("value").unwrap().read::<i32>().unwrap(),
         [7, 11]
     );
 }

@@ -916,7 +916,7 @@ fn empty_struct_array_agrees_with_matio_and_across_both_emitters() {
     let f = hdf5_pure::File::open(&path).unwrap();
     let ds = f.dataset("maybe").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![2]);
-    assert_eq!(ds.read_u64().unwrap(), vec![0, 0]);
+    assert_eq!(ds.read::<u64>().unwrap(), vec![0, 0]);
     let attrs = ds.attrs().unwrap();
     assert_eq!(
         attrs
@@ -959,7 +959,7 @@ fn empty_struct_array_agrees_with_matio_and_across_both_emitters() {
     let tf = hdf5_pure::File::open(&theirs).unwrap();
     let their_ds = tf.dataset("maybe").unwrap();
     assert_eq!(their_ds.shape().unwrap(), ds.shape().unwrap());
-    assert_eq!(their_ds.read_u64().unwrap(), ds.read_u64().unwrap());
+    assert_eq!(their_ds.read::<u64>().unwrap(), ds.read::<u64>().unwrap());
     assert_eq!(
         their_ds.datatype().unwrap().numeric_kind(),
         ds.datatype().unwrap().numeric_kind()

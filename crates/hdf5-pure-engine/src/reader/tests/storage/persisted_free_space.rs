@@ -81,7 +81,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
     second
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[9; 300]);
+            builder.with_data::<i32>(&[9; 300]);
         })
         .unwrap();
     second.commit().unwrap();
@@ -92,9 +92,18 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
         reader_test_util::contiguous_extent(&file, "d"),
         expected..expected + 1_200
     );
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), vec![9; 300]);
-    assert_eq!(file.dataset("a").unwrap().read_i32().unwrap(), vec![1; 100]);
-    assert_eq!(file.dataset("c").unwrap().read_i32().unwrap(), vec![3; 100]);
+    assert_eq!(
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
+        vec![9; 300]
+    );
+    assert_eq!(
+        file.dataset("a").unwrap().read::<i32>().unwrap(),
+        vec![1; 100]
+    );
+    assert_eq!(
+        file.dataset("c").unwrap().read::<i32>().unwrap(),
+        vec![3; 100]
+    );
     stamped.assert_unchanged(&path);
 }
 
@@ -207,9 +216,11 @@ fn a_reopened_paged_session_reuses_each_page_type_in_its_own_pages(
     let userblock = base.userblock(Strategy::Page);
     let path = temp::temp_path(&format!("persisted_page_types_{userblock}.h5"));
     let mut builder = userblock_builder(userblock);
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
-    builder.create_dataset("pages").with_i32_data(&[2; 2_048]);
-    builder.create_dataset("c").with_i32_data(&[3; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
+    builder
+        .create_dataset("pages")
+        .with_data::<i32>(&[2; 2_048]);
+    builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     Strategy::Page.configure(&mut builder, true);
     builder.write(&path).unwrap();
     let stamped = Userblock::read(&path, usize::try_from(userblock).unwrap());
@@ -247,7 +258,7 @@ fn a_reopened_paged_session_reuses_each_page_type_in_its_own_pages(
     second
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[9; 300]);
+            builder.with_data::<i32>(&[9; 300]);
         })
         .unwrap();
     second.commit().unwrap();
@@ -277,8 +288,14 @@ fn a_reopened_paged_session_reuses_each_page_type_in_its_own_pages(
         reader_test_util::contiguous_extent(&file, "d"),
         c.end..c.end + 1_200
     );
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), vec![9; 300]);
-    assert_eq!(file.dataset("c").unwrap().read_i32().unwrap(), vec![3; 100]);
+    assert_eq!(
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
+        vec![9; 300]
+    );
+    assert_eq!(
+        file.dataset("c").unwrap().read::<i32>().unwrap(),
+        vec![3; 100]
+    );
     stamped.assert_unchanged(&path);
 }
 
@@ -299,7 +316,7 @@ impl Step {
                 session
                     .root()
                     .create_dataset("d", |builder| {
-                        builder.with_i32_data(&[9; 300]);
+                        builder.with_data::<i32>(&[9; 300]);
                     })
                     .unwrap();
             }
@@ -307,7 +324,7 @@ impl Step {
                 session
                     .root()
                     .create_dataset("e", |builder| {
-                        builder.with_i32_data(&[8; 50]);
+                        builder.with_data::<i32>(&[8; 50]);
                     })
                     .unwrap();
             }
@@ -396,9 +413,9 @@ fn assert_owned_pages_homogeneous(file: &File, page_size: u64) {
 
 fn write_fixture(path: &Path, strategy: Strategy, userblock: u64) -> Userblock {
     let mut builder = userblock_builder(userblock);
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
-    builder.create_dataset("b").with_i32_data(&[2; 400]);
-    builder.create_dataset("c").with_i32_data(&[3; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
+    builder.create_dataset("b").with_data::<i32>(&[2; 400]);
+    builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     strategy.configure(&mut builder, true);
     builder.write(path).unwrap();
     Userblock::read(path, usize::try_from(userblock).unwrap())

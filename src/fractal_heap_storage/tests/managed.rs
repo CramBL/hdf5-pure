@@ -52,7 +52,7 @@ fn pure_written_managed_heaps_have_exact_allocations(#[case] nested: bool) {
         };
         builder.set_attr(&attr_name, value);
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     let file = builder.finish().unwrap();
     let heaps = fractal_heap::header_offsets(&file);
     assert_eq!(heaps.len(), 1);

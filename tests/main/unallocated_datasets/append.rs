@@ -70,7 +70,7 @@ fn first_and_subsequent_appends_materialize_deferred_indexes(
         )
         .unwrap();
     let target = file.dataset("schema").unwrap();
-    assert_eq!(target.read_i32().unwrap(), (0..7).collect::<Vec<_>>());
+    assert_eq!(target.read::<i32>().unwrap(), (0..7).collect::<Vec<_>>());
     operation
         .append(
             &file,
@@ -78,7 +78,7 @@ fn first_and_subsequent_appends_materialize_deferred_indexes(
             &(7..11).collect::<Vec<i32>>(),
         )
         .unwrap();
-    assert_eq!(target.read_i32().unwrap(), (0..11).collect::<Vec<_>>());
+    assert_eq!(target.read::<i32>().unwrap(), (0..11).collect::<Vec<_>>());
     assert_eq!(target.shape().unwrap(), [11]);
     assert_eq!(target.datatype().unwrap(), i32::datatype().unwrap());
     assert_eq!(target.chunks().unwrap().len(), 3);
@@ -86,7 +86,7 @@ fn first_and_subsequent_appends_materialize_deferred_indexes(
     file.close().unwrap();
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("schema").unwrap().read_i32().unwrap(),
+        file.dataset("schema").unwrap().read::<i32>().unwrap(),
         (0..11).collect::<Vec<_>>()
     );
 }
@@ -114,7 +114,7 @@ fn first_append_uses_the_layouts_encoded_dimension_width(#[case] chunk_elements:
     file.close().unwrap();
     let file = File::open(&path).unwrap();
     let target = file.dataset("schema").unwrap();
-    assert_eq!(target.read_i32().unwrap(), [17, 19]);
+    assert_eq!(target.read::<i32>().unwrap(), [17, 19]);
     assert_eq!(target.chunk_shape().unwrap().unwrap(), [chunk_elements]);
     drop(target);
     file.close().unwrap();
@@ -202,7 +202,7 @@ fn empty_append_operations_preserve_index_storage(
             if unallocated {
                 dataset.with_unallocated_storage_for::<i32>(&[0]);
             } else {
-                dataset.with_i32_data(&[]).with_shape(&[0]);
+                dataset.with_data::<i32>(&[]).with_shape(&[0]);
             }
             dataset
                 .with_maxshape(&[MaxExtent::unlimited()])
@@ -254,7 +254,7 @@ fn empty_indexes_reject_incompatible_append_input_before_mutation(
     if unallocated {
         dataset.with_unallocated_storage(Datatype::i32(), &[0]);
     } else {
-        dataset.with_i32_data(&[]).with_shape(&[0]);
+        dataset.with_data::<i32>(&[]).with_shape(&[0]);
     }
     dataset
         .with_chunks(&[4])
@@ -285,7 +285,7 @@ fn empty_lossy_appender_operations_preserve_index_storage(
     if unallocated {
         dataset.with_unallocated_storage(Datatype::f64(), &[0]);
     } else {
-        dataset.with_f64_data(&[]).with_shape(&[0]);
+        dataset.with_data::<f64>(&[]).with_shape(&[0]);
     }
     dataset
         .with_chunks(&[4])

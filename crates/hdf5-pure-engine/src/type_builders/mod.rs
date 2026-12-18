@@ -984,7 +984,7 @@ pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: Rela
 ///
 /// let mut builder = FileBuilder::new();
 /// builder.create_dataset("temperature")
-///     .with_f64_data(&[22.5, 23.1, 21.8])
+///     .with_data(&[22.5, 23.1, 21.8])
 ///     .with_shape(&[3]);
 /// let bytes = builder.finish()?;
 /// assert_eq!(&bytes[..4], b"\x89HDF");
@@ -1096,7 +1096,7 @@ impl DatasetBuilder {
     ///
     /// let mut fb = FileBuilder::new();
     /// fb.create_dataset("data")
-    ///     .with_i32_data(&[1, 2, 3])
+    ///     .with_data(&[1, 2, 3])
     ///     .with_fill_time(FillTime::Never);
     /// let bytes = fb.finish().unwrap();
     /// assert_eq!(&bytes[..4], b"\x89HDF");
@@ -1389,7 +1389,7 @@ impl DatasetBuilder {
     /// assert_eq!(dataset.shape()?, [0]);
     /// assert!(dataset.chunks()?.is_empty());
     /// dataset.append(&[18.5_f64, 19.0])?;
-    /// assert_eq!(dataset.read_f64()?, [18.5, 19.0]);
+    /// assert_eq!(dataset.read::<f64>()?, [18.5, 19.0]);
     /// drop(dataset);
     /// file.close()?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -2278,7 +2278,7 @@ impl DatasetBuilderExt for DatasetBuilder {
 /// let mut fields = Vec::new();
 /// for name in &["x", "y", "z"] {
 ///     fields.push(name.to_string());
-///     grp.create_dataset(name).with_f64_data(&[0.0]);
+///     grp.create_dataset(name).with_data(&[0.0]);
 /// }
 ///
 /// // Attribute set after all children are created
@@ -2333,7 +2333,7 @@ impl GroupBuilder {
     /// builder.create_group_with("records", |group| {
     ///     group.with_link_phase_change(policy);
     ///     for index in 0..3 {
-    ///         group.create_dataset(&format!("value_{index}")).with_i32_data(&[index]);
+    ///         group.create_dataset(&format!("value_{index}")).with_data(&[index]);
     ///     }
     ///     Ok(())
     /// })?;
@@ -2367,8 +2367,8 @@ impl GroupBuilder {
     /// let mut builder = FileBuilder::new();
     /// builder.create_group_with("records", |group| {
     ///     group.with_link_creation_order(CreationOrder::Indexed);
-    ///     group.create_dataset("second").with_i32_data(&[2]);
-    ///     group.create_dataset("first").with_i32_data(&[1]);
+    ///     group.create_dataset("second").with_data(&[2]);
+    ///     group.create_dataset("first").with_data(&[1]);
     ///     Ok(())
     /// })?;
     /// let bytes = builder.finish()?;
@@ -2431,9 +2431,9 @@ impl GroupBuilder {
     /// let mut builder = FileBuilder::new();
     /// builder.create_group_with("run", |run| {
     ///     run.set_attr("version", AttrValue::I32(1));
-    ///     run.create_dataset("time").with_f64_data(&[0.0, 1.0]);
+    ///     run.create_dataset("time").with_data(&[0.0, 1.0]);
     ///     run.create_group_with("sensor", |sensor| {
-    ///         sensor.create_dataset("values").with_i32_data(&[12, 15]);
+    ///         sensor.create_dataset("values").with_data(&[12, 15]);
     ///         Ok(())
     ///     })?;
     ///     Ok(())

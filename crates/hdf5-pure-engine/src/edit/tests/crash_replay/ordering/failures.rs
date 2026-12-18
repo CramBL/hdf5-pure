@@ -123,7 +123,7 @@ fn actual_io_failure_prevents_dependent_reference_publication(
         (4..8).collect()
     };
     let mut append = AppendBuilder::new();
-    append.append_i32(&values);
+    append.append::<i32>(&values);
     let error = engine
         .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &append)
         .unwrap_err();
@@ -168,7 +168,7 @@ fn actual_io_failure_prevents_dependent_reference_publication(
     if !matches!(failure, Failure::Write(WriteFailure::Partial)) {
         let file = File::from_bytes(interrupted.clone()).unwrap();
         assert_eq!(
-            file.dataset("d").unwrap().read_i32().unwrap(),
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
             if deferred {
                 Vec::new()
             } else {

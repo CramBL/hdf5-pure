@@ -1,14 +1,10 @@
-//! A typed whole-dataset read decodes the same values whether it sweeps the
-//! dataset in row windows or reads it whole (issue #289).
+//! Checks that `Dataset::read` agrees with `Dataset::read_rows` across
+//! multi-window layouts (issue #289).
 //!
-//! `Dataset::read_f64` and its eight siblings used to be `read_raw()` followed by
-//! a decode of the entire buffer; they now sweep row windows so the stored bytes
-//! beside the output are one window rather than the whole dataset. The bytes are
-//! supposed to be identical either way, and the reference here says so directly:
-//! **`read_f64_rows(0, n)` over every row is the old code path**, since a
-//! full-range window delegates to the whole read and decodes the result in one
-//! pass. Every assertion below is `sweep == whole`, so a fixture that disagrees
-//! names the sweep as the thing that changed.
+//! `Dataset::read` decodes large datasets in row windows when stored and decoded
+//! element widths match, keeping one window of stored bytes beside the returned
+//! vector. Every assertion below checks that `Dataset::read` agrees with
+//! `Dataset::read_rows(0..rows)` across all ten numeric scalar types.
 //!
 //! Every fixture is deliberately larger than the one-mebibyte window budget, in
 //! more than one window's worth of rows, and none of them divides evenly: a
@@ -31,19 +27,49 @@ use hdf5_pure::{Error, File, FileBuilder, FormatError};
 /// windows: 2.3 MiB of `f64` against a 1 MiB window.
 const N: usize = 300_007;
 
-/// Assert every typed reader agrees with its full-range windowed form, which is
-/// the whole-read-then-decode path this sweep replaced.
+/// Asserts that `Dataset::read` agrees with `Dataset::read_rows(0..rows)` for every numeric scalar
+/// type.
 fn sweep_matches_whole(ds: &hdf5_pure::Dataset, rows: u64) {
-    assert_eq!(ds.read_f64().unwrap(), ds.read_f64_rows(0, rows).unwrap());
-    assert_eq!(ds.read_f32().unwrap(), ds.read_f32_rows(0, rows).unwrap());
-    assert_eq!(ds.read_i8().unwrap(), ds.read_i8_rows(0, rows).unwrap());
-    assert_eq!(ds.read_i16().unwrap(), ds.read_i16_rows(0, rows).unwrap());
-    assert_eq!(ds.read_i32().unwrap(), ds.read_i32_rows(0, rows).unwrap());
-    assert_eq!(ds.read_i64().unwrap(), ds.read_i64_rows(0, rows).unwrap());
-    assert_eq!(ds.read_u8().unwrap(), ds.read_u8_rows(0, rows).unwrap());
-    assert_eq!(ds.read_u16().unwrap(), ds.read_u16_rows(0, rows).unwrap());
-    assert_eq!(ds.read_u32().unwrap(), ds.read_u32_rows(0, rows).unwrap());
-    assert_eq!(ds.read_u64().unwrap(), ds.read_u64_rows(0, rows).unwrap());
+    assert_eq!(
+        ds.read::<f64>().unwrap(),
+        ds.read_rows::<f64>(0..rows).unwrap()
+    );
+    assert_eq!(
+        ds.read::<f32>().unwrap(),
+        ds.read_rows::<f32>(0..rows).unwrap()
+    );
+    assert_eq!(
+        ds.read::<i8>().unwrap(),
+        ds.read_rows::<i8>(0..rows).unwrap()
+    );
+    assert_eq!(
+        ds.read::<i16>().unwrap(),
+        ds.read_rows::<i16>(0..rows).unwrap()
+    );
+    assert_eq!(
+        ds.read::<i32>().unwrap(),
+        ds.read_rows::<i32>(0..rows).unwrap()
+    );
+    assert_eq!(
+        ds.read::<i64>().unwrap(),
+        ds.read_rows::<i64>(0..rows).unwrap()
+    );
+    assert_eq!(
+        ds.read::<u8>().unwrap(),
+        ds.read_rows::<u8>(0..rows).unwrap()
+    );
+    assert_eq!(
+        ds.read::<u16>().unwrap(),
+        ds.read_rows::<u16>(0..rows).unwrap()
+    );
+    assert_eq!(
+        ds.read::<u32>().unwrap(),
+        ds.read_rows::<u32>(0..rows).unwrap()
+    );
+    assert_eq!(
+        ds.read::<u64>().unwrap(),
+        ds.read_rows::<u64>(0..rows).unwrap()
+    );
 }
 
 #[test]
@@ -55,7 +81,7 @@ fn a_swept_read_of_a_chunked_dataset_matches_a_whole_one() {
     let path = dir.path().join("chunked.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("t")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[N as u64])
         .with_chunks(&[1000]);
     b.write(&path).unwrap();
@@ -65,7 +91,7 @@ fn a_swept_read_of_a_chunked_dataset_matches_a_whole_one() {
         File::open(&path).unwrap(),
     ] {
         let ds = file.dataset("t").unwrap();
-        let values = ds.read_f64().unwrap();
+        let values = ds.read::<f64>().unwrap();
         assert_eq!(values.len(), N);
         assert_eq!(values, data, "the swept read returned the wrong values");
         sweep_matches_whole(&ds, N as u64);
@@ -103,7 +129,7 @@ fn a_swept_read_of_a_filtered_dataset_matches_a_whole_one() {
     let path = dir.path().join("deflate.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("t")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[N as u64])
         .with_chunks(&[3000])
         .with_deflate(DeflateLevel::Four);
@@ -111,7 +137,7 @@ fn a_swept_read_of_a_filtered_dataset_matches_a_whole_one() {
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), data);
+    assert_eq!(ds.read::<f64>().unwrap(), data);
     sweep_matches_whole(&ds, N as u64);
 }
 
@@ -130,14 +156,14 @@ fn a_swept_read_of_a_contiguous_dataset_matches_a_whole_one() {
     let path = dir.path().join("contiguous.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("t")
-        .with_i16_data(&data)
+        .with_data::<i16>(&data)
         .with_shape(&[N as u64]);
     b.write(&path).unwrap();
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
-    assert_eq!(ds.read_i16().unwrap(), data);
-    assert_eq!(ds.read_f64().unwrap().len(), N);
+    assert_eq!(ds.read::<i16>().unwrap(), data);
+    assert_eq!(ds.read::<f64>().unwrap().len(), N);
     sweep_matches_whole(&ds, N as u64);
 
     let sub_start = 37usize;
@@ -166,14 +192,14 @@ fn a_swept_read_of_an_inner_split_chunk_grid_matches_a_whole_one() {
     let path = dir.path().join("grid.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("t")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[N0 as u64, 32, 8])
         .with_chunks(&[64, 16, 4]);
     b.write(&path).unwrap();
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), data);
+    assert_eq!(ds.read::<f64>().unwrap(), data);
     sweep_matches_whole(&ds, N0 as u64);
 
     let sub_start = 37usize;
@@ -207,7 +233,7 @@ fn a_numeric_read_of_an_empty_string_dataset_still_fails() {
     let ds = file.dataset("s").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![0]);
     let err = ds
-        .read_f64()
+        .read::<f64>()
         .expect_err("a string dataset must not decode as f64, empty or not");
     let Error::Format(actual) = err else {
         panic!("{err:?}");
@@ -242,7 +268,7 @@ fn a_swept_read_agrees_across_backends_and_past_a_userblock() {
             b.with_userblock(UserblockSize::try_from(userblock).unwrap());
         }
         b.create_dataset("t")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[N as u64])
             .with_chunks(&[1000]);
         b.write(&path).unwrap();
@@ -251,7 +277,7 @@ fn a_swept_read_agrees_across_backends_and_past_a_userblock() {
         // reads from a third source again.
         let buffered = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(
-            buffered.dataset("t").unwrap().read_f64().unwrap(),
+            buffered.dataset("t").unwrap().read::<f64>().unwrap(),
             data,
             "buffered read past a {userblock}-byte userblock"
         );
@@ -259,7 +285,7 @@ fn a_swept_read_agrees_across_backends_and_past_a_userblock() {
 
         let streaming = File::open(&path).unwrap();
         assert_eq!(
-            streaming.dataset("t").unwrap().read_f64().unwrap(),
+            streaming.dataset("t").unwrap().read::<f64>().unwrap(),
             data,
             "streaming read past a {userblock}-byte userblock"
         );
@@ -267,7 +293,7 @@ fn a_swept_read_agrees_across_backends_and_past_a_userblock() {
 
         let session = File::open_rw(&path).unwrap();
         assert_eq!(
-            session.root().dataset("t").unwrap().read_f64().unwrap(),
+            session.root().dataset("t").unwrap().read::<f64>().unwrap(),
             data,
             "edit-session read past a {userblock}-byte userblock"
         );
@@ -288,13 +314,13 @@ fn a_swept_read_of_a_two_dimensional_contiguous_dataset_matches_a_whole_one() {
     let path = dir.path().join("flat2d.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("t")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[N0 as u64, ROW as u64]);
     b.write(&path).unwrap();
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), data);
+    assert_eq!(ds.read::<f64>().unwrap(), data);
     sweep_matches_whole(&ds, N0 as u64);
 
     let sub_start = 37usize;

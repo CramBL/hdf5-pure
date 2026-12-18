@@ -30,7 +30,7 @@ fn write_dense(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     {
         let ds = b.create_dataset("d");
-        ds.with_i32_data(&[1, 2, 3, 4]);
+        ds.with_data::<i32>(&[1, 2, 3, 4]);
         for (i, name) in dense_names().into_iter().enumerate() {
             ds.set_attr(&name, AttrValue::I64(i as i64));
         }
@@ -53,7 +53,7 @@ fn write_dense(path: &std::path::Path) {
 fn write_compact(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     let ds = b.create_dataset("d");
-    ds.with_i32_data(&[1, 2, 3, 4]);
+    ds.with_data::<i32>(&[1, 2, 3, 4]);
     for i in 0..3 {
         ds.set_attr(&format!("attr_{i:02}"), AttrValue::I64(i));
     }
@@ -133,7 +133,7 @@ fn a_compact_edit_crossing_the_threshold_moves_the_set_to_a_heap() {
     );
     let f = File::open(&p).unwrap();
     let d = f.dataset("d").unwrap();
-    assert_eq!(d.read_i32().unwrap(), vec![1, 2, 3, 4], "data untouched");
+    assert_eq!(d.read::<i32>().unwrap(), vec![1, 2, 3, 4], "data untouched");
     let attrs = d.attrs().unwrap();
     assert_eq!(attrs.len(), DENSE_COUNT);
     for i in 0..DENSE_COUNT {
@@ -247,7 +247,7 @@ fn removing_every_dense_attribute_leaves_an_object_with_none() {
     {
         let mut b = FileBuilder::new();
         let ds = b.create_dataset("d");
-        ds.with_i32_data(&[1, 2, 3, 4]);
+        ds.with_data::<i32>(&[1, 2, 3, 4]);
         for (i, name) in dense_names().into_iter().enumerate() {
             ds.set_attr(&name, AttrValue::I64(i as i64));
         }
@@ -279,7 +279,7 @@ fn removing_every_dense_attribute_leaves_an_object_with_none() {
     let f = File::open(&p).unwrap();
     let d = f.dataset("d").unwrap();
     assert!(d.attrs().unwrap().is_empty());
-    assert_eq!(d.read_i32().unwrap(), vec![1, 2, 3, 4]);
+    assert_eq!(d.read::<i32>().unwrap(), vec![1, 2, 3, 4]);
     let c = libhdf5::File::open(&p).unwrap();
     assert_eq!(c.dataset("d").unwrap().attr_names().unwrap().len(), 0);
 }
@@ -409,7 +409,7 @@ fn a_dataset_added_in_place_may_carry_a_dense_attribute_set() {
         let s = File::open_rw(&p).unwrap();
         s.root()
             .create_dataset("contig", |b| {
-                b.with_i32_data(&[5, 6, 7]);
+                b.with_data::<i32>(&[5, 6, 7]);
                 for (i, name) in dense_names().into_iter().enumerate() {
                     b.set_attr(&name, AttrValue::I64(i as i64));
                 }
@@ -417,7 +417,7 @@ fn a_dataset_added_in_place_may_carry_a_dense_attribute_set() {
             .unwrap();
         s.root()
             .create_dataset("chunked", |b| {
-                b.with_i32_data(&(0..64).collect::<Vec<_>>())
+                b.with_data::<i32>(&(0..64).collect::<Vec<_>>())
                     .with_shape(&[64])
                     .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[16]);
@@ -444,11 +444,11 @@ fn a_dataset_added_in_place_may_carry_a_dense_attribute_set() {
         }
     }
     assert_eq!(
-        f.dataset("contig").unwrap().read_i32().unwrap(),
+        f.dataset("contig").unwrap().read::<i32>().unwrap(),
         vec![5, 6, 7]
     );
     assert_eq!(
-        f.dataset("chunked").unwrap().read_i32().unwrap(),
+        f.dataset("chunked").unwrap().read::<i32>().unwrap(),
         (0..64).collect::<Vec<_>>(),
     );
 
@@ -533,7 +533,7 @@ fn a_dense_edit_keeps_a_chunked_dataset_readable() {
     {
         let mut b = FileBuilder::new();
         let ds = b.create_dataset("d");
-        ds.with_i32_data(&(0..64).collect::<Vec<_>>())
+        ds.with_data::<i32>(&(0..64).collect::<Vec<_>>())
             .with_shape(&[64])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[16]);
@@ -555,7 +555,7 @@ fn a_dense_edit_keeps_a_chunked_dataset_readable() {
     // The header moved; the chunk index and chunk data did not.
     let f = File::open(&p).unwrap();
     assert_eq!(
-        f.dataset("d").unwrap().read_i32().unwrap(),
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..64).collect::<Vec<_>>(),
     );
     let c = libhdf5::File::open(&p).unwrap();
@@ -591,7 +591,7 @@ fn an_on_close_session_edits_a_dense_attribute_set() {
     assert_eq!(attrs.get("added"), Some(&AttrValue::I64(42)));
     assert!(!attrs.contains_key("attr_00"));
     assert_eq!(
-        f.dataset("d").unwrap().read_i32().unwrap(),
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3, 4]
     );
 

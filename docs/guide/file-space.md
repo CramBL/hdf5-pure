@@ -95,7 +95,7 @@ let settings = FileSpaceSettings::page().with_page_size(page_size).build();
 
 let mut builder = FileBuilder::new();
 builder.with_file_space_settings(settings);
-builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+builder.create_dataset("keep").with_data(&[1, 2, 3]);
 builder.write(&path)?;
 
 assert_eq!(File::open(&path)?.file_space_settings()?, Some(settings));
@@ -240,8 +240,8 @@ use hdf5_pure::File;
 #     hdf5_pure::FileSpaceSettings::fsm_aggr()
 #         .with_persistence(true),
 # );
-# builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
-# builder.create_dataset("scratch").with_i32_data(&[10, 20, 30]);
+# builder.create_dataset("keep").with_data(&[1, 2, 3]);
+# builder.create_dataset("scratch").with_data(&[10, 20, 30]);
 # builder.write(&path)?;
 
 let file = File::open_rw(&path)?;
@@ -333,7 +333,7 @@ use hdf5_pure::File;
 #     hdf5_pure::FileSpaceSettings::page()
 #         .with_page_size(hdf5_pure::FileSpacePageSize::try_from(8192)?),
 # );
-# builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+# builder.create_dataset("keep").with_data(&[1, 2, 3]);
 # builder.write(&path)?;
 
 let file = File::open(&path)?;
@@ -421,7 +421,7 @@ builder.with_file_space_settings(
         .with_page_size(FileSpacePageSize::DEFAULT),
 );
 builder.create_dataset("samples")
-    .with_i32_data(&(0..1000).collect::<Vec<i32>>())
+    .with_data(&(0..1000).collect::<Vec<i32>>())
     .with_shape(&[1000])
     .with_maxshape(&[MaxExtent::unlimited()])
     .with_chunks(&[256]);
@@ -563,12 +563,12 @@ let mut builder = FileBuilder::new();
 builder.with_file_space_settings(
     FileSpaceSettings::fsm_aggr().with_persistence(true),
 );
-builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+builder.create_dataset("keep").with_data(&[1, 2, 3]);
 builder.write(&path)?;
 
 let file = File::open_rw(&path)?;
 file.root().create_dataset("scratch", |builder| {
-    builder.with_f64_data(&vec![0.0; 4096]);
+    builder.with_data(&vec![0.0; 4096]);
 })?;
 file.commit()?;
 file.root().delete("scratch")?;
@@ -639,7 +639,7 @@ use hdf5_pure::{File, FileAccessProperties, PersistedFreeSpacePolicy};
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("strict_recovery.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+# builder.create_dataset("data").with_data(&[1, 2, 3]);
 # builder.write(&path)?;
 
 let options = FileAccessProperties::new()

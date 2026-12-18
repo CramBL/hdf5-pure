@@ -46,7 +46,7 @@ fn an_unknown_message_only_a_writer_must_understand_is_read_as_the_c_library_rea
 
     let pure = File::open(&path).unwrap();
     assert_eq!(
-        pure.dataset(DATASET_NAME).unwrap().read_i32().unwrap(),
+        pure.dataset(DATASET_NAME).unwrap().read::<i32>().unwrap(),
         DATA
     );
     assert_eq!(
@@ -83,7 +83,7 @@ fn a_repack_reads_past_the_message_and_writes_a_destination_both_libraries_open_
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
     let pure = File::open(&dst).unwrap();
-    let pure_data = pure.dataset(DATASET_NAME).unwrap().read_i32().unwrap();
+    let pure_data = pure.dataset(DATASET_NAME).unwrap().read::<i32>().unwrap();
     let pure_attributes: Vec<String> = pure.root().attrs().unwrap().into_keys().collect();
     drop(pure);
     assert_eq!(pure_data, DATA);

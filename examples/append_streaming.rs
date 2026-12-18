@@ -31,7 +31,7 @@ fn main() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("samples")
-        .with_i32_data(&initial)
+        .with_data(&initial)
         .with_shape(&[initial.len() as u64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
@@ -57,7 +57,7 @@ fn main() {
 
     // ---- Verify ---------------------------------------------------------
     let file = File::open(&path).expect("reopen");
-    let all = file.dataset("samples").unwrap().read_i32().unwrap();
+    let all = file.dataset("samples").unwrap().read::<i32>().unwrap();
     println!("dataset now holds {} samples: {all:?}", all.len());
     assert_eq!(all, (0..20).collect::<Vec<_>>());
     println!("streaming in-place append verified");

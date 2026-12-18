@@ -87,7 +87,7 @@ fn root_dataset_creation_rejects_native_user_links_as_unsupported(
     session
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[1]);
+            builder.with_data::<i32>(&[1]);
         })
         .unwrap();
     let error = session.commit().unwrap_err();

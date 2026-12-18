@@ -47,7 +47,7 @@ fn write_in_memory_file(values: &[f64], pipeline: Pipeline) -> Vec<u8> {
     let mut builder = FileBuilder::new();
     let dataset = builder
         .create_dataset("signal")
-        .with_f64_data(values)
+        .with_data(values)
         .with_chunks(&[CHUNK_ELEMENTS]);
     apply_filters(dataset, pipeline.filters());
     builder.finish().unwrap()
@@ -58,7 +58,7 @@ fn read_in_memory_file(bytes: Vec<u8>) -> Vec<f64> {
         .unwrap()
         .dataset("signal")
         .unwrap()
-        .read_f64()
+        .read::<f64>()
         .unwrap()
 }
 

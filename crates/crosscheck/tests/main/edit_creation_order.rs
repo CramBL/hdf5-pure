@@ -223,7 +223,7 @@ fn the_editor_reads_a_tracked_object_back_itself() {
     let attrs = f.dataset("d").unwrap().attrs().unwrap();
     assert_eq!(attrs.len(), 4);
     assert_eq!(attrs.get("added"), Some(&AttrValue::I64(7)));
-    assert_eq!(f.dataset("d").unwrap().read_i32().unwrap().len(), 4);
+    assert_eq!(f.dataset("d").unwrap().read::<i32>().unwrap().len(), 4);
 }
 
 #[test]
@@ -439,7 +439,7 @@ fn links_created_in_a_tracked_group_take_the_next_creation_indexes() {
         let s = File::open_rw(&p).unwrap();
         let g = s.group("g").unwrap();
         g.create_dataset("added_d", |d| {
-            d.with_i32_data(&[1, 2]);
+            d.with_data::<i32>(&[1, 2]);
         })
         .unwrap();
         g.create_group("added_g").unwrap();
@@ -509,7 +509,7 @@ fn a_tracked_group_leaves_a_deletion_gap_and_adds_past_it() {
         s.group("g")
             .unwrap()
             .create_dataset("added", |d| {
-                d.with_i32_data(&[1, 2]);
+                d.with_data::<i32>(&[1, 2]);
             })
             .unwrap();
         s.commit().expect("a tracked group takes an addition");
@@ -548,7 +548,7 @@ fn assert_tracked_group_addition(count: usize) {
     file.group("g")
         .unwrap()
         .create_dataset("extra", |dataset| {
-            dataset.with_i32_data(&[1, 2]);
+            dataset.with_data::<i32>(&[1, 2]);
         })
         .unwrap();
     file.commit().unwrap();

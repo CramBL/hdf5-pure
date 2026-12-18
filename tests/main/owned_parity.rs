@@ -35,20 +35,20 @@ fn append_staged_grows_filtered_any_length() {
         assert!(!file.has_staged_edits());
         // The staged rebuild path takes the same shape, deferred to `commit`.
         ds.append_staged(|b| {
-            b.append_i32(&[5, 6, 7]);
+            b.append::<i32>(&[5, 6, 7]);
         })
         .unwrap();
     }
     // Staged: not applied until commit.
     assert!(file.has_staged_edits());
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..5).collect::<Vec<_>>()
     );
     file.commit().unwrap();
     assert!(!file.has_staged_edits());
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..8).collect::<Vec<_>>()
     );
 }
@@ -61,7 +61,7 @@ fn copy_from_another_file() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("cal")
-            .with_f64_data(&[1.0, 2.0, 3.0])
+            .with_data::<f64>(&[1.0, 2.0, 3.0])
             .with_shape(&[3]);
         b.write(&src_path).unwrap();
     }
@@ -72,7 +72,7 @@ fn copy_from_another_file() {
     file.copy_from(&source, "cal", "cal_copy").unwrap();
     file.commit().unwrap();
     assert_eq!(
-        file.dataset("cal_copy").unwrap().read_f64().unwrap(),
+        file.dataset("cal_copy").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0]
     );
     source.close().unwrap();
@@ -81,7 +81,7 @@ fn copy_from_another_file() {
     file.copy_from(&streaming, "cal", "cal_copy2").unwrap();
     file.commit().unwrap();
     assert_eq!(
-        file.dataset("cal_copy2").unwrap().read_f64().unwrap(),
+        file.dataset("cal_copy2").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0]
     );
     let read_only_error = streaming
@@ -204,7 +204,7 @@ fn writes_after_close_are_sealed() {
         "{closed_error:?}"
     );
     // Reads through a surviving handle still work.
-    assert_eq!(ds.read_i32().unwrap(), vec![1, 2, 3]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![1, 2, 3]);
     drop(ds);
     drop(root);
     drop(surviving);

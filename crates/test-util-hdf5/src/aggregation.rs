@@ -80,7 +80,7 @@ impl Step {
         match self {
             Self::Create(Object::Dataset(name, len)) => {
                 root.create_dataset(name, |builder| {
-                    builder.with_i32_data(&vec![DATASET_VALUE; len]);
+                    builder.with_data::<i32>(&vec![DATASET_VALUE; len]);
                 })
                 .unwrap();
             }

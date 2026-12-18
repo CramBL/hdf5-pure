@@ -95,7 +95,7 @@ fn c_empty_unallocated_index_initializes_on_its_first_append() {
     assert!(target.chunks().unwrap().is_empty());
     let expected: Vec<i32> = (0..10).collect();
     target.append(&expected).unwrap();
-    assert_eq!(target.read_i32().unwrap(), expected);
+    assert_eq!(target.read::<i32>().unwrap(), expected);
     drop(target);
     file.close().unwrap();
     assert_eq!(dataset::read_libhdf5::<i32>(&path, "d"), expected);

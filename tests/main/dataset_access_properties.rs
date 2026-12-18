@@ -15,12 +15,12 @@ fn write_fixture() -> (tempfile::TempDir, std::path::PathBuf) {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("chunked")
-            .with_i32_data(&data)
+            .with_data::<i32>(&data)
             .with_shape(&[256])
             .with_chunks(&[32]);
         let mut g = b.create_group("grp");
         g.create_dataset("inner")
-            .with_i32_data(&data)
+            .with_data::<i32>(&data)
             .with_shape(&[256])
             .with_chunks(&[32]);
         b.add_group(g.finish());
@@ -92,8 +92,8 @@ fn override_with_disabled_cache_still_reads_correct_data() {
     assert_eq!(ds.chunk_cache_config(), ChunkCacheConfig::disabled());
     // Read twice: with the cache disabled every read re-fetches, and both must
     // still produce identical, correct data.
-    assert_eq!(ds.read_i32().unwrap(), expected);
-    assert_eq!(ds.read_i32().unwrap(), expected);
+    assert_eq!(ds.read::<i32>().unwrap(), expected);
+    assert_eq!(ds.read::<i32>().unwrap(), expected);
     drop(ds);
     file.close().unwrap();
 }
@@ -119,7 +119,7 @@ fn group_dataset_with_options_overrides_chunk_cache() {
         )
         .unwrap();
     assert_eq!(overridden.chunk_cache_config(), override_cfg);
-    assert_eq!(overridden.read_i32().unwrap(), expected);
+    assert_eq!(overridden.read::<i32>().unwrap(), expected);
 }
 
 #[test]
@@ -136,6 +136,6 @@ fn streaming_backend_honors_per_dataset_override() {
         )
         .unwrap();
     assert_eq!(ds.chunk_cache_config(), override_cfg);
-    assert_eq!(ds.read_i32().unwrap(), expected);
-    assert_eq!(ds.read_i32().unwrap(), expected);
+    assert_eq!(ds.read::<i32>().unwrap(), expected);
+    assert_eq!(ds.read::<i32>().unwrap(), expected);
 }

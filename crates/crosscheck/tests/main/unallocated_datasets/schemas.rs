@@ -147,7 +147,7 @@ fn schemas_match_reference_unallocated_storage(
             .unwrap()
             .dataset("schema")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![fill.unwrap_or(0); shape.iter().product()]
     );
@@ -156,7 +156,7 @@ fn schemas_match_reference_unallocated_storage(
             .unwrap()
             .dataset("schema")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![fill.unwrap_or(0); shape.iter().product()]
     );

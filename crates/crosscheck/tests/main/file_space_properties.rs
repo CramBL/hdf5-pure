@@ -93,7 +93,7 @@ proptest! {
 
         let mut b = FileBuilder::new();
         for (i, data) in datasets.iter().enumerate() {
-            b.create_dataset(&format!("d{i}")).with_i32_data(data);
+            b.create_dataset(&format!("d{i}")).with_data::<i32>(data);
         }
         b.with_file_space_settings(file_space::build_settings(strategy, |managed| managed.with_persistence(persist).with_threshold(threshold)).with_page_size(FileSpacePageSize::try_from(page_size).unwrap()));
         b.write(&path).unwrap();
@@ -102,7 +102,7 @@ proptest! {
         let total_ours: u64 = {
             let ours = File::open(&path).unwrap();
             for (i, data) in datasets.iter().enumerate() {
-                let got = ours.dataset(&format!("d{i}")).unwrap().read_i32().unwrap();
+                let got = ours.dataset(&format!("d{i}")).unwrap().read::<i32>().unwrap();
                 prop_assert_eq!(&got, data);
             }
             let report = ours.persisted_free_sections().unwrap();
@@ -186,7 +186,7 @@ proptest! {
         // hdf5-pure reads the full sequence back and reports its tracked free space.
         let total_ours: u64 = {
             let ours = File::open(&path).unwrap();
-            let got = ours.dataset("d").unwrap().read_i32().unwrap();
+            let got = ours.dataset("d").unwrap().read::<i32>().unwrap();
             prop_assert_eq!(&got, &want);
             ours.persisted_free_sections().unwrap().unwrap().free_bytes()
         };
@@ -239,7 +239,7 @@ proptest! {
             .collect();
         let mut b = FileBuilder::new();
         for (i, values) in data.iter().enumerate() {
-            b.create_dataset(&format!("d{i}")).with_i32_data(values);
+            b.create_dataset(&format!("d{i}")).with_data::<i32>(values);
         }
         b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(persist).with_threshold(threshold));
         b.write(&path).unwrap();

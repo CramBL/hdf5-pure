@@ -142,7 +142,7 @@ pub fn objects_file(
     for &(var, class_name, metadata) in variables {
         let variable = builder.create_dataset(var);
         variable
-            .with_u32_data(metadata)
+            .with_data::<u32>(metadata)
             .with_shape(&[1, metadata.len() as u64]);
         variable.set_attr(CLASS, AttrValue::AsciiString(class_name.into()));
         variable.set_attr(OBJECT_DECODE, AttrValue::I32(OBJECT_DECODE_OPAQUE));
@@ -178,14 +178,14 @@ impl Cell {
         let class = match self {
             Self::Blob(bytes) => {
                 dataset
-                    .with_u8_data(bytes)
+                    .with_data::<u8>(bytes)
                     .with_shape(&[1, bytes.len() as u64]);
                 "uint8"
             }
             Self::Char(text) => {
                 let units: Vec<u16> = text.encode_utf16().collect();
                 dataset
-                    .with_u16_data(&units)
+                    .with_data::<u16>(&units)
                     .with_shape(&[1, units.len() as u64]);
                 "char"
             }
@@ -196,12 +196,12 @@ impl Cell {
                 "double"
             }
             Self::Empty => {
-                dataset.with_u8_data(&[0]).with_shape(&[1, 1]);
+                dataset.with_data::<u8>(&[0]).with_shape(&[1, 1]);
                 "uint8"
             }
             Self::F64(values) => {
                 dataset
-                    .with_f64_data(values)
+                    .with_data::<f64>(values)
                     .with_shape(&[1, values.len() as u64]);
                 "double"
             }
@@ -214,19 +214,19 @@ impl Cell {
             }
             Self::U32(values) => {
                 dataset
-                    .with_u32_data(values)
+                    .with_data::<u32>(values)
                     .with_shape(&[1, values.len() as u64]);
                 "uint32"
             }
             Self::U8(values) => {
                 dataset
-                    .with_u8_data(values)
+                    .with_data::<u8>(values)
                     .with_shape(&[1, values.len() as u64]);
                 "uint8"
             }
             Self::U64(values) => {
                 dataset
-                    .with_u64_data(values)
+                    .with_data::<u64>(values)
                     .with_shape(&[1, values.len() as u64]);
                 "uint64"
             }
@@ -336,7 +336,7 @@ mod tests {
         group.set_attr(CLASS, AttrValue::AsciiString("struct".into()));
         group
             .create_dataset("x")
-            .with_f64_data(&[1.0])
+            .with_data::<f64>(&[1.0])
             .set_attr(CLASS, AttrValue::AsciiString("double".into()));
         builder.add_group(group.finish());
         let file = File::from_bytes(builder.finish().unwrap()).unwrap();

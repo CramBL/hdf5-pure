@@ -128,7 +128,7 @@ fn grouped_attribute_removals_preserve_member_records_and_parent_capacity(
             [payload.as_str(), "tail!"]
         );
         let dataset = file.dataset(&format!("value_{index}")).unwrap();
-        assert_eq!(dataset.read_i32().unwrap(), [17]);
+        assert_eq!(dataset.read::<i32>().unwrap(), [17]);
         assert!(dataset.attrs().unwrap().is_empty());
     }
 }
@@ -220,12 +220,12 @@ fn public_edit_variants_remove_only_obsolete_members(#[case] edit: Edit) {
     match edit {
         Edit::RemoveAttribute => {
             let dataset = file.dataset("value").unwrap();
-            assert_eq!(dataset.read_i32().unwrap(), [17]);
+            assert_eq!(dataset.read::<i32>().unwrap(), [17]);
             assert!(dataset.attrs().unwrap().is_empty());
         }
         Edit::ReplaceAttribute => {
             let dataset = file.dataset("value").unwrap();
-            assert_eq!(dataset.read_i32().unwrap(), [17]);
+            assert_eq!(dataset.read::<i32>().unwrap(), [17]);
             assert_eq!(dataset.attrs().unwrap().get("a"), Some(&AttrValue::I64(9)));
         }
         Edit::OverwriteDataset => assert_eq!(
@@ -316,7 +316,7 @@ fn whole_parent_reuse_preserves_compacted_and_untouched_neighbors(
     )
     .unwrap();
     let mut owner = file.dataset("owner").unwrap();
-    assert_eq!(owner.read_i32().unwrap(), [17]);
+    assert_eq!(owner.read::<i32>().unwrap(), [17]);
     assert_eq!(owner.attrs().unwrap().len(), 1);
     for index in 0..count {
         let mut dataset = file.dataset(&format!("remove_{index}")).unwrap();
@@ -348,7 +348,7 @@ fn whole_parent_reuse_preserves_compacted_and_untouched_neighbors(
         let values = vec![u8::try_from(index + 1).unwrap(); capacity];
         file.root()
             .create_dataset(&format!("raw_{index}"), |dataset| {
-                dataset.with_u8_data(&values);
+                dataset.with_data::<u8>(&values);
             })
             .unwrap();
     }
@@ -375,15 +375,15 @@ fn whole_parent_reuse_preserves_compacted_and_untouched_neighbors(
         assert_eq!(
             file.dataset(&format!("raw_{index}"))
                 .unwrap()
-                .read_u8()
+                .read::<u8>()
                 .unwrap(),
             vec![u8::try_from(index + 1).unwrap(); capacity]
         );
         let owner = file.dataset(&format!("remove_{index}")).unwrap();
-        assert_eq!(owner.read_i32().unwrap(), [17]);
+        assert_eq!(owner.read::<i32>().unwrap(), [17]);
         assert!(owner.attrs().unwrap().is_empty());
     }
-    assert_eq!(file.dataset("owner").unwrap().read_i32().unwrap(), [17]);
+    assert_eq!(file.dataset("owner").unwrap().read::<i32>().unwrap(), [17]);
     assert!(file.dataset("owner").unwrap().attrs().unwrap().is_empty());
     assert_eq!(
         file.dataset("partial").unwrap().read_string().unwrap(),
@@ -713,7 +713,7 @@ impl Lifetime {
             Self::Attribute(last) => {
                 assert_eq!(names, ["keep", "share"]);
                 let dataset = file.dataset("share").unwrap();
-                assert_eq!(dataset.read_i32().unwrap(), [17]);
+                assert_eq!(dataset.read::<i32>().unwrap(), [17]);
                 let attributes = dataset.attrs().unwrap();
                 match last {
                     LastReference::Kept => assert_eq!(

@@ -14,7 +14,7 @@ pub fn nine_attrs(payload: usize) -> FileBuilder {
     for i in 0..8 {
         builder.set_attr(&format!("a{i}"), AttrValue::I64(i));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder
 }
 

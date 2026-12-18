@@ -214,10 +214,10 @@ fn native_write_after_interruption(
             <= u64::try_from(fs::read(&path).unwrap().len()).unwrap()
     );
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), values);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), values);
     if let Some(created) = created {
         assert_eq!(
-            file.dataset("native_reuse").unwrap().read_u8().unwrap(),
+            file.dataset("native_reuse").unwrap().read::<u8>().unwrap(),
             created
         );
     }

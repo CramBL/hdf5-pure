@@ -137,7 +137,7 @@ fn unsupported_object_decode_is_refused_by_name() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("f")
-        .with_u32_data(&[0, 0, 0, 0])
+        .with_data::<u32>(&[0, 0, 0, 0])
         .with_shape(&[1, 4])
         .set_attr("MATLAB_class", AttrValue::String("function_handle".into()))
         .set_attr("MATLAB_object_decode", AttrValue::I32(1));

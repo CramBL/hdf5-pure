@@ -133,7 +133,7 @@ fn public_copy_and_delete_commits_preserve_native_count_owners(#[case] edit: Edi
     assert_eq!(reopened.root().named_datatypes().unwrap(), edit.names());
     for name in names {
         assert_eq!(
-            reopened.dataset(&name).unwrap().read_i32().unwrap(),
+            reopened.dataset(&name).unwrap().read::<i32>().unwrap(),
             [7, 11]
         );
     }

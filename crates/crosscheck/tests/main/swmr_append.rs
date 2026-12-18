@@ -92,7 +92,7 @@ fn refreshing_reader_follows_pure_appends() {
 
     let mut reader = File::open_swmr(&path).unwrap();
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..10).collect::<Vec<_>>()
     );
 
@@ -106,7 +106,7 @@ fn refreshing_reader_follows_pure_appends() {
     {
         let ds = reader.dataset("d").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![300]);
-        assert_eq!(ds.read_i32().unwrap(), (0..300).collect::<Vec<_>>());
+        assert_eq!(ds.read::<i32>().unwrap(), (0..300).collect::<Vec<_>>());
     }
 
     // Another round of appends, then refresh again.
@@ -116,7 +116,7 @@ fn refreshing_reader_follows_pure_appends() {
         .unwrap();
     reader.refresh().unwrap();
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..900).collect::<Vec<_>>()
     );
 }

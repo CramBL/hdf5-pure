@@ -84,7 +84,7 @@ fn swmr_refresh_bounds_read_bytes_and_calls_on_large_dataset() {
     assert_eq!(
         file.dataset("values")
             .unwrap()
-            .read_i32_rows(ELEMENTS as u64, CHUNK as u64)
+            .read_rows::<i32>(ELEMENTS as u64..(ELEMENTS + CHUNK) as u64)
             .unwrap(),
         appended
     );
@@ -116,7 +116,7 @@ fn swmr_refresh_retries_transient_superblock_parse_failures(#[case] fault: Super
         ),
     };
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         (0..8).collect::<Vec<_>>()
     );
     let before_stats = file.metadata_cache_stats().unwrap();
@@ -139,7 +139,7 @@ fn swmr_refresh_retries_transient_superblock_parse_failures(#[case] fault: Super
     assert_eq!(after_stats.bytes(), 0);
     assert_eq!(after_stats.invalidations(), before_stats.entries() as u64);
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         (0..16).collect::<Vec<_>>()
     );
     file.close().unwrap();
@@ -172,7 +172,7 @@ fn swmr_refresh_preserves_previous_state_after_exhausted_superblock_parse_retrie
         ),
     };
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         (0..8).collect::<Vec<_>>()
     );
 
@@ -193,7 +193,7 @@ fn swmr_refresh_preserves_previous_state_after_exhausted_superblock_parse_retrie
     assert_eq!(file.inner.content_revision(), 0);
     assert_eq!(file.inner.address_revision(), 0);
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         (0..8).collect::<Vec<_>>()
     );
     file.close().unwrap();
@@ -218,7 +218,7 @@ fn swmr_refresh_preserves_previous_state_on_metadata_io_error() {
         ),
     };
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         (0..8).collect::<Vec<_>>()
     );
 
@@ -273,7 +273,7 @@ fn swmr_open_retries_transient_superblock_checksum_mismatch(#[case] cached: bool
         assert_eq!(file.metadata_cache_stats(), None);
     }
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         (0..16).collect::<Vec<_>>()
     );
     file.close().unwrap();
@@ -335,7 +335,7 @@ fn swmr_dataset_read_retries_transient_chunk_index_checksum_mismatch(#[case] cac
         ),
     };
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         (0..16).collect::<Vec<_>>()
     );
     assert_eq!(fault_reads.load(Ordering::Relaxed), 4);
@@ -344,7 +344,7 @@ fn swmr_dataset_read_retries_transient_chunk_index_checksum_mismatch(#[case] cac
         assert!(after_retry.invalidations() >= 3);
         assert!(after_retry.entries() > 0);
         assert_eq!(
-            file.dataset("values").unwrap().read_i32().unwrap(),
+            file.dataset("values").unwrap().read::<i32>().unwrap(),
             (0..16).collect::<Vec<_>>()
         );
         assert_eq!(fault_reads.load(Ordering::Relaxed), 4);
@@ -420,7 +420,7 @@ fn swmr_dataset_read_exhausts_retries_on_persistent_chunk_index_checksum_mismatc
             .unwrap(),
         ),
     };
-    let err = file.dataset("values").unwrap().read_i32().unwrap_err();
+    let err = file.dataset("values").unwrap().read::<i32>().unwrap_err();
     let Error::Format(format_err) = err else {
         panic!("expected Error::Format({expected_error:?}), got {err:?}");
     };
@@ -509,7 +509,7 @@ fn swmr_post_open_read_stops_on_first_io_error() {
             .unwrap(),
         ),
     };
-    let err = file.dataset("values").unwrap().read_i32().unwrap_err();
+    let err = file.dataset("values").unwrap().read::<i32>().unwrap_err();
     let Error::Format(FormatError::Source(message)) = err else {
         panic!("expected FormatError::Source, got {err:?}");
     };
@@ -541,7 +541,7 @@ fn swmr_post_open_read_stops_on_first_invalid_extensible_array_signature() {
             .unwrap(),
         ),
     };
-    let err = file.dataset("values").unwrap().read_i32().unwrap_err();
+    let err = file.dataset("values").unwrap().read::<i32>().unwrap_err();
     assert!(
         matches!(
             err,
@@ -616,7 +616,7 @@ fn non_swmr_opens_stop_on_first_checksum_mismatch() {
     let err = from_source
         .dataset("values")
         .unwrap()
-        .read_i32()
+        .read::<i32>()
         .unwrap_err();
     let Error::Format(format_err) = err else {
         panic!("expected Error::Format({index_error:?}), got {err:?}");
@@ -634,7 +634,7 @@ fn non_swmr_opens_stop_on_first_checksum_mismatch() {
     let err = from_bytes
         .dataset("values")
         .unwrap()
-        .read_i32()
+        .read::<i32>()
         .unwrap_err();
     let Error::Format(format_err) = err else {
         panic!("expected Error::Format({index_error:?}), got {err:?}");
@@ -643,7 +643,7 @@ fn non_swmr_opens_stop_on_first_checksum_mismatch() {
     from_bytes.close().unwrap();
 
     let opened = File::open(&corrupt_index_path).unwrap();
-    let err = opened.dataset("values").unwrap().read_i32().unwrap_err();
+    let err = opened.dataset("values").unwrap().read::<i32>().unwrap_err();
     let Error::Format(format_err) = err else {
         panic!("expected Error::Format({index_error:?}), got {err:?}");
     };
@@ -651,7 +651,7 @@ fn non_swmr_opens_stop_on_first_checksum_mismatch() {
     opened.close().unwrap();
 
     let rw = File::open_rw(&corrupt_index_path).unwrap();
-    let err = rw.dataset("values").unwrap().read_i32().unwrap_err();
+    let err = rw.dataset("values").unwrap().read::<i32>().unwrap_err();
     let Error::Format(format_err) = err else {
         panic!("expected Error::Format({index_error:?}), got {err:?}");
     };
@@ -762,7 +762,7 @@ fn write_v3_file_with_sohm_table(path: &Path) -> u64 {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_i32_data(&[1, 2, 3, 4]);
+        .with_data::<i32>(&[1, 2, 3, 4]);
     let mut bytes = builder.finish().unwrap();
     let original = File::from_bytes(bytes.clone()).unwrap();
     let mut block = original.superblock().clone();

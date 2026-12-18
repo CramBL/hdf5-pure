@@ -44,9 +44,9 @@ fn pure_userblock_file_edited_then_read_by_c_library() {
 
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB).unwrap());
-    b.create_dataset("alpha").with_f64_data(&[1.0, 2.0, 3.0]);
+    b.create_dataset("alpha").with_data::<f64>(&[1.0, 2.0, 3.0]);
     let mut g = b.create_group("grp");
-    g.create_dataset("beta").with_i32_data(&[10, 20, 30, 40]);
+    g.create_dataset("beta").with_data::<i32>(&[10, 20, 30, 40]);
     b.add_group(g.finish());
     std::fs::write(&path, b.finish().unwrap()).unwrap();
 
@@ -55,17 +55,17 @@ fn pure_userblock_file_edited_then_read_by_c_library() {
         s.dataset("alpha")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&[9.0, 8.0, 7.0]);
+                b.with_data::<f64>(&[9.0, 8.0, 7.0]);
             })
             .unwrap();
         s.root()
             .create_dataset("added", |b| {
-                b.with_f64_data(&[100.0, 200.0]);
+                b.with_data::<f64>(&[100.0, 200.0]);
             })
             .unwrap();
         s.root()
             .create_dataset("grp/gamma", |b| {
-                b.with_i32_data(&[1, 2, 3]);
+                b.with_data::<i32>(&[1, 2, 3]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -74,15 +74,15 @@ fn pure_userblock_file_edited_then_read_by_c_library() {
     // pure reader
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("alpha").unwrap().read_f64().unwrap(),
+        f.dataset("alpha").unwrap().read::<f64>().unwrap(),
         vec![9.0, 8.0, 7.0]
     );
     assert_eq!(
-        f.dataset("added").unwrap().read_f64().unwrap(),
+        f.dataset("added").unwrap().read::<f64>().unwrap(),
         vec![100.0, 200.0]
     );
     assert_eq!(
-        f.dataset("grp/gamma").unwrap().read_i32().unwrap(),
+        f.dataset("grp/gamma").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
 
@@ -116,14 +116,14 @@ fn real_mat_edited_then_read_by_c_library() {
         .unwrap()
         .dataset("string_scalar")
         .unwrap()
-        .read_u32()
+        .read::<u32>()
         .unwrap();
 
     {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("hdf5_pure_probe", |b| {
-                b.with_f64_data(&[42.0, -1.0, 3.5]);
+                b.with_data::<f64>(&[42.0, -1.0, 3.5]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -161,9 +161,9 @@ fn userblock_chunked_add_and_overwrite_read_by_c_library() {
     let seed = vec![2.0f64; 300];
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB).unwrap());
-    b.create_dataset("contig").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("contig").with_data::<i32>(&[1, 2, 3]);
     b.create_dataset("c")
-        .with_f64_data(&seed)
+        .with_data::<f64>(&seed)
         .with_shape(&[300])
         .with_chunks(&[30])
         .with_deflate(DeflateLevel::Six);
@@ -176,7 +176,7 @@ fn userblock_chunked_add_and_overwrite_read_by_c_library() {
         // Add a new chunked dataset and relocate-overwrite the existing one.
         s.root()
             .create_dataset("added", |b| {
-                b.with_f64_data(&added)
+                b.with_data::<f64>(&added)
                     .with_shape(&[400])
                     .with_chunks(&[50])
                     .with_deflate(DeflateLevel::Six);
@@ -185,7 +185,7 @@ fn userblock_chunked_add_and_overwrite_read_by_c_library() {
         s.dataset("c")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&updated);
+                b.with_data::<f64>(&updated);
             })
             .unwrap();
         s.commit().unwrap();
@@ -193,8 +193,8 @@ fn userblock_chunked_add_and_overwrite_read_by_c_library() {
 
     // pure reader
     let f = File::open(&path).unwrap();
-    assert_eq!(f.dataset("c").unwrap().read_f64().unwrap(), updated);
-    assert_eq!(f.dataset("added").unwrap().read_f64().unwrap(), added);
+    assert_eq!(f.dataset("c").unwrap().read::<f64>().unwrap(), updated);
+    assert_eq!(f.dataset("added").unwrap().read::<f64>().unwrap(), added);
 
     // reference C library reader — the real interop proof.
     let c = libhdf5::File::open(&path).unwrap();
@@ -221,9 +221,10 @@ fn userblock_chunked_reclaimed_space_reused_read_by_c_library() {
     let seed = vec![5.0f64; 600];
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB).unwrap());
-    b.create_dataset("keep").with_f64_data(&[10.0, 20.0, 30.0]);
+    b.create_dataset("keep")
+        .with_data::<f64>(&[10.0, 20.0, 30.0]);
     b.create_dataset("c")
-        .with_f64_data(&seed)
+        .with_data::<f64>(&seed)
         .with_shape(&[600])
         .with_chunks(&[40])
         .with_deflate(DeflateLevel::Six);
@@ -236,13 +237,13 @@ fn userblock_chunked_reclaimed_space_reused_read_by_c_library() {
         s.dataset("c")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&updated);
+                b.with_data::<f64>(&updated);
             })
             .unwrap();
         s.commit().unwrap();
         s.root()
             .create_dataset("reuse", |b| {
-                b.with_f64_data(&reuse);
+                b.with_data::<f64>(&reuse);
             })
             .unwrap();
         s.commit().unwrap();
@@ -288,7 +289,7 @@ fn userblock_contiguous_undefined_address_relocates_read_by_c_library() {
         s.dataset("blank")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&[5, 6, 7]);
+                b.with_data::<i32>(&[5, 6, 7]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -296,11 +297,11 @@ fn userblock_contiguous_undefined_address_relocates_read_by_c_library() {
 
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("blank").unwrap().read_i32().unwrap(),
+        f.dataset("blank").unwrap().read::<i32>().unwrap(),
         vec![5, 6, 7]
     );
     assert_eq!(
-        f.dataset("keep").unwrap().read_f64().unwrap(),
+        f.dataset("keep").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0]
     );
 
@@ -346,7 +347,7 @@ fn userblock_compact_overwrite_read_by_c_library() {
         s.dataset("cpt")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&[9, 8, 7, 6]);
+                b.with_data::<i32>(&[9, 8, 7, 6]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -354,7 +355,7 @@ fn userblock_compact_overwrite_read_by_c_library() {
 
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("cpt").unwrap().read_i32().unwrap(),
+        f.dataset("cpt").unwrap().read::<i32>().unwrap(),
         vec![9, 8, 7, 6]
     );
 
@@ -410,7 +411,7 @@ fn userblock_delete_then_reuse_read_by_c_library() {
         s.commit().unwrap();
         s.root()
             .create_dataset("reuse", |b| {
-                b.with_f64_data(&reuse);
+                b.with_data::<f64>(&reuse);
             })
             .unwrap();
         s.commit().unwrap();
@@ -419,7 +420,7 @@ fn userblock_delete_then_reuse_read_by_c_library() {
     let f = File::open(&path).unwrap();
     assertion::path_not_found(f.dataset("doomed").unwrap_err(), "doomed");
     assertion::path_not_found(f.dataset("c").unwrap_err(), "c");
-    assert_eq!(f.dataset("reuse").unwrap().read_f64().unwrap(), reuse);
+    assert_eq!(f.dataset("reuse").unwrap().read::<f64>().unwrap(), reuse);
 
     let c = libhdf5::File::open(&path).unwrap();
     assert_eq!(
@@ -513,7 +514,7 @@ fn userblock_extensible_array_add_read_by_c_library() {
 
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB).unwrap());
-    b.create_dataset("keep").with_i32_data(&[7, 8, 9]);
+    b.create_dataset("keep").with_data::<i32>(&[7, 8, 9]);
     std::fs::write(&path, b.finish().unwrap()).unwrap();
 
     let added: Vec<f64> = (0..500).map(|i| (i as f64).sin() * 1e3).collect();
@@ -521,7 +522,7 @@ fn userblock_extensible_array_add_read_by_c_library() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("ea", |b| {
-                b.with_f64_data(&added)
+                b.with_data::<f64>(&added)
                     .with_shape(&[500])
                     .with_chunks(&[40])
                     .with_maxshape(&[MaxExtent::unlimited()])

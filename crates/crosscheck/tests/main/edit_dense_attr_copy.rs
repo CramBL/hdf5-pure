@@ -35,14 +35,14 @@ fn write_dense_source(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     {
         let ds = b.create_dataset("payload");
-        ds.with_f64_data(&[1.5, 2.5, 3.5]);
+        ds.with_data::<f64>(&[1.5, 2.5, 3.5]);
         for (name, value) in dense_attr_set() {
             ds.set_attr(&name, AttrValue::I64(value));
         }
     }
     {
         let mut grp = b.create_group("bundle");
-        grp.create_dataset("inner").with_i32_data(&[7, 8, 9]);
+        grp.create_dataset("inner").with_data::<i32>(&[7, 8, 9]);
         for (name, value) in dense_attr_set() {
             grp.set_attr(&name, AttrValue::I64(value));
         }
@@ -92,13 +92,16 @@ fn same_file_copy_reproduces_dense_dataset_and_group_attrs() {
     // This crate's reader: the copy carries every dense attribute, by name+value.
     let f = File::open(&path).unwrap();
     let ds_copy = f.dataset("payload_copy").unwrap();
-    assert_eq!(ds_copy.read_f64().unwrap(), vec![1.5, 2.5, 3.5]);
+    assert_eq!(ds_copy.read::<f64>().unwrap(), vec![1.5, 2.5, 3.5]);
     assert_eq!(i64_attrs(&ds_copy.attrs().unwrap()), expected_attr_map());
 
     let grp_copy = f.group("bundle_copy").unwrap();
     assert_eq!(i64_attrs(&grp_copy.attrs().unwrap()), expected_attr_map());
     assert_eq!(
-        f.dataset("bundle_copy/inner").unwrap().read_i32().unwrap(),
+        f.dataset("bundle_copy/inner")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         vec![7, 8, 9]
     );
 
@@ -131,7 +134,7 @@ fn copy_reproduces_a_multi_level_dense_name_index() {
         let mut b = FileBuilder::new();
         {
             let ds = b.create_dataset("payload");
-            ds.with_f64_data(&[1.5]);
+            ds.with_data::<f64>(&[1.5]);
             for i in 0..COUNT {
                 ds.set_attr(&format!("attr_{i:04}"), AttrValue::I64(i as i64));
             }
@@ -182,7 +185,7 @@ fn copy_reproduces_huge_dense_attrs() {
     {
         let mut b = FileBuilder::new();
         let ds = b.create_dataset("payload");
-        ds.with_f64_data(&[1.5]);
+        ds.with_data::<f64>(&[1.5]);
         ds.set_attr("big", AttrValue::I64Array(big.clone()));
         for (name, value) in dense_attr_set() {
             ds.set_attr(&name, AttrValue::I64(value));
@@ -237,7 +240,7 @@ fn cross_file_copy_reproduces_dense_attrs() {
     // A plain destination written by this crate.
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("keep").with_f64_data(&[0.0]);
+        b.create_dataset("keep").with_data::<f64>(&[0.0]);
         b.write(&dst_path).unwrap();
     }
 
@@ -251,7 +254,7 @@ fn cross_file_copy_reproduces_dense_attrs() {
 
     let f = File::open(&dst_path).unwrap();
     assert_eq!(
-        f.dataset("payload").unwrap().read_f64().unwrap(),
+        f.dataset("payload").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5, 3.5]
     );
     assert_eq!(
@@ -362,7 +365,7 @@ fn cross_file_copy_refuses_variable_length_dense_attrs() {
 
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("keep").with_f64_data(&[0.0]);
+        b.create_dataset("keep").with_data::<f64>(&[0.0]);
         b.write(&dst_path).unwrap();
     }
 

@@ -85,7 +85,7 @@ impl Writer {
                     FileAccessProperties::new(),
                 )?;
                 file.root().create_dataset("plain", |dataset| {
-                    dataset.with_i32_data(&PLAIN);
+                    dataset.with_data::<i32>(&PLAIN);
                 })?;
                 file.commit()?;
                 file.close()
@@ -150,7 +150,7 @@ fn edited_newer_content_keeps_the_older_format_for_other_objects(#[case] content
     let file = File::open_rw_with_options(&path, access(LibVer::V18, LibVer::LATEST)).unwrap();
     file.root()
         .create_dataset("plain", |dataset| {
-            dataset.with_i32_data(&PLAIN);
+            dataset.with_data::<i32>(&PLAIN);
         })
         .unwrap();
     file.root()
@@ -172,14 +172,14 @@ enum Content {
 impl Content {
     fn stage(self, dataset: &mut DatasetBuilder) {
         match self {
-            Self::Chunked => dataset.with_i32_data(&VALUES).with_chunks(&[2]),
+            Self::Chunked => dataset.with_data::<i32>(&VALUES).with_chunks(&[2]),
             Self::Complex => dataset.with_unallocated_storage(complex(), &[1]),
             Self::Filtered => dataset
-                .with_i32_data(&VALUES)
+                .with_data::<i32>(&VALUES)
                 .with_chunks(&[2])
                 .with_fletcher32(),
             Self::Resizable => dataset
-                .with_i32_data(&VALUES)
+                .with_data::<i32>(&VALUES)
                 .with_chunks(&[2])
                 .with_maxshape(&[MaxExtent::unlimited()]),
         };
@@ -198,7 +198,7 @@ impl Content {
         match self {
             Self::Complex => assert_eq!(dataset.datatype().unwrap(), complex()),
             Self::Chunked | Self::Filtered | Self::Resizable => {
-                assert_eq!(dataset.read_i32().unwrap(), VALUES);
+                assert_eq!(dataset.read::<i32>().unwrap(), VALUES);
             }
         }
     }
@@ -222,7 +222,7 @@ fn file_space_settings_keep_the_older_superblock_across_edits(#[case] settings: 
     .unwrap();
     file.root()
         .create_dataset("plain", |dataset| {
-            dataset.with_i32_data(&PLAIN);
+            dataset.with_data::<i32>(&PLAIN);
         })
         .unwrap();
     file.commit().unwrap();
@@ -252,7 +252,7 @@ fn an_editing_session_adds_objects_in_the_format_of_its_lower_bound(
     let file = File::open_rw_with_options(&path, access(low, high)).unwrap();
     file.root()
         .create_dataset("plain", |dataset| {
-            dataset.with_i32_data(&PLAIN);
+            dataset.with_data::<i32>(&PLAIN);
         })
         .unwrap();
     file.commit().unwrap();
@@ -278,7 +278,7 @@ fn appends_extend_a_chunked_dataset_under_an_older_superblock(
     dataset.append(&[5_i32, 6, 7]).unwrap();
     dataset
         .append_staged(|append| {
-            append.append_i32(&[8, 9]);
+            append.append::<i32>(&[8, 9]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -293,7 +293,7 @@ fn appends_extend_a_chunked_dataset_under_an_older_superblock(
             .unwrap()
             .dataset("newer")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     );
@@ -327,7 +327,7 @@ fn a_copy_keeps_a_version_4_layout_within_the_bounds(
     assert_eq!(dataset_layout_version(&path, "copied"), 4);
     let file = File::open(&path).unwrap();
     let copied = file.dataset("copied").unwrap();
-    assert_eq!(copied.read_u8().unwrap(), BYTES);
+    assert_eq!(copied.read::<u8>().unwrap(), BYTES);
     assert_eq!(
         matches!(copied.layout().unwrap(), Layout::Compact { .. }),
         matches!(layout, CopiedLayout::Compact)
@@ -343,7 +343,7 @@ enum CopiedLayout {
 impl CopiedLayout {
     fn image(self) -> Vec<u8> {
         let mut builder = FileBuilder::new();
-        builder.create_dataset("values").with_u8_data(&BYTES);
+        builder.create_dataset("values").with_data::<u8>(&BYTES);
         let mut image = builder.finish().unwrap();
         if matches!(self, Self::Compact) {
             let header_at = *bytes::signature_offsets(&image, v2::SIGNATURE)
@@ -412,7 +412,7 @@ fn swmr_writing_accepts_bounds_from_earliest_to_latest_on_a_version_3_superblock
             .unwrap()
             .dataset("newer")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [1, 2, 3, 4, 5, 6]
     );
@@ -459,7 +459,7 @@ fn a_page_buffer_is_rejected_on_a_file_written_under_a_lower_bound_below_v110() 
 
 fn plain_builder() -> FileBuilder {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("plain").with_i32_data(&PLAIN);
+    builder.create_dataset("plain").with_data::<i32>(&PLAIN);
     builder
 }
 
@@ -521,7 +521,7 @@ fn assert_plain(path: &Path) {
             .unwrap()
             .dataset("plain")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         PLAIN
     );

@@ -132,10 +132,13 @@ fn assert_group_members(
             .checked_add(i32::try_from(index).unwrap())
             .unwrap()];
         assert_eq!(
-            file.dataset(&dataset_path).unwrap().read_i32().unwrap(),
+            file.dataset(&dataset_path).unwrap().read::<i32>().unwrap(),
             expected
         );
-        assert_eq!(group.dataset(name).unwrap().read_i32().unwrap(), expected);
+        assert_eq!(
+            group.dataset(name).unwrap().read::<i32>().unwrap(),
+            expected
+        );
         let error = file.group(&dataset_path).unwrap_err();
         let Error::NotAGroup(actual) = error else {
             panic!("expected NotAGroup, got {error:?}");

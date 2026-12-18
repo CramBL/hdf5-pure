@@ -12,10 +12,10 @@ use libhdf5::file::LibraryVersion;
 /// Adds a `#refs#` group and two-dimensional row and column reference datasets.
 pub fn path_references_2d(builder: &mut FileBuilder) {
     let mut refs = builder.create_group("#refs#");
-    refs.create_dataset("a").with_f64_data(&[1.0]);
-    refs.create_dataset("b").with_f64_data(&[2.0]);
-    refs.create_dataset("c").with_f64_data(&[3.0]);
-    refs.create_dataset("d").with_f64_data(&[4.0]);
+    refs.create_dataset("a").with_data::<f64>(&[1.0]);
+    refs.create_dataset("b").with_data::<f64>(&[2.0]);
+    refs.create_dataset("c").with_data::<f64>(&[3.0]);
+    refs.create_dataset("d").with_data::<f64>(&[4.0]);
     builder.add_group(refs.finish());
 
     builder
@@ -32,15 +32,15 @@ pub fn path_references_2d(builder: &mut FileBuilder) {
 pub fn matlab_refs_subsystem(builder: &mut FileBuilder) {
     let mut refs = builder.create_group("#refs#");
     refs.create_dataset("a")
-        .with_u16_data(&[72, 101, 108, 108, 111]);
+        .with_data::<u16>(&[72, 101, 108, 108, 111]);
     refs.create_dataset("b")
-        .with_u16_data(&[87, 111, 114, 108, 100]);
-    refs.create_dataset("c").with_u16_data(&[70, 111, 111]);
+        .with_data::<u16>(&[87, 111, 114, 108, 100]);
+    refs.create_dataset("c").with_data::<u16>(&[70, 111, 111]);
     refs.create_dataset("cell_data")
         .with_path_references(&["#refs#/a", "#refs#/b", "#refs#/c"])
         .with_shape(&[1, 3]);
     refs.create_dataset("type_info")
-        .with_u8_data(&[0, 0, 0, 0, 0, 0, 1, 0])
+        .with_data::<u8>(&[0, 0, 0, 0, 0, 0, 1, 0])
         .set_attr("MATLAB_class", AttrValue::AsciiString("string".into()));
     builder.add_group(refs.finish());
 
@@ -61,8 +61,8 @@ pub fn matlab_refs_subsystem(builder: &mut FileBuilder) {
 /// Adds a MATLAB-style struct group with field metadata and two numeric datasets.
 pub fn nested_matlab_struct(builder: &mut FileBuilder) {
     let mut group = builder.create_group("my_struct");
-    group.create_dataset("x").with_f64_data(&[1.0, 2.0]);
-    group.create_dataset("y").with_f64_data(&[3.0, 4.0]);
+    group.create_dataset("x").with_data::<f64>(&[1.0, 2.0]);
+    group.create_dataset("y").with_data::<f64>(&[3.0, 4.0]);
     group.set_attr("MATLAB_class", AttrValue::AsciiString("struct".into()));
     group.set_attr(
         "MATLAB_fields",
@@ -77,12 +77,12 @@ pub fn group_only_matlab_struct(builder: &mut FileBuilder) {
     outer.set_attr("MATLAB_class", AttrValue::AsciiString("struct".into()));
 
     let mut child_a = outer.create_group("a");
-    child_a.create_dataset("val").with_f64_data(&[1.0]);
+    child_a.create_dataset("val").with_data::<f64>(&[1.0]);
     child_a.set_attr("MATLAB_class", AttrValue::AsciiString("double".into()));
     outer.add_group(child_a.finish());
 
     let mut child_b = outer.create_group("b");
-    child_b.create_dataset("val").with_i32_data(&[42]);
+    child_b.create_dataset("val").with_data::<i32>(&[42]);
     child_b.set_attr("MATLAB_class", AttrValue::AsciiString("int32".into()));
     outer.add_group(child_b.finish());
 
@@ -92,7 +92,7 @@ pub fn group_only_matlab_struct(builder: &mut FileBuilder) {
 /// Adds the common object-reference target group `g/inner` to a pure-Rust builder.
 pub fn reference_target_group(builder: &mut FileBuilder) {
     let mut group = builder.create_group("g");
-    group.create_dataset("inner").with_i32_data(&[1, 2, 3]);
+    group.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
     builder.add_group(group.finish());
 }
 
@@ -115,7 +115,7 @@ pub fn move_reference_target_and_churn(path: &Path, count: i32) {
     session
         .root()
         .create_dataset("g/extra", |builder| {
-            builder.with_i32_data(&[9]);
+            builder.with_data::<i32>(&[9]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -130,7 +130,7 @@ pub fn churn_commits(path: &Path, count: i32) {
         session
             .root()
             .create_dataset(&format!("churn{i}"), |builder| {
-                builder.with_i32_data(&[i]);
+                builder.with_data::<i32>(&[i]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -144,12 +144,12 @@ pub fn churn_commits(path: &Path, count: i32) {
 pub fn edit_repack_starter(builder: &mut FileBuilder, doomed: &[i32]) {
     builder
         .create_dataset("alpha")
-        .with_f64_data(&[1.0, 2.0, 3.0]);
-    builder.create_dataset("doomed").with_i32_data(doomed);
+        .with_data::<f64>(&[1.0, 2.0, 3.0]);
+    builder.create_dataset("doomed").with_data::<i32>(doomed);
     let mut group = builder.create_group("grp");
     group
         .create_dataset("beta")
-        .with_i32_data(&[10, 20, 30, 40]);
+        .with_data::<i32>(&[10, 20, 30, 40]);
     builder.add_group(group.finish());
 }
 

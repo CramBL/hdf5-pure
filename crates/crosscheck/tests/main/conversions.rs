@@ -5,8 +5,8 @@ use rstest::rstest;
 
 macro_rules! assert_hdf5_conversion {
     (
-        from: $input:expr => $in_type:ty [$write_pure:ident],
-        to:   $expected:expr => $out_type:ty [$read_pure:ident]
+        from: $input:expr => $in_type:ty,
+        to:   $expected:expr => $out_type:ty
     ) => {{
         let dir = tempfile::tempdir().unwrap();
         let path_ref = dir.path().join("ref.h5");
@@ -25,7 +25,7 @@ macro_rules! assert_hdf5_conversion {
         let mut builder = FileBuilder::new();
         builder
             .create_dataset("data")
-            .$write_pure(&[$input])
+            .with_data::<$in_type>(&[$input])
             .with_shape(&[1]);
         builder.write(&path_pure).unwrap();
 
@@ -53,7 +53,7 @@ macro_rules! assert_hdf5_conversion {
         let pure_read_val = pure_read_file
             .dataset("data")
             .unwrap()
-            .$read_pure()
+            .read::<$out_type>()
             .unwrap()[0];
         assert_eq!(pure_read_val, $expected, "pure misread libhdf5 file");
 
@@ -61,7 +61,7 @@ macro_rules! assert_hdf5_conversion {
         let pure_roundtrip_val = pure_roundtrip_file
             .dataset("data")
             .unwrap()
-            .$read_pure()
+            .read::<$out_type>()
             .unwrap()[0];
         assert_eq!(pure_roundtrip_val, $expected, "pure roundtrip mismatch");
     }};
@@ -73,8 +73,8 @@ macro_rules! assert_hdf5_conversion {
 #[case::loses_precision_rounds_down(16_777_217, 16_777_216.0)]
 fn i32_to_f32_precision_loss(#[case] input: i32, #[case] expected: f32) {
     assert_hdf5_conversion! {
-        from: input    => i32 [with_i32_data],
-        to:   expected => f32 [read_f32]
+        from: input    => i32,
+        to:   expected => f32
     }
 }
 
@@ -86,8 +86,8 @@ fn i32_to_f32_precision_loss(#[case] input: i32, #[case] expected: f32) {
 #[case::clamps_to_min(-129, -128)]
 fn i32_to_i8_truncation(#[case] input: i32, #[case] expected: i8) {
     assert_hdf5_conversion! {
-        from: input    => i32 [with_i32_data],
-        to:   expected => i8  [read_i8]
+        from: input    => i32,
+        to:   expected => i8
     }
 }
 
@@ -99,8 +99,8 @@ fn i32_to_i8_truncation(#[case] input: i32, #[case] expected: i8) {
 #[cfg(target_endian = "little")]
 fn i32_to_u32_sign_loss(#[case] input: i32, #[case] expected: u32) {
     assert_hdf5_conversion! {
-        from: input    => i32 [with_i32_data],
-        to:   expected => u32 [read_u32]
+        from: input    => i32,
+        to:   expected => u32
     }
 }
 
@@ -111,8 +111,8 @@ fn i32_to_u32_sign_loss(#[case] input: i32, #[case] expected: u32) {
 #[case::max(i8::MAX, i8::MAX as i64)]
 fn i8_to_i64_widening(#[case] input: i8, #[case] expected: i64) {
     assert_hdf5_conversion! {
-        from: input    => i8  [with_i8_data],
-        to:   expected => i64 [read_i64]
+        from: input    => i8,
+        to:   expected => i64
     }
 }
 
@@ -129,8 +129,8 @@ fn i8_to_i64_widening(#[case] input: i8, #[case] expected: i64) {
 #[case::neg_infinity_clamps_to_min(f64::NEG_INFINITY, i32::MIN)]
 fn f64_to_i32_clamping(#[case] input: f64, #[case] expected: i32) {
     assert_hdf5_conversion! {
-        from: input    => f64 [with_f64_data],
-        to:   expected => i32 [read_i32]
+        from: input    => f64,
+        to:   expected => i32
     }
 }
 
@@ -143,8 +143,8 @@ fn f64_to_i32_clamping(#[case] input: f64, #[case] expected: i32) {
 #[case::clamps_negative_far(-1_000_000, 0)]
 fn i64_to_u8_extreme_truncation(#[case] input: i64, #[case] expected: u8) {
     assert_hdf5_conversion! {
-        from: input    => i64 [with_i64_data],
-        to:   expected => u8  [read_u8]
+        from: input    => i64,
+        to:   expected => u8
     }
 }
 
@@ -156,8 +156,8 @@ fn i64_to_u8_extreme_truncation(#[case] input: i64, #[case] expected: u8) {
 #[case::subnormal_underflow_to_zero(f64::from_bits(1), 0.0f32)]
 fn f64_to_f32_narrowing(#[case] input: f64, #[case] expected: f32) {
     assert_hdf5_conversion! {
-        from: input    => f64 [with_f64_data],
-        to:   expected => f32 [read_f32]
+        from: input    => f64,
+        to:   expected => f32
     }
 }
 
@@ -168,7 +168,7 @@ fn f64_to_f32_narrowing(#[case] input: f64, #[case] expected: f32) {
 #[case::u64_max(u64::MAX, 1.8446744073709552e19)]
 fn u64_to_f64_precision_loss(#[case] input: u64, #[case] expected: f64) {
     assert_hdf5_conversion! {
-        from: input    => u64 [with_u64_data],
-        to:   expected => f64 [read_f64]
+        from: input    => u64,
+        to:   expected => f64
     }
 }

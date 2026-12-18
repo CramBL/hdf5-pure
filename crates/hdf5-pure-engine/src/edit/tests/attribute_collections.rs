@@ -96,7 +96,7 @@ fn attribute_retirement_preserves_shared_and_unresolved_collections(#[case] surv
     drop(engine);
     let file = File::open(&path).unwrap();
     let target = file.dataset("target").unwrap();
-    assert_eq!(target.read_i32().unwrap(), [23]);
+    assert_eq!(target.read::<i32>().unwrap(), [23]);
     assert_eq!(target.attrs().unwrap()["changed"], AttrValue::I64(19));
     if matches!(survivor, Survivor::Attribute) {
         assert_eq!(
@@ -113,7 +113,7 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
     builder.set_attr("label", AttrValue::VarLenAsciiString("before".into()));
     builder
         .create_dataset("guard")
-        .with_u8_data(&vec![0x5a; 8_192]);
+        .with_data::<u8>(&vec![0x5a; 8_192]);
     builder.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
@@ -186,7 +186,7 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().attrs().unwrap()["label"], AttrValue::I64(19));
     assert_eq!(
-        file.dataset("guard").unwrap().read_u8().unwrap(),
+        file.dataset("guard").unwrap().read::<u8>().unwrap(),
         vec![0x5a; 8_192]
     );
 }
@@ -203,7 +203,7 @@ fn failed_attribute_io_preserves_original_allocations(
     builder.set_attr("label", AttrValue::VarLenAsciiString("before".into()));
     builder
         .create_dataset("guard")
-        .with_u8_data(&vec![0x5a; 8_192]);
+        .with_data::<u8>(&vec![0x5a; 8_192]);
     builder.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
             .with_persistence(persistent)
@@ -295,7 +295,7 @@ fn failed_attribute_io_preserves_original_allocations(
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().attrs().unwrap()["label"], AttrValue::I64(19));
     assert_eq!(
-        file.dataset("guard").unwrap().read_u8().unwrap(),
+        file.dataset("guard").unwrap().read::<u8>().unwrap(),
         vec![0x5a; 8_192]
     );
 }

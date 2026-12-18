@@ -113,7 +113,7 @@ use crate::reader::Dataset;
 /// # let path = test_util::temp::temp_path("samples.h5");
 /// let mut builder = FileBuilder::new();
 /// builder.create_dataset("samples")
-///     .with_i32_data(&[])
+///     .with_data::<i32>(&[])
 ///     .with_maxshape(&[MaxExtent::unlimited()])
 ///     .with_chunks(&[4]);
 /// builder.write(&path)?;
@@ -124,7 +124,7 @@ use crate::reader::Dataset;
 /// appender.append(&[0i32, 1, 2, 3, 4, 5])?;
 /// assert_eq!(appender.buffered_elements(), 2);
 /// appender.finish()?;
-/// assert_eq!(dataset.read_i32()?, [0, 1, 2, 3, 4, 5]);
+/// assert_eq!(dataset.read::<i32>()?, [0, 1, 2, 3, 4, 5]);
 /// drop(dataset);
 /// drop(file);
 /// # Ok(())
@@ -140,7 +140,7 @@ use crate::reader::Dataset;
 /// # let path = directory.path().join("finite-buffer.h5");
 /// let mut builder = FileBuilder::new();
 /// builder.create_dataset("d")
-///     .with_i32_data(&[0])
+///     .with_data(&[0])
 ///     .with_maxshape(&[MaxExtent::fixed(4)?])
 ///     .with_chunks(&[4]);
 /// builder.write(&path)?;
@@ -154,7 +154,7 @@ use crate::reader::Dataset;
 /// assert_eq!(appender.unwritten(), 1_i32.to_le_bytes());
 /// appender.append(&[2_i32, 3])?;
 /// appender.finish()?;
-/// assert_eq!(dataset.read_i32()?, [0, 1, 2, 3]);
+/// assert_eq!(dataset.read::<i32>()?, [0, 1, 2, 3]);
 /// drop(dataset);
 /// file.close()?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -399,7 +399,7 @@ impl fmt::Debug for BufferedAppender<'_> {
 ///
 /// let mut builder = FileBuilder::new();
 /// builder.create_dataset("samples")
-///     .with_i32_data(&[])
+///     .with_data::<i32>(&[])
 ///     .with_maxshape(&[MaxExtent::unlimited()])
 ///     .with_chunks(&[4]);
 /// builder.write(&path)?;
@@ -414,7 +414,7 @@ impl fmt::Debug for BufferedAppender<'_> {
 /// samples.appender.finish()?;
 ///
 /// let file = File::open(&path)?;
-/// assert_eq!(file.dataset("samples")?.read_i32()?, [0, 1, 2, 3, 4, 5]);
+/// assert_eq!(file.dataset("samples")?.read::<i32>()?, [0, 1, 2, 3, 4, 5]);
 /// drop(file);
 /// # Ok(())
 /// # }
@@ -845,12 +845,12 @@ mod tests {
         let mut builder = FileBuilder::new();
         builder
             .create_dataset("d")
-            .with_i32_data(&[0, 1, 2, 3])
+            .with_data::<i32>(&[0, 1, 2, 3])
             .with_chunks(&[4])
             .with_maxshape(&[MaxExtent::unlimited()]);
         builder
             .create_dataset("other")
-            .with_i32_data(&[0, 1, 2, 3])
+            .with_data::<i32>(&[0, 1, 2, 3])
             .with_chunks(&[4])
             .with_maxshape(&[MaxExtent::unlimited()]);
         builder.write(&path).unwrap();
@@ -1112,7 +1112,7 @@ mod tests {
             }
             assert_eq!(file.disk_bytes().unwrap(), expected_image);
             let expected = [self.base.as_slice(), &self.values[..self.published]].concat();
-            assert_eq!(dataset.read_i32().unwrap(), expected);
+            assert_eq!(dataset.read::<i32>().unwrap(), expected);
             expected
         }
     }
@@ -1171,7 +1171,7 @@ mod tests {
             drop(appender);
         }
         assert_only_failed_write();
-        assert_eq!(dataset.read_i32().unwrap(), initial);
+        assert_eq!(dataset.read::<i32>().unwrap(), initial);
         dataset.buffered_appender().unwrap().finish().unwrap();
         drop(dataset);
         file.close().unwrap();
@@ -1185,7 +1185,7 @@ mod tests {
         builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
         builder
             .create_dataset("d")
-            .with_i32_data(values)
+            .with_data::<i32>(values)
             .with_chunks(&[chunk])
             .with_maxshape(&[MaxExtent::unlimited()]);
         builder.write(path).unwrap();

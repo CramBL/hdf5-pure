@@ -72,7 +72,7 @@ fn unpublished_manager_writes_are_discarded_before_allocation_reuse(
     assert_eq!(fs::read(&path).unwrap(), issued);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         [0, 1, 2, 3]
     );
     let sections = file.persisted_free_sections().unwrap().unwrap();
@@ -148,7 +148,7 @@ fn uncertain_manager_publication_excludes_teardown_writes(
     if prefix == 0 || prefix == usize::MAX {
         let file = File::open(&path).unwrap();
         assert_eq!(
-            file.dataset("values").unwrap().read_i32().unwrap(),
+            file.dataset("values").unwrap().read::<i32>().unwrap(),
             [0, 1, 2, 3]
         );
         file.persisted_free_sections().unwrap().unwrap();

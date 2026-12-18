@@ -129,7 +129,7 @@ fn main() {
         vec![SAMPLES as u64, CHANNELS as u64]
     );
 
-    let values = ds.read_f64().expect("reading it back");
+    let values = ds.read::<f64>().expect("reading it back");
     assert_eq!(values.len(), CHANNELS * SAMPLES);
     assert_eq!(values[0], Acquisition::sample(0, 0));
     assert_eq!(values[1], Acquisition::sample(1, 0));

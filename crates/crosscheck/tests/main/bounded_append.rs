@@ -231,7 +231,7 @@ fn bounded_staged_commit_reads_back_in_c() {
         let root = file.root();
         root.create_group("g").unwrap();
         root.create_dataset("g/fresh", |b| {
-            b.with_i32_data(&[1i32, 2, 3]).with_shape(&[3]);
+            b.with_data::<i32>(&[1i32, 2, 3]).with_shape(&[3]);
         })
         .unwrap();
         file.commit().unwrap();

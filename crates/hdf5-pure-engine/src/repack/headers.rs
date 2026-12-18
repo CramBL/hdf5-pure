@@ -171,7 +171,7 @@ mod tests {
         for index in 0..count {
             builder
                 .create_dataset(&format!("values{index:04}"))
-                .with_i32_data(&[3, 7])
+                .with_data::<i32>(&[3, 7])
                 .set_attr("index", AttrValue::I32(i32::try_from(index).unwrap()));
         }
         let file = File::from_bytes(builder.finish().unwrap()).unwrap();

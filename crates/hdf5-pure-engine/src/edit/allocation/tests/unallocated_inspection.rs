@@ -94,7 +94,7 @@ fn empty_append_operations_preserve_issued_bytes(
     if unallocated {
         dataset.with_unallocated_storage(Datatype::i32(), &[0]);
     } else {
-        dataset.with_i32_data(&[]).with_shape(&[0]);
+        dataset.with_data::<i32>(&[]).with_shape(&[0]);
     }
     dataset
         .with_maxshape(&[MaxExtent::unlimited()])
@@ -208,7 +208,7 @@ fn incompatible_append_rejections_preserve_issued_bytes(
     if unallocated {
         dataset.with_unallocated_storage(Datatype::i32(), &[0]);
     } else {
-        dataset.with_i32_data(&[]).with_shape(&[0]);
+        dataset.with_data::<i32>(&[]).with_shape(&[0]);
     }
     dataset
         .with_chunks(&[4])
@@ -241,7 +241,7 @@ fn empty_lossy_appenders_preserve_issued_bytes(
     if unallocated {
         dataset.with_unallocated_storage(Datatype::f64(), &[0]);
     } else {
-        dataset.with_f64_data(&[]).with_shape(&[0]);
+        dataset.with_data::<f64>(&[]).with_shape(&[0]);
     }
     dataset
         .with_chunks(&[4])

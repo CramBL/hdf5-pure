@@ -89,34 +89,34 @@ fn exercise_dataset(dataset: &Dataset) {
     if let Some(kind) = datatype.numeric_kind() {
         match kind {
             NumericKind::F32 => {
-                dataset.read_f32().ok();
+                dataset.read::<f32>().ok();
             }
             NumericKind::F64 => {
-                dataset.read_f64().ok();
+                dataset.read::<f64>().ok();
             }
             NumericKind::I8 => {
-                dataset.read_i8().ok();
+                dataset.read::<i8>().ok();
             }
             NumericKind::I16 => {
-                dataset.read_i16().ok();
+                dataset.read::<i16>().ok();
             }
             NumericKind::I32 => {
-                dataset.read_i32().ok();
+                dataset.read::<i32>().ok();
             }
             NumericKind::I64 => {
-                dataset.read_i64().ok();
+                dataset.read::<i64>().ok();
             }
             NumericKind::U8 => {
-                dataset.read_u8().ok();
+                dataset.read::<u8>().ok();
             }
             NumericKind::U16 => {
-                dataset.read_u16().ok();
+                dataset.read::<u16>().ok();
             }
             NumericKind::U32 => {
-                dataset.read_u32().ok();
+                dataset.read::<u32>().ok();
             }
             NumericKind::U64 => {
-                dataset.read_u64().ok();
+                dataset.read::<u64>().ok();
             }
         }
     } else if matches!(datatype, Datatype::String(_)) {

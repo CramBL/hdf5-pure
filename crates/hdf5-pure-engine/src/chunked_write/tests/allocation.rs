@@ -60,7 +60,7 @@ fn filtered_creation_bounds_raw_staging_and_retains_encoded_output(
     let mut builder = FileBuilder::new();
     let dataset = builder
         .create_dataset("values")
-        .with_u32_data(&data)
+        .with_data::<u32>(&data)
         .with_shape(&shape)
         .with_chunks(&chunks)
         .with_fill_value(fill)
@@ -79,7 +79,7 @@ fn filtered_creation_bounds_raw_staging_and_retains_encoded_output(
             .unwrap()
             .dataset("values")
             .unwrap()
-            .read_u32()
+            .read::<u32>()
             .unwrap(),
         data
     );

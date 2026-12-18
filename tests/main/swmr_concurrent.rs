@@ -77,7 +77,7 @@ fn open_swmr_uses_positioned_io_and_invalidates_metadata_cache_on_refresh() {
     let mut cached = File::open_swmr_with_options(&path, properties).unwrap();
     assert!(cached.metadata_cache_stats().is_some());
     assert_eq!(
-        cached.dataset("d").unwrap().read_i32().unwrap(),
+        cached.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..10).collect::<Vec<_>>()
     );
     let warmed = cached.metadata_cache_stats().unwrap();
@@ -103,7 +103,7 @@ fn open_swmr_uses_positioned_io_and_invalidates_metadata_cache_on_refresh() {
 
     assert_eq!(cached.dataset("d").unwrap().shape().unwrap(), vec![40]);
     assert_eq!(
-        cached.dataset("d").unwrap().read_i32().unwrap(),
+        cached.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..40).collect::<Vec<_>>()
     );
     let repopulated = cached.metadata_cache_stats().unwrap();
@@ -114,7 +114,7 @@ fn open_swmr_uses_positioned_io_and_invalidates_metadata_cache_on_refresh() {
     uncached.refresh().unwrap();
     assert_eq!(uncached.metadata_cache_stats(), None);
     assert_eq!(
-        uncached.dataset("d").unwrap().read_i32().unwrap(),
+        uncached.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..40).collect::<Vec<_>>()
     );
 
@@ -158,7 +158,7 @@ fn swmr_reader_observes_concurrent_writer_appends_across_refreshes(#[case] cache
     let mut observed = 0usize;
     while observed < FINAL_LEN {
         reader.refresh().unwrap();
-        let values = reader.dataset("d").unwrap().read_i32().unwrap();
+        let values = reader.dataset("d").unwrap().read::<i32>().unwrap();
         assert!(values.len() >= observed);
         assert_eq!(values, (0..values.len() as i32).collect::<Vec<_>>());
         observed = values.len();
@@ -167,7 +167,7 @@ fn swmr_reader_observes_concurrent_writer_appends_across_refreshes(#[case] cache
     writer_thread.join().unwrap();
     reader.refresh().unwrap();
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..FINAL_LEN as i32).collect::<Vec<_>>()
     );
     reader.close().unwrap();
@@ -235,7 +235,7 @@ fn uncached_swmr_reader_reads_appended_chunks_after_external_growth_before_refre
     let initial_size = reader.file_size();
     let initial_eof = reader.superblock().eof_address();
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..16).collect::<Vec<_>>()
     );
 
@@ -249,7 +249,7 @@ fn uncached_swmr_reader_reads_appended_chunks_after_external_growth_before_refre
     assert_eq!(reader.file_size(), initial_size);
     assert_eq!(reader.superblock().eof_address(), initial_eof);
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..256).collect::<Vec<_>>()
     );
 
@@ -257,7 +257,7 @@ fn uncached_swmr_reader_reads_appended_chunks_after_external_growth_before_refre
     assert!(reader.file_size() > initial_size);
     assert!(reader.superblock().eof_address() > initial_eof);
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..256).collect::<Vec<_>>()
     );
 

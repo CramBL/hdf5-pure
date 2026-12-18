@@ -11,7 +11,7 @@ use wasm_bindgen_test::wasm_bindgen_test;
 fn reads_back_a_contiguous_dataset() {
     let values = [1.0, 2.5, -3.0, 4.25];
     let mut builder = FileBuilder::new();
-    builder.create_dataset("x").with_f64_data(&values);
+    builder.create_dataset("x").with_data::<f64>(&values);
 
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let dataset = file.dataset("x").unwrap();
@@ -26,7 +26,7 @@ fn reads_back_a_contiguous_dataset() {
     };
     assert_eq!(*size, 32);
     assert_eq!(dataset.shape().unwrap(), vec![4]);
-    assert_eq!(dataset.read_f64().unwrap(), values);
+    assert_eq!(dataset.read::<f64>().unwrap(), values);
 }
 
 #[wasm_bindgen_test]
@@ -35,7 +35,7 @@ fn reads_back_a_deflate_compressed_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("x")
-        .with_i32_data(&values)
+        .with_data::<i32>(&values)
         .with_chunks(&[1024])
         .with_deflate(DeflateLevel::Six);
 
@@ -59,5 +59,5 @@ fn reads_back_a_deflate_compressed_dataset() {
     for chunk in &chunks {
         assert!(chunk.storage_size() < 1024 * 4, "{chunk:?}");
     }
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
 }

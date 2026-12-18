@@ -44,7 +44,7 @@ fn candidate_free_public_commits_skip_unrelated_payload_reads(#[case] edit: Edit
     assert_eq!(
         file.dataset("large")
             .unwrap()
-            .read_u8_region(&[0], &[1])
+            .read_region::<u8>((0..1,))
             .unwrap(),
         [0x2a]
     );
@@ -66,7 +66,7 @@ fn candidate_free_public_commits_skip_unrelated_payload_reads(#[case] edit: Edit
             .dataset("value")
             .unwrap()
             .write_staged(|builder| {
-                builder.with_i32_data(&[11]);
+                builder.with_data::<i32>(&[11]);
             })
             .unwrap(),
     }
@@ -98,7 +98,7 @@ fn candidate_free_public_commits_skip_unrelated_payload_reads(#[case] edit: Edit
     } else {
         7
     };
-    assert_eq!(dataset.read_i32().unwrap(), [expected]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [expected]);
     if matches!(edit, Edit::Attribute) {
         assert_eq!(dataset.attrs().unwrap()["a"], AttrValue::I64(9));
     } else {
@@ -115,7 +115,7 @@ fn candidate_free_public_commits_skip_unrelated_payload_reads(#[case] edit: Edit
         ["retained"]
     );
     assert_eq!(
-        file.dataset("large").unwrap().read_u8().unwrap(),
+        file.dataset("large").unwrap().read::<u8>().unwrap(),
         vec![0x2a; LARGE]
     );
 }
@@ -131,9 +131,11 @@ fn repeated_public_commits_read_untouched_headers_only_when_needed(#[case] refer
     if references {
         probe.with_path_references(&[""]);
     } else {
-        probe.with_u64_data(&[37]);
+        probe.with_data::<u64>(&[37]);
     }
-    builder.create_dataset("original").with_i32_data(&[23, 29]);
+    builder
+        .create_dataset("original")
+        .with_data::<i32>(&[23, 29]);
     builder.write(&path).unwrap();
 
     let reads = Arc::new(Mutex::new(Vec::new()));
@@ -148,7 +150,7 @@ fn repeated_public_commits_read_untouched_headers_only_when_needed(#[case] refer
     for index in 0..3 {
         file.root()
             .create_dataset(&format!("added{index}"), |builder| {
-                builder.with_i32_data(&[index]);
+                builder.with_data::<i32>(&[index]);
             })
             .unwrap();
         reads.lock().unwrap().clear();
@@ -182,12 +184,12 @@ fn repeated_public_commits_read_untouched_headers_only_when_needed(#[case] refer
     }
     assert_eq!(file.root().header_address().unwrap(), root);
     assert_eq!(
-        file.dataset("original").unwrap().read_i32().unwrap(),
+        file.dataset("original").unwrap().read::<i32>().unwrap(),
         [23, 29]
     );
     for index in 0..3 {
         let dataset = file.dataset(&format!("added{index}")).unwrap();
-        assert_eq!(dataset.read_i32().unwrap(), [index]);
+        assert_eq!(dataset.read::<i32>().unwrap(), [index]);
     }
     let probe = file.dataset("probe").unwrap();
     if references {
@@ -197,7 +199,7 @@ fn repeated_public_commits_read_untouched_headers_only_when_needed(#[case] refer
         };
         assert_eq!(target.header_address().unwrap(), root);
     } else {
-        assert_eq!(probe.read_u64().unwrap(), [37]);
+        assert_eq!(probe.read::<u64>().unwrap(), [37]);
     }
 }
 
@@ -338,7 +340,7 @@ fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
     let large = file.dataset("large").unwrap();
     assert!(large.attrs().unwrap().is_empty());
     reads.lock().unwrap().clear();
-    let read_values = || large.read_u8().unwrap();
+    let read_values = || large.read::<u8>().unwrap();
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     let (result, positive) =
         allocation::measure(&format!("descriptor_control_{pattern:?}"), read_values);
@@ -460,7 +462,7 @@ fn descriptor_overwrite_observes_new_heap_members(#[case] overwrite: DescriptorO
     assert_eq!(labels.read_raw().unwrap(), after);
     assert_eq!(labels.read_string().unwrap(), vec!["retained"; count]);
     let keeper = file.dataset("keeper").unwrap();
-    assert_eq!(keeper.read_u8().unwrap(), [0x2a]);
+    assert_eq!(keeper.read::<u8>().unwrap(), [0x2a]);
     assert!(keeper.attrs().unwrap().is_empty());
 }
 
@@ -550,7 +552,7 @@ fn heap_compaction_leaves_large_stationary_payloads_unread() {
     let read_values = || {
         (
             file.dataset("label").unwrap().read_string().unwrap(),
-            file.dataset("large").unwrap().read_u8().unwrap(),
+            file.dataset("large").unwrap().read::<u8>().unwrap(),
         )
     };
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]

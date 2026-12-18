@@ -27,7 +27,7 @@ macro_rules! shaped {
 /// Generate a roundtrip property test for one numeric type. `$eq` compares the
 /// readback against the input (plain `==` for integers, bit-exact for floats).
 macro_rules! roundtrip_test {
-    ($name:ident, $ty:ty, $with:ident, $read:ident, $dtype:expr, $eq:expr) => {
+    ($name:ident, $ty:ty, $dtype:expr, $eq:expr) => {
         proptest! {
             #![proptest_config(ProptestConfig {
                 failure_persistence: Some(Box::new(FileFailurePersistence::Direct(concat!(
@@ -40,14 +40,14 @@ macro_rules! roundtrip_test {
             #[test]
             fn $name((shape, data) in shaped!(any::<$ty>())) {
                 let mut b = FileBuilder::new();
-                b.create_dataset("d").$with(&data).with_shape(&shape);
+                b.create_dataset("d").with_data(&data).with_shape(&shape);
                 let bytes = b.finish().expect("write");
                 let file = File::from_bytes(bytes).expect("parse");
                 let ds = file.dataset("d").expect("dataset");
 
                 prop_assert_eq!(ds.shape().expect("shape"), shape);
                 prop_assert_eq!(ds.datatype().expect("datatype").numeric_kind(), Some($dtype));
-                let got = ds.$read().expect("read");
+                let got = ds.read::<$ty>().expect("read");
                 prop_assert!($eq(&got, &data), "roundtrip mismatch");
             }
         }
@@ -64,86 +64,16 @@ fn f64_eq(a: &[f64], b: &[f64]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
 }
 
-roundtrip_test!(
-    roundtrip_f64,
-    f64,
-    with_f64_data,
-    read_f64,
-    NumericKind::F64,
-    f64_eq
-);
-roundtrip_test!(
-    roundtrip_f32,
-    f32,
-    with_f32_data,
-    read_f32,
-    NumericKind::F32,
-    f32_eq
-);
-roundtrip_test!(
-    roundtrip_i8,
-    i8,
-    with_i8_data,
-    read_i8,
-    NumericKind::I8,
-    int_eq
-);
-roundtrip_test!(
-    roundtrip_i16,
-    i16,
-    with_i16_data,
-    read_i16,
-    NumericKind::I16,
-    int_eq
-);
-roundtrip_test!(
-    roundtrip_i32,
-    i32,
-    with_i32_data,
-    read_i32,
-    NumericKind::I32,
-    int_eq
-);
-roundtrip_test!(
-    roundtrip_i64,
-    i64,
-    with_i64_data,
-    read_i64,
-    NumericKind::I64,
-    int_eq
-);
-roundtrip_test!(
-    roundtrip_u8,
-    u8,
-    with_u8_data,
-    read_u8,
-    NumericKind::U8,
-    int_eq
-);
-roundtrip_test!(
-    roundtrip_u16,
-    u16,
-    with_u16_data,
-    read_u16,
-    NumericKind::U16,
-    int_eq
-);
-roundtrip_test!(
-    roundtrip_u32,
-    u32,
-    with_u32_data,
-    read_u32,
-    NumericKind::U32,
-    int_eq
-);
-roundtrip_test!(
-    roundtrip_u64,
-    u64,
-    with_u64_data,
-    read_u64,
-    NumericKind::U64,
-    int_eq
-);
+roundtrip_test!(roundtrip_f64, f64, NumericKind::F64, f64_eq);
+roundtrip_test!(roundtrip_f32, f32, NumericKind::F32, f32_eq);
+roundtrip_test!(roundtrip_i8, i8, NumericKind::I8, int_eq);
+roundtrip_test!(roundtrip_i16, i16, NumericKind::I16, int_eq);
+roundtrip_test!(roundtrip_i32, i32, NumericKind::I32, int_eq);
+roundtrip_test!(roundtrip_i64, i64, NumericKind::I64, int_eq);
+roundtrip_test!(roundtrip_u8, u8, NumericKind::U8, int_eq);
+roundtrip_test!(roundtrip_u16, u16, NumericKind::U16, int_eq);
+roundtrip_test!(roundtrip_u32, u32, NumericKind::U32, int_eq);
+roundtrip_test!(roundtrip_u64, u64, NumericKind::U64, int_eq);
 
 proptest! {
     #![proptest_config(ProptestConfig {
@@ -170,7 +100,7 @@ proptest! {
     ) {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&data)
+            .with_data::<i32>(&data)
             .with_shape(&shape)
             .with_chunks(&chunk)
             .with_deflate(DeflateLevel::Six);
@@ -179,6 +109,6 @@ proptest! {
         let ds = file.dataset("d").expect("dataset");
 
         prop_assert_eq!(ds.shape().expect("shape"), shape);
-        prop_assert_eq!(ds.read_i32().expect("read"), data);
+        prop_assert_eq!(ds.read::<i32>().expect("read"), data);
     }
 }

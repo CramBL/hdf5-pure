@@ -12,13 +12,13 @@ Chunks that lie next to each other on disk are fetched together, in reads of at 
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("huge.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("signal").with_f64_data(&[1.0, 2.0, 3.0]).with_chunks(&[2]);
+# builder.create_dataset("signal").with_data(&[1.0, 2.0, 3.0]).with_chunks(&[2]);
 # builder.write(&path)?;
 use hdf5_pure::File;
 
 let file = File::open(&path)?;
 let ds = file.dataset("signal")?;
-let values = ds.read_f64()?;  // only this dataset's chunks are read
+let values = ds.read::<f64>()?;  // only this dataset's chunks are read
 # assert_eq!(values, vec![1.0, 2.0, 3.0]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
@@ -36,7 +36,7 @@ The reading API is identical to [`File::from_bytes`](crate::File::from_bytes), a
 ```rust
 # fn image() -> Vec<u8> {
 #     let mut builder = hdf5_pure::FileBuilder::new();
-#     builder.create_dataset("signal").with_f64_data(&[1.0, 2.0, 3.0]);
+#     builder.create_dataset("signal").with_data(&[1.0, 2.0, 3.0]);
 #     builder.finish().unwrap()
 # }
 # fn fetch_len() -> u64 {
@@ -68,7 +68,7 @@ impl Source for Remote {
 }
 
 let file = File::from_source(Remote { len: fetch_len() })?;
-let values = file.dataset("signal")?.read_f64()?;
+let values = file.dataset("signal")?.read::<f64>()?;
 # assert_eq!(values, vec![1.0, 2.0, 3.0]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
@@ -109,7 +109,7 @@ The whole-dataset reads above materialize one dataset in full. When a single dat
 # let path = dir.path().join("huge.h5");
 # let samples: Vec<f64> = (0..4_096).map(f64::from).collect();
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("signal").with_f64_data(&samples).with_chunks(&[512]);
+# builder.create_dataset("signal").with_data(&samples).with_chunks(&[512]);
 # builder.write(&path)?;
 use hdf5_pure::File;
 
@@ -142,7 +142,7 @@ assert_eq!(total, rows);
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("huge.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("signal").with_f64_data(&[1.0, 2.0, 3.0]).with_chunks(&[2]);
+# builder.create_dataset("signal").with_data(&[1.0, 2.0, 3.0]).with_chunks(&[2]);
 # builder.write(&path)?;
 use hdf5_pure::{ChunkCacheConfig, File, FileAccessProperties, MetadataCacheConfig};
 
@@ -150,7 +150,7 @@ let access = FileAccessProperties::new()
     .with_metadata_cache(MetadataCacheConfig::new(8 * 1024 * 1024).with_max_entry_bytes(64 * 1024))
     .with_chunk_cache(ChunkCacheConfig::from_h5p_cache(521, 256 * 1024));
 let file = File::open_with_options(&path, access)?;
-# assert_eq!(file.dataset("signal")?.read_f64()?, vec![1.0, 2.0, 3.0]);
+# assert_eq!(file.dataset("signal")?.read::<f64>()?, vec![1.0, 2.0, 3.0]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -171,7 +171,7 @@ To override the chunk cache for a single dataset, open it with [`dataset_with_op
 # let path = dir.path().join("data.h5");
 # let samples: Vec<f64> = (0..256).map(f64::from).collect();
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("scan").with_f64_data(&samples).with_chunks(&[64]);
+# builder.create_dataset("scan").with_data(&samples).with_chunks(&[64]);
 # builder.write(&path)?;
 use hdf5_pure::{ChunkCacheConfig, DatasetAccessProperties, File};
 
@@ -179,7 +179,7 @@ let file = File::open(&path)?;
 // This dataset is read once in a single whole-dataset call.
 let dapl = DatasetAccessProperties::new().with_chunk_cache(ChunkCacheConfig::disabled());
 let ds = file.dataset_with_options("scan", dapl)?;
-let values = ds.read_f64()?;
+let values = ds.read::<f64>()?;
 # assert_eq!(values.len(), 256);
 # Ok::<(), hdf5_pure::Error>(())
 ```
@@ -199,13 +199,13 @@ To confirm a cache is behaving as configured, [`Dataset::chunk_cache_stats()`](c
 # let path = dir.path().join("data.h5");
 # let samples: Vec<f64> = (0..256).map(f64::from).collect();
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("signal").with_f64_data(&samples).with_chunks(&[64]);
+# builder.create_dataset("signal").with_data(&samples).with_chunks(&[64]);
 # builder.write(&path)?;
 use hdf5_pure::File;
 
 let file = File::open(&path)?;
 let ds = file.dataset("signal")?;
-let _ = ds.read_f64()?;
+let _ = ds.read::<f64>()?;
 let stats = ds.chunk_cache_stats();
 // "signal" here is a chunked dataset, so chunks are retained for reuse;
 // a contiguous or compact dataset has no chunk cache and reports zero.
@@ -227,7 +227,7 @@ A whole read visits each of its chunks exactly once, so a full cache rejects the
 # let path = dir.path().join("data.h5");
 # let samples: Vec<f64> = (0..256).map(f64::from).collect();
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("signal").with_f64_data(&samples).with_chunks(&[64]);
+# builder.create_dataset("signal").with_data(&samples).with_chunks(&[64]);
 # builder.write(&path)?;
 use hdf5_pure::File;
 
@@ -236,9 +236,9 @@ let ds = file.dataset("signal")?;
 
 // The reads that fill a cache miss by definition, so a rate measured over the
 // whole run charges the steady state for the warm-up.
-let _ = ds.read_f64()?;
+let _ = ds.read::<f64>()?;
 ds.reset_chunk_cache_stats();
-let _ = ds.read_f64()?;
+let _ = ds.read::<f64>()?;
 
 let stats = ds.chunk_cache_stats();
 if stats.rejections() > 0 || stats.evictions() > 0 {
@@ -261,8 +261,8 @@ A cache budget is a number chosen before a single read has happened. [`File::met
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("huge.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("a").with_f64_data(&[1.0, 2.0]);
-# builder.create_dataset("b").with_f64_data(&[3.0, 4.0]);
+# builder.create_dataset("a").with_data(&[1.0, 2.0]);
+# builder.create_dataset("b").with_data(&[3.0, 4.0]);
 # builder.write(&path)?;
 use hdf5_pure::{File, FileAccessProperties, MetadataCacheConfig};
 
@@ -303,7 +303,7 @@ Set the budget generously. [The metadata cache](crate::FileAccessProperties#the-
 use hdf5_pure::FileBuilder;
 
 let mut builder = FileBuilder::new();
-builder.create_dataset("x").with_f64_data(&[1.0, 2.0, 3.0]);
+builder.create_dataset("x").with_data(&[1.0, 2.0, 3.0]);
 
 let mut sink: Vec<u8> = Vec::new();
 builder.finish_to(&mut sink)?;
@@ -328,7 +328,7 @@ use hdf5_pure::FileBuilder;
 let mut builder = FileBuilder::new();
 builder.with_userblock(UserblockSize::MIN);
 builder.with_userblock_content(b"my wrapper format's header");
-builder.create_dataset("x").with_f64_data(&[1.0]);
+builder.create_dataset("x").with_data(&[1.0]);
 builder.write(&path)?;
 # assert_eq!(&std::fs::read(&path)?[..26], b"my wrapper format's header");
 # Ok::<(), hdf5_pure::Error>(())

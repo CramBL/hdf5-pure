@@ -40,9 +40,9 @@ fn v1_btree_rejects_misaligned_chunk_offsets(
         );
     };
     assert_misaligned(dataset.chunks().unwrap_err());
-    assert_misaligned(dataset.read_i32().unwrap_err());
-    assert_misaligned(dataset.read_i32_rows(0, shape[0]).unwrap_err());
-    assert_misaligned(dataset.read_i32_rows(1, 1).unwrap_err());
+    assert_misaligned(dataset.read::<i32>().unwrap_err());
+    assert_misaligned(dataset.read_rows::<i32>(0..shape[0]).unwrap_err());
+    assert_misaligned(dataset.read_rows::<i32>(1..2).unwrap_err());
     drop(dataset);
     file.close().unwrap();
 }
@@ -52,7 +52,7 @@ fn an_extensible_array_rejects_an_unencodable_block_offset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("d")
-        .with_i32_data(&[7, 9])
+        .with_data::<i32>(&[7, 9])
         .with_shape(&[2, 1])
         .with_chunks(&[1, 1])
         .with_maxshape(&[
@@ -79,7 +79,7 @@ fn roundtrip_f64(shape: &[u64], chunks: &[u64], shuffle_deflate: bool) {
     {
         let ds = b
             .create_dataset("d")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(shape)
             .with_chunks(chunks);
         if shuffle_deflate {
@@ -96,7 +96,7 @@ fn roundtrip_f64(shape: &[u64], chunks: &[u64], shuffle_deflate: bool) {
         "shape {shape:?} chunks {chunks:?}"
     );
     assert_eq!(
-        ds.read_f64().unwrap(),
+        ds.read::<f64>().unwrap(),
         data,
         "f64 roundtrip mismatch for shape {shape:?} chunks {chunks:?} sd={shuffle_deflate}"
     );
@@ -140,20 +140,20 @@ fn edge_chunks_integer_types() {
     let i32_data: Vec<i32> = (0..total as i32).map(|i| i.wrapping_mul(99) - 5).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_i32_data(&i32_data)
+        .with_data::<i32>(&i32_data)
         .with_shape(&shape)
         .with_chunks(&[2, 3])
         .with_shuffle()
         .with_deflate(DeflateLevel::Six);
     let file = File::from_bytes(b.finish().unwrap()).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), i32_data);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), i32_data);
 
     let u16_data: Vec<u16> = (0..total).map(|i| ((i * 137) & 0xFFFF) as u16).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_u16_data(&u16_data)
+        .with_data::<u16>(&u16_data)
         .with_shape(&shape)
         .with_chunks(&[3, 2]);
     let file = File::from_bytes(b.finish().unwrap()).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_u16().unwrap(), u16_data);
+    assert_eq!(file.dataset("d").unwrap().read::<u16>().unwrap(), u16_data);
 }

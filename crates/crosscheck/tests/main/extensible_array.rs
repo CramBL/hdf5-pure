@@ -108,7 +108,7 @@ fn pure_initialization_supports_native_first_writes(
         let reader = File::open(&path).unwrap();
         let dataset = reader.dataset("d").unwrap();
         assert_eq!(dataset.shape().unwrap(), [0]);
-        assert_eq!(dataset.read_i32().unwrap(), Vec::<i32>::new());
+        assert_eq!(dataset.read::<i32>().unwrap(), Vec::<i32>::new());
     }
     assert_eq!(std::fs::read(&path).unwrap(), image);
     {
@@ -125,7 +125,7 @@ fn pure_initialization_supports_native_first_writes(
     }
     let reader = File::open(&path).unwrap();
     let dataset = reader.dataset("d").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), [3, 4, 5]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [3, 4, 5]);
     assert_eq!(dataset.chunks().unwrap().len(), 3);
     let image = std::fs::read(&path).unwrap();
     let header = ExtensibleArrayHeader::parse_at(
@@ -201,7 +201,7 @@ fn c_writes_pure_reads() {
         let bytes = std::fs::read(&path).unwrap();
         let file = File::from_bytes(bytes).unwrap();
         let ds = file.dataset("d").unwrap();
-        let values = ds.read_i32().unwrap();
+        let values = ds.read::<i32>().unwrap();
         let expected: Vec<i32> = (0..n as i32).collect();
         assert_eq!(values.len(), n, "hdf5-pure read wrong length for n={n}");
         assert_eq!(values, expected, "hdf5-pure read wrong data for n={n}");
@@ -348,9 +348,9 @@ fn nondefault_geometry_round_trips_through_rust_append_and_c_mutation(
     {
         let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
-        assert_eq!(dataset.read_i32().unwrap(), values[..start]);
+        assert_eq!(dataset.read::<i32>().unwrap(), values[..start]);
         dataset.append(&values[start..grown]).unwrap();
-        assert_eq!(dataset.read_i32().unwrap(), values[..grown]);
+        assert_eq!(dataset.read::<i32>().unwrap(), values[..grown]);
     }
     assert_eq!(
         extensible_array::header_stats(&path),
@@ -373,7 +373,7 @@ fn nondefault_geometry_round_trips_through_rust_append_and_c_mutation(
     };
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("d").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
     let indexed = dataset.chunks().unwrap();
     assert_eq!(indexed.len(), final_len);
     for (slot, address, size, mask) in chunks {

@@ -57,7 +57,7 @@ fn append_keeps_the_published_extent_at_each_completed_write(
             .into();
         dataset.with_compound_data(datatype, payload.encode(0..initial), initial as u64);
     } else {
-        dataset.with_i32_data(&(0..initial).collect::<Vec<_>>());
+        dataset.with_data::<i32>(&(0..initial).collect::<Vec<_>>());
     }
     match payload {
         Payload::Unfiltered => {}

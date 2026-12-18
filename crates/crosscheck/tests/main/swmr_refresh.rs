@@ -36,7 +36,7 @@ fn refresh_follows_external_appends() {
     let initial_eof = file.superblock().eof_address();
     let ds = file.dataset("d").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![100]);
-    assert_eq!(ds.read_i32().unwrap(), (0..100).collect::<Vec<_>>());
+    assert_eq!(ds.read::<i32>().unwrap(), (0..100).collect::<Vec<_>>());
 
     c_extend(&path, 300);
 
@@ -55,7 +55,7 @@ fn refresh_follows_external_appends() {
     {
         let ds = file.dataset("d").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![300]);
-        assert_eq!(ds.read_i32().unwrap(), (0..300).collect::<Vec<_>>());
+        assert_eq!(ds.read::<i32>().unwrap(), (0..300).collect::<Vec<_>>());
     }
 
     // A second extension across a larger boundary (super-block nesting).
@@ -64,7 +64,7 @@ fn refresh_follows_external_appends() {
     {
         let ds = file.dataset("d").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![5000]);
-        assert_eq!(ds.read_i32().unwrap(), (0..5000).collect::<Vec<_>>());
+        assert_eq!(ds.read::<i32>().unwrap(), (0..5000).collect::<Vec<_>>());
     }
     file.close().unwrap();
 }
@@ -84,7 +84,7 @@ fn refresh_invalidates_cached_metadata_after_external_appends() {
     {
         let ds = file.dataset("d").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![100]);
-        assert_eq!(ds.read_i32().unwrap(), (0..100).collect::<Vec<_>>());
+        assert_eq!(ds.read::<i32>().unwrap(), (0..100).collect::<Vec<_>>());
     }
     let warmed = file.metadata_cache_stats().unwrap();
     assert!(warmed.entries() > 0);
@@ -109,7 +109,7 @@ fn refresh_invalidates_cached_metadata_after_external_appends() {
     {
         let ds = file.dataset("d").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![300]);
-        assert_eq!(ds.read_i32().unwrap(), (0..300).collect::<Vec<_>>());
+        assert_eq!(ds.read::<i32>().unwrap(), (0..300).collect::<Vec<_>>());
     }
 
     c_extend(&path, 5000);
@@ -117,7 +117,7 @@ fn refresh_invalidates_cached_metadata_after_external_appends() {
     {
         let ds = file.dataset("d").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![5000]);
-        assert_eq!(ds.read_i32().unwrap(), (0..5000).collect::<Vec<_>>());
+        assert_eq!(ds.read::<i32>().unwrap(), (0..5000).collect::<Vec<_>>());
     }
     file.close().unwrap();
 }

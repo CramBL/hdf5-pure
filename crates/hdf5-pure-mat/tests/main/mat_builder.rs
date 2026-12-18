@@ -37,7 +37,7 @@ fn vector_round_trips_with_class() {
 
     let f = File::from_bytes(bytes).unwrap();
     let ds = f.dataset("v").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
     assert_eq!(mat_file::class(&f, "v").as_deref(), Some("double"));
 }
 
@@ -211,7 +211,7 @@ fn empty_marker_data_as_dims_default() {
     let f = File::from_bytes(bytes).unwrap();
     let ds = f.dataset("empty").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![2]);
-    assert_eq!(ds.read_u64().unwrap(), vec![0, 0]);
+    assert_eq!(ds.read::<u64>().unwrap(), vec![0, 0]);
     let attrs = ds.attrs().unwrap();
     let empty = match &attrs["MATLAB_empty"] {
         AttrValue::U32(v) => *v as u64,
@@ -296,7 +296,7 @@ fn compression_under_the_1_8_default_is_refused_by_name() {
         mb.write_f64("values", &[3, 1], &[1.0, 2.0, 3.0]).unwrap();
         let file = File::from_bytes(mb.finish().unwrap()).unwrap();
         assert_eq!(
-            file.dataset("values").unwrap().read_f64().unwrap(),
+            file.dataset("values").unwrap().read::<f64>().unwrap(),
             vec![1.0, 2.0, 3.0]
         );
     }

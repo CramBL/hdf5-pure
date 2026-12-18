@@ -71,9 +71,9 @@ An edit session is transactional: you stage operations on an open file, then app
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("temperature").with_f64_data(&[22.5, 23.1, 21.8]);
+# builder.create_dataset("temperature").with_data(&[22.5, 23.1, 21.8]);
 # let mut sensors = builder.create_group("sensors");
-# sensors.create_dataset("pressure").with_f32_data(&[101.3]);
+# sensors.create_dataset("pressure").with_data(&[101.3_f32]);
 # builder.add_group(sensors.finish());
 # builder.write(&path)?;
 use hdf5_pure::{AttrValue, File};
@@ -85,7 +85,7 @@ root.create_group_with("run2", |g| {
     g.set_attr("kind", AttrValue::AsciiString("trial".into()));
 })?;
 root.create_dataset("run2/signal", |b| {
-    b.with_f64_data(&[1.0, 2.0, 3.0]);
+    b.with_data(&[1.0, 2.0, 3.0]);
 })?;
 file.copy("temperature", "temperature_backup")?; // H5Ocopy
 root.delete("sensors/pressure")?;                // H5Ldelete
@@ -94,7 +94,7 @@ file.commit()?; // apply everything in place
 # drop(root);
 # drop(file);
 # let reopened = File::open(&path)?;
-# assert_eq!(reopened.dataset("run2/signal")?.read_f64()?, vec![1.0, 2.0, 3.0]);
+# assert_eq!(reopened.dataset("run2/signal")?.read::<f64>()?, vec![1.0, 2.0, 3.0]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -109,7 +109,7 @@ After a successful [`commit()`](crate::File::commit), the staged set is cleared 
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # let mut run2 = builder.create_group("run2");
-# run2.create_dataset("signal").with_f64_data(&[1.0, 2.0, 3.0]);
+# run2.create_dataset("signal").with_data(&[1.0, 2.0, 3.0]);
 # builder.add_group(run2.finish());
 # builder.write(&path)?;
 use hdf5_pure::{AttrValue, File};
@@ -160,7 +160,7 @@ Three cases return an error:
 # let root = file.root();
 # root.create_group("run2")?;
 root.create_dataset("run2/signal", |b| {
-    b.with_f64_data(&[1.0, 2.0, 3.0]);
+    b.with_data(&[1.0, 2.0, 3.0]);
 })?;
 # file.commit()?;
 # Ok::<(), hdf5_pure::Error>(())
@@ -176,7 +176,7 @@ A new dataset may be created **empty**, with zero elements, chunked, with or wit
 # let file = hdf5_pure::File::open_rw(&path)?;
 # let root = file.root();
 root.create_dataset("col", |b| {
-    b.with_f64_data(&[])
+    b.with_data::<f64>(&[])
         .with_shape(&[0])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[512]);
@@ -206,11 +206,11 @@ Rebuilding a version 2 object header preserves the two optional blocks its prefi
 # let library_path = dir.path().join("library.h5");
 # let path = dir.path().join("output.h5");
 # let mut source = hdf5_pure::FileBuilder::new();
-# source.create_dataset("calibration").with_f64_data(&[0.5, 1.5]);
+# source.create_dataset("calibration").with_data(&[0.5, 1.5]);
 # source.write(&library_path)?;
 # let mut builder = hdf5_pure::FileBuilder::new();
 # let mut run2 = builder.create_group("run2");
-# run2.create_dataset("signal").with_f64_data(&[1.0]);
+# run2.create_dataset("signal").with_data(&[1.0]);
 # builder.add_group(run2.finish());
 # builder.write(&path)?;
 use hdf5_pure::File;
@@ -220,7 +220,7 @@ let file = File::open_rw(&path)?;
 file.copy_from(&library, "calibration", "run2/calibration")?;
 file.commit()?;
 # drop(file);
-# assert_eq!(File::open(&path)?.dataset("run2/calibration")?.read_f64()?, vec![0.5, 1.5]);
+# assert_eq!(File::open(&path)?.dataset("run2/calibration")?.read::<f64>()?, vec![0.5, 1.5]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -236,7 +236,7 @@ Deleting a path and creating something new at that same path in one commit repla
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("ring.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("t0").with_i32_data(&[0]);
+# builder.create_dataset("t0").with_data(&[0]);
 # builder.write(&path)?;
 use hdf5_pure::File;
 
@@ -244,11 +244,11 @@ let file = File::open_rw(&path)?;
 let root = file.root();
 
 root.delete("t0")?;
-root.create_dataset("t0", |b| { b.with_i32_data(&[1, 2, 3]); })?;
+root.create_dataset("t0", |b| { b.with_data(&[1, 2, 3]); })?;
 file.commit()?;
 # drop(root);
 # drop(file);
-# assert_eq!(File::open(&path)?.dataset("t0")?.read_i32()?, vec![1, 2, 3]);
+# assert_eq!(File::open(&path)?.dataset("t0")?.read::<i32>()?, vec![1, 2, 3]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -280,7 +280,7 @@ use hdf5_pure::{File, MaxExtent};
 let file = File::open_rw(&path)?;
 let epoch = file.root().create_group_with("epoch", |g| {
     g.create_dataset("sys_time", |b| {
-        b.with_u64_data(&[])
+        b.with_data::<u64>(&[])
             .with_shape(&[0])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[512]);
@@ -289,10 +289,10 @@ let epoch = file.root().create_group_with("epoch", |g| {
 
 let mut sys_time = epoch.dataset("sys_time")?; // before the commit
 assert_eq!(sys_time.shape()?, vec![0]);
-sys_time.append_staged(|a| { a.append_u64(&[1, 2, 3]); })?;
+sys_time.append_staged(|a| { a.append(&[1u64, 2, 3]); })?;
 
 file.commit()?;
-assert_eq!(sys_time.read_u64()?, vec![1, 2, 3]); // the same handle
+assert_eq!(sys_time.read::<u64>()?, vec![1, 2, 3]); // the same handle
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -333,7 +333,7 @@ A deletion carries a group's whole subtree away, but only a commit that builds t
 # let path = dir.path().join("log.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("samples")
-#     .with_i32_data(&[5, 6, 7])
+#     .with_data(&[5, 6, 7])
 #     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[4]);
 # builder.write(&path)?;
@@ -343,11 +343,11 @@ use hdf5_pure::File;
 let file = File::open_rw(&path)?;
 file.dataset("samples")?
     .append_staged(|a| {
-        a.append_i32(&[8, 9, 10, 11]);
+        a.append(&[8, 9, 10, 11]);
     })?;
 file.commit()?;
 # drop(file);
-# assert_eq!(File::open(&path)?.dataset("samples")?.read_i32()?, vec![5, 6, 7, 8, 9, 10, 11]);
+# assert_eq!(File::open(&path)?.dataset("samples")?.read::<i32>()?, vec![5, 6, 7, 8, 9, 10, 11]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -387,7 +387,7 @@ the whole chunk and replaces it separately from its predecessor.
 # let path = dir.path().join("log.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("samples")
-#     .with_i32_data(&[5, 6, 7])
+#     .with_data(&[5, 6, 7])
 #     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[4]);
 # builder.write(&path)?;
@@ -400,7 +400,7 @@ samples.append(&[8i32, 9, 10, 11])?;
 samples.append(&[12i32, 13])?; // any length, from any length
 file.close()?;
 # drop(samples);
-# assert_eq!(File::open(&path)?.dataset("samples")?.read_i32()?.len(), 9);
+# assert_eq!(File::open(&path)?.dataset("samples")?.read::<i32>()?.len(), 9);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -478,7 +478,7 @@ This section mirrors [`examples/append_streaming.rs`](https://github.com/CramBL/
 # let path = dir.path().join("telemetry.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("samples")
-#     .with_f64_data(&[])
+#     .with_data::<f64>(&[])
 #     .with_shape(&[0])
 #     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[1024]);
@@ -545,7 +545,7 @@ windows, including a whole unpaged data block when necessary.
 # let path = dir.path().join("huge-log.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("samples")
-#     .with_i32_data(&[5, 6, 7])
+#     .with_data(&[5, 6, 7])
 #     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[4]);
 # builder.write(&path)?;
@@ -557,7 +557,7 @@ let mut samples = file.dataset("samples")?;
 samples.append(&[8i32, 9, 10, 11])?;
 file.close()?;
 # drop(samples);
-# assert_eq!(File::open(&path)?.dataset("samples")?.read_i32()?.len(), 7);
+# assert_eq!(File::open(&path)?.dataset("samples")?.read::<i32>()?.len(), 7);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -613,7 +613,7 @@ configures the cadence with [`SyncPolicy`](crate::SyncPolicy) through
 # let path = dir.path().join("log.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("samples")
-#     .with_f64_data(&[])
+#     .with_data::<f64>(&[])
 #     .with_shape(&[0])
 #     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[256]);
@@ -703,7 +703,7 @@ barriers and across operations:
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("ring.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("t0").with_i32_data(&[0]);
+# builder.create_dataset("t0").with_data(&[0]);
 # builder.write(&path)?;
 use hdf5_pure::{File, FileAccessProperties, SyncPolicy};
 
@@ -882,9 +882,9 @@ Reopen the file with [`File::open`](crate::File::open) to confirm the edits land
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("temperature").with_f64_data(&[22.5, 23.1, 21.8]);
+# builder.create_dataset("temperature").with_data(&[22.5, 23.1, 21.8]);
 # let mut sensors = builder.create_group("sensors");
-# sensors.create_dataset("pressure").with_f32_data(&[101.3]);
+# sensors.create_dataset("pressure").with_data(&[101.3_f32]);
 # builder.add_group(sensors.finish());
 # builder.write(&path)?;
 # let editing = File::open_rw(&path)?;
@@ -893,7 +893,7 @@ Reopen the file with [`File::open`](crate::File::open) to confirm the edits land
 #     g.set_attr("kind", AttrValue::AsciiString("trial".into()));
 # })?;
 # editing_root.create_dataset("run2/signal", |b| {
-#     b.with_f64_data(&[1.0, 2.0, 3.0]);
+#     b.with_data(&[1.0, 2.0, 3.0]);
 # })?;
 # editing.copy("temperature", "temperature_backup")?;
 # editing_root.delete("sensors/pressure")?;
@@ -903,8 +903,8 @@ Reopen the file with [`File::open`](crate::File::open) to confirm the edits land
 use hdf5_pure::{AttrValue, Error, File, FormatError};
 
 let file = File::open(&path)?;
-let signal = file.dataset("run2/signal")?.read_f64()?;
-let backup = file.dataset("temperature_backup")?.read_f64()?;
+let signal = file.dataset("run2/signal")?.read::<f64>()?;
+let backup = file.dataset("temperature_backup")?.read::<f64>()?;
 let run2_attrs = file.group("run2")?.attrs()?;
 
 assert_eq!(signal, vec![1.0, 2.0, 3.0]);

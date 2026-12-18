@@ -143,7 +143,7 @@ pub fn inspect_initialized_index(path: &Path, header: usize, parameters: [u8; 5]
 /// let file = File::open_rw(&path)?;
 /// let mut dataset = file.dataset("d")?;
 /// dataset.append(&[1_i32, 2, 3, 4])?;
-/// assert_eq!(dataset.read_i32()?, [1, 2, 3, 4]);
+/// assert_eq!(dataset.read::<i32>()?, [1, 2, 3, 4]);
 /// drop(dataset);
 /// file.close()?;
 /// unallocated_append::inspect_initialized_index(&path, header, parameters);
@@ -215,7 +215,7 @@ pub fn paged_fixture(
 /// unallocated_append::fixture(&path, false, false, [32, 4, 4, 16, 10]);
 /// unallocated_append::write_values(&path, &[11, 12, 13, 14]);
 /// let file = File::open(&path)?;
-/// assert_eq!(file.dataset("d")?.read_i32()?, [11, 12, 13, 14]);
+/// assert_eq!(file.dataset("d")?.read::<i32>()?, [11, 12, 13, 14]);
 /// file.close()?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

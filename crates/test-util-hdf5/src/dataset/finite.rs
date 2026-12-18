@@ -37,7 +37,7 @@ pub fn write_finite_chunked_i32(
     builder.with_file_space_settings(settings);
     let dataset = builder
         .create_dataset("d")
-        .with_i32_data(&[0])
+        .with_data::<i32>(&[0])
         .with_maxshape(&[MaxExtent::fixed(index.maximum()).unwrap()])
         .with_chunks(&[4]);
     if filtered {

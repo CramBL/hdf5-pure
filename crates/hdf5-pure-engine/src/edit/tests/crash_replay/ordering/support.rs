@@ -136,7 +136,7 @@ impl Observation {
         let before = fs::read(path).unwrap();
         let file = File::open(path).unwrap();
         assert_eq!(
-            file.dataset("d").unwrap().read_i32().unwrap(),
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
             self.expected
         );
         file.persisted_free_sections().unwrap();
@@ -267,7 +267,7 @@ pub(super) fn record(
             builder.with_file_space_settings(FileSpaceSettings::none());
             builder
                 .create_dataset("d")
-                .with_i32_data(&[0, 1, 2, 3])
+                .with_data::<i32>(&[0, 1, 2, 3])
                 .with_chunks(&[4])
                 .with_maxshape(&[MaxExtent::unlimited()]);
             builder.write(path).unwrap();

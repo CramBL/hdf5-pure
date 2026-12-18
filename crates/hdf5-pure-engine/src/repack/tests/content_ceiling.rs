@@ -41,7 +41,7 @@ fn native_complex_attribute_repack_honors_explicit_content_ceilings(
         vec![0; usize::try_from(datatype.stored_size(OffsetWidth::Eight).unwrap().get()).unwrap()];
     let mut builder = FileBuilder::new();
     let mut group = builder.create_group("group");
-    let dataset = builder.create_dataset("data").with_i32_data(&[1]);
+    let dataset = builder.create_dataset("data").with_data::<i32>(&[1]);
     if matches!(owner, AttributeOwner::Dataset) {
         dataset.set_attr_verbatim(message.clone(), None);
         if dense {
@@ -129,7 +129,7 @@ fn repack_constrains_only_retained_datatypes(
             .with_unallocated_storage(datatype, &[1]);
     }
     builder.add_group(group.finish());
-    builder.create_dataset("keep").with_i32_data(&[3, 7]);
+    builder.create_dataset("keep").with_data::<i32>(&[3, 7]);
     let source = File::from_bytes(builder.finish().unwrap()).unwrap();
     let mut bytes = Vec::new();
     crate::repack_into(
@@ -143,7 +143,10 @@ fn repack_constrains_only_retained_datatypes(
     let output = File::from_bytes(bytes).unwrap();
     assert_eq!(output.root().datasets().unwrap(), ["keep"]);
     assert_eq!(output.root().groups().unwrap(), Vec::<String>::new());
-    assert_eq!(output.dataset("keep").unwrap().read_i32().unwrap(), [3, 7]);
+    assert_eq!(
+        output.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [3, 7]
+    );
     assert_eq!(output.libver_bound(), LibVer::V18);
 }
 

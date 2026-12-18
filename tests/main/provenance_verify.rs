@@ -84,7 +84,7 @@ fn provenance_hashes_final_unfiltered_element_bytes(
                 let Object::Dataset(target) = object else {
                     panic!("expected a dataset target, got {object:?}");
                 };
-                target.read_i32().unwrap()
+                target.read::<i32>().unwrap()
             })
             .collect();
         assert_eq!(values, [vec![7], vec![7]]);
@@ -138,7 +138,7 @@ fn address_data_builder(
     if userblock != UserblockSize::NONE {
         builder.with_userblock_content(b"provenance");
     }
-    builder.create_dataset("target").with_i32_data(&[7]);
+    builder.create_dataset("target").with_data::<i32>(&[7]);
     builder
         .create_dataset("probe")
         .with_path_references(&["target"]);
@@ -262,7 +262,7 @@ fn verify_ok_on_roundtrip() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("sensor")
-        .with_f64_data(&(0..24).map(|v| v as f64).collect::<Vec<_>>())
+        .with_data::<f64>(&(0..24).map(|v| v as f64).collect::<Vec<_>>())
         .with_provenance("test-suite", "2026-02-19T12:00:00Z", None);
     let bytes = builder.finish().unwrap();
 
@@ -274,7 +274,9 @@ fn verify_ok_on_roundtrip() {
 #[test]
 fn verify_no_hash_without_provenance() {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("plain").with_f64_data(&[1.0, 2.0]);
+    builder
+        .create_dataset("plain")
+        .with_data::<f64>(&[1.0, 2.0]);
     let bytes = builder.finish().unwrap();
 
     let file = File::from_bytes(bytes).unwrap();
@@ -291,7 +293,7 @@ fn verify_mismatch_on_wrong_stored_hash() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&[1.0, 2.0, 3.0])
+        .with_data::<f64>(&[1.0, 2.0, 3.0])
         .set_attr(ATTR_SHA256, AttrValue::String(bogus.clone()));
     let bytes = builder.finish().unwrap();
 

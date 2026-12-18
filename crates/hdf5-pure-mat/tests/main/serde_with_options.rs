@@ -131,7 +131,7 @@ fn data_as_dims_empty_marker_encoding() {
     // mode orients a vector and an empty one has no orientation to preserve.
     // Counted across the MATLAB-authored fixtures, `double` empties are `0x0`
     // 47 times against `0x1` once.
-    let data = ds.read_u64().unwrap();
+    let data = ds.read::<u64>().unwrap();
     assert_eq!(data, vec![0, 0]);
 }
 
@@ -152,7 +152,7 @@ fn the_one_dimensional_mode_does_not_orient_an_empty_value() {
             hdf5_pure_mat::to_bytes_with_options(&OnlyEmpty { v: Vec::new() }, &opts).unwrap();
         let f = File::from_bytes(bytes).unwrap();
         assert_eq!(
-            f.dataset("v").unwrap().read_u64().unwrap(),
+            f.dataset("v").unwrap().read::<u64>().unwrap(),
             vec![0, 0],
             "{mode:?} must still describe the empty value as 0x0"
         );
@@ -224,7 +224,7 @@ fn the_one_dimensional_mode_orients_a_cell_array() {
         )
         .unwrap();
         assert_eq!(
-            f.dataset("cells").unwrap().read_u64().unwrap(),
+            f.dataset("cells").unwrap().read::<u64>().unwrap(),
             vec![0, 0],
             "{mode:?}: empty cell is 0x0"
         );

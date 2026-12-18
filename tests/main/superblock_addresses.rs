@@ -46,14 +46,14 @@ fn stored_root_and_children_resolve_in_userblock_image(
     let file = backend.open(&path).unwrap();
     assert_eq!(file.root().groups().unwrap(), ["outer"]);
     assert_eq!(
-        file.root().dataset("child").unwrap().read_i32().unwrap(),
+        file.root().dataset("child").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
     assert_eq!(file.group("outer").unwrap().groups().unwrap(), ["inner"]);
     assert_eq!(
         file.dataset("outer/inner/data")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [4, 5, 6]
     );
@@ -63,7 +63,7 @@ fn stored_root_and_children_resolve_in_userblock_image(
             .unwrap()
             .dataset("data")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [4, 5, 6]
     );
@@ -81,12 +81,12 @@ fn root_relocation_stores_relative_address_in_userblock_image(#[case] libver: Li
         let file = File::open_rw(&path).unwrap();
         let root = file.root();
         root.create_dataset("added", |builder| {
-            builder.with_i32_data(&[7, 8, 9]);
+            builder.with_data::<i32>(&[7, 8, 9]);
         })
         .unwrap();
         file.commit().unwrap();
         assert_eq!(
-            root.dataset("added").unwrap().read_i32().unwrap(),
+            root.dataset("added").unwrap().read::<i32>().unwrap(),
             [7, 8, 9]
         );
     }
@@ -101,12 +101,12 @@ fn root_relocation_stores_relative_address_in_userblock_image(#[case] libver: Li
     assert_eq!(
         file.dataset("outer/inner/data")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [4, 5, 6]
     );
     assert_eq!(
-        file.root().dataset("added").unwrap().read_i32().unwrap(),
+        file.root().dataset("added").unwrap().read::<i32>().unwrap(),
         [7, 8, 9]
     );
 }
@@ -116,10 +116,10 @@ fn write_fixture(path: &Path, libver: LibVer) {
     builder
         .with_userblock(UserblockSize::MIN)
         .with_libver_bounds(libver, libver);
-    builder.create_dataset("child").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("child").with_data::<i32>(&[1, 2, 3]);
     let mut outer = builder.create_group("outer");
     let mut inner = outer.create_group("inner");
-    inner.create_dataset("data").with_i32_data(&[4, 5, 6]);
+    inner.create_dataset("data").with_data::<i32>(&[4, 5, 6]);
     outer.add_group(inner.finish());
     builder.add_group(outer.finish());
     builder.write(path).unwrap();

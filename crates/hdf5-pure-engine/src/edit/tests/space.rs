@@ -266,7 +266,9 @@ fn array_store_allocations_reuse_partial_pages_of_the_requested_class(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("page_reuse.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3, 4]);
+    builder
+        .create_dataset("keep")
+        .with_data::<i32>(&[1, 2, 3, 4]);
     builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
@@ -644,7 +646,7 @@ fn deleting_the_owner_of_a_filtered_attribute_heap_reclaims_its_storage(
     };
     assert_eq!(missing, "g");
     assert_eq!(
-        reader.dataset("keep").unwrap().read_i32().unwrap(),
+        reader.dataset("keep").unwrap().read::<i32>().unwrap(),
         (0..1024).collect::<Vec<_>>()
     );
 }
@@ -757,7 +759,7 @@ fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
     drop(session);
     let reader = crate::reader::File::open(&path).unwrap();
     assert_eq!(
-        reader.dataset("keep").unwrap().read_i32().unwrap(),
+        reader.dataset("keep").unwrap().read::<i32>().unwrap(),
         (0..1024).collect::<Vec<_>>()
     );
     let error = reader.group("g").unwrap_err();
@@ -828,7 +830,10 @@ fn deleting_a_compact_group_with_symbolic_links_reclaims_its_hard_linked_subtree
     session.commit().unwrap();
     drop(session);
     let reader = crate::reader::File::open(&path).unwrap();
-    assert_eq!(reader.dataset("target").unwrap().read_i32().unwrap(), [99]);
+    assert_eq!(
+        reader.dataset("target").unwrap().read::<i32>().unwrap(),
+        [99]
+    );
     let err = reader.group("g").unwrap_err();
     let Error::Format(FormatError::PathNotFound(missing)) = &err else {
         panic!("expected PathNotFound for g, got {err:?}");
@@ -931,7 +936,7 @@ fn page_zero_classification_is_relative_to_the_base_address(#[values(0, 512)] us
     let path = dir.path().join("paged_index.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(userblock).unwrap());
-    b.create_dataset("d").with_i32_data(&[1; 100]);
+    b.create_dataset("d").with_data::<i32>(&[1; 100]);
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -975,7 +980,7 @@ fn chunk_index_classes_keep_each_complete_allocation_and_its_run_proof(
     let path = dir.path().join("index_classes.h5");
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
-    builder.create_dataset("d").with_i32_data(&[1; 100]);
+    builder.create_dataset("d").with_data::<i32>(&[1; 100]);
     if paged {
         builder.with_file_space_settings(
             FileSpaceSettings::page()
@@ -1108,7 +1113,7 @@ fn unprovable_index_classes_do_not_build_a_payload_boundary_index(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("negative_index_classes.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("d").with_i32_data(&[1; 100]);
+    builder.create_dataset("d").with_data::<i32>(&[1; 100]);
     builder.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -1161,7 +1166,7 @@ fn paged_open_seeds_each_manager_by_slot(
     let path = dir.path().join("paged_seed.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_i32_data(&(0..1000).collect::<Vec<i32>>())
+        .with_data::<i32>(&(0..1000).collect::<Vec<i32>>())
         .with_shape(&[1000]);
     b.with_file_space_settings(
         FileSpaceSettings::page()
@@ -1239,7 +1244,7 @@ fn padding_a_tail_page_of_unknown_type_records_nothing() {
     let build = |path: &std::path::Path| {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..1000).collect::<Vec<i32>>())
+            .with_data::<i32>(&(0..1000).collect::<Vec<i32>>())
             .with_shape(&[1000]);
         b.with_file_space_settings(
             FileSpaceSettings::page()
@@ -1315,7 +1320,7 @@ fn a_paged_allocation_only_crosses_page_types_over_whole_free_pages() {
     ) -> WriteEngine {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..4000).collect::<Vec<i32>>())
+            .with_data::<i32>(&(0..4000).collect::<Vec<i32>>())
             .with_shape(&[4000]);
         b.with_file_space_settings(
             FileSpaceSettings::page()
@@ -1449,7 +1454,7 @@ fn a_reuse_only_tail_rewrite_that_cannot_place_itself_writes_nothing() {
     let path = dir.path().join("reuse_only.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_i32_data(&(0..400).collect::<Vec<i32>>())
+        .with_data::<i32>(&(0..400).collect::<Vec<i32>>())
         .with_shape(&[400]);
     b.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
@@ -1501,7 +1506,7 @@ fn flat_tail_reservation_reduces_a_section_to_a_storable_size() {
     let mut builder = crate::writer::FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_i32_data(&vec![0; 16_384])
+        .with_data::<i32>(&vec![0; 16_384])
         .with_shape(&[16_384]);
     builder.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
@@ -1570,7 +1575,7 @@ fn a_flat_tail_takes_exactly_the_extent_it_records() {
     let path = dir.path().join("flat_tail_exact.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_i32_data(&(0..4000).collect::<Vec<i32>>())
+        .with_data::<i32>(&(0..4000).collect::<Vec<i32>>())
         .with_shape(&[4000]);
     b.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
@@ -1672,7 +1677,7 @@ fn paged_tail_allocation_releases_unused_page_bytes() {
     let path = dir.path().join("tail_appends.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_i32_data(&(0..4000).collect::<Vec<i32>>())
+        .with_data::<i32>(&(0..4000).collect::<Vec<i32>>())
         .with_shape(&[4000]);
     b.with_file_space_settings(
         FileSpaceSettings::page()
@@ -1723,7 +1728,7 @@ fn deleted_chunk_index_is_freed_into_a_raw_manager() {
     let mut b = FileBuilder::new();
     for name in ["drop", "keep"] {
         b.create_dataset(name)
-            .with_i32_data(&(0..200).collect::<Vec<i32>>())
+            .with_data::<i32>(&(0..200).collect::<Vec<i32>>())
             .with_shape(&[200])
             .with_chunks(&[50]);
     }
@@ -1790,10 +1795,10 @@ fn failed_paged_commit_leaves_the_free_lists_untouched() {
     let path = dir.path().join("paged_failed_commit.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep")
-        .with_i32_data(&(0..200).collect::<Vec<i32>>())
+        .with_data::<i32>(&(0..200).collect::<Vec<i32>>())
         .with_shape(&[200]);
     b.create_dataset("drop")
-        .with_i32_data(&(0..200).collect::<Vec<i32>>())
+        .with_data::<i32>(&(0..200).collect::<Vec<i32>>())
         .with_shape(&[200]);
     b.with_file_space_settings(
         FileSpaceSettings::page()
@@ -1831,7 +1836,7 @@ fn failed_paged_commit_leaves_the_free_lists_untouched() {
     drop(s);
 
     let f = crate::reader::File::open(&path).unwrap();
-    let kept = f.dataset("keep").unwrap().read_i32().unwrap();
+    let kept = f.dataset("keep").unwrap().read::<i32>().unwrap();
     assert_eq!(kept, (0..200).collect::<Vec<i32>>(), "keep survives intact");
     let freed: u64 = f.persisted_free_sections().unwrap().unwrap().free_bytes();
     let live_end = f.file_size();
@@ -1854,9 +1859,9 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
     let path = dir.path().join("failed_persisting_commit.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(userblock).unwrap());
-    b.create_dataset("a").with_i32_data(&[1; 100]);
-    b.create_dataset("b").with_i32_data(&[2; 400]);
-    b.create_dataset("c").with_i32_data(&[3; 100]);
+    b.create_dataset("a").with_data::<i32>(&[1; 100]);
+    b.create_dataset("b").with_data::<i32>(&[2; 400]);
+    b.create_dataset("c").with_data::<i32>(&[3; 100]);
     b.with_file_space_settings(
         file_space::build_settings(strategy, |managed| managed.with_persistence(true))
             .with_page_size(FileSpacePageSize::DEFAULT),
@@ -1923,7 +1928,7 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
     s.commit().unwrap();
     drop(s);
     let f = crate::reader::File::open(&path).unwrap();
-    assert_eq!(f.dataset("a").unwrap().read_i32().unwrap(), vec![1; 100]);
+    assert_eq!(f.dataset("a").unwrap().read::<i32>().unwrap(), vec![1; 100]);
     assert_eq!(f.file_size(), std::fs::metadata(&path).unwrap().len());
 }
 
@@ -1936,7 +1941,7 @@ fn a_failed_commit_leaves_no_reusable_span_the_image_names() {
     let mut b = FileBuilder::new();
     b.create_dataset("labels")
         .with_vlen_strings(&["seed-one", "seed-two"]);
-    b.create_dataset("big").with_u8_data(&vec![0x5A; 40960]);
+    b.create_dataset("big").with_data::<u8>(&vec![0x5A; 40960]);
     b.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
@@ -2007,7 +2012,7 @@ fn a_commit_after_an_append_preserves_published_raw_page_tails() {
             .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
     );
     b.create_dataset("d")
-        .with_i32_data(&(0..64).collect::<Vec<i32>>())
+        .with_data::<i32>(&(0..64).collect::<Vec<i32>>())
         .with_shape(&[64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[64]);
@@ -2015,7 +2020,7 @@ fn a_commit_after_an_append_preserves_published_raw_page_tails() {
 
     let mut engine = WriteEngine::open_with_locking(&p, FileLocking::Enabled).unwrap();
     let mut ab = AppendBuilder::new();
-    ab.append_i32(&(64..END).collect::<Vec<_>>());
+    ab.append::<i32>(&(64..END).collect::<Vec<_>>());
     engine
         .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &ab)
         .unwrap();
@@ -2070,7 +2075,7 @@ fn a_commit_after_an_append_preserves_published_raw_page_tails() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         (0..END).collect::<Vec<_>>()
     );
@@ -2089,7 +2094,7 @@ fn inplace_appends_keep_new_index_allocations_in_metadata_pages() {
             .with_page_size(FileSpacePageSize::try_from(PAGE).unwrap()),
     );
     b.create_dataset("d")
-        .with_i32_data(&(0..64).collect::<Vec<i32>>())
+        .with_data::<i32>(&(0..64).collect::<Vec<i32>>())
         .with_shape(&[64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[64]);
@@ -2112,7 +2117,7 @@ fn inplace_appends_keep_new_index_allocations_in_metadata_pages() {
         .unwrap();
     for range in [64..2000, 2000..4000] {
         let mut ab = AppendBuilder::new();
-        ab.append_i32(&range.collect::<Vec<_>>());
+        ab.append::<i32>(&range.collect::<Vec<_>>());
         engine
             .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &ab)
             .unwrap();
@@ -2198,7 +2203,7 @@ fn inplace_appends_keep_new_index_allocations_in_metadata_pages() {
     drop(engine);
     let file = crate::File::open(&p).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..4000).collect::<Vec<_>>()
     );
     file.close().unwrap();
@@ -2258,7 +2263,7 @@ fn chunk_index_classes_use_independent_snapshot_and_payload_facts(
     let path = dir.path().join("snapshot-index-classes.h5");
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
-    builder.create_dataset("d").with_i32_data(&[1; 100]);
+    builder.create_dataset("d").with_data::<i32>(&[1; 100]);
     builder.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -2316,7 +2321,7 @@ fn canonical_index_classes_borrow_state_for_page_aligned_chunk_data(#[case] coun
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("canonical-index-cost.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("d").with_i32_data(&[1; 100]);
+    builder.create_dataset("d").with_data::<i32>(&[1; 100]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine.space = SessionSpace::from_persisted(
@@ -2377,7 +2382,7 @@ fn chunk_index_classes_follow_current_admitted_fragments() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("current-index-class.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("d").with_i32_data(&[1; 100]);
+    builder.create_dataset("d").with_data::<i32>(&[1; 100]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let fragment = FreeExtent::new(RelativeAddress::new(1_400), ByteLength::new(16)).unwrap();
@@ -2425,7 +2430,7 @@ fn write_dense_attribute_owner(path: &Path, huge_attrs: usize, strategy: FileSpa
     builder.add_group(group.finish());
     builder
         .create_dataset("keep")
-        .with_i32_data(&(0..1024).collect::<Vec<_>>());
+        .with_data::<i32>(&(0..1024).collect::<Vec<_>>());
     let settings = file_space::build_settings(strategy, |managed| {
         managed.with_persistence(true).with_threshold(0)
     });

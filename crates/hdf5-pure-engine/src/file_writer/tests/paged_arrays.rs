@@ -48,7 +48,7 @@ fn page_arrays_preserve_complete_allocations_through_reopen_and_edits(
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(settings);
     builder.with_userblock(UserblockSize::try_from(page).unwrap());
-    builder.create_dataset("kept").with_i32_data(&[37; 16]);
+    builder.create_dataset("kept").with_data::<i32>(&[37; 16]);
     array.configure(builder.create_dataset("values"), filtered);
     builder.write(&initial).unwrap();
     let path = if source_backed {
@@ -62,7 +62,7 @@ fn page_arrays_preserve_complete_allocations_through_reopen_and_edits(
     let dataset = file.dataset("values").unwrap();
     assert_eq!(dataset.shape().unwrap(), [array.count() as u64]);
     assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![1]));
-    assert_eq!(dataset.read_i32().unwrap(), array.values());
+    assert_eq!(dataset.read::<i32>().unwrap(), array.values());
     let source = file.source();
     let stored = source::stored_view(&source, file.address_map());
     let spans = chunk_index::collect_chunked_storage_spans(
@@ -111,7 +111,7 @@ fn page_arrays_preserve_complete_allocations_through_reopen_and_edits(
     let group = file.root().create_group("added").unwrap();
     group
         .create_dataset("more", |builder| {
-            builder.with_i32_data(&[11; 8]);
+            builder.with_data::<i32>(&[11; 8]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -119,12 +119,15 @@ fn page_arrays_preserve_complete_allocations_through_reopen_and_edits(
     file.close().unwrap();
     let file = File::open(path).unwrap();
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         array.values()
     );
-    assert_eq!(file.dataset("kept").unwrap().read_i32().unwrap(), [37; 16]);
     assert_eq!(
-        file.dataset("added/more").unwrap().read_i32().unwrap(),
+        file.dataset("kept").unwrap().read::<i32>().unwrap(),
+        [37; 16]
+    );
+    assert_eq!(
+        file.dataset("added/more").unwrap().read::<i32>().unwrap(),
         [11; 8]
     );
     file.close().unwrap();
@@ -205,7 +208,7 @@ impl ArrayCase {
             }
             _ => {
                 builder
-                    .with_i32_data(&self.values())
+                    .with_data::<i32>(&self.values())
                     .with_shape(&[self.count() as u64]);
             }
         }

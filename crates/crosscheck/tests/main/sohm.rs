@@ -257,7 +257,7 @@ fn assert_reads_back(path: &Path, count: usize) {
                 "{label} d{i} shape"
             );
             assert_eq!(
-                dataset.read_i32().unwrap(),
+                dataset.read::<i32>().unwrap(),
                 dataset_values(i as i32),
                 "{label} d{i} data"
             );
@@ -291,7 +291,7 @@ fn the_streaming_backend_resolves_shared_messages_too() {
         );
         let dataset = file.dataset(&format!("d{i}")).unwrap();
         assert_eq!(dataset.datatype().unwrap(), i32_type());
-        assert_eq!(dataset.read_i32().unwrap(), dataset_values(i));
+        assert_eq!(dataset.read::<i32>().unwrap(), dataset_values(i));
     }
 }
 
@@ -409,7 +409,7 @@ fn shared_filter_pipelines_and_fill_values_read_back() {
             1,
             "c{i} must report its shared deflate pipeline"
         );
-        assert_eq!(dataset.read_i32().unwrap(), data, "c{i} data");
+        assert_eq!(dataset.read::<i32>().unwrap(), data, "c{i} data");
     }
 }
 
@@ -758,7 +758,7 @@ fn committed_and_heap_shared_messages_resolve_from_either_header_version(
         let dataset = pure.dataset(name).unwrap();
         assert_eq!(dataset.datatype().unwrap(), i32_type());
         assert_eq!(dataset.shape().unwrap(), [values.len() as u64]);
-        assert_eq!(dataset.read_i32().unwrap(), values);
+        assert_eq!(dataset.read::<i32>().unwrap(), values);
     }
     pure.close().unwrap();
 }
@@ -817,11 +817,11 @@ fn assert_shared_committed_messages(file: &File) {
     let shared = file.dataset("d1").unwrap();
     assert_eq!(shared.datatype().unwrap(), i32_type());
     assert_eq!(shared.shape().unwrap(), [ROWS as u64]);
-    assert_eq!(shared.read_i32().unwrap(), dataset_values(1));
+    assert_eq!(shared.read::<i32>().unwrap(), dataset_values(1));
     let committed = file.dataset("typed").unwrap();
     assert_eq!(committed.datatype().unwrap(), i32_type());
     assert_eq!(committed.shape().unwrap(), [3]);
-    assert_eq!(committed.read_i32().unwrap(), [11, 13, 17]);
+    assert_eq!(committed.read::<i32>().unwrap(), [11, 13, 17]);
 }
 
 #[rstest]

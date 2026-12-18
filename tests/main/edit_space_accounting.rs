@@ -18,7 +18,8 @@ fn fresh_session_reports_file_size_and_no_reusable_free() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("plain.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_f64_data(&[1.0, 2.0, 3.0, 4.0]);
+    b.create_dataset("d")
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
     b.write(&p).unwrap();
 
     let on_disk = std::fs::metadata(&p).unwrap().len();
@@ -122,7 +123,7 @@ fn reused_free_shrinks_the_reusable_total() {
         // file, so the reusable total drops.
         s.root()
             .create_dataset("d", |b| {
-                b.with_i32_data(&[9; 300]);
+                b.with_data::<i32>(&[9; 300]);
             })
             .unwrap(); // 1200 bytes, fits the hole
         s.commit().unwrap();
@@ -139,8 +140,8 @@ fn reused_free_shrinks_the_reusable_total() {
     // Reopen only after the session (and its exclusive file lock) is dropped —
     // Windows enforces the lock against a concurrent `File::open`.
     let f = File::open(&p).unwrap();
-    assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), vec![9; 300]);
-    assert_eq!(f.dataset("a").unwrap().read_i32().unwrap(), vec![1; 100]);
+    assert_eq!(f.dataset("d").unwrap().read::<i32>().unwrap(), vec![9; 300]);
+    assert_eq!(f.dataset("a").unwrap().read::<i32>().unwrap(), vec![1; 100]);
 }
 
 #[test]
@@ -241,7 +242,7 @@ fn a_relocating_overwrite_reclaims_the_old_header_with_its_storage() {
         .dataset("d")
         .unwrap()
         .write_staged(|b| {
-            b.with_i32_data(&incompressible);
+            b.with_data::<i32>(&incompressible);
         })
         .unwrap();
     session.commit().unwrap();
@@ -274,7 +275,7 @@ fn a_relocating_overwrite_reclaims_the_old_header_with_its_storage() {
     drop(session);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         incompressible
     );
 }

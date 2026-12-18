@@ -72,7 +72,7 @@ pub fn assert_contents(file: &File, byte_order: DatatypeByteOrder) {
     assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![20]));
     assert!(dataset.attrs().unwrap().is_empty());
     assert_eq!(
-        dataset.read_f64().unwrap(),
+        dataset.read::<f64>().unwrap(),
         (0..100).map(f64::from).collect::<Vec<_>>()
     );
     let pipeline = dataset.filter_pipeline().unwrap();

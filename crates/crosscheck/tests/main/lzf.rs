@@ -63,7 +63,7 @@ fn native_reader_observes_and_rewrites_fresh_pure_lzf_output() {
 
     let pure = File::open(&path).unwrap();
     let noise = pure.dataset("incompressible_u8").unwrap();
-    assert_eq!(noise.read_u8().unwrap(), rewritten);
+    assert_eq!(noise.read::<u8>().unwrap(), rewritten);
     let decoded_chunks = noise.chunks().unwrap();
     assert_eq!(decoded_chunks.len(), chunks);
     for chunk in decoded_chunks {
@@ -92,7 +92,7 @@ fn native_lzf_constructor_encodes_a_shuffled_partial_edge() {
         dataset.filters().unwrap(),
         [FilterId::Shuffle, FilterId::Lzf]
     );
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
     drop(dataset);
     pure.close().unwrap();
 }

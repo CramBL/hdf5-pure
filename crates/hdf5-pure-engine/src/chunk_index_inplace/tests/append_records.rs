@@ -44,7 +44,7 @@ fn retry_records_all_referenced_ea_blocks(
     builder.with_file_space_settings(FileSpaceSettings::none());
     let dataset = builder
         .create_dataset("d")
-        .with_i32_data(&(0..start).collect::<Vec<_>>())
+        .with_data::<i32>(&(0..start).collect::<Vec<_>>())
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[1]);
     if filtered {
@@ -117,7 +117,10 @@ fn retry_records_all_referenced_ea_blocks(
         fs::write(&path, image).unwrap();
         let file = open(&path);
         let mut dataset = file.dataset("d").unwrap();
-        assert_eq!(dataset.read_i32().unwrap(), (0..start).collect::<Vec<_>>());
+        assert_eq!(
+            dataset.read::<i32>().unwrap(),
+            (0..start).collect::<Vec<_>>()
+        );
         dataset.append(&[start]).unwrap();
         dataset.append(&[start + 1]).unwrap();
         drop(dataset);
@@ -145,7 +148,7 @@ fn retry_records_all_referenced_ea_blocks(
         );
         let reopened = File::open(&path).unwrap();
         assert_eq!(
-            reopened.dataset("d").unwrap().read_i32().unwrap(),
+            reopened.dataset("d").unwrap().read::<i32>().unwrap(),
             (0..start + 2).collect::<Vec<_>>()
         );
         reopened.close().unwrap();
@@ -238,7 +241,7 @@ fn replay_lossy_ea_append(
     );
     builder
         .create_dataset("d")
-        .with_f64_data(&[1.46, 1.56])
+        .with_data::<f64>(&[1.46, 1.56])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_create_properties(
             DatasetCreateProperties::new()
@@ -342,7 +345,7 @@ fn replay_lossy_ea_append(
         drop(file);
         let reopened = File::open(&path).unwrap();
         assert_eq!(
-            reopened.dataset("d").unwrap().read_f64().unwrap(),
+            reopened.dataset("d").unwrap().read::<f64>().unwrap(),
             state.values
         );
         reopened.close().unwrap();
@@ -368,7 +371,7 @@ fn lossy_record(bytes: &[u8]) -> LossyRecord {
         panic!("expected one chunk")
     };
     LossyRecord {
-        values: dataset.read_f64().unwrap(),
+        values: dataset.read::<f64>().unwrap(),
         mask: chunk.filter_mask().raw_bits(),
         storage: AddressRange::new(chunk.address(), chunk.storage_size()).unwrap(),
     }

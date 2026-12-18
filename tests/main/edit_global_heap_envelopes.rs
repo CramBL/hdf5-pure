@@ -74,7 +74,7 @@ impl Conflict {
             file.dataset("gone").unwrap().read_string().unwrap(),
             ["removed"]
         );
-        assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [17]);
+        assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [17]);
     }
 }
 

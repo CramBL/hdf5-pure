@@ -39,11 +39,11 @@ fn userblock_delete_dataset_roundtrip() {
     test_util_hdf5::assertion::path_not_found(file.dataset("alpha").unwrap_err(), "alpha");
     // Neighbours survive.
     assert_eq!(
-        file.dataset("beta").unwrap().read_i32().unwrap(),
+        file.dataset("beta").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30]
     );
     assert_eq!(
-        file.dataset("grp/inner").unwrap().read_f64().unwrap(),
+        file.dataset("grp/inner").unwrap().read::<f64>().unwrap(),
         vec![7.5, 8.5]
     );
     let mut datasets = file.root().datasets().unwrap();
@@ -71,7 +71,7 @@ fn userblock_delete_group_subtree_roundtrip() {
     test_util_hdf5::assertion::path_not_found(file.dataset("grp/inner").unwrap_err(), "grp");
     assert!(file.root().groups().unwrap().is_empty());
     assert_eq!(
-        file.dataset("alpha").unwrap().read_f64().unwrap(),
+        file.dataset("alpha").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     userblock.assert_unchanged(&path);
@@ -84,10 +84,10 @@ fn userblock_delete_chunked_dataset_roundtrip() {
     let path = temp::temp_path("hdf5_pure_ub_fu_delete_chunk.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     let chunked: Vec<f64> = (0..800).map(|i| (i % 7) as f64 * 0.5).collect();
     b.create_dataset("c")
-        .with_f64_data(&chunked)
+        .with_data::<f64>(&chunked)
         .with_shape(&[800])
         .with_chunks(&[50])
         .with_deflate(DeflateLevel::Six);
@@ -102,7 +102,7 @@ fn userblock_delete_chunked_dataset_roundtrip() {
     let file = File::open(&path).unwrap();
     test_util_hdf5::assertion::path_not_found(file.dataset("c").unwrap_err(), "c");
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     userblock.assert_unchanged(&path);
@@ -119,8 +119,8 @@ fn userblock_delete_then_reuse_freed_space() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     let big: Vec<f64> = (0..256).map(|i| i as f64).collect();
-    b.create_dataset("big").with_f64_data(&big);
-    b.create_dataset("keep").with_i32_data(&[7, 8, 9]);
+    b.create_dataset("big").with_data::<f64>(&big);
+    b.create_dataset("keep").with_data::<i32>(&[7, 8, 9]);
     let userblock = userblock::write(&path, b, UB, MARKER);
 
     let reuse: Vec<f64> = (0..64).map(|i| (i as f64) * -1.5).collect();
@@ -131,7 +131,7 @@ fn userblock_delete_then_reuse_freed_space() {
         let len_after_delete = std::fs::metadata(&path).unwrap().len();
         s.root()
             .create_dataset("reuse", |b| {
-                b.with_f64_data(&reuse);
+                b.with_data::<f64>(&reuse);
             })
             .unwrap();
         s.commit().unwrap();
@@ -145,9 +145,9 @@ fn userblock_delete_then_reuse_freed_space() {
 
     let file = File::open(&path).unwrap();
     test_util_hdf5::assertion::path_not_found(file.dataset("big").unwrap_err(), "big");
-    assert_eq!(file.dataset("reuse").unwrap().read_f64().unwrap(), reuse);
+    assert_eq!(file.dataset("reuse").unwrap().read::<f64>().unwrap(), reuse);
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![7, 8, 9]
     );
     userblock.assert_unchanged(&path);
@@ -160,8 +160,8 @@ fn userblock_delete_one_of_several_then_read_attr() {
     let path = temp::temp_path("hdf5_pure_ub_fu_delete_attr.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
-    b.create_dataset("doomed").with_f64_data(&[1.0, 2.0]);
-    b.create_dataset("survivor").with_i32_data(&[5, 6]);
+    b.create_dataset("doomed").with_data::<f64>(&[1.0, 2.0]);
+    b.create_dataset("survivor").with_data::<i32>(&[5, 6]);
     let mut g = b.create_group("grp");
     g.set_attr("tag", AttrValue::AsciiString("kept".into()));
     b.add_group(g.finish());
@@ -176,7 +176,7 @@ fn userblock_delete_one_of_several_then_read_attr() {
     let file = File::open(&path).unwrap();
     test_util_hdf5::assertion::path_not_found(file.dataset("doomed").unwrap_err(), "doomed");
     assert_eq!(
-        file.dataset("survivor").unwrap().read_i32().unwrap(),
+        file.dataset("survivor").unwrap().read::<i32>().unwrap(),
         vec![5, 6]
     );
     let attrs = file.group("grp").unwrap().attrs().unwrap();
@@ -207,15 +207,18 @@ fn userblock_copy_dataset_roundtrip() {
     let file = File::open(&path).unwrap();
     // Original untouched, copy reads identical values.
     assert_eq!(
-        file.dataset("alpha").unwrap().read_f64().unwrap(),
+        file.dataset("alpha").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     assert_eq!(
-        file.dataset("alpha_copy").unwrap().read_f64().unwrap(),
+        file.dataset("alpha_copy").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     assert_eq!(
-        file.dataset("grp/inner_copy").unwrap().read_f64().unwrap(),
+        file.dataset("grp/inner_copy")
+            .unwrap()
+            .read::<f64>()
+            .unwrap(),
         vec![7.5, 8.5]
     );
     userblock.assert_unchanged(&path);
@@ -237,11 +240,14 @@ fn userblock_copy_group_subtree_roundtrip() {
     let file = File::open(&path).unwrap();
     // Both the original subtree and the copy are present and identical.
     assert_eq!(
-        file.dataset("grp/inner").unwrap().read_f64().unwrap(),
+        file.dataset("grp/inner").unwrap().read::<f64>().unwrap(),
         vec![7.5, 8.5]
     );
     assert_eq!(
-        file.dataset("grp_copy/inner").unwrap().read_f64().unwrap(),
+        file.dataset("grp_copy/inner")
+            .unwrap()
+            .read::<f64>()
+            .unwrap(),
         vec![7.5, 8.5]
     );
     let mut groups = file.root().groups().unwrap();
@@ -259,7 +265,7 @@ fn userblock_copy_chunked_dataset_roundtrip() {
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     let data: Vec<f64> = (0..600).map(|i| (i % 9) as f64 * 0.25).collect();
     b.create_dataset("c")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[600])
         .with_chunks(&[40])
         .with_deflate(DeflateLevel::Six);
@@ -272,8 +278,8 @@ fn userblock_copy_chunked_dataset_roundtrip() {
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("c").unwrap().read_f64().unwrap(), data);
-    assert_eq!(file.dataset("c_copy").unwrap().read_f64().unwrap(), data);
+    assert_eq!(file.dataset("c").unwrap().read::<f64>().unwrap(), data);
+    assert_eq!(file.dataset("c_copy").unwrap().read::<f64>().unwrap(), data);
     userblock.assert_unchanged(&path);
 }
 
@@ -290,9 +296,10 @@ fn userblock_cross_file_copy_into_userblock_dest() {
     // A plain (no-userblock) source file.
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("payload").with_i32_data(&[100, 200, 300]);
+        b.create_dataset("payload")
+            .with_data::<i32>(&[100, 200, 300]);
         let mut g = b.create_group("sub");
-        g.create_dataset("leaf").with_f64_data(&[1.25, 2.5]);
+        g.create_dataset("leaf").with_data::<f64>(&[1.25, 2.5]);
         b.add_group(g.finish());
         b.write(&src_path).unwrap();
     }
@@ -307,19 +314,19 @@ fn userblock_cross_file_copy_into_userblock_dest() {
 
     let file = File::open(&dst_path).unwrap();
     assert_eq!(
-        file.dataset("imported").unwrap().read_i32().unwrap(),
+        file.dataset("imported").unwrap().read::<i32>().unwrap(),
         vec![100, 200, 300]
     );
     assert_eq!(
         file.dataset("imported_grp/leaf")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         vec![1.25, 2.5]
     );
     // Destination originals untouched.
     assert_eq!(
-        file.dataset("alpha").unwrap().read_f64().unwrap(),
+        file.dataset("alpha").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     userblock.assert_unchanged(&dst_path);
@@ -342,9 +349,9 @@ fn userblock_reference_into_deleted_space_is_refused() {
     let path = temp::temp_path("hdf5_pure_ub_fu_ref_delete.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
-    b.create_dataset("alpha").with_f64_data(&[1.0, 2.0]);
+    b.create_dataset("alpha").with_data::<f64>(&[1.0, 2.0]);
     let mut g = b.create_group("grp");
-    g.create_dataset("inner").with_f64_data(&[7.5, 8.5]);
+    g.create_dataset("inner").with_data::<f64>(&[7.5, 8.5]);
     b.add_group(g.finish());
     b.create_dataset("refs")
         .with_path_references(&["grp/inner"]);
@@ -397,7 +404,7 @@ fn userblock_reference_to_an_object_the_same_commit_places() {
     let path = temp::temp_path("hdf5_pure_ub_fu_ref_same_commit.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
-    b.create_dataset("alpha").with_f64_data(&[1.0, 2.0]);
+    b.create_dataset("alpha").with_data::<f64>(&[1.0, 2.0]);
     let userblock = userblock::write(&path, b, UB, MARKER);
 
     {
@@ -405,7 +412,7 @@ fn userblock_reference_to_an_object_the_same_commit_places() {
         s.root().create_group("g").unwrap();
         s.root()
             .create_dataset("g/inner", |b| {
-                b.with_i32_data(&[7, 8, 9]);
+                b.with_data::<i32>(&[7, 8, 9]);
             })
             .unwrap();
         s.root()
@@ -431,7 +438,7 @@ fn userblock_reference_to_an_object_the_same_commit_places() {
     );
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     match &targets[0] {
-        hdf5_pure::Object::Dataset(ds) => assert_eq!(ds.read_i32().unwrap(), vec![7, 8, 9]),
+        hdf5_pure::Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![7, 8, 9]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
     drop(file);

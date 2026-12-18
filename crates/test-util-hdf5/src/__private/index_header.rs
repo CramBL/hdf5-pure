@@ -33,7 +33,7 @@ use test_util::object_header::v2;
 ///
 /// let mut builder = FileBuilder::new();
 /// builder.create_dataset("d")
-///     .with_i32_data(&[])
+///     .with_data::<i32>(&[])
 ///     .with_shape(&[0])
 ///     .with_chunks(&[4])
 ///     .with_maxshape(&[MaxExtent::unlimited()]);
@@ -42,7 +42,7 @@ use test_util::object_header::v2;
 /// __private::clear_index_header(&mut image);
 /// assert_ne!(image, original);
 /// let file = File::from_bytes(image)?;
-/// assert_eq!(file.dataset("d")?.read_i32()?, Vec::<i32>::new());
+/// assert_eq!(file.dataset("d")?.read::<i32>()?, Vec::<i32>::new());
 /// # Ok::<(), hdf5_pure_engine::Error>(())
 /// ```
 ///

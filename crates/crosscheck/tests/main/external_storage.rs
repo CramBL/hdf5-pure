@@ -119,7 +119,7 @@ fn every_read_path_refuses_external_data_storage() {
     let f = File::from_bytes(std::fs::read(&src).unwrap()).unwrap();
     let d = f.dataset("d").unwrap();
     refusal("read_raw", d.read_raw().unwrap_err());
-    refusal("read_i32", d.read_i32().unwrap_err());
+    refusal("read_i32", d.read::<i32>().unwrap_err());
     refusal("read_raw_rows", d.read_raw_rows(0..4).unwrap_err());
     drop(f);
 
@@ -127,7 +127,7 @@ fn every_read_path_refuses_external_data_storage() {
     let s = File::open(&src).unwrap();
     refusal(
         "streaming read_i32",
-        s.dataset("d").unwrap().read_i32().unwrap_err(),
+        s.dataset("d").unwrap().read::<i32>().unwrap_err(),
     );
 }
 
@@ -172,7 +172,7 @@ fn no_write_reaches_an_external_dataset() {
         f.dataset("d")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&[100i32; N]);
+                b.with_data::<i32>(&[100i32; N]);
             })
             .unwrap_err(),
     );
@@ -180,7 +180,7 @@ fn no_write_reaches_an_external_dataset() {
         f.dataset("d")
             .unwrap()
             .append_staged(|b| {
-                b.append_i32(&[100]);
+                b.append::<i32>(&[100]);
             })
             .unwrap_err(),
     );
@@ -228,13 +228,16 @@ fn no_write_reaches_an_external_dataset() {
     f.root().delete("d").unwrap();
     f.root()
         .create_dataset("d", |b| {
-            b.with_i32_data(&[7i32; N]);
+            b.with_data::<i32>(&[7i32; N]);
         })
         .unwrap();
     f.commit().unwrap();
     drop(f);
     let r = File::open(&src).unwrap();
-    assert_eq!(r.dataset("d").unwrap().read_i32().unwrap(), vec![7i32; N]);
+    assert_eq!(
+        r.dataset("d").unwrap().read::<i32>().unwrap(),
+        vec![7i32; N]
+    );
 }
 
 #[test]
@@ -265,7 +268,7 @@ fn copy_refuses_an_external_dataset_by_name() {
     let dst = dir.path().join("dst.h5");
     {
         let mut b = hdf5_pure::FileBuilder::new();
-        b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+        b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
         b.write(&dst).unwrap();
     }
     let source = File::open(&src).unwrap();
@@ -277,7 +280,7 @@ fn copy_refuses_an_external_dataset_by_name() {
     let after = File::open(&dst).unwrap();
     assertion::path_not_found(after.dataset("d_copy").unwrap_err(), "d_copy");
     assert_eq!(
-        after.dataset("keep").unwrap().read_i32().unwrap(),
+        after.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3],
         "the refused commit left the destination's own data alone"
     );

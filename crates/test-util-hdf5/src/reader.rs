@@ -57,7 +57,7 @@ impl ReadBackend {
     /// ] {
     ///     let file = backend.open_with_options(&path, properties)?;
     ///     assert_eq!(file.access_properties(), properties);
-    ///     assert_eq!(file.dataset("data")?.read_f64()?, [1.0, 2.0, 3.0]);
+    ///     assert_eq!(file.dataset("data")?.read::<f64>()?, [1.0, 2.0, 3.0]);
     ///     file.close()?;
     /// }
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -96,7 +96,7 @@ impl ReadBackend {
     /// use test_util_hdf5::reader::ReadBackend;
     ///
     /// let file = ReadBackend::Streaming.open_image(test_util::legacy::simple_dataset())?;
-    /// assert_eq!(file.dataset("data")?.read_f64()?, [1.0, 2.0, 3.0]);
+    /// assert_eq!(file.dataset("data")?.read::<f64>()?, [1.0, 2.0, 3.0]);
     /// file.close()?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -235,7 +235,7 @@ mod tests {
             .open_image_in(parent.path(), image.clone(), FileAccessProperties::new())
             .unwrap();
         assert_eq!(
-            file.dataset("data").unwrap().read_f64().unwrap(),
+            file.dataset("data").unwrap().read::<f64>().unwrap(),
             [1.0, 2.0, 3.0]
         );
         assert_eq!(stored_images(parent.path()), vec![vec![image]; files]);

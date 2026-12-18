@@ -135,7 +135,9 @@ fn dense_metadata_copies_and_heaps_preserve_native_values_and_widths(
     );
     let mut source = FileBuilder::new();
     source.with_offset_width(offsets).with_length_width(lengths);
-    source.create_dataset("source").with_i32_data(&[19, 23, 29]);
+    source
+        .create_dataset("source")
+        .with_data::<i32>(&[19, 23, 29]);
     source.write(&source_path).unwrap();
     let source = File::open(&source_path).unwrap();
     let access = FileAccessProperties::new()
@@ -145,7 +147,7 @@ fn dense_metadata_copies_and_heaps_preserve_native_values_and_widths(
     for value in 0_u32..9 {
         group
             .create_dataset(&format!("child_{value}"), |dataset| {
-                dataset.with_u32_data(&[value; 3]);
+                dataset.with_data::<u32>(&[value; 3]);
             })
             .unwrap();
         group
@@ -254,7 +256,10 @@ fn dense_metadata_copies_and_heaps_preserve_native_values_and_widths(
             .collect::<BTreeMap<_, _>>(),
         BTreeMap::from([("number_0".into(), AttrValue::U32(0))])
     );
-    assert_eq!(file.dataset("copied").unwrap().read_u32().unwrap(), [0; 3]);
+    assert_eq!(
+        file.dataset("copied").unwrap().read::<u32>().unwrap(),
+        [0; 3]
+    );
     assert_eq!(
         file.dataset("strings").unwrap().read_string().unwrap(),
         ["delta", "ε", ""]
@@ -292,7 +297,7 @@ fn dense_metadata_copies_and_heaps_preserve_native_values_and_widths(
     assert!(reclaimed.free_bytes() > 0);
     file.root()
         .create_dataset("replacement", |dataset| {
-            dataset.with_u32_data(&[31; 3]);
+            dataset.with_data::<u32>(&[31; 3]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -455,7 +460,7 @@ fn nonpersistent_page_and_userblock_preserve_narrow_native_values_and_domains(
             .set_attr("counter", AttrValue::U32(cycle))
             .unwrap();
         file.commit().unwrap();
-        assert_eq!(target.read_i32().unwrap(), (0..end).collect::<Vec<_>>());
+        assert_eq!(target.read::<i32>().unwrap(), (0..end).collect::<Vec<_>>());
         assert_eq!(file.superblock().base_address().get(), base);
         assert_eq!(file.superblock().offset_size(), offsets);
         assert_eq!(file.superblock().length_size(), lengths);
@@ -541,7 +546,7 @@ fn failed_narrow_commits_keep_the_published_root_and_live_values(
     edited
         .root()
         .create_dataset("pending", |dataset| {
-            dataset.with_u32_data(&[13, 17]);
+            dataset.with_data::<u32>(&[13, 17]);
         })
         .unwrap();
     edited
@@ -575,9 +580,12 @@ fn failed_narrow_commits_keep_the_published_root_and_live_values(
     assert_eq!(failed[0].1, 3);
     assert!(failed[0].0 > 3);
     assert_eq!(edited.superblock().root_group_address(), root);
-    assert_eq!(edited.dataset("series").unwrap().read_i32().unwrap(), [0]);
     assert_eq!(
-        edited.dataset("shared").unwrap().read_i32().unwrap(),
+        edited.dataset("series").unwrap().read::<i32>().unwrap(),
+        [0]
+    );
+    assert_eq!(
+        edited.dataset("shared").unwrap().read::<i32>().unwrap(),
         [7, 11]
     );
     drop(edited);
@@ -665,7 +673,10 @@ fn legacy_reference_copy(widths: FormatWidths, site: ReferenceSite) {
     edited.copy("target", "copied").unwrap();
     if offsets == OffsetWidth::Eight {
         edited.commit().unwrap();
-        assert_eq!(edited.dataset("copied").unwrap().read_u32().unwrap(), [7]);
+        assert_eq!(
+            edited.dataset("copied").unwrap().read::<u32>().unwrap(),
+            [7]
+        );
         edited.close().unwrap();
     } else {
         let error = edited.commit().unwrap_err();
@@ -761,7 +772,7 @@ fn version_two_files_preserve_independent_widths_during_public_edits(
                 .with_offset_width(offsets)
                 .with_length_width(lengths)
                 .with_libver_bounds(LibVer::V18, LibVer::V18);
-            builder.create_dataset("kept").with_i32_data(&[7, 11]);
+            builder.create_dataset("kept").with_data::<i32>(&[7, 11]);
             builder.write(&path).unwrap();
         }
     }
@@ -770,7 +781,7 @@ fn version_two_files_preserve_independent_widths_during_public_edits(
     edited
         .root()
         .create_dataset("added", |dataset| {
-            dataset.with_i32_data(&[13, 17]);
+            dataset.with_data::<i32>(&[13, 17]);
         })
         .unwrap();
     edited
@@ -778,9 +789,12 @@ fn version_two_files_preserve_independent_widths_during_public_edits(
         .set_attr("counter", AttrValue::U32(19))
         .unwrap();
     edited.commit().unwrap();
-    assert_eq!(edited.dataset("kept").unwrap().read_i32().unwrap(), [7, 11]);
     assert_eq!(
-        edited.dataset("added").unwrap().read_i32().unwrap(),
+        edited.dataset("kept").unwrap().read::<i32>().unwrap(),
+        [7, 11]
+    );
+    assert_eq!(
+        edited.dataset("added").unwrap().read::<i32>().unwrap(),
         [13, 17]
     );
     edited.close().unwrap();
@@ -939,13 +953,17 @@ fn numeric_lifecycle(
             .unwrap();
         edited.commit().unwrap();
         let expected = (0..end).collect::<Vec<i32>>();
-        assert_eq!(series.read_i32().unwrap(), expected);
+        assert_eq!(series.read::<i32>().unwrap(), expected);
         assert_eq!(
-            edited.dataset("shared").unwrap().read_i32().unwrap(),
+            edited.dataset("shared").unwrap().read::<i32>().unwrap(),
             [7, 11]
         );
         assert_eq!(
-            edited.dataset("shared_alias").unwrap().read_i32().unwrap(),
+            edited
+                .dataset("shared_alias")
+                .unwrap()
+                .read::<i32>()
+                .unwrap(),
             [7, 11]
         );
         let stats = edited.reusable_space_stats().unwrap();
@@ -1105,13 +1123,13 @@ fn create_with_base(
                 .with_userblock(userblock);
             let series = builder.create_dataset("series");
             series
-                .with_i32_data(&[0])
+                .with_data::<i32>(&[0])
                 .with_maxshape(&[index.maximum()])
                 .with_chunks(&[4]);
             if filtered {
                 series.with_deflate(DeflateLevel::One);
             }
-            builder.create_dataset("shared").with_i32_data(&[7, 11]);
+            builder.create_dataset("shared").with_data::<i32>(&[7, 11]);
             builder.create_group_with("g", |_| Ok(())).unwrap();
             builder.write(path).unwrap();
         }

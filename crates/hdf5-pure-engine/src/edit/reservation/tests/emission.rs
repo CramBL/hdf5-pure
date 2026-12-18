@@ -228,7 +228,7 @@ fn persistent_stream_failures_restore_prior_root_allocator_and_eof(
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
         managed.with_persistence(true)
     }));
-    builder.create_dataset("live").with_i32_data(&[2, 3, 5]);
+    builder.create_dataset("live").with_data::<i32>(&[2, 3, 5]);
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);
     let before = engine.disk_bytes().unwrap();
@@ -298,7 +298,10 @@ fn persistent_stream_failures_restore_prior_root_allocator_and_eof(
     );
     drop(engine);
     let file = crate::File::open(&path).unwrap();
-    assert_eq!(file.dataset("live").unwrap().read_i32().unwrap(), [2, 3, 5]);
+    assert_eq!(
+        file.dataset("live").unwrap().read::<i32>().unwrap(),
+        [2, 3, 5]
+    );
     drop(file);
 }
 

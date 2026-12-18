@@ -68,7 +68,7 @@ fn a_replacement_reuses_a_deleted_extent_only_where_a_free_space_manager_tracks_
     file.commit().unwrap();
     file.root()
         .create_dataset("d", |b| {
-            b.with_i32_data(&[4; 400]);
+            b.with_data::<i32>(&[4; 400]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -153,7 +153,7 @@ fn persisted_free_space_is_not_reused_under_a_strategy_without_a_free_space_mana
         let file = File::open_rw(&path).unwrap();
         file.root()
             .create_dataset("d", |b| {
-                b.with_i32_data(&[4; 300]);
+                b.with_data::<i32>(&[4; 300]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -245,7 +245,7 @@ fn editing_a_non_persisting_version_0_file_reuses_a_deleted_extent() {
     file.commit().unwrap();
     file.root()
         .create_dataset("d", |b| {
-            b.with_i32_data(&[4; 300]);
+            b.with_data::<i32>(&[4; 300]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -257,7 +257,10 @@ fn editing_a_non_persisting_version_0_file_reuses_a_deleted_extent() {
     );
     drop(file);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), vec![4; 300]);
+    assert_eq!(
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
+        vec![4; 300]
+    );
     assert_eq!(
         file.file_space_info().unwrap(),
         Some(
@@ -324,16 +327,16 @@ fn a_sub_threshold_extent_is_tracked_only_beside_a_tracked_extent(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("strategy.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("a").with_i32_data(&[1; 100]);
+    b.create_dataset("a").with_data::<i32>(&[1; 100]);
     b.create_dataset("b")
-        .with_i32_data(&[2; THRESHOLD_ELEMENTS]);
+        .with_data::<i32>(&[2; THRESHOLD_ELEMENTS]);
     b.create_dataset("c")
-        .with_i32_data(&[3; SUB_THRESHOLD_ELEMENTS]);
+        .with_data::<i32>(&[3; SUB_THRESHOLD_ELEMENTS]);
     b.create_dataset("e")
-        .with_i32_data(&[4; NEAR_THRESHOLD_ELEMENTS]);
+        .with_data::<i32>(&[4; NEAR_THRESHOLD_ELEMENTS]);
     b.create_dataset("g")
-        .with_i32_data(&[5; THRESHOLD_ELEMENTS]);
-    b.create_dataset("f").with_i32_data(&[6; 100]);
+        .with_data::<i32>(&[5; THRESHOLD_ELEMENTS]);
+    b.create_dataset("f").with_data::<i32>(&[6; 100]);
     b.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
             .with_persistence(persist)
@@ -410,10 +413,10 @@ fn sub_threshold_extents_that_end_the_file_are_given_back_in_one_commit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("strategy.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("a").with_i32_data(&[1; 100]);
+    b.create_dataset("a").with_data::<i32>(&[1; 100]);
     b.create_dataset("b")
-        .with_i32_data(&[2; THRESHOLD_ELEMENTS]);
-    b.create_dataset("c").with_i32_data(&[3; 100]);
+        .with_data::<i32>(&[2; THRESHOLD_ELEMENTS]);
+    b.create_dataset("c").with_data::<i32>(&[3; 100]);
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_threshold(THRESHOLD));
     b.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
@@ -421,7 +424,7 @@ fn sub_threshold_extents_that_end_the_file_are_given_back_in_one_commit() {
     file.commit().unwrap();
     file.root()
         .create_dataset("w", |b| {
-            b.with_i32_data(&[8; 700]);
+            b.with_data::<i32>(&[8; 700]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -437,7 +440,7 @@ fn sub_threshold_extents_that_end_the_file_are_given_back_in_one_commit() {
     for path in ["x", "y"] {
         file.root()
             .create_dataset(path, |b| {
-                b.with_i32_data(&[7; NEAR_THRESHOLD_ELEMENTS]);
+                b.with_data::<i32>(&[7; NEAR_THRESHOLD_ELEMENTS]);
             })
             .unwrap();
     }
@@ -464,9 +467,9 @@ fn sub_threshold_extents_that_end_the_file_are_given_back_in_one_commit() {
     let file = File::open(&path).unwrap();
     assert_eq!(file.file_size(), retained_end);
     assert_eq!(file.root().datasets().unwrap(), ["a", "c", "w"]);
-    assert_eq!(file.dataset("a").unwrap().read_i32().unwrap(), [1; 100]);
-    assert_eq!(file.dataset("c").unwrap().read_i32().unwrap(), [3; 100]);
-    assert_eq!(file.dataset("w").unwrap().read_i32().unwrap(), [8; 700]);
+    assert_eq!(file.dataset("a").unwrap().read::<i32>().unwrap(), [1; 100]);
+    assert_eq!(file.dataset("c").unwrap().read::<i32>().unwrap(), [3; 100]);
+    assert_eq!(file.dataset("w").unwrap().read::<i32>().unwrap(), [8; 700]);
 }
 
 const UNKNOWN_VERSION: u8 = 0xff;

@@ -55,12 +55,12 @@ fn libhdf5_superblock_retains_stored_addresses_across_open_and_edit(
         let file = File::open_rw(&path).unwrap();
         let root = file.root();
         root.create_dataset("added", |builder| {
-            builder.with_i32_data(&[7, 8, 9]);
+            builder.with_data::<i32>(&[7, 8, 9]);
         })
         .unwrap();
         file.commit().unwrap();
         assert_eq!(
-            root.dataset("added").unwrap().read_i32().unwrap(),
+            root.dataset("added").unwrap().read::<i32>().unwrap(),
             [7, 8, 9]
         );
     }
@@ -92,7 +92,7 @@ fn assert_reader(file: &File, encoded: &[u8]) {
     );
     assert_eq!(file.root().groups().unwrap(), ["outer"]);
     assert_eq!(
-        file.root().dataset("child").unwrap().read_i32().unwrap(),
+        file.root().dataset("child").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
     assert_eq!(
@@ -100,7 +100,7 @@ fn assert_reader(file: &File, encoded: &[u8]) {
             .unwrap()
             .dataset("inner/data")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [4, 5, 6]
     );
@@ -110,7 +110,7 @@ fn assert_reader(file: &File, encoded: &[u8]) {
             .unwrap()
             .dataset("data")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [4, 5, 6]
     );

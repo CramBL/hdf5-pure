@@ -69,7 +69,7 @@ fn a_group_copy_keeps_its_soft_and_external_links(
         ("g_copy/λ", vec![5]),
     ] {
         assert_eq!(
-            file.dataset(path).unwrap().read_i32().unwrap(),
+            file.dataset(path).unwrap().read::<i32>().unwrap(),
             expected,
             "{path}"
         );

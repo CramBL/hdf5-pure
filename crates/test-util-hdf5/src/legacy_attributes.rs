@@ -102,7 +102,7 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
                 data.datatype().unwrap(),
                 Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(byte_order))
             );
-            assert_eq!(data.read_f64().unwrap(), [1.0, 2.0, 3.0]);
+            assert_eq!(data.read::<f64>().unwrap(), [1.0, 2.0, 3.0]);
             assert_contiguous(&data.layout().unwrap(), 24);
             assert_attributes(
                 data.attrs().unwrap(),

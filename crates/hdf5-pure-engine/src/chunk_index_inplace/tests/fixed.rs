@@ -39,7 +39,7 @@ fn fixed_array_appends_preserve_finite_values_and_widths(
     let initial = if empty { &[][..] } else { &[0][..] };
     let dataset = builder
         .create_dataset("d")
-        .with_i32_data(initial)
+        .with_data::<i32>(initial)
         .with_shape(&[initial.len().to_u64()])
         .with_maxshape(&[MaxExtent::fixed(16).unwrap()])
         .with_chunks(&[4]);
@@ -54,7 +54,7 @@ fn fixed_array_appends_preserve_finite_values_and_widths(
     append(&mut store, &mut state, &[6, 7, 8]);
     let file = File::from_bytes(store.data).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..9).collect::<Vec<_>>()
     );
     assert_eq!(file.superblock().offset_size(), offsets);
@@ -164,7 +164,7 @@ fn fixed_array_initializes_page_bits_in_one_bounded_batch(#[case] pages: usize) 
     );
     let file = File::from_bytes(store.data).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         [0; 3].into_iter().chain(values).collect::<Vec<_>>()
     );
     file.close().unwrap();
@@ -177,7 +177,7 @@ fn public_fixed_array_appends_use_the_session_store() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("d")
-        .with_i32_data(&[0])
+        .with_data::<i32>(&[0])
         .with_maxshape(&[MaxExtent::fixed(16).unwrap()])
         .with_chunks(&[4]);
     builder.write(&path).unwrap();
@@ -185,12 +185,12 @@ fn public_fixed_array_appends_use_the_session_store() {
     let mut dataset = file.dataset("d").unwrap();
     dataset.append(&[1_i32, 2, 3, 4, 5]).unwrap();
     dataset.append(&[6_i32, 7, 8]).unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), (0..9).collect::<Vec<_>>());
+    assert_eq!(dataset.read::<i32>().unwrap(), (0..9).collect::<Vec<_>>());
     drop(dataset);
     file.close().unwrap();
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..9).collect::<Vec<_>>()
     );
     file.close().unwrap();
@@ -277,7 +277,7 @@ fn fixed_array_barrier_failures_preserve_live_allocations(#[case] barrier: usize
     );
     let file = File::from_bytes(store.data).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         if barrier == 4 {
             vec![0, 1, 2, 3, 4]
         } else {
@@ -344,12 +344,12 @@ fn hidden_fixed_array_records_require_exclusive_ownership(#[case] overlap: Hidde
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("d")
-        .with_i32_data(&[0])
+        .with_data::<i32>(&[0])
         .with_maxshape(&[MaxExtent::fixed(12).unwrap()])
         .with_chunks(&[4]);
     builder
         .create_dataset("other")
-        .with_i32_data(&[7, 8, 9, 10]);
+        .with_data::<i32>(&[7, 8, 9, 10]);
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
     let header = header(&store);
     let block = header.data_block().unwrap();
@@ -422,7 +422,7 @@ fn hidden_fixed_array_records_require_exclusive_ownership(#[case] overlap: Hidde
     let start = block.range().start().get().to_usize().unwrap();
     store.data[start..start + replacement.len()].copy_from_slice(&replacement);
     let file = File::from_bytes(store.data.clone()).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [0]);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [0]);
     file.close().unwrap();
     let before = store.data;
     let directory = tempfile::tempdir().unwrap();
@@ -442,9 +442,9 @@ fn hidden_fixed_array_records_require_exclusive_ownership(#[case] overlap: Hidde
     file.close().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), before);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [0]);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [0]);
     assert_eq!(
-        file.dataset("other").unwrap().read_i32().unwrap(),
+        file.dataset("other").unwrap().read::<i32>().unwrap(),
         [7, 8, 9, 10]
     );
     file.close().unwrap();
@@ -772,7 +772,10 @@ fn fixed_array_address_overflow_preserves_published_storage() {
     assert_eq!(*store.allocations.borrow(), []);
     assert_eq!(store.retired, []);
     let file = File::from_bytes(store.data).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [0_i32; 0]);
+    assert_eq!(
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
+        [0_i32; 0]
+    );
     file.close().unwrap();
 }
 
@@ -834,7 +837,7 @@ fn fixture_with_geometry(
         .with_length_width(widths.lengths);
     let dataset = builder
         .create_dataset("d")
-        .with_i32_data(values)
+        .with_data::<i32>(values)
         .with_shape(&[values.len().to_u64()])
         .with_maxshape(&[MaxExtent::fixed(maximum).unwrap()])
         .with_chunks(&[4]);

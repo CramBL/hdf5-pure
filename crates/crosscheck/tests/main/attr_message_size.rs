@@ -19,7 +19,7 @@ use test_util::fractal_heap;
 fn stores_i64_attr_compactly(n: usize) -> bool {
     let mut builder = FileBuilder::new();
     builder.set_attr("probe", AttrValue::I64Array(vec![0; n]));
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     let bytes = builder.finish().expect("every size is writable");
     !fractal_heap::has_fractal_heap(&bytes)
 }
@@ -55,7 +55,7 @@ fn c_reads_the_largest_accepted_root_attribute() {
 
     let mut builder = FileBuilder::new();
     builder.set_attr("labels", AttrValue::I64Array(values.clone()));
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -79,7 +79,7 @@ fn c_reads_one_element_past_the_compact_boundary() {
 
     let mut builder = FileBuilder::new();
     builder.set_attr("labels", AttrValue::I64Array(values.clone()));
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     assert!(
@@ -102,7 +102,7 @@ fn c_reads_the_largest_accepted_dataset_attribute() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("x")
-        .with_f64_data(&[1.0])
+        .with_data::<f64>(&[1.0])
         .set_attr("labels", AttrValue::I64Array(values.clone()));
     builder.write(&path).unwrap();
 

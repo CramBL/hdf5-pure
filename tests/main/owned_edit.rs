@@ -19,12 +19,12 @@ fn write_overwrites_values_after_commit() {
     }
     // Staged: not visible until commit.
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     file.commit().unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30]
     );
 }
@@ -108,12 +108,12 @@ fn create_dataset_and_read_back() {
     let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("new", |b| {
-            b.with_i32_data(&[7, 8, 9]).with_shape(&[3]);
+            b.with_data::<i32>(&[7, 8, 9]).with_shape(&[3]);
         })
         .unwrap();
     file.commit().unwrap();
     assert_eq!(
-        file.dataset("new").unwrap().read_i32().unwrap(),
+        file.dataset("new").unwrap().read::<i32>().unwrap(),
         vec![7, 8, 9]
     );
 }
@@ -125,13 +125,13 @@ fn create_file_and_build_through_handles() {
     let file = File::create(&path).unwrap();
     file.root()
         .create_dataset("d", |b| {
-            b.with_i32_data(&[1, 2, 3]).with_shape(&[3]);
+            b.with_data::<i32>(&[1, 2, 3]).with_shape(&[3]);
         })
         .unwrap();
     file.root().create_group("grp").unwrap();
     file.commit().unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     assert_eq!(
@@ -141,7 +141,10 @@ fn create_file_and_build_through_handles() {
     // Reopen read-only to confirm it persisted as a valid file.
     drop(file);
     let ro = File::open(&path).unwrap();
-    assert_eq!(ro.dataset("d").unwrap().read_i32().unwrap(), vec![1, 2, 3]);
+    assert_eq!(
+        ro.dataset("d").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3]
+    );
 }
 
 #[test]
@@ -153,12 +156,12 @@ fn copy_dataset_within_file() {
     file.copy("d", "d_copy").unwrap();
     file.commit().unwrap();
     assert_eq!(
-        file.dataset("d_copy").unwrap().read_i32().unwrap(),
+        file.dataset("d_copy").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     // Original is untouched.
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
 }

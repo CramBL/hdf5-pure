@@ -53,7 +53,7 @@ pub fn set_string_attrs(
         expected.push(("g", format!("a{i}"), value));
     }
     let dataset = group.create_dataset("d");
-    dataset.with_f64_data(&[1.0]);
+    dataset.with_data::<f64>(&[1.0]);
     for i in 0..per_object {
         let value = values();
         dataset.set_attr(
@@ -72,7 +72,7 @@ pub fn write_i32_dataset(path: &Path, dataset_name: &str, data: &[i32]) {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset(dataset_name)
-        .with_i32_data(data)
+        .with_data::<i32>(data)
         .with_shape(&[data.len() as u64]);
     builder
         .write(path)

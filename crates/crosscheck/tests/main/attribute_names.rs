@@ -146,7 +146,7 @@ fn staged_attribute_names_declare_encoding_independently_of_value_type(
         committed,
         dense,
     );
-    let dataset = builder.create_dataset("data").with_i32_data(&[1]);
+    let dataset = builder.create_dataset("data").with_data::<i32>(&[1]);
     stage_encoded_attributes(
         |name, value, committed| {
             if committed {
@@ -359,7 +359,7 @@ fn stage_encoded_attributes(
 fn write_pure(path: &Path, name: &str, dense: bool) {
     let mut builder = FileBuilder::new();
     stage_attributes(|name, value| builder.set_attr(name, value), name, dense);
-    let dataset = builder.create_dataset("data").with_i32_data(&[1]);
+    let dataset = builder.create_dataset("data").with_data::<i32>(&[1]);
     stage_attributes(
         |name, value| {
             dataset.set_attr(name, value);

@@ -374,7 +374,7 @@ fn extensible_array_emission_keeps_one_block_buffer(#[case] count: usize) {
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::MIN),
     );
-    builder.create_dataset("d").with_i32_data(&[1; 16]);
+    builder.create_dataset("d").with_data::<i32>(&[1; 16]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_rw(
         &path,
@@ -517,11 +517,11 @@ fn failed_staged_array_writes_restore_reusable_state_and_predecessor_values(#[ca
     );
     builder
         .create_dataset("d")
-        .with_i32_data(&[1; 16])
+        .with_data::<i32>(&[1; 16])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[16]);
-    builder.create_dataset("hole").with_i32_data(&[7; 1_024]);
-    builder.create_dataset("ceiling").with_i32_data(&[9; 16]);
+    builder.create_dataset("hole").with_data::<i32>(&[7; 1_024]);
+    builder.create_dataset("ceiling").with_data::<i32>(&[9; 16]);
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);
     engine.sync_policy = SyncPolicy::OnClose;
@@ -542,7 +542,7 @@ fn failed_staged_array_writes_restore_reusable_state_and_predecessor_values(#[ca
             .any(|extent| extent.len() >= ByteLength::new(64))
     );
     let mut append = AppendBuilder::new();
-    append.append_i32(&[2; 16]);
+    append.append::<i32>(&[2; 16]);
     engine
         .stage_dataset_append(&ObjectPathBuf::parse("d"), append)
         .unwrap();
@@ -603,9 +603,9 @@ fn failed_staged_array_writes_restore_reusable_state_and_predecessor_values(#[ca
     );
     drop(engine);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [1; 16]);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [1; 16]);
     assert_eq!(
-        file.dataset("ceiling").unwrap().read_i32().unwrap(),
+        file.dataset("ceiling").unwrap().read::<i32>().unwrap(),
         [9; 16]
     );
     file.close().unwrap();
@@ -631,7 +631,7 @@ fn engine(page: u64, base: u64) -> (tempfile::TempDir, WriteEngine) {
             .with_threshold(1)
             .with_page_size(FileSpacePageSize::try_from(page).unwrap()),
     );
-    builder.create_dataset("d").with_i32_data(&[1; 16]);
+    builder.create_dataset("d").with_data::<i32>(&[1; 16]);
     builder.write(&path).unwrap();
     (directory, edit_test_util::open_engine(&path))
 }

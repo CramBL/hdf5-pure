@@ -318,7 +318,7 @@ fn a_dataset_inside_one_partial_chunk_stores_it_raw_under_the_flag_and_a_single_
     let mut values = vec![1, 2, 3];
     writer.create(&path, "d", |builder| {
         builder
-            .with_i32_data(&values)
+            .with_data::<i32>(&values)
             .with_create_properties(fixture.create_properties());
     });
 
@@ -605,7 +605,7 @@ fn reencode_lossy_tail(path: &Path, reference: &Path, values: &[f64], staged: bo
         if staged {
             dataset
                 .append_staged_with_options(options, |builder| {
-                    builder.append_f64(values);
+                    builder.append::<f64>(values);
                 })
                 .unwrap();
             file.commit().unwrap();
@@ -644,7 +644,7 @@ fn append_lossy_tail(path: &Path, values: &[f64], staged: bool) {
     let mut ds = file.dataset("d").unwrap();
     if staged {
         ds.append_staged(|builder| {
-            builder.append_f64(values);
+            builder.append::<f64>(values);
         })
         .unwrap();
         file.commit().unwrap();
@@ -1375,7 +1375,7 @@ impl ChunkedFixture<'_> {
     fn pure_create(self, writer: DatasetWriter, path: &Path, data: &[i32]) {
         writer.create(path, "d", |builder| {
             builder
-                .with_i32_data(data)
+                .with_data::<i32>(data)
                 .with_shape(&self.dims())
                 .with_maxshape(&self.maxshape())
                 .with_create_properties(self.create_properties());
@@ -1500,7 +1500,7 @@ impl ChunkedFixture<'_> {
         file.dataset("d")
             .unwrap()
             .write_staged(|builder| {
-                builder.with_i32_data(values).with_shape(&self.dims());
+                builder.with_data::<i32>(values).with_shape(&self.dims());
             })
             .unwrap();
         file.commit().unwrap();

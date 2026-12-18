@@ -96,7 +96,7 @@ fn empty_index_source_output_reads_back_datasets_and_extensible_arrays(
             let dataset = file.dataset(&format!("d{index:04}")).unwrap();
             assert_eq!(dataset.shape().unwrap(), [0]);
             assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![2]));
-            assert_eq!(dataset.read_i32().unwrap(), Vec::<i32>::new());
+            assert_eq!(dataset.read::<i32>().unwrap(), Vec::<i32>::new());
             assert_eq!(dataset.chunks().unwrap(), []);
             assert_eq!(
                 dataset.attrs().unwrap()["index"],
@@ -200,7 +200,7 @@ fn array_descriptor_source_output_reads_back_chunked_dataset(
     let dataset = file.dataset("values").unwrap();
     assert_eq!(dataset.shape().unwrap(), [4]);
     assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![2]));
-    assert_eq!(dataset.read_i32().unwrap(), [1, 2, 3, 4]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3, 4]);
 }
 
 #[rstest]
@@ -241,7 +241,7 @@ fn multi_chunk_array_descriptor_source_reads_back_all_values(
     assert_eq!(dataset.shape().unwrap(), [(chunks * 128) as u64]);
     assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![128]));
     assert_eq!(
-        dataset.read_i32().unwrap(),
+        dataset.read::<i32>().unwrap(),
         (1..=chunks * 128)
             .map(|value| i32::try_from(value).unwrap())
             .collect::<Vec<_>>()
@@ -279,7 +279,7 @@ impl ObjectSource for EmptyTree {
         if *unallocated {
             builder.with_unallocated_storage(Datatype::i32(), &[0]);
         } else {
-            builder.with_i32_data(&[]).with_shape(&[0]);
+            builder.with_data::<i32>(&[]).with_shape(&[0]);
         }
         builder
             .with_chunks(&[2])
@@ -344,7 +344,7 @@ impl ObjectSource for ChunkSource {
                 .map(|value| i32::try_from(value).unwrap())
                 .collect();
             builder
-                .with_i32_data(&values)
+                .with_data::<i32>(&values)
                 .with_chunks(&[*chunk_elements as u64])
                 .with_fletcher32();
             if *unlimited {

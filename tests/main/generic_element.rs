@@ -164,8 +164,8 @@ fn converts_eight_bit_targets_like_numeric_reads(
     let dataset = file.dataset("values").unwrap();
     assert_eq!(u8::convert_raw(raw, &datatype).unwrap(), unsigned);
     assert_eq!(i8::convert_raw(raw, &datatype).unwrap(), signed_values);
-    assert_eq!(dataset.read_u8().unwrap(), unsigned);
-    assert_eq!(dataset.read_i8().unwrap(), signed_values);
+    assert_eq!(dataset.read::<u8>().unwrap(), unsigned);
+    assert_eq!(dataset.read::<i8>().unwrap(), signed_values);
 }
 
 #[rstest]

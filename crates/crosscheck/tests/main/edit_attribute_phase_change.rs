@@ -647,7 +647,7 @@ fn assert_reconstruction_policy(
                 .collect()
         );
         if matches!(owner, Owner::Dataset) {
-            assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [19]);
+            assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [19]);
         }
     }
     let native = libhdf5::File::open(path).unwrap();
@@ -1459,11 +1459,11 @@ fn assert_lifecycle_with_indices(
                 .collect()
         );
         assert_eq!(
-            file.dataset("payload").unwrap().read_i32().unwrap(),
+            file.dataset("payload").unwrap().read::<i32>().unwrap(),
             [7, 11]
         );
         if matches!(owner, Owner::Dataset) {
-            assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [19]);
+            assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [19]);
         }
         let mut live = storage::file_metadata_extents(&file, &bytes);
         identity = storage::root_object_address(&file, &bytes, "integer_type");

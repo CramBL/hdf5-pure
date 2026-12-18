@@ -37,7 +37,7 @@ fn batched_link_relocations_preserve_native_values_and_creation_metadata(
     group.delete(&format!("link_{:04}", count - 1)).unwrap();
     group
         .create_dataset("added", |dataset| {
-            dataset.with_i32_data(&[71, 73]);
+            dataset.with_data::<i32>(&[71, 73]);
         })
         .unwrap();
     group
@@ -89,7 +89,7 @@ fn batched_link_relocations_preserve_native_values_and_creation_metadata(
             .dataset(&format!("link_{index:04}"))
             .unwrap();
         assert_eq!(
-            dataset.read_i32().unwrap(),
+            dataset.read::<i32>().unwrap(),
             [i32::try_from(index).unwrap(), 42]
         );
         assert_eq!(
@@ -103,7 +103,7 @@ fn batched_link_relocations_preserve_native_values_and_creation_metadata(
             .unwrap()
             .dataset("added")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [71, 73]
     );

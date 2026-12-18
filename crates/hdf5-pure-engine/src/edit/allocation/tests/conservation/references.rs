@@ -1429,11 +1429,11 @@ fn append(engine: &mut WriteEngine) -> Result<(), Error> {
 fn append_from(engine: &mut WriteEngine, start: usize) -> Result<(), Error> {
     if start == 0 {
         let mut append = AppendBuilder::new();
-        append.append_i32(&values()[..CHUNK]);
+        append.append::<i32>(&values()[..CHUNK]);
         engine.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &append)?;
     }
     let mut append = AppendBuilder::new();
-    append.append_i32(&values()[start.max(CHUNK)..]);
+    append.append::<i32>(&values()[start.max(CHUNK)..]);
     engine.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &append)
 }
 
@@ -1444,7 +1444,7 @@ fn values() -> Vec<i32> {
 fn inspect(path: &Path, image: &[u8], expected: &[i32]) {
     assert_eq!(fs::read(path).unwrap(), image);
     let file = File::open(path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), expected);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), expected);
     file.persisted_free_sections().unwrap();
     drop(file);
     assert_eq!(fs::read(path).unwrap(), image);

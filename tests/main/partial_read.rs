@@ -66,8 +66,6 @@ fn windows(n0: u64) -> Vec<(u64, u64)> {
         (n0.saturating_sub(1), 1.min(n0)),
         (n0 / 3, n0 / 3),
         (0, 0),
-        (n0, 5),                     // start past the end -> empty
-        (n0.saturating_sub(2), 100), // over-long -> clamps to the tail
     ];
     w.dedup();
     w
@@ -75,7 +73,7 @@ fn windows(n0: u64) -> Vec<(u64, u64)> {
 
 fn check_f64(file: &File, name: &str, row_elems: usize, extra: &[(u64, u64)]) {
     let ds = file.dataset(name).unwrap();
-    let full = ds.read_f64().unwrap();
+    let full = ds.read::<f64>().unwrap();
     let n0 = (full.len() / row_elems.max(1)) as u64;
 
     for (start, count) in windows(n0).into_iter().chain(extra.iter().copied()) {
@@ -84,18 +82,21 @@ fn check_f64(file: &File, name: &str, row_elems: usize, extra: &[(u64, u64)]) {
         let lo = clamped_start as usize * row_elems;
         let hi = lo + clamped_count as usize * row_elems;
 
-        let window = ds.read_f64_rows(start, count).unwrap();
+        let window = ds
+            .read_rows::<f64>(clamped_start..clamped_start + clamped_count)
+            .unwrap();
         assert_eq!(
             window,
             &full[lo..hi],
-            "{name}: read_f64_rows({start}, {count}) != full[{lo}..{hi}]"
+            "{name}: read_rows::<f64>({clamped_start}..{}) != full[{lo}..{hi}]",
+            clamped_start + clamped_count
         );
     }
 }
 
 fn check_u8(file: &File, name: &str, row_elems: usize, extra: &[(u64, u64)]) {
     let ds = file.dataset(name).unwrap();
-    let full = ds.read_u8().unwrap();
+    let full = ds.read::<u8>().unwrap();
     let n0 = (full.len() / row_elems.max(1)) as u64;
 
     for (start, count) in windows(n0).into_iter().chain(extra.iter().copied()) {
@@ -104,11 +105,14 @@ fn check_u8(file: &File, name: &str, row_elems: usize, extra: &[(u64, u64)]) {
         let lo = clamped_start as usize * row_elems;
         let hi = lo + clamped_count as usize * row_elems;
 
-        let window = ds.read_u8_rows(start, count).unwrap();
+        let window = ds
+            .read_rows::<u8>(clamped_start..clamped_start + clamped_count)
+            .unwrap();
         assert_eq!(
             window,
             &full[lo..hi],
-            "{name}: read_u8_rows({start}, {count}) != full[{lo}..{hi}]"
+            "{name}: read_rows::<u8>({clamped_start}..{}) != full[{lo}..{hi}]",
+            clamped_start + clamped_count
         );
     }
 }
@@ -118,7 +122,7 @@ fn contiguous_1d_f64() {
     let data: Vec<f64> = (0..100).map(|i| i as f64 * 1.5).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("x")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[100]);
     });
     check_f64(&buffered, "x", 1, &[]);
@@ -131,7 +135,7 @@ fn contiguous_2d_f64_preserves_inner_shape() {
     let data: Vec<f64> = (0..60).map(f64::from).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("m")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[20, 3]);
     });
     check_f64(&buffered, "m", 3, &[(5, 7), (0, 20)]);
@@ -144,7 +148,7 @@ fn chunked_1d_deflate_multi_chunk() {
     let data: Vec<f64> = (0..1000).map(|i| i as f64 * 0.25).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("c")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[1000])
             .with_chunks(&[64])
             .with_deflate(DeflateLevel::Four);
@@ -162,7 +166,7 @@ fn chunked_frame_per_chunk_4d_u8() {
     let data: Vec<u8> = (0..10 * 2 * 2 * 3).map(|i| (i % 251) as u8).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("frames")
-            .with_u8_data(&data)
+            .with_data::<u8>(&data)
             .with_shape(&[10, 2, 2, 3])
             .with_chunks(&[1, 2, 2, 3])
             .with_deflate(DeflateLevel::Four);
@@ -179,7 +183,7 @@ fn chunked_multi_row_chunk_partial_edges() {
     let data: Vec<f64> = (0..200).map(f64::from).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("d")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[50, 4])
             .with_chunks(&[8, 4])
             .with_deflate(DeflateLevel::Two);
@@ -197,7 +201,7 @@ fn inner_chunked_2d_grid_windows() {
     let data: Vec<f64> = (0..120).map(f64::from).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("t")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[20, 6])
             .with_chunks(&[4, 2]);
     });
@@ -215,7 +219,7 @@ fn inner_chunked_edge_overhang_deflate() {
     let data: Vec<f64> = (0..230).map(|i| f64::from(i) * 0.5 - 3.0).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("e")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[23, 10])
             .with_chunks(&[4, 3])
             .with_deflate(DeflateLevel::Four);
@@ -233,7 +237,7 @@ fn inner_chunked_4d_image_grid() {
     let data: Vec<u8> = (0..13 * 5 * 7 * 3).map(|i| (i % 251) as u8).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("img")
-            .with_u8_data(&data)
+            .with_data::<u8>(&data)
             .with_shape(&[13, 5, 7, 3])
             .with_chunks(&[4, 2, 3, 2])
             .with_deflate(DeflateLevel::Two);
@@ -246,13 +250,26 @@ fn inner_chunked_4d_image_grid() {
 #[test]
 fn scalar_0d_is_a_single_row() {
     let (buffered, streaming, _dir) = on_both_backends(|b| {
-        b.create_dataset("s").with_i64_data(&[42]).with_shape(&[]);
+        b.create_dataset("s")
+            .with_data::<i64>(&[42])
+            .with_shape(&[]);
     });
     for file in [&buffered, &streaming] {
         let ds = file.dataset("s").unwrap();
-        assert_eq!(ds.read_i64_rows(0, 1).unwrap(), vec![42]);
-        // Past the single row -> empty.
-        assert_eq!(ds.read_i64_rows(1, 1).unwrap(), Vec::<i64>::new());
+        assert_eq!(ds.read_rows::<i64>(0..1).unwrap(), vec![42]);
+        assert_eq!(ds.read_rows::<i64>(1..1).unwrap(), Vec::<i64>::new());
+        let Error::Format(err) = ds.read_rows::<i64>(1..2).unwrap_err() else {
+            panic!("expected FormatError::RegionOutOfBounds");
+        };
+        assert_eq!(
+            err,
+            FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 1,
+                count: 1,
+                extent: 1,
+            }
+        );
     }
 }
 
@@ -373,30 +390,31 @@ fn vlen_strings_multidim_window_slices_by_row() {
 fn typed_readers_match_whole_dataset() {
     // Spot-check several dtypes go through the same window path and decode right.
     let (buffered, streaming, _dir) = on_both_backends(|b| {
-        b.create_dataset("i32").with_i32_data(&[10, 20, 30, 40, 50]);
+        b.create_dataset("i32")
+            .with_data::<i32>(&[10, 20, 30, 40, 50]);
         b.create_dataset("u64")
-            .with_u64_data(&[1, 2, 3, 4])
+            .with_data::<u64>(&[1, 2, 3, 4])
             .with_chunks(&[2])
             .with_shape(&[4]);
-        b.create_dataset("f32").with_f32_data(&[1.5, 2.5, 3.5]);
+        b.create_dataset("f32").with_data::<f32>(&[1.5, 2.5, 3.5]);
     });
     for file in [&buffered, &streaming] {
         let i32s = file.dataset("i32").unwrap();
         assert_eq!(
-            i32s.read_i32_rows(1, 3).unwrap(),
-            &i32s.read_i32().unwrap()[1..4]
+            i32s.read_rows::<i32>(1..4).unwrap(),
+            &i32s.read::<i32>().unwrap()[1..4]
         );
 
         let u64s = file.dataset("u64").unwrap();
         assert_eq!(
-            u64s.read_u64_rows(1, 2).unwrap(),
-            &u64s.read_u64().unwrap()[1..3]
+            u64s.read_rows::<u64>(1..3).unwrap(),
+            &u64s.read::<u64>().unwrap()[1..3]
         );
 
         let f32s = file.dataset("f32").unwrap();
         assert_eq!(
-            f32s.read_f32_rows(0, 2).unwrap(),
-            &f32s.read_f32().unwrap()[0..2]
+            f32s.read_rows::<f32>(0..2).unwrap(),
+            &f32s.read::<f32>().unwrap()[0..2]
         );
     }
 }
@@ -408,7 +426,7 @@ fn read_raw_rows_matches_read_raw() {
     let data: Vec<f64> = (0..500).map(|i| i as f64 * -0.5).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("r")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[500])
             .with_chunks(&[100])
             .with_deflate(DeflateLevel::Six);
@@ -436,7 +454,7 @@ fn full_range_window_delegates_to_whole_read() {
     let data: Vec<f64> = (0..120).map(f64::from).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("t")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[20, 6])
             .with_chunks(&[4, 2]); // inner dim chunked
         b.create_dataset("labels")
@@ -447,8 +465,8 @@ fn full_range_window_delegates_to_whole_read() {
         let full = ds.read_raw().unwrap();
         assert_eq!(ds.read_raw_rows(0..20).unwrap(), full);
         assert_eq!(ds.read_raw_rows(..).unwrap(), full);
-        assert_eq!(ds.read_f64_rows(0, 20).unwrap(), data);
-        assert_eq!(ds.read_f64_rows(0, 21).unwrap(), data);
+        assert_eq!(ds.read_rows::<f64>(0..20).unwrap(), data);
+        assert_eq!(ds.read_rows::<f64>(..).unwrap(), data);
 
         let ds = file.dataset("labels").unwrap();
         let full = ds.read_string().unwrap();
@@ -467,12 +485,12 @@ fn userblock_windows_go_through_base_framing() {
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.with_userblock(UserblockSize::MIN);
         b.create_dataset("chunked")
-            .with_f64_data(&chunked)
+            .with_data::<f64>(&chunked)
             .with_shape(&[300])
             .with_chunks(&[64])
             .with_deflate(DeflateLevel::Three);
         b.create_dataset("contig")
-            .with_f64_data(&contig)
+            .with_data::<f64>(&contig)
             .with_shape(&[40]);
     });
     check_f64(&buffered, "chunked", 1, &[(70, 100), (63, 5)]);
@@ -505,23 +523,29 @@ fn high_row_windows_read_allocated_chunks_on_both_backends(
         vec![4_294_967_424, u64::from(columns)]
     );
     assert_eq!(
-        dataset.read_f64_rows(HIGH_ROW, 1).unwrap(),
+        dataset.read_rows::<f64>(HIGH_ROW..HIGH_ROW + 1).unwrap(),
         high_row_values(columns, 0, 1)
     );
     assert_eq!(
-        dataset.read_f64_rows(HIGH_ROW + 1, 2).unwrap(),
+        dataset
+            .read_rows::<f64>(HIGH_ROW + 1..HIGH_ROW + 3)
+            .unwrap(),
         high_row_values(columns, 1, 2)
     );
     assert_eq!(
-        dataset.read_f64_rows(HIGH_ROW + 3, 3).unwrap(),
+        dataset
+            .read_rows::<f64>(HIGH_ROW + 3..HIGH_ROW + 6)
+            .unwrap(),
         high_row_values(columns, 3, 3)
     );
     assert_eq!(
-        dataset.read_f64_rows(HIGH_ROW + 3, 3).unwrap(),
+        dataset
+            .read_rows::<f64>(HIGH_ROW + 3..HIGH_ROW + 6)
+            .unwrap(),
         high_row_values(columns, 3, 3)
     );
     assert_eq!(
-        dataset.read_f64_rows(1, 2).unwrap(),
+        dataset.read_rows::<f64>(1..3).unwrap(),
         (columns + 1..3 * columns + 1)
             .map(f64::from)
             .collect::<Vec<_>>()
@@ -546,13 +570,13 @@ fn high_row_index_selection_reads_only_selected_payloads(
     let dataset = file.dataset("d").unwrap();
     if warm_index {
         assert_eq!(
-            dataset.read_f64_rows(HIGH_ROW, 1).unwrap(),
+            dataset.read_rows::<f64>(HIGH_ROW..HIGH_ROW + 1).unwrap(),
             high_row_values(columns, 0, 1)
         );
     }
     reads.lock().unwrap().clear();
     assert_eq!(
-        dataset.read_f64_rows(0, 1).unwrap(),
+        dataset.read_rows::<f64>(0..1).unwrap(),
         (1..=columns).map(f64::from).collect::<Vec<_>>()
     );
     let payload_reads: Vec<_> = reads
@@ -569,12 +593,12 @@ fn high_row_index_selection_reads_only_selected_payloads(
         vec![(PAYLOAD_START, usize::try_from(4 * columns * 8).unwrap())]
     );
     assert_eq!(
-        dataset.read_f64_rows(HIGH_ROW, 1).unwrap(),
+        dataset.read_rows::<f64>(HIGH_ROW..HIGH_ROW + 1).unwrap(),
         high_row_values(columns, 0, 1)
     );
     reads.lock().unwrap().clear();
     assert_eq!(
-        dataset.read_f64_rows(HIGH_ROW, 1).unwrap(),
+        dataset.read_rows::<f64>(HIGH_ROW..HIGH_ROW + 1).unwrap(),
         high_row_values(columns, 0, 1)
     );
     assert!(reads.lock().unwrap().is_empty());
@@ -814,7 +838,7 @@ fn numeric_region_methods_read_selected_columns(
     let values: Vec<i32> = (0..30).collect();
     let (buffered, streamed, _directory) = on_both_backends(|builder| {
         let dataset = builder.create_dataset("matrix");
-        dataset.with_i32_data(&values).with_shape(&[5, 6]);
+        dataset.with_data::<i32>(&values).with_shape(&[5, 6]);
         if chunked {
             dataset
                 .with_chunks(&[2, 4])
@@ -825,50 +849,49 @@ fn numeric_region_methods_read_selected_columns(
     let dataset = file.dataset("matrix").unwrap();
     let start = &[1, 1];
     let count = &[2, 3];
+    let selection = Hyperslab::starting_at(start).with_count(count);
     assert_eq!(
-        dataset.read_f64_region(start, count).unwrap(),
+        dataset.read_region::<f64>(selection).unwrap(),
         [7.0, 8.0, 9.0, 13.0, 14.0, 15.0]
     );
     assert_eq!(
-        dataset.read_f32_region(start, count).unwrap(),
+        dataset.read_region::<f32>(selection).unwrap(),
         [7.0, 8.0, 9.0, 13.0, 14.0, 15.0]
     );
     assert_eq!(
-        dataset.read_i8_region(start, count).unwrap(),
+        dataset.read_region::<i8>(selection).unwrap(),
         [7, 8, 9, 13, 14, 15]
     );
     assert_eq!(
-        dataset.read_i16_region(start, count).unwrap(),
+        dataset.read_region::<i16>(selection).unwrap(),
         [7, 8, 9, 13, 14, 15]
     );
     assert_eq!(
-        dataset.read_i32_region(start, count).unwrap(),
+        dataset.read_region::<i32>(selection).unwrap(),
         [7, 8, 9, 13, 14, 15]
     );
     assert_eq!(
-        dataset.read_i64_region(start, count).unwrap(),
+        dataset.read_region::<i64>(selection).unwrap(),
         [7, 8, 9, 13, 14, 15]
     );
     assert_eq!(
-        dataset.read_u8_region(start, count).unwrap(),
+        dataset.read_region::<u8>(selection).unwrap(),
         [7, 8, 9, 13, 14, 15]
     );
     assert_eq!(
-        dataset.read_u16_region(start, count).unwrap(),
+        dataset.read_region::<u16>(selection).unwrap(),
         [7, 8, 9, 13, 14, 15]
     );
     assert_eq!(
-        dataset.read_u32_region(start, count).unwrap(),
+        dataset.read_region::<u32>(selection).unwrap(),
         [7, 8, 9, 13, 14, 15]
     );
     assert_eq!(
-        dataset.read_u64_region(start, count).unwrap(),
+        dataset.read_region::<u64>(selection).unwrap(),
         [7, 8, 9, 13, 14, 15]
     );
     assert_eq!(
-        dataset
-            .read_raw_region(Hyperslab::starting_at(start).with_count(count))
-            .unwrap(),
+        dataset.read_raw_region(selection).unwrap(),
         [7i32, 8, 9, 13, 14, 15]
             .into_iter()
             .flat_map(i32::to_le_bytes)
@@ -924,7 +947,7 @@ fn region_requests_return_exact_rank_and_bounds_errors(
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("matrix")
-        .with_u8_data(&[0; 30])
+        .with_data::<u8>(&[0; 30])
         .with_shape(&[5, 6]);
     let dataset = File::from_bytes(builder.finish().unwrap())
         .unwrap()
@@ -950,7 +973,7 @@ fn empty_regions_read_no_payload(
 ) {
     let mut builder = FileBuilder::new();
     let dataset = builder.create_dataset("matrix");
-    dataset.with_u8_data(&[7; 30]).with_shape(&[5, 6]);
+    dataset.with_data::<u8>(&[7; 30]).with_shape(&[5, 6]);
     if chunked {
         dataset.with_chunks(&[2, 3]);
     }
@@ -978,7 +1001,7 @@ fn region_reads_fetch_only_intersecting_payload(#[case] chunked: bool) {
     let values: Vec<u32> = (0..64 * 128).collect();
     let mut builder = FileBuilder::new();
     let dataset = builder.create_dataset("matrix");
-    dataset.with_u32_data(&values).with_shape(&[64, 128]);
+    dataset.with_data::<u32>(&values).with_shape(&[64, 128]);
     if chunked {
         dataset
             .with_chunks(&[4, 8])
@@ -1024,7 +1047,7 @@ fn region_reads_fetch_only_intersecting_payload(#[case] chunked: bool) {
     };
     reads.lock().unwrap().clear();
     assert_eq!(
-        dataset.read_u32_region(&[17, 42], &[2, 3]).unwrap(),
+        dataset.read_region::<u32>([17..19, 42..45]).unwrap(),
         [2218, 2219, 2220, 2346, 2347, 2348]
     );
     let payload_reads: Vec<_> = reads
@@ -1051,18 +1074,20 @@ fn region_reads_preserve_scalar_and_empty_dataspaces(
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(expected)
+        .with_data::<f64>(expected)
         .with_shape(shape);
     let dataset = File::from_bytes(builder.finish().unwrap())
         .unwrap()
         .dataset("data")
         .unwrap();
     let start = vec![0; shape.len()];
-    assert_eq!(dataset.read_f64_region(&start, shape).unwrap(), expected);
     assert_eq!(
-        dataset.read_f64_rows(u64::MAX, u64::MAX).unwrap(),
-        Vec::<f64>::new()
+        dataset
+            .read_region::<f64>(Hyperslab::starting_at(&start).with_count(shape))
+            .unwrap(),
+        expected
     );
+    assert_eq!(dataset.read_rows::<f64>(..).unwrap(), expected);
 }
 
 #[rstest]
@@ -1092,7 +1117,7 @@ fn regions_read_high_chunk_coordinates(#[case] columns: u32, #[case] chunk_colum
     assert_eq!(
         file.dataset("d")
             .unwrap()
-            .read_f64_region(&[HIGH_ROW + 1, 1], &[2, 2])
+            .read_region::<f64>([HIGH_ROW + 1..HIGH_ROW + 3, 1..3])
             .unwrap(),
         [106.0, 107.0, 110.0, 111.0]
     );
@@ -1925,7 +1950,7 @@ fn monomorphic_typed_row_readers_preserve_clamping() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_i32_data(&[1, 2, 3, 4, 5]);
+        .with_data(&[1i32, 2, 3, 4, 5]);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let ds = file.dataset("values").unwrap();
 
@@ -1941,6 +1966,10 @@ fn monomorphic_typed_row_readers_preserve_clamping() {
     assert_eq!(ds.read_u64_rows(3, 10).unwrap(), [4, 5]);
     assert_eq!(ds.read_i32_rows(10, 5).unwrap(), Vec::<i32>::new());
     assert_eq!(ds.read_i32_rows(0, u64::MAX).unwrap(), [1, 2, 3, 4, 5]);
+    assert_eq!(
+        ds.read_f64_rows(u64::MAX, u64::MAX).unwrap(),
+        Vec::<f64>::new()
+    );
 
     let Error::Format(strict_err) = ds.read_rows::<i32>(3..13).unwrap_err() else {
         panic!("expected format error");

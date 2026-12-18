@@ -72,9 +72,12 @@ fn deferred_native_indexes_preserve_issued_bytes_until_first_commit(
     .unwrap();
     let count = operation.run(&file, file.dataset("d").unwrap(), &before);
     let mut target = file.dataset("d").unwrap();
-    assert_eq!(target.read_i32().unwrap(), (0..count).collect::<Vec<_>>());
+    assert_eq!(
+        target.read::<i32>().unwrap(),
+        (0..count).collect::<Vec<_>>()
+    );
     target.append(&(count..40).collect::<Vec<i32>>()).unwrap();
-    assert_eq!(target.read_i32().unwrap(), (0..40).collect::<Vec<_>>());
+    assert_eq!(target.read::<i32>().unwrap(), (0..40).collect::<Vec<_>>());
     let issued = file.disk_bytes().unwrap();
     let snapshot = directory.path().join("initialized-issued.h5");
     fs::write(&snapshot, &issued).unwrap();
@@ -175,7 +178,7 @@ fn unallocated_native_indexes_preserve_issued_storage_during_read_only_operation
     let target = file.dataset("d").unwrap();
     assert_eq!(target.shape().unwrap(), [0]);
     assert_eq!(target.chunk_shape().unwrap(), Some(vec![4]));
-    assert!(target.read_i32().unwrap().is_empty());
+    assert!(target.read::<i32>().unwrap().is_empty());
     assert!(target.chunks().unwrap().is_empty());
     drop(target);
     let observed = file.disk_bytes().unwrap();

@@ -27,11 +27,11 @@ fn file_open_matches_in_memory_reads() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("contig")
-            .with_f64_data(&contig)
+            .with_data::<f64>(&contig)
             .with_shape(&[100]);
         // Fixed shape + chunks -> Fixed Array (or implicit) chunk index.
         b.create_dataset("fixed_chunked")
-            .with_i32_data(&fixed_chunked)
+            .with_data::<i32>(&fixed_chunked)
             .with_shape(&[1000])
             .with_chunks(&[64]);
         // Unlimited dimension -> Extensible Array chunk index.
@@ -39,7 +39,7 @@ fn file_open_matches_in_memory_reads() {
         // Nested group + dataset exercises v2 group path resolution.
         let mut g = b.create_group("grp");
         g.create_dataset("inner")
-            .with_f64_data(&inner)
+            .with_data::<f64>(&inner)
             .with_shape(&[3]);
         b.add_group(g.finish());
         b.write(&path).unwrap();
@@ -57,7 +57,7 @@ fn file_open_matches_in_memory_reads() {
 
     // Contiguous f64.
     assert_eq!(
-        streaming.dataset("contig").unwrap().read_f64().unwrap(),
+        streaming.dataset("contig").unwrap().read::<f64>().unwrap(),
         contig
     );
     // Fixed-Array-indexed chunked i32.
@@ -65,7 +65,7 @@ fn file_open_matches_in_memory_reads() {
         streaming
             .dataset("fixed_chunked")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         fixed_chunked
     );
@@ -74,31 +74,35 @@ fn file_open_matches_in_memory_reads() {
         streaming
             .dataset("unlimited_chunked")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         unlimited_chunked
     );
     // Dataset reached through a nested group.
     assert_eq!(
-        streaming.dataset("grp/inner").unwrap().read_f64().unwrap(),
+        streaming
+            .dataset("grp/inner")
+            .unwrap()
+            .read::<f64>()
+            .unwrap(),
         inner
     );
 
     // And the streaming reads match the buffered reads byte-for-byte.
     assert_eq!(
-        buffered.dataset("contig").unwrap().read_f64().unwrap(),
-        streaming.dataset("contig").unwrap().read_f64().unwrap()
+        buffered.dataset("contig").unwrap().read::<f64>().unwrap(),
+        streaming.dataset("contig").unwrap().read::<f64>().unwrap()
     );
     assert_eq!(
         buffered
             .dataset("unlimited_chunked")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         streaming
             .dataset("unlimited_chunked")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap()
     );
 }
@@ -111,7 +115,7 @@ fn file_open_with_options_reads_chunked_data() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("chunked")
-            .with_i32_data(&data)
+            .with_data::<i32>(&data)
             .with_shape(&[256])
             .with_chunks(&[32]);
         b.write(&path).unwrap();
@@ -125,8 +129,8 @@ fn file_open_with_options_reads_chunked_data() {
     assert!(file.metadata_cache_stats().is_some());
 
     let dataset = file.dataset("chunked").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), data);
-    assert_eq!(dataset.read_i32().unwrap(), data);
+    assert_eq!(dataset.read::<i32>().unwrap(), data);
+    assert_eq!(dataset.read::<i32>().unwrap(), data);
 }
 
 /// Build a file of `count` small datasets, enough distinct object headers that
@@ -136,7 +140,7 @@ fn write_many_datasets(path: &std::path::Path, count: usize) {
     let values: Vec<i32> = (0..32).collect();
     for i in 0..count {
         b.create_dataset(&format!("d{i:03}"))
-            .with_i32_data(&values)
+            .with_data::<i32>(&values)
             .with_shape(&[32]);
     }
     b.write(path).unwrap();
@@ -155,7 +159,7 @@ fn metadata_cache_stats_report_what_the_budget_bought() {
         for i in 0..DATASETS {
             file.dataset(&format!("d{i:03}"))
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap();
         }
     };
@@ -236,7 +240,7 @@ fn a_budget_too_small_for_the_file_reports_evictions() {
     for i in 0..DATASETS {
         file.dataset(&format!("d{i:03}"))
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap();
     }
 
@@ -398,7 +402,7 @@ fn from_source_matches_streaming_and_reads_on_demand() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("frames")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[rows as u64, cols as u64])
             .with_chunks(&[64, cols as u64]);
         b.write(&path).unwrap();
@@ -415,7 +419,7 @@ fn from_source_matches_streaming_and_reads_on_demand() {
     let window = file
         .dataset("frames")
         .unwrap()
-        .read_f64_rows(100, 64)
+        .read_rows::<f64>(100..164)
         .unwrap();
     assert_eq!(
         window,
@@ -427,7 +431,7 @@ fn from_source_matches_streaming_and_reads_on_demand() {
         .unwrap()
         .dataset("frames")
         .unwrap()
-        .read_f64_rows(100, 64)
+        .read_rows::<f64>(100..164)
         .unwrap();
     assert_eq!(window, by_path, "a source read differs from a path read");
 
@@ -493,7 +497,7 @@ fn a_source_that_returns_a_short_buffer_is_refused() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("values")
-            .with_f64_data(&(0..256).map(f64::from).collect::<Vec<_>>())
+            .with_data::<f64>(&(0..256).map(f64::from).collect::<Vec<_>>())
             .with_shape(&[256]);
         b.write(&path).unwrap();
     }
@@ -505,7 +509,7 @@ fn a_source_that_returns_a_short_buffer_is_refused() {
         Err(err) => err,
         Ok(file) => file
             .dataset("values")
-            .and_then(|d| d.read_f64())
+            .and_then(|d| d.read::<f64>())
             .expect_err("a source returning short buffers read a dataset successfully"),
     };
     let Error::Format(FormatError::Source(actual)) = err else {
@@ -531,7 +535,7 @@ fn file_open_rejects_missing_and_truncated_files() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_i32_data(&[1, 2, 3, 4]);
+        .with_data::<i32>(&[1, 2, 3, 4]);
     let bytes = builder.finish().unwrap();
     let truncated_len = bytes.len() - 4;
     std::fs::write(&truncated_path, &bytes[..truncated_len]).unwrap();
@@ -559,14 +563,14 @@ fn deprecated_open_streaming_constructors_delegate_to_file_open() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_i32_data(&[10, 20, 30]);
+        .with_data::<i32>(&[10, 20, 30]);
     builder.write(&path).unwrap();
 
     let plain = File::open_streaming(&path).unwrap();
     assert_eq!(plain.access_properties(), FileAccessProperties::new());
     assert_eq!(plain.metadata_cache_stats(), None);
     assert_eq!(
-        plain.dataset("values").unwrap().read_i32().unwrap(),
+        plain.dataset("values").unwrap().read::<i32>().unwrap(),
         [10, 20, 30]
     );
     plain.close().unwrap();
@@ -576,7 +580,11 @@ fn deprecated_open_streaming_constructors_delegate_to_file_open() {
     let with_options = File::open_streaming_with_options(&path, properties).unwrap();
     assert_eq!(with_options.access_properties(), properties);
     assert_eq!(
-        with_options.dataset("values").unwrap().read_i32().unwrap(),
+        with_options
+            .dataset("values")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         [10, 20, 30]
     );
     let stats = with_options

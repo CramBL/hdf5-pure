@@ -149,7 +149,7 @@ fn a_filtered_timer_flush_pattern_appends_by_any_length(#[case] filters: &[Filte
 
     let f = File::open(&p).unwrap();
     assert_eq!(
-        f.dataset("d").unwrap().read_u64().unwrap(),
+        f.dataset("d").unwrap().read::<u64>().unwrap(),
         (0..1200u64).collect::<Vec<_>>(),
         "{filters:?}"
     );
@@ -186,7 +186,7 @@ fn repeated_short_filtered_appends_keep_every_element(#[case] filters: &[Filter]
 
     let f = File::open(&p).unwrap();
     assert_eq!(
-        f.dataset("d").unwrap().read_u64().unwrap(),
+        f.dataset("d").unwrap().read::<u64>().unwrap(),
         (0..700u64).collect::<Vec<_>>(),
         "{filters:?}"
     );
@@ -267,7 +267,7 @@ fn interleave_append_stage_commit_append() {
     {
         let mut b = FileBuilder::new();
         Unlimited::new("d", &(0..6).collect::<Vec<i32>>(), 4).add_to(&mut b);
-        b.create_dataset("doomed").with_i32_data(&[1, 2, 3]);
+        b.create_dataset("doomed").with_data::<i32>(&[1, 2, 3]);
         b.write(&p).unwrap();
     }
 
@@ -285,7 +285,7 @@ fn interleave_append_stage_commit_append() {
             .unwrap();
         s.root()
             .create_dataset("created", |b| {
-                b.with_i32_data(&(0..4).collect::<Vec<_>>())
+                b.with_data::<i32>(&(0..4).collect::<Vec<_>>())
                     .with_shape(&[4])
                     .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[4]);
@@ -349,7 +349,7 @@ fn guard_refuses_append_after_staged_write() {
     s.dataset("d")
         .unwrap()
         .write_staged(|b| {
-            b.with_i32_data(&(0..6).collect::<Vec<_>>())
+            b.with_data::<i32>(&(0..6).collect::<Vec<_>>())
                 .with_shape(&[6]);
         })
         .unwrap();
@@ -368,7 +368,7 @@ fn guard_refuses_ancestor_delete() {
         let mut b = FileBuilder::new();
         let mut grp = b.create_group("grp");
         grp.create_dataset("d")
-            .with_i32_data(&(0..4).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..4).collect::<Vec<_>>())
             .with_shape(&[4])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
@@ -402,7 +402,7 @@ fn fallback_non_extensible_array_refused() {
     // indexed.
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("d").with_i32_data(&[1, 2, 3, 4]);
+        b.create_dataset("d").with_data::<i32>(&[1, 2, 3, 4]);
         b.write(&p).unwrap();
     }
 
@@ -440,7 +440,7 @@ fn userblock_refuses_inplace_but_staged_append_dataset_works() {
         s.dataset("d")
             .unwrap()
             .append_staged(|b| {
-                b.append_i32(&[8, 9, 10, 11]);
+                b.append::<i32>(&[8, 9, 10, 11]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -492,7 +492,7 @@ fn persisting_file_takes_both_inplace_and_staged_appends() {
         s.dataset("d")
             .unwrap()
             .append_staged(|b| {
-                b.append_i32(&[12, 13, 14, 15]);
+                b.append::<i32>(&[12, 13, 14, 15]);
             })
             .unwrap();
         s.commit().unwrap();

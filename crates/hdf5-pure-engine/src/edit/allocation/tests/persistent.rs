@@ -71,11 +71,11 @@ fn provisional_ownership_preserves_every_unissued_hole_interval(
         fs::write(&interrupted, &provisional).unwrap();
         let file = File::open(&interrupted).unwrap();
         assert_eq!(
-            file.dataset("values").unwrap().read_i32().unwrap(),
+            file.dataset("values").unwrap().read::<i32>().unwrap(),
             [0, 1, 2, 3]
         );
         assert_eq!(
-            file.dataset("ceiling").unwrap().read_u8().unwrap(),
+            file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
             [9; 8192]
         );
         drop(file);
@@ -110,11 +110,11 @@ fn provisional_ownership_preserves_every_unissued_hole_interval(
         assert_eq!(fs::read(&path).unwrap(), published);
         let reopened = File::open(&path).unwrap();
         assert_eq!(
-            reopened.dataset("values").unwrap().read_i32().unwrap(),
+            reopened.dataset("values").unwrap().read::<i32>().unwrap(),
             [0, 1, 2, 3]
         );
         assert_eq!(
-            reopened.dataset("ceiling").unwrap().read_u8().unwrap(),
+            reopened.dataset("ceiling").unwrap().read::<u8>().unwrap(),
             [9; 8192]
         );
         drop(reopened);
@@ -163,7 +163,7 @@ fn manager_publication_preserves_unrelated_staged_edits(#[case] strategy: Persis
         .create_group(&ObjectPathBuf::parse("pending"))
         .unwrap();
     let mut values = AppendBuilder::new();
-    values.append_i32(&[4, 5, 6, 7]);
+    values.append::<i32>(&[4, 5, 6, 7]);
     engine
         .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("values")), &values)
         .unwrap();
@@ -171,7 +171,7 @@ fn manager_publication_preserves_unrelated_staged_edits(#[case] strategy: Persis
     let snapshot = File::from_bytes(engine.disk_bytes().unwrap()).unwrap();
     assert_eq!(snapshot.root().groups().unwrap(), Vec::<String>::new());
     assert_eq!(
-        snapshot.dataset("values").unwrap().read_i32().unwrap(),
+        snapshot.dataset("values").unwrap().read::<i32>().unwrap(),
         (0..8).collect::<Vec<_>>()
     );
     drop(snapshot);
@@ -198,7 +198,7 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
         .create_group(&ObjectPathBuf::parse("published"))
         .unwrap();
     let mut anchor = DatasetBuilder::new("");
-    anchor.with_u8_data(&vec![53; 1 << 17]);
+    anchor.with_data::<u8>(&vec![53; 1 << 17]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("anchor"), anchor)
         .unwrap();
@@ -226,11 +226,11 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
     let snapshot = File::from_bytes(issued).unwrap();
     assert_eq!(snapshot.root().groups().unwrap(), ["published"]);
     assert_eq!(
-        snapshot.dataset("anchor").unwrap().read_u8().unwrap(),
+        snapshot.dataset("anchor").unwrap().read::<u8>().unwrap(),
         vec![53; 1 << 17]
     );
     assert_eq!(
-        snapshot.dataset("values").unwrap().read_i32().unwrap(),
+        snapshot.dataset("values").unwrap().read::<i32>().unwrap(),
         [0, 1, 2, 3]
     );
     drop(snapshot);
@@ -491,13 +491,15 @@ pub(super) fn fixture(path: &Path, strategy: PersistentStrategy) -> (u64, u64) {
     builder.with_file_space_settings(strategy.settings());
     builder
         .create_dataset("values")
-        .with_i32_data(&[0, 1, 2, 3])
+        .with_data::<i32>(&[0, 1, 2, 3])
         .with_chunks(&[4])
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
-        .with_u8_data(&vec![7; 65_536]);
-    builder.create_dataset("ceiling").with_u8_data(&[9; 8192]);
+        .with_data::<u8>(&vec![7; 65_536]);
+    builder
+        .create_dataset("ceiling")
+        .with_data::<u8>(&[9; 8192]);
     builder.write(path).unwrap();
     let file = File::open(path).unwrap();
     let DataLayout::Contiguous {

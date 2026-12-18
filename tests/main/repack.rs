@@ -50,10 +50,10 @@ fn carries_a_variable_length_attribute_without_re_encoding_it() {
     let dst = temp::temp_path("hdf5_pure_repack_vlen_attr_dst.h5");
     let fields: Vec<String> = vec!["x".into(), "y".into(), "velocity".into()];
     let mut b = FileBuilder::new();
-    b.create_dataset("x").with_f64_data(&[1.0]);
+    b.create_dataset("x").with_data::<f64>(&[1.0]);
     b.set_attr("fields", AttrValue::VarLenAsciiCharArray(fields.clone()));
     let mut g = b.create_group("grp");
-    g.create_dataset("inner").with_f64_data(&[2.0]);
+    g.create_dataset("inner").with_data::<f64>(&[2.0]);
     g.set_attr("fields", AttrValue::VarLenAsciiCharArray(fields.clone()));
     b.add_group(g.finish());
     b.write(&src).unwrap();
@@ -78,8 +78,8 @@ fn drops_object_and_shrinks_file() {
     let src = temp::temp_path("hdf5_pure_repack_drop_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_drop_dst.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
-    b.create_dataset("bulk").with_f64_data(&vec![9.0; 4096]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
+    b.create_dataset("bulk").with_data::<f64>(&vec![9.0; 4096]);
     b.write(&src).unwrap();
     let src_size = std::fs::metadata(&src).unwrap().len();
 
@@ -94,7 +94,7 @@ fn drops_object_and_shrinks_file() {
     let f = hdf5_pure::File::open(&dst).unwrap();
     assert_eq!(f.root().datasets().unwrap(), vec!["keep".to_string()]);
     assert_eq!(
-        f.dataset("keep").unwrap().read_i32().unwrap(),
+        f.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     test_util_hdf5::assertion::path_not_found(f.dataset("bulk").unwrap_err(), "bulk");
@@ -107,8 +107,8 @@ fn repack_into_and_repack_to_path_write_the_bytes_repack_writes() {
     let dst = temp::temp_path("hdf5_pure_repack_into_dst.h5");
     let to_path = temp::temp_path("hdf5_pure_repack_into_to_path.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
-    b.create_dataset("bulk").with_f64_data(&vec![9.0; 4096]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
+    b.create_dataset("bulk").with_data::<f64>(&vec![9.0; 4096]);
     b.write(&src).unwrap();
     let options = RepackOptions::new().drop_path("bulk");
 
@@ -128,7 +128,7 @@ fn repack_into_and_repack_to_path_write_the_bytes_repack_writes() {
 fn a_failed_repack_into_writes_nothing() {
     let src = temp::temp_path("hdf5_pure_repack_into_missing_src.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&src).unwrap();
     let source = File::open(&src).unwrap();
 
@@ -152,7 +152,7 @@ fn a_failed_repack_into_writes_nothing() {
 fn repack_into_a_read_only_source_needs_its_writer_parse_opened_for_writing() {
     let src = temp::temp_path("hdf5_pure_repack_into_read_only_src.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&src).unwrap();
     let source = File::open(&src).unwrap();
 
@@ -179,11 +179,12 @@ fn pure_compaction_preserves_everything() {
     let src = temp::temp_path("hdf5_pure_repack_compact_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_compact_dst.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("ints").with_i64_data(&[10, 20, 30, 40]);
-    b.create_dataset("floats").with_f64_data(&[1.5, 2.5, 3.5]);
+    b.create_dataset("ints").with_data::<i64>(&[10, 20, 30, 40]);
+    b.create_dataset("floats")
+        .with_data::<f64>(&[1.5, 2.5, 3.5]);
     b.set_attr("title", AttrValue::String("experiment".to_string()));
     let mut g = b.create_group("grp");
-    g.create_dataset("inner").with_f32_data(&[0.25, 0.5]);
+    g.create_dataset("inner").with_data::<f32>(&[0.25, 0.5]);
     g.set_attr("units", AttrValue::AsciiString("m/s".to_string()));
     b.add_group(g.finish());
     b.write(&src).unwrap();
@@ -192,15 +193,15 @@ fn pure_compaction_preserves_everything() {
 
     let f = hdf5_pure::File::open(&dst).unwrap();
     assert_eq!(
-        f.dataset("ints").unwrap().read_i64().unwrap(),
+        f.dataset("ints").unwrap().read::<i64>().unwrap(),
         vec![10, 20, 30, 40]
     );
     assert_eq!(
-        f.dataset("floats").unwrap().read_f64().unwrap(),
+        f.dataset("floats").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5, 3.5]
     );
     assert_eq!(
-        f.dataset("grp/inner").unwrap().read_f32().unwrap(),
+        f.dataset("grp/inner").unwrap().read::<f32>().unwrap(),
         vec![0.25, 0.5]
     );
     // Attributes carried over.
@@ -252,7 +253,7 @@ fn repacks_v1_nested_symbol_table_groups() {
     groups.sort();
     assert_eq!(groups, vec!["group1".to_string(), "group2".to_string()]);
     assert_eq!(
-        f.dataset("group1/values").unwrap().read_i32().unwrap(),
+        f.dataset("group1/values").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30]
     );
     assert_eq!(
@@ -273,7 +274,7 @@ fn carries_dataset_attributes() {
     let dst = temp::temp_path("hdf5_pure_repack_dsattr_dst.h5");
     let mut b = FileBuilder::new();
     let ds = b.create_dataset("signal");
-    ds.with_f64_data(&[1.0, 2.0, 3.0]);
+    ds.with_data::<f64>(&[1.0, 2.0, 3.0]);
     ds.set_attr("sample_rate", AttrValue::F64(44100.0));
     ds.set_attr("label", AttrValue::String("voltage".to_string()));
     b.write(&src).unwrap();
@@ -288,7 +289,7 @@ fn carries_dataset_attributes() {
         Some(&AttrValue::String("voltage".to_string()))
     );
     assert_eq!(
-        f.dataset("signal").unwrap().read_f64().unwrap(),
+        f.dataset("signal").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0]
     );
 }
@@ -298,10 +299,10 @@ fn drops_whole_group_subtree() {
     let src = temp::temp_path("hdf5_pure_repack_dropgrp_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_dropgrp_dst.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("root_ds").with_i32_data(&[1]);
+    b.create_dataset("root_ds").with_data::<i32>(&[1]);
     let mut g = b.create_group("doomed");
-    g.create_dataset("a").with_i32_data(&[1, 2]);
-    g.create_dataset("b").with_i32_data(&[3, 4]);
+    g.create_dataset("a").with_data::<i32>(&[1, 2]);
+    g.create_dataset("b").with_data::<i32>(&[3, 4]);
     b.add_group(g.finish());
     b.write(&src).unwrap();
 
@@ -320,13 +321,13 @@ fn a_repack_rejects_a_source_with_staged_edits_before_it_writes(
     let src = temp::temp_path("hdf5_pure_repack_staged_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_staged_dst.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("kept").with_i32_data(&[1]);
+    b.create_dataset("kept").with_data::<i32>(&[1]);
     b.write(&src).unwrap();
     let session = File::open_rw(&src).unwrap();
     session
         .root()
         .create_dataset("staged", |dataset| {
-            dataset.with_i32_data(&[2]);
+            dataset.with_data::<i32>(&[2]);
         })
         .unwrap();
 
@@ -354,9 +355,9 @@ fn a_repack_accepts_a_drop_path_under_a_dropped_group() {
     let src = temp::temp_path("hdf5_pure_repack_drop_nested_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_drop_nested_dst.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("kept").with_i32_data(&[1]);
+    b.create_dataset("kept").with_data::<i32>(&[1]);
     let mut g = b.create_group("doomed");
-    g.create_dataset("a").with_i32_data(&[2]);
+    g.create_dataset("a").with_data::<i32>(&[2]);
     b.add_group(g.finish());
     b.write(&src).unwrap();
 
@@ -375,7 +376,7 @@ fn a_repack_rejects_a_link_to_an_object_of_an_unknown_class() {
     let src = temp::temp_path("hdf5_pure_repack_unknown_class_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_unknown_class_dst.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("odd").with_u8_data(&[1, 2]);
+    b.create_dataset("odd").with_data::<u8>(&[1, 2]);
     let mut image = b.finish().unwrap();
     let header_at = *bytes::signature_offsets(&image, v2::SIGNATURE)
         .last()
@@ -404,9 +405,9 @@ fn preserves_chunked_and_compressed_dataset() {
     let dst = temp::temp_path("hdf5_pure_repack_chunk_dst.h5");
     let data: Vec<f64> = (0..2048).map(|i| i as f64 * 0.5).collect();
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[7]);
+    b.create_dataset("keep").with_data::<i32>(&[7]);
     b.create_dataset("comp")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_chunks(&[256])
         .with_shuffle()
         .with_deflate(DeflateLevel::Six);
@@ -417,8 +418,8 @@ fn preserves_chunked_and_compressed_dataset() {
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
     let f = hdf5_pure::File::open(&dst).unwrap();
-    assert_eq!(f.dataset("comp").unwrap().read_f64().unwrap(), data);
-    assert_eq!(f.dataset("keep").unwrap().read_i32().unwrap(), vec![7]);
+    assert_eq!(f.dataset("comp").unwrap().read::<f64>().unwrap(), data);
+    assert_eq!(f.dataset("keep").unwrap().read::<i32>().unwrap(), vec![7]);
 }
 
 #[test]
@@ -427,7 +428,7 @@ fn preserves_multidim_and_maxshape() {
     let dst = temp::temp_path("hdf5_pure_repack_md_dst.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("grid")
-        .with_f64_data(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
         .with_shape(&[2, 3])
         .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()])
         .with_chunks(&[1, 3]);
@@ -438,7 +439,10 @@ fn preserves_multidim_and_maxshape() {
     let f = hdf5_pure::File::open(&dst).unwrap();
     let ds = f.dataset("grid").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![2, 3]);
-    assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+    assert_eq!(
+        ds.read::<f64>().unwrap(),
+        vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    );
 }
 
 #[test]
@@ -455,7 +459,7 @@ fn roundtrips_integer_scale_offset() {
 
     let mut b = FileBuilder::new();
     b.create_dataset("vals")
-        .with_i32_data(&data)
+        .with_data::<i32>(&data)
         .with_chunks(&[512])
         .with_scale_offset(ScaleOffset::Integer(0));
     b.write(&so_src).unwrap();
@@ -463,7 +467,7 @@ fn roundtrips_integer_scale_offset() {
     // The same data, chunked but unfiltered, as a baseline for the size check.
     let mut p = FileBuilder::new();
     p.create_dataset("vals")
-        .with_i32_data(&data)
+        .with_data::<i32>(&data)
         .with_chunks(&[512]);
     p.write(&plain_src).unwrap();
 
@@ -472,7 +476,7 @@ fn roundtrips_integer_scale_offset() {
 
     // Values survive byte-exact.
     let f = hdf5_pure::File::open(&so_dst).unwrap();
-    assert_eq!(f.dataset("vals").unwrap().read_i32().unwrap(), data);
+    assert_eq!(f.dataset("vals").unwrap().read::<i32>().unwrap(), data);
 
     // The filter survived the repack: had it been dropped, the scale-offset copy
     // would be no smaller than the unfiltered one.
@@ -496,7 +500,7 @@ fn roundtrips_lossy_float_scale_offset_verbatim() {
     let data: Vec<f64> = (0..1024).map(|i| (i as f64) * 0.01).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("vals")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_chunks(&[256])
         .with_scale_offset(ScaleOffset::FloatDScale(3));
     b.write(&src).unwrap();
@@ -507,12 +511,12 @@ fn roundtrips_lossy_float_scale_offset_verbatim() {
         .unwrap()
         .dataset("vals")
         .unwrap()
-        .read_f64()
+        .read::<f64>()
         .unwrap();
     let dst_f = hdf5_pure::File::open(&dst).unwrap();
     let dst_ds = dst_f.dataset("vals").unwrap();
     assert_eq!(
-        dst_ds.read_f64().unwrap(),
+        dst_ds.read::<f64>().unwrap(),
         src_vals,
         "verbatim chunk copy must reproduce the (lossy-rounded) values exactly"
     );
@@ -545,7 +549,7 @@ fn repack_preserves_unallocated_lossy_float_datasets(
     let mut builder = FileBuilder::new();
     let dataset = builder.create_dataset("empty_float");
     if size == 0 {
-        dataset.with_f64_data(&[]);
+        dataset.with_data::<f64>(&[]);
     } else {
         dataset.with_unallocated_storage(Datatype::f64(), &[size]);
     }
@@ -588,7 +592,7 @@ fn repack_preserves_unallocated_lossy_float_datasets(
         fill_value.unwrap_or(0.0)
     };
     assert_eq!(
-        destination.read_f64().unwrap(),
+        destination.read::<f64>().unwrap(),
         vec![fill; usize::try_from(size).unwrap()]
     );
 }
@@ -633,7 +637,7 @@ fn repack_reads_source_file_space_settings_only_without_an_override(
     let dir = tempfile::tempdir().unwrap();
     let (src, dst) = (dir.path().join("src.h5"), dir.path().join("dst.h5"));
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.with_file_space_settings(FileSpaceSettings::page());
     b.write(&src).unwrap();
     let extension = {
@@ -667,7 +671,7 @@ fn repack_reads_source_file_space_settings_only_without_an_override(
         let output = File::open(&dst).unwrap();
         assert_eq!(output.file_space_settings().unwrap(), Some(settings));
         assert_eq!(
-            output.dataset("keep").unwrap().read_i32().unwrap(),
+            output.dataset("keep").unwrap().read::<i32>().unwrap(),
             [1, 2, 3]
         );
         return;
@@ -702,8 +706,9 @@ fn preserves_effective_file_space_settings(
     let src = dir.path().join("src.h5");
     let dst = dir.path().join("dst.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
-    b.create_dataset("drop_me").with_f64_data(&vec![0.0; 1000]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
+    b.create_dataset("drop_me")
+        .with_data::<f64>(&vec![0.0; 1000]);
     let settings = file_space::build_settings(strategy, |managed| {
         managed.with_persistence(persist).with_threshold(4)
     })
@@ -716,7 +721,7 @@ fn preserves_effective_file_space_settings(
     let f = hdf5_pure::File::open(&dst).unwrap();
     assert_eq!(f.file_space_settings().unwrap(), Some(settings));
     assert_eq!(
-        f.dataset("keep").unwrap().read_i32().unwrap(),
+        f.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     assert_eq!(f.root().datasets().unwrap(), ["keep"]);
@@ -747,7 +752,7 @@ fn output_settings_follow_the_override_then_source_then_builder_default(
     if let Some(settings) = source_settings {
         builder.with_file_space_settings(settings);
     }
-    builder.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     let source = File::from_bytes(builder.finish().unwrap()).unwrap();
     let mut options = RepackOptions::new();
     if let Some(settings) = override_settings {
@@ -760,7 +765,10 @@ fn output_settings_follow_the_override_then_source_then_builder_default(
         output.file_space_settings().unwrap(),
         override_settings.or(source_settings)
     );
-    assert_eq!(output.dataset("d").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(
+        output.dataset("d").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
     if override_settings.is_some_and(|settings| {
         matches!(
             settings.strategy(),
@@ -793,10 +801,10 @@ fn persistent_page_output_supports_strict_editing(#[case] page_size: Option<u64>
         .build();
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(source_settings);
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     builder
         .create_dataset("drop_me")
-        .with_i32_data(&vec![9; 10_000]);
+        .with_data::<i32>(&vec![9; 10_000]);
     builder.write(&src).unwrap();
     let expected = page_size.map_or(source_settings, |size| {
         source_settings.with_page_size(FileSpacePageSize::try_from(size).unwrap())
@@ -815,16 +823,19 @@ fn persistent_page_output_supports_strict_editing(#[case] page_size: Option<u64>
     assert_eq!(file.file_space_settings().unwrap(), Some(expected));
     file.root()
         .create_dataset("added", |dataset| {
-            dataset.with_i32_data(&[4, 5, 6]);
+            dataset.with_data::<i32>(&[4, 5, 6]);
         })
         .unwrap();
     file.commit().unwrap();
     file.close().unwrap();
     let file = File::open(&dst).unwrap();
     assert_eq!(file.root().datasets().unwrap(), ["keep", "added"]);
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
     assert_eq!(
-        file.dataset("added").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
+    assert_eq!(
+        file.dataset("added").unwrap().read::<i32>().unwrap(),
         [4, 5, 6]
     );
 }
@@ -840,7 +851,7 @@ fn incompatible_file_space_bounds_fail_before_output(
 ) {
     let path = test_util::temp::temp_path("destination.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     let source = File::from_bytes(builder.finish().unwrap()).unwrap();
     let options = RepackOptions::new()
         .with_file_space_settings(settings)
@@ -897,7 +908,7 @@ fn a_repack_asked_to_reject_unknown_messages_only_a_writer_must_understand_repac
     let src = temp::temp_path("hdf5_pure_repack_writer_message_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_writer_message_dst.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("values").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("values").with_data::<i32>(&[1, 2, 3]);
     b.set_attr("note", AttrValue::I64(7));
     b.write(&src).unwrap();
 
@@ -910,7 +921,7 @@ fn a_repack_asked_to_reject_unknown_messages_only_a_writer_must_understand_repac
 
     let f = hdf5_pure::File::open(&dst).unwrap();
     assert_eq!(
-        f.dataset("values").unwrap().read_i32().unwrap(),
+        f.dataset("values").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     assert_eq!(f.root().attrs().unwrap()["note"], AttrValue::I64(7));
@@ -921,7 +932,7 @@ fn rejects_nonexistent_drop_path() {
     let src = temp::temp_path("hdf5_pure_repack_baddrop_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_baddrop_dst.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("present").with_i32_data(&[1]);
+    b.create_dataset("present").with_data::<i32>(&[1]);
     b.write(&src).unwrap();
 
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::new().drop_path("absent")).unwrap_err();
@@ -947,7 +958,7 @@ fn verbatim_chunk_copy_preserves_compressed_bytes() {
     let data: Vec<i32> = (0..4096).map(|i| i % 4).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("vals")
-        .with_i32_data(&data)
+        .with_data::<i32>(&data)
         .with_chunks(&[512])
         .with_shuffle()
         .with_deflate(DeflateLevel::Six);
@@ -958,7 +969,7 @@ fn verbatim_chunk_copy_preserves_compressed_bytes() {
     let f = hdf5_pure::File::open(&dst).unwrap();
     let ds = f.dataset("vals").unwrap();
     assert_eq!(
-        ds.read_i32().unwrap(),
+        ds.read::<i32>().unwrap(),
         data,
         "values must round-trip exactly"
     );
@@ -983,7 +994,7 @@ fn repacks_multichunk_2d_fixed_array() {
     let data: Vec<f64> = (0..16).map(|i| i as f64 * 1.5).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("grid")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[4, 4])
         .with_chunks(&[2, 2])
         .with_deflate(DeflateLevel::Four);
@@ -994,7 +1005,7 @@ fn repacks_multichunk_2d_fixed_array() {
     let f = hdf5_pure::File::open(&dst).unwrap();
     let ds = f.dataset("grid").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![4, 4]);
-    assert_eq!(ds.read_f64().unwrap(), data);
+    assert_eq!(ds.read::<f64>().unwrap(), data);
     assert!(ds.chunk_cache_stats().index_loaded());
 }
 
@@ -1013,7 +1024,7 @@ fn repacks_resizable_extensible_array() {
 
     let f = hdf5_pure::File::open(&dst).unwrap();
     let ds = f.dataset("series").unwrap();
-    assert_eq!(ds.read_i64().unwrap(), data);
+    assert_eq!(ds.read::<i64>().unwrap(), data);
     // Maxshape (resizability) is carried through.
     assert_eq!(ds.shape().unwrap(), vec![1000]);
     assert!(ds.chunk_cache_stats().index_loaded());
@@ -1031,7 +1042,7 @@ fn roundtrips_zfp_verbatim() {
     let data: Vec<f64> = (0..1024).map(|i| (i as f64).sin()).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("vals")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_chunks(&[256])
         .with_zfp(ZfpRate::try_from(32.0).unwrap());
     b.write(&src).unwrap();
@@ -1042,12 +1053,12 @@ fn roundtrips_zfp_verbatim() {
         .unwrap()
         .dataset("vals")
         .unwrap()
-        .read_f64()
+        .read::<f64>()
         .unwrap();
     let dst_f = hdf5_pure::File::open(&dst).unwrap();
     let dst_ds = dst_f.dataset("vals").unwrap();
     assert_eq!(
-        dst_ds.read_f64().unwrap(),
+        dst_ds.read::<f64>().unwrap(),
         src_vals,
         "verbatim ZFP chunk copy must reproduce the stored values exactly"
     );
@@ -1067,7 +1078,7 @@ fn repacks_single_chunk_filtered_verbatim() {
     let data: Vec<i32> = (0..256).map(|i| i % 5).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("vals")
-        .with_i32_data(&data)
+        .with_data::<i32>(&data)
         .with_chunks(&[256]) // one chunk covers all 256 elements
         .with_deflate(DeflateLevel::Six);
     b.write(&src).unwrap();
@@ -1076,7 +1087,7 @@ fn repacks_single_chunk_filtered_verbatim() {
 
     let f = hdf5_pure::File::open(&dst).unwrap();
     let ds = f.dataset("vals").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), data);
+    assert_eq!(ds.read::<i32>().unwrap(), data);
     assert!(ds.chunk_cache_stats().index_loaded());
 }
 
@@ -1092,18 +1103,18 @@ fn repacks_chunked_dataset_from_a_userblock_file() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::MIN);
     b.create_dataset("chk")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[1000])
         .with_deflate(DeflateLevel::Six);
-    b.create_dataset("plain").with_f64_data(&[1.0, 2.0, 3.0]);
+    b.create_dataset("plain").with_data::<f64>(&[1.0, 2.0, 3.0]);
     std::fs::write(&src, b.finish().unwrap()).unwrap();
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
     let f = hdf5_pure::File::open(&dst).unwrap();
-    assert_eq!(f.dataset("chk").unwrap().read_f64().unwrap(), data);
+    assert_eq!(f.dataset("chk").unwrap().read::<f64>().unwrap(), data);
     assert_eq!(
-        f.dataset("plain").unwrap().read_f64().unwrap(),
+        f.dataset("plain").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0]
     );
 }
@@ -1121,7 +1132,8 @@ fn preserves_the_source_on_disk_format() {
     let dst = temp::temp_path("hdf5_pure_repack_libver_dst.h5");
     let mut b = FileBuilder::new();
     b.with_libver_bounds(LibVer::Earliest, LibVer::V18);
-    b.create_dataset("values").with_f64_data(&[1.0, 2.0, 3.0]);
+    b.create_dataset("values")
+        .with_data::<f64>(&[1.0, 2.0, 3.0]);
     b.write(&src).unwrap();
     assert_eq!(superblock::version(&src), 2, "the source is the 1.8 format");
 
@@ -1133,7 +1145,7 @@ fn preserves_the_source_on_disk_format() {
             .unwrap()
             .dataset("values")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         vec![1.0, 2.0, 3.0]
     );
@@ -1184,7 +1196,7 @@ fn an_explicit_bound_refuses_content_it_cannot_express() {
     let data: Vec<f64> = (0..1000).map(|i| i as f64).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("chk")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[1000])
         .with_deflate(DeflateLevel::Six);
     b.write(&src).unwrap();
@@ -1222,8 +1234,8 @@ fn every_spelling_of_a_drop_path_drops_one_object(#[case] spelling: &str) {
     let dst = temp::temp_path("hdf5_pure_repack_drop_spelling_dst.h5");
     let mut b = FileBuilder::new();
     let mut g = b.create_group("doomed");
-    g.create_dataset("a").with_i32_data(&[1, 2]);
-    g.create_dataset("b").with_i32_data(&[3, 4]);
+    g.create_dataset("a").with_data::<i32>(&[1, 2]);
+    g.create_dataset("b").with_data::<i32>(&[3, 4]);
     b.add_group(g.finish());
     b.write(&src).unwrap();
 
@@ -1253,7 +1265,7 @@ fn a_drop_of_the_root_group_is_rejected(#[case] spelling: &str) {
     let src = temp::temp_path("hdf5_pure_repack_drop_root_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_drop_root_dst.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1]);
+    b.create_dataset("keep").with_data::<i32>(&[1]);
     b.write(&src).unwrap();
 
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::new().drop_path(spelling)).unwrap_err();

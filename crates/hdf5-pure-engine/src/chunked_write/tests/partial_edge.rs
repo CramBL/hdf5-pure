@@ -279,7 +279,7 @@ fn a_dataset_written_skipping_partial_edge_filtering_stores_only_its_partial_edg
     let values = i32_elements(shape);
     let bytes = writer.write(|dataset| {
         dataset
-            .with_i32_data(&values)
+            .with_data::<i32>(&values)
             .with_shape(shape)
             .with_fill_value(EDGE_FILL);
         edge_filters.configure(dataset, chunk_dims);
@@ -305,7 +305,7 @@ fn a_dataset_written_skipping_partial_edge_filtering_stores_only_its_partial_edg
     .map(|((stored, filter_mask), &partial)| (partial, filter_mask, stored))
     .collect();
     assert_eq!(file_chunks(&dataset, &bytes), expected);
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
 }
 
 #[cfg(feature = "fs")]
@@ -313,7 +313,7 @@ fn a_dataset_written_skipping_partial_edge_filtering_stores_only_its_partial_edg
 fn streaming_a_dataset_skipping_partial_edge_filtering_writes_the_bytes_of_finish() {
     let configure = |dataset: &mut DatasetBuilder| {
         dataset
-            .with_i32_data(&i32_elements(&[10]))
+            .with_data::<i32>(&i32_elements(&[10]))
             .with_shape(&[10]);
         EdgeFilters::ShuffleDeflate.configure(dataset, &[4]);
         dataset.chunk_options_mut().partial_edge_filtering = Some(PartialEdgeFiltering::Skip);
@@ -329,7 +329,7 @@ fn streaming_a_dataset_skipping_partial_edge_filtering_writes_the_bytes_of_finis
 fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partial_edge_chunk_unfiltered()
  {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("target").with_i32_data(&[1, 2]);
+    builder.create_dataset("target").with_data::<i32>(&[1, 2]);
     let dataset = builder
         .create_dataset("references")
         .with_path_references(&["target", "target", "target"]);
@@ -361,7 +361,7 @@ fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partia
             let Object::Dataset(target) = object else {
                 panic!("a reference refers to a group");
             };
-            target.read_i32().unwrap()
+            target.read::<i32>().unwrap()
         })
         .collect();
     assert_eq!(targets, vec![vec![1, 2]; 3]);
@@ -427,7 +427,7 @@ fn an_append_to_a_dataset_written_skipping_partial_edge_filtering_stores_each_ch
             .collect();
     assert_eq!(file_chunks(&dataset, &bytes), expected);
     assert_eq!(
-        dataset.read_i32().unwrap(),
+        dataset.read::<i32>().unwrap(),
         [&EDGE_INITIAL[..], appended].concat()
     );
 }
@@ -446,7 +446,7 @@ fn an_overwrite_of_a_dataset_written_skipping_partial_edge_filtering_stores_its_
         file.dataset("d")
             .unwrap()
             .write_staged(|dataset| {
-                dataset.with_i32_data(&replacement);
+                dataset.with_data::<i32>(&replacement);
             })
             .unwrap();
         file.commit().unwrap();
@@ -463,7 +463,7 @@ fn an_overwrite_of_a_dataset_written_skipping_partial_edge_filtering_stores_its_
             Stored::Unfiltered.chunk([204, 205, EDGE_FILL, EDGE_FILL]),
         ]
     );
-    assert_eq!(dataset.read_i32().unwrap(), replacement);
+    assert_eq!(dataset.read::<i32>().unwrap(), replacement);
 }
 
 /// The filter pipelines the tests write a dataset with.
@@ -571,7 +571,7 @@ impl Append {
 fn edge_file() -> Vec<u8> {
     Writer::Buffered.write(|dataset| {
         dataset
-            .with_i32_data(&EDGE_INITIAL)
+            .with_data::<i32>(&EDGE_INITIAL)
             .with_shape(&[6])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_fill_value(EDGE_FILL);

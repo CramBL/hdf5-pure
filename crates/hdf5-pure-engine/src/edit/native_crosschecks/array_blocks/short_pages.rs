@@ -45,7 +45,7 @@ fn short_array_pages_preserve_values_with_supported_native_buffered_reads(
             .unwrap();
     let mut target = file.dataset("d").unwrap();
     target.append(&expected).unwrap();
-    assert_eq!(target.read_i32().unwrap(), expected);
+    assert_eq!(target.read::<i32>().unwrap(), expected);
     drop(target);
     file.close().unwrap();
     let native_bytes = fs::read(&native).unwrap();
@@ -54,11 +54,12 @@ fn short_array_pages_preserve_values_with_supported_native_buffered_reads(
     assert_geometry(&pure, pure_header, parameters, growth, filtered);
     let native_file = File::open(&native).unwrap();
     let native_target = native_file.dataset("d").unwrap();
-    assert_eq!(native_target.read_i32().unwrap(), expected);
+    assert_eq!(native_target.read::<i32>().unwrap(), expected);
     let tail = expected.len() - 64;
+    let tail_start = u64::try_from(tail).unwrap();
     assert_eq!(
         native_target
-            .read_i32_rows(u64::try_from(tail).unwrap(), 64)
+            .read_rows::<i32>(tail_start..tail_start + 64)
             .unwrap(),
         expected[tail..]
     );
@@ -66,10 +67,10 @@ fn short_array_pages_preserve_values_with_supported_native_buffered_reads(
     native_file.close().unwrap();
     let pure_file = File::open(&pure).unwrap();
     let pure_target = pure_file.dataset("d").unwrap();
-    assert_eq!(pure_target.read_i32().unwrap(), expected);
+    assert_eq!(pure_target.read::<i32>().unwrap(), expected);
     assert_eq!(
         pure_target
-            .read_i32_rows(u64::try_from(tail).unwrap(), 64)
+            .read_rows::<i32>(tail_start..tail_start + 64)
             .unwrap(),
         expected[tail..]
     );

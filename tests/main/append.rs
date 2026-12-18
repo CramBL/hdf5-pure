@@ -100,7 +100,7 @@ fn append_scale_offset_f64() {
         s.dataset("d")
             .unwrap()
             .append_staged(|b| {
-                b.append_f64(&more);
+                b.append::<f64>(&more);
             })
             .unwrap();
         s.commit().unwrap();
@@ -109,7 +109,7 @@ fn append_scale_offset_f64() {
         .unwrap()
         .dataset("d")
         .unwrap()
-        .read_f64()
+        .read::<f64>()
         .unwrap();
     let expected: Vec<f64> = (0..14).map(|i| i as f64 * 0.25).collect();
     assert_eq!(back.len(), expected.len());
@@ -147,7 +147,7 @@ fn a_staged_append_onto_a_lossy_partial_tail_is_refused() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap()
     };
 
@@ -166,7 +166,7 @@ fn a_staged_append_onto_a_lossy_partial_tail_is_refused() {
             .dataset("d")
             .unwrap()
             .append_staged(|b| {
-                b.append_f64(&[1.0, 2.0]);
+                b.append::<f64>(&[1.0, 2.0]);
             })
             .expect_err("a lossy pipeline must not have its trailing chunk re-encoded");
         let Error::AppendUnsupported(actual) = err else {
@@ -202,7 +202,7 @@ fn a_staged_append_onto_a_lossy_partial_tail_is_refused() {
         s.dataset("d")
             .unwrap()
             .append_staged(|b| {
-                b.append_f64(&[1.0, 2.0]);
+                b.append::<f64>(&[1.0, 2.0]);
             })
             .expect_err("a lossy pipeline must not have its trailing chunk re-encoded");
         s.close().unwrap();
@@ -223,7 +223,7 @@ fn a_staged_append_onto_a_lossy_partial_tail_is_refused() {
         s.dataset("d")
             .unwrap()
             .append_staged(|b| {
-                b.append_f64(&[1.0, 2.0]);
+                b.append::<f64>(&[1.0, 2.0]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -303,7 +303,7 @@ fn zero_length_append_is_noop() {
         s.dataset("d")
             .unwrap()
             .append_staged(|b| {
-                b.append_i32(&[]);
+                b.append::<i32>(&[]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -346,7 +346,7 @@ fn many_appends_do_not_rewrite_existing_data() {
             s.dataset("d")
                 .unwrap()
                 .append_staged(|b| {
-                    b.append_i32(&batch);
+                    b.append::<i32>(&batch);
                 })
                 .unwrap();
             s.commit().unwrap();
@@ -429,7 +429,7 @@ fn refuse_contiguous() {
     fixture.write(&path);
     assert_append_unsupported(
         commit_append(&path, "d", |a| {
-            a.append_i32(&[4, 5]);
+            a.append::<i32>(&[4, 5]);
         }),
         "append requires a chunked dataset",
     );
@@ -445,7 +445,7 @@ fn staged_append_grows_a_finite_chunked_dataset() {
     let path = dir.path().join("d.h5");
     dataset::AppendRefusalFixture::FixedChunked.write(&path);
     commit_append(&path, "d", |append| {
-        append.append_i32(&[6, 7, 8]);
+        append.append::<i32>(&[6, 7, 8]);
     })
     .unwrap();
     assert_eq!(
@@ -463,7 +463,7 @@ fn staged_append_rejects_growth_beyond_a_finite_maximum() {
     let before = std::fs::read(&path).unwrap();
     assert_append_unsupported(
         commit_append(&path, "d", |append| {
-            append.append_i32(&(6..101).collect::<Vec<_>>());
+            append.append::<i32>(&(6..101).collect::<Vec<_>>());
         }),
         "append exceeds the dataset's maximum first dimension",
     );
@@ -482,7 +482,7 @@ fn refuse_rank2() {
     dataset::AppendRefusalFixture::Rank2.write(&path);
     assert_append_unsupported(
         commit_append(&path, "d", |a| {
-            a.append_i32(&[0, 0, 0, 0]);
+            a.append::<i32>(&[0, 0, 0, 0]);
         }),
         "append requires a rank-1 dataset in this release",
     );
@@ -496,7 +496,7 @@ fn refuse_datatype_mismatch() {
     fixture.write(&path);
     assert_append_unsupported(
         commit_append(&path, "d", |a| {
-            a.append_f64(&[1.0, 2.0]); // f64 onto i32
+            a.append::<f64>(&[1.0, 2.0]); // f64 onto i32
         }),
         "append datatype does not match the on-disk dataset (wrong element type or byte order)",
     );
@@ -532,7 +532,7 @@ fn refuse_mixed_element_types() {
     fixture.write(&path);
     assert_append_unsupported(
         commit_append(&path, "d", |a| {
-            a.append_i32(&[4, 5]).append_i64(&[6]);
+            a.append::<i32>(&[4, 5]).append::<i64>(&[6]);
         }),
         "append mixes element types in one builder; use one element type per append_dataset call",
     );
@@ -551,7 +551,7 @@ fn refuse_nonexistent_dataset() {
     // A missing dataset is now caught when the handle is resolved, before an
     // append can be staged at all, rather than at commit.
     let err = commit_append(&path, "missing", |a| {
-        a.append_i32(&[1]);
+        a.append::<i32>(&[1]);
     })
     .unwrap_err();
     test_util_hdf5::assertion::path_not_found(err, "missing");

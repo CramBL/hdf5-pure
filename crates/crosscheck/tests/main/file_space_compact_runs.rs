@@ -241,11 +241,11 @@ fn assert_manager_page_growth(
 fn assert_pure_values(path: &Path, counter: i32) {
     let file = File::open(path).unwrap();
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         keep_values()
     );
     assert_eq!(
-        file.dataset("native_large").unwrap().read_u8().unwrap(),
+        file.dataset("native_large").unwrap().read::<u8>().unwrap(),
         vec![7; REQUEST]
     );
     assert_eq!(

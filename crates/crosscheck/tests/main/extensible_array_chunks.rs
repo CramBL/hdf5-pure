@@ -72,7 +72,7 @@ impl Fixture {
             dataset.chunk_index().unwrap(),
             Some(ChunkIndex::ExtensibleArray)
         );
-        assert_eq!(dataset.read_i32().unwrap(), self.writes().expected());
+        assert_eq!(dataset.read::<i32>().unwrap(), self.writes().expected());
         array_index::pure_chunks(&file)
     }
 }
@@ -226,7 +226,7 @@ fn pure_rejects_a_corrupted_extensible_array_libhdf5_writes(
         .unwrap()
         .dataset("d")
         .unwrap()
-        .read_i32()
+        .read::<i32>()
         .unwrap_err();
     let Error::Format(err) = err else {
         panic!("expected Error::Format, got {err:?}");

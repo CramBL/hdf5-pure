@@ -50,10 +50,10 @@ fn reads_c_scalar_fill(
     let dataset = file.dataset("values").unwrap();
     assert_eq!(dataset.fill_value::<u8>().unwrap(), Some(unsigned));
     assert_eq!(dataset.fill_value::<i8>().unwrap(), Some(signed));
-    assert_eq!(dataset.read_u8().unwrap(), vec![unsigned; count]);
-    assert_eq!(dataset.read_i8().unwrap(), vec![signed; count]);
-    assert_eq!(dataset.read_u8_rows(0, 1).unwrap(), [unsigned]);
-    assert_eq!(dataset.read_i8_region(&[0], &[1]).unwrap(), [signed]);
+    assert_eq!(dataset.read::<u8>().unwrap(), vec![unsigned; count]);
+    assert_eq!(dataset.read::<i8>().unwrap(), vec![signed; count]);
+    assert_eq!(dataset.read_rows::<u8>(0..1).unwrap(), [unsigned]);
+    assert_eq!(dataset.read_region::<i8>((0..1,)).unwrap(), [signed]);
 }
 
 #[test]
@@ -114,16 +114,16 @@ fn reads_c_standard_i32(#[values(false, true)] big_endian: bool) {
     assert_eq!(reference.read_raw::<i32>().unwrap(), values);
     drop(reference);
     let dataset = File::open(&path).unwrap().dataset("values").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), values);
-    assert_eq!(dataset.read_f64().unwrap(), values.map(f64::from));
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
+    assert_eq!(dataset.read::<f64>().unwrap(), values.map(f64::from));
     let stored = dataset.datatype().unwrap();
     assert_eq!(u8::convert_raw(&raw, &stored).unwrap(), [0, 0, u8::MAX]);
     assert_eq!(
         i8::convert_raw(&raw, &stored).unwrap(),
         [i8::MIN, 0, i8::MAX]
     );
-    assert_eq!(dataset.read_u8().unwrap(), [0, 0, u8::MAX]);
-    assert_eq!(dataset.read_i8().unwrap(), [i8::MIN, 0, i8::MAX]);
+    assert_eq!(dataset.read::<u8>().unwrap(), [0, 0, u8::MAX]);
+    assert_eq!(dataset.read::<i8>().unwrap(), [i8::MIN, 0, i8::MAX]);
 }
 
 #[rstest]
@@ -186,10 +186,10 @@ fn reads_c_offset_integers(
     drop(reference);
     let dataset = File::open(&path).unwrap().dataset("values").unwrap();
     assert_eq!(dataset.read_raw().unwrap(), vec![0xB0, 0x30]);
-    assert_eq!(dataset.read_f64().unwrap(), vec![11.0, 3.0]);
-    assert_eq!(dataset.read_f32().unwrap(), vec![11.0, 3.0]);
-    assert_eq!(dataset.read_i64().unwrap(), vec![11, 3]);
-    assert_eq!(dataset.read_u64().unwrap(), vec![11, 3]);
+    assert_eq!(dataset.read::<f64>().unwrap(), vec![11.0, 3.0]);
+    assert_eq!(dataset.read::<f32>().unwrap(), vec![11.0, 3.0]);
+    assert_eq!(dataset.read::<i64>().unwrap(), vec![11, 3]);
+    assert_eq!(dataset.read::<u64>().unwrap(), vec![11, 3]);
     let stored = dataset.datatype().unwrap();
     assert_eq!(u8::convert_raw(&[0xB0, 0x30], &stored).unwrap(), [11, 3]);
     assert_eq!(i8::convert_raw(&[0xB0, 0x30], &stored).unwrap(), [11, 3]);
@@ -256,8 +256,8 @@ fn reads_c_signed_bit_ranges(
     assert_eq!(dataset.read_raw().unwrap(), raw);
     assert_eq!(i8::convert_raw(&raw, &stored).unwrap(), [-5, 7]);
     assert_eq!(u8::convert_raw(&raw, &stored).unwrap(), [0, 7]);
-    assert_eq!(dataset.read_i64().unwrap(), vec![-5, 7]);
-    assert_eq!(dataset.read_f64().unwrap(), vec![-5.0, 7.0]);
+    assert_eq!(dataset.read::<i64>().unwrap(), vec![-5, 7]);
+    assert_eq!(dataset.read::<f64>().unwrap(), vec![-5.0, 7.0]);
     let pure_path = dir.path().join("pure-signed-range.h5");
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::Earliest, LibVer::V18);
@@ -437,9 +437,9 @@ fn reads_only_supported_c_floats(
             .dataset("values")
             .unwrap();
         assert_eq!(reference.read_raw::<f64>().unwrap(), vec![11.0, 3.0]);
-        assert_eq!(dataset.read_f64().unwrap(), vec![11.0, 3.0]);
-        assert_eq!(dataset.read_f32().unwrap(), vec![11.0, 3.0]);
-        assert_eq!(dataset.read_i64().unwrap(), vec![11, 3]);
+        assert_eq!(dataset.read::<f64>().unwrap(), vec![11.0, 3.0]);
+        assert_eq!(dataset.read::<f32>().unwrap(), vec![11.0, 3.0]);
+        assert_eq!(dataset.read::<i64>().unwrap(), vec![11, 3]);
         let raw = dataset.read_raw().unwrap();
         let stored = dataset.datatype().unwrap();
         assert_eq!(u8::convert_raw(&raw, &stored).unwrap(), [11, 3]);
@@ -454,9 +454,9 @@ fn reads_only_supported_c_floats(
             layout,
         }
     };
-    assert_format(dataset.read_f64().unwrap_err(), &expected);
-    assert_format(dataset.read_f32().unwrap_err(), &expected);
-    assert_format(dataset.read_i64().unwrap_err(), &expected);
+    assert_format(dataset.read::<f64>().unwrap_err(), &expected);
+    assert_format(dataset.read::<f32>().unwrap_err(), &expected);
+    assert_format(dataset.read::<i64>().unwrap_err(), &expected);
 }
 
 #[test]

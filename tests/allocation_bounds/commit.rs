@@ -14,7 +14,7 @@ use test_util::allocation;
 fn candidate_free_public_commits_have_bounded_allocations(#[case] edit: Edit) {
     let path = test_util::temp::temp_path("candidate-free-commit-allocations.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("value").with_i32_data(&[7]);
+    builder.create_dataset("value").with_data::<i32>(&[7]);
     builder.write(&path).unwrap();
     let file = open_editor(&path);
     match edit {
@@ -57,7 +57,7 @@ impl Edit {
         } else {
             7
         };
-        assert_eq!(dataset.read_i32().unwrap(), [expected]);
+        assert_eq!(dataset.read::<i32>().unwrap(), [expected]);
         let attrs = dataset.attrs().unwrap();
         if matches!(self, Self::Attribute) {
             assert_eq!(attrs.len(), 1);
@@ -91,7 +91,7 @@ fn staged_overwrite_commits_avoid_copying_large_replacement_buffers(
     let mut builder = FileBuilder::new();
     let dataset = builder.create_dataset("value");
     match storage {
-        Storage::Allocated => dataset.with_i32_data(&vec![7; elements]),
+        Storage::Allocated => dataset.with_data::<i32>(&vec![7; elements]),
         Storage::Unallocated => dataset.with_unallocated_storage(Datatype::i32(), &shape),
     };
     builder.write(&path).unwrap();
@@ -109,7 +109,7 @@ fn staged_overwrite_commits_avoid_copying_large_replacement_buffers(
         0
     };
     assert_eq!(
-        file.dataset("value").unwrap().read_i32().unwrap(),
+        file.dataset("value").unwrap().read::<i32>().unwrap(),
         vec![fill; elements]
     );
     stage_overwrite(&file, &replacement);
@@ -186,7 +186,7 @@ fn stage_overwrite(file: &File, values: &[i32]) {
     file.dataset("value")
         .unwrap()
         .write_staged(|builder| {
-            builder.with_i32_data(values);
+            builder.with_data::<i32>(values);
         })
         .unwrap();
 }
@@ -202,5 +202,5 @@ fn contiguous_layout(file: &File) -> (ContiguousStorage, u64) {
 fn assert_overwritten(file: &File, shape: [u64; 1], values: &[i32]) {
     let dataset = file.dataset("value").unwrap();
     assert_eq!(dataset.shape().unwrap(), shape);
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
 }

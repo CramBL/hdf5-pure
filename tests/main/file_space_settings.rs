@@ -62,7 +62,7 @@ fn settings_have_identical_creation_paths(
             builder.with_file_space_settings(settings);
             builder.with_userblock(properties.userblock());
         }
-        builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+        builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
         builder
     };
     let bytes = build(false).finish().unwrap();
@@ -72,7 +72,10 @@ fn settings_have_identical_creation_paths(
     assert_eq!(streamed, bytes);
     let file = File::from_bytes(bytes.clone()).unwrap();
     assert_eq!(file.file_space_settings().unwrap(), Some(settings));
-    assert_eq!(file.dataset("data").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.h5");
     build(false).write(&path).unwrap();
@@ -180,7 +183,7 @@ fn create_with_options_opens_nonpersistent_page_and_commits_staged_edits() {
     .unwrap();
     file.root()
         .create_dataset("added", |builder| {
-            builder.with_i32_data(&[1, 2, 3]);
+            builder.with_data::<i32>(&[1, 2, 3]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -188,7 +191,7 @@ fn create_with_options_opens_nonpersistent_page_and_commits_staged_edits() {
 
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("added").unwrap().read_i32().unwrap(),
+        reopened.dataset("added").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
 }

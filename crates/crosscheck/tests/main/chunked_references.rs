@@ -67,9 +67,9 @@ fn c_resolves_chunked_path_references_and_reads_chunk_records(
             dataset.set_attr(&format!("attribute{position}"), AttrValue::I32(position));
         }
     }
-    builder.create_dataset("later").with_i32_data(&[7]);
+    builder.create_dataset("later").with_data::<i32>(&[7]);
     let mut group = builder.create_group("group");
-    group.create_dataset("data").with_i32_data(&[21]);
+    group.create_dataset("data").with_data::<i32>(&[21]);
     builder.add_group(group.finish());
     builder.commit_datatype("type", Datatype::i32());
     builder.write(&path).unwrap();
@@ -169,7 +169,7 @@ fn rust_resolves_c_created_chunked_reference_values(#[case] filtered: bool) {
             let Object::Dataset(dataset) = object else {
                 panic!("expected a dataset, got {object:?}");
             };
-            dataset.read_i32().unwrap()
+            dataset.read::<i32>().unwrap()
         })
         .collect();
     assert_eq!(values, [vec![42], vec![42], vec![42]]);

@@ -114,7 +114,7 @@ fn pure_reads_the_fixed_array_libhdf5_writes(
     let file = backend.open(&path).unwrap();
     let dataset = file.dataset("d").unwrap();
     assert_eq!(dataset.chunk_index().unwrap(), Some(ChunkIndex::FixedArray));
-    assert_eq!(dataset.read_i32().unwrap(), fixture.writes().expected());
+    assert_eq!(dataset.read::<i32>().unwrap(), fixture.writes().expected());
     assert_eq!(
         array_index::pure_chunks(&file),
         array_index::libhdf5_chunks(&path, userblock)
@@ -238,7 +238,7 @@ fn native_reads_independently_placed_complete_fixed_array_blocks(
     );
     let pure = File::open(&path).unwrap();
     assert_eq!(
-        pure.dataset("d").unwrap().read_i32().unwrap(),
+        pure.dataset("d").unwrap().read::<i32>().unwrap(),
         fixture.writes().expected()
     );
     assert_eq!(array_index::pure_chunks(&pure), original_chunks);
@@ -305,7 +305,7 @@ fn pure_rejects_a_corrupted_fixed_array_libhdf5_writes(
         .unwrap()
         .dataset("d")
         .unwrap()
-        .read_i32()
+        .read::<i32>()
         .unwrap_err();
     let Error::Format(err) = err else {
         panic!("expected Error::Format, got {err:?}");

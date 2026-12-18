@@ -24,7 +24,7 @@ fn main() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("log")
-        .with_i32_data(&[0, 1, 2]) // initial rows
+        .with_data(&[0, 1, 2]) // initial rows
         .with_shape(&[3])
         .with_maxshape(&[MaxExtent::unlimited()]) // one unlimited dimension
         .with_chunks(&[1]);
@@ -46,7 +46,7 @@ fn main() {
     reader.refresh().unwrap();
     let ds = reader.dataset("log").unwrap();
     let rows_after = ds.shape().unwrap()[0];
-    let values = ds.read_i32().unwrap();
+    let values = ds.read::<i32>().unwrap();
     println!("after refresh: {rows_after} rows = {values:?}");
 
     assert_eq!(rows_before, 3);

@@ -77,7 +77,7 @@ fn creation_reuses_native_holes_and_preserves_survivors_and_chunk_records(
     let dataset = pure
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&expected).with_chunks(&[128]);
+            builder.with_data::<i32>(&expected).with_chunks(&[128]);
             if extensible {
                 builder.with_maxshape(&[MaxExtent::unlimited()]);
             }
@@ -113,7 +113,7 @@ fn creation_reuses_native_holes_and_preserves_survivors_and_chunk_records(
             |pair| pair[0].address().get() + pair[0].storage_size() == pair[1].address().get()
         ));
     }
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     drop(dataset);
     pure.close().unwrap();
     if paged {
@@ -137,7 +137,7 @@ fn creation_reuses_native_holes_and_preserves_survivors_and_chunk_records(
     native.close().unwrap();
     let native_records = array_index::libhdf5_chunks(&path, 0);
     let pure = File::open(&path).unwrap();
-    assert_eq!(pure.dataset("d").unwrap().read_i32().unwrap(), expected);
+    assert_eq!(pure.dataset("d").unwrap().read::<i32>().unwrap(), expected);
     let pure_records = pure
         .dataset("d")
         .unwrap()
@@ -189,7 +189,10 @@ fn native_aliases_preserve_fragmented_allocations_until_the_last_removal(
     file.root().delete("replacement").unwrap();
     file.commit().unwrap();
     assert_eq!(file.root().datasets().unwrap(), names);
-    assert_eq!(file.dataset("alias").unwrap().read_i32().unwrap(), expected);
+    assert_eq!(
+        file.dataset("alias").unwrap().read::<i32>().unwrap(),
+        expected
+    );
     let free = file
         .reusable_free_sections()
         .unwrap()
@@ -259,7 +262,7 @@ fn creation_preserves_sparse_slots_variable_filters_and_reuse_policy(
             for role in ["scratch", "spacer"] {
                 pure.root()
                     .create_dataset(&format!("{role}{index}"), |builder| {
-                        builder.with_u8_data(&[31; 1_024]);
+                        builder.with_data::<u8>(&[31; 1_024]);
                     })
                     .unwrap();
             }
@@ -298,7 +301,7 @@ fn creation_preserves_sparse_slots_variable_filters_and_reuse_policy(
                     DatasetCreateProperties::new()
                         .with_partial_edge_filtering(PartialEdgeFiltering::Skip),
                 )
-                .with_i32_data(&expected)
+                .with_data::<i32>(&expected)
                 .with_shape(&shape);
             if rotated {
                 builder
@@ -313,7 +316,7 @@ fn creation_preserves_sparse_slots_variable_filters_and_reuse_policy(
         })
         .unwrap();
     pure.commit().unwrap();
-    assert_eq!(created.read_i32().unwrap(), expected);
+    assert_eq!(created.read::<i32>().unwrap(), expected);
     let header = created.header_address().unwrap();
     let chunks = created.chunks().unwrap();
     assert_eq!(chunks.len(), 32);
@@ -414,7 +417,10 @@ fn creation_preserves_sparse_slots_variable_filters_and_reuse_policy(
         test_util::open_engine(&path).assert_array_metadata_pages(header);
     }
     let reopened = File::open(&path).unwrap();
-    assert_eq!(reopened.dataset("d").unwrap().read_i32().unwrap(), expected);
+    assert_eq!(
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
+        expected
+    );
     reopened.close().unwrap();
 }
 

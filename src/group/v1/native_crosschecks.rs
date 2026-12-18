@@ -294,9 +294,12 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
     assert_eq!(pure.root().datasets().unwrap(), ["data"]);
     let group = pure.group("links").unwrap();
     assert_eq!(group.datasets().unwrap(), names);
-    assert_eq!(pure.dataset("data").unwrap().read_u32().unwrap(), expected);
     assert_eq!(
-        group.dataset("item0256").unwrap().read_u32().unwrap(),
+        pure.dataset("data").unwrap().read::<u32>().unwrap(),
+        expected
+    );
+    assert_eq!(
+        group.dataset("item0256").unwrap().read::<u32>().unwrap(),
         expected
     );
     drop(group);

@@ -14,7 +14,9 @@ fn a_file_libhdf5_holds_open_is_rejected_and_keeps_its_bytes(#[case] writable: b
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("data.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("values").with_i32_data(&[1, 2, 3]);
+    builder
+        .create_dataset("values")
+        .with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
 
     let holder = if writable {

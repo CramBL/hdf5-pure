@@ -137,7 +137,7 @@ fn an_unaligned_filtered_flush_never_commits() {
     session
         .root()
         .create_dataset("other", |b| {
-            b.with_i32_data(&[1, 2, 3]);
+            b.with_data::<i32>(&[1, 2, 3]);
         })
         .unwrap();
 
@@ -285,7 +285,7 @@ fn flush_publishes_the_tail_and_the_appender_stays_usable() {
     // Readable through a second handle on the same session, so it really is in
     // the file and not merely in this handle's view.
     assert_eq!(
-        session.dataset("d").unwrap().read_i32().unwrap(),
+        session.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![0, 1, 2]
     );
     // The dataset now sits on a partial chunk; the appender recovers from that
@@ -386,7 +386,7 @@ fn the_handle_reads_what_the_appender_wrote() {
         app.finish().unwrap();
     }
     assert_eq!(ds.shape().unwrap(), vec![30]);
-    assert_eq!(ds.read_i32().unwrap(), (0..30).collect::<Vec<_>>());
+    assert_eq!(ds.read::<i32>().unwrap(), (0..30).collect::<Vec<_>>());
     assert_eq!(ds.chunk_shape().unwrap(), Some(vec![8]));
 }
 
@@ -405,7 +405,7 @@ fn an_appender_on_an_unaligned_filtered_dataset_is_made_beside_staged_edits() {
     session
         .root()
         .create_dataset("other", |b| {
-            b.with_i32_data(&[1, 2, 3]);
+            b.with_data::<i32>(&[1, 2, 3]);
         })
         .unwrap();
 
@@ -429,7 +429,7 @@ fn an_appender_on_an_unaligned_filtered_dataset_is_made_beside_staged_edits() {
             .unwrap()
             .dataset("other")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![1, 2, 3]
     );
@@ -444,7 +444,7 @@ fn an_ineligible_dataset_is_refused_at_construction() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("d.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3]); // contiguous
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3]); // contiguous
     b.write(&p).unwrap();
 
     let session = File::open_rw(&p).unwrap();
@@ -561,7 +561,7 @@ fn an_unrelated_staged_edit_is_allowed_beside_a_live_appender() {
     session
         .root()
         .create_dataset("other", |b| {
-            b.with_i32_data(&[1, 2, 3]);
+            b.with_data::<i32>(&[1, 2, 3]);
         })
         .unwrap();
 
@@ -575,7 +575,7 @@ fn an_unrelated_staged_edit_is_allowed_beside_a_live_appender() {
     );
     let f = File::open(&p).unwrap();
     assert_eq!(
-        f.dataset("other").unwrap().read_i32().unwrap(),
+        f.dataset("other").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
 }
@@ -598,7 +598,7 @@ fn an_unrelated_staged_edit_is_allowed_beside_an_unaligned_filtered_appender() {
     session
         .root()
         .create_dataset("unrelated", |b| {
-            b.with_i32_data(&[1]);
+            b.with_data::<i32>(&[1]);
         })
         .unwrap();
 
@@ -800,13 +800,13 @@ fn a_buffered_appender_writes_into_freed_space() {
     session
         .root()
         .create_dataset("scratch", |b| {
-            b.with_i32_data(&payload);
+            b.with_data::<i32>(&payload);
         })
         .unwrap();
     session
         .root()
         .create_dataset("ceiling", |b| {
-            b.with_i32_data(&[9, 9, 9]);
+            b.with_data::<i32>(&[9, 9, 9]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -845,7 +845,7 @@ fn a_buffered_appender_writes_into_freed_space() {
             .unwrap()
             .dataset("ceiling")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [9, 9, 9]
     );
@@ -895,7 +895,7 @@ fn a_partial_flush_on_a_lossy_dataset_is_refused_with_the_buffer_intact() {
     assert_eq!(app.buffered_elements(), 2);
     assert_eq!(app.unwritten().len(), 16);
     assert_eq!(
-        session.dataset("d").unwrap().read_f64().unwrap().len(),
+        session.dataset("d").unwrap().read::<f64>().unwrap().len(),
         4,
         "the refused flush wrote elements"
     );
@@ -1035,7 +1035,7 @@ fn owned_automatic_writes_end_at_chunk_boundaries_and_preserve_a_split_element()
     appender.append_raw(&bytes[..19]).unwrap();
     let observer = file.dataset("d").unwrap();
     assert_eq!(observer.shape().unwrap(), [4]);
-    assert_eq!(observer.read_i32().unwrap(), [0, 1, 2, 3]);
+    assert_eq!(observer.read::<i32>().unwrap(), [0, 1, 2, 3]);
     assert_eq!(appender.unwritten(), &bytes[16..19]);
     assert_eq!(appender.buffered_elements(), 0);
     assert_append_rejection(
@@ -1048,7 +1048,7 @@ fn owned_automatic_writes_end_at_chunk_boundaries_and_preserve_a_split_element()
     assert_eq!(appender.unwritten(), &bytes[16..]);
     appender.flush().unwrap();
     assert_eq!(appender.unwritten(), Vec::<u8>::new());
-    assert_eq!(observer.read_i32().unwrap(), [0, 1, 2, 3, 4, 5]);
+    assert_eq!(observer.read::<i32>().unwrap(), [0, 1, 2, 3, 4, 5]);
     appender.finish().unwrap();
     drop(observer);
     drop(file);
@@ -1093,7 +1093,7 @@ fn mixed_ownership_conflicts_preserve_the_first_claim(#[case] owned_first: bool)
     let mut replacement = file.dataset("d").unwrap().into_buffered_appender().unwrap();
     replacement.append(&[2i32]).unwrap();
     replacement.finish().unwrap();
-    assert_eq!(borrowed.read_i32().unwrap(), [0, 1, 2]);
+    assert_eq!(borrowed.read::<i32>().unwrap(), [0, 1, 2]);
     drop(borrowed);
     drop(file);
 }
@@ -1128,7 +1128,7 @@ fn owned_terminal_operations_release_the_claim(
     }
     let mut observer = file.dataset("d").unwrap();
     observer.buffered_appender().unwrap().finish().unwrap();
-    assert_eq!(observer.read_i32().unwrap(), expected);
+    assert_eq!(observer.read::<i32>().unwrap(), expected);
     drop(observer);
     drop(file);
     assert_eq!(dataset::read_pure::<i32>(&path, "d"), expected);
@@ -1143,14 +1143,17 @@ fn an_owned_appender_retains_its_buffer_and_claim_across_an_unrelated_commit() {
     appender.append(&[0i32, 1]).unwrap();
     file.root()
         .create_dataset("other", |builder| {
-            builder.with_i32_data(&[7, 8]);
+            builder.with_data::<i32>(&[7, 8]);
         })
         .unwrap();
     assert!(file.has_staged_edits());
     file.commit().unwrap();
     assert!(!file.has_staged_edits());
     assert_eq!(appender.unwritten(), i32_bytes(&[0, 1]));
-    assert_eq!(file.dataset("other").unwrap().read_i32().unwrap(), [7, 8]);
+    assert_eq!(
+        file.dataset("other").unwrap().read::<i32>().unwrap(),
+        [7, 8]
+    );
     assert_appender_conflict(
         file.dataset("d")
             .unwrap()
@@ -1175,7 +1178,7 @@ fn owned_appender_writes_leave_unrelated_edits_staged() {
     let mut appender = file.dataset("d").unwrap().into_buffered_appender().unwrap();
     file.root()
         .create_dataset("other", |builder| {
-            builder.with_i32_data(&[9]);
+            builder.with_data::<i32>(&[9]);
         })
         .unwrap();
     appender.append(&[2i32, 3, 4, 5, 6]).unwrap();
@@ -1183,7 +1186,7 @@ fn owned_appender_writes_leave_unrelated_edits_staged() {
     appender.finish().unwrap();
     assert!(file.has_staged_edits());
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         [0, 1, 2, 3, 4, 5, 6]
     );
     file.commit().unwrap();

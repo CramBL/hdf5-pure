@@ -120,7 +120,7 @@ fn scale_offset_f64_chunk_aligned() {
         .unwrap()
         .dataset("d")
         .unwrap()
-        .read_f64()
+        .read::<f64>()
         .unwrap();
     let expected: Vec<f64> = (0..16).map(|i| i as f64 * 0.25).collect();
     assert_eq!(back.len(), expected.len());
@@ -284,11 +284,11 @@ fn multiple_datasets_one_writer() {
 
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("a").unwrap().read_i32().unwrap(),
+        f.dataset("a").unwrap().read::<i32>().unwrap(),
         vec![0, 1, 2, 3, 4, 5, 6, 7]
     );
     assert_eq!(
-        f.dataset("b").unwrap().read_i32().unwrap(),
+        f.dataset("b").unwrap().read::<i32>().unwrap(),
         vec![100, 101, 102, 103, 104]
     );
 }

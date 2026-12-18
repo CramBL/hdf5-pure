@@ -151,7 +151,7 @@ fn builder(
     if page {
         builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     }
-    builder.create_dataset("target").with_i32_data(&[7]);
+    builder.create_dataset("target").with_data::<i32>(&[7]);
     builder
         .create_dataset("probe")
         .with_path_references(&["target"]);
@@ -230,7 +230,7 @@ fn c_created_strings_and_references_return_values_and_no_hash() {
     let Object::Dataset(target) = &objects[0] else {
         panic!("expected a dataset target, got {:?}", objects[0]);
     };
-    assert_eq!(target.read_i32().unwrap(), [7]);
+    assert_eq!(target.read::<i32>().unwrap(), [7]);
     assert_eq!(
         references.verify_provenance().unwrap(),
         VerifyResult::NoHash
@@ -265,7 +265,7 @@ fn staged_dense_attributes_finalize_provenance_after_appends(
         let mut dataset = session
             .root()
             .create_dataset("data", |dataset| {
-                dataset.with_i32_data(&[1, 2]).with_provenance(
+                dataset.with_data::<i32>(&[1, 2]).with_provenance(
                     "test-suite",
                     "2026-10-28T00:00:00Z",
                     None,
@@ -281,7 +281,7 @@ fn staged_dense_attributes_finalize_provenance_after_appends(
             .unwrap();
         dataset
             .append_staged(|append| {
-                append.append_i32(&[3, 4]);
+                append.append::<i32>(&[3, 4]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -292,7 +292,7 @@ fn staged_dense_attributes_finalize_provenance_after_appends(
     );
     let rust = File::open(&path).unwrap();
     let dataset = rust.dataset("data").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), [1, 2, 3, 4]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3, 4]);
     assert_eq!(dataset.verify_provenance().unwrap(), VerifyResult::Ok);
     let attrs = dataset.attrs().unwrap();
     assert_eq!(attrs.len(), 12);

@@ -523,7 +523,7 @@ impl Written {
                     .with_vlen_strings(&["alpha", "", "beta"]);
             }
             Self::Integers => {
-                builder.create_dataset("d").with_i32_data(&[1, 2, 3]);
+                builder.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
             }
         }
         builder

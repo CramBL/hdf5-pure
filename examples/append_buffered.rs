@@ -31,7 +31,7 @@ fn main() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("samples")
-        .with_i32_data(&[])
+        .with_data::<i32>(&[])
         .with_shape(&[0])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK])
@@ -83,7 +83,7 @@ fn main() {
 
     // ---- Verify -----------------------------------------------------------
     let file = File::open(&path).expect("reopen");
-    let all = file.dataset("samples").unwrap().read_i32().unwrap();
+    let all = file.dataset("samples").unwrap().read::<i32>().unwrap();
     let expected: Vec<i32> = (0..BATCH * BATCHES).collect();
     assert_eq!(all, expected);
     println!("dataset holds {} samples, all accounted for", all.len());
@@ -106,7 +106,7 @@ fn main() {
     }
 
     let file = File::open(&path).expect("reopen");
-    let all = file.dataset("samples").unwrap().read_i32().unwrap();
+    let all = file.dataset("samples").unwrap().read::<i32>().unwrap();
     assert_eq!(all, (0..BATCH * BATCHES + 100).collect::<Vec<i32>>());
     println!("resumed log holds {} samples", all.len());
     println!("buffered append verified");

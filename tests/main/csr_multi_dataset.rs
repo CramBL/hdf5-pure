@@ -16,22 +16,22 @@ fn csr_triple_chunked_read() {
     let indptr: Vec<i32> = (0..50).map(|i| i * 4).collect();
 
     grp.create_dataset("data")
-        .with_f32_data(&data)
+        .with_data::<f32>(&data)
         .with_chunks(&[64]);
     grp.create_dataset("indices")
-        .with_i32_data(&indices)
+        .with_data::<i32>(&indices)
         .with_chunks(&[64]);
     grp.create_dataset("indptr")
-        .with_i32_data(&indptr)
+        .with_data::<i32>(&indptr)
         .with_chunks(&[16]);
     builder.add_group(grp.finish());
 
     let bytes = builder.finish().unwrap();
     let file = File::from_bytes(bytes).unwrap();
 
-    let read_data = file.dataset("X/data").unwrap().read_f32().unwrap();
-    let read_indices = file.dataset("X/indices").unwrap().read_i32().unwrap();
-    let read_indptr = file.dataset("X/indptr").unwrap().read_i32().unwrap();
+    let read_data = file.dataset("X/data").unwrap().read::<f32>().unwrap();
+    let read_indices = file.dataset("X/indices").unwrap().read::<i32>().unwrap();
+    let read_indptr = file.dataset("X/indptr").unwrap().read::<i32>().unwrap();
 
     assert_eq!(read_data, data, "X/data mismatch");
     assert_eq!(
@@ -51,15 +51,15 @@ fn csr_triple_compressed_chunked_read() {
     let indptr: Vec<i32> = (0..50).map(|i| i * 4).collect();
 
     grp.create_dataset("data")
-        .with_f32_data(&data)
+        .with_data::<f32>(&data)
         .with_chunks(&[64])
         .with_deflate(DeflateLevel::Four);
     grp.create_dataset("indices")
-        .with_i32_data(&indices)
+        .with_data::<i32>(&indices)
         .with_chunks(&[64])
         .with_deflate(DeflateLevel::Four);
     grp.create_dataset("indptr")
-        .with_i32_data(&indptr)
+        .with_data::<i32>(&indptr)
         .with_chunks(&[16])
         .with_deflate(DeflateLevel::Four);
     builder.add_group(grp.finish());
@@ -67,9 +67,9 @@ fn csr_triple_compressed_chunked_read() {
     let bytes = builder.finish().unwrap();
     let file = File::from_bytes(bytes).unwrap();
 
-    let read_data = file.dataset("X/data").unwrap().read_f32().unwrap();
-    let read_indices = file.dataset("X/indices").unwrap().read_i32().unwrap();
-    let read_indptr = file.dataset("X/indptr").unwrap().read_i32().unwrap();
+    let read_data = file.dataset("X/data").unwrap().read::<f32>().unwrap();
+    let read_indices = file.dataset("X/indices").unwrap().read::<i32>().unwrap();
+    let read_indptr = file.dataset("X/indptr").unwrap().read::<i32>().unwrap();
 
     assert_eq!(read_data, data);
     assert_eq!(read_indices, indices);

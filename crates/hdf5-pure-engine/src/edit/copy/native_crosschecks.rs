@@ -324,15 +324,15 @@ fn create_source(path: &Path, widths: FormatWidths, fixture: Fixture) {
                 "label",
                 AttrValue::VarLenStringArray(vec!["first".into(), "second".into()]),
             );
-            group.create_dataset("values").with_u32_data(&values);
+            group.create_dataset("values").with_data::<u32>(&values);
             group
                 .create_dataset("chunked")
-                .with_u32_data(&values)
+                .with_data::<u32>(&values)
                 .with_chunks(&[2])
                 .with_deflate(DeflateLevel::One);
             group
                 .create_dataset("single")
-                .with_u32_data(&values[..3])
+                .with_data::<u32>(&values[..3])
                 .with_chunks(&[3]);
             group
                 .create_dataset("unallocated")
@@ -340,7 +340,7 @@ fn create_source(path: &Path, widths: FormatWidths, fixture: Fixture) {
             if widths.lengths == LengthWidth::Eight {
                 group
                     .create_dataset("extensible")
-                    .with_u32_data(&values)
+                    .with_data::<u32>(&values)
                     .with_chunks(&[2])
                     .with_maxshape(&[MaxExtent::unlimited()])
                     .with_deflate(DeflateLevel::One);
@@ -430,7 +430,7 @@ fn assert_contents(path: &Path, group_path: &str, fixture: Fixture, lengths: Len
         reopened
             .dataset(&format!("{group_path}/values"))
             .unwrap()
-            .read_u32()
+            .read::<u32>()
             .unwrap(),
         [1, 2, 3, 4, 5, 6]
     );
@@ -598,7 +598,7 @@ fn cross_file_width_mismatch_preserves_both_files(
         Fixture::Native,
     );
     let mut builder = FileBuilder::new();
-    builder.create_dataset("retained").with_u32_data(&[7]);
+    builder.create_dataset("retained").with_data::<u32>(&[7]);
     builder.write(&destination_path).unwrap();
     let before_source = std::fs::read(&source_path).unwrap();
     let before_destination = std::fs::read(&destination_path).unwrap();
@@ -656,7 +656,7 @@ fn supported_copy_commits_preserve_native_values(#[case] mode: CopySourceMode) {
     let cross_file = !matches!(mode, CopySourceMode::SameFile);
     if cross_file {
         let mut builder = FileBuilder::new();
-        builder.create_dataset("retained").with_u32_data(&[7]);
+        builder.create_dataset("retained").with_data::<u32>(&[7]);
         builder.write(&destination_path).unwrap();
     }
     let output = if cross_file {

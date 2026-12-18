@@ -159,7 +159,7 @@ impl Chain {
                 .with_threshold(self.threshold())
         }));
         if matches!(self, Self::Page) {
-            builder.create_dataset("anchor").with_u64_data(&vec![
+            builder.create_dataset("anchor").with_data::<u64>(&vec![
                 0;
                 usize::try_from(
                     self.threshold() / 8
@@ -169,13 +169,13 @@ impl Chain {
         }
         builder
             .create_dataset("chunks")
-            .with_u64_data(&vec![
+            .with_data::<u64>(&vec![
                 42;
                 self.chunks()
                     * usize::try_from(self.chunk_bytes() / 8).unwrap()
             ])
             .with_chunks(&[self.chunk_bytes() / 8]);
-        builder.create_dataset("keep").with_u32_data(&[77; KEEP]);
+        builder.create_dataset("keep").with_data::<u32>(&[77; KEEP]);
         builder.write(path).unwrap();
     }
 }
@@ -463,7 +463,7 @@ impl Fixture {
         );
         assert_eq!(reopened.root().datasets().unwrap(), ["keep"]);
         assert_eq!(
-            reopened.dataset("keep").unwrap().read_u32().unwrap(),
+            reopened.dataset("keep").unwrap().read::<u32>().unwrap(),
             vec![77; KEEP]
         );
         assert!(free.intersection(&survivor).is_empty());

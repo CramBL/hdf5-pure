@@ -2542,7 +2542,7 @@ impl File {
     /// }
     ///
     /// let file = File::from_source(Remote { len: 1 << 30 })?;
-    /// let rows = file.dataset("frames")?.read_f64_rows(0, 64)?;
+    /// let rows = file.dataset("frames")?.read_rows::<f64>(0..64)?;
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     ///
@@ -2758,7 +2758,7 @@ impl File {
     /// # let directory = tempfile::tempdir()?;
     /// # let path = directory.path().join("discard.h5");
     /// # let mut builder = FileBuilder::new();
-    /// # builder.create_dataset("values").with_f64_data(&[1.0, 2.0]);
+    /// # builder.create_dataset("values").with_data(&[1.0, 2.0]);
     /// # builder.write(&path)?;
     /// let file = File::open_rw(&path)?;
     /// file.root().create_group("draft")?;
@@ -2902,7 +2902,7 @@ impl File {
     /// # let directory = tempfile::tempdir()?;
     /// # let path = directory.path().join("session-stats.h5");
     /// # let mut builder = FileBuilder::new();
-    /// # builder.create_dataset("log").with_i32_data(&[1; 4]).with_chunks(&[4])
+    /// # builder.create_dataset("log").with_data(&[1; 4]).with_chunks(&[4])
     /// #     .with_maxshape(&[MaxExtent::unlimited()]);
     /// # builder.write(&path)?;
     /// let file = File::open_rw(&path)?;
@@ -3203,7 +3203,7 @@ impl File {
     /// # let dir = tempfile::tempdir()?;
     /// # let path = dir.path().join("data.h5");
     /// # let mut builder = hdf5_pure_engine::FileBuilder::new();
-    /// # builder.create_dataset("a").with_f64_data(&[1.0, 2.0]);
+    /// # builder.create_dataset("a").with_data(&[1.0, 2.0]);
     /// # builder.write(&path)?;
     /// use hdf5_pure_core::MetadataCacheConfig;
     /// use hdf5_pure_engine::{File, FileAccessProperties};
@@ -3376,7 +3376,7 @@ impl File {
     /// #         .with_persistence(true)
     /// #         .with_threshold(128),
     /// # );
-    /// # builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    /// # builder.create_dataset("data").with_data(&[1, 2, 3]);
     /// # builder.write(&path)?;
     /// let file = File::open(&path)?;
     /// if let Some(settings) = file.file_space_settings()? {
@@ -3433,7 +3433,7 @@ impl File {
     /// #     FileSpaceSettings::fsm_aggr()
     /// #         .with_persistence(true),
     /// # );
-    /// # builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    /// # builder.create_dataset("data").with_data(&[1, 2, 3]);
     /// # builder.write(&path)?;
     /// let file = File::open(&path)?;
     /// if let Some(info) = file.file_space_info()? {
@@ -3513,9 +3513,9 @@ impl File {
     /// #     FileSpaceSettings::fsm_aggr()
     /// #         .with_persistence(true),
     /// # );
-    /// # builder.create_dataset("a").with_i32_data(&[1; 100]);
-    /// # builder.create_dataset("b").with_i32_data(&[2; 400]);
-    /// # builder.create_dataset("c").with_i32_data(&[3; 100]);
+    /// # builder.create_dataset("a").with_data(&[1; 100]);
+    /// # builder.create_dataset("b").with_data(&[2; 400]);
+    /// # builder.create_dataset("c").with_data(&[3; 100]);
     /// # builder.write(&path)?;
     /// # {
     /// #     let file = File::open_rw(&path)?;
@@ -3592,9 +3592,9 @@ impl File {
     /// # let path = directory.path().join("reusable-sections.h5");
     /// # let mut builder = FileBuilder::new();
     /// # builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
-    /// # builder.create_dataset("a").with_i32_data(&[1; 100]);
-    /// # builder.create_dataset("b").with_i32_data(&[2; 400]);
-    /// # builder.create_dataset("c").with_i32_data(&[3; 100]);
+    /// # builder.create_dataset("a").with_data(&[1; 100]);
+    /// # builder.create_dataset("b").with_data(&[2; 400]);
+    /// # builder.create_dataset("c").with_data(&[3; 100]);
     /// # builder.write(&path)?;
     ///
     /// let file = File::open_rw(&path)?;
@@ -4955,7 +4955,7 @@ impl Group {
     /// let file = File::open_rw("runs.h5")?;
     /// let run = file.root().create_group("run2")?;
     /// run.create_dataset("signal", |b| {
-    ///     b.with_f64_data(&[1.0, 2.0, 3.0]);
+    ///     b.with_data(&[1.0, 2.0, 3.0]);
     /// })?;
     /// file.commit()?;
     /// # Ok(())
@@ -5066,16 +5066,16 @@ impl Group {
     /// # fn main() -> Result<(), hdf5_pure_engine::Error> {
     /// let file = File::open_rw("runs.h5")?;
     /// let mut col = file.root().create_dataset("col", |b| {
-    ///     b.with_f64_data(&[])
+    ///     b.with_data::<f64>(&[])
     ///         .with_shape(&[0])
     ///         .with_maxshape(&[MaxExtent::unlimited()])
     ///         .with_chunks(&[512]);
     /// })?;
     /// col.append_staged(|a| {
-    ///     a.append_f64(&[1.0, 2.0, 3.0]);
+    ///     a.append(&[1.0, 2.0, 3.0]);
     /// })?;
     /// file.commit()?;
-    /// assert_eq!(col.read_f64()?, vec![1.0, 2.0, 3.0]);
+    /// assert_eq!(col.read::<f64>()?, vec![1.0, 2.0, 3.0]);
     /// # Ok(())
     /// # }
     /// ```
@@ -5134,7 +5134,7 @@ impl Group {
     /// # fn main() -> Result<(), hdf5_pure_engine::Error> {
     /// let file = File::open_rw("ring.h5")?;
     /// file.root().delete("t0")?;
-    /// file.root().create_dataset("t0", |b| { b.with_i32_data(&[1, 2, 3]); })?;
+    /// file.root().create_dataset("t0", |b| { b.with_data(&[1, 2, 3]); })?;
     /// file.commit()?;
     /// # Ok(())
     /// # }
@@ -5406,13 +5406,13 @@ impl DatasetFilterPipelineSource<'_> {
 /// # let dir = tempfile::tempdir()?;
 /// # let path = dir.path().join("output.h5");
 /// # let mut builder = hdf5_pure_engine::FileBuilder::new();
-/// # builder.create_dataset("temperature").with_f64_data(&[22.5, 23.1, 21.8]);
+/// # builder.create_dataset("temperature").with_data(&[22.5, 23.1, 21.8]);
 /// # builder.write(&path)?;
 /// use hdf5_pure_engine::File;
 ///
 /// let file = File::open(&path)?;
 /// let ds = file.dataset("temperature")?;
-/// let values = ds.read_f64()?;
+/// let values = ds.read::<f64>()?;
 /// # assert_eq!(values, vec![22.5, 23.1, 21.8]);
 /// # Ok::<(), hdf5_pure_engine::Error>(())
 /// ```
@@ -5843,14 +5843,14 @@ impl Dataset {
     /// # let path = directory.path().join("finite.h5");
     /// let mut builder = FileBuilder::new();
     /// builder.create_dataset("d")
-    ///     .with_i32_data(&[1])
+    ///     .with_data(&[1])
     ///     .with_maxshape(&[MaxExtent::fixed(4)?])
     ///     .with_chunks(&[4]);
     /// builder.write(&path)?;
     /// let file = File::open_rw(&path)?;
     /// let mut dataset = file.dataset("d")?;
     /// dataset.append(&[2_i32, 3, 4])?;
-    /// assert_eq!(dataset.read_i32()?, [1, 2, 3, 4]);
+    /// assert_eq!(dataset.read::<i32>()?, [1, 2, 3, 4]);
     /// assert!(matches!(dataset.append(&[5_i32]),
     ///     Err(Error::AppendInPlaceUnsupported(
     ///         "append exceeds the dataset's maximum first dimension"
@@ -5871,7 +5871,7 @@ impl Dataset {
     /// # let path = directory.path().join("fixed-array.h5");
     /// let mut builder = FileBuilder::new();
     /// builder.create_dataset("d")
-    ///     .with_i32_data(&[1])
+    ///     .with_data(&[1])
     ///     .with_maxshape(&[MaxExtent::fixed(12)?])
     ///     .with_chunks(&[4]);
     /// builder.write(&path)?;
@@ -5881,7 +5881,7 @@ impl Dataset {
     /// let mut appender = dataset.buffered_appender()?;
     /// appender.append(&[9_i32, 10, 11, 12])?;
     /// appender.finish()?;
-    /// assert_eq!(dataset.read_i32()?, (1..=12).collect::<Vec<i32>>());
+    /// assert_eq!(dataset.read::<i32>()?, (1..=12).collect::<Vec<i32>>());
     /// drop(dataset);
     /// file.close()?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -6337,7 +6337,7 @@ impl Dataset {
     /// # let path = directory.path().join("finite.h5");
     /// let mut builder = FileBuilder::new();
     /// builder.create_dataset("values")
-    ///     .with_i32_data(&[1, 2])
+    ///     .with_data(&[1, 2])
     ///     .with_chunks(&[2])
     ///     .with_maxshape(&[MaxExtent::fixed(6)?]);
     /// builder.write(&path)?;
@@ -6345,7 +6345,7 @@ impl Dataset {
     /// let file = File::open_rw(&path)?;
     /// let mut values = file.dataset("values")?;
     /// values.append_staged(|append| {
-    ///     append.append_i32(&[3, 4]);
+    ///     append.append(&[3, 4]);
     /// })?;
     /// file.commit()?;
     /// assert_eq!(values.read::<i32>()?, [1, 2, 3, 4]);
@@ -6577,7 +6577,7 @@ the same commit to replace it",
     /// let mut builder = FileBuilder::new();
     /// builder
     ///     .create_dataset("series")
-    ///     .with_i32_data(&[1, 2])
+    ///     .with_data(&[1, 2])
     ///     .with_chunks(&[2])
     ///     .with_maxshape(&[MaxExtent::fixed(10)?]);
     /// builder.write(&path)?;
@@ -6904,7 +6904,7 @@ the same commit to replace it",
     /// use hdf5_pure_engine::{File, FileBuilder};
     ///
     /// let mut fb = FileBuilder::new();
-    /// fb.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    /// fb.create_dataset("data").with_data(&[1, 2, 3]);
     /// let file = File::from_bytes(fb.finish().unwrap()).unwrap();
     ///
     /// let dataset = file.dataset("data").unwrap();
@@ -7761,7 +7761,7 @@ the same commit to replace it",
     /// # let path = directory.path().join("pixels.h5");
     /// # let mut builder = hdf5_pure_engine::FileBuilder::new();
     /// # builder.create_dataset("pixels")
-    /// #     .with_u16_data(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    /// #     .with_data(&[0u16, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
     /// #     .with_shape(&[3, 4]);
     /// # builder.write(&path)?;
     /// use hdf5_pure_engine::File;
@@ -7822,7 +7822,7 @@ the same commit to replace it",
     /// # let path = directory.path().join("pixels.h5");
     /// # let mut builder = hdf5_pure_engine::FileBuilder::new();
     /// # builder.create_dataset("pixels")
-    /// #     .with_u16_data(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    /// #     .with_data(&[0u16, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
     /// #     .with_shape(&[3, 4]);
     /// # builder.write(&path)?;
     /// use hdf5_pure_engine::File;
@@ -7857,7 +7857,7 @@ the same commit to replace it",
     /// # let values: Vec<_> = (0..24).map(f64::from).collect();
     /// # let mut builder = hdf5_pure_engine::FileBuilder::new();
     /// # builder.create_dataset("volume")
-    /// #     .with_f64_data(&values)
+    /// #     .with_data(&values)
     /// #     .with_shape(&[2, 3, 4]);
     /// # builder.write(&path)?;
     /// use hdf5_pure_engine::File;

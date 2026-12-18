@@ -288,7 +288,7 @@ impl<'a> Observation<'a> {
                 DatatypeByteOrder::LittleEndian
             ))
         );
-        assert_eq!(dataset.read_f64().unwrap(), values);
+        assert_eq!(dataset.read::<f64>().unwrap(), values);
         let attrs = BTreeMap::from([(
             "MATLAB_class".into(),
             AttrValue::AsciiString("double".into()),
@@ -307,7 +307,7 @@ impl<'a> Observation<'a> {
                 FixedPointType::new(2, DatatypeByteOrder::LittleEndian, false, 0, 16).unwrap()
             )
         );
-        assert_eq!(dataset.read_u16().unwrap(), [value]);
+        assert_eq!(dataset.read::<u16>().unwrap(), [value]);
         let attrs = BTreeMap::from([
             ("MATLAB_class".into(), AttrValue::AsciiString("char".into())),
             ("MATLAB_int_decode".into(), AttrValue::I32(4)),

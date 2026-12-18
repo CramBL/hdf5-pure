@@ -57,18 +57,18 @@ fn complete_c_chunks_and_absent_storage_read_with_nonzero_fill(
     }
     .unwrap();
     let dataset = file.dataset("d").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
     let before = dataset.chunk_cache_stats();
-    assert_eq!(dataset.read_i32_rows(8, 2).unwrap(), values[8..]);
-    assert_eq!(dataset.read_i32_region(&[8], &[2]).unwrap(), values[8..]);
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read_rows::<i32>(8..10).unwrap(), values[8..]);
+    assert_eq!(dataset.read_region::<i32>((8..10,)).unwrap(), values[8..]);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
     assert!(dataset.chunk_cache_stats().hits() > before.hits());
     if unfiltered_partial_edges || !filtered {
         assert_eq!(dataset.chunks().unwrap().last().unwrap().storage_size(), 16);
     }
     let absent = file.dataset("absent").unwrap();
-    assert_eq!(absent.read_i32().unwrap(), [17; 10]);
-    assert_eq!(absent.read_i32_rows(8, 2).unwrap(), [17; 2]);
+    assert_eq!(absent.read::<i32>().unwrap(), [17; 10]);
+    assert_eq!(absent.read_rows::<i32>(8..10).unwrap(), [17; 2]);
     assert_eq!(absent.chunks().unwrap(), []);
     assert_eq!(absent.chunk_cache_stats().cached_chunks(), 0);
 }

@@ -25,7 +25,7 @@ fn deflate_preserves_typed_level(
     #[values(false, true)] staged: bool,
 ) {
     let configure = |builder: &mut DatasetBuilder| {
-        builder.with_i32_data(&[1, 2, 3, 4]).with_deflate(level);
+        builder.with_data::<i32>(&[1, 2, 3, 4]).with_deflate(level);
         if shuffle {
             builder.with_shuffle();
         }
@@ -46,7 +46,7 @@ fn deflate_preserves_typed_level(
         File::from_bytes(builder.finish().unwrap()).unwrap()
     };
     let dataset = file.dataset("data").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), [1, 2, 3, 4]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3, 4]);
     assert_eq!(
         dataset
             .filter_pipeline()
@@ -121,7 +121,7 @@ fn deflate_without_client_data_defaults_to_level_six() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_shuffle();
     let mut bytes = builder.finish().unwrap();
     let mut fixture = Pipeline::new(Version::Two);
@@ -173,7 +173,7 @@ fn dataset_with_malformed_filter(malformed: MalformedFilter) -> (Dataset, Format
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_lzf();
     let mut bytes = builder.finish().unwrap();
     let mut fixture = Pipeline::new(Version::Two);
@@ -226,7 +226,7 @@ fn filter_accessors_preserve_pipeline_parse_errors(
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_lzf()
         .with_shuffle()
         .with_fletcher32();
@@ -249,7 +249,7 @@ fn opaque_filter_metadata_is_lossless(
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_lzf();
     let mut bytes = builder.finish().unwrap();
     let mut fixture = Pipeline::new(Version::Two);
@@ -280,7 +280,7 @@ fn lzf_pipeline_roundtrips_lzf_parameters() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_lzf();
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let dataset = file.dataset("data").unwrap();
@@ -290,7 +290,7 @@ fn lzf_pipeline_roundtrips_lzf_parameters() {
     assert_eq!(pipeline[0].parameters(), FilterParameters::Lzf);
     assert_eq!(pipeline[0].recorded_name(), Some("lzf"));
     assert_eq!(pipeline[0].client_data(), [4, 0x0105, 16]);
-    assert_eq!(dataset.read_i32().unwrap(), [1, 2, 3, 4]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3, 4]);
 }
 
 #[cfg(feature = "zfp")]
@@ -300,7 +300,7 @@ fn zfp_pipeline_roundtrips_rate_parameters() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f32_data(&[1.0, 2.0, 3.0, 4.0])
+        .with_data::<f32>(&[1.0, 2.0, 3.0, 4.0])
         .with_chunks(&[4])
         .with_zfp(rate);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
@@ -338,7 +338,7 @@ fn reading_unsupported_filter_reports_id_recorded_name_and_display(
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_lzf();
     let mut bytes = builder.finish().unwrap();
     let mut fixture = Pipeline::new(Version::Two);
@@ -346,7 +346,7 @@ fn reading_unsupported_filter_reports_id_recorded_name_and_display(
     replace_pipeline(&mut bytes, &fixture.build());
     let dataset = File::from_bytes(bytes).unwrap().dataset("data").unwrap();
 
-    let err = dataset.read_i32().unwrap_err();
+    let err = dataset.read::<i32>().unwrap_err();
     let Error::Format(format_err) = &err else {
         panic!("expected Format error, got {err:?}");
     };
@@ -484,20 +484,20 @@ impl StagedPipelineCase {
         match self {
             Self::ScaleOffsetFletcher32 => {
                 builder
-                    .with_i32_data(&[1, 2, 3, 4])
+                    .with_data::<i32>(&[1, 2, 3, 4])
                     .with_scale_offset(ScaleOffset::Integer(0))
                     .with_fletcher32();
             }
             #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
             Self::ShuffleDeflate => {
                 builder
-                    .with_i32_data(&[1, 2, 3, 4])
+                    .with_data::<i32>(&[1, 2, 3, 4])
                     .with_shuffle()
                     .with_deflate(DeflateLevel::Nine);
             }
             Self::ShuffleLzfFletcher32 => {
                 builder
-                    .with_i32_data(&[1, 2, 3, 4])
+                    .with_data::<i32>(&[1, 2, 3, 4])
                     .with_shuffle()
                     .with_lzf()
                     .with_fletcher32();
@@ -505,7 +505,7 @@ impl StagedPipelineCase {
             #[cfg(feature = "zfp")]
             Self::Zfp => {
                 builder
-                    .with_f32_data(&[1.0, 2.0, 3.0, 4.0])
+                    .with_data::<f32>(&[1.0, 2.0, 3.0, 4.0])
                     .with_chunks(&[4])
                     .with_zfp(ZfpRate::try_from(16.0).unwrap());
             }

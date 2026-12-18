@@ -19,7 +19,7 @@ let mut builder = FileBuilder::new();
 
 builder
     .create_dataset("temperature")
-    .with_f64_data(&[22.5, 23.1, 21.8])
+    .with_data(&[22.5, 23.1, 21.8])
     .set_attr("unit", AttrValue::AsciiString("degC".into()));
 
 builder.set_attr("version", AttrValue::I64(2));
@@ -41,12 +41,12 @@ use hdf5_pure::FileBuilder;
 let mut builder = FileBuilder::new();
 
 // 1-D: shape defaults to [6].
-builder.create_dataset("flat").with_f64_data(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+builder.create_dataset("flat").with_data(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
 
 // 2-D: same six values laid out row-major as [2, 3].
 builder
     .create_dataset("grid")
-    .with_f64_data(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    .with_data(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
     .with_shape(&[2, 3]);
 # let file = hdf5_pure::File::from_bytes(builder.finish()?)?;
 # assert_eq!(file.dataset("flat")?.shape()?, vec![6]);
@@ -84,7 +84,7 @@ fn store<T: H5Element>(fb: &mut FileBuilder, name: &str, values: &[T]) {
 let mut fb = FileBuilder::new();
 store(&mut fb, "counts", &[1u32, 2, 3]);
 # let file = hdf5_pure::File::from_bytes(fb.finish()?)?;
-# assert_eq!(file.dataset("counts")?.read_u32()?, vec![1, 2, 3]);
+# assert_eq!(file.dataset("counts")?.read::<u32>()?, vec![1, 2, 3]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -124,7 +124,7 @@ let mut builder = FileBuilder::new();
 
 builder
     .create_dataset("temperature")
-    .with_f64_data(&[22.5, 23.1, 21.8])
+    .with_data(&[22.5, 23.1, 21.8])
     .set_attr("unit", AttrValue::AsciiString("degC".into()));
 
 // Root-group attribute.
@@ -146,11 +146,11 @@ use hdf5_pure::{FileBuilder, AttrValue};
 let mut builder = FileBuilder::new();
 
 let mut grp = builder.create_group("sensors");
-grp.create_dataset("pressure").with_f32_data(&[101.3, 101.5]);
+grp.create_dataset("pressure").with_data(&[101.3_f32, 101.5]);
 grp.set_attr("location", AttrValue::AsciiString("lab_a".into()));
 builder.add_group(grp.finish());
 # let file = hdf5_pure::File::from_bytes(builder.finish()?)?;
-# assert_eq!(file.dataset("sensors/pressure")?.read_f32()?, vec![101.3, 101.5]);
+# assert_eq!(file.dataset("sensors/pressure")?.read::<f32>()?, vec![101.3, 101.5]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -166,15 +166,15 @@ builder.with_create_properties(
     FileCreateProperties::new()
         .with_root_group_link_creation_order(CreationOrder::Indexed),
 );
-builder.create_dataset("second").with_i32_data(&[2]);
+builder.create_dataset("second").with_data(&[2]);
 builder.create_group_with("sensors", |group| {
     group.with_link_creation_order(CreationOrder::Tracked);
-    group.create_dataset("pressure").with_f32_data(&[101.3, 101.5]);
+    group.create_dataset("pressure").with_data(&[101.3_f32, 101.5]);
     Ok(())
 })?;
 
 let file = File::from_bytes(builder.finish()?)?;
-assert_eq!(file.dataset("sensors/pressure")?.read_f32()?, vec![101.3, 101.5]);
+assert_eq!(file.dataset("sensors/pressure")?.read::<f32>()?, vec![101.3, 101.5]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -190,12 +190,12 @@ builder.commit_datatype("reading_t", Datatype::i32());
 
 builder
     .create_dataset("readings")
-    .with_i32_data(&[3, 1, 4])
+    .with_data(&[3, 1, 4])
     .with_committed_datatype("reading_t")
     .set_attr_committed("baseline", AttrValue::I32(0), "reading_t");
 # let file = hdf5_pure::File::from_bytes(builder.finish()?)?;
 # assert_eq!(file.root().named_datatypes()?, vec!["reading_t"]);
-# assert_eq!(file.dataset("readings")?.read_i32()?, vec![3, 1, 4]);
+# assert_eq!(file.dataset("readings")?.read::<i32>()?, vec![3, 1, 4]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -264,7 +264,7 @@ let properties = DatasetCreateProperties::new()
 let mut builder = FileBuilder::new();
 builder
     .create_dataset("counts")
-    .with_i32_data(&[3, 1, 4, 1, 5, 9, 2, 6])
+    .with_data(&[3, 1, 4, 1, 5, 9, 2, 6])
     .with_create_properties(properties);
 
 let file = File::from_bytes(builder.finish()?)?;
@@ -288,7 +288,7 @@ When the file is fully assembled, choose how to materialize it:
 use hdf5_pure::FileBuilder;
 
 let mut builder = FileBuilder::new();
-builder.create_dataset("x").with_f64_data(&[1.0, 2.0]);
+builder.create_dataset("x").with_data(&[1.0, 2.0]);
 
 // In memory: no filesystem touched, just the serialized bytes. `write(path)`
 // and `finish_to(w)` consume the same builder and emit the same bytes.

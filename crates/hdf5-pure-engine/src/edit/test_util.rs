@@ -180,13 +180,13 @@ pub(in crate::edit) fn append_with_variable_length_siblings(
         .with_vlen_strings(&["alpha", "", "ζ"]);
     builder
         .create_dataset("series")
-        .with_i32_data(&[0, 1, 2, 3])
+        .with_data::<i32>(&[0, 1, 2, 3])
         .with_chunks(&[4])
         .with_maxshape(&[MaxExtent::fixed(16).unwrap()])
         .set_attr("labels", AttrValue::VarLenStringArray(labels.clone()));
     builder
         .create_dataset("single")
-        .with_i32_data(&[1])
+        .with_data::<i32>(&[1])
         .with_chunks(&[4])
         .with_maxshape(&[MaxExtent::fixed(4).unwrap()]);
     builder.write(path).unwrap();
@@ -213,11 +213,11 @@ pub(in crate::edit) fn append_with_variable_length_siblings(
             .unwrap();
         file.commit().unwrap();
         assert_eq!(
-            file.dataset("series").unwrap().read_i32().unwrap(),
+            file.dataset("series").unwrap().read::<i32>().unwrap(),
             (0..start + 4).collect::<Vec<i32>>()
         );
         assert_eq!(
-            file.dataset("single").unwrap().read_i32().unwrap(),
+            file.dataset("single").unwrap().read::<i32>().unwrap(),
             (1..iteration + 3).collect::<Vec<i32>>()
         );
         assert_eq!(
@@ -542,7 +542,7 @@ impl WriteEngine {
         values: &[i32],
     ) -> Result<(), Error> {
         let mut append = AppendBuilder::new();
-        append.append_i32(values);
+        append.append::<i32>(values);
         self.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse(dataset)), &append)
     }
 
@@ -651,14 +651,14 @@ pub(in crate::edit) fn assert_hard_link_undo(path: &Path, buffering: WriteBuffer
     for (name, data) in [("/aa", [9, 9, 9]), ("/bb", [8, 8, 8])] {
         s.stage_dataset_write(&ObjectPathBuf::parse(name), {
             let mut db = crate::type_builders::DatasetBuilder::new("");
-            db.with_i32_data(&data);
+            db.with_data::<i32>(&data);
             db
         })
         .unwrap();
     }
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_i32_data(&[42]);
+        db.with_data::<i32>(&[42]);
         db
     })
     .unwrap();
@@ -703,11 +703,14 @@ pub(in crate::edit) fn assert_hard_link_undo(path: &Path, buffering: WriteBuffer
 
     let f = crate::reader::File::open(path).unwrap();
     assert_eq!(
-        f.dataset("aa").unwrap().read_i32().unwrap(),
+        f.dataset("aa").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3],
         "the block both links share must hold the value it held before"
     );
-    assert_eq!(f.dataset("bb").unwrap().read_i32().unwrap(), vec![1, 2, 3]);
+    assert_eq!(
+        f.dataset("bb").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3]
+    );
 }
 
 /// Returns persisted sub-page fragments after checking that allocations cannot reuse them.
@@ -853,7 +856,7 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
     s.delete(&ObjectPathBuf::parse("/victim")).unwrap();
     s.commit().unwrap();
     let mut db = DatasetBuilder::new("added");
-    db.with_f64_data(&[2.5f64; 8]).with_shape(&[8]);
+    db.with_data::<f64>(&[2.5f64; 8]).with_shape(&[8]);
     s.stage_created_dataset(&ObjectPathBuf::parse("/added"), db)
         .unwrap();
     s.commit().unwrap();
@@ -928,7 +931,7 @@ impl File {
             keep.datatype().unwrap(),
             Datatype::FixedPoint(FixedPointType::new(4, order, true, 0, 32).unwrap())
         );
-        assert_eq!(keep.read_i32().unwrap(), [1, 2, 3, 4]);
+        assert_eq!(keep.read::<i32>().unwrap(), [1, 2, 3, 4]);
         let added = self.dataset("added").unwrap();
         assert_eq!(added.shape().unwrap(), [8]);
         assert_eq!(
@@ -937,7 +940,7 @@ impl File {
                 DatatypeByteOrder::LittleEndian
             ))
         );
-        assert_eq!(added.read_f64().unwrap(), [2.5; 8]);
+        assert_eq!(added.read::<f64>().unwrap(), [2.5; 8]);
         for (dataset, expected_size) in [(&keep, 16), (&added, 64)] {
             assert!(dataset.attrs().unwrap().is_empty());
             assert!(dataset.filter_pipeline().unwrap().is_empty());

@@ -247,7 +247,7 @@ pub(super) fn stage(file: &File) {
     file.dataset("numbers")
         .unwrap()
         .write_staged(|builder| {
-            builder.with_i32_data(&[23]);
+            builder.with_data::<i32>(&[23]);
         })
         .unwrap();
 }
@@ -261,20 +261,26 @@ pub(super) fn assert_published_values(file: &File) {
 }
 
 pub(super) fn assert_published_scalars(file: &File) {
-    assert_eq!(file.dataset("numbers").unwrap().read_i32().unwrap(), [23]);
+    assert_eq!(
+        file.dataset("numbers").unwrap().read::<i32>().unwrap(),
+        [23]
+    );
     let value = file.dataset("value").unwrap();
-    assert_eq!(value.read_i32().unwrap(), [17]);
+    assert_eq!(value.read::<i32>().unwrap(), [17]);
     assert_eq!(value.attrs().unwrap().get("a"), Some(&AttrValue::I64(9)));
 }
 
 pub(super) fn assert_original_values(file: &File) {
-    assert_eq!(file.dataset("numbers").unwrap().read_i32().unwrap(), [17]);
+    assert_eq!(
+        file.dataset("numbers").unwrap().read::<i32>().unwrap(),
+        [17]
+    );
     assert_eq!(
         file.dataset("keep").unwrap().read_string().unwrap(),
         ["retained"; 3]
     );
     let value = file.dataset("value").unwrap();
-    assert_eq!(value.read_i32().unwrap(), [17]);
+    assert_eq!(value.read::<i32>().unwrap(), [17]);
     assert_eq!(
         value.attrs().unwrap().get("a"),
         Some(&AttrValue::VarLenAsciiStringArray(vec![

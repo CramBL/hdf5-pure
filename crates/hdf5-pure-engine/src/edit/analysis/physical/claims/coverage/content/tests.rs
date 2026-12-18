@@ -132,7 +132,7 @@ fn phase_content_queries_skip_numeric_payloads_and_reexamine_changed_bytes(#[cas
     builder.with_userblock(UserblockSize::try_from(base).unwrap());
     builder
         .create_dataset("data")
-        .with_u8_data(&vec![0x5a; 1_048_576]);
+        .with_data::<u8>(&vec![0x5a; 1_048_576]);
     builder.write(&path).unwrap();
     let requested_bytes = Arc::new(AtomicU64::new(0));
     let (mut engine, calls) =
@@ -225,7 +225,7 @@ fn phase_content_queries_skip_numeric_payloads_and_reexamine_changed_bytes(#[cas
     drop(engine);
     let reader = File::open(&path).unwrap();
     assert_eq!(
-        reader.dataset("data").unwrap().read_u8().unwrap(),
+        reader.dataset("data").unwrap().read::<u8>().unwrap(),
         vec![0x5a; 1_048_576]
     );
     reader.close().unwrap();

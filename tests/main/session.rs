@@ -18,7 +18,7 @@ fn open_rw_selects_on_close_sync_policy(#[case] userblock: Option<u64>) {
     assert_eq!(file.access_properties().sync_policy(), SyncPolicy::OnClose);
     file.root()
         .create_dataset("values", |dataset| {
-            dataset.with_i32_data(&[1, 2, 3]);
+            dataset.with_data::<i32>(&[1, 2, 3]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -26,7 +26,7 @@ fn open_rw_selects_on_close_sync_policy(#[case] userblock: Option<u64>) {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
 }

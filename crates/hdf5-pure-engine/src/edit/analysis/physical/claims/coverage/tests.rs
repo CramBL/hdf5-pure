@@ -82,7 +82,7 @@ fn cold_open_coverage_retains_unexplained_metadata_spare(#[case] base: u64) {
     let path = test_util::temp::temp_path("physical-coverage-spare.h5");
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(base).unwrap());
-    builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let (engine, calls) = edit_test_util::open_counted_engine(&path);
     let mut phase = AnalysisPhase::new(&engine);
@@ -149,7 +149,7 @@ fn cold_open_coverage_retains_unexplained_metadata_spare(#[case] base: u64) {
     drop(engine);
     let reader = crate::File::open(&path).unwrap();
     assert_eq!(
-        reader.dataset("data").unwrap().read_i32().unwrap(),
+        reader.dataset("data").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
     reader.close().unwrap();
