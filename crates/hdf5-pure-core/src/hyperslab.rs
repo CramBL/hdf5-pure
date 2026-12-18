@@ -45,7 +45,8 @@ pub struct Hyperslab {
     kinds: [AxisKind; MAX_HYPERSLAB_RANK],
     start_len: usize,
     count_len: usize,
-    invalid_range: Option<InvalidRange>,
+    invalid_start: Option<InvalidRange>,
+    invalid_end: Option<InvalidRange>,
 }
 
 impl Hyperslab {
@@ -84,7 +85,8 @@ impl Hyperslab {
             kinds: [AxisKind::ToEnd; MAX_HYPERSLAB_RANK],
             start_len: start.len(),
             count_len: start.len(),
-            invalid_range: None,
+            invalid_start: None,
+            invalid_end: None,
         }
     }
 
@@ -98,6 +100,10 @@ impl Hyperslab {
         self.count_len = count.len();
         self.values = [0u64; MAX_HYPERSLAB_RANK];
         self.kinds = [AxisKind::ToEnd; MAX_HYPERSLAB_RANK];
+        self.invalid_end = None;
+        if let Some(invalid) = &mut self.invalid_start {
+            invalid.end = Bound::Unbounded;
+        }
         if count.len() <= MAX_HYPERSLAB_RANK {
             for ((value_slot, kind_slot), &axis_count) in
                 self.values.iter_mut().zip(&mut self.kinds).zip(count)
@@ -116,7 +122,8 @@ impl Hyperslab {
             kinds: [AxisKind::ToEnd; MAX_HYPERSLAB_RANK],
             start_len: 0,
             count_len: 0,
-            invalid_range: None,
+            invalid_start: None,
+            invalid_end: None,
         }
     }
 
@@ -127,29 +134,12 @@ impl Hyperslab {
             kinds: [AxisKind::ToEnd; MAX_HYPERSLAB_RANK],
             start_len: ranges.len(),
             count_len: ranges.len(),
-            invalid_range: None,
+            invalid_start: None,
+            invalid_end: None,
         };
         if ranges.len() <= MAX_HYPERSLAB_RANK {
-            for (dimension, (((start_slot, value_slot), kind_slot), range)) in slab
-                .starts
-                .iter_mut()
-                .zip(&mut slab.values)
-                .zip(&mut slab.kinds)
-                .zip(ranges)
-                .enumerate()
-            {
-                match parse_range_axis(dimension, range) {
-                    Ok((start, value, kind)) => {
-                        *start_slot = start;
-                        *value_slot = value;
-                        *kind_slot = kind;
-                    }
-                    Err(invalid) => {
-                        if slab.invalid_range.is_none() {
-                            slab.invalid_range = Some(invalid);
-                        }
-                    }
-                }
+            for (dimension, range) in ranges.iter().enumerate() {
+                slab.record_range_axis(dimension, range);
             }
         }
         slab
@@ -159,20 +149,39 @@ impl Hyperslab {
         let dimension = self.start_len;
         self.start_len += 1;
         self.count_len += 1;
-        if let Some(start_slot) = self.starts.get_mut(dimension)
-            && let Some(value_slot) = self.values.get_mut(dimension)
-            && let Some(kind_slot) = self.kinds.get_mut(dimension)
-        {
-            match parse_range_axis(dimension, range) {
-                Ok((start, value, kind)) => {
-                    *start_slot = start;
-                    *value_slot = value;
-                    *kind_slot = kind;
-                }
-                Err(invalid) => {
-                    if self.invalid_range.is_none() {
-                        self.invalid_range = Some(invalid);
+        if dimension < MAX_HYPERSLAB_RANK {
+            self.record_range_axis(dimension, range);
+        }
+    }
+
+    fn record_range_axis(&mut self, dimension: usize, range: &impl RangeBounds<u64>) {
+        let Some(start_slot) = self.starts.get_mut(dimension) else {
+            return;
+        };
+        let Some(value_slot) = self.values.get_mut(dimension) else {
+            return;
+        };
+        let Some(kind_slot) = self.kinds.get_mut(dimension) else {
+            return;
+        };
+        match parse_range_start(dimension, range) {
+            Ok(start) => {
+                *start_slot = start;
+                match parse_range_end(dimension, start, range) {
+                    Ok((value, kind)) => {
+                        *value_slot = value;
+                        *kind_slot = kind;
                     }
+                    Err(invalid) => {
+                        if self.invalid_end.is_none() {
+                            self.invalid_end = Some(invalid);
+                        }
+                    }
+                }
+            }
+            Err(invalid) => {
+                if self.invalid_start.is_none() {
+                    self.invalid_start = Some(invalid);
                 }
             }
         }
@@ -240,7 +249,8 @@ impl fmt::Debug for Hyperslab {
             kinds,
             start_len,
             count_len,
-            invalid_range,
+            invalid_start,
+            invalid_end,
         } = self;
         let mut debug = formatter.debug_struct("Hyperslab");
         debug
@@ -262,8 +272,8 @@ impl fmt::Debug for Hyperslab {
                 );
             }
         }
-        if let Some(invalid) = invalid_range {
-            debug.field("invalid_range", invalid);
+        if let Some(invalid) = earliest_invalid_range(*invalid_start, *invalid_end) {
+            debug.field("invalid_range", &invalid);
         }
         debug.finish()
     }
@@ -334,6 +344,7 @@ impl HyperslabExt for Hyperslab {
                 maximum: MAX_HYPERSLAB_RANK_U8,
             });
         }
+        let invalid_range = earliest_invalid_range(self.invalid_start, self.invalid_end);
         let mut axes = [ResolvedAxis { start: 0, count: 0 }; MAX_HYPERSLAB_RANK];
         for (dimension, ((((slot, &start), &value), &kind), &extent)) in axes
             .iter_mut()
@@ -343,7 +354,7 @@ impl HyperslabExt for Hyperslab {
             .zip(dimensions)
             .enumerate()
         {
-            if let Some(invalid) = self.invalid_range
+            if let Some(invalid) = invalid_range
                 && invalid.dimension == dimension
             {
                 return Err(FormatError::InvalidRegionRange {
@@ -431,36 +442,64 @@ impl fmt::Debug for DebugAxis {
     }
 }
 
+fn earliest_invalid_range(
+    first: Option<InvalidRange>,
+    second: Option<InvalidRange>,
+) -> Option<InvalidRange> {
+    match (first, second) {
+        (Some(a), Some(b)) => Some(if a.dimension <= b.dimension { a } else { b }),
+        (Some(only), None) | (None, Some(only)) => Some(only),
+        (None, None) => None,
+    }
+}
+
 fn parse_range_axis(
     dimension: usize,
     range: &impl RangeBounds<u64>,
 ) -> Result<(u64, u64, AxisKind), InvalidRange> {
+    let start = parse_range_start(dimension, range)?;
+    let (value, kind) = parse_range_end(dimension, start, range)?;
+    Ok((start, value, kind))
+}
+
+fn parse_range_start(dimension: usize, range: &impl RangeBounds<u64>) -> Result<u64, InvalidRange> {
     let raw_start = range.start_bound().cloned();
+    match raw_start {
+        Bound::Unbounded => Ok(0),
+        Bound::Included(value) => Ok(value),
+        Bound::Excluded(value) => value.checked_add(1).ok_or_else(|| InvalidRange {
+            dimension,
+            start: raw_start,
+            end: range.end_bound().cloned(),
+        }),
+    }
+}
+
+fn parse_range_end(
+    dimension: usize,
+    start: u64,
+    range: &impl RangeBounds<u64>,
+) -> Result<(u64, AxisKind), InvalidRange> {
     let raw_end = range.end_bound().cloned();
     let invalid = || InvalidRange {
         dimension,
-        start: raw_start,
+        start: range.start_bound().cloned(),
         end: raw_end,
     };
-    let start = match raw_start {
-        Bound::Unbounded => 0,
-        Bound::Included(value) => value,
-        Bound::Excluded(value) => value.checked_add(1).ok_or_else(invalid)?,
-    };
     match raw_end {
-        Bound::Unbounded => Ok((start, 0, AxisKind::ToEnd)),
+        Bound::Unbounded => Ok((0, AxisKind::ToEnd)),
         Bound::Excluded(end) => {
             if start > end {
                 return Err(invalid());
             }
-            Ok((start, end, AxisKind::ExclusiveEnd))
+            Ok((end, AxisKind::ExclusiveEnd))
         }
         Bound::Included(end) => {
             if start > end {
                 return Err(invalid());
             }
             let exclusive_end = end.checked_add(1).ok_or_else(invalid)?;
-            Ok((start, exclusive_end, AxisKind::ExclusiveEnd))
+            Ok((exclusive_end, AxisKind::ExclusiveEnd))
         }
     }
 }
@@ -763,6 +802,71 @@ mod tests {
                 dimension: 1,
                 start: Bound::Included(5),
                 end: Bound::Included(4),
+            })
+        );
+    }
+
+    #[expect(
+        clippy::reversed_empty_ranges,
+        reason = "constructs inverted ranges to verify with_count replaces invalid upper bounds"
+    )]
+    #[test]
+    fn with_count_replaces_invalid_upper_bounds_and_preserves_invalid_starts() {
+        let from_inclusive_max = Hyperslab::new((..=u64::MAX,)).with_count(&[4]);
+        assert_eq!(
+            from_inclusive_max,
+            Hyperslab::starting_at(&[0]).with_count(&[4])
+        );
+        assert_eq!(
+            from_inclusive_max.resolve(&[10]).unwrap().axes(),
+            [ResolvedAxis { start: 0, count: 4 }]
+        );
+
+        let from_inverted = Hyperslab::new((5..3,)).with_count(&[4]);
+        assert_eq!(from_inverted, Hyperslab::starting_at(&[5]).with_count(&[4]));
+        assert_eq!(
+            from_inverted.resolve(&[10]).unwrap().axes(),
+            [ResolvedAxis { start: 5, count: 4 }]
+        );
+
+        let from_tuple = Hyperslab::new((5..3, ..=u64::MAX)).with_count(&[2, 3]);
+        assert_eq!(
+            from_tuple.resolve(&[10, 10]).unwrap().axes(),
+            [
+                ResolvedAxis { start: 5, count: 2 },
+                ResolvedAxis { start: 0, count: 3 },
+            ]
+        );
+
+        let from_excluded_max_start =
+            Hyperslab::new([(Bound::Excluded(u64::MAX), Bound::Excluded(5))]).with_count(&[4]);
+        assert_eq!(
+            from_excluded_max_start.resolve(&[10]),
+            Err(FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Excluded(u64::MAX),
+                end: Bound::Unbounded,
+            })
+        );
+
+        let inverted_then_invalid_start =
+            Hyperslab::new((5..3, (Bound::Excluded(u64::MAX), Bound::Unbounded)));
+        assert_eq!(
+            inverted_then_invalid_start.resolve(&[10, 10]),
+            Err(FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Included(5),
+                end: Bound::Excluded(3),
+            })
+        );
+        assert_eq!(
+            inverted_then_invalid_start
+                .with_count(&[2, 2])
+                .resolve(&[10, 10]),
+            Err(FormatError::InvalidRegionRange {
+                dimension: 1,
+                start: Bound::Excluded(u64::MAX),
+                end: Bound::Unbounded,
             })
         );
     }
