@@ -88,9 +88,9 @@ use crate::link_phase_change::LinkStorage;
 use crate::object_path::ObjectTarget;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::type_builders::{
-    self, AttrSpec, AttributeSpecs, ChildLink, CommittedDatatype, DatasetBuilder,
-    DatasetBuilderExt, FinishedGroup, FinishedGroupExt, FinishedGroupParts, GroupBuilder,
-    GroupBuilderExt, SharedHeapCollections,
+    self, AttrSpec, AttributeSpecs, ChildLink, ChildLinkCounts, ChildLinkOrder, CommittedDatatype,
+    DatasetBuilder, DatasetBuilderExt, FinishedGroup, FinishedGroupExt, FinishedGroupParts,
+    GroupBuilder, GroupBuilderExt, SharedHeapCollections,
 };
 
 mod layout;
@@ -627,7 +627,8 @@ fn link_name(name: String) -> Result<LinkNameBuf, FormatError> {
 
 /// Returns a hard Link message that binds `name` to the object header at `addr`, with no creation
 /// index.
-pub fn make_link(name: &str, addr: RelativeAddress) -> LinkMessage {
+#[cfg(test)]
+pub(crate) fn make_link(name: &str, addr: RelativeAddress) -> LinkMessage {
     make_hard_link(name, addr, None)
 }
 
@@ -782,7 +783,7 @@ pub struct FileWriter {
     root_committed: Vec<CommittedDatatype>,
     root_link_phase_change: LinkPhaseChange,
     root_link_creation_order: CreationOrder,
-    root_link_order: Vec<ChildLink>,
+    root_link_order: ChildLinkOrder,
     groups: Vec<FinishedGroup>,
     userblock_size: UserblockSize,
     /// Bytes written at the start of the prefix, from
@@ -811,7 +812,7 @@ impl FileWriter {
             root_committed: Vec::new(),
             root_link_phase_change: LinkPhaseChange::default(),
             root_link_creation_order: CreationOrder::Untracked,
-            root_link_order: Vec::new(),
+            root_link_order: ChildLinkOrder::default(),
             groups: Vec::new(),
             userblock_size: UserblockSize::NONE,
             userblock_content: Vec::new(),
@@ -926,24 +927,25 @@ impl FileWriter {
         configure: impl FnOnce(&mut GroupBuilder) -> Result<(), FormatError>,
     ) -> Result<(), FormatError> {
         let group = GroupBuilder::build_with(name, configure)?;
-        let index = self.groups.len();
+        self.root_link_order.record_group(self.groups.len());
         self.groups.push(group);
-        self.root_link_order.push(ChildLink::Group(index));
         Ok(())
     }
 
     /// Attaches a finished group to the root group.
     pub fn add_group(&mut self, group: FinishedGroup) {
-        let index = self.groups.len();
+        self.root_link_order.record_group(self.groups.len());
         self.groups.push(group);
-        self.root_link_order.push(ChildLink::Group(index));
     }
 
     /// Stages a dataset in the root group under `name` and returns its builder.
     pub fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {
-        let index = self.root_datasets.len();
+        self.root_link_order.record_dataset(ChildLinkCounts {
+            datasets: self.root_datasets.len(),
+            committed: self.root_committed.len(),
+            groups: self.groups.len(),
+        });
         self.root_datasets.push(DatasetBuilder::new(name));
-        self.root_link_order.push(ChildLink::Dataset(index));
         self.root_datasets.last_mut().unwrap()
     }
 
@@ -951,12 +953,15 @@ impl FileWriter {
     ///
     /// See [`FileBuilder::commit_datatype`](crate::FileBuilder::commit_datatype).
     pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
-        let index = self.root_committed.len();
+        self.root_link_order.record_committed(ChildLinkCounts {
+            datasets: self.root_datasets.len(),
+            committed: self.root_committed.len(),
+            groups: self.groups.len(),
+        });
         self.root_committed.push(CommittedDatatype {
             name: name.to_string(),
             datatype,
         });
-        self.root_link_order.push(ChildLink::Committed(index));
     }
 
     /// Stages a root-group attribute using the committed datatype at `path`.
@@ -1146,7 +1151,7 @@ impl FileWriter {
             ds_indices: Vec<usize>,
             sub_group_indices: Vec<usize>,
             committed_indices: Vec<usize>,
-            link_order: Vec<ChildLink>,
+            link_order: ChildLinkOrder,
         }
 
         /// One committed datatype object, flattened out of the group tree.
@@ -1208,44 +1213,6 @@ impl FileWriter {
                 .collect()
         }
 
-        /// Translates group-local [`ChildLink`] indices into flattened file-wide indices.
-        ///
-        /// # Errors
-        ///
-        /// Returns [`FormatError::Internal`] if `local_order` has a different length from the
-        /// staged children or refers to an absent child index.
-        fn resolve_link_order(
-            local_order: Vec<ChildLink>,
-            ds_indices: &[usize],
-            committed_indices: &[usize],
-            sub_group_indices: &[usize],
-        ) -> Result<Vec<ChildLink>, FormatError> {
-            let expected = ds_indices.len() + committed_indices.len() + sub_group_indices.len();
-            if local_order.len() != expected {
-                return Err(FormatError::Internal(
-                    "group link call order differs from its staged children".into(),
-                ));
-            }
-            local_order
-                .into_iter()
-                .map(|entry| match entry {
-                    ChildLink::Dataset(local) => {
-                        ds_indices.get(local).copied().map(ChildLink::Dataset)
-                    }
-                    ChildLink::Committed(local) => committed_indices
-                        .get(local)
-                        .copied()
-                        .map(ChildLink::Committed),
-                    ChildLink::Group(local) => {
-                        sub_group_indices.get(local).copied().map(ChildLink::Group)
-                    }
-                })
-                .collect::<Option<Vec<_>>>()
-                .ok_or_else(|| {
-                    FormatError::Internal("group link call order refers to an absent child".into())
-                })
-        }
-
         fn flatten_group(
             widths: FormatWidths,
             g: FinishedGroup,
@@ -1284,7 +1251,7 @@ impl FileWriter {
                 )?);
             }
             let global_link_order =
-                resolve_link_order(link_order, &ds_idx, &committed_idx, &sub_grp_idx)?;
+                link_order.resolve(link_creation_order, &ds_idx, &committed_idx, &sub_grp_idx)?;
             require_unique_link_names(
                 ds_idx
                     .iter()
@@ -1344,8 +1311,8 @@ impl FileWriter {
             )?);
         }
 
-        let root_link_order = resolve_link_order(
-            self.root_link_order,
+        let root_link_order = self.root_link_order.resolve(
+            self.root_link_creation_order,
             &root_ds_indices,
             &root_committed_indices,
             &root_group_indices,
@@ -1610,48 +1577,47 @@ impl FileWriter {
                 ds_indices: &[usize],
                 committed_indices: &[usize],
                 sub_group_indices: &[usize],
-                link_order: &[ChildLink],
+                link_order: &ChildLinkOrder,
                 creation_order: CreationOrder,
             ) -> Vec<LinkMessage> {
-                if creation_order == CreationOrder::Untracked {
-                    let mut links = Vec::with_capacity(
-                        ds_indices.len() + committed_indices.len() + sub_group_indices.len(),
-                    );
-                    for &i in ds_indices {
-                        links.push(make_link(self.all_ds[i].name.as_str(), self.ds_addrs[i]));
-                    }
-                    for &ci in committed_indices {
-                        links.push(make_link(
-                            self.committed[ci].name.as_str(),
-                            self.committed_addrs[ci],
-                        ));
-                    }
-                    for &gi in sub_group_indices {
-                        links.push(make_link(
-                            self.groups[gi].name.as_str(),
-                            self.group_addrs[gi],
-                        ));
-                    }
-                    return links;
+                let tracked = creation_order != CreationOrder::Untracked;
+                if let (true, Some(entries)) = (tracked, link_order.explicit()) {
+                    return entries
+                        .iter()
+                        .enumerate()
+                        .map(|(order, &entry)| {
+                            let (name, addr) = match entry {
+                                ChildLink::Dataset(i) => {
+                                    (self.all_ds[i].name.as_str(), self.ds_addrs[i])
+                                }
+                                ChildLink::Committed(ci) => {
+                                    (self.committed[ci].name.as_str(), self.committed_addrs[ci])
+                                }
+                                ChildLink::Group(gi) => {
+                                    (self.groups[gi].name.as_str(), self.group_addrs[gi])
+                                }
+                            };
+                            make_hard_link(name, addr, Some(order.to_u64()))
+                        })
+                        .collect();
                 }
-                link_order
-                    .iter()
-                    .enumerate()
-                    .map(|(order, &entry)| {
-                        let (name, addr) = match entry {
-                            ChildLink::Dataset(i) => {
-                                (self.all_ds[i].name.as_str(), self.ds_addrs[i])
-                            }
-                            ChildLink::Committed(ci) => {
-                                (self.committed[ci].name.as_str(), self.committed_addrs[ci])
-                            }
-                            ChildLink::Group(gi) => {
-                                (self.groups[gi].name.as_str(), self.group_addrs[gi])
-                            }
-                        };
-                        make_hard_link(name, addr, Some(order.to_u64()))
-                    })
-                    .collect()
+                let mut links = Vec::with_capacity(
+                    ds_indices.len() + committed_indices.len() + sub_group_indices.len(),
+                );
+                let mut push_link = |name: &str, addr: RelativeAddress| {
+                    let order = tracked.then_some(links.len().to_u64());
+                    links.push(make_hard_link(name, addr, order));
+                };
+                for &i in ds_indices {
+                    push_link(self.all_ds[i].name.as_str(), self.ds_addrs[i]);
+                }
+                for &ci in committed_indices {
+                    push_link(self.committed[ci].name.as_str(), self.committed_addrs[ci]);
+                }
+                for &gi in sub_group_indices {
+                    push_link(self.groups[gi].name.as_str(), self.group_addrs[gi]);
+                }
+                links
             }
         }
 

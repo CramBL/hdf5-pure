@@ -192,6 +192,92 @@ fn interleaved_call_order_is_preserved_across_all_link_kinds(
 }
 
 #[rstest]
+#[case::tracked(CreationOrder::Tracked)]
+#[case::indexed(CreationOrder::Indexed)]
+fn configuring_creation_order_after_interleaved_attachments_preserves_attachment_order(
+    #[case] order: CreationOrder,
+    #[values(false, true)] nested: bool,
+) {
+    let mut builder = FileBuilder::new();
+    if !nested {
+        builder.create_group_with("g_first", |_| Ok(())).unwrap();
+        builder.create_dataset("d_second").with_i32_data(&[1]);
+        builder.commit_datatype("c_third", Datatype::i32());
+        builder.with_create_properties(
+            FileCreateProperties::new().with_root_group_link_creation_order(order),
+        );
+    } else {
+        builder
+            .create_group_with("target", |group| {
+                group.create_group_with("g_first", |_| Ok(()))?;
+                group.create_dataset("d_second").with_i32_data(&[1]);
+                group.commit_datatype("c_third", Datatype::i32());
+                group.with_link_creation_order(order);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    let bytes = builder.finish().unwrap();
+    let storage = inspect_group(&bytes, if nested { "target" } else { "/" });
+    assert_eq!(storage.info().max_creation_order(), Some(3));
+    assert_eq!(
+        storage.info().indexes_creation_order(),
+        order == CreationOrder::Indexed
+    );
+    assert_eq!(
+        observed_links(&storage),
+        vec![
+            ("g_first".into(), Some(0)),
+            ("d_second".into(), Some(1)),
+            ("c_third".into(), Some(2)),
+        ]
+    );
+}
+
+#[rstest]
+#[case::root(false)]
+#[case::nested(true)]
+fn resetting_creation_order_to_untracked_after_interleaved_attachments_restores_canonical_order(
+    #[case] nested: bool,
+) {
+    let mut builder = FileBuilder::new();
+    if !nested {
+        builder.with_create_properties(
+            FileCreateProperties::new().with_root_group_link_creation_order(CreationOrder::Indexed),
+        );
+        builder.create_group_with("g_first", |_| Ok(())).unwrap();
+        builder.commit_datatype("c_second", Datatype::i32());
+        builder.create_dataset("d_third").with_i32_data(&[1]);
+        builder.with_create_properties(FileCreateProperties::new());
+    } else {
+        builder
+            .create_group_with("target", |group| {
+                group.with_link_creation_order(CreationOrder::Indexed);
+                group.create_group_with("g_first", |_| Ok(()))?;
+                group.commit_datatype("c_second", Datatype::i32());
+                group.create_dataset("d_third").with_i32_data(&[1]);
+                group.with_link_creation_order(CreationOrder::Untracked);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    let bytes = builder.finish().unwrap();
+    let storage = inspect_group(&bytes, if nested { "target" } else { "/" });
+    assert_eq!(storage.info().max_creation_order(), None);
+    assert!(!storage.info().indexes_creation_order());
+    assert_eq!(
+        observed_links(&storage),
+        vec![
+            ("d_third".into(), None),
+            ("c_second".into(), None),
+            ("g_first".into(), None),
+        ]
+    );
+}
+
+#[rstest]
 #[case::untracked_root(
     CreationOrder::Untracked,
     CreationOrder::Tracked,
