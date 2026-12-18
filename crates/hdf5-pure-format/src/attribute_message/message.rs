@@ -7,16 +7,16 @@ use hdf5_pure_core::__private::{DataspaceExt, ElementSize};
 use hdf5_pure_core::Dataspace;
 
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::DecodeFrame;
+use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::convert::Narrow;
-use crate::dataspace::{DataspaceFormatExt, DataspaceRecord};
+use crate::dataspace::{DataspaceFormatExt, DataspaceRecord, StoredDataspace};
 use crate::datatype::{self, CharacterSet, Datatype};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::shared_message::{
     DatatypeLocation, SharedLocation, SharedMessageRef, SharedResolver, Unresolvable,
 };
-use crate::width::{FormatWidths, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 /// An Attribute message: the name, datatype, dataspace, and data of one attribute.
 ///
@@ -485,6 +485,10 @@ impl Header {
         })
     }
 
+    pub(super) fn version(self) -> Version {
+        self.version
+    }
+
     /// Reads the three fields and their padding, checks the padding, and decodes the datatype.
     pub(super) fn decode_fields<'a>(
         self,
@@ -683,15 +687,7 @@ impl<'a> Field<'a> {
     /// Returns [`FormatError::InvalidAttributePadding`] with the offset of the first nonzero byte
     /// in the padding.
     fn require_zero_padding(&self) -> Result<(), FormatError> {
-        match self
-            .padding
-            .iter()
-            .zip(self.range().end..)
-            .find(|&(&byte, _)| byte != 0)
-        {
-            Some((&byte, offset)) => Err(FormatError::InvalidAttributePadding { offset, byte }),
-            None => Ok(()),
-        }
+        require_zero_padding(self.padding, self.range().end)
     }
 }
 
@@ -750,16 +746,55 @@ impl SharedFields {
     /// and then resolves it.
     pub(super) fn decode_dataspace(
         self,
-        field: &[u8],
+        version: Version,
+        field: Field<'_>,
         widths: FormatWidths,
         resolver: &dyn SharedResolver,
     ) -> Result<Dataspace, FormatError> {
         if !self.dataspace() {
-            return Dataspace::parse(field, widths.lengths);
+            return decode_inline_dataspace(version, field, widths.lengths);
         }
-        let reference = SharedMessageRef::decode_frame(field, widths)?;
+        let reference = SharedMessageRef::decode_frame(field.bytes, widths)?;
         let body = resolver.resolve(&reference, MessageType::DATASPACE)?;
         DataspaceRecord::decode(body.as_body(), widths.lengths).map(DataspaceRecord::into_shape)
+    }
+}
+
+// `H5O__attr_decode` (`H5Oattr.c`) and `H5O__sdspace_decode` (`H5Osdspace.c`), HDF5 2.2.0, decode
+// the dataspace prefix and align version 1 fields to 8 bytes. Older libhdf5 releases wrote a
+// version 1 inline dataspace field length already rounded up to 8 bytes with zero padding inside
+// the declared field.
+fn decode_inline_dataspace(
+    version: Version,
+    field: Field<'_>,
+    width: LengthWidth,
+) -> Result<Dataspace, FormatError> {
+    if version != Version::One {
+        return Dataspace::parse(field.bytes, width);
+    }
+    let parsed = StoredDataspace::decode_prefix(field.bytes, width)?;
+    let consumed = parsed.consumed();
+    let trailing = &field.bytes[consumed..];
+    if !trailing.is_empty() {
+        if field.bytes.len() != version.field_extent(consumed) {
+            return Err(FormatError::TrailingMetadataBytes {
+                consumed,
+                frame_len: field.bytes.len(),
+            });
+        }
+        require_zero_padding(trailing, field.range().start + consumed)?;
+    }
+    parsed.into_value().into_dataspace()
+}
+
+fn require_zero_padding(padding: &[u8], start_offset: usize) -> Result<(), FormatError> {
+    match padding
+        .iter()
+        .zip(start_offset..)
+        .find(|&(&byte, _)| byte != 0)
+    {
+        Some((&byte, offset)) => Err(FormatError::InvalidAttributePadding { offset, byte }),
+        None => Ok(()),
     }
 }
 

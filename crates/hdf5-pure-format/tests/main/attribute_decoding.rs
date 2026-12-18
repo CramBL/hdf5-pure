@@ -1,7 +1,7 @@
 use core::cell::{Cell, RefCell};
 use core::ops::Range;
 
-use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
+use hdf5_pure_core::{Dataspace, FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     AttributeContext, AttributeMessage, BorrowedBody, DatatypeLocation, DecodeFrame, DecodePrefix,
     FormatWidths, OwnedBody, Parsed, SharedLocation, SharedMessageRef, SharedResolver, read,
@@ -121,6 +121,101 @@ fn the_attribute_version_selects_the_field_padding(
         attribute.len() - SCALAR_VALUE.len()..attribute.len()
     );
     assert_eq!(decoded.into_message().raw_data, SCALAR_VALUE);
+}
+
+#[rstest]
+#[case::null_v2(
+    dataspace::VersionTwo::null().build(),
+    Dataspace::null(),
+    Vec::new(),
+    40..48
+)]
+#[case::scalar_v2(
+    dataspace::scalar(),
+    Dataspace::scalar(),
+    SCALAR_VALUE.to_vec(),
+    40..48
+)]
+#[case::simple_1d_v2(
+    dataspace::VersionTwo::simple(Widths::EIGHT, &[2], None).build(),
+    Dataspace::simple(vec![2], None).unwrap(),
+    [1.5f64, 2.5].map(f64::to_le_bytes).concat(),
+    40..56
+)]
+fn version_one_accepts_eight_byte_aligned_zero_padding_inside_inline_dataspace(
+    #[case] mut dataspace_bytes: Vec<u8>,
+    #[case] expected_dataspace: Dataspace,
+    #[case] values: Vec<u8>,
+    #[case] expected_range: Range<usize>,
+    #[values(Acquisition::Complete, Acquisition::ScreeningDatatype)] acquisition: Acquisition,
+) {
+    let aligned_len = dataspace_bytes.len().next_multiple_of(8);
+    assert!(aligned_len > dataspace_bytes.len());
+    dataspace_bytes.resize(aligned_len, 0);
+    let input = Attribute::new("abc", &datatype::f64_le(), &dataspace_bytes, &values).build();
+    let (decoded, consumed) = acquisition
+        .decode(&input, WIDTHS, &Bodies::none())
+        .unwrap()
+        .into_parts();
+    assert_eq!(consumed, input.len());
+    assert_eq!(decoded.fields().dataspace(), expected_range);
+    let message = decoded.into_message();
+    assert_eq!(message.name, "abc");
+    assert_eq!(message.dataspace, expected_dataspace);
+    assert_eq!(message.raw_data, values);
+}
+
+#[rstest]
+fn version_one_rejects_nonzero_padding_inside_inline_dataspace(
+    #[values(4, 5, 6, 7)] pad_index: usize,
+    #[values(Acquisition::Complete, Acquisition::ScreeningDatatype)] acquisition: Acquisition,
+) {
+    let mut dataspace_bytes = dataspace::VersionTwo::null().build();
+    dataspace_bytes.resize(8, 0);
+    dataspace_bytes[pad_index] = 0x5a;
+    let input = Attribute::new("abc", &datatype::f64_le(), &dataspace_bytes, &[]).build();
+    assert_eq!(
+        acquisition
+            .decode(&input, WIDTHS, &Bodies::none())
+            .unwrap_err(),
+        FormatError::InvalidAttributePadding {
+            offset: 40 + pad_index,
+            byte: 0x5a,
+        }
+    );
+}
+
+#[rstest]
+#[case::v1_unaligned_null(AttributeVersion::One, dataspace::VersionTwo::null().build(), 5, &[][..])]
+#[case::v1_overpadded_null(AttributeVersion::One, dataspace::VersionTwo::null().build(), 16, &[][..])]
+#[case::v1_padded_v1_scalar(AttributeVersion::One, dataspace::v1(0, dataspace::Flags::NONE, &[], None), 16, &SCALAR_VALUE[..])]
+#[case::v2_aligned_null(AttributeVersion::Two, dataspace::VersionTwo::null().build(), 8, &[][..])]
+#[case::v3_aligned_null(AttributeVersion::Three, dataspace::VersionTwo::null().build(), 8, &[][..])]
+fn rejects_non_alignment_or_unpadded_version_trailing_bytes_in_inline_dataspace(
+    #[case] version: AttributeVersion,
+    #[case] mut dataspace_bytes: Vec<u8>,
+    #[case] padded_len: usize,
+    #[case] values: &[u8],
+    #[values(Acquisition::Complete, Acquisition::ScreeningDatatype)] acquisition: Acquisition,
+) {
+    let consumed = dataspace_bytes.len();
+    dataspace_bytes.resize(padded_len, 0);
+    let datatype = datatype::f64_le();
+    let builder = Attribute::new("abc", &datatype, &dataspace_bytes, values);
+    let input = match version {
+        AttributeVersion::One => builder.build(),
+        AttributeVersion::Two => builder.flags(Flags::NONE).build(),
+        AttributeVersion::Three => builder.character_set(ASCII_NAME).build(),
+    };
+    assert_eq!(
+        acquisition
+            .decode(&input, WIDTHS, &Bodies::none())
+            .unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed,
+            frame_len: padded_len,
+        }
+    );
 }
 
 #[rstest]

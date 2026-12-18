@@ -23,8 +23,11 @@ use crate::error::FormatError;
 ///
 /// Version 1 pads the name, datatype, and dataspace fields with zero bytes to multiples of 8 bytes,
 /// as defined in "The Attribute Message" of the [format specification, version 4.0][spec]. The
-/// decoder reads that padding and rejects a nonzero byte in it. A caller selects through
-/// [`AttributeContext`] the order in which the decoder reads and decodes the fields.
+/// decoder reads that padding and rejects a nonzero byte in it. When a version 1 inline dataspace
+/// field declares a length already rounded up to a multiple of 8 bytes, the decoder accepts zero
+/// alignment padding inside the declared field and rejects nonzero padding or any other trailing
+/// bytes. A caller selects through [`AttributeContext`] the order in which the decoder reads and
+/// decodes the fields.
 ///
 /// # Examples
 ///
@@ -118,7 +121,7 @@ impl<'input> DecodePrefix<'input> for Attribute {
                 header.decode_fields_screening(&mut cursor, widths, resolver, screen)?
             }
         };
-        let shape = shared.decode_dataspace(dataspace.bytes, widths, resolver)?;
+        let shape = shared.decode_dataspace(header.version(), dataspace, widths, resolver)?;
         let element_size =
             ElementSize::from(NonZeroU64::from(decoded.element_size_at(widths.offsets)?));
         let values = Field::take(&mut cursor, shape.byte_length(element_size)?.to_usize()?)?;
