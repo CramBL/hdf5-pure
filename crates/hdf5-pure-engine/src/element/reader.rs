@@ -17,11 +17,17 @@ use crate::reader::Dataset;
 impl Dataset {
     /// Reads the dataset's elements as `T`, in row-major order.
     ///
-    /// Numeric reads use the conversions of [`read_f64`](Self::read_f64) and its siblings.
-    /// These conversions can lose precision. Reading into a fixed byte array requires a
-    /// one-dimensional HDF5 array of full-width unsigned bytes with the same element width.
-    /// Reading into [`FixedAscii`] requires a null-padded ASCII string datatype of the same
-    /// width. The reader checks compatibility even for an empty dataset.
+    /// Numeric reads decode each element using the stored datatype's byte order, signedness, and
+    /// precision, then convert it to `T`. Conversions between different numeric types can lose
+    /// precision, so choose the `T` that matches the stored datatype for a lossless read. Reading
+    /// into a fixed byte array requires a one-dimensional HDF5 array of full-width unsigned bytes
+    /// with the same element width. Reading into [`FixedAscii`] requires a null-padded ASCII
+    /// string datatype of the same width. The reader checks compatibility even for an empty
+    /// dataset.
+    ///
+    /// For multi-window datasets whose stored and decoded element widths match, the reader
+    /// streams row windows of roughly 1 MiB of stored bytes at a time, keeping one window of
+    /// stored bytes beside the returned vector.
     ///
     /// # Errors
     ///

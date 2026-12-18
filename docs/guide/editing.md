@@ -304,7 +304,7 @@ Such a handle *addresses* the object: it cannot read bytes the file has yet to h
 | [`Group::group`](crate::Group::group) / [`dataset`](crate::Group::dataset), [`groups()`](crate::Group::groups) / [`datasets()`](crate::Group::datasets) / [`iter_groups()`](crate::Group::iter_groups) / [`iter_datasets()`](crate::Group::iter_datasets) | the staged members |
 | [`Dataset::shape`](crate::Dataset::shape) / [`maxshape`](crate::Dataset::maxshape) / [`dtype`](crate::Dataset::dtype) / [`datatype`](crate::Dataset::datatype) / [`is_chunked`](crate::Dataset::is_chunked) / [`filters`](crate::Dataset::filters) | what the builder settled |
 | [`Dataset::append_staged`](crate::Dataset::append_staged) | the elements join the pending creation |
-| [`Dataset`](crate::Dataset) reads (`read_*`, [`attrs`](crate::Dataset::attrs)), [`Group::attrs`](crate::Group::attrs) | [`Error::NotCommitted`](crate::Error::NotCommitted) |
+| [`Dataset`](crate::Dataset) reads ([`read`](crate::Dataset::read) and related readers, [`attrs`](crate::Dataset::attrs)), [`Group::attrs`](crate::Group::attrs) | [`Error::NotCommitted`](crate::Error::NotCommitted) |
 | [`Dataset::append`](crate::Dataset::append) / [`append_raw`](crate::Dataset::append_raw) / [`buffered_appender`](crate::Dataset::buffered_appender) | [`Error::NotCommitted`](crate::Error::NotCommitted): no bytes to grow in place |
 | [`Dataset::write`](crate::Dataset::write) / [`write_staged`](crate::Dataset::write_staged) / [`set_attr`](crate::Dataset::set_attr) / [`remove_attr`](crate::Dataset::remove_attr) | [`Error::NotCommitted`](crate::Error::NotCommitted) |
 

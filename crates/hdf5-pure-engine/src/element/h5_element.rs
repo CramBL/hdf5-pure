@@ -54,7 +54,8 @@ mod sealed {
 /// ([`[u8; N]`](prim@array)), and [`FixedAscii`] strings. This trait is sealed and cannot be
 /// implemented outside this crate.
 ///
-/// Numeric reads use the conversions of `Dataset::read_f64` and the other scalar readers.
+/// Numeric reads convert stored values to the output scalar type using the stored datatype's
+/// byte order, signedness, and precision, as described on [`Dataset::read`](crate::Dataset::read).
 /// A byte array is stored as a one-dimensional HDF5 array of unsigned bytes. Reading a byte
 /// array requires the same width and base type, including on empty input. Array widths must
 /// be nonzero and fit in [`u32`]. The writer stores [`FixedAscii`] values as null-padded ASCII
@@ -81,7 +82,7 @@ pub trait H5Element: sealed::Sealed + Copy {
     /// element's datatype, independently of the dataset's shape.
     ///
     /// Constructs datatype metadata without constructing or encoding an element. Numeric
-    /// reads also support the conversions described by `Dataset::read`.
+    /// reads also support the conversions described by [`Dataset::read`](crate::Dataset::read).
     ///
     /// # Errors
     ///

@@ -192,7 +192,7 @@ assert!(file.root().attr("missing")?.is_none());
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-[`attr_datatypes()`](crate::Group::attr_datatypes) returns every attribute's stored datatype, keyed by name, including byte order, precision, string padding, declared width, and enumeration members. [`attrs()`](crate::Group::attrs) returns decoded values for supported datatypes, omitting attributes whose datatypes have no [`AttrValue`](crate::AttrValue) variant. Both [`attr_datatypes()`](crate::Group::attr_datatypes) and [`attr(name)`](crate::Group::attr) report every attribute message, including attributes that [`attrs()`](crate::Group::attrs) omits. Datasets expose their own element datatype and values through [`datatype()`](crate::Dataset::datatype) and the `read_*` methods.
+[`attr_datatypes()`](crate::Group::attr_datatypes) returns every attribute's stored datatype, keyed by name, including byte order, precision, string padding, declared width, and enumeration members. [`attrs()`](crate::Group::attrs) returns decoded values for supported datatypes, omitting attributes whose datatypes have no [`AttrValue`](crate::AttrValue) variant. Both [`attr_datatypes()`](crate::Group::attr_datatypes) and [`attr(name)`](crate::Group::attr) report every attribute message, including attributes that [`attrs()`](crate::Group::attrs) omits. Datasets expose their own element datatype and values through [`datatype()`](crate::Dataset::datatype) and [`Dataset::read`](crate::Dataset::read) (and its raw, string, and compound counterparts).
 
 A **committed** (shared) type, created with `H5Tcommit`, is stored on the attribute as a reference to the type's own object header, and [`attr()`](crate::Group::attr), [`attr_datatypes()`](crate::Group::attr_datatypes), and [`Dataset::datatype()`](crate::Dataset::datatype) follow that reference and report the type stored there. netCDF-4 user-defined types and h5py's `f["t"] = np.dtype(...)` reach a file this way. Those accessors report the resolved [`Datatype`](crate::Datatype) without its committed path, matching an inline definition of the same type.
 
@@ -242,7 +242,7 @@ let accel = imu.dataset("accel")?;
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-See [Reading files](crate::_guide::reading) for the dataset read API ([`read_f64`](crate::Dataset::read_f64), [`shape`](crate::Dataset::shape), and friends).
+See [Reading files](crate::_guide::reading) for the dataset read API ([`read`](crate::Dataset::read), [`shape`](crate::Dataset::shape), and related methods).
 
 ## MATLAB struct convention
 

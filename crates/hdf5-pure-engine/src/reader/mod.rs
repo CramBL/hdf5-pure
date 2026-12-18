@@ -633,8 +633,8 @@ impl Source for SourceView<'_> {
 ///
 /// | read | admission | budget signal |
 /// |---|---|---|
-/// | whole ([`read_f64`](crate::Dataset::read_f64) and its siblings) | fills the cache, then stops offering | `rejections`, with `evictions` at 0 |
-/// | row window ([`read_raw_rows`](crate::Dataset::read_raw_rows), `read_*_rows`) | plain LRU, since the chunk its successor needs is the one it finished on | `evictions`, with `rejections` at 0 |
+/// | whole ([`read`](crate::Dataset::read), [`read_raw`](crate::Dataset::read_raw), [`read_string`](crate::Dataset::read_string)) | fills the cache, then stops offering | `rejections`, with `evictions` at 0 |
+/// | row window ([`read_rows`](crate::Dataset::read_rows), [`read_raw_rows`](crate::Dataset::read_raw_rows), [`read_string_rows`](crate::Dataset::read_string_rows)) | plain LRU, since the chunk its successor needs is the one it finished on | `evictions`, with `rejections` at 0 |
 ///
 /// A row window is the one path that does evict, so it is the only place a `w0` analogue could ever
 /// pick a different victim. It would not pick a better one: the entry the next window needs is the
@@ -5027,8 +5027,8 @@ impl Group {
     /// [`is_chunked`](Dataset::is_chunked) and [`filters`](Dataset::filters)
     /// from what was staged, and [`append_staged`](Dataset::append_staged) folds
     /// more elements into the pending creation. Anything that reads the
-    /// dataset's bytes — a `read_*`, its attributes, an immediate
-    /// [`append`](Dataset::append) — reports
+    /// dataset's bytes ([`Dataset::read`] and related readers, its attributes,
+    /// or an immediate [`append`](Dataset::append)) reports
     /// [`Error::NotCommitted`] until the commit, after which the same handle
     /// reads the dataset in the file. Deleting it before the commit withdraws the
     /// staging, and the handle then reports [`Error::StagingWithdrawn`] without
@@ -5386,16 +5386,13 @@ impl DatasetFilterPipelineSource<'_> {
 ///
 /// # Reading
 ///
-/// A read returns a flat `Vec<T>` in row-major order. Each typed `read_*` method coerces the
-/// stored bytes into its own element type, so a read whose element type differs from the stored
-/// datatype can lose precision.
+/// A read returns a flat `Vec<T>` in row-major order. Numeric [`read`](Self::read) calls convert
+/// the stored values into `T`, so a read whose element type differs from the stored datatype can
+/// lose precision.
 ///
 /// | Method | Returns |
 /// |---|---|
-/// | [`read_f64`](Self::read_f64) / [`read_f32`](Self::read_f32) | `Vec<f64>` / `Vec<f32>` |
-/// | [`read_i8`](Self::read_i8) / [`read_i16`](Self::read_i16) / [`read_i32`](Self::read_i32) / [`read_i64`](Self::read_i64) | signed-integer vectors |
-/// | [`read_u8`](Self::read_u8) / [`read_u16`](Self::read_u16) / [`read_u32`](Self::read_u32) / [`read_u64`](Self::read_u64) | unsigned-integer vectors |
-/// | [`read::<T>()`](Self::read) (generic over [`H5Element`]) | `Vec<T>` |
+/// | [`read::<T>()`](Self::read) (generic over [`H5Element`]: numeric scalars, `[u8; N]`, [`FixedAscii`](hdf5_pure_core::FixedAscii)) | `Vec<T>` |
 /// | [`read_compound::<T>()`](Self::read_compound) (over [`H5Compound`]) | `Vec<T>` |
 /// | [`read_string`](Self::read_string) | `Vec<String>` (fixed- and variable-length string datasets) |
 /// | [`read_raw`](Self::read_raw) | `Vec<u8>` (complete unfiltered record bytes) |
@@ -7142,61 +7139,182 @@ the same commit to replace it",
         })
     }
 
-    /// Read all data as `f64` values.
+    /// Reads all elements as [`f64`] values.
     ///
-    /// This and the other typed whole-dataset readers decode a row window at a
-    /// time, so the memory standing beside the returned `Vec` is one window of
-    /// stored bytes — on the order of a mebibyte — rather than a second copy of
-    /// the dataset. Reading a 4 GiB array costs about 4 GiB, not 8.
+    /// Equivalent to [`read::<f64>`](Self::read).
     ///
-    /// The values are what [`read_raw`](Self::read_raw) returns, decoded: a
-    /// dataset stored as a narrower or wider type is converted, so pick the
-    /// reader that matches the stored type for a lossless read.
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the stored datatype cannot be decoded as numeric values or if
+    /// reserving windowed output fails ([`FormatError::AllocationFailed`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
+    #[deprecated(note = "use `Dataset::read` instead")]
     pub fn read_f64(&self) -> Result<Vec<f64>, Error> {
         self.read_whole_typed()
     }
 
-    /// Read all data as `f32` values.
+    /// Reads all elements as [`f32`] values.
+    ///
+    /// Equivalent to [`read::<f32>`](Self::read).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the stored datatype cannot be decoded as numeric values or if
+    /// reserving windowed output fails ([`FormatError::AllocationFailed`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
+    #[deprecated(note = "use `Dataset::read` instead")]
     pub fn read_f32(&self) -> Result<Vec<f32>, Error> {
         self.read_whole_typed()
     }
 
-    /// Read all data as `i32` values.
+    /// Reads all elements as [`i32`] values.
+    ///
+    /// Equivalent to [`read::<i32>`](Self::read).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the stored datatype cannot be decoded as numeric values or if
+    /// reserving windowed output fails ([`FormatError::AllocationFailed`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
+    #[deprecated(note = "use `Dataset::read` instead")]
     pub fn read_i32(&self) -> Result<Vec<i32>, Error> {
         self.read_whole_typed()
     }
 
-    /// Read all data as `i64` values.
+    /// Reads all elements as [`i64`] values.
+    ///
+    /// Equivalent to [`read::<i64>`](Self::read).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the stored datatype cannot be decoded as numeric values or if
+    /// reserving windowed output fails ([`FormatError::AllocationFailed`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
+    #[deprecated(note = "use `Dataset::read` instead")]
     pub fn read_i64(&self) -> Result<Vec<i64>, Error> {
         self.read_whole_typed()
     }
 
-    /// Read all data as `u64` values.
+    /// Reads all elements as [`u64`] values.
+    ///
+    /// Equivalent to [`read::<u64>`](Self::read).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the stored datatype cannot be decoded as numeric values or if
+    /// reserving windowed output fails ([`FormatError::AllocationFailed`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
+    #[deprecated(note = "use `Dataset::read` instead")]
     pub fn read_u64(&self) -> Result<Vec<u64>, Error> {
         self.read_whole_typed()
     }
 
-    /// Read all data as `u8` values.
+    /// Reads all elements as [`u8`] values.
+    ///
+    /// Equivalent to [`read::<u8>`](Self::read).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the stored datatype cannot be decoded as numeric values or if
+    /// reserving windowed output fails ([`FormatError::AllocationFailed`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
+    #[deprecated(note = "use `Dataset::read` instead")]
     pub fn read_u8(&self) -> Result<Vec<u8>, Error> {
         self.read_whole_typed()
     }
 
-    /// Read all data as `i8` values.
+    /// Reads all elements as [`i8`] values.
+    ///
+    /// Equivalent to [`read::<i8>`](Self::read).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the stored datatype cannot be decoded as numeric values or if
+    /// reserving windowed output fails ([`FormatError::AllocationFailed`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
+    #[deprecated(note = "use `Dataset::read` instead")]
     pub fn read_i8(&self) -> Result<Vec<i8>, Error> {
         self.read_whole_typed()
     }
 
-    /// Read all data as `i16` values.
+    /// Reads all elements as [`i16`] values.
+    ///
+    /// Equivalent to [`read::<i16>`](Self::read).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the stored datatype cannot be decoded as numeric values or if
+    /// reserving windowed output fails ([`FormatError::AllocationFailed`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
+    #[deprecated(note = "use `Dataset::read` instead")]
     pub fn read_i16(&self) -> Result<Vec<i16>, Error> {
         self.read_whole_typed()
     }
 
-    /// Read all data as `u16` values.
+    /// Reads all elements as [`u16`] values.
+    ///
+    /// Equivalent to [`read::<u16>`](Self::read).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the stored datatype cannot be decoded as numeric values or if
+    /// reserving windowed output fails ([`FormatError::AllocationFailed`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
+    #[deprecated(note = "use `Dataset::read` instead")]
     pub fn read_u16(&self) -> Result<Vec<u16>, Error> {
         self.read_whole_typed()
     }
 
-    /// Read all data as `u32` values.
+    /// Reads all elements as [`u32`] values.
+    ///
+    /// Equivalent to [`read::<u32>`](Self::read).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the stored datatype cannot be decoded as numeric values or if
+    /// reserving windowed output fails ([`FormatError::AllocationFailed`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
+    #[deprecated(note = "use `Dataset::read` instead")]
     pub fn read_u32(&self) -> Result<Vec<u32>, Error> {
         self.read_whole_typed()
     }
@@ -7840,34 +7958,16 @@ the same commit to replace it",
 
     /// Reads a unit-stride region as row-major [`f64`] values.
     ///
-    /// Uses the selection rules of [`read_raw_region`](Self::read_raw_region) and the numeric
-    /// conversions of [`read_f64`](Self::read_f64).
+    /// Selects a unit-stride [`Hyperslab`] from `start` and `count` using the selection rules of
+    /// [`read_raw_region`](Self::read_raw_region) and decodes numeric elements using the
+    /// conversions of [`read`](Self::read).
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if the region cannot be read or the datatype cannot be decoded
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # let directory = tempfile::tempdir()?;
-    /// # let path = directory.path().join("volume.h5");
-    /// # let values: Vec<_> = (0..24).map(f64::from).collect();
-    /// # let mut builder = hdf5_pure_engine::FileBuilder::new();
-    /// # builder.create_dataset("volume")
-    /// #     .with_data(&values)
-    /// #     .with_shape(&[2, 3, 4]);
-    /// # builder.write(&path)?;
-    /// use hdf5_pure_engine::File;
-    ///
-    /// let file = File::open(&path)?;
-    /// let dataset = file.dataset("volume")?;
-    /// let values = dataset.read_f64_region(&[1, 0, 1], &[1, 2, 2])?;
-    /// assert_eq!(values, [13.0, 14.0, 17.0, 18.0]);
-    /// # Ok::<(), hdf5_pure_engine::Error>(())
-    /// ```
+    #[deprecated(note = "use `Dataset::read_region` instead")]
     pub fn read_f64_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<f64>, Error> {
         let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
             &Hyperslab::starting_at(start).with_count(count),
@@ -7877,15 +7977,16 @@ the same commit to replace it",
 
     /// Reads a unit-stride region as row-major [`f32`] values.
     ///
-    /// Uses the selection rules of [`read_raw_region`](Self::read_raw_region) and the numeric
-    /// conversions of [`read_f32`](Self::read_f32). See
-    /// [`read_f64_region`](Self::read_f64_region) for an example.
+    /// Selects a unit-stride [`Hyperslab`] from `start` and `count` using the selection rules of
+    /// [`read_raw_region`](Self::read_raw_region) and decodes numeric elements using the
+    /// conversions of [`read`](Self::read).
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if the region cannot be read or the datatype cannot be decoded
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
+    #[deprecated(note = "use `Dataset::read_region` instead")]
     pub fn read_f32_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<f32>, Error> {
         let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
             &Hyperslab::starting_at(start).with_count(count),
@@ -7895,15 +7996,16 @@ the same commit to replace it",
 
     /// Reads a unit-stride region as row-major [`i8`] values.
     ///
-    /// Uses the selection rules of [`read_raw_region`](Self::read_raw_region) and the numeric
-    /// conversions of [`read_i8`](Self::read_i8). See
-    /// [`read_f64_region`](Self::read_f64_region) for an example.
+    /// Selects a unit-stride [`Hyperslab`] from `start` and `count` using the selection rules of
+    /// [`read_raw_region`](Self::read_raw_region) and decodes numeric elements using the
+    /// conversions of [`read`](Self::read).
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if the region cannot be read or the datatype cannot be decoded
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
+    #[deprecated(note = "use `Dataset::read_region` instead")]
     pub fn read_i8_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<i8>, Error> {
         let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
             &Hyperslab::starting_at(start).with_count(count),
@@ -7913,15 +8015,16 @@ the same commit to replace it",
 
     /// Reads a unit-stride region as row-major [`i16`] values.
     ///
-    /// Uses the selection rules of [`read_raw_region`](Self::read_raw_region) and the numeric
-    /// conversions of [`read_i16`](Self::read_i16). See
-    /// [`read_f64_region`](Self::read_f64_region) for an example.
+    /// Selects a unit-stride [`Hyperslab`] from `start` and `count` using the selection rules of
+    /// [`read_raw_region`](Self::read_raw_region) and decodes numeric elements using the
+    /// conversions of [`read`](Self::read).
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if the region cannot be read or the datatype cannot be decoded
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
+    #[deprecated(note = "use `Dataset::read_region` instead")]
     pub fn read_i16_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<i16>, Error> {
         let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
             &Hyperslab::starting_at(start).with_count(count),
@@ -7931,15 +8034,16 @@ the same commit to replace it",
 
     /// Reads a unit-stride region as row-major [`i32`] values.
     ///
-    /// Uses the selection rules of [`read_raw_region`](Self::read_raw_region) and the numeric
-    /// conversions of [`read_i32`](Self::read_i32). See
-    /// [`read_f64_region`](Self::read_f64_region) for an example.
+    /// Selects a unit-stride [`Hyperslab`] from `start` and `count` using the selection rules of
+    /// [`read_raw_region`](Self::read_raw_region) and decodes numeric elements using the
+    /// conversions of [`read`](Self::read).
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if the region cannot be read or the datatype cannot be decoded
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
+    #[deprecated(note = "use `Dataset::read_region` instead")]
     pub fn read_i32_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<i32>, Error> {
         let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
             &Hyperslab::starting_at(start).with_count(count),
@@ -7949,15 +8053,16 @@ the same commit to replace it",
 
     /// Reads a unit-stride region as row-major [`i64`] values.
     ///
-    /// Uses the selection rules of [`read_raw_region`](Self::read_raw_region) and the numeric
-    /// conversions of [`read_i64`](Self::read_i64). See
-    /// [`read_f64_region`](Self::read_f64_region) for an example.
+    /// Selects a unit-stride [`Hyperslab`] from `start` and `count` using the selection rules of
+    /// [`read_raw_region`](Self::read_raw_region) and decodes numeric elements using the
+    /// conversions of [`read`](Self::read).
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if the region cannot be read or the datatype cannot be decoded
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
+    #[deprecated(note = "use `Dataset::read_region` instead")]
     pub fn read_i64_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<i64>, Error> {
         let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
             &Hyperslab::starting_at(start).with_count(count),
@@ -7967,15 +8072,16 @@ the same commit to replace it",
 
     /// Reads a unit-stride region as row-major [`u8`] values.
     ///
-    /// Uses the selection rules of [`read_raw_region`](Self::read_raw_region) and the numeric
-    /// conversions of [`read_u8`](Self::read_u8). See
-    /// [`read_f64_region`](Self::read_f64_region) for an example.
+    /// Selects a unit-stride [`Hyperslab`] from `start` and `count` using the selection rules of
+    /// [`read_raw_region`](Self::read_raw_region) and decodes numeric elements using the
+    /// conversions of [`read`](Self::read).
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if the region cannot be read or the datatype cannot be decoded
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
+    #[deprecated(note = "use `Dataset::read_region` instead")]
     pub fn read_u8_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<u8>, Error> {
         let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
             &Hyperslab::starting_at(start).with_count(count),
@@ -7985,15 +8091,16 @@ the same commit to replace it",
 
     /// Reads a unit-stride region as row-major [`u16`] values.
     ///
-    /// Uses the selection rules of [`read_raw_region`](Self::read_raw_region) and the numeric
-    /// conversions of [`read_u16`](Self::read_u16). See
-    /// [`read_f64_region`](Self::read_f64_region) for an example.
+    /// Selects a unit-stride [`Hyperslab`] from `start` and `count` using the selection rules of
+    /// [`read_raw_region`](Self::read_raw_region) and decodes numeric elements using the
+    /// conversions of [`read`](Self::read).
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if the region cannot be read or the datatype cannot be decoded
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
+    #[deprecated(note = "use `Dataset::read_region` instead")]
     pub fn read_u16_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<u16>, Error> {
         let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
             &Hyperslab::starting_at(start).with_count(count),
@@ -8003,15 +8110,16 @@ the same commit to replace it",
 
     /// Reads a unit-stride region as row-major [`u32`] values.
     ///
-    /// Uses the selection rules of [`read_raw_region`](Self::read_raw_region) and the numeric
-    /// conversions of [`read_u32`](Self::read_u32). See
-    /// [`read_f64_region`](Self::read_f64_region) for an example.
+    /// Selects a unit-stride [`Hyperslab`] from `start` and `count` using the selection rules of
+    /// [`read_raw_region`](Self::read_raw_region) and decodes numeric elements using the
+    /// conversions of [`read`](Self::read).
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if the region cannot be read or the datatype cannot be decoded
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
+    #[deprecated(note = "use `Dataset::read_region` instead")]
     pub fn read_u32_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<u32>, Error> {
         let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
             &Hyperslab::starting_at(start).with_count(count),
@@ -8021,15 +8129,16 @@ the same commit to replace it",
 
     /// Reads a unit-stride region as row-major [`u64`] values.
     ///
-    /// Uses the selection rules of [`read_raw_region`](Self::read_raw_region) and the numeric
-    /// conversions of [`read_u64`](Self::read_u64). See
-    /// [`read_f64_region`](Self::read_f64_region) for an example.
+    /// Selects a unit-stride [`Hyperslab`] from `start` and `count` using the selection rules of
+    /// [`read_raw_region`](Self::read_raw_region) and decodes numeric elements using the
+    /// conversions of [`read`](Self::read).
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if the region cannot be read or the datatype cannot be decoded
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
+    #[deprecated(note = "use `Dataset::read_region` instead")]
     pub fn read_u64_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<u64>, Error> {
         let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
             &Hyperslab::starting_at(start).with_count(count),
@@ -8037,7 +8146,19 @@ the same commit to replace it",
         Ok(data_read::read_as_u64(&raw, &datatype)?)
     }
 
-    /// Windowed [`read_f64`](Self::read_f64) — decodes only the row window.
+    /// Reads up to `num_rows` leading-dimension rows starting at `start_row` as [`f64`] values.
+    ///
+    /// Clamps the window to the leading dimension's current extent and decodes elements
+    /// using the conversions of [`read`](Self::read). [`read_rows`](Self::read_rows) accepts any
+    /// [`RangeBounds`] and checks bounds without clamping.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the datatype cannot be decoded as numeric values, byte
+    /// arithmetic overflows ([`FormatError::OffsetOverflow`]), or the selection exceeds the
+    /// platform's buffer limit ([`FormatError::ValueTooLargeForPlatform`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    #[deprecated(note = "use `Dataset::read_rows` instead")]
     pub fn read_f64_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<f64>, Error> {
         let (raw, datatype) =
             self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
@@ -8047,7 +8168,19 @@ the same commit to replace it",
         Ok(data_read::read_as_f64(&raw, &datatype)?)
     }
 
-    /// Windowed [`read_f32`](Self::read_f32) — decodes only the row window.
+    /// Reads up to `num_rows` leading-dimension rows starting at `start_row` as [`f32`] values.
+    ///
+    /// Clamps the window to the leading dimension's current extent and decodes elements
+    /// using the conversions of [`read`](Self::read). [`read_rows`](Self::read_rows) accepts any
+    /// [`RangeBounds`] and checks bounds without clamping.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the datatype cannot be decoded as numeric values, byte
+    /// arithmetic overflows ([`FormatError::OffsetOverflow`]), or the selection exceeds the
+    /// platform's buffer limit ([`FormatError::ValueTooLargeForPlatform`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    #[deprecated(note = "use `Dataset::read_rows` instead")]
     pub fn read_f32_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<f32>, Error> {
         let (raw, datatype) =
             self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
@@ -8057,7 +8190,19 @@ the same commit to replace it",
         Ok(data_read::read_as_f32(&raw, &datatype)?)
     }
 
-    /// Windowed [`read_i8`](Self::read_i8) — decodes only the row window.
+    /// Reads up to `num_rows` leading-dimension rows starting at `start_row` as [`i8`] values.
+    ///
+    /// Clamps the window to the leading dimension's current extent and decodes elements
+    /// using the conversions of [`read`](Self::read). [`read_rows`](Self::read_rows) accepts any
+    /// [`RangeBounds`] and checks bounds without clamping.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the datatype cannot be decoded as numeric values, byte
+    /// arithmetic overflows ([`FormatError::OffsetOverflow`]), or the selection exceeds the
+    /// platform's buffer limit ([`FormatError::ValueTooLargeForPlatform`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    #[deprecated(note = "use `Dataset::read_rows` instead")]
     pub fn read_i8_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<i8>, Error> {
         let (raw, datatype) =
             self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
@@ -8067,7 +8212,19 @@ the same commit to replace it",
         Ok(data_read::read_as_i8(&raw, &datatype)?)
     }
 
-    /// Windowed [`read_i16`](Self::read_i16) — decodes only the row window.
+    /// Reads up to `num_rows` leading-dimension rows starting at `start_row` as [`i16`] values.
+    ///
+    /// Clamps the window to the leading dimension's current extent and decodes elements
+    /// using the conversions of [`read`](Self::read). [`read_rows`](Self::read_rows) accepts any
+    /// [`RangeBounds`] and checks bounds without clamping.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the datatype cannot be decoded as numeric values, byte
+    /// arithmetic overflows ([`FormatError::OffsetOverflow`]), or the selection exceeds the
+    /// platform's buffer limit ([`FormatError::ValueTooLargeForPlatform`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    #[deprecated(note = "use `Dataset::read_rows` instead")]
     pub fn read_i16_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<i16>, Error> {
         let (raw, datatype) =
             self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
@@ -8077,7 +8234,19 @@ the same commit to replace it",
         Ok(data_read::read_as_i16(&raw, &datatype)?)
     }
 
-    /// Windowed [`read_i32`](Self::read_i32) — decodes only the row window.
+    /// Reads up to `num_rows` leading-dimension rows starting at `start_row` as [`i32`] values.
+    ///
+    /// Clamps the window to the leading dimension's current extent and decodes elements
+    /// using the conversions of [`read`](Self::read). [`read_rows`](Self::read_rows) accepts any
+    /// [`RangeBounds`] and checks bounds without clamping.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the datatype cannot be decoded as numeric values, byte
+    /// arithmetic overflows ([`FormatError::OffsetOverflow`]), or the selection exceeds the
+    /// platform's buffer limit ([`FormatError::ValueTooLargeForPlatform`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    #[deprecated(note = "use `Dataset::read_rows` instead")]
     pub fn read_i32_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<i32>, Error> {
         let (raw, datatype) =
             self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
@@ -8087,7 +8256,19 @@ the same commit to replace it",
         Ok(data_read::read_as_i32(&raw, &datatype)?)
     }
 
-    /// Windowed [`read_i64`](Self::read_i64) — decodes only the row window.
+    /// Reads up to `num_rows` leading-dimension rows starting at `start_row` as [`i64`] values.
+    ///
+    /// Clamps the window to the leading dimension's current extent and decodes elements
+    /// using the conversions of [`read`](Self::read). [`read_rows`](Self::read_rows) accepts any
+    /// [`RangeBounds`] and checks bounds without clamping.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the datatype cannot be decoded as numeric values, byte
+    /// arithmetic overflows ([`FormatError::OffsetOverflow`]), or the selection exceeds the
+    /// platform's buffer limit ([`FormatError::ValueTooLargeForPlatform`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    #[deprecated(note = "use `Dataset::read_rows` instead")]
     pub fn read_i64_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<i64>, Error> {
         let (raw, datatype) =
             self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
@@ -8097,7 +8278,19 @@ the same commit to replace it",
         Ok(data_read::read_as_i64(&raw, &datatype)?)
     }
 
-    /// Windowed [`read_u8`](Self::read_u8) — reads only the row window.
+    /// Reads up to `num_rows` leading-dimension rows starting at `start_row` as [`u8`] values.
+    ///
+    /// Clamps the window to the leading dimension's current extent and decodes elements
+    /// using the conversions of [`read`](Self::read). [`read_rows`](Self::read_rows) accepts any
+    /// [`RangeBounds`] and checks bounds without clamping.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the datatype cannot be decoded as numeric values, byte
+    /// arithmetic overflows ([`FormatError::OffsetOverflow`]), or the selection exceeds the
+    /// platform's buffer limit ([`FormatError::ValueTooLargeForPlatform`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    #[deprecated(note = "use `Dataset::read_rows` instead")]
     pub fn read_u8_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<u8>, Error> {
         let (raw, datatype) =
             self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
@@ -8107,7 +8300,19 @@ the same commit to replace it",
         Ok(data_read::read_as_u8(&raw, &datatype)?)
     }
 
-    /// Windowed [`read_u16`](Self::read_u16) — decodes only the row window.
+    /// Reads up to `num_rows` leading-dimension rows starting at `start_row` as [`u16`] values.
+    ///
+    /// Clamps the window to the leading dimension's current extent and decodes elements
+    /// using the conversions of [`read`](Self::read). [`read_rows`](Self::read_rows) accepts any
+    /// [`RangeBounds`] and checks bounds without clamping.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the datatype cannot be decoded as numeric values, byte
+    /// arithmetic overflows ([`FormatError::OffsetOverflow`]), or the selection exceeds the
+    /// platform's buffer limit ([`FormatError::ValueTooLargeForPlatform`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    #[deprecated(note = "use `Dataset::read_rows` instead")]
     pub fn read_u16_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<u16>, Error> {
         let (raw, datatype) =
             self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
@@ -8117,7 +8322,19 @@ the same commit to replace it",
         Ok(data_read::read_as_u16(&raw, &datatype)?)
     }
 
-    /// Windowed [`read_u32`](Self::read_u32) — decodes only the row window.
+    /// Reads up to `num_rows` leading-dimension rows starting at `start_row` as [`u32`] values.
+    ///
+    /// Clamps the window to the leading dimension's current extent and decodes elements
+    /// using the conversions of [`read`](Self::read). [`read_rows`](Self::read_rows) accepts any
+    /// [`RangeBounds`] and checks bounds without clamping.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the datatype cannot be decoded as numeric values, byte
+    /// arithmetic overflows ([`FormatError::OffsetOverflow`]), or the selection exceeds the
+    /// platform's buffer limit ([`FormatError::ValueTooLargeForPlatform`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    #[deprecated(note = "use `Dataset::read_rows` instead")]
     pub fn read_u32_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<u32>, Error> {
         let (raw, datatype) =
             self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
@@ -8127,7 +8344,19 @@ the same commit to replace it",
         Ok(data_read::read_as_u32(&raw, &datatype)?)
     }
 
-    /// Windowed [`read_u64`](Self::read_u64) — decodes only the row window.
+    /// Reads up to `num_rows` leading-dimension rows starting at `start_row` as [`u64`] values.
+    ///
+    /// Clamps the window to the leading dimension's current extent and decodes elements
+    /// using the conversions of [`read`](Self::read). [`read_rows`](Self::read_rows) accepts any
+    /// [`RangeBounds`] and checks bounds without clamping.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if the datatype cannot be decoded as numeric values, byte
+    /// arithmetic overflows ([`FormatError::OffsetOverflow`]), or the selection exceeds the
+    /// platform's buffer limit ([`FormatError::ValueTooLargeForPlatform`]). Propagates errors
+    /// from reading dataset metadata, storage, or filters.
+    #[deprecated(note = "use `Dataset::read_rows` instead")]
     pub fn read_u64_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<u64>, Error> {
         let (raw, datatype) =
             self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {

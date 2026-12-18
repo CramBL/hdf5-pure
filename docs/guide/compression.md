@@ -138,7 +138,7 @@ The filter records the dataset's fill value, and an element equal to it is store
 
 Both forms are read and written, so appending to or repacking a dataset whose filter has no fill value keeps it that way.
 
-**Mode must match the datatype.** The datatype class, sign, and byte order are derived from the dataset's datatype when the file is written, so the mode must match the data: integer mode on the `with_i*` and `with_u*` data, float mode on [`with_f32_data`](crate::DatasetBuilder::with_f32_data) and [`with_f64_data`](crate::DatasetBuilder::with_f64_data) data. A mismatch makes [`finish`](crate::FileBuilder::finish) / [`write`](crate::FileBuilder::write) return a [`FormatError`](crate::FormatError). Scale-offset is mutually exclusive with ZFP and with shuffle, but may be followed by [`with_deflate`](crate::DatasetBuilder::with_deflate) or [`with_lzf`](crate::DatasetBuilder::with_lzf).
+**Mode must match the datatype.** The datatype class, sign, and byte order are derived from the dataset's datatype when the file is written, so the mode must match the data: integer mode on signed and unsigned integer datasets, float mode on `f32` and `f64` datasets. A mismatch makes [`finish`](crate::FileBuilder::finish) / [`write`](crate::FileBuilder::write) return a [`FormatError`](crate::FormatError). Scale-offset is mutually exclusive with ZFP and with shuffle, but may be followed by [`with_deflate`](crate::DatasetBuilder::with_deflate) or [`with_lzf`](crate::DatasetBuilder::with_lzf).
 
 ## Filter chaining
 
@@ -199,7 +199,7 @@ assert_eq!(reason, "shuffle and scale-offset cannot be combined on one dataset")
 
 ## Reads are transparent
 
-Decompression is automatic. Whatever filters a dataset was written with, the same `read_*` call returns the decoded values. There is nothing to configure on the read side, and lossless paths reproduce the input exactly.
+Decompression is automatic. Whatever filters a dataset was written with, the same [`Dataset::read`](crate::Dataset::read) call returns the decoded values. There is nothing to configure on the read side, and lossless paths reproduce the input exactly.
 
 ```rust
 # use hdf5_pure::DeflateLevel;

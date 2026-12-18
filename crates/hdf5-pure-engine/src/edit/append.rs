@@ -262,7 +262,14 @@ macro_rules! append_typed {
     ($($method:ident, $ty:ty, $make:path;)*) => {
         impl AppendBuilder {
             $(
-                #[doc = concat!("Appends `", stringify!($ty), "` values to the buffer.")]
+                #[doc = concat!(
+                    "Appends [`",
+                    stringify!($ty),
+                    "`] values to the buffer.\n\nEquivalent to [`append::<",
+                    stringify!($ty),
+                    ">`](Self::append).\n\n# Panics\n\nPanics if the new buffer capacity exceeds [`isize::MAX`] bytes."
+                )]
+                #[deprecated(note = "use `AppendBuilder::append` instead")]
                 pub fn $method(&mut self, data: &[$ty]) -> &mut Self {
                     self.set_dt($make());
                     <$ty>::append_le(data, &mut self.raw);

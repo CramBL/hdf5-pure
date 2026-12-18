@@ -81,7 +81,7 @@ The tables cover file-format compatibility and HDF5 behavior. Unlisted features 
 | Selection | Read | Write | Detail |
 |---|:---:|:---:|---|
 | Whole dataset | ✅ | ✅ | Overwrites require the existing shape and datatype. |
-| Leading-dimension rows | ✅ | ❌ | Clamps to the current extent. |
+| Leading-dimension rows | ✅ | ❌ | Checks bounds against the current extent without clamping. Deprecated typed row readers clamp. |
 | Unit-stride multidimensional region | ✅ | ❌ | |
 | Strided multidimensional region | ✅ | ❌ | |
 | Repeated-block selection | ❌ | ❌ | |

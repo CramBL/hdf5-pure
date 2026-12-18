@@ -19,7 +19,7 @@ The crate depends on `ndarray` with a deliberately permissive version requiremen
 
 ## Writing arrays
 
-[`DatasetBuilder::with_ndarray(&arr)`](crate::DatasetBuilder::with_ndarray) sets a dataset's data, shape, and datatype from a single array. The dataset's rank and dimensions come from the array's shape and its on-disk datatype from the element type, making it the N-dimensional counterpart of the flat `with_*_data` methods covered in [Writing files](crate::_guide::writing).
+[`DatasetBuilder::with_ndarray(&arr)`](crate::DatasetBuilder::with_ndarray) sets a dataset's data, shape, and datatype from a single array. The dataset's rank and dimensions come from the array's shape and its on-disk datatype from the element type, making it the N-dimensional counterpart of [`DatasetBuilder::with_data`](crate::DatasetBuilder::with_data) covered in [Writing files](crate::_guide::writing).
 
 ```rust
 # #[cfg(feature = "ndarray")] {

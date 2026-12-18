@@ -24,8 +24,9 @@ outside this crate:
 
 [`H5Element`](crate::H5Element) is available in the default build with no feature flags. The [ndarray](crate::_guide::ndarray) feature builds on the same bound for its N-dimensional [`with_ndarray`](crate::DatasetBuilder::with_ndarray) / [`read_array`](crate::Dataset::read_array) family.
 
-For numeric types, a generic call uses the datatype, byte order, and conversions of the
-per-type method for `T`. Fixed byte arrays use a one-dimensional HDF5 array datatype over unsigned bytes.
+The writer stores numeric types in little-endian IEEE 754 floating-point or two's complement
+integer format, and the reader converts stored numeric values to `T`. Fixed byte arrays use a
+one-dimensional HDF5 array datatype over unsigned bytes.
 The array width is part of the element datatype. The writer stores
 [`FixedAscii`](crate::FixedAscii) elements with a null-padded ASCII string datatype.
 The constructor validates input bytes.
@@ -86,9 +87,8 @@ let readings = file.dataset("f64s")?.read::<f64>()?;  // named with turbofish
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-For numeric output types, the reader converts stored values using the rules of
-[`read_f64`](crate::Dataset::read_f64) and the other scalar readers. These conversions can lose
-precision. Reading into a fixed byte array requires a one-dimensional HDF5 array of full-width
+For numeric output types, the reader decodes each element using the stored datatype's byte order,
+signedness, and precision, then converts it to `T`. These conversions can lose precision. Reading into a fixed byte array requires a one-dimensional HDF5 array of full-width
 unsigned bytes with the same element width. For [`FixedAscii`](crate::FixedAscii), the reader
 requires a null-padded ASCII string datatype of the same width and validates every stored byte.
 The reader rejects incompatible datatypes even for an empty dataset.
@@ -142,9 +142,9 @@ policies are described in [Editing files](crate::_guide::editing#bounded-memory-
 
 ## Cross-type coercion
 
-Numeric reads through [`read::<T>()`](crate::Dataset::read) use the widening and truncation
-rules of the per-type readers. This example reads an [`i16`] dataset as [`f64`] without losing
-precision:
+Numeric reads through [`read::<T>()`](crate::Dataset::read) convert stored values to `T`,
+widening or truncating when `T` differs from the stored datatype. This example reads an [`i16`]
+dataset as [`f64`] without losing precision:
 
 ```rust
 # use hdf5_pure::{File, FileBuilder, H5Element};
@@ -161,11 +161,11 @@ let widened: Vec<f64> = load(&file, "i16s")?;   // widened: [-1.0, 0.0, 7.0]
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-This mirrors what calling [`read_f64`](crate::Dataset::read_f64) on the same `i16` dataset would produce.
+Pick the `T` that matches the stored datatype for a lossless read.
 
 ## Why write generic code
 
 [`H5Element`](crate::H5Element) lets one routine accept every supported element type.
 The `store` and `load` functions above share this bound.
 
-For N-dimensional arrays built on the same trait, see [N-dimensional arrays](crate::_guide::ndarray). For the per-type write and read APIs, see [Writing files](crate::_guide::writing) and [Reading files](crate::_guide::reading).
+For N-dimensional arrays built on the same trait, see [N-dimensional arrays](crate::_guide::ndarray). For dataset writing and reading options, see [Writing files](crate::_guide::writing) and [Reading files](crate::_guide::reading).
