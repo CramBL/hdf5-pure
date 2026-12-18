@@ -4,7 +4,9 @@ use core::num::NonZeroU16;
 use core::num::NonZeroU32;
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::{Datatype, FixedPointType, FloatingPointLayout, FormatError};
+use hdf5_pure_core::{
+    Datatype, FixedPointType, FloatingPointLayout, FloatingPointType, FormatError,
+};
 use hdf5_pure_format::__private::{FixedWidthByteOrder, StandardNumericLayout, StandardWidth};
 
 /// A supported numeric encoding and its element width.
@@ -87,13 +89,10 @@ impl TryFrom<&Datatype> for NumericDecodePlan {
                 let element_size = NumericElementSize::new(numeric.size())?;
                 let order = FixedWidthByteOrder::try_from(numeric.byte_order())
                     .map_err(|_order| FormatError::UnsupportedVaxByteOrder)?;
-                let encoding = match (
-                    element_size.get(),
-                    numeric.with_padding(false, false, false).layout(),
-                ) {
-                    (4, FloatingPointLayout::IEEE754_BINARY32) => NumericEncoding::Float32(order),
-                    (8, FloatingPointLayout::IEEE754_BINARY64) => NumericEncoding::Float64(order),
-                    _ => {
+                let encoding = match supported_float_width(numeric) {
+                    Some(SupportedFloatWidth::Binary32) => NumericEncoding::Float32(order),
+                    Some(SupportedFloatWidth::Binary64) => NumericEncoding::Float64(order),
+                    None => {
                         return Err(FormatError::UnsupportedFloatingPointLayout {
                             size: element_size.get(),
                             layout: numeric.layout(),
@@ -187,6 +186,27 @@ impl FixedPointDecode {
     pub(crate) fn read_signed(self, bytes: &[u8]) -> Result<i64, FormatError> {
         let shift = 64 - self.precision.get();
         Ok(i64::from_ne_bytes((self.read_unsigned(bytes)? << shift).to_ne_bytes()) >> shift)
+    }
+}
+
+/// IEEE 754 floating-point widths supported by numeric decoding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SupportedFloatWidth {
+    /// Four-byte IEEE 754 binary32.
+    Binary32,
+    /// Eight-byte IEEE 754 binary64.
+    Binary64,
+}
+
+/// Returns the supported IEEE 754 width of `numeric`, ignoring padding bits.
+pub(crate) fn supported_float_width(numeric: &FloatingPointType) -> Option<SupportedFloatWidth> {
+    match (
+        numeric.size().get(),
+        numeric.with_padding(false, false, false).layout(),
+    ) {
+        (4, FloatingPointLayout::IEEE754_BINARY32) => Some(SupportedFloatWidth::Binary32),
+        (8, FloatingPointLayout::IEEE754_BINARY64) => Some(SupportedFloatWidth::Binary64),
+        _ => None,
     }
 }
 
