@@ -98,7 +98,7 @@ Positioned and custom-source opens resolve both group forms (v2 and v1 symbol-ta
 
 ## Reading a region
 
-[`Dataset::read_region`](crate::Dataset::read_region), [`Dataset::read_raw_region`](crate::Dataset::read_raw_region), [`Dataset::read_string_region`](crate::Dataset::read_string_region), and the monomorphic numeric region methods select a unit-stride region along every dataset dimension. Contiguous reads fetch the selected byte runs, and chunked reads decode only intersecting chunks. Pass a [`Hyperslab`](crate::Hyperslab) (such as a range array or tuple) to the range-based methods, or start and count slices to the monomorphic numeric helpers, with every axis inside the current shape. See [Reading a region](crate::_guide::reading#reading-a-region) for the selection rules.
+[`Dataset::read_region`](crate::Dataset::read_region), [`Dataset::read_raw_region`](crate::Dataset::read_raw_region), and [`Dataset::read_string_region`](crate::Dataset::read_string_region) read a region along every dataset dimension, with optional per-dimension strides through [`Hyperslab::with_stride`](crate::Hyperslab::with_stride). The monomorphic numeric region methods read unit-stride regions from start and count slices. Contiguous reads fetch the selected byte runs, and chunked reads decode only chunks intersecting the selected coordinates. Pass a [`Hyperslab`](crate::Hyperslab) (such as a range array or tuple) to the generic, raw, or string region methods, or start and count slices to the monomorphic numeric helpers, with every axis inside the current shape. See [Reading a region](crate::_guide::reading#reading-a-region) for the selection rules.
 
 ## Reading a large dataset a window at a time
 

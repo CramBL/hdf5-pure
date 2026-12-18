@@ -7,6 +7,7 @@ use hdf5_pure::File;
 use hdf5_pure::FillTime;
 use hdf5_pure::FixedPointType;
 use hdf5_pure::FormatError;
+use hdf5_pure::Hyperslab;
 use hdf5_pure::ReadSeekSource;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::FillValueMessage;
@@ -96,6 +97,7 @@ fn damaged_datatype_size_on_filtered_chunked_fixtures_fails_before_output_alloca
     #[values(
         ChunkedReadKind::Whole,
         ChunkedReadKind::Region,
+        ChunkedReadKind::StridedRegion,
         ChunkedReadKind::Rows,
         ChunkedReadKind::Typed
     )]
@@ -113,6 +115,9 @@ fn damaged_datatype_size_on_filtered_chunked_fixtures_fails_before_output_alloca
         allocation::measure("damaged_filtered_chunked_read", || match read_kind {
             ChunkedReadKind::Whole => dataset.read_raw().map(|_| ()),
             ChunkedReadKind::Region => dataset.read_raw_region((0..region_count,)).map(|_| ()),
+            ChunkedReadKind::StridedRegion => dataset
+                .read_raw_region(Hyperslab::new((0..region_count,)).with_stride(&[2]))
+                .map(|_| ()),
             ChunkedReadKind::Rows => dataset.read_raw_rows(0..region_count).map(|_| ()),
             ChunkedReadKind::Typed if is_i64 => dataset.read_i64().map(|_| ()),
             ChunkedReadKind::Typed => dataset.read_i32().map(|_| ()),
@@ -144,6 +149,7 @@ fn damaged_datatype_size_on_unfiltered_dense_and_sparse_chunked_fails_before_out
     #[values(
         ChunkedReadKind::Whole,
         ChunkedReadKind::Region,
+        ChunkedReadKind::StridedRegion,
         ChunkedReadKind::Rows,
         ChunkedReadKind::Typed
     )]
@@ -161,6 +167,9 @@ fn damaged_datatype_size_on_unfiltered_dense_and_sparse_chunked_fails_before_out
         allocation::measure("damaged_unfiltered_chunked_read", || match read_kind {
             ChunkedReadKind::Whole => dataset.read_raw().map(|_| ()),
             ChunkedReadKind::Region => dataset.read_raw_region((0..200,)).map(|_| ()),
+            ChunkedReadKind::StridedRegion => dataset
+                .read_raw_region(Hyperslab::new((0..200,)).with_stride(&[2]))
+                .map(|_| ()),
             ChunkedReadKind::Rows => dataset.read_raw_rows(0..200).map(|_| ()),
             ChunkedReadKind::Typed => dataset.read_i32().map(|_| ()),
         });
@@ -494,6 +503,7 @@ enum OpenMode {
 enum ChunkedReadKind {
     Region,
     Rows,
+    StridedRegion,
     Typed,
     Whole,
 }

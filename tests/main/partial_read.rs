@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use hdf5_pure::CharacterSet;
+use hdf5_pure::ChunkCacheConfig;
+use hdf5_pure::DatasetAccessProperties;
 use hdf5_pure::Datatype;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::Error;
@@ -1954,6 +1956,619 @@ fn monomorphic_typed_row_readers_preserve_clamping() {
     );
 }
 
+#[rstest]
+#[case::compact(LayoutKind::Compact)]
+#[case::contiguous(LayoutKind::Contiguous)]
+#[case::chunked(LayoutKind::Chunked)]
+#[case::unallocated_fill(LayoutKind::UnallocatedFill)]
+fn strided_region_reads_match_expected_elements_across_layouts_types_and_backends(
+    #[case] layout: LayoutKind,
+    #[values(false, true)] streaming: bool,
+) {
+    let shape = [6u64, 7u64];
+    let total = 42usize;
+    let numeric: Vec<i32> = (0..total as i32).collect();
+    let bytes: Vec<[u8; 3]> = (0..total as u8).map(|i| [i, i + 50, i + 100]).collect();
+    let ascii: Vec<FixedAscii<4>> = (0..total as u8)
+        .map(|i| FixedAscii::new(format!("a{i:02}")).unwrap())
+        .collect();
+    let strings: Vec<String> = (0..total).map(|i| format!("s{i:02}")).collect();
+    let string_refs: Vec<&str> = strings.iter().map(String::as_str).collect();
+    let fill_i32 = -77i32;
+    let fill_bytes = [7u8, 6, 5];
+    let fill_ascii = FixedAscii::<4>::new("nil").unwrap();
+
+    let (file, _dir) = match layout {
+        LayoutKind::Compact => {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("strided_compact.h5");
+            let num_raw: Vec<u8> = numeric.iter().flat_map(|v| v.to_le_bytes()).collect();
+            let bin_raw: Vec<u8> = bytes.iter().flat_map(|v| *v).collect();
+            let asc_raw: Vec<u8> = ascii.iter().flat_map(|v| *v.as_bytes()).collect();
+            let str_raw: Vec<u8> = string_refs
+                .iter()
+                .flat_map(|s| {
+                    let mut slot = [0u8; 4];
+                    slot[..s.len()].copy_from_slice(s.as_bytes());
+                    slot
+                })
+                .collect();
+            let compact_bytes = compact_datasets_file(&[
+                ("num", Datatype::i32(), &shape, &num_raw),
+                (
+                    "bin",
+                    <[u8; 3] as H5Element>::datatype().unwrap(),
+                    &shape,
+                    &bin_raw,
+                ),
+                (
+                    "asc",
+                    <FixedAscii<4> as H5Element>::datatype().unwrap(),
+                    &shape,
+                    &asc_raw,
+                ),
+                (
+                    "fixed_str",
+                    Datatype::String(StringType::new(
+                        const { NonZeroU32::new(4).unwrap() },
+                        StringPadding::NullPad,
+                        CharacterSet::Utf8,
+                    )),
+                    &shape,
+                    &str_raw,
+                ),
+            ]);
+            std::fs::write(&path, &compact_bytes).unwrap();
+            let file = if streaming {
+                File::open(&path).unwrap()
+            } else {
+                File::from_bytes(compact_bytes).unwrap()
+            };
+            (file, dir)
+        }
+        LayoutKind::Contiguous => {
+            let (buffered, streamed, dir) = on_both_backends(|builder| {
+                builder
+                    .create_dataset("num")
+                    .with_data(&numeric)
+                    .with_shape(&shape);
+                builder
+                    .create_dataset("bin")
+                    .with_data(&bytes)
+                    .with_shape(&shape);
+                builder
+                    .create_dataset("asc")
+                    .with_data(&ascii)
+                    .with_shape(&shape);
+                builder
+                    .create_dataset("fixed_str")
+                    .with_strings(&string_refs)
+                    .unwrap()
+                    .with_shape(&shape);
+                builder
+                    .create_dataset("vlen_str")
+                    .with_vlen_strings(&string_refs)
+                    .with_shape(&shape);
+            });
+            (if streaming { streamed } else { buffered }, dir)
+        }
+        LayoutKind::Chunked => {
+            let (buffered, streamed, dir) = on_both_backends(|builder| {
+                builder
+                    .create_dataset("num")
+                    .with_data(&numeric)
+                    .with_shape(&shape)
+                    .with_chunks(&[2, 3])
+                    .with_shuffle()
+                    .with_deflate(DeflateLevel::Four)
+                    .with_fletcher32();
+                builder
+                    .create_dataset("bin")
+                    .with_data(&bytes)
+                    .with_shape(&shape)
+                    .with_chunks(&[2, 3]);
+                builder
+                    .create_dataset("asc")
+                    .with_data(&ascii)
+                    .with_shape(&shape)
+                    .with_chunks(&[2, 3]);
+                builder
+                    .create_dataset("fixed_str")
+                    .with_strings(&string_refs)
+                    .unwrap()
+                    .with_shape(&shape)
+                    .with_chunks(&[2, 3]);
+                builder
+                    .create_dataset("vlen_str")
+                    .with_vlen_strings(&string_refs)
+                    .with_shape(&shape)
+                    .with_chunks(&[2, 3]);
+            });
+            (if streaming { streamed } else { buffered }, dir)
+        }
+        LayoutKind::UnallocatedFill => {
+            let (buffered, streamed, dir) = on_both_backends(|builder| {
+                builder
+                    .create_dataset("num")
+                    .with_unallocated_storage_for::<i32>(&shape)
+                    .with_fill_value(fill_i32);
+                builder
+                    .create_dataset("bin")
+                    .with_unallocated_storage_for::<[u8; 3]>(&shape)
+                    .with_fill_value(fill_bytes);
+                builder
+                    .create_dataset("asc")
+                    .with_unallocated_storage_for::<FixedAscii<4>>(&shape)
+                    .with_fill_value(fill_ascii);
+                builder
+                    .create_dataset("fixed_str")
+                    .with_unallocated_storage_for::<FixedAscii<4>>(&shape)
+                    .with_fill_value(FixedAscii::<4>::new("zzz").unwrap());
+                builder.create_dataset("vlen_str").with_unallocated_storage(
+                    Datatype::VariableLength(VariableLengthType::String(
+                        VariableLengthStringType::new(
+                            StringPadding::NullTerminate,
+                            CharacterSet::Utf8,
+                        ),
+                    )),
+                    &shape,
+                );
+            });
+            (if streaming { streamed } else { buffered }, dir)
+        }
+    };
+
+    let indices = [8usize, 10, 12, 22, 24, 26, 36, 38, 40];
+    let range_slab = Hyperslab::new((1..6, 1..=5)).with_stride(&[2, 2]);
+    let open_slab = Hyperslab::starting_at(&[1, 1]).with_stride(&[2, 2]);
+    let count_slab = Hyperslab::starting_at(&[1, 1])
+        .with_count(&[3, 3])
+        .with_stride(&[2, 2]);
+
+    let expected_num: Vec<i32> = if layout == LayoutKind::UnallocatedFill {
+        vec![fill_i32; indices.len()]
+    } else {
+        indices.iter().map(|&idx| numeric[idx]).collect()
+    };
+    let expected_raw: Vec<u8> = expected_num
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect();
+    let expected_bin: Vec<[u8; 3]> = if layout == LayoutKind::UnallocatedFill {
+        vec![fill_bytes; indices.len()]
+    } else {
+        indices.iter().map(|&idx| bytes[idx]).collect()
+    };
+    let expected_asc: Vec<FixedAscii<4>> = if layout == LayoutKind::UnallocatedFill {
+        vec![fill_ascii; indices.len()]
+    } else {
+        indices.iter().map(|&idx| ascii[idx]).collect()
+    };
+    let expected_fixed_str: Vec<String> = if layout == LayoutKind::UnallocatedFill {
+        vec!["zzz".into(); indices.len()]
+    } else {
+        indices.iter().map(|&idx| strings[idx].clone()).collect()
+    };
+    let expected_vlen_str: Vec<String> = if layout == LayoutKind::UnallocatedFill {
+        vec![String::new(); indices.len()]
+    } else {
+        indices.iter().map(|&idx| strings[idx].clone()).collect()
+    };
+
+    let num = file.dataset("num").unwrap();
+    for slab in [range_slab, count_slab] {
+        assert_eq!(num.read_raw_region(slab).unwrap(), expected_raw);
+        assert_eq!(num.read_region::<i32>(slab).unwrap(), expected_num);
+        assert_eq!(
+            num.read_region::<f64>(slab).unwrap(),
+            expected_num
+                .iter()
+                .map(|&v| f64::from(v))
+                .collect::<Vec<_>>()
+        );
+    }
+    let open_indices = [8usize, 10, 12, 22, 24, 26, 36, 38, 40];
+    let expected_open_num: Vec<i32> = if layout == LayoutKind::UnallocatedFill {
+        vec![fill_i32; open_indices.len()]
+    } else {
+        open_indices.iter().map(|&idx| numeric[idx]).collect()
+    };
+    assert_eq!(
+        num.read_region::<i32>(open_slab).unwrap(),
+        expected_open_num
+    );
+
+    let bin = file.dataset("bin").unwrap();
+    assert_eq!(
+        bin.read_region::<[u8; 3]>(range_slab).unwrap(),
+        expected_bin
+    );
+    assert_eq!(
+        bin.read_region::<[u8; 3]>(count_slab).unwrap(),
+        expected_bin
+    );
+
+    let asc = file.dataset("asc").unwrap();
+    assert_eq!(
+        asc.read_region::<FixedAscii<4>>(range_slab).unwrap(),
+        expected_asc
+    );
+    assert_eq!(
+        asc.read_region::<FixedAscii<4>>(count_slab).unwrap(),
+        expected_asc
+    );
+
+    let fixed_str = file.dataset("fixed_str").unwrap();
+    assert_eq!(
+        fixed_str.read_string_region(range_slab).unwrap(),
+        expected_fixed_str
+    );
+    assert_eq!(
+        fixed_str.read_string_region(count_slab).unwrap(),
+        expected_fixed_str
+    );
+
+    if layout != LayoutKind::Compact {
+        let vlen_str = file.dataset("vlen_str").unwrap();
+        assert_eq!(
+            vlen_str.read_string_region(range_slab).unwrap(),
+            expected_vlen_str
+        );
+        assert_eq!(
+            vlen_str.read_string_region(count_slab).unwrap(),
+            expected_vlen_str
+        );
+    }
+    drop(fixed_str);
+    drop(asc);
+    drop(bin);
+    drop(num);
+    drop(file);
+}
+
+#[rstest]
+fn strided_1d_and_3d_range_and_count_selections_match_stepped_coordinates(
+    #[values(false, true)] chunked: bool,
+    #[values(false, true)] streaming: bool,
+) {
+    let values_1d: Vec<u32> = (0..1000).collect();
+    let values_3d: Vec<i32> = (0..5 * 6 * 7).collect();
+    let (buffered, streamed, _dir) = on_both_backends(|builder| {
+        let d1 = builder.create_dataset("line");
+        d1.with_data(&values_1d).with_shape(&[1000]);
+        if chunked {
+            d1.with_chunks(&[37]).with_deflate(DeflateLevel::Four);
+        }
+        let d3 = builder.create_dataset("cube");
+        d3.with_data(&values_3d).with_shape(&[5, 6, 7]);
+        if chunked {
+            d3.with_chunks(&[2, 2, 3]).with_deflate(DeflateLevel::Four);
+        }
+    });
+    let file = if streaming { streamed } else { buffered };
+
+    let line = file.dataset("line").unwrap();
+    let every_ten: Vec<u32> = (0..1000u32).step_by(10).collect();
+    assert_eq!(
+        line.read_region::<u32>(Hyperslab::new((0..1000,)).with_stride(&[10]))
+            .unwrap(),
+        every_ten
+    );
+    assert_eq!(
+        line.read_region::<u32>(Hyperslab::new((0..10,)).with_stride(&[3]))
+            .unwrap(),
+        [0, 3, 6, 9]
+    );
+    assert_eq!(
+        line.read_region::<u32>(Hyperslab::new((1..=7,)).with_stride(&[2]))
+            .unwrap(),
+        [1, 3, 5, 7]
+    );
+    let from_5: Vec<u32> = (5..1000u32).step_by(3).collect();
+    assert_eq!(
+        line.read_region::<u32>(Hyperslab::new((5..,)).with_stride(&[3]))
+            .unwrap(),
+        from_5
+    );
+    assert_eq!(
+        line.read_region::<u32>(Hyperslab::starting_at(&[5]).with_stride(&[3]))
+            .unwrap(),
+        from_5
+    );
+
+    let cube = file.dataset("cube").unwrap();
+    let mut expected_3d = Vec::new();
+    for x in (0..5usize).step_by(2) {
+        for y in (1..6usize).step_by(2) {
+            for z in (1..=6usize).step_by(3) {
+                expected_3d.push((x * 6 * 7 + y * 7 + z) as i32);
+            }
+        }
+    }
+    assert_eq!(
+        cube.read_region::<i32>(Hyperslab::new((0..5, 1.., 1..=6)).with_stride(&[2, 2, 3]))
+            .unwrap(),
+        expected_3d
+    );
+    assert_eq!(
+        cube.read_region::<i32>(
+            Hyperslab::starting_at(&[0, 1, 1])
+                .with_count(&[3, 3, 2])
+                .with_stride(&[2, 2, 3])
+        )
+        .unwrap(),
+        expected_3d
+    );
+    drop(cube);
+    drop(line);
+    drop(file);
+}
+
+#[rstest]
+fn stride_exceeding_chunk_dimension_reads_only_intersecting_chunks(
+    #[values(false, true)] index_cache_enabled: bool,
+) {
+    let values: Vec<u32> = (0..100).collect();
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("line")
+        .with_data(&values)
+        .with_shape(&[100])
+        .with_chunks(&[4])
+        .with_deflate(DeflateLevel::Four);
+    let bytes = builder.finish().unwrap();
+
+    let reads = Arc::new(Mutex::new(Vec::new()));
+    let file = File::from_source(RecordingRowSource {
+        inner: ReadSeekSource::new(Cursor::new(bytes)).unwrap(),
+        reads: Arc::clone(&reads),
+    })
+    .unwrap();
+    let cache = if index_cache_enabled {
+        ChunkCacheConfig::new()
+    } else {
+        ChunkCacheConfig::disabled()
+    };
+    let dataset = file
+        .dataset_with_options(
+            "line",
+            DatasetAccessProperties::new().with_chunk_cache(cache),
+        )
+        .unwrap();
+    let chunks = dataset.chunks().unwrap();
+    let hit_chunks: Vec<_> = chunks
+        .iter()
+        .filter(|chunk| [0, 20, 40, 60, 80].contains(&chunk.offset()[0]))
+        .collect();
+    assert_eq!(hit_chunks.len(), 5);
+    let all_payload_ranges: Vec<_> = chunks
+        .iter()
+        .map(|chunk| chunk.address().get()..chunk.address().get() + chunk.storage_size())
+        .collect();
+
+    reads.lock().unwrap().clear();
+    dataset.reset_chunk_cache_stats();
+    let slab = Hyperslab::starting_at(&[2])
+        .with_count(&[5])
+        .with_stride(&[20]);
+    assert_eq!(
+        dataset.read_region::<u32>(slab).unwrap(),
+        [2, 22, 42, 62, 82]
+    );
+
+    let payload_reads: Vec<_> = reads
+        .lock()
+        .unwrap()
+        .iter()
+        .copied()
+        .filter(|&(offset, length)| {
+            all_payload_ranges
+                .iter()
+                .any(|range| offset < range.end && offset + length as u64 > range.start)
+        })
+        .collect();
+    let expected_reads: Vec<_> = hit_chunks
+        .iter()
+        .map(|chunk| {
+            (
+                chunk.address().get(),
+                usize::try_from(chunk.storage_size()).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(payload_reads, expected_reads);
+
+    let stats = dataset.chunk_cache_stats();
+    if index_cache_enabled {
+        assert_eq!(stats.cached_chunks(), 5);
+        assert_eq!(stats.misses(), 5);
+    } else {
+        assert_eq!(stats.cached_chunks(), 0);
+    }
+}
+
+#[test]
+fn strided_btree_v1_read_combines_allocated_chunks_and_fill_values() {
+    let bytes = sparse_high_row_file(4, 2);
+    let file = File::from_bytes(bytes).unwrap();
+    let dataset = file
+        .dataset_with_options(
+            "d",
+            DatasetAccessProperties::new().with_chunk_cache(ChunkCacheConfig::disabled()),
+        )
+        .unwrap();
+
+    let hit_and_unallocated = Hyperslab::starting_at(&[HIGH_ROW, 1])
+        .with_count(&[3, 2])
+        .with_stride(&[5, 2]);
+    assert_eq!(
+        dataset.read_region::<f64>(hit_and_unallocated).unwrap(),
+        [102.0, 104.0, 122.0, 124.0, 0.0, 0.0]
+    );
+
+    let only_unallocated = Hyperslab::starting_at(&[10, 0])
+        .with_count(&[2, 2])
+        .with_stride(&[100, 2]);
+    assert_eq!(
+        dataset.read_region::<f64>(only_unallocated).unwrap(),
+        [0.0, 0.0, 0.0, 0.0]
+    );
+}
+
+#[test]
+fn strided_reads_support_scalar_null_and_rank_32_and_reject_virtual_layout() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("scalar")
+        .with_data(&[42.5f64])
+        .with_shape(&[]);
+    let mut shape_32 = [1u64; 32];
+    shape_32[0] = 5;
+    shape_32[31] = 4;
+    let data_32: Vec<i32> = (0..20).collect();
+    builder
+        .create_dataset("rank32")
+        .with_data(&data_32)
+        .with_shape(&shape_32);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+
+    let scalar = file.dataset("scalar").unwrap();
+    let empty_ranges: [RangeFull; 0] = [];
+    assert_eq!(
+        scalar
+            .read_region::<f64>(Hyperslab::new(empty_ranges).with_stride(&[]))
+            .unwrap(),
+        [42.5]
+    );
+    assert_eq!(
+        scalar
+            .read_region::<f64>(Hyperslab::new(()).with_stride(&[]))
+            .unwrap(),
+        [42.5]
+    );
+
+    let rank32 = file.dataset("rank32").unwrap();
+    let mut strides_32 = [1u64; 32];
+    strides_32[0] = 2;
+    strides_32[31] = 3;
+    let ranges_32: [RangeFull; 32] = core::array::from_fn(|_| ..);
+    assert_eq!(
+        rank32
+            .read_region::<i32>(Hyperslab::from(ranges_32).with_stride(&strides_32))
+            .unwrap(),
+        [0, 3, 8, 11, 16, 19]
+    );
+
+    let null_file = File::from_bytes(null_dataspace_file()).unwrap();
+    let null_ds = null_file.dataset("d").unwrap();
+    assert_eq!(
+        null_ds
+            .read_region::<f64>(Hyperslab::new(()).with_stride(&[]))
+            .unwrap(),
+        Vec::<f64>::new()
+    );
+
+    let virtual_file = File::from_bytes(virtual_dataset_file()).unwrap();
+    let virtual_ds = virtual_file.dataset("d").unwrap();
+    let Error::Format(virtual_err) = virtual_ds
+        .read_region::<f64>(Hyperslab::new((0..4,)).with_stride(&[2]))
+        .unwrap_err()
+    else {
+        panic!("expected format error for virtual dataset");
+    };
+    assert_eq!(virtual_err, FormatError::UnsupportedVirtualLayout);
+}
+
+#[test]
+fn strided_region_reads_reject_invalid_strides_and_bounds_without_clamping() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("matrix")
+        .with_data(&(0..30i32).collect::<Vec<_>>())
+        .with_shape(&[5, 6]);
+    builder
+        .create_dataset("labels")
+        .with_vlen_strings(&vec!["x"; 30])
+        .with_shape(&[5, 6]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let matrix = file.dataset("matrix").unwrap();
+    let labels = file.dataset("labels").unwrap();
+
+    let cases: Vec<(Hyperslab, FormatError)> = vec![
+        (
+            Hyperslab::new([0..5, 0..6]).with_stride(&[0, 1]),
+            FormatError::ZeroRegionStride { dimension: 0 },
+        ),
+        (
+            Hyperslab::new([0..0, 0..6]).with_stride(&[1, 0]),
+            FormatError::ZeroRegionStride { dimension: 1 },
+        ),
+        (
+            Hyperslab::new([0..5, 0..6]).with_stride(&[2]),
+            FormatError::RegionStrideRankMismatch { rank: 2, stride: 1 },
+        ),
+        (
+            Hyperslab::new([0..5, 0..6]).with_stride(&[2, 2, 2]),
+            FormatError::RegionStrideRankMismatch { rank: 2, stride: 3 },
+        ),
+        (
+            Hyperslab::new([0..5, 0..6]).with_stride(&[1; 33]),
+            FormatError::RegionStrideRankMismatch {
+                rank: 2,
+                stride: 33,
+            },
+        ),
+        (
+            Hyperslab::starting_at(&[1, 0])
+                .with_count(&[3, 1])
+                .with_stride(&[2, 1]),
+            FormatError::StridedRegionOutOfBounds {
+                dimension: 0,
+                start: 1,
+                count: 3,
+                stride: 2,
+                extent: 5,
+            },
+        ),
+        (
+            Hyperslab::starting_at(&[0, 1])
+                .with_count(&[1, u64::MAX])
+                .with_stride(&[1, 2]),
+            FormatError::StridedRegionOutOfBounds {
+                dimension: 1,
+                start: 1,
+                count: u64::MAX,
+                stride: 2,
+                extent: 6,
+            },
+        ),
+        (
+            Hyperslab::new([0..6, 0..6]).with_stride(&[3, 1]),
+            FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 0,
+                count: 6,
+                extent: 5,
+            },
+        ),
+    ];
+
+    for (slab, expected) in cases {
+        let Error::Format(actual) = matrix.read_region::<i32>(slab).unwrap_err() else {
+            panic!("expected format error for read_region({slab:?})");
+        };
+        assert_eq!(actual, expected, "read_region({slab:?})");
+        let Error::Format(actual_raw) = matrix.read_raw_region(slab).unwrap_err() else {
+            panic!("expected format error for read_raw_region({slab:?})");
+        };
+        assert_eq!(actual_raw, expected, "read_raw_region({slab:?})");
+        let Error::Format(actual_str) = labels.read_string_region(slab).unwrap_err() else {
+            panic!("expected format error for read_string_region({slab:?})");
+        };
+        assert_eq!(actual_str, expected, "read_string_region({slab:?})");
+    }
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum LayoutKind {
     Chunked,
@@ -1992,6 +2607,44 @@ fn compact_datasets_file(datasets: &[(&str, Datatype, &[u64], &[u8])]) -> Vec<u8
         root_header = root_header.message(Message::new(MessageType::LINK, link));
     }
     let root = image.append(&root_header.build());
+    image.place(
+        0,
+        &Superblock::new(Widths::EIGHT)
+            .root_header_address(root as u64)
+            .eof_address(image.as_bytes().len() as u64)
+            .build(),
+    );
+    image.build()
+}
+
+fn virtual_dataset_file() -> Vec<u8> {
+    let mut image = Image::starting_with(&[0; 64]);
+    let dataset = image.append(
+        &Header::new()
+            .messages([
+                Message::new(
+                    MessageType::DATASPACE,
+                    &dataspace::v2(
+                        1,
+                        dataspace::Flags::NONE,
+                        dataspace::Kind::SIMPLE,
+                        &[4],
+                        None,
+                    ),
+                ),
+                Message::new(MessageType::DATATYPE, &datatype::f64_le()),
+                Message::new(MessageType::DATA_LAYOUT, &data_layout::virtual_storage()),
+            ])
+            .build(),
+    );
+    let root = image.append(
+        &Header::new()
+            .message(Message::new(
+                MessageType::LINK,
+                &HardLink::new("d", dataset as u64).build(Widths::EIGHT),
+            ))
+            .build(),
+    );
     image.place(
         0,
         &Superblock::new(Widths::EIGHT)

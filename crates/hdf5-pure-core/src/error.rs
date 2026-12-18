@@ -1554,6 +1554,13 @@ pub enum FormatError {
         /// Number of element counts supplied by the caller.
         count: usize,
     },
+    /// A dataset region has a different number of strides from the dataset's rank.
+    RegionStrideRankMismatch {
+        /// Number of dataset dimensions.
+        rank: usize,
+        /// Number of strides supplied by the caller.
+        stride: usize,
+    },
     /// A read or traversal requires more resources than the caller permits.
     ResourceLimit {
         /// The caller's maximum count for the resource.
@@ -1614,6 +1621,19 @@ pub enum FormatError {
     ///
     /// The string describes the backend-specific failure.
     Source(String),
+    /// A strided dataset region extends past a dimension's current extent.
+    StridedRegionOutOfBounds {
+        /// Zero-based index of the dimension.
+        dimension: usize,
+        /// Requested starting coordinate in that dimension.
+        start: u64,
+        /// Requested number of elements in that dimension.
+        count: u64,
+        /// Requested element stride in that dimension.
+        stride: u64,
+        /// Current extent of that dimension.
+        extent: u64,
+    },
     /// The status flags exceed the one-byte field of a version 2 or 3 superblock.
     SuperblockStatusFlagsTooWide {
         /// The flags that exceed the field width.
@@ -1871,6 +1891,11 @@ pub enum FormatError {
     /// and attribute strings can report this error. A width derived from empty
     /// values is one byte.
     ZeroFixedStringWidth,
+    /// A dataset region has a zero stride along a dimension.
+    ZeroRegionStride {
+        /// Zero-based index of the dimension.
+        dimension: usize,
+    },
     /// A parsed datatype occupies zero bytes per element.
     ZeroSizedDatatype {
         /// The type class that declared it.
@@ -1939,6 +1964,23 @@ impl fmt::Display for FormatError {
                 f,
                 "region rank {rank} requires {rank} starts and counts, got {start} starts and {count} counts"
             ),
+            Self::RegionStrideRankMismatch { rank, stride } => write!(
+                f,
+                "region rank {rank} requires {rank} strides, got {stride}"
+            ),
+            Self::StridedRegionOutOfBounds {
+                dimension,
+                start,
+                count,
+                stride,
+                extent,
+            } => write!(
+                f,
+                "region dimension {dimension} starts at {start} with count {count} and stride {stride}, beyond extent {extent}"
+            ),
+            Self::ZeroRegionStride { dimension } => {
+                write!(f, "region dimension {dimension} has zero stride")
+            }
 
             Self::FileRegionLengthMismatch {
                 range_length,
@@ -3875,6 +3917,7 @@ impl Error for FormatError {
             | Self::ReferenceWidthUnsupported { .. }
             | Self::RegionOutOfBounds { .. }
             | Self::RegionRankMismatch { .. }
+            | Self::RegionStrideRankMismatch { .. }
             | Self::ResourceLimit { .. }
             | Self::SerializationError(..)
             | Self::ShapeDataMismatch { .. }
@@ -3885,6 +3928,7 @@ impl Error for FormatError {
             | Self::SoftLinkTraversalLimit { .. }
             | Self::SohmIndexMissing(..)
             | Self::Source(..)
+            | Self::StridedRegionOutOfBounds { .. }
             | Self::SuperblockStatusFlagsTooWide { .. }
             | Self::TinyHeapIdPayloadExceedsCapacity { .. }
             | Self::TinyHeapIdPayloadLengthTooLarge { .. }
@@ -3931,6 +3975,7 @@ impl Error for FormatError {
             | Self::WrongLayout
             | Self::ZeroBTreeKValue { .. }
             | Self::ZeroFixedStringWidth
+            | Self::ZeroRegionStride { .. }
             | Self::ZeroSizedDatatype { .. } => None,
         }
     }

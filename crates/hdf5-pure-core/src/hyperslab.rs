@@ -1,11 +1,12 @@
-//! Allocation-free unit-stride dataset region selections.
+//! Allocation-free dataset region selections.
 
 use core::fmt;
+use core::num::NonZeroU64;
 use core::ops::{Bound, RangeBounds};
 
 use crate::error::FormatError;
 
-/// A unit-stride selection along each dimension of a dataset.
+/// A selection along each dimension of a dataset, with optional per-dimension strides.
 ///
 /// `Hyperslab` stores up to 32 dimensions inline without heap allocation and implements [`Copy`].
 /// libhdf5 defines the same 32-dimension limit as `H5S_MAX_RANK`.
@@ -17,10 +18,15 @@ use crate::error::FormatError;
 /// - `()` for a rank-zero scalar or null dataspace
 /// - [`Hyperslab::starting_at`] paired with [`Hyperslab::with_count`] for dynamic slices
 ///
-/// The constructors record the bounds without consulting a dataset shape. The reader checks rank,
-/// range validity, and dimension extents when resolving the selection against a dataset, returning
-/// [`FormatError::RegionRankMismatch`], [`FormatError::DatasetRankUnsupported`],
-/// [`FormatError::InvalidRegionRange`], or [`FormatError::RegionOutOfBounds`].
+/// Every dimension defaults to a stride of 1. Chain [`Hyperslab::with_stride`] to set a
+/// per-dimension step.
+///
+/// The constructors record the bounds and strides without consulting a dataset shape. The reader
+/// checks rank, range validity, stride validity, and dimension extents when resolving the
+/// selection against a dataset, returning [`FormatError::RegionRankMismatch`],
+/// [`FormatError::RegionStrideRankMismatch`], [`FormatError::DatasetRankUnsupported`],
+/// [`FormatError::InvalidRegionRange`], [`FormatError::ZeroRegionStride`],
+/// [`FormatError::RegionOutOfBounds`], or [`FormatError::StridedRegionOutOfBounds`].
 ///
 /// # Examples
 ///
@@ -31,20 +37,25 @@ use crate::error::FormatError;
 /// let copied = from_array;
 /// let from_tuple = Hyperslab::new((1..4, .., 2..=5));
 /// let from_counts = Hyperslab::starting_at(&[1, 2]).with_count(&[3, 4]);
+/// let strided = Hyperslab::new([0..8, 1..9]).with_stride(&[2, 3]);
 /// let scalar = Hyperslab::new(());
 ///
 /// assert_eq!(from_array, copied);
 /// assert_eq!(from_tuple, Hyperslab::from((1..4, .., 2..=5)));
 /// assert_eq!(from_counts, Hyperslab::starting_at(&[1, 2]).with_count(&[3, 4]));
+/// assert_eq!(strided, Hyperslab::new((0..8, 1..9)).with_stride(&[2, 3]));
+/// assert_eq!(Hyperslab::new([1..4, 2..6]).with_stride(&[1, 1]), from_array);
 /// assert_eq!(scalar, Hyperslab::starting_at(&[]));
 /// ```
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub struct Hyperslab {
     starts: [u64; MAX_HYPERSLAB_RANK],
     values: [u64; MAX_HYPERSLAB_RANK],
+    strides: [u64; MAX_HYPERSLAB_RANK],
     kinds: [AxisKind; MAX_HYPERSLAB_RANK],
     start_len: usize,
     count_len: usize,
+    stride_len: usize,
     invalid_start: Option<InvalidRange>,
     invalid_end: Option<InvalidRange>,
 }
@@ -59,7 +70,8 @@ impl Hyperslab {
     /// Creates a selection starting at each coordinate in `start` and extending to the end of each
     /// dimension.
     ///
-    /// Chain [`with_count`](Self::with_count) to set an explicit element count per dimension.
+    /// Chain [`with_count`](Self::with_count) to set an explicit element count per dimension, and
+    /// [`with_stride`](Self::with_stride) to set an element step per dimension.
     ///
     /// # Examples
     ///
@@ -82,9 +94,11 @@ impl Hyperslab {
         Self {
             starts,
             values: [0u64; MAX_HYPERSLAB_RANK],
+            strides: [1u64; MAX_HYPERSLAB_RANK],
             kinds: [AxisKind::ToEnd; MAX_HYPERSLAB_RANK],
             start_len: start.len(),
             count_len: start.len(),
+            stride_len: start.len(),
             invalid_start: None,
             invalid_end: None,
         }
@@ -115,13 +129,57 @@ impl Hyperslab {
         self
     }
 
+    /// Sets the element step along each dimension, replacing any previous strides.
+    ///
+    /// On a range or open-ended axis, the reader selects coordinates `start + i * stride` within
+    /// the range. On a count-based axis from [`with_count`](Self::with_count), the reader selects
+    /// `count` coordinates starting at `start` and stepping by `stride`, with the last coordinate
+    /// below the dimension's extent.
+    ///
+    /// Calling `with_stride` before or after [`with_count`](Self::with_count) produces the same
+    /// selection. If `stride` has a different length from the dataset rank, resolving the
+    /// selection against a dataset returns [`FormatError::RegionStrideRankMismatch`]. If any
+    /// entry is zero, resolving the selection returns [`FormatError::ZeroRegionStride`], even
+    /// when the selection is empty.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::Hyperslab;
+    ///
+    /// let from_range = Hyperslab::new([0..10, 1..9]).with_stride(&[2, 3]);
+    /// let from_count = Hyperslab::starting_at(&[0, 1])
+    ///     .with_count(&[5, 3])
+    ///     .with_stride(&[2, 3]);
+    /// assert_eq!(
+    ///     from_count,
+    ///     Hyperslab::starting_at(&[0, 1])
+    ///         .with_stride(&[2, 3])
+    ///         .with_count(&[5, 3]),
+    /// );
+    /// assert_eq!(from_range, Hyperslab::new((0..10, 1..9)).with_stride(&[2, 3]));
+    /// ```
+    #[must_use]
+    pub fn with_stride(mut self, stride: &[u64]) -> Self {
+        self.stride_len = stride.len();
+        self.strides = [1u64; MAX_HYPERSLAB_RANK];
+        if stride.len() <= MAX_HYPERSLAB_RANK {
+            for (slot, &axis_stride) in self.strides.iter_mut().zip(stride) {
+                *slot = axis_stride;
+            }
+        }
+        self
+    }
+
     fn empty() -> Self {
         Self {
             starts: [0u64; MAX_HYPERSLAB_RANK],
             values: [0u64; MAX_HYPERSLAB_RANK],
+            strides: [1u64; MAX_HYPERSLAB_RANK],
             kinds: [AxisKind::ToEnd; MAX_HYPERSLAB_RANK],
             start_len: 0,
             count_len: 0,
+            stride_len: 0,
             invalid_start: None,
             invalid_end: None,
         }
@@ -131,9 +189,11 @@ impl Hyperslab {
         let mut slab = Self {
             starts: [0u64; MAX_HYPERSLAB_RANK],
             values: [0u64; MAX_HYPERSLAB_RANK],
+            strides: [1u64; MAX_HYPERSLAB_RANK],
             kinds: [AxisKind::ToEnd; MAX_HYPERSLAB_RANK],
             start_len: ranges.len(),
             count_len: ranges.len(),
+            stride_len: ranges.len(),
             invalid_start: None,
             invalid_end: None,
         };
@@ -149,6 +209,7 @@ impl Hyperslab {
         let dimension = self.start_len;
         self.start_len += 1;
         self.count_len += 1;
+        self.stride_len += 1;
         if dimension < MAX_HYPERSLAB_RANK {
             self.record_range_axis(dimension, range);
         }
@@ -246,20 +307,27 @@ impl fmt::Debug for Hyperslab {
         let Self {
             starts,
             values,
+            strides,
             kinds,
             start_len,
             count_len,
+            stride_len,
             invalid_start,
             invalid_end,
         } = self;
         let mut debug = formatter.debug_struct("Hyperslab");
         debug
             .field("start_len", start_len)
-            .field("count_len", count_len);
-        if *start_len <= MAX_HYPERSLAB_RANK && *count_len <= MAX_HYPERSLAB_RANK {
-            let active = (*start_len).min(*count_len);
+            .field("count_len", count_len)
+            .field("stride_len", stride_len);
+        if *start_len <= MAX_HYPERSLAB_RANK
+            && *count_len <= MAX_HYPERSLAB_RANK
+            && *stride_len <= MAX_HYPERSLAB_RANK
+        {
+            let active = (*start_len).min(*count_len).min(*stride_len);
             if let Some(starts) = starts.get(..active)
                 && let Some(values) = values.get(..active)
+                && let Some(strides) = strides.get(..active)
                 && let Some(kinds) = kinds.get(..active)
             {
                 debug.field(
@@ -267,6 +335,7 @@ impl fmt::Debug for Hyperslab {
                     &DebugAxes {
                         starts,
                         values,
+                        strides,
                         kinds,
                     },
                 );
@@ -279,11 +348,13 @@ impl fmt::Debug for Hyperslab {
     }
 }
 
-/// Checked start coordinate and element count for one dimension of a [`ResolvedHyperslab`].
+/// Checked start coordinate, element count, and stride for one dimension of a
+/// [`ResolvedHyperslab`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ResolvedAxis {
     start: u64,
     count: u64,
+    stride: NonZeroU64,
 }
 
 impl ResolvedAxis {
@@ -298,6 +369,18 @@ impl ResolvedAxis {
     pub const fn count(self) -> u64 {
         self.count
     }
+
+    /// Returns the positive element step along this dimension.
+    #[must_use]
+    pub const fn stride(self) -> NonZeroU64 {
+        self.stride
+    }
+
+    const ZERO: Self = Self {
+        start: 0,
+        count: 0,
+        stride: NonZeroU64::MIN,
+    };
 }
 
 /// Resolved coordinates of a [`Hyperslab`] checked against a dataset's current dimensions.
@@ -321,10 +404,15 @@ pub trait HyperslabExt {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::RegionRankMismatch`] if the selection's axis count differs from
-    /// `dimensions.len()`, [`FormatError::DatasetRankUnsupported`] if the rank exceeds 32,
-    /// [`FormatError::InvalidRegionRange`] if an axis range is inverted or overflows [`u64`], and
-    /// [`FormatError::RegionOutOfBounds`] if an axis exceeds its current extent.
+    /// Returns [`FormatError::RegionRankMismatch`] if the start or count length differs from
+    /// `dimensions.len()`, [`FormatError::RegionStrideRankMismatch`] if the stride length differs
+    /// from `dimensions.len()`, and [`FormatError::DatasetRankUnsupported`] if the rank exceeds
+    /// 32. Returns [`FormatError::InvalidRegionRange`] if an axis range is inverted or overflows
+    /// [`u64`], [`FormatError::ZeroRegionStride`] if an axis has a zero stride,
+    /// [`FormatError::RegionOutOfBounds`] if a range, unit-stride count, or start coordinate
+    /// exceeds its current extent, and [`FormatError::StridedRegionOutOfBounds`] if a nonempty
+    /// count-based axis with stride greater than 1 extends past its current extent or overflows
+    /// [`u64`].
     fn resolve(&self, dimensions: &[u64]) -> Result<ResolvedHyperslab, FormatError>;
 }
 
@@ -338,6 +426,12 @@ impl HyperslabExt for Hyperslab {
                 count: self.count_len,
             });
         }
+        if self.stride_len != rank {
+            return Err(FormatError::RegionStrideRankMismatch {
+                rank,
+                stride: self.stride_len,
+            });
+        }
         if rank > MAX_HYPERSLAB_RANK {
             return Err(FormatError::DatasetRankUnsupported {
                 rank,
@@ -345,11 +439,12 @@ impl HyperslabExt for Hyperslab {
             });
         }
         let invalid_range = earliest_invalid_range(self.invalid_start, self.invalid_end);
-        let mut axes = [ResolvedAxis { start: 0, count: 0 }; MAX_HYPERSLAB_RANK];
-        for (dimension, ((((slot, &start), &value), &kind), &extent)) in axes
+        let mut axes = [ResolvedAxis::ZERO; MAX_HYPERSLAB_RANK];
+        for (dimension, (((((slot, &start), &value), &stride), &kind), &extent)) in axes
             .iter_mut()
             .zip(&self.starts)
             .zip(&self.values)
+            .zip(&self.strides)
             .zip(&self.kinds)
             .zip(dimensions)
             .enumerate()
@@ -363,12 +458,7 @@ impl HyperslabExt for Hyperslab {
                     end: invalid.end,
                 });
             }
-            let (resolved_start, resolved_count) =
-                resolve_axis(dimension, start, value, kind, extent)?;
-            *slot = ResolvedAxis {
-                start: resolved_start,
-                count: resolved_count,
-            };
+            *slot = resolve_axis(dimension, start, value, kind, stride, extent)?;
         }
         Ok(ResolvedHyperslab { axes, len: rank })
     }
@@ -391,8 +481,7 @@ pub fn resolve_range_against_extent(
             start: invalid.start,
             end: invalid.end,
         })?;
-    let (start, count) = resolve_axis(dimension, start, value, kind, extent)?;
-    Ok(ResolvedAxis { start, count })
+    resolve_axis(dimension, start, value, kind, 1, extent)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -412,14 +501,26 @@ struct InvalidRange {
 struct DebugAxes<'a> {
     starts: &'a [u64],
     values: &'a [u64],
+    strides: &'a [u64],
     kinds: &'a [AxisKind],
 }
 
 impl fmt::Debug for DebugAxes<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut list = formatter.debug_list();
-        for ((&start, &value), &kind) in self.starts.iter().zip(self.values).zip(self.kinds) {
-            list.entry(&DebugAxis { start, value, kind });
+        for (((&start, &value), &stride), &kind) in self
+            .starts
+            .iter()
+            .zip(self.values)
+            .zip(self.strides)
+            .zip(self.kinds)
+        {
+            list.entry(&DebugAxis {
+                start,
+                value,
+                stride,
+                kind,
+            });
         }
         list.finish()
     }
@@ -428,17 +529,27 @@ impl fmt::Debug for DebugAxes<'_> {
 struct DebugAxis {
     start: u64,
     value: u64,
+    stride: u64,
     kind: AxisKind,
 }
 
 impl fmt::Debug for DebugAxis {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self { start, value, kind } = *self;
+        let Self {
+            start,
+            value,
+            stride,
+            kind,
+        } = *self;
         match kind {
-            AxisKind::ToEnd => write!(formatter, "{start}.."),
-            AxisKind::ExclusiveEnd => write!(formatter, "{start}..{value}"),
-            AxisKind::Count => write!(formatter, "{start}+{value}"),
+            AxisKind::ToEnd => write!(formatter, "{start}..")?,
+            AxisKind::ExclusiveEnd => write!(formatter, "{start}..{value}")?,
+            AxisKind::Count => write!(formatter, "{start}+{value}")?,
         }
+        if stride != 1 {
+            write!(formatter, "/{stride}")?;
+        }
+        Ok(())
     }
 }
 
@@ -509,9 +620,11 @@ fn resolve_axis(
     start: u64,
     value: u64,
     kind: AxisKind,
+    raw_stride: u64,
     extent: u64,
-) -> Result<(u64, u64), FormatError> {
-    match kind {
+) -> Result<ResolvedAxis, FormatError> {
+    let stride = NonZeroU64::new(raw_stride).ok_or(FormatError::ZeroRegionStride { dimension })?;
+    let count = match kind {
         AxisKind::ToEnd => {
             if start > extent {
                 return Err(FormatError::RegionOutOfBounds {
@@ -521,32 +634,61 @@ fn resolve_axis(
                     extent,
                 });
             }
-            Ok((start, extent - start))
+            (extent - start).div_ceil(stride.get())
         }
         AxisKind::ExclusiveEnd => {
-            let count = value - start;
             if start > extent || value > extent {
                 return Err(FormatError::RegionOutOfBounds {
                     dimension,
                     start,
-                    count,
+                    count: value - start,
                     extent,
                 });
             }
-            Ok((start, count))
+            (value - start).div_ceil(stride.get())
         }
         AxisKind::Count => {
-            if start > extent || value > extent - start {
-                return Err(FormatError::RegionOutOfBounds {
-                    dimension,
-                    start,
-                    count: value,
-                    extent,
-                });
+            if value == 0 {
+                if start > extent {
+                    return Err(FormatError::RegionOutOfBounds {
+                        dimension,
+                        start,
+                        count: 0,
+                        extent,
+                    });
+                }
+                0
+            } else {
+                let last = (value - 1)
+                    .checked_mul(stride.get())
+                    .and_then(|span| start.checked_add(span));
+                if last.is_none_or(|last| last >= extent) {
+                    return Err(if stride.get() == 1 {
+                        FormatError::RegionOutOfBounds {
+                            dimension,
+                            start,
+                            count: value,
+                            extent,
+                        }
+                    } else {
+                        FormatError::StridedRegionOutOfBounds {
+                            dimension,
+                            start,
+                            count: value,
+                            stride: stride.get(),
+                            extent,
+                        }
+                    });
+                }
+                value
             }
-            Ok((start, value))
         }
-    }
+    };
+    Ok(ResolvedAxis {
+        start,
+        count,
+        stride,
+    })
 }
 
 const MAX_HYPERSLAB_RANK_U8: u8 = 32;
@@ -558,6 +700,7 @@ pub const MAX_HYPERSLAB_RANK: usize = MAX_HYPERSLAB_RANK_U8 as usize;
 
 #[cfg(test)]
 mod tests {
+    use core::num::NonZeroU64;
     use core::ops::{Bound, Range, RangeFull};
 
     use rstest::rstest;
@@ -565,39 +708,38 @@ mod tests {
     use super::{Hyperslab, HyperslabExt, MAX_HYPERSLAB_RANK, ResolvedAxis};
     use crate::error::FormatError;
 
+    const fn axis(start: u64, count: u64, stride: u64) -> ResolvedAxis {
+        ResolvedAxis {
+            start,
+            count,
+            stride: NonZeroU64::new(stride).unwrap(),
+        }
+    }
+
     #[test]
     fn hyperslab_is_copy_and_resolves_arrays_tuples_and_lists() {
         let from_array = Hyperslab::new([1..4, 2..6]);
         let copied = from_array;
         assert_eq!(from_array, copied);
         let resolved = copied.resolve(&[10, 10]).unwrap();
-        assert_eq!(
-            resolved.axes(),
-            [
-                ResolvedAxis { start: 1, count: 3 },
-                ResolvedAxis { start: 2, count: 4 },
-            ]
-        );
+        assert_eq!(resolved.axes(), [axis(1, 3, 1), axis(2, 4, 1)]);
 
         let from_tuple: Hyperslab = (5.., .., 1..=3, ..4, ..=2).into();
         assert_eq!(
             from_tuple.resolve(&[10, 6, 5, 4, 3]).unwrap().axes(),
             [
-                ResolvedAxis { start: 5, count: 5 },
-                ResolvedAxis { start: 0, count: 6 },
-                ResolvedAxis { start: 1, count: 3 },
-                ResolvedAxis { start: 0, count: 4 },
-                ResolvedAxis { start: 0, count: 3 },
+                axis(5, 5, 1),
+                axis(0, 6, 1),
+                axis(1, 3, 1),
+                axis(0, 4, 1),
+                axis(0, 3, 1),
             ]
         );
 
         let from_slice = Hyperslab::from([0..2, 1..3].as_slice());
         assert_eq!(
             from_slice.resolve(&[4, 4]).unwrap().axes(),
-            [
-                ResolvedAxis { start: 0, count: 2 },
-                ResolvedAxis { start: 1, count: 2 },
-            ]
+            [axis(0, 2, 1), axis(1, 2, 1)]
         );
 
         let from_ref = Hyperslab::from(&[0..2, 1..3]);
@@ -606,19 +748,13 @@ mod tests {
         let open_list = Hyperslab::starting_at(&[2, 3]);
         assert_eq!(
             open_list.resolve(&[5, 7]).unwrap().axes(),
-            [
-                ResolvedAxis { start: 2, count: 3 },
-                ResolvedAxis { start: 3, count: 4 },
-            ]
+            [axis(2, 3, 1), axis(3, 4, 1)]
         );
 
         let bounded_list = Hyperslab::starting_at(&[2, 3]).with_count(&[1, 2]);
         assert_eq!(
             bounded_list.resolve(&[5, 7]).unwrap().axes(),
-            [
-                ResolvedAxis { start: 2, count: 1 },
-                ResolvedAxis { start: 3, count: 2 },
-            ]
+            [axis(2, 1, 1), axis(3, 2, 1)]
         );
     }
 
@@ -628,21 +764,31 @@ mod tests {
         assert_eq!(Hyperslab::new(zero_array).resolve(&[]).unwrap().axes(), []);
         assert_eq!(Hyperslab::new(()).resolve(&[]).unwrap().axes(), []);
         assert_eq!(Hyperslab::starting_at(&[]).resolve(&[]).unwrap().axes(), []);
+        assert_eq!(
+            Hyperslab::new(())
+                .with_stride(&[])
+                .resolve(&[])
+                .unwrap()
+                .axes(),
+            []
+        );
 
         let max_shape = [4u64; MAX_HYPERSLAB_RANK];
         let max_ranges: [Range<u64>; MAX_HYPERSLAB_RANK] = core::array::from_fn(|_| 1..3);
         let resolved = Hyperslab::from(max_ranges).resolve(&max_shape).unwrap();
         assert_eq!(resolved.axes().len(), MAX_HYPERSLAB_RANK);
-        assert!(
-            resolved
-                .axes()
-                .iter()
-                .all(|&axis| axis == ResolvedAxis { start: 1, count: 2 })
-        );
+        assert!(resolved.axes().iter().all(|&item| item == axis(1, 2, 1)));
 
         let max_list =
             Hyperslab::starting_at(&[1; MAX_HYPERSLAB_RANK]).with_count(&[2; MAX_HYPERSLAB_RANK]);
         assert_eq!(max_list.resolve(&max_shape).unwrap(), resolved);
+
+        let max_strided =
+            Hyperslab::from(core::array::from_fn::<_, MAX_HYPERSLAB_RANK, _>(|_| 0..4))
+                .with_stride(&[2; MAX_HYPERSLAB_RANK])
+                .resolve(&max_shape)
+                .unwrap();
+        assert!(max_strided.axes().iter().all(|&item| item == axis(0, 2, 2)));
 
         let over_shape = [4u64; MAX_HYPERSLAB_RANK + 1];
         let over_ranges: [Range<u64>; MAX_HYPERSLAB_RANK + 1] = core::array::from_fn(|_| 0..1);
@@ -655,6 +801,15 @@ mod tests {
         );
         assert_eq!(
             Hyperslab::starting_at(&[0; MAX_HYPERSLAB_RANK + 1]).resolve(&over_shape),
+            Err(FormatError::DatasetRankUnsupported {
+                rank: MAX_HYPERSLAB_RANK + 1,
+                maximum: 32,
+            })
+        );
+        assert_eq!(
+            Hyperslab::starting_at(&[0; MAX_HYPERSLAB_RANK + 1])
+                .with_stride(&[1; MAX_HYPERSLAB_RANK + 1])
+                .resolve(&over_shape),
             Err(FormatError::DatasetRankUnsupported {
                 rank: MAX_HYPERSLAB_RANK + 1,
                 maximum: 32,
@@ -678,16 +833,25 @@ mod tests {
                 count: MAX_HYPERSLAB_RANK + 1,
             })
         );
+        assert_eq!(
+            Hyperslab::starting_at(&[0, 0])
+                .with_stride(&[1; MAX_HYPERSLAB_RANK + 1])
+                .resolve(&[4, 4]),
+            Err(FormatError::RegionStrideRankMismatch {
+                rank: 2,
+                stride: MAX_HYPERSLAB_RANK + 1,
+            })
+        );
     }
 
     #[rstest]
-    #[case::full((Bound::Unbounded, Bound::Unbounded), 5, Ok(ResolvedAxis { start: 0, count: 5 }))]
-    #[case::empty_at_end((Bound::Included(5), Bound::Excluded(5)), 5, Ok(ResolvedAxis { start: 5, count: 0 }))]
-    #[case::open_at_end((Bound::Included(5), Bound::Unbounded), 5, Ok(ResolvedAxis { start: 5, count: 0 }))]
-    #[case::exclusive_zero((Bound::Unbounded, Bound::Excluded(0)), 0, Ok(ResolvedAxis { start: 0, count: 0 }))]
-    #[case::inclusive_zero_on_one((Bound::Unbounded, Bound::Included(0)), 1, Ok(ResolvedAxis { start: 0, count: 1 }))]
-    #[case::excluded_start_included_end((Bound::Excluded(1), Bound::Included(4)), 5, Ok(ResolvedAxis { start: 2, count: 3 }))]
-    #[case::excluded_start_empty((Bound::Excluded(4), Bound::Excluded(5)), 5, Ok(ResolvedAxis { start: 5, count: 0 }))]
+    #[case::full((Bound::Unbounded, Bound::Unbounded), 5, Ok(axis(0, 5, 1)))]
+    #[case::empty_at_end((Bound::Included(5), Bound::Excluded(5)), 5, Ok(axis(5, 0, 1)))]
+    #[case::open_at_end((Bound::Included(5), Bound::Unbounded), 5, Ok(axis(5, 0, 1)))]
+    #[case::exclusive_zero((Bound::Unbounded, Bound::Excluded(0)), 0, Ok(axis(0, 0, 1)))]
+    #[case::inclusive_zero_on_one((Bound::Unbounded, Bound::Included(0)), 1, Ok(axis(0, 1, 1)))]
+    #[case::excluded_start_included_end((Bound::Excluded(1), Bound::Included(4)), 5, Ok(axis(2, 3, 1)))]
+    #[case::excluded_start_empty((Bound::Excluded(4), Bound::Excluded(5)), 5, Ok(axis(5, 0, 1)))]
     #[case::empty_past_end(
         (Bound::Included(6), Bound::Excluded(6)),
         5,
@@ -819,23 +983,20 @@ mod tests {
         );
         assert_eq!(
             from_inclusive_max.resolve(&[10]).unwrap().axes(),
-            [ResolvedAxis { start: 0, count: 4 }]
+            [axis(0, 4, 1)]
         );
 
         let from_inverted = Hyperslab::new((5..3,)).with_count(&[4]);
         assert_eq!(from_inverted, Hyperslab::starting_at(&[5]).with_count(&[4]));
         assert_eq!(
             from_inverted.resolve(&[10]).unwrap().axes(),
-            [ResolvedAxis { start: 5, count: 4 }]
+            [axis(5, 4, 1)]
         );
 
         let from_tuple = Hyperslab::new((5..3, ..=u64::MAX)).with_count(&[2, 3]);
         assert_eq!(
             from_tuple.resolve(&[10, 10]).unwrap().axes(),
-            [
-                ResolvedAxis { start: 5, count: 2 },
-                ResolvedAxis { start: 0, count: 3 },
-            ]
+            [axis(5, 2, 1), axis(0, 3, 1)]
         );
 
         let from_excluded_max_start =
@@ -867,6 +1028,176 @@ mod tests {
                 dimension: 1,
                 start: Bound::Excluded(u64::MAX),
                 end: Bound::Unbounded,
+            })
+        );
+    }
+
+    #[test]
+    fn with_stride_resolves_ranges_open_bounds_and_counts() {
+        assert_eq!(
+            Hyperslab::new([0..1000, 0..10])
+                .with_stride(&[10, 3])
+                .resolve(&[1000, 10])
+                .unwrap()
+                .axes(),
+            [axis(0, 100, 10), axis(0, 4, 3)]
+        );
+        assert_eq!(
+            Hyperslab::new((1..=7, 5.., ..))
+                .with_stride(&[2, 3, 4])
+                .resolve(&[10, 12, 9])
+                .unwrap()
+                .axes(),
+            [axis(1, 4, 2), axis(5, 3, 3), axis(0, 3, 4)]
+        );
+        assert_eq!(
+            Hyperslab::starting_at(&[2, 1])
+                .with_stride(&[3, 5])
+                .resolve(&[10, 12])
+                .unwrap()
+                .axes(),
+            [axis(2, 3, 3), axis(1, 3, 5)]
+        );
+        assert_eq!(
+            Hyperslab::starting_at(&[1, 2])
+                .with_count(&[3, 2])
+                .with_stride(&[4, 3])
+                .resolve(&[10, 10])
+                .unwrap()
+                .axes(),
+            [axis(1, 3, 4), axis(2, 2, 3)]
+        );
+        assert_eq!(
+            Hyperslab::starting_at(&[1, 2])
+                .with_stride(&[4, 3])
+                .with_count(&[3, 2]),
+            Hyperslab::starting_at(&[1, 2])
+                .with_count(&[3, 2])
+                .with_stride(&[4, 3])
+        );
+        assert_eq!(
+            Hyperslab::new([0..4, 1..5]).with_stride(&[1, 1]),
+            Hyperslab::new([0..4, 1..5])
+        );
+        assert_eq!(
+            Hyperslab::starting_at(&[4])
+                .with_count(&[1])
+                .with_stride(&[u64::MAX])
+                .resolve(&[5])
+                .unwrap()
+                .axes(),
+            [axis(4, 1, u64::MAX)]
+        );
+        assert_eq!(
+            Hyperslab::new((5..5,))
+                .with_stride(&[3])
+                .resolve(&[5])
+                .unwrap()
+                .axes(),
+            [axis(5, 0, 3)]
+        );
+        assert_eq!(
+            Hyperslab::starting_at(&[5])
+                .with_count(&[0])
+                .with_stride(&[3])
+                .resolve(&[5])
+                .unwrap()
+                .axes(),
+            [axis(5, 0, 3)]
+        );
+    }
+
+    #[test]
+    fn with_stride_rejects_zero_rank_mismatch_out_of_bounds_and_overflow() {
+        assert_eq!(
+            Hyperslab::new([0..10, 0..10])
+                .with_stride(&[2, 0])
+                .resolve(&[10, 10]),
+            Err(FormatError::ZeroRegionStride { dimension: 1 })
+        );
+        assert_eq!(
+            Hyperslab::new([0..0, 0..10])
+                .with_stride(&[0, 2])
+                .resolve(&[10, 10]),
+            Err(FormatError::ZeroRegionStride { dimension: 0 })
+        );
+        assert_eq!(
+            Hyperslab::new([0..0, 0..10])
+                .with_stride(&[2, 0])
+                .resolve(&[10, 10]),
+            Err(FormatError::ZeroRegionStride { dimension: 1 })
+        );
+        assert_eq!(
+            Hyperslab::starting_at(&[0])
+                .with_count(&[0])
+                .with_stride(&[0])
+                .resolve(&[0]),
+            Err(FormatError::ZeroRegionStride { dimension: 0 })
+        );
+
+        assert_eq!(
+            Hyperslab::new([0..10, 0..10])
+                .with_stride(&[2])
+                .resolve(&[10, 10]),
+            Err(FormatError::RegionStrideRankMismatch { rank: 2, stride: 1 })
+        );
+        assert_eq!(
+            Hyperslab::new([0..10, 0..10])
+                .with_stride(&[2, 2, 2])
+                .resolve(&[10, 10]),
+            Err(FormatError::RegionStrideRankMismatch { rank: 2, stride: 3 })
+        );
+        assert_eq!(
+            Hyperslab::new(()).with_stride(&[1]).resolve(&[]),
+            Err(FormatError::RegionStrideRankMismatch { rank: 0, stride: 1 })
+        );
+
+        assert_eq!(
+            Hyperslab::starting_at(&[2])
+                .with_count(&[3])
+                .with_stride(&[4])
+                .resolve(&[10]),
+            Err(FormatError::StridedRegionOutOfBounds {
+                dimension: 0,
+                start: 2,
+                count: 3,
+                stride: 4,
+                extent: 10,
+            })
+        );
+        assert_eq!(
+            Hyperslab::starting_at(&[0])
+                .with_count(&[u64::MAX])
+                .with_stride(&[2])
+                .resolve(&[10]),
+            Err(FormatError::StridedRegionOutOfBounds {
+                dimension: 0,
+                start: 0,
+                count: u64::MAX,
+                stride: 2,
+                extent: 10,
+            })
+        );
+        assert_eq!(
+            Hyperslab::starting_at(&[u64::MAX - 2])
+                .with_count(&[2])
+                .with_stride(&[3])
+                .resolve(&[u64::MAX - 1]),
+            Err(FormatError::StridedRegionOutOfBounds {
+                dimension: 0,
+                start: u64::MAX - 2,
+                count: 2,
+                stride: 3,
+                extent: u64::MAX - 1,
+            })
+        );
+        assert_eq!(
+            Hyperslab::new((0..11,)).with_stride(&[3]).resolve(&[10]),
+            Err(FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 0,
+                count: 11,
+                extent: 10,
             })
         );
     }

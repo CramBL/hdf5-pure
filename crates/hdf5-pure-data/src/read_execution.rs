@@ -621,15 +621,14 @@ impl RegionCopy<'_> {
                     .and_then(|_| chunk.offsets.first())
                     .copied()
                     .unwrap_or(0);
-                let (start, end) = intersection
-                    .first()
-                    .map_or((rows.start(), rows.end().min(*edge)), |axis| {
-                        (axis.start(), axis.end())
-                    });
+                let (start, count) = intersection.first().map_or_else(
+                    || (rows.start(), rows.end().min(*edge) - rows.start()),
+                    |axis| (axis.first_coord(), axis.count()),
+                );
                 Ok(RegionChunk::Band {
                     destination: (start - rows.start()).to_usize()? * rows.row_bytes(),
                     source: (start - offset).to_usize()? * rows.row_bytes(),
-                    length: (end - start).to_usize()? * rows.row_bytes(),
+                    length: count.to_usize()? * rows.row_bytes(),
                 })
             }
             Self::Scatter(geometry) => {
@@ -645,7 +644,8 @@ struct RegionScatter {
     chunk_geometry: Vec<usize>,
     output_dimensions: Vec<usize>,
     output_strides: Vec<usize>,
-    /// Output offsets, intersection dimensions, and scatter coordinates, each of dataset rank.
+    /// Output offsets, intersection dimensions, effective chunk strides, and scatter coordinates,
+    /// each of dataset rank.
     intersection: Vec<usize>,
 }
 
@@ -668,7 +668,7 @@ impl RegionScatter {
                 .axes()
                 .map(|axis| axis.output_element_stride())
                 .collect(),
-            intersection: vec![0; multiply_offset(rank, 3)?],
+            intersection: vec![0; multiply_offset(rank, 4)?],
         })
     }
 
@@ -688,9 +688,11 @@ impl RegionScatter {
         let rank = chunk_geometry.len() / 2;
         let (chunk_dimensions, chunk_strides) = chunk_geometry.split_at(rank);
         let (offsets, scratch) = intersection.split_at_mut(rank);
-        let (dimensions, _) = scratch.split_at_mut(rank);
+        let (dimensions, scratch) = scratch.split_at_mut(rank);
+        let (effective_chunk_strides, _) = scratch.split_at_mut(rank);
         let mut advance = 0u64;
-        for (dimension_index, ((((axis, &offset), _), &stride), clipped)) in region
+        let mut leading_unit_stride = true;
+        for (dimension_index, ((((axis, &offset), _), &chunk_stride), clipped)) in region
             .axes()
             .zip(&chunk.offsets)
             .zip(chunk_dimensions)
@@ -698,16 +700,25 @@ impl RegionScatter {
             .zip(clipped)
             .enumerate()
         {
-            let start = clipped.start();
-            let end = clipped.end();
-            offsets[dimension_index] = (start - axis.start()).to_usize()?;
-            dimensions[dimension_index] = (end - start).to_usize()?;
-            let skip = (start - offset)
-                .checked_mul(stride as u64)
+            let count = clipped.count().to_usize()?;
+            offsets[dimension_index] = clipped.first_output_index().to_usize()?;
+            dimensions[dimension_index] = count;
+            if count <= 1 {
+                effective_chunk_strides[dimension_index] = chunk_stride;
+            } else {
+                let axis_stride = axis.stride().get();
+                if dimension_index == 0 && axis_stride != 1 {
+                    leading_unit_stride = false;
+                }
+                effective_chunk_strides[dimension_index] =
+                    multiply_offset(chunk_stride, axis_stride.to_usize()?)?;
+            }
+            let skip = (clipped.first_coord() - offset)
+                .checked_mul(chunk_stride as u64)
                 .and_then(|skip| skip.checked_mul(element_size.get() as u64))
                 .ok_or(FormatError::OffsetOverflow {
-                    offset: start - offset,
-                    length: stride as u64,
+                    offset: clipped.first_coord() - offset,
+                    length: chunk_stride as u64,
                 })?;
             advance = advance
                 .checked_add(skip)
@@ -719,10 +730,11 @@ impl RegionScatter {
         let source = advance.to_usize()?;
         match (offsets.first(), dimensions.first(), output_strides.first()) {
             (Some(&offset), Some(&count), Some(&stride))
-                if dimensions
-                    .iter()
-                    .skip(1)
-                    .eq(chunk_dimensions.iter().skip(1))
+                if leading_unit_stride
+                    && dimensions
+                        .iter()
+                        .skip(1)
+                        .eq(chunk_dimensions.iter().skip(1))
                     && output_dimensions
                         .iter()
                         .skip(1)
@@ -784,9 +796,9 @@ impl RegionChunk<'_> {
                     intersection,
                 } = geometry;
                 let rank = chunk_geometry.len() / 2;
-                let (_, chunk_strides) = chunk_geometry.split_at(rank);
                 let (offsets, scratch) = intersection.split_at_mut(rank);
-                let (dimensions, coord) = scratch.split_at_mut(rank);
+                let (dimensions, scratch) = scratch.split_at_mut(rank);
+                let (effective_chunk_strides, coord) = scratch.split_at_mut(rank);
                 place_chunk(
                     bytes.get(*source..).unwrap_or(&[]),
                     output,
@@ -794,7 +806,7 @@ impl RegionChunk<'_> {
                     dimensions,
                     output_dimensions,
                     output_strides,
-                    chunk_strides,
+                    effective_chunk_strides,
                     element_size,
                     coord,
                 )
@@ -1365,18 +1377,25 @@ fn place_chunk(
     {
         return Ok(());
     }
-    let mut inner = rank - 1;
     let count = |axis: usize| chunk_dims[axis].min(ds_dims[axis] - chunk_offsets[axis]);
-    let mut contiguous = count(inner);
-    while inner > 0
-        && chunk_offsets[inner] == 0
-        && count(inner) == chunk_dims[inner]
-        && count(inner) == ds_dims[inner]
-        && chunk_strides[inner - 1] == contiguous
-        && ds_strides[inner - 1] == contiguous
-    {
-        inner -= 1;
-        contiguous = multiply_offset(contiguous, count(inner))?;
+    let innermost_contiguous =
+        count(rank - 1) <= 1 || (chunk_strides[rank - 1] == 1 && ds_strides[rank - 1] == 1);
+    let (mut inner, mut contiguous) = if innermost_contiguous {
+        (rank - 1, count(rank - 1))
+    } else {
+        (rank, 1)
+    };
+    if innermost_contiguous {
+        while inner > 0
+            && chunk_offsets[inner] == 0
+            && count(inner) == chunk_dims[inner]
+            && count(inner) == ds_dims[inner]
+            && chunk_strides[inner - 1] == contiguous
+            && ds_strides[inner - 1] == contiguous
+        {
+            inner -= 1;
+            contiguous = multiply_offset(contiguous, count(inner))?;
+        }
     }
     let length = multiply_offset(contiguous, elem_size.get())?;
     let base = chunk_offsets
@@ -1406,12 +1425,16 @@ fn place_chunk(
             )?,
         );
     }
+    let outer = inner - 1;
+    let source_row_stride = multiply_offset(chunk_strides[outer], elem_size.get())?;
+    let destination_row_stride = multiply_offset(ds_strides[outer], elem_size.get())?;
+    let row_count = count(outer);
     coord.fill(0);
     loop {
-        let (source, destination) = coord[..inner]
+        let (source, destination) = coord[..outer]
             .iter()
-            .zip(&chunk_strides[..inner])
-            .zip(&ds_strides[..inner])
+            .zip(&chunk_strides[..outer])
+            .zip(&ds_strides[..outer])
             .try_fold(
                 (0, base),
                 |(source, destination),
@@ -1423,14 +1446,21 @@ fn place_chunk(
                     ))
                 },
             )?;
-        copy_scatter_run(
-            chunk_data,
-            &mut output,
-            multiply_offset(source, elem_size.get())?,
-            multiply_offset(destination, elem_size.get())?,
-            length,
+        let source_offset = multiply_offset(source, elem_size.get())?;
+        let row_source = chunk_data
+            .get(source_offset..)
+            .ok_or_else(|| FormatError::Internal("scatter exceeds decoded chunk extent".into()))?;
+        output.copy_rows(
+            row_source,
+            &ScatterRows::new(
+                source_row_stride,
+                destination_row_stride,
+                length,
+                row_count,
+                multiply_offset(destination, elem_size.get())?,
+            )?,
         )?;
-        let mut axis = inner;
+        let mut axis = outer;
         loop {
             if axis == 0 {
                 return Ok(());
@@ -1487,7 +1517,9 @@ mod tests {
     use core::num::NonZeroU32;
 
     use hdf5_pure_core::Dataspace;
-    use hdf5_pure_core::{Datatype, DatatypeByteOrder, FillTime, FilterId, FixedPointType};
+    use hdf5_pure_core::{
+        Datatype, DatatypeByteOrder, FillTime, FilterId, FixedPointType, Hyperslab,
+    };
     use hdf5_pure_filter::__private::FILTER_SHUFFLE;
     use hdf5_pure_format::__private::{
         ChunkIndexLayout, DONT_FILTER_PARTIAL_BOUND_CHUNKS, DataLayout, FilterDescription,
@@ -2834,5 +2866,138 @@ mod tests {
                 actual: 4,
             })
         );
+    }
+
+    #[rstest]
+    #[case::one_dim_within_chunk(&[8], &[16], &[1], &[5], &[3])]
+    #[case::one_dim_stride_exceeds_chunk(&[3], &[20], &[1], &[3], &[7])]
+    #[case::two_dim_strided_rows_full_inner(&[4, 5], &[10, 5], &[1, 0], &[4, 5], &[2, 1])]
+    #[case::two_dim_strided_both_axes(&[4, 4], &[9, 10], &[1, 2], &[4, 3], &[2, 3])]
+    #[case::two_dim_stride_exceeds_chunk(&[2, 2], &[12, 11], &[1, 0], &[3, 3], &[5, 4])]
+    #[case::three_dim_strided_all_axes(&[3, 3, 3], &[7, 7, 7], &[1, 0, 1], &[3, 3, 3], &[2, 3, 2])]
+    fn strided_selected_assembly_places_dense_and_sparse_chunks(
+        #[case] chunk_dims: &[u64],
+        #[case] ds_dims: &[u64],
+        #[case] start: &[u64],
+        #[case] count: &[u64],
+        #[case] stride: &[u64],
+    ) {
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let dataspace = Dataspace::simple(ds_dims.to_vec(), None).unwrap();
+        let datatype = make_i32_type();
+        let fill_bytes = (-99i32).to_le_bytes();
+        let fill = FillPattern::new(FillTime::IfSet, Some(&fill_bytes), nz(4));
+        let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
+        let slab = Hyperslab::starting_at(start)
+            .with_count(count)
+            .with_stride(stride);
+        let region = ReadRegion::parse_hyperslab(spec, &slab).unwrap();
+        let chunk_bytes = usize::try_from(chunk_dims.iter().product::<u64>() * 4).unwrap();
+
+        let dense_index = assembly_index(chunk_dims, ds_dims);
+        let dense_selection = dense_index.select(&region).unwrap();
+        let mut dense_assembly = SelectedAssembly::new(dense_selection, chunk_bytes).unwrap();
+        assert!(matches!(
+            dense_assembly.output.storage,
+            AssemblyStorage::Dense { .. }
+        ));
+        while let Some(chunk) = dense_assembly.next_chunk() {
+            let payload = assembly_payload(chunk.info, chunk_dims, ds_dims);
+            dense_assembly.place_decoded(&payload).unwrap();
+        }
+        let dense_output = dense_assembly.finish().unwrap();
+
+        let mut expected_dense = Vec::new();
+        let mut coords = vec![0u64; ds_dims.len()];
+        loop {
+            let mut linear = 0u64;
+            let mut linear_stride = 1u64;
+            for dim in (0..ds_dims.len()).rev() {
+                let global = start[dim] + coords[dim] * stride[dim];
+                linear += global * linear_stride;
+                linear_stride *= ds_dims[dim];
+            }
+            expected_dense.extend_from_slice(&i32::try_from(linear).unwrap().to_le_bytes());
+            let mut axis = ds_dims.len();
+            let mut advanced = false;
+            while axis > 0 {
+                axis -= 1;
+                coords[axis] += 1;
+                if coords[axis] < count[axis] {
+                    advanced = true;
+                    break;
+                }
+                coords[axis] = 0;
+            }
+            if !advanced {
+                break;
+            }
+        }
+        assert_eq!(dense_output, expected_dense);
+
+        let drop_origin = dense_index
+            .select(&region)
+            .unwrap()
+            .chunk(0)
+            .unwrap()
+            .coord
+            .to_vec();
+        let sparse_chunks: Vec<_> = dense_index
+            .descriptors()
+            .iter()
+            .filter(|info| info.offsets[..ds_dims.len()] != drop_origin[..])
+            .cloned()
+            .collect();
+        let sparse_index = ParsedChunkIndex::new(sparse_chunks, chunk_dims, ds_dims).unwrap();
+        let sparse_selection = sparse_index.select(&region).unwrap();
+        let mut sparse_assembly = SelectedAssembly::new(sparse_selection, chunk_bytes).unwrap();
+        assert!(matches!(
+            sparse_assembly.output.storage,
+            AssemblyStorage::Fill { .. }
+        ));
+        while let Some(chunk) = sparse_assembly.next_chunk() {
+            let payload = assembly_payload(chunk.info, chunk_dims, ds_dims);
+            sparse_assembly.place_decoded(&payload).unwrap();
+        }
+        let sparse_output = sparse_assembly.finish().unwrap();
+
+        let mut expected_sparse = Vec::new();
+        coords.fill(0);
+        loop {
+            let mut in_dropped = true;
+            let mut linear = 0u64;
+            let mut linear_stride = 1u64;
+            for dim in (0..ds_dims.len()).rev() {
+                let global = start[dim] + coords[dim] * stride[dim];
+                if global < drop_origin[dim] || global >= drop_origin[dim] + chunk_dims[dim] {
+                    in_dropped = false;
+                }
+                linear += global * linear_stride;
+                linear_stride *= ds_dims[dim];
+            }
+            if in_dropped {
+                expected_sparse.extend_from_slice(&fill_bytes);
+            } else {
+                expected_sparse.extend_from_slice(&i32::try_from(linear).unwrap().to_le_bytes());
+            }
+            let mut axis = ds_dims.len();
+            let mut advanced = false;
+            while axis > 0 {
+                axis -= 1;
+                coords[axis] += 1;
+                if coords[axis] < count[axis] {
+                    advanced = true;
+                    break;
+                }
+                coords[axis] = 0;
+            }
+            if !advanced {
+                break;
+            }
+        }
+        assert_eq!(sparse_output, expected_sparse);
     }
 }

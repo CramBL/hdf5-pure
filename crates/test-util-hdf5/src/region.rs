@@ -1,4 +1,4 @@
-//! Reference files and unit-stride selections for dataset region crosschecks.
+//! Reference files and selections for dataset region crosschecks.
 
 use std::fmt::Debug;
 use std::path::Path;
@@ -51,23 +51,50 @@ impl StringKind {
         start: &[usize],
         count: &[usize],
     ) -> Vec<String> {
+        let stride = vec![1; start.len()];
+        self.generate_strided(path, layout, shape, start, count, &stride)
+    }
+
+    /// Writes a reference string dataset and reads a strided selection through the C library.
+    ///
+    /// The dataset is named `data`. For fixed-length chunked strings, the writer applies shuffle,
+    /// deflate, and Fletcher32 filters. Variable-length chunked strings are unfiltered.
+    ///
+    /// # Panics
+    ///
+    /// Panics if creating, writing, or reading the reference file fails.
+    pub fn generate_strided(
+        self,
+        path: &Path,
+        layout: Layout,
+        shape: &[usize],
+        start: &[usize],
+        count: &[usize],
+        stride: &[usize],
+    ) -> Vec<String> {
         match self {
-            Self::FixedAscii => write_strings(path, layout, shape, start, count, |text| {
+            Self::FixedAscii => write_strings(path, layout, shape, start, count, stride, |text| {
                 FixedAscii::<16>::from_ascii(text).unwrap()
             }),
-            Self::FixedUnicode => write_strings(path, layout, shape, start, count, |text| {
-                text.replace("label", "étage")
-                    .parse::<FixedUnicode<16>>()
-                    .unwrap()
-            }),
-            Self::VariableAscii => write_strings(path, layout, shape, start, count, |text| {
-                VarLenAscii::from_ascii(text).unwrap()
-            }),
-            Self::VariableUnicode => write_strings(path, layout, shape, start, count, |text| {
-                text.replace("label", "étage")
-                    .parse::<VarLenUnicode>()
-                    .unwrap()
-            }),
+            Self::FixedUnicode => {
+                write_strings(path, layout, shape, start, count, stride, |text| {
+                    text.replace("label", "étage")
+                        .parse::<FixedUnicode<16>>()
+                        .unwrap()
+                })
+            }
+            Self::VariableAscii => {
+                write_strings(path, layout, shape, start, count, stride, |text| {
+                    VarLenAscii::from_ascii(text).unwrap()
+                })
+            }
+            Self::VariableUnicode => {
+                write_strings(path, layout, shape, start, count, stride, |text| {
+                    text.replace("label", "étage")
+                        .parse::<VarLenUnicode>()
+                        .unwrap()
+                })
+            }
         }
     }
 }
@@ -96,6 +123,7 @@ fn write_strings<T: H5Type + AsRef<str>>(
     shape: &[usize],
     start: &[usize],
     count: &[usize],
+    stride: &[usize],
     parse: impl Fn(&str) -> T,
 ) -> Vec<String> {
     let values: Vec<_> = (0..shape.iter().product())
@@ -106,7 +134,7 @@ fn write_strings<T: H5Type + AsRef<str>>(
         .unwrap()
         .dataset("data")
         .unwrap()
-        .read_slice::<T, _, IxDyn>(selection(start, count))
+        .read_slice::<T, _, IxDyn>(strided_selection(start, count, stride))
         .unwrap()
         .iter()
         .map(|value| value.as_ref().to_owned())
@@ -173,6 +201,25 @@ pub fn selection(start: &[usize], count: &[usize]) -> Hyperslab {
         .map(|(&start, &count)| SliceOrIndex::SliceCount {
             start,
             step: 1,
+            count,
+            block: 1,
+        })
+        .collect::<Vec<_>>()
+        .into()
+}
+
+/// Returns a strided [`Hyperslab`] with the supplied starting coordinates, element counts, and
+/// strides.
+///
+/// Coordinates, counts, and strides are paired in slice order, up to the shortest slice's length.
+pub fn strided_selection(start: &[usize], count: &[usize], stride: &[usize]) -> Hyperslab {
+    start
+        .iter()
+        .zip(count)
+        .zip(stride)
+        .map(|((&start, &count), &step)| SliceOrIndex::SliceCount {
+            start,
+            step,
             count,
             block: 1,
         })

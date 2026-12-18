@@ -7,8 +7,7 @@ use hdf5_pure_core::FormatError;
 use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
 
 use crate::data_geometry::{self, DenseCoverage};
-use crate::read_region::ReadRegion;
-use crate::read_region::RegionAxis;
+use crate::read_region::{AxisIntersection, ReadRegion, RegionAxis};
 
 /// The chunks a dataset's chunk index lists, in ascending order of address.
 ///
@@ -114,10 +113,15 @@ impl ParsedChunkIndex {
             .candidates(&axes)
             .iter()
             .copied()
-            .filter(|&ordinal| region.overlaps(&chunks[ordinal].offsets, chunk_dims))
+            .filter(|&ordinal| {
+                axes.iter()
+                    .zip(&chunks[ordinal].offsets)
+                    .zip(chunk_dims)
+                    .all(|((axis, &offset), &edge)| axis.intersect_chunk(offset, edge).is_some())
+            })
             .collect();
         selected.sort_unstable();
-        let mut intersections = Vec::new();
+        let mut intersections = Vec::with_capacity(selected.len() * rank);
         let mut trailing_offsets_zero = true;
         for &ordinal in &selected {
             for (dimension, ((axis, &offset), &edge)) in axes
@@ -127,9 +131,17 @@ impl ParsedChunkIndex {
                 .enumerate()
             {
                 trailing_offsets_zero &= dimension == 0 || offset == 0;
+                let AxisIntersection {
+                    first_coord,
+                    first_output_index,
+                    count,
+                } = axis.intersect_chunk(offset, edge).ok_or_else(|| {
+                    FormatError::Internal("selected chunk has empty strided intersection".into())
+                })?;
                 intersections.push(ClippedAxis {
-                    start: axis.start().max(offset),
-                    end: axis.end().min(offset.saturating_add(edge)),
+                    first_coord,
+                    first_output_index,
+                    count,
                 });
             }
         }
@@ -258,7 +270,7 @@ impl ParsedChunkIndex {
                 .iter()
                 .skip(position * rank)
                 .take(rank)
-                .try_fold(1u64, |count, axis| count.checked_mul(axis.end - axis.start))
+                .try_fold(1u64, |count, axis| count.checked_mul(axis.count()))
             else {
                 return false;
             };
@@ -372,25 +384,31 @@ pub(crate) enum SelectionCoverage {
 pub struct SelectedChunk<'a> {
     /// The selected chunk descriptor and its coordinate.
     pub chunk: IndexedChunk<'a>,
-    /// Global coordinate bounds in dataset dimension order.
+    /// Clipped selection intersections in dataset dimension order.
     pub(crate) intersection: &'a [ClippedAxis],
 }
 
-/// Inclusive start and exclusive end of a chunk's intersection along one selected axis.
+/// Clipped selection coordinates along one dimension for a single chunk.
 pub(crate) struct ClippedAxis {
-    start: u64,
-    end: u64,
+    first_coord: u64,
+    first_output_index: u64,
+    count: u64,
 }
 
 impl ClippedAxis {
-    /// Returns the inclusive start coordinate along the axis.
-    pub(crate) fn start(&self) -> u64 {
-        self.start
+    /// Returns the dataset coordinate of the first selected element inside the chunk.
+    pub(crate) fn first_coord(&self) -> u64 {
+        self.first_coord
     }
 
-    /// Returns the exclusive end coordinate along the axis.
-    pub(crate) fn end(&self) -> u64 {
-        self.end
+    /// Returns the zero-based output index of the first selected element along this dimension.
+    pub(crate) fn first_output_index(&self) -> u64 {
+        self.first_output_index
+    }
+
+    /// Returns the number of selected elements inside the chunk along this dimension.
+    pub(crate) fn count(&self) -> u64 {
+        self.count
     }
 }
 
@@ -410,7 +428,7 @@ mod tests {
     use alloc::vec::Vec;
 
     use hdf5_pure_core::Dataspace;
-    use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, RelativeAddress};
+    use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, Hyperslab, RelativeAddress};
     use hdf5_pure_format::__private::DataLayout;
     use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;
     use rstest::rstest;
@@ -494,7 +512,7 @@ mod tests {
                 selected
                     .intersection
                     .iter()
-                    .map(|axis| (axis.start(), axis.end()))
+                    .map(|axis| (axis.first_coord(), axis.first_coord() + axis.count()))
             })
             .collect();
         assert_eq!(clipped, [(u64::MAX - 2, u64::MAX - 1)]);
@@ -576,7 +594,7 @@ mod tests {
                     selected
                         .intersection
                         .iter()
-                        .map(|axis| (axis.start(), axis.end()))
+                        .map(|axis| (axis.first_coord(), axis.first_coord() + axis.count()))
                         .collect::<Vec<_>>(),
                 )
             })
@@ -726,6 +744,69 @@ mod tests {
         assert_eq!(
             index.chunks().map(|chunk| chunk.coord).collect::<Vec<_>>(),
             [&[2][..], &[0][..]],
+        );
+    }
+
+    #[test]
+    fn strided_selection_selects_only_intersecting_chunks_and_proves_coverage() {
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let dataspace = Dataspace::simple(vec![24], None).unwrap();
+        let datatype = make_u8_type();
+        let spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
+        let slab = Hyperslab::starting_at(&[2])
+            .with_count(&[3])
+            .with_stride(&[10]);
+        let region = ReadRegion::parse_hyperslab(spec, &slab).unwrap();
+
+        let dense_chunks: Vec<_> = (0..6u64)
+            .map(|slot| chunk(&[slot * 4], 0x1000 + slot * 16))
+            .collect();
+        let dense_index = ParsedChunkIndex::new(dense_chunks, &[4], &[24]).unwrap();
+        let dense_selection = dense_index.select(&region).unwrap();
+        let selected_offsets: Vec<_> = dense_selection
+            .chunks()
+            .map(|selected| {
+                (
+                    selected.chunk.coord.to_vec(),
+                    selected.intersection[0].first_coord(),
+                    selected.intersection[0].first_output_index(),
+                    selected.intersection[0].count(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            selected_offsets,
+            vec![
+                (vec![0], 2, 0, 1),
+                (vec![12], 12, 1, 1),
+                (vec![20], 22, 2, 1),
+            ]
+        );
+        assert_eq!(
+            dense_selection.coverage,
+            SelectionCoverage::Complete(CompleteSelectionCoverage(()))
+        );
+
+        let only_hit_chunks = vec![
+            chunk(&[0], 0x1000),
+            chunk(&[12], 0x2000),
+            chunk(&[20], 0x3000),
+        ];
+        let sparse_complete = ParsedChunkIndex::new(only_hit_chunks, &[4], &[24]).unwrap();
+        assert_eq!(
+            sparse_complete.select(&region).unwrap().coverage,
+            SelectionCoverage::Complete(CompleteSelectionCoverage(()))
+        );
+
+        let missing_middle_hit = vec![chunk(&[0], 0x1000), chunk(&[20], 0x3000)];
+        let sparse_incomplete = ParsedChunkIndex::new(missing_middle_hit, &[4], &[24]).unwrap();
+        assert_eq!(
+            sparse_incomplete.select(&region).unwrap().coverage,
+            SelectionCoverage::PotentiallyUncovered
         );
     }
 }
