@@ -18,6 +18,8 @@ pub use self::read::extract_attributes_full;
 pub use self::read::extract_attributes_full_from_bytes;
 pub use self::read::extract_stored_attributes;
 pub use self::read::extract_stored_attributes_with;
+pub use self::read::find_attribute;
+pub use self::read::find_attribute_from_bytes;
 pub use self::read::inspect_attribute_collection;
 pub use self::read::inspect_attribute_info_storage;
 pub use self::read::visit_dense_attribute_messages_from_source;

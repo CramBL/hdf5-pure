@@ -1,13 +1,18 @@
 use alloc::collections::BTreeSet;
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 
 use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
 use hdf5_pure_core::{
     Datatype, FormatError, MessageType, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
+use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
+use hdf5_pure_format::__private::BTreeV2CollectionRoot;
 use hdf5_pure_format::__private::BTreeV2Header;
+use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseAttrCreationOrder;
@@ -234,6 +239,249 @@ pub fn collect_dense_attribute_index_storage_extents(
         indexes,
         widths,
     )
+}
+
+/// Finds and decodes the attribute named `name` in compact or dense storage from resident bytes.
+///
+/// Checks compact attribute messages in `header` by name without decoding non-matching messages.
+/// When absent from compact storage and dense storage is present, searches the version 2 B-tree
+/// name index by hash and compares raw name bytes on hash matches, falling back to a full index
+/// scan when `name` contains the Unicode replacement character.
+///
+/// Borrows heap and index metadata from the resident image. Read-write access requires full
+/// direct-block checksum validation when reading a checksummed managed heap object.
+///
+/// # Errors
+///
+/// Returns [`FormatError`] if attribute-name inspection, Attribute Info parsing, dense index
+/// traversal, heap reading, shared-message resolution, or decoding the matched attribute fails.
+pub fn find_attribute_from_bytes(
+    source: StoredBytes<'_>,
+    access_mode: AccessMode,
+    header: &ObjectHeader,
+    widths: FormatWidths,
+    sohm: Option<&SohmTable>,
+    name: &str,
+) -> Result<Option<AttributeMessage>, FormatError> {
+    let resolver = StoredResolver::new(source, access_mode, widths, sohm);
+    if let Some(attr) = find_compact_attribute(header, widths, &resolver, name)? {
+        return Ok(Some(attr));
+    }
+    let Some(info) = find_attribute_info(header, widths.offsets)? else {
+        return Ok(None);
+    };
+    let Some(fh_addr) = info.fractal_heap_address() else {
+        return Ok(None);
+    };
+    let heap_source = HeapSource::resident(source);
+    let (fh, _) = fractal_heap::read_header_and_range_from_source(&heap_source, fh_addr, widths)?;
+    let btree_addr = info
+        .btree_name_index_address()
+        .ok_or(FormatError::UnexpectedEof {
+            expected: 1,
+            available: 0,
+        })?;
+    let btree_hdr = BTreeV2Header::parse_at(
+        source.metadata_frame().bytes(),
+        btree_addr.get().to_usize()?,
+        widths,
+    )?;
+    if btree_hdr.tree_type != BTREE_V2_ATTRIBUTE_NAME {
+        return Err(FormatError::InvalidBTreeNodeType(btree_hdr.tree_type));
+    }
+    let id_layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
+    let mut heap = HeapObjectReader::new(heap_source, &fh, fh_addr, access_mode, widths);
+    let btree_source = BTreeV2Source::resident(source);
+    let Some(attr_data) = search_dense_attribute_bytes(
+        &btree_source,
+        &btree_hdr,
+        widths.offsets,
+        fh.heap_id_length,
+        name,
+        |record| match record.target(&id_layout)? {
+            DenseAttributeTarget::Private(id) => heap.read(id.id()),
+            DenseAttributeTarget::Shared(id) => sohm::read_heap_message(
+                source,
+                access_mode,
+                sohm.ok_or(FormatError::UnsupportedSohmReference)?,
+                MessageType::ATTRIBUTE,
+                id.bytes(),
+                widths,
+            ),
+        },
+    )?
+    else {
+        return Ok(None);
+    };
+    decode_attribute(
+        BorrowedBody::exact_object(&attr_data),
+        AttributeContext::new(widths, &resolver),
+    )
+    .map(Some)
+}
+
+/// Finds and decodes the attribute named `name` in compact or dense storage through `source`.
+///
+/// Resolves heap, index, and shared-message addresses using the address map of `source`. Searches
+/// compact messages and the dense name index using the same rules as
+/// [`find_attribute_from_bytes`].
+///
+/// # Errors
+///
+/// Returns [`FormatError`] if reading from `source` or parsing the inspected metadata or matched
+/// attribute fails.
+pub fn find_attribute(
+    source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
+    access_mode: AccessMode,
+    header: &ObjectHeader,
+    sohm: Option<&SohmTable>,
+    name: &str,
+) -> Result<Option<AttributeMessage>, FormatError> {
+    let widths = source.widths();
+    let resolver = SourceResolver::new(source, access_mode, sohm);
+    if let Some(attr) = find_compact_attribute(header, widths, &resolver, name)? {
+        return Ok(Some(attr));
+    }
+    let Some(info) = find_attribute_info(header, widths.offsets)? else {
+        return Ok(None);
+    };
+    let Some(fh_addr) = info.fractal_heap_address() else {
+        return Ok(None);
+    };
+    let stored = source.stored();
+    let heap_source = HeapSource::new(&stored);
+    let (fh, _) = fractal_heap::read_header_and_range_from_source(&heap_source, fh_addr, widths)?;
+    let btree_addr = info
+        .btree_name_index_address()
+        .ok_or(FormatError::UnexpectedEof {
+            expected: 1,
+            available: 0,
+        })?;
+    let btree_hdr = BTreeV2Header::parse_from_source(&stored, btree_addr, widths)?;
+    if btree_hdr.tree_type != BTREE_V2_ATTRIBUTE_NAME {
+        return Err(FormatError::InvalidBTreeNodeType(btree_hdr.tree_type));
+    }
+    let id_layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
+    let mut heap = HeapObjectReader::new(heap_source, &fh, fh_addr, access_mode, widths);
+    let btree_source = BTreeV2Source::new(&stored);
+    let Some(attr_data) = search_dense_attribute_bytes(
+        &btree_source,
+        &btree_hdr,
+        widths.offsets,
+        fh.heap_id_length,
+        name,
+        |record| match record.target(&id_layout)? {
+            DenseAttributeTarget::Private(id) => heap.read(id.id()),
+            DenseAttributeTarget::Shared(id) => sohm::read_heap_message_from_source(
+                &stored,
+                access_mode,
+                sohm.ok_or(FormatError::UnsupportedSohmReference)?,
+                MessageType::ATTRIBUTE,
+                id.bytes(),
+                widths,
+            ),
+        },
+    )?
+    else {
+        return Ok(None);
+    };
+    decode_attribute(
+        BorrowedBody::exact_object(&attr_data),
+        AttributeContext::new(widths, &resolver),
+    )
+    .map(Some)
+}
+
+fn find_compact_attribute(
+    header: &ObjectHeader,
+    widths: FormatWidths,
+    resolver: &dyn SharedResolver,
+    name: &str,
+) -> Result<Option<AttributeMessage>, FormatError> {
+    for (msg, body) in header.message_bodies() {
+        if msg.msg_type != MessageType::ATTRIBUTE {
+            continue;
+        }
+        if msg.flags.is_shared() {
+            let resolved = resolver.resolve_body(body, widths, MessageType::ATTRIBUTE)?;
+            if attribute_matches_name(resolved.as_body().bytes(), name)? {
+                return decode_attribute(
+                    resolved.as_body(),
+                    AttributeContext::new(widths, resolver),
+                )
+                .map(Some);
+            }
+        } else if attribute_matches_name(body.bytes(), name)? {
+            return decode_attribute(body, AttributeContext::new(widths, resolver)).map(Some);
+        }
+    }
+    Ok(None)
+}
+
+fn attribute_matches_name(bytes: &[u8], target: &str) -> Result<bool, FormatError> {
+    if !target.contains(char::REPLACEMENT_CHARACTER) {
+        Ok(AttributeMessage::name_bytes(bytes)? == target.as_bytes())
+    } else {
+        Ok(AttributeMessage::parse_name(bytes)?.value() == target)
+    }
+}
+
+fn search_dense_attribute_bytes(
+    btree_source: &BTreeV2Source<'_, impl ReadAt<RelativeAddress> + ?Sized>,
+    btree_hdr: &BTreeV2Header,
+    offset_width: OffsetWidth,
+    heap_id_length: u16,
+    name: &str,
+    mut read_record: impl FnMut(DenseAttributeRecord<'_>) -> Result<Vec<u8>, FormatError>,
+) -> Result<Option<Vec<u8>>, FormatError> {
+    let layout = BTreeV2Layout::for_collection(btree_hdr, offset_width)?;
+    if matches!(
+        layout.collection_root(),
+        BTreeV2CollectionRoot::Empty | BTreeV2CollectionRoot::LegacyEmpty
+    ) {
+        return Ok(None);
+    }
+    if !name.contains(char::REPLACEMENT_CHARACTER) {
+        let wanted_hash = format::jenkins_lookup3(name.as_bytes());
+        let mut matched = None;
+        let found = btree_v2::search_btree_v2(btree_source, &layout, |raw_record| {
+            let record =
+                DenseAttributeRecord::parse(raw_record, BTREE_V2_ATTRIBUTE_NAME, heap_id_length)?;
+            let hash = record.name_hash().ok_or_else(|| {
+                FormatError::Internal(String::from(
+                    "a type 8 dense attribute record has no name hash",
+                ))
+            })?;
+            if hash != wanted_hash {
+                return Ok(hash.cmp(&wanted_hash));
+            }
+            let data = read_record(record)?;
+            let order = AttributeMessage::name_bytes(&data)?.cmp(name.as_bytes());
+            if order == Ordering::Equal {
+                matched = Some(data);
+            }
+            Ok(order)
+        })?;
+        if found.is_none() {
+            return Ok(None);
+        }
+        return matched.map(Some).ok_or_else(|| {
+            FormatError::Internal(String::from(
+                "a matching B-tree record has no attribute message",
+            ))
+        });
+    }
+    let records =
+        btree_v2::collect_btree_v2_records_from_source(btree_source, btree_hdr, offset_width)?;
+    for raw_record in &records {
+        let record =
+            DenseAttributeRecord::parse(&raw_record.data, BTREE_V2_ATTRIBUTE_NAME, heap_id_length)?;
+        let data = read_record(record)?;
+        if AttributeMessage::parse_name(&data)?.value() == name {
+            return Ok(Some(data));
+        }
+    }
+    Ok(None)
 }
 
 /// Reads compact and dense attributes, resolving their shared messages.

@@ -398,11 +398,49 @@ fn a_name_reads_out_of_a_message_whose_datatype_is_a_reference() {
         AttributeMessage::parse_name(&data).unwrap().into_value(),
         "shared_attr"
     );
+    assert_eq!(AttributeMessage::name_bytes(&data).unwrap(), b"shared_attr");
     assert_eq!(
         parse(&data),
         Err(FormatError::UnresolvedSharedMessage(
             MessageType::DATATYPE.to_u16()
         ))
+    );
+}
+
+#[rstest]
+#[case::version_1(AttributeVersion::One)]
+#[case::version_2(AttributeVersion::Two)]
+#[case::version_3(AttributeVersion::Three)]
+fn name_bytes_returns_raw_bytes_without_decoding_later_fields(#[case] version: AttributeVersion) {
+    let mut message = match version {
+        AttributeVersion::One => attribute::Attribute::new("xy", &[0xFF; 4], &[], &[]).build(),
+        AttributeVersion::Two => attribute::Attribute::new("xy", &[0xFF; 4], &[], &[])
+            .flags(attribute::Flags::NONE)
+            .build(),
+        AttributeVersion::Three => attribute::Attribute::new("xy", &[0xFF; 4], &[], &[])
+            .character_set(UTF8_NAME_CHARACTER_SET)
+            .build(),
+    };
+    let name_start = if version == AttributeVersion::Three {
+        V3_PREFIX_SIZE
+    } else {
+        V1_V2_PREFIX_SIZE
+    };
+    message[name_start..name_start + 2].copy_from_slice(&[0xFF, b'z']);
+    assert_eq!(
+        AttributeMessage::name_bytes(&message).unwrap(),
+        &[0xFF, b'z']
+    );
+    assert_eq!(
+        AttributeMessage::parse_name(&message).unwrap().into_value(),
+        "\u{FFFD}z"
+    );
+    assert_eq!(
+        AttributeMessage::name_bytes(&message[..name_start + 2]).unwrap_err(),
+        FormatError::UnexpectedEof {
+            expected: name_start + 3,
+            available: name_start + 2,
+        }
     );
 }
 

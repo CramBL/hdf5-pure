@@ -165,6 +165,7 @@ fn an_attribute_name_record_holds_its_heap_id_flags_creation_order_and_hash() {
     let record = DenseAttributeRecord::decode_frame(&data, context).unwrap();
     assert_eq!(record.flags(), MessageFlags::CONSTANT);
     assert_eq!(record.creation_order(), 0x0A0B);
+    assert_eq!(record.name_hash(), Some(0x1122_3344));
     assert_eq!(record.heap_id, &[1, 2, 3, 4, 5, 6, 7, 8]);
 }
 
@@ -188,6 +189,7 @@ fn an_attribute_creation_order_record_omits_the_hash() {
     let record = DenseAttributeRecord::decode_frame(&data, context).unwrap();
     assert_eq!(record.flags(), MessageFlags::NONE);
     assert_eq!(record.creation_order(), 7);
+    assert_eq!(record.name_hash(), None);
     assert_eq!(record.heap_id, &[9; 8]);
 }
 
