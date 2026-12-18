@@ -7779,30 +7779,36 @@ the same commit to replace it",
         })
     }
 
-    /// Reads unfiltered element bytes from a unit-stride region in row-major order.
+    /// Reads unfiltered element bytes from a region in row-major order.
     ///
     /// `region` converts into a [`Hyperslab`] with one axis selection per dataset dimension, such
     /// as a range array, a tuple of heterogeneous ranges, `()` for a rank-zero dataspace, or
-    /// [`Hyperslab::starting_at`] paired with [`Hyperslab::with_count`]. Every axis must be valid
-    /// and fit the current shape. The reader returns an empty vector for a zero count in any
-    /// dimension after checking every axis. For a scalar dataspace, pass `()` or an empty range
-    /// slice to read its single element. For a null dataspace, pass `()` or an empty range slice
-    /// to get an empty vector.
+    /// [`Hyperslab::starting_at`] paired with [`Hyperslab::with_count`] and
+    /// [`Hyperslab::with_stride`]. Every axis must be valid, have a positive stride, and fit the
+    /// current shape. The reader returns an empty vector for a zero count in any dimension after
+    /// checking every axis. For a scalar dataspace, pass `()` or an empty range slice to read its
+    /// single element. For a null dataspace, pass `()` or an empty range slice to get an empty
+    /// vector.
     ///
     /// The result is packed with the last dimension varying fastest. Contiguous reads fetch the
-    /// selected byte runs, and chunked reads decode intersecting chunks. For a region covering the
-    /// whole dataset, reads through [`read_raw`](Self::read_raw).
+    /// selected byte runs, and chunked reads decode only chunks intersecting the selected
+    /// coordinates. For a region covering the whole dataset, reads through
+    /// [`read_raw`](Self::read_raw).
     ///
     /// Variable-length string elements contain heap references. Use
     /// [`read_string_region`](Self::read_string_region) to read their text.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::RegionRankMismatch`] if the selection's axis count differs from the
-    /// dataset rank, [`FormatError::DatasetRankUnsupported`] if the dataset rank exceeds 32,
-    /// [`FormatError::InvalidRegionRange`] if an axis range is inverted or overflows [`u64`], and
-    /// [`FormatError::RegionOutOfBounds`] if an axis exceeds its current extent. Returns
-    /// [`FormatError::OffsetOverflow`] if byte arithmetic overflows, and
+    /// Returns [`FormatError::RegionRankMismatch`] if the start or count length differs from the
+    /// dataset rank, [`FormatError::RegionStrideRankMismatch`] if the stride length differs from
+    /// the dataset rank, and [`FormatError::DatasetRankUnsupported`] if the dataset rank exceeds
+    /// 32. Returns [`FormatError::InvalidRegionRange`] if an axis range is inverted or overflows
+    /// [`u64`], [`FormatError::ZeroRegionStride`] if an axis has a zero stride,
+    /// [`FormatError::RegionOutOfBounds`] if a range, unit-stride count, or start coordinate
+    /// exceeds its current extent, and [`FormatError::StridedRegionOutOfBounds`] if a nonempty
+    /// count-based axis with stride greater than 1 extends past its current extent or overflows
+    /// [`u64`]. Returns [`FormatError::OffsetOverflow`] if byte arithmetic overflows, and
     /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's
     /// buffer limit. These format errors are returned as [`Error::Format`].
     ///
@@ -8172,7 +8178,7 @@ the same commit to replace it",
         self.read_strings_from_raw(&raw, &datatype)
     }
 
-    /// Reads a unit-stride region of fixed-length or variable-length strings in row-major order.
+    /// Reads a region of fixed-length or variable-length strings in row-major order.
     ///
     /// Uses the selection rules of [`read_raw_region`](Self::read_raw_region). For variable-length
     /// strings, reads the text referenced by the selected elements.

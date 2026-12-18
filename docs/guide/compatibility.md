@@ -83,7 +83,8 @@ The tables cover file-format compatibility and HDF5 behavior. Unlisted features 
 | Whole dataset | ✅ | ✅ | Overwrites require the existing shape and datatype. |
 | Leading-dimension rows | ✅ | ❌ | Clamps to the current extent. |
 | Unit-stride multidimensional region | ✅ | ❌ | |
-| Strided or repeated-block selection | ❌ | ❌ | |
+| Strided multidimensional region | ✅ | ❌ | |
+| Repeated-block selection | ❌ | ❌ | |
 | Point selection | ❌ | ❌ | |
 
 ### Dataset extension

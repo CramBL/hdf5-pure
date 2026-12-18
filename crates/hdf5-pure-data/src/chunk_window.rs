@@ -39,7 +39,7 @@ mod tests {
     use core::num::NonZeroUsize;
 
     use hdf5_pure_core::Dataspace;
-    use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, FormatError};
+    use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, FormatError, Hyperslab};
     use hdf5_pure_format::__private::DataLayout;
 
     use super::ChunkWindow;
@@ -111,5 +111,26 @@ mod tests {
         let from_region = make_region_window(&[20, 20], &[10, 6], &[3, 7], &[2, 6]).unwrap();
         let from_ranges = ChunkWindow::from_axis_ranges([10..13, 6..13], &[2, 6]).unwrap();
         assert_eq!(from_region, from_ranges);
+    }
+
+    #[test]
+    fn from_region_uses_strided_bounding_box_for_chunk_window() {
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let dataspace = Dataspace::simple(vec![30, 30], None).unwrap();
+        let datatype = make_u8_type();
+        let spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
+        let geometry = ChunkedExtentGeometry::for_test(&[4, 5], &[30, 30], nz(1)).unwrap();
+
+        let slab = Hyperslab::starting_at(&[3, 4])
+            .with_count(&[3, 1])
+            .with_stride(&[10, u64::MAX]);
+        let region = ReadRegion::parse_hyperslab(spec, &slab).unwrap();
+        let from_region = super::from_region(&region, geometry).unwrap();
+        let expected = ChunkWindow::from_axis_ranges([3..24, 4..5], &[4, 5]).unwrap();
+        assert_eq!(from_region, expected);
     }
 }

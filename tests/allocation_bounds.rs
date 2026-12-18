@@ -785,6 +785,64 @@ fn hyperslab_and_multidimensional_read_region_allocate_nothing() {
     assert_eq!(byte_len_32d, 2);
     assert_eq!(measured.blocks, 0, "{measured}");
     assert_eq!(measured.bytes, 0, "{measured}");
+
+    let mut shape_32_strided = [1u64; 32];
+    shape_32_strided[0] = 6;
+    shape_32_strided[31] = 6;
+    let dataspace_32d_strided =
+        hdf5_pure::Dataspace::simple(shape_32_strided.to_vec(), None).unwrap();
+    let spec_32d_strided = RawReadSpec::parse(
+        &layout,
+        &dataspace_32d_strided,
+        &datatype,
+        None,
+        FillPattern::ZERO,
+    )
+    .unwrap();
+    let mut stride_32 = [1u64; 32];
+    stride_32[0] = 2;
+    stride_32[31] = 3;
+    let mut count_32_strided = [1u64; 32];
+    count_32_strided[0] = 3;
+    count_32_strided[31] = 2;
+
+    let ((strided_runs_3d, strided_runs_32d, strided_len_32d), strided_measured) =
+        allocation::measure("strided_hyperslab_and_read_region_inline", || {
+            let from_array = Hyperslab::new([0..8, 1..9, 0..10]).with_stride(&[2, 3, 2]);
+            let from_tuple = Hyperslab::new((0..8, 1..=8, 0..)).with_stride(&[2, 3, 2]);
+            let from_list = Hyperslab::starting_at(&[0, 1, 0])
+                .with_count(&[4, 3, 5])
+                .with_stride(&[2, 3, 2]);
+            let region_3d = ReadRegion::parse_hyperslab(spec_3d, &from_array).unwrap();
+            let _ = ReadRegion::parse_hyperslab(spec_3d, &from_tuple).unwrap();
+            let _ = ReadRegion::parse_hyperslab(spec_3d, &from_list).unwrap();
+            let mut runs = 0usize;
+            region_3d
+                .visit_runs(|_offset, _length| {
+                    runs += 1;
+                    Ok(())
+                })
+                .unwrap();
+
+            let slab_32 = Hyperslab::starting_at(&start_32)
+                .with_count(&count_32_strided)
+                .with_stride(&stride_32);
+            let region_32 = ReadRegion::parse_hyperslab(spec_32d_strided, &slab_32).unwrap();
+            let mut runs_32 = 0usize;
+            region_32
+                .visit_runs(|_offset, _length| {
+                    runs_32 += 1;
+                    Ok(())
+                })
+                .unwrap();
+            (runs, runs_32, region_32.byte_len())
+        });
+
+    assert_eq!(strided_runs_3d, 60);
+    assert_eq!(strided_runs_32d, 6);
+    assert_eq!(strided_len_32d, 6);
+    assert_eq!(strided_measured.blocks, 0, "{strided_measured}");
+    assert_eq!(strided_measured.bytes, 0, "{strided_measured}");
 }
 
 #[test]

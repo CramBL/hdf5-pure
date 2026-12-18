@@ -8,13 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `Hyperslab` represents unit-stride dataset region selections inline for up to 32 dimensions from
-  range arrays, slices, tuples, or start and count slices.
+- `Hyperslab` represents dataset region selections inline for up to 32 dimensions from range
+  arrays, slices, tuples, or start and count slices, with optional per-dimension strides
+  ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).
 - `Dataset::read_region` and the matching row-window method decode selected elements into any
   `H5Element` type from a `Hyperslab` or row range, checking bounds and datatype compatibility
-  without clamping.
-- `FormatError::InvalidRegionRange` reports an inverted or overflowing range in a dataset
-  region or row selection.
+  without clamping ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).
+- `FormatError::InvalidRegionRange` and the related stride error variants report invalid ranges,
+  zero strides, mismatched stride counts, and out-of-bounds strided regions in dataset selections
+  ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).
 - `CreationOrder` configures link creation-order tracking and indexing for new root and nested
   groups, numbering links in attachment order and leaving creation order untracked by default
   ([#1594](https://github.com/CramBL/hdf5-pure/pull/1594)).
@@ -144,9 +146,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Breaking:** `Dataset::read_raw_region` and the string region reader replace their `start` and
-  `count` slices with a `Hyperslab` selection, and region reads reject datasets with rank above 32.
+  `count` slices with a `Hyperslab` selection, and region reads reject datasets with rank above 32
+  ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).
 - **Breaking:** `Dataset::read_raw_rows` and the string row reader replace their clamped
-  `start_row` and `num_rows` parameters with a strict `RangeBounds<u64>` row range.
+  `start_row` and `num_rows` parameters with a strict `RangeBounds<u64>` row range
+  ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).
 - **Breaking:** `FileSpaceInfo` replaces its public fields with getters, and its page size and
   page-end metadata threshold become
   optional ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).

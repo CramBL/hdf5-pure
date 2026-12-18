@@ -51,28 +51,34 @@ impl Dataset {
         self.read_whole_decoded::<T, <T as StoredElement>::Decoder>()
     }
 
-    /// Reads a unit-stride region of the dataset as `T`, in row-major order.
+    /// Reads a region of the dataset as `T`, in row-major order.
     ///
     /// `region` converts into a [`Hyperslab`] with one axis selection per dataset dimension, such
     /// as a range array, a tuple of heterogeneous ranges, `()` for a rank-zero dataspace, or
-    /// [`Hyperslab::starting_at`] paired with [`Hyperslab::with_count`]. Every axis must be valid
-    /// and fit its current extent. The reader returns an empty vector when any axis has a zero
-    /// count or the dataspace is null, after checking every axis, layout consistency, and datatype
+    /// [`Hyperslab::starting_at`] paired with [`Hyperslab::with_count`] and
+    /// [`Hyperslab::with_stride`]. Every axis must be valid, have a positive stride, and fit its
+    /// current extent. The reader returns an empty vector when any axis has a zero count or the
+    /// dataspace is null, after checking every axis, layout consistency, and datatype
     /// compatibility.
     ///
     /// The reader decodes elements under the rules of [`read`](Self::read): numeric conversions
     /// can lose precision, and fixed byte arrays and [`FixedAscii`] require compatible datatypes
     /// and matching element widths. Contiguous reads fetch the selected byte runs, and chunked
-    /// reads decode intersecting chunks. For a selection covering complete leading-dimension rows,
-    /// the reader streams in bounded row windows when stored and decoded element widths match.
+    /// reads decode only chunks intersecting the selected coordinates. For a unit-stride selection
+    /// covering complete leading-dimension rows, the reader streams in bounded row windows when
+    /// stored and decoded element widths match.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::RegionRankMismatch`] if the selection's axis count differs from the
-    /// dataset rank, [`FormatError::DatasetRankUnsupported`] if the dataset rank exceeds 32,
-    /// [`FormatError::InvalidRegionRange`] if an axis range is inverted or overflows [`u64`], and
-    /// [`FormatError::RegionOutOfBounds`] if an axis exceeds its current extent. Returns
-    /// [`FormatError::OffsetOverflow`] if byte arithmetic overflows,
+    /// Returns [`FormatError::RegionRankMismatch`] if the start or count length differs from the
+    /// dataset rank, [`FormatError::RegionStrideRankMismatch`] if the stride length differs from
+    /// the dataset rank, and [`FormatError::DatasetRankUnsupported`] if the dataset rank exceeds
+    /// 32. Returns [`FormatError::InvalidRegionRange`] if an axis range is inverted or overflows
+    /// [`u64`], [`FormatError::ZeroRegionStride`] if an axis has a zero stride,
+    /// [`FormatError::RegionOutOfBounds`] if a range, unit-stride count, or start coordinate
+    /// exceeds its current extent, and [`FormatError::StridedRegionOutOfBounds`] if a nonempty
+    /// count-based axis with stride greater than 1 extends past its current extent or overflows
+    /// [`u64`]. Returns [`FormatError::OffsetOverflow`] if byte arithmetic overflows,
     /// [`FormatError::ValueTooLargeForPlatform`] if the raw selection exceeds the platform's
     /// buffer limit, and [`FormatError::AllocationFailed`] if a windowed read cannot reserve the
     /// output vector. Returns [`Error::Format`] if the stored datatype is unsupported for `T`,
@@ -103,6 +109,10 @@ impl Dataset {
     /// assert_eq!(
     ///     dataset.read_region::<f64>(Hyperslab::starting_at(&[1, 1]).with_count(&[2, 2]))?,
     ///     [5.0, 6.0, 9.0, 10.0],
+    /// );
+    /// assert_eq!(
+    ///     dataset.read_region::<f64>(Hyperslab::new([0..3, 0..4]).with_stride(&[2, 2]))?,
+    ///     [0.0, 2.0, 8.0, 10.0],
     /// );
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```

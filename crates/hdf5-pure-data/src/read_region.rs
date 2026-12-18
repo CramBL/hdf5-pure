@@ -1,6 +1,6 @@
-//! Checked unit-stride dataset selections and their byte geometry.
+//! Checked dataset region selections and their byte geometry.
 
-use core::num::NonZeroUsize;
+use core::num::{NonZeroU64, NonZeroUsize};
 use core::ops::{Bound, RangeBounds};
 
 use hdf5_pure_core::__private as core_private;
@@ -66,11 +66,15 @@ impl<'a> ReadRegion<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::RegionRankMismatch`] if the selection's axis count differs from the
-    /// dataset rank, [`FormatError::DatasetRankUnsupported`] if the rank exceeds 32,
-    /// [`FormatError::InvalidRegionRange`] if an axis range is inverted or overflows [`u64`], and
-    /// [`FormatError::RegionOutOfBounds`] if an axis exceeds its current extent. Returns
-    /// [`FormatError::OffsetOverflow`] if a byte stride overflows, and
+    /// Returns [`FormatError::RegionRankMismatch`] if the start or count length differs from the
+    /// dataset rank, [`FormatError::RegionStrideRankMismatch`] if the stride length differs from
+    /// the dataset rank, and [`FormatError::DatasetRankUnsupported`] if the rank exceeds 32.
+    /// Returns [`FormatError::InvalidRegionRange`] if an axis range is inverted or overflows
+    /// [`u64`], [`FormatError::ZeroRegionStride`] if an axis has a zero stride,
+    /// [`FormatError::RegionOutOfBounds`] if a range, unit-stride count, or start coordinate
+    /// exceeds its current extent, and [`FormatError::StridedRegionOutOfBounds`] if a nonempty
+    /// count-based axis with stride greater than 1 extends past its current extent or overflows
+    /// [`u64`]. Returns [`FormatError::OffsetOverflow`] if a byte stride overflows, and
     /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's buffer
     /// limit. Returns errors from reading the datatype's element size.
     pub fn parse_hyperslab(
@@ -90,13 +94,19 @@ impl<'a> ReadRegion<'a> {
                 selection: Selection::Empty,
             });
         }
-        if resolved_axes.iter().skip(1).all(|axis| axis.start() == 0)
-            && resolved_axes
-                .iter()
-                .skip(1)
-                .map(|axis| axis.count())
-                .eq(dimensions.iter().skip(1).copied())
-        {
+        let leading_unit_stride = resolved_axes
+            .first()
+            .is_none_or(|axis| axis.count() <= 1 || axis.stride().get() == 1);
+        let full_trailing = resolved_axes
+            .iter()
+            .skip(1)
+            .zip(dimensions.iter().skip(1))
+            .all(|(axis, &extent)| {
+                axis.start() == 0
+                    && axis.count() == extent
+                    && (axis.count() <= 1 || axis.stride().get() == 1)
+            });
+        if leading_unit_stride && full_trailing {
             return Self::rows_checked(
                 spec,
                 element_size,
@@ -256,6 +266,7 @@ impl<'a> ReadRegion<'a> {
                     start,
                     end: start + count,
                     count,
+                    stride: NonZeroU64::MIN,
                     input_stride: stride,
                     output_element_stride: element_stride,
                 })
@@ -290,7 +301,11 @@ impl<'a> ReadRegion<'a> {
                 .as_slice()
                 .iter()
                 .zip(self.spec.dataspace().dimensions())
-                .all(|(axis, &extent)| axis.start == 0 && axis.count == extent),
+                .all(|(axis, &extent)| {
+                    axis.start == 0
+                        && axis.count == extent
+                        && (axis.count <= 1 || axis.stride.get() == 1)
+                }),
             Selection::Rows(rows) => {
                 rows.start == 0
                     && rows.end
@@ -347,7 +362,7 @@ impl<'a> ReadRegion<'a> {
                 .zip(offsets)
                 .zip(dimensions)
                 .all(|((axis, &offset), &dimension)| {
-                    offset < axis.end && offset.saturating_add(dimension) > axis.start
+                    axis.intersect_chunk(offset, dimension).is_some()
                 })
     }
 
@@ -374,7 +389,8 @@ impl<'a> ReadRegion<'a> {
         let mut split = axes.len();
         let mut run_len = self.element_size.get().to_u64();
         while let Some(axis) = split.checked_sub(1).and_then(|i| axes.get(i)) {
-            if axis.input_stride != run_len {
+            let step = data_geometry::checked_mul_u64(axis.input_stride, axis.stride.get())?;
+            if step != run_len {
                 break;
             }
             run_len = data_geometry::checked_mul_u64(run_len, axis.count)?;
@@ -399,13 +415,14 @@ impl<'a> ReadRegion<'a> {
             visit(offset, run_len)?;
             let mut advanced = false;
             for (coordinate, axis) in coordinates.iter_mut().zip(axes.iter()).rev() {
+                let step = data_geometry::checked_mul_u64(axis.input_stride, axis.stride.get())?;
                 *coordinate += 1;
                 if *coordinate < axis.count {
-                    offset = data_geometry::checked_add_u64(offset, axis.input_stride)?;
+                    offset = data_geometry::checked_add_u64(offset, step)?;
                     advanced = true;
                     break;
                 }
-                offset -= data_geometry::checked_mul_u64(*coordinate - 1, axis.input_stride)?;
+                offset -= data_geometry::checked_mul_u64(*coordinate - 1, step)?;
                 *coordinate = 0;
             }
             if !advanced {
@@ -443,10 +460,22 @@ impl InlineAxes {
         }
         let mut axes = [RegionAxis::ZERO; MAX_HYPERSLAB_RANK];
         for (slot, axis) in axes.iter_mut().zip(resolved) {
+            let count = axis.count();
+            let stride = if count <= 1 {
+                NonZeroU64::MIN
+            } else {
+                axis.stride()
+            };
+            let end = if count == 0 {
+                axis.start()
+            } else {
+                axis.start() + (count - 1) * stride.get() + 1
+            };
             *slot = RegionAxis {
                 start: axis.start(),
-                end: axis.start() + axis.count(),
-                count: axis.count(),
+                end,
+                count,
+                stride,
                 input_stride: 0,
                 output_element_stride: 0,
             };
@@ -492,12 +521,14 @@ impl RowRegion {
     }
 }
 
-/// Checked coordinates, input byte stride, and output element stride for one selected dimension.
+/// Checked coordinates, selection stride, input byte stride, and output element stride for one
+/// selected dimension.
 #[derive(Clone, Copy)]
 pub(crate) struct RegionAxis {
     start: u64,
     end: u64,
     count: u64,
+    stride: NonZeroU64,
     input_stride: u64,
     output_element_stride: usize,
 }
@@ -508,7 +539,7 @@ impl RegionAxis {
         self.start
     }
 
-    /// Returns the exclusive ending coordinate along this dimension.
+    /// Returns the exclusive upper bound of the selected coordinates along this dimension.
     pub(crate) fn end(&self) -> u64 {
         self.end
     }
@@ -518,18 +549,66 @@ impl RegionAxis {
         self.count
     }
 
+    /// Returns the positive element step along this dimension.
+    pub(crate) fn stride(&self) -> NonZeroU64 {
+        self.stride
+    }
+
     /// Returns the element stride along this dimension in the output buffer.
     pub(crate) fn output_element_stride(&self) -> usize {
         self.output_element_stride
+    }
+
+    /// Returns the selected coordinates falling within the chunk interval `[offset, offset + edge)`.
+    ///
+    /// Returns `None` if the selection does not intersect that interval. Saturates
+    /// `offset + edge` at [`u64::MAX`].
+    pub(crate) fn intersect_chunk(&self, offset: u64, edge: u64) -> Option<AxisIntersection> {
+        let chunk_end = offset.saturating_add(edge);
+        if chunk_end <= self.start || offset >= self.end {
+            return None;
+        }
+        let stride = self.stride.get();
+        let first_output_index = if offset <= self.start {
+            0
+        } else {
+            (offset - self.start).div_ceil(stride)
+        };
+        if first_output_index >= self.count {
+            return None;
+        }
+        let first_coord = self.start + first_output_index * stride;
+        if first_coord >= chunk_end {
+            return None;
+        }
+        let upper = chunk_end.min(self.end);
+        let count = (upper - first_coord).div_ceil(stride);
+        Some(AxisIntersection {
+            first_coord,
+            first_output_index,
+            count,
+        })
     }
 
     const ZERO: Self = Self {
         start: 0,
         end: 0,
         count: 0,
+        stride: NonZeroU64::MIN,
         input_stride: 0,
         output_element_stride: 0,
     };
+}
+
+/// Selected coordinates along one dimension that fall within a single chunk.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct AxisIntersection {
+    /// Dataset coordinate of the first selected element inside the chunk.
+    pub(crate) first_coord: u64,
+    /// Zero-based index of that element along this dimension in the selection output.
+    pub(crate) first_output_index: u64,
+    /// Number of selected elements inside the chunk along this dimension.
+    pub(crate) count: u64,
 }
 
 fn row_extent(dataspace: &Dataspace) -> u64 {
@@ -819,5 +898,69 @@ mod tests {
                 extent: 0,
             })
         );
+    }
+
+    #[test]
+    fn strided_regions_visit_runs_report_overlap_and_detect_whole_coverage() {
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let datatype = make_u8_type();
+
+        let space_2d = Dataspace::simple(vec![6, 5], None).unwrap();
+        let spec_2d =
+            RawReadSpec::parse(&layout, &space_2d, &datatype, None, FillPattern::ZERO).unwrap();
+
+        let strided_rows = Hyperslab::new([0..6, 0..5]).with_stride(&[2, 1]);
+        let row_region = ReadRegion::parse_hyperslab(spec_2d, &strided_rows).unwrap();
+        assert!(row_region.row_span().is_none());
+        assert!(!row_region.is_whole());
+        assert_eq!(row_region.byte_len(), 15);
+        assert_eq!(row_region.end_offset().unwrap(), 25);
+        let mut runs = Vec::new();
+        row_region
+            .visit_runs(|offset, length| {
+                runs.push((offset, length));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(runs, [(0, 5), (10, 5), (20, 5)]);
+
+        let strided_2d = Hyperslab::starting_at(&[1, 1])
+            .with_count(&[2, 2])
+            .with_stride(&[3, 2]);
+        let sub_region = ReadRegion::parse_hyperslab(spec_2d, &strided_2d).unwrap();
+        assert!(!sub_region.is_whole());
+        assert_eq!(sub_region.byte_len(), 4);
+        assert_eq!(sub_region.end_offset().unwrap(), 24);
+        runs.clear();
+        sub_region
+            .visit_runs(|offset, length| {
+                runs.push((offset, length));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(runs, [(6, 1), (8, 1), (21, 1), (23, 1)]);
+        assert!(sub_region.overlaps(&[0, 0], &[2, 2]));
+        assert!(!sub_region.overlaps(&[2, 0], &[2, 5]));
+        assert!(sub_region.overlaps(&[4, 2], &[2, 2]));
+
+        let single_row_space = Dataspace::simple(vec![1, 4], None).unwrap();
+        let single_row_spec = RawReadSpec::parse(
+            &layout,
+            &single_row_space,
+            &datatype,
+            None,
+            FillPattern::ZERO,
+        )
+        .unwrap();
+        let single_row_huge_stride = Hyperslab::starting_at(&[0, 0])
+            .with_count(&[1, 4])
+            .with_stride(&[u64::MAX, 1]);
+        let whole_region =
+            ReadRegion::parse_hyperslab(single_row_spec, &single_row_huge_stride).unwrap();
+        assert!(whole_region.is_whole());
+        assert_eq!(whole_region.row_span(), Some((0, 1)));
     }
 }
