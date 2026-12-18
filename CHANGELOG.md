@@ -319,6 +319,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `FileBuilder::finish` and related file-writing methods emitting duplicate link names in
+  compact groups ([#1593](https://github.com/CramBL/hdf5-pure/pull/1593)).
+- Fixed `StagedGroup::create_group` and related staged-group creation methods accepting relative
+  paths without a link name, such as `""` or `"."`, and running nested builder callbacks on paths
+  without a link name ([#1593](https://github.com/CramBL/hdf5-pure/pull/1593)).
+- Fixed `Group::datasets` and related group listings, path lookups, and group deletions failing
+  when a group contains a user-defined link. Listings skip user-defined links and lookups report
+  them as missing ([#1593](https://github.com/CramBL/hdf5-pure/pull/1593)).
 - Fixed an editing session under an upper bound of `LibVer::V18` writing 1.10 content when it
   copied a version 4 layout message or replaced a version 1 chunk B-tree
   ([#1588](https://github.com/CramBL/hdf5-pure/pull/1588)).

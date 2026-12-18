@@ -2257,6 +2257,10 @@ impl DatasetBuilderExt for DatasetBuilder {
 
 /// Builder for HDF5 groups.
 ///
+/// Link names within a group must be unique across datasets, subgroups, and committed datatypes.
+/// The file writer returns [`FormatError::DuplicateLinkName`] when producing output if two
+/// children in the same group share a name.
+///
 /// Datasets, subgroups, and attributes can be added in any order before
 /// calling [`GroupBuilder::finish`]. A caller can therefore set an attribute
 /// that depends on the group's children, such as a MATLAB struct whose
@@ -2340,7 +2344,8 @@ impl GroupBuilder {
     /// its data, shape, and attributes.
     ///
     /// `name` is one link name: not empty, not `.`, and holding no `/`. The write reports
-    /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path.
+    /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
+    /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
     pub fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {
         self.datasets.push(DatasetBuilder::new(name));
         self.datasets.last_mut().unwrap()
@@ -2351,7 +2356,8 @@ impl GroupBuilder {
     /// [`add_group`](Self::add_group).
     ///
     /// `name` is one link name: not empty, not `.`, and holding no `/`. The write reports
-    /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path.
+    /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
+    /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
     pub fn create_group(&mut self, name: &str) -> GroupBuilder {
         GroupBuilder::new(name)
     }
@@ -2362,7 +2368,8 @@ impl GroupBuilder {
     /// `configure` succeeds. The writer attaches the group under `name`, including when the
     /// callback replaces the builder. If `configure` returns an error or panics, the writer leaves
     /// this group's staged subgroups unchanged.
-    /// The writer checks staged datasets and attributes when writing the file.
+    /// The writer checks link-name uniqueness, staged datasets, and attributes when writing the
+    /// file.
     ///
     /// # Errors
     ///
@@ -2398,7 +2405,10 @@ impl GroupBuilder {
         Ok(())
     }
 
-    /// Add a finished sub-group to this group.
+    /// Attaches a finished subgroup to this group.
+    ///
+    /// When producing output, the writer returns [`FormatError::DuplicateLinkName`] if another
+    /// child in this group has the same name.
     pub fn add_group(&mut self, group: FinishedGroup) {
         self.sub_groups.push(group);
     }
@@ -2427,7 +2437,8 @@ impl GroupBuilder {
     /// The path they use is this group's path joined with `name`.
     ///
     /// `name` is one link name: not empty, not `.`, and holding no `/`. The write reports
-    /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path.
+    /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
+    /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
     pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
         self.committed.push(CommittedDatatype {
             name: name.to_string(),
@@ -2435,7 +2446,8 @@ impl GroupBuilder {
         });
     }
 
-    /// Consume the builder, returning a FinishedGroup to add to FileWriter.
+    /// Consumes this builder and returns a [`FinishedGroup`] to attach to a parent group or
+    /// [`FileBuilder`](crate::FileBuilder).
     pub fn finish(self) -> FinishedGroup {
         let Self {
             name,

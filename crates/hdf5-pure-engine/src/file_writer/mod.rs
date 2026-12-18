@@ -1,6 +1,6 @@
 //! HDF5 file creation with compact or dense group links and attributes.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -1026,9 +1026,11 @@ impl FileWriter {
     ///
     /// # Errors
     ///
-    /// Returns [`EmissionError::Format`] if planning or serialization fails, including capacity
-    /// errors from [`ByteWriter::reserve`]. Returns [`EmissionError::Writer`] with the original output
-    /// error if a write fails. Either kind of failure can leave partially written output.
+    /// Returns [`EmissionError::Format`] if planning or serialization fails, including
+    /// [`FormatError::DuplicateLinkName`] if two children in the same group share a name or
+    /// capacity errors from [`ByteWriter::reserve`]. Returns [`EmissionError::Writer`] with the
+    /// original output error if a write fails. Either kind of failure can leave partially written
+    /// output.
     pub fn finish_to_writer<W: ByteWriter>(
         self,
         writer: &mut W,
@@ -1214,6 +1216,17 @@ impl FileWriter {
                     widths, sg, all_ds, groups, committed, grp_vl, ds_vl, attr_heap,
                 )?);
             }
+            require_unique_link_names(
+                ds_idx
+                    .iter()
+                    .map(|&index| all_ds[index].name.as_str())
+                    .chain(
+                        committed_idx
+                            .iter()
+                            .map(|&index| committed[index].name.as_str()),
+                    )
+                    .chain(sub_grp_idx.iter().map(|&index| groups[index].name.as_str())),
+            )?;
             let gi = groups.len();
             groups.push(GrpFlat {
                 name,
@@ -1259,6 +1272,22 @@ impl FileWriter {
                 &mut attr_heap,
             )?);
         }
+
+        require_unique_link_names(
+            root_ds_indices
+                .iter()
+                .map(|&index| all_ds[index].name.as_str())
+                .chain(
+                    root_committed_indices
+                        .iter()
+                        .map(|&index| committed[index].name.as_str()),
+                )
+                .chain(
+                    root_group_indices
+                        .iter()
+                        .map(|&index| groups[index].name.as_str()),
+                ),
+        )?;
 
         /// Points the references of each attribute of `patches` at its strings in the shared
         /// collections at `addresses`.
@@ -3015,6 +3044,31 @@ fn file_space_extension_oh(
         0,
     )?;
     oh.serialize()
+}
+
+fn require_unique_link_names<'a>(
+    names: impl IntoIterator<Item = &'a str>,
+) -> Result<(), FormatError> {
+    let mut names = names.into_iter();
+    let Some(first) = names.next() else {
+        return Ok(());
+    };
+    let Some(second) = names.next() else {
+        return Ok(());
+    };
+    if first == second {
+        return Err(FormatError::DuplicateLinkName(second.to_string()));
+    }
+    let Some(third) = names.next() else {
+        return Ok(());
+    };
+    let mut seen = BTreeSet::from([first, second]);
+    for name in core::iter::once(third).chain(names) {
+        if !seen.insert(name) {
+            return Err(FormatError::DuplicateLinkName(name.to_string()));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
