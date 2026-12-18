@@ -142,12 +142,12 @@ impl LinkMessage {
     /// Returns a borrowed hard-link name and its defined address for discovery.
     ///
     /// The caller can check the returned name bytes for component syntax. Returns [`None`]
-    /// for a soft or external link after reading through its name.
+    /// for a soft, external, or user-defined link after reading through its name.
     ///
     /// # Errors
     ///
     /// Propagates prefix errors from [`Self::name_bytes`]. Returns
-    /// [`FormatError::InvalidLinkType`] for any kind other than hard, soft, or external,
+    /// [`FormatError::InvalidLinkType`] for a reserved link kind,
     /// [`FormatError::UnexpectedEof`] for a truncated hard address, or
     /// [`FormatError::DefinedAddressIsUndefined`] for the undefined address at `offset_width`.
     pub fn discover_hard_link(
@@ -159,14 +159,14 @@ impl LinkMessage {
 
     /// Returns the object header address of the hard link named `name`.
     ///
-    /// Returns [`None`] when the name differs. For a matching soft or external link, checks
-    /// the name component and returns [`None`] before reading its target.
+    /// Returns [`None`] when the name differs. For a matching soft, external, or user-defined
+    /// link, checks the name component and returns [`None`] before reading its target.
     ///
     /// # Errors
     ///
     /// Propagates prefix errors from [`Self::name_bytes`]. For a matching name, returns
-    /// the errors of [`Self::hard_link_address_range`] for an invalid kind, name component,
-    /// or hard address.
+    /// the errors of [`Self::hard_link_address_range`] for a reserved kind, invalid name
+    /// component, or invalid hard address.
     pub fn hard_link_address_if_named(
         data: &[u8],
         offset_width: OffsetWidth,
@@ -195,31 +195,24 @@ impl LinkMessage {
         offset_width: OffsetWidth,
         name: &str,
     ) -> Result<Option<LinkTarget>, FormatError> {
-        let prefix = LinkPrefix::parse(data)?;
-        if !name_matches(prefix.name, name) {
-            return Ok(None);
-        }
-        Ok(Some(
-            prefix
-                .target_view(offset_width)?
-                .to_text()
-                .map_err(LinkProjectionError::into_format)?,
-        ))
+        LinkMessageView::target_if_named(data, offset_width, name)?
+            .map(|target| target.to_text().map_err(LinkProjectionError::into_format))
+            .transpose()
     }
 
-    /// Returns the byte range of the object header address in the Link message `data`, or `None`
-    /// for a soft or an external link.
+    /// Returns the byte range of the object header address in the Link message `data`, or [`None`]
+    /// for a soft, external, or user-defined link.
     ///
     /// A caller that points a hard link at another object in place writes the new address over
-    /// this range. For soft and external links, checks the name and returns [`None`] before
-    /// reading the target.
+    /// this range. For soft, external, and user-defined links, checks the name and returns
+    /// [`None`] before reading the target.
     ///
     /// # Errors
     ///
     /// Propagates prefix errors from [`Self::name_bytes`]. Returns [`FormatError::InvalidLinkType`]
-    /// for any kind other than hard, soft, or external, [`FormatError::InvalidLinkNameBytes`] for
-    /// an invalid name component, [`FormatError::UnexpectedEof`] for a truncated hard address,
-    /// or [`FormatError::DefinedAddressIsUndefined`] for the undefined address at `offset_width`.
+    /// for a reserved link kind, [`FormatError::InvalidLinkNameBytes`] for an invalid name
+    /// component, [`FormatError::UnexpectedEof`] for a truncated hard address, or
+    /// [`FormatError::DefinedAddressIsUndefined`] for the undefined address at `offset_width`.
     pub fn hard_link_address_range(
         data: &[u8],
         offset_width: OffsetWidth,
@@ -342,7 +335,27 @@ fn into_lossy_string(bytes: Vec<u8>) -> String {
         .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
-impl LinkMessageView<'_> {
+impl<'a> LinkMessageView<'a> {
+    /// Returns the borrowed target of the link named `name`, or [`None`] for another name.
+    ///
+    /// Compares `name` against the stored name bytes before reading the target.
+    ///
+    /// # Errors
+    ///
+    /// Propagates prefix errors from [`LinkMessage::name_bytes`]. For a matching name, returns
+    /// the kind, name, and target errors of [`Self::parse_prefix`].
+    pub fn target_if_named(
+        data: &'a [u8],
+        offset_width: OffsetWidth,
+        name: &str,
+    ) -> Result<Option<LinkTargetView<'a>>, FormatError> {
+        let prefix = LinkPrefix::parse(data)?;
+        if !name_matches(prefix.name, name) {
+            return Ok(None);
+        }
+        prefix.target_view(offset_width).map(Some)
+    }
+
     /// Converts a supported target and the name to an owned text-oriented link.
     ///
     /// Uses ASCII when the message omits its character-set field. Replaces invalid UTF-8 in

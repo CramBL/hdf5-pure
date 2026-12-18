@@ -17,7 +17,9 @@ use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapIdLayout;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessage;
+use hdf5_pure_format::__private::LinkMessageView;
 use hdf5_pure_format::__private::LinkTarget;
+use hdf5_pure_format::__private::LinkTargetView;
 use hdf5_pure_format::__private::MessageFilter;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::ObjectHeader;
@@ -41,7 +43,7 @@ pub enum ResolveError {
     Format(FormatError),
     /// The root-relative path of an intermediate object that is not a group.
     NotAGroup(String),
-    /// The root-relative path through the first missing component.
+    /// The root-relative path through the first missing component or user-defined link.
     NotFound(String),
 }
 
@@ -122,10 +124,11 @@ pub fn resolve_read_path_any(
 ///
 /// # Errors
 ///
-/// Returns [`ResolveError::NotFound`] for a missing component and [`ResolveError::NotAGroup`]
-/// for an intermediate non-group object. Returns [`FormatError::DanglingSoftLink`] for a
-/// missing target component, [`FormatError::SoftLinkTraversalLimit`] on exceeding the
-/// traversal limit, and [`FormatError::ExternalLinkUnsupported`] for an external link.
+/// Returns [`ResolveError::NotFound`] for a missing component or a user-defined link, and
+/// [`ResolveError::NotAGroup`] for an intermediate non-group object. Returns
+/// [`FormatError::DanglingSoftLink`] for a missing target component,
+/// [`FormatError::SoftLinkTraversalLimit`] on exceeding the traversal limit, and
+/// [`FormatError::ExternalLinkUnsupported`] for an external link.
 /// Returns errors from `lookup` for malformed group metadata or link targets.
 pub fn resolve_link_path(
     root: u64,
@@ -200,7 +203,7 @@ impl<F: FnMut(u64, LinkName<'_>) -> Result<ChildLookup, FormatError>> LinkResolv
                     }
                     .into());
                 }
-                ChildLookup::Absent => {
+                ChildLookup::Absent | ChildLookup::Found(ChildTarget::UserDefined) => {
                     return Err(ResolveError::NotFound(
                         base.join_path(&path.prefix(walked + 1)).to_string(),
                     ));
@@ -314,7 +317,8 @@ fn resolve_compact_entries(
 pub enum GroupEntryProjection {
     /// Reads hard addresses and converts their names with replacement for invalid UTF-8.
     Discovery,
-    /// Parses each complete message and converts link names and supported targets to text.
+    /// Parses each complete message, checks soft-link UTF-8, skips non-hard links, and converts
+    /// hard-link names with replacement for invalid UTF-8.
     Text,
 }
 
@@ -332,17 +336,22 @@ impl GroupEntryProjection {
                 },
             ),
             Self::Text => {
-                let link = LinkMessage::parse(data, offsets)?;
-                let LinkTarget::Hard {
-                    object_header_address,
-                } = link.link_target
-                else {
-                    return Ok(None);
-                };
-                Some(GroupEntry {
-                    name: link.name,
-                    object_header_address,
-                })
+                let view = LinkMessageView::parse_prefix(data, offsets)?;
+                match view.target() {
+                    LinkTargetView::Hard {
+                        object_header_address,
+                        ..
+                    } => Some(GroupEntry {
+                        name: String::from_utf8_lossy(view.name_bytes()).into_owned(),
+                        object_header_address,
+                    }),
+                    LinkTargetView::Soft { target_path } => {
+                        core::str::from_utf8(target_path)
+                            .map_err(|source| FormatError::InvalidSoftLinkEncoding { source })?;
+                        None
+                    }
+                    LinkTargetView::External { .. } | LinkTargetView::UserDefined { .. } => None,
+                }
             }
         })
     }
@@ -370,31 +379,28 @@ impl ChildLookup {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the sum of the stored address and effective base
     /// exceeds [`u64::MAX`], and [`FormatError::InvalidSoftLinkTarget`] for an invalid soft target.
-    fn of(addresses: AddressMap, target: Option<LinkTarget>) -> Result<Self, FormatError> {
+    fn of(addresses: AddressMap, target: Option<NamedLinkTarget>) -> Result<Self, FormatError> {
         Ok(match target {
-            Some(LinkTarget::Hard {
-                object_header_address,
-            }) => ChildLookup::Found(ChildTarget::Hard(
-                addresses.to_physical(object_header_address)?,
-            )),
-            Some(LinkTarget::Indirect(target)) => match *target {
-                SymbolicLinkTarget::Soft { target_path } => {
-                    ChildLookup::Found(ChildTarget::Soft(SoftLinkPath::parse(&target_path)?))
-                }
-                SymbolicLinkTarget::External {
-                    filename,
-                    object_path,
-                } => ChildLookup::Found(ChildTarget::External {
-                    filename,
-                    object_path,
-                }),
-            },
+            Some(NamedLinkTarget::Hard(object_header_address)) => ChildLookup::Found(
+                ChildTarget::Hard(addresses.to_physical(object_header_address)?),
+            ),
+            Some(NamedLinkTarget::Soft(target_path)) => {
+                ChildLookup::Found(ChildTarget::Soft(SoftLinkPath::parse(&target_path)?))
+            }
+            Some(NamedLinkTarget::External {
+                filename,
+                object_path,
+            }) => ChildLookup::Found(ChildTarget::External {
+                filename,
+                object_path,
+            }),
+            Some(NamedLinkTarget::UserDefined) => ChildLookup::Found(ChildTarget::UserDefined),
             None => ChildLookup::Absent,
         })
     }
 }
 
-/// A link target with a resolved hard address or a parsed soft path.
+/// The target of a looked-up link.
 #[derive(Debug)]
 pub enum ChildTarget {
     /// A file name and object path in another file.
@@ -406,6 +412,40 @@ pub enum ChildTarget {
     Hard(PhysicalAddress),
     /// A path resolved from its containing group or the root group.
     Soft(SoftLinkPath),
+    /// An application-defined link whose payload is not interpreted.
+    UserDefined,
+}
+
+/// A link target read from a group before resolving hard addresses or parsing soft paths.
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum NamedLinkTarget {
+    External {
+        filename: String,
+        object_path: String,
+    },
+    Hard(RelativeAddress),
+    Soft(String),
+    UserDefined,
+}
+
+impl From<LinkTarget> for NamedLinkTarget {
+    fn from(target: LinkTarget) -> Self {
+        match target {
+            LinkTarget::Hard {
+                object_header_address,
+            } => Self::Hard(object_header_address),
+            LinkTarget::Indirect(target) => match *target {
+                SymbolicLinkTarget::Soft { target_path } => Self::Soft(target_path),
+                SymbolicLinkTarget::External {
+                    filename,
+                    object_path,
+                } => Self::External {
+                    filename,
+                    object_path,
+                },
+            },
+        }
+    }
 }
 
 /// Returns the parsed target of the child named `name` in the resident image.
@@ -561,18 +601,20 @@ pub(super) fn filtered_is_group(header: &ObjectHeader, saw_link: bool) -> bool {
 ///
 /// # Errors
 ///
-/// Returns the errors of [`LinkMessage::target_if_named`].
+/// Returns the errors of [`LinkMessageView::target_if_named`], and
+/// [`FormatError::InvalidSoftLinkEncoding`] for a matching soft link whose target path is not
+/// valid UTF-8.
 pub(super) fn scan_compact_links(
     object_header: &ObjectHeader,
     offset_width: OffsetWidth,
     name: LinkName<'_>,
-) -> Result<Option<LinkTarget>, FormatError> {
+) -> Result<Option<NamedLinkTarget>, FormatError> {
     let mut found = None;
     for msg in &object_header.messages {
         if msg.msg_type != MessageType::LINK {
             continue;
         }
-        let target = LinkMessage::target_if_named(&msg.data, offset_width, name.as_str())?;
+        let target = read_named_target(&msg.data, offset_width, name)?;
         found = found.or(target);
     }
     Ok(found)
@@ -599,7 +641,7 @@ pub(super) fn find_noncompact_link_from_bytes(
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
     name: LinkName<'_>,
-) -> Result<Option<LinkTarget>, FormatError> {
+) -> Result<Option<NamedLinkTarget>, FormatError> {
     if let Some((_, body)) = header
         .message_bodies()
         .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
@@ -607,7 +649,8 @@ pub(super) fn find_noncompact_link_from_bytes(
         let table = body
             .decode::<SymbolTableMessage>(widths.offsets)?
             .into_value();
-        return group_v1::find_link_from_bytes(physical, &table, widths, group_leaf_node_k, name);
+        return group_v1::find_link_from_bytes(physical, &table, widths, group_leaf_node_k, name)
+            .map(|target| target.map(NamedLinkTarget::from));
     }
     let info = find_link_info(header, widths.offsets)?;
     let Some(heap_address) = info.fractal_heap_address() else {
@@ -636,11 +679,7 @@ pub(super) fn find_noncompact_link_from_bytes(
     for record in &records {
         let (_, id) = index.record(&record.data)?;
         let data = heap.read(layout.parse(id)?)?;
-        found = found.or(LinkMessage::target_if_named(
-            &data,
-            widths.offsets,
-            name.as_str(),
-        )?);
+        found = found.or(read_named_target(&data, widths.offsets, name)?);
     }
     Ok(found)
 }
@@ -659,7 +698,7 @@ pub(super) fn find_noncompact_link(
     header: &ObjectHeader,
     group_leaf_node_k: Option<NonZeroU16>,
     name: LinkName<'_>,
-) -> Result<Option<LinkTarget>, FormatError> {
+) -> Result<Option<NamedLinkTarget>, FormatError> {
     let widths = source.widths();
     if let Some((_, body)) = header
         .message_bodies()
@@ -668,7 +707,8 @@ pub(super) fn find_noncompact_link(
         let table = body
             .decode::<SymbolTableMessage>(widths.offsets)?
             .into_value();
-        return group_v1::find_link(source, &table, group_leaf_node_k, name);
+        return group_v1::find_link(source, &table, group_leaf_node_k, name)
+            .map(|target| target.map(NamedLinkTarget::from));
     }
     let info = find_link_info(header, widths.offsets)?;
     let Some(heap_address) = info.fractal_heap_address() else {
@@ -700,11 +740,7 @@ pub(super) fn find_noncompact_link(
     for record in &records {
         let (_, id) = index.record(&record.data)?;
         let data = heap.read(layout.parse(id)?)?;
-        found = found.or(LinkMessage::target_if_named(
-            &data,
-            widths.offsets,
-            name.as_str(),
-        )?);
+        found = found.or(read_named_target(&data, widths.offsets, name)?);
     }
     Ok(found)
 }
@@ -724,7 +760,7 @@ pub(super) fn find_indexed_dense_link(
     offset_width: OffsetWidth,
     name: LinkName<'_>,
     mut read_heap: impl FnMut(&[u8]) -> Result<Vec<u8>, FormatError>,
-) -> Result<Option<LinkTarget>, FormatError> {
+) -> Result<Option<NamedLinkTarget>, FormatError> {
     let wanted_hash = format::jenkins_lookup3(name.as_str().as_bytes());
     let mut matched = None;
     let record = btree_v2::search_btree_v2(reader, index.nodes(), |record| {
@@ -745,7 +781,36 @@ pub(super) fn find_indexed_dense_link(
     let data = matched.ok_or_else(|| {
         FormatError::Internal(String::from("a matching B-tree record has no link message"))
     })?;
-    LinkMessage::target_if_named(&data, offset_width, name.as_str())
+    read_named_target(&data, offset_width, name)
+}
+
+fn read_named_target(
+    data: &[u8],
+    offset_width: OffsetWidth,
+    name: LinkName<'_>,
+) -> Result<Option<NamedLinkTarget>, FormatError> {
+    let Some(target) = LinkMessageView::target_if_named(data, offset_width, name.as_str())? else {
+        return Ok(None);
+    };
+    Ok(Some(match target {
+        LinkTargetView::Hard {
+            object_header_address,
+            ..
+        } => NamedLinkTarget::Hard(object_header_address),
+        LinkTargetView::Soft { target_path } => {
+            let path = core::str::from_utf8(target_path)
+                .map_err(|source| FormatError::InvalidSoftLinkEncoding { source })?;
+            NamedLinkTarget::Soft(String::from(path))
+        }
+        LinkTargetView::External {
+            filename,
+            object_path,
+        } => NamedLinkTarget::External {
+            filename: String::from_utf8_lossy(filename).into_owned(),
+            object_path: String::from_utf8_lossy(object_path).into_owned(),
+        },
+        LinkTargetView::UserDefined { .. } => NamedLinkTarget::UserDefined,
+    }))
 }
 
 /// Returns one entry per hard link in resident dense storage.
@@ -814,7 +879,7 @@ pub(super) fn find_link_info(
 /// Returns the physical object-header position reached through hard links.
 ///
 /// Resolves `path` from the root using the address map captured in `physical`. Reports
-/// soft and external links as missing components.
+/// soft, external, and user-defined links as missing components.
 ///
 /// # Errors
 ///
@@ -899,7 +964,7 @@ pub fn resolve_group_entries_from_bytes(
 /// Returns the physical object-header position reached through hard links in `source`.
 ///
 /// Resolves `path` from the root using the address map captured in `source` and reads
-/// metadata through its [`ReadAt`]. Reports soft and external links as missing
+/// metadata through its [`ReadAt`]. Reports soft, external, and user-defined links as missing
 /// components.
 ///
 /// # Errors

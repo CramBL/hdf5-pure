@@ -2795,8 +2795,9 @@ impl File {
     ///
     /// Returns [`Error::ReadOnly`] if this file is read-only. The [`commit`](Self::commit) that
     /// applies the copy returns [`Error::EditUnsupported`] if the source reaches one object through
-    /// more than one hard link, as an alias or a cycle does, and [`Error::TraversalLimitExceeded`]
-    /// if it reaches more objects or hard links than a copy reads.
+    /// more than one hard link, as an alias or a cycle does, or if a copied group contains a
+    /// user-defined link, and [`Error::TraversalLimitExceeded`] if it reaches more objects or hard
+    /// links than a copy reads.
     pub fn copy(&self, src: &str, dst: &str) -> Result<(), Error> {
         self.with_edit_session(Change::Relocating, |session| {
             session.copy(&ObjectPathBuf::parse(src), &ObjectPathBuf::parse(dst))
@@ -3036,7 +3037,8 @@ impl File {
     /// Resolves a path and returns an owned [`Dataset`] handle.
     ///
     /// Hard and soft links are followed. Relative soft targets start at their containing
-    /// group, and absolute targets start at the file root. External links are unsupported.
+    /// group, and absolute targets start at the file root. External links are unsupported, and
+    /// user-defined links are reported as missing.
     ///
     /// The dataset uses the file-wide chunk-cache default (configured with
     /// [`FileAccessProperties::with_chunk_cache`]). To override the cache for this
@@ -3046,8 +3048,8 @@ impl File {
     ///
     /// Returns [`Error::NotADataset`] if the path names something that is not a
     /// dataset. Every intermediate component must be a group: if `a/b` is a dataset,
-    /// resolving `a/b/c` returns [`Error::NotAGroup`] with `"a/b"`. Missing components
-    /// return [`FormatError::PathNotFound`] instead.
+    /// resolving `a/b/c` returns [`Error::NotAGroup`] with `"a/b"`. Missing components and
+    /// user-defined links return [`FormatError::PathNotFound`].
     ///
     /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution would follow more than 64 soft
@@ -3095,7 +3097,8 @@ impl File {
     /// Resolves a path and returns an owned [`Group`] handle.
     ///
     /// Hard and soft links are followed. Relative soft targets start at their containing
-    /// group, and absolute targets start at the file root. External links are unsupported.
+    /// group, and absolute targets start at the file root. External links are unsupported, and
+    /// user-defined links are reported as missing.
     ///
     /// # Errors
     ///
@@ -3103,8 +3106,8 @@ impl File {
     /// group, and [`FormatError::PathNotFound`] if it identifies nothing.
     ///
     /// Every intermediate component must be a group: if `a/b` is a dataset,
-    /// resolving `a/b/c` returns [`Error::NotAGroup`] with `"a/b"`. Missing components
-    /// return [`FormatError::PathNotFound`] instead.
+    /// resolving `a/b/c` returns [`Error::NotAGroup`] with `"a/b"`. Missing components and
+    /// user-defined links return [`FormatError::PathNotFound`].
     ///
     /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution would follow more than 64 soft
@@ -3707,7 +3710,8 @@ impl File {
     /// object if it is a group.
     ///
     /// The result includes the parsed header for later reuse. In a version 2 group,
-    /// discovery reads hard-link addresses and skips soft and external target values.
+    /// discovery reads hard-link addresses and skips soft, external, and user-defined target
+    /// values.
     ///
     /// # Errors
     ///
@@ -4306,6 +4310,8 @@ impl Group {
 
     /// List the names of datasets in this group.
     ///
+    /// Lists hard-linked datasets and skips soft, external, and user-defined links.
+    ///
     /// To read from the datasets themselves, prefer
     /// [`iter_datasets`](Self::iter_datasets): it hands back opened handles for
     /// the cost of this call, where opening each name separately re-walks the
@@ -4332,6 +4338,8 @@ impl Group {
     }
 
     /// Open every dataset in this group, each paired with its name.
+    ///
+    /// Yields hard-linked datasets and skips soft, external, and user-defined links.
     ///
     /// This is the walk to reach for when the members themselves are what you
     /// want — their attributes, shapes or data — rather than a list of names.
@@ -4432,6 +4440,8 @@ impl Group {
     /// in neither [`datasets`](Self::datasets) nor [`groups`](Self::groups) — so a
     /// walk that asks only for those two passes over one without noticing. Read
     /// the type itself with [`named_datatype`](Self::named_datatype).
+    ///
+    /// Lists hard-linked committed datatypes and skips soft, external, and user-defined links.
     pub fn named_datatypes(&self) -> Result<Vec<String>, Error> {
         let entries = self.children()?;
         let mut names = Vec::new();
@@ -4451,8 +4461,8 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::PathNotFound`] if a component of `path` reaches nothing,
-    /// [`Error::NotAGroup`] if an object along the way is not a group, and
+    /// Returns [`FormatError::PathNotFound`] if a component of `path` is missing or identifies a
+    /// user-defined link, [`Error::NotAGroup`] if an object along the way is not a group, and
     /// [`Error::NotANamedDatatype`] if `path` identifies an object of another kind, as `H5Topen`
     /// rejects one.
     pub fn named_datatype(&self, path: &str) -> Result<Datatype, Error> {
@@ -4518,6 +4528,8 @@ impl Group {
 
     /// List the names of subgroups in this group.
     ///
+    /// Lists hard-linked subgroups and skips soft, external, and user-defined links.
+    ///
     /// To descend into the subgroups themselves, prefer
     /// [`iter_groups`](Self::iter_groups), which hands back opened handles for
     /// the cost of this call.
@@ -4542,6 +4554,8 @@ impl Group {
     }
 
     /// Open every subgroup of this group, each paired with its name.
+    ///
+    /// Yields hard-linked subgroups and skips soft, external, and user-defined links.
     ///
     /// The counterpart to [`iter_datasets`](Self::iter_datasets), and the way to
     /// recurse without paying a [`group`](Self::group) lookup per child: that
@@ -4715,7 +4729,8 @@ impl Group {
     /// far, so `a/b`, `a//b/` and `./a/b` identify one dataset.
     ///
     /// Hard and soft links are followed. Relative soft targets start at their containing
-    /// group, and absolute targets start at the file root. External links are unsupported.
+    /// group, and absolute targets start at the file root. External links are unsupported, and
+    /// user-defined links are reported as missing.
     ///
     /// The dataset uses the file-wide chunk-cache default. To override the cache
     /// for this one dataset, use
@@ -4723,11 +4738,11 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::PathNotFound`] if a component of `path` reaches nothing,
-    /// [`Error::NotADataset`] if `path` identifies an object that is not a dataset, and
-    /// [`Error::NotAGroup`] if an object along the way is not a group. Paths in these errors are
-    /// relative to the root group, except through an object-reference handle, which has no path
-    /// of its own.
+    /// Returns [`FormatError::PathNotFound`] if a component of `path` is missing or identifies a
+    /// user-defined link, [`Error::NotADataset`] if `path` identifies an object that is not a
+    /// dataset, and [`Error::NotAGroup`] if an object along the way is not a group. Paths in these
+    /// errors are relative to the root group, except through an object-reference handle, which has
+    /// no path of its own.
     ///
     /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution would follow more than 64 soft
@@ -4792,7 +4807,8 @@ impl Group {
     ///
     /// Returns [`Error::NotAGroup`] if `path` identifies an object that is not a group, the way
     /// [`dataset`](Self::dataset) returns [`Error::NotADataset`] for the mirror case, and
-    /// [`FormatError::PathNotFound`] if a component of `path` reaches nothing.
+    /// [`FormatError::PathNotFound`] if a component of `path` is missing or identifies a
+    /// user-defined link.
     ///
     /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution would follow more than 64 soft
@@ -8193,6 +8209,10 @@ fn repack_group_link_error(error: GroupLinkInspectionError) -> Error {
         GroupLinkInspectionError::MixedSymbolTableAndModern => Error::RepackUnsupported(
             "a group mixes symbol-table storage with modern link storage".into(),
         ),
+        GroupLinkInspectionError::Projection(LinkProjectionError::Format(error)) => error.into(),
+        GroupLinkInspectionError::Projection(LinkProjectionError::UnsupportedKind(_)) => {
+            Error::RepackUnsupported("a group's user-defined links cannot be reproduced".into())
+        }
         GroupLinkInspectionError::RepeatedLinkInfo => {
             Error::RepackUnsupported("a group has repeated link-info messages".into())
         }

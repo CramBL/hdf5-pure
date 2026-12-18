@@ -127,6 +127,7 @@ mod swmr_concurrent;
 mod sync_policy;
 mod typed_whole_read;
 mod unallocated_datasets;
+mod user_defined_links;
 mod userblock_dense_attrs;
 mod vlen_strings;
 mod write_read_roundtrip;

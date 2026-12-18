@@ -154,6 +154,7 @@ mod symbol_table_soft_links;
 mod test_util;
 mod unallocated_datasets;
 mod user_defined_link_edit;
+mod user_defined_links;
 mod userblock_base_address;
 mod variable_length_descriptor;
 mod vlen_chunked;
