@@ -7,6 +7,7 @@ use hdf5_pure::AttrValue;
 use hdf5_pure::Attribute;
 use hdf5_pure::CompoundMember;
 use hdf5_pure::ContiguousStorage;
+use hdf5_pure::CreationOrder;
 use hdf5_pure::Dataset;
 use hdf5_pure::DatasetBlock;
 use hdf5_pure::DatasetDataProducer;
@@ -19,6 +20,7 @@ use hdf5_pure::DeflateLevel;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
+use hdf5_pure::FileCreateProperties;
 use hdf5_pure::FillTime;
 use hdf5_pure::FilterId;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -141,6 +143,7 @@ fn core_types_keep_their_original_paths() {
     let _: Option<hdf5_pure::MetadataCacheStats> = None::<hdf5_pure_core::MetadataCacheStats>;
     let _: Option<ContiguousStorage> = None::<hdf5_pure_engine::ContiguousStorage>;
     let _: Option<Attribute> = None::<hdf5_pure_engine::Attribute>;
+    let _: Option<CreationOrder> = None::<hdf5_pure_engine::CreationOrder>;
     let _: Option<hdf5_pure::PartialEdgeFiltering> = None::<hdf5_pure_engine::PartialEdgeFiltering>;
     fn require_core_source<T: hdf5_pure_core::Source + ?Sized>() {}
     fn require_facade_source<T: hdf5_pure::Source + ?Sized>() {
@@ -174,6 +177,67 @@ fn fill_time_api_is_public() {
         policy.hash(&mut right);
         assert_eq!(left.finish(), right.finish());
     }
+}
+
+#[test]
+fn creation_order_api_is_public() {
+    use core::hash::{Hash, Hasher};
+    use std::hash::DefaultHasher;
+
+    const DEFAULT_PROPERTIES: FileCreateProperties = FileCreateProperties::new();
+    const TRACKED_PROPERTIES: FileCreateProperties =
+        FileCreateProperties::new().with_root_group_link_creation_order(CreationOrder::Tracked);
+    const INDEXED_PROPERTIES: FileCreateProperties =
+        FileCreateProperties::new().with_root_group_link_creation_order(CreationOrder::Indexed);
+
+    const {
+        assert!(matches!(
+            DEFAULT_PROPERTIES.root_group_link_creation_order(),
+            CreationOrder::Untracked
+        ));
+        assert!(matches!(
+            TRACKED_PROPERTIES.root_group_link_creation_order(),
+            CreationOrder::Tracked
+        ));
+        assert!(matches!(
+            INDEXED_PROPERTIES.root_group_link_creation_order(),
+            CreationOrder::Indexed
+        ));
+    }
+
+    assert_eq!(CreationOrder::default(), CreationOrder::Untracked);
+    for order in [
+        CreationOrder::Untracked,
+        CreationOrder::Tracked,
+        CreationOrder::Indexed,
+    ] {
+        let copied = order;
+        let expected = match copied {
+            CreationOrder::Untracked => 0,
+            CreationOrder::Tracked => 1,
+            CreationOrder::Indexed => 2,
+        };
+        assert!(expected <= 2);
+        let mut left = DefaultHasher::new();
+        order.hash(&mut left);
+        let mut right = DefaultHasher::new();
+        copied.hash(&mut right);
+        assert_eq!(left.finish(), right.finish());
+    }
+
+    let mut builder = FileBuilder::new();
+    builder.with_create_properties(INDEXED_PROPERTIES);
+    builder.create_dataset("z").with_i32_data(&[1]);
+    builder
+        .create_group_with("a", |group| {
+            group.with_link_creation_order(CreationOrder::Tracked);
+            group.create_dataset("child").with_i32_data(&[2]);
+            Ok(())
+        })
+        .unwrap();
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    assert_eq!(file.dataset("z").unwrap().read_i32().unwrap(), [1]);
+    assert_eq!(file.dataset("a/child").unwrap().read_i32().unwrap(), [2]);
 }
 
 #[test]

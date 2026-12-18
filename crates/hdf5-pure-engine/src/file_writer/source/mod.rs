@@ -1952,6 +1952,7 @@ mod tests {
     use super::Record;
     use super::SourceEmissionError;
     use super::SourceLink;
+    use crate::CreationOrder;
     use crate::GroupBuilder;
     use crate::LibVer;
     use crate::LinkPhaseChange;
@@ -1983,6 +1984,7 @@ mod tests {
             crate::file_writer::WIDTHS,
             &links,
             LinkPhaseChange::default().group_phase_change(),
+            CreationOrder::Untracked,
         )
         .unwrap()
         .unwrap();
@@ -2120,6 +2122,7 @@ mod tests {
             crate::file_writer::WIDTHS,
             &links,
             LinkPhaseChange::default().group_phase_change(),
+            CreationOrder::Untracked,
         )
         .unwrap()
         .unwrap();

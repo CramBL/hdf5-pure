@@ -16,6 +16,7 @@ use hdf5_pure_core::UserblockSize;
 use hdf5_pure_core::VlenStringReadOptions;
 use hdf5_pure_format::__private::FormatWidths;
 
+use crate::creation_order::CreationOrder;
 use crate::libver::LibVer;
 use crate::link_phase_change::LinkPhaseChange;
 
@@ -32,9 +33,10 @@ use crate::link_phase_change::LinkPhaseChange;
 /// runtime property registry, and no setter that can fail. `fcpl` and each
 /// `H5Pset_*` it models are doc aliases, so a search for either lands here.
 ///
-/// The root group's link thresholds correspond to the group-creation property
-/// `H5Pset_link_phase_change`. Configure them with
-/// [`with_root_group_link_phase_change`](Self::with_root_group_link_phase_change).
+/// The root group's link thresholds and creation-order policy correspond to the group-creation
+/// properties `H5Pset_link_phase_change` and `H5Pset_link_creation_order`. Configure them with
+/// [`with_root_group_link_phase_change`](Self::with_root_group_link_phase_change) and
+/// [`with_root_group_link_creation_order`](Self::with_root_group_link_creation_order).
 ///
 /// `H5Pset_libver_bounds` is officially a
 /// *file access* property, but this crate checks the bound as the file is
@@ -153,6 +155,7 @@ use crate::link_phase_change::LinkPhaseChange;
 /// | `H5Pset_obj_track_times` (`ocpl`) | none | **Unsupported** | Every object is written with times untracked, which is equivalent to `false`, and tracking cannot be enabled. |
 /// | `H5Pset_sym_k` / `H5Pset_istore_k` | none | **N/A** | The v3 superblock omits these fields, and every group is new-style, with link messages and a v2 object header. |
 /// | `H5Pset_link_phase_change` (`gcpl`) | [`with_root_group_link_phase_change`](Self::with_root_group_link_phase_change) | **Genuine** | Sets root link thresholds. `GroupBuilder::with_link_phase_change` sets each nested group's thresholds. |
+/// | `H5Pset_link_creation_order` (`gcpl`) | [`with_root_group_link_creation_order`](Self::with_root_group_link_creation_order) | **Genuine** | Sets root link creation-order tracking and indexing. [`GroupBuilder::with_link_creation_order`](crate::GroupBuilder::with_link_creation_order) sets each nested group's policy. |
 /// | `H5Pset_est_link_info` (`gcpl`) | none | **Unsupported** | New groups use default entry estimates. |
 ///
 /// [space-fsm]: FileSpaceSettings::fsm_aggr
@@ -209,11 +212,13 @@ pub struct FileCreateProperties {
     libver_bounds: Option<(LibVer, LibVer)>,
     file_space_settings: Option<FileSpaceSettings>,
     root_group_link_phase_change: LinkPhaseChange,
+    root_group_link_creation_order: CreationOrder,
 }
 
 impl FileCreateProperties {
     /// Constructs properties that reserve zero prefix bytes and leave format and file-space
-    /// settings unset, with default root link thresholds and eight-byte addresses and lengths.
+    /// settings unset, with default root link thresholds, untracked root link creation order, and
+    /// eight-byte addresses and lengths.
     pub const fn new() -> Self {
         Self {
             widths: FormatWidths {
@@ -224,6 +229,7 @@ impl FileCreateProperties {
             libver_bounds: None,
             file_space_settings: None,
             root_group_link_phase_change: LinkPhaseChange::DEFAULT,
+            root_group_link_creation_order: CreationOrder::Untracked,
         }
     }
 
@@ -334,6 +340,33 @@ impl FileCreateProperties {
         self
     }
 
+    /// Sets the root group's link creation-order tracking and indexing policy.
+    ///
+    /// The default is [`CreationOrder::Untracked`]. Nested groups have their own policies, set
+    /// through [`GroupBuilder::with_link_creation_order`](crate::GroupBuilder::with_link_creation_order).
+    ///
+    /// When tracking is enabled, the writer assigns zero-based creation-order values in the order
+    /// links are attached to the root group.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_engine::{CreationOrder, FileCreateProperties};
+    ///
+    /// let properties = FileCreateProperties::new()
+    ///     .with_root_group_link_creation_order(CreationOrder::Indexed);
+    /// assert_eq!(
+    ///     properties.root_group_link_creation_order(),
+    ///     CreationOrder::Indexed
+    /// );
+    /// ```
+    #[must_use]
+    #[doc(alias = "H5Pset_link_creation_order")]
+    pub const fn with_root_group_link_creation_order(mut self, order: CreationOrder) -> Self {
+        self.root_group_link_creation_order = order;
+        self
+    }
+
     /// Returns the configured address width, defaulting to [`OffsetWidth::Eight`].
     pub const fn offset_width(&self) -> OffsetWidth {
         self.widths.offsets
@@ -347,6 +380,12 @@ impl FileCreateProperties {
     /// Returns the root group's configured thresholds, including the default policy when unset.
     pub const fn root_group_link_phase_change(&self) -> LinkPhaseChange {
         self.root_group_link_phase_change
+    }
+
+    /// Returns the root group's configured link creation-order policy, defaulting to
+    /// [`CreationOrder::Untracked`].
+    pub const fn root_group_link_creation_order(&self) -> CreationOrder {
+        self.root_group_link_creation_order
     }
 
     /// Returns the effective file-space configuration, or `None` if it is unset.

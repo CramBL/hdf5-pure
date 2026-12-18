@@ -105,6 +105,7 @@ mod legacy_chunked;
 mod legacy_compound;
 mod libver_matrix;
 mod libver_output;
+mod link_creation_order;
 mod link_message_v1;
 mod link_phase_change;
 mod link_storage;

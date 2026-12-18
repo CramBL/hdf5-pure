@@ -70,6 +70,7 @@ use crate::attribute_policy::AttributeStorage;
 use crate::attribute_request;
 use crate::chunked_write::ChunkedLayout;
 use crate::chunked_write::CompressedChunkSet;
+use crate::creation_order::CreationOrder;
 use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::file_allocation::FileAllocation;
 use crate::file_create_properties::FileCreateProperties;
@@ -87,9 +88,9 @@ use crate::link_phase_change::LinkStorage;
 use crate::object_path::ObjectTarget;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::type_builders::{
-    self, AttrSpec, AttributeSpecs, CommittedDatatype, DatasetBuilder, DatasetBuilderExt,
-    FinishedGroup, FinishedGroupExt, FinishedGroupParts, GroupBuilder, GroupBuilderExt,
-    SharedHeapCollections,
+    self, AttrSpec, AttributeSpecs, ChildLink, CommittedDatatype, DatasetBuilder,
+    DatasetBuilderExt, FinishedGroup, FinishedGroupExt, FinishedGroupParts, GroupBuilder,
+    GroupBuilderExt, SharedHeapCollections,
 };
 
 mod layout;
@@ -454,8 +455,9 @@ fn dense_links_image(
     links: &[LinkMessage],
     (address, reserved): (RelativeAddress, ByteLength),
     phase_change: GroupPhaseChange,
+    creation_order: CreationOrder,
 ) -> Result<DenseLinkImage, FormatError> {
-    let plan = dense_links_plan(widths, links, phase_change)?
+    let plan = dense_links_plan(widths, links, phase_change, creation_order)?
         .ok_or_else(|| FormatError::Internal("a reserved dense group has compact links".into()))?;
     let image = plan.serialize(address).map_err(dense_link_error)?;
     if ByteLength::new(image.bytes.len().to_u64()) != reserved {
@@ -466,10 +468,10 @@ fn dense_links_image(
     Ok(image)
 }
 
-/// Plans a group's dense link storage from its phase-change thresholds.
+/// Plans a group's dense link storage from its phase-change thresholds and creation-order policy.
 ///
-/// Returns [`None`] for compact storage. Plans a managed fractal heap and a name index
-/// without creation-order tracking.
+/// Returns [`None`] for compact storage. Plans a managed fractal heap, a name index, and a
+/// creation-order index when `creation_order` is [`CreationOrder::Indexed`].
 ///
 /// # Errors
 ///
@@ -481,6 +483,7 @@ fn dense_links_plan(
     widths: FormatWidths,
     links: &[LinkMessage],
     phase_change: GroupPhaseChange,
+    creation_order: CreationOrder,
 ) -> Result<Option<DenseLinkPlan>, FormatError> {
     if LinkPhaseChange::from_group_phase_change(phase_change).select_initial(links.len())
         == LinkStorage::Compact
@@ -491,8 +494,11 @@ fn dense_links_plan(
         .iter()
         .map(|link| OwnedLink::from_text(link, widths.offsets))
         .collect::<Result<Vec<_>, _>>()?;
-    let storage = GroupLinkStorage::new(&compact_link_info(widths.offsets), links)
-        .map_err(link_storage_error)?;
+    let storage = GroupLinkStorage::new(
+        &creation_order.compact_link_info(widths.offsets, links.len()),
+        links,
+    )
+    .map_err(link_storage_error)?;
     DenseLinkPlan::new(storage, widths.lengths)
         .map(Some)
         .map_err(dense_link_error)
@@ -622,12 +628,16 @@ fn link_name(name: String) -> Result<LinkNameBuf, FormatError> {
 /// Returns a hard Link message that binds `name` to the object header at `addr`, with no creation
 /// index.
 pub fn make_link(name: &str, addr: RelativeAddress) -> LinkMessage {
+    make_hard_link(name, addr, None)
+}
+
+fn make_hard_link(name: &str, addr: RelativeAddress, creation_order: Option<u64>) -> LinkMessage {
     LinkMessage {
         name: name.to_string(),
         link_target: LinkTarget::Hard {
             object_header_address: addr,
         },
-        creation_order: None,
+        creation_order,
         charset: CharacterSet::Ascii,
     }
 }
@@ -761,15 +771,18 @@ pub(crate) const UNDEF_ADDRESS: RelativeAddress = RelativeAddress::undefined(Off
 
 /// An in-memory builder for an HDF5 file.
 ///
-/// Stores up to eight links per group in the object header. For larger groups, including
-/// the root group, writes a fractal heap and a name index. Limits encoded dense link messages
-/// to 4096 bytes and omits creation-order tracking.
+/// Stores links compactly in each group's object header up to that group's phase-change maximum
+/// (eight by default), and writes a fractal heap and version 2 B-tree indexes above it. Limits
+/// encoded dense link messages to 4096 bytes, and applies each group's [`CreationOrder`] policy
+/// (untracked by default).
 pub struct FileWriter {
     widths: FormatWidths,
     root_datasets: Vec<DatasetBuilder>,
     root_attrs: AttributeSpecs,
     root_committed: Vec<CommittedDatatype>,
     root_link_phase_change: LinkPhaseChange,
+    root_link_creation_order: CreationOrder,
+    root_link_order: Vec<ChildLink>,
     groups: Vec<FinishedGroup>,
     userblock_size: UserblockSize,
     /// Bytes written at the start of the prefix, from
@@ -797,6 +810,8 @@ impl FileWriter {
             root_attrs: AttributeSpecs::default(),
             root_committed: Vec::new(),
             root_link_phase_change: LinkPhaseChange::default(),
+            root_link_creation_order: CreationOrder::Untracked,
+            root_link_order: Vec::new(),
             groups: Vec::new(),
             userblock_size: UserblockSize::NONE,
             userblock_content: Vec::new(),
@@ -823,6 +838,7 @@ impl FileWriter {
         self.libver_bounds = properties.libver_bounds();
         self.file_space_settings = properties.file_space_settings();
         self.root_link_phase_change = properties.root_group_link_phase_change();
+        self.root_link_creation_order = properties.root_group_link_creation_order();
     }
 
     /// Sets the address width independently of length fields.
@@ -909,18 +925,25 @@ impl FileWriter {
         name: &str,
         configure: impl FnOnce(&mut GroupBuilder) -> Result<(), FormatError>,
     ) -> Result<(), FormatError> {
-        self.groups.push(GroupBuilder::build_with(name, configure)?);
+        let group = GroupBuilder::build_with(name, configure)?;
+        let index = self.groups.len();
+        self.groups.push(group);
+        self.root_link_order.push(ChildLink::Group(index));
         Ok(())
     }
 
     /// Attaches a finished group to the root group.
     pub fn add_group(&mut self, group: FinishedGroup) {
+        let index = self.groups.len();
         self.groups.push(group);
+        self.root_link_order.push(ChildLink::Group(index));
     }
 
     /// Stages a dataset in the root group under `name` and returns its builder.
     pub fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {
+        let index = self.root_datasets.len();
         self.root_datasets.push(DatasetBuilder::new(name));
+        self.root_link_order.push(ChildLink::Dataset(index));
         self.root_datasets.last_mut().unwrap()
     }
 
@@ -928,10 +951,12 @@ impl FileWriter {
     ///
     /// See [`FileBuilder::commit_datatype`](crate::FileBuilder::commit_datatype).
     pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
+        let index = self.root_committed.len();
         self.root_committed.push(CommittedDatatype {
             name: name.to_string(),
             datatype,
         });
+        self.root_link_order.push(ChildLink::Committed(index));
     }
 
     /// Stages a root-group attribute using the committed datatype at `path`.
@@ -1114,12 +1139,14 @@ impl FileWriter {
             /// Link name in the owning group.
             name: LinkNameBuf,
             link_phase_change: LinkPhaseChange,
+            link_creation_order: CreationOrder,
             attrs: Vec<AttributeMessage>,
             /// Attribute indices paired with committed datatype targets for address resolution.
             attr_committed_datatype_targets: Vec<(usize, ObjectTarget)>,
             ds_indices: Vec<usize>,
             sub_group_indices: Vec<usize>,
             committed_indices: Vec<usize>,
+            link_order: Vec<ChildLink>,
         }
 
         /// One committed datatype object, flattened out of the group tree.
@@ -1181,6 +1208,44 @@ impl FileWriter {
                 .collect()
         }
 
+        /// Translates group-local [`ChildLink`] indices into flattened file-wide indices.
+        ///
+        /// # Errors
+        ///
+        /// Returns [`FormatError::Internal`] if `local_order` has a different length from the
+        /// staged children or refers to an absent child index.
+        fn resolve_link_order(
+            local_order: Vec<ChildLink>,
+            ds_indices: &[usize],
+            committed_indices: &[usize],
+            sub_group_indices: &[usize],
+        ) -> Result<Vec<ChildLink>, FormatError> {
+            let expected = ds_indices.len() + committed_indices.len() + sub_group_indices.len();
+            if local_order.len() != expected {
+                return Err(FormatError::Internal(
+                    "group link call order differs from its staged children".into(),
+                ));
+            }
+            local_order
+                .into_iter()
+                .map(|entry| match entry {
+                    ChildLink::Dataset(local) => {
+                        ds_indices.get(local).copied().map(ChildLink::Dataset)
+                    }
+                    ChildLink::Committed(local) => committed_indices
+                        .get(local)
+                        .copied()
+                        .map(ChildLink::Committed),
+                    ChildLink::Group(local) => {
+                        sub_group_indices.get(local).copied().map(ChildLink::Group)
+                    }
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| {
+                    FormatError::Internal("group link call order refers to an absent child".into())
+                })
+        }
+
         fn flatten_group(
             widths: FormatWidths,
             g: FinishedGroup,
@@ -1194,10 +1259,12 @@ impl FileWriter {
             let FinishedGroupParts {
                 name,
                 link_phase_change,
+                link_creation_order,
                 datasets,
                 sub_groups,
                 attrs,
                 committed: group_committed,
+                link_order,
             } = g.into_parts();
             let name = name?;
             let PreparedAttributes {
@@ -1216,6 +1283,8 @@ impl FileWriter {
                     widths, sg, all_ds, groups, committed, grp_vl, ds_vl, attr_heap,
                 )?);
             }
+            let global_link_order =
+                resolve_link_order(link_order, &ds_idx, &committed_idx, &sub_grp_idx)?;
             require_unique_link_names(
                 ds_idx
                     .iter()
@@ -1231,11 +1300,13 @@ impl FileWriter {
             groups.push(GrpFlat {
                 name,
                 link_phase_change,
+                link_creation_order,
                 attrs: gattrs,
                 attr_committed_datatype_targets,
                 ds_indices: ds_idx,
                 sub_group_indices: sub_grp_idx,
                 committed_indices: committed_idx,
+                link_order: global_link_order,
             });
             grp_vl.push(patches);
             Ok(gi)
@@ -1272,6 +1343,13 @@ impl FileWriter {
                 &mut attr_heap,
             )?);
         }
+
+        let root_link_order = resolve_link_order(
+            self.root_link_order,
+            &root_ds_indices,
+            &root_committed_indices,
+            &root_group_indices,
+        )?;
 
         require_unique_link_names(
             root_ds_indices
@@ -1518,39 +1596,62 @@ impl FileWriter {
         }
 
         impl LinkTables<'_> {
-            /// The links one group carries, in the order they are written: its
-            /// datasets, its committed datatypes, then its subgroups.
+            /// Builds the [`LinkMessage`] sequence for one group.
             ///
-            /// Assembled in one place because the sizing pass and the two
-            /// emission paths have to agree exactly on what a group contains. A
-            /// link omitted from the sizing pass produces a header longer than
-            /// the span reserved for it, which silently moves every object after
-            /// it.
+            /// Under [`CreationOrder::Untracked`], lists datasets, committed datatypes, then
+            /// subgroups without creation-order values. Under [`CreationOrder::Tracked`] or
+            /// [`CreationOrder::Indexed`], lists children in `link_order` with zero-based
+            /// creation-order values.
+            ///
+            /// The sizing pass and both emission paths call this method so they produce the
+            /// exact same messages and header length.
             fn links(
                 &self,
                 ds_indices: &[usize],
                 committed_indices: &[usize],
                 sub_group_indices: &[usize],
+                link_order: &[ChildLink],
+                creation_order: CreationOrder,
             ) -> Vec<LinkMessage> {
-                let mut links = Vec::with_capacity(
-                    ds_indices.len() + committed_indices.len() + sub_group_indices.len(),
-                );
-                for &i in ds_indices {
-                    links.push(make_link(self.all_ds[i].name.as_str(), self.ds_addrs[i]));
+                if creation_order == CreationOrder::Untracked {
+                    let mut links = Vec::with_capacity(
+                        ds_indices.len() + committed_indices.len() + sub_group_indices.len(),
+                    );
+                    for &i in ds_indices {
+                        links.push(make_link(self.all_ds[i].name.as_str(), self.ds_addrs[i]));
+                    }
+                    for &ci in committed_indices {
+                        links.push(make_link(
+                            self.committed[ci].name.as_str(),
+                            self.committed_addrs[ci],
+                        ));
+                    }
+                    for &gi in sub_group_indices {
+                        links.push(make_link(
+                            self.groups[gi].name.as_str(),
+                            self.group_addrs[gi],
+                        ));
+                    }
+                    return links;
                 }
-                for &ci in committed_indices {
-                    links.push(make_link(
-                        self.committed[ci].name.as_str(),
-                        self.committed_addrs[ci],
-                    ));
-                }
-                for &gi in sub_group_indices {
-                    links.push(make_link(
-                        self.groups[gi].name.as_str(),
-                        self.group_addrs[gi],
-                    ));
-                }
-                links
+                link_order
+                    .iter()
+                    .enumerate()
+                    .map(|(order, &entry)| {
+                        let (name, addr) = match entry {
+                            ChildLink::Dataset(i) => {
+                                (self.all_ds[i].name.as_str(), self.ds_addrs[i])
+                            }
+                            ChildLink::Committed(ci) => {
+                                (self.committed[ci].name.as_str(), self.committed_addrs[ci])
+                            }
+                            ChildLink::Group(gi) => {
+                                (self.groups[gi].name.as_str(), self.group_addrs[gi])
+                            }
+                        };
+                        make_hard_link(name, addr, Some(order.to_u64()))
+                    })
+                    .collect()
             }
         }
 
@@ -1847,18 +1948,29 @@ impl FileWriter {
         let mut group_oh_sizes: Vec<usize> = Vec::with_capacity(groups.len());
         let mut group_link_lens = Vec::with_capacity(groups.len());
         for (gi, g) in groups.iter().enumerate() {
-            let dummy_links =
-                dummy_tables.links(&g.ds_indices, &g.committed_indices, &g.sub_group_indices);
+            let dummy_links = dummy_tables.links(
+                &g.ds_indices,
+                &g.committed_indices,
+                &g.sub_group_indices,
+                &g.link_order,
+                g.link_creation_order,
+            );
             let link_plan = dense_links_plan(
                 widths,
                 &dummy_links,
                 g.link_phase_change.group_phase_change(),
+                g.link_creation_order,
             )?;
-            let link_info = link_plan
+            let dense_link_info = link_plan
                 .as_ref()
                 .map(|plan| plan.link_info(DUMMY_DENSE_BASE))
                 .transpose()
                 .map_err(dense_link_error)?;
+            let link_info = g.link_creation_order.group_link_info(
+                widths.offsets,
+                dummy_links.len(),
+                dense_link_info.as_ref(),
+            );
             group_link_lens.push(
                 link_plan
                     .as_ref()
@@ -1874,7 +1986,7 @@ impl FileWriter {
                 &dummy_links,
                 &g.attrs,
                 attr_info.as_ref(),
-                link_info.as_ref(),
+                Some(&link_info),
                 g.link_phase_change.group_info(),
             )?;
             group_oh_sizes.push(oh.len());
@@ -1884,17 +1996,25 @@ impl FileWriter {
             &root_ds_indices,
             &root_committed_indices,
             &root_group_indices,
+            &root_link_order,
+            self.root_link_creation_order,
         );
         let root_link_plan = dense_links_plan(
             widths,
             &root_dummy_links,
             self.root_link_phase_change.group_phase_change(),
+            self.root_link_creation_order,
         )?;
-        let root_link_info = root_link_plan
+        let root_dense_link_info = root_link_plan
             .as_ref()
             .map(|plan| plan.link_info(DUMMY_DENSE_BASE))
             .transpose()
             .map_err(dense_link_error)?;
+        let root_link_info = self.root_link_creation_order.group_link_info(
+            widths.offsets,
+            root_dummy_links.len(),
+            root_dense_link_info.as_ref(),
+        );
         let root_link_len = root_link_plan
             .as_ref()
             .map(|plan| plan.serialized_len().to_usize())
@@ -1908,7 +2028,7 @@ impl FileWriter {
             &root_dummy_links,
             &root_attrs,
             root_attr_info.as_ref(),
-            root_link_info.as_ref(),
+            Some(&root_link_info),
             self.root_link_phase_change.group_info(),
         )?
         .len();
@@ -2235,9 +2355,12 @@ impl FileWriter {
                         &root_ds_indices,
                         &root_committed_indices,
                         &root_group_indices,
+                        &root_link_order,
+                        self.root_link_creation_order,
                     ),
                     span,
                     self.root_link_phase_change.group_phase_change(),
+                    self.root_link_creation_order,
                 )
             })
             .transpose()?;
@@ -2252,9 +2375,12 @@ impl FileWriter {
                             &group.ds_indices,
                             &group.committed_indices,
                             &group.sub_group_indices,
+                            &group.link_order,
+                            group.link_creation_order,
                         ),
                         span,
                         group.link_phase_change.group_phase_change(),
+                        group.link_creation_order,
                     )
                 })
                 .transpose()
@@ -2418,13 +2544,20 @@ impl FileWriter {
                 &root_ds_indices,
                 &root_committed_indices,
                 &root_group_indices,
+                &root_link_order,
+                self.root_link_creation_order,
+            );
+            let root_link_info = self.root_link_creation_order.group_link_info(
+                widths.offsets,
+                root_links.len(),
+                root_link_image.as_ref().map(|image| &image.info),
             );
             let root_oh = build_group_oh(
                 widths,
                 &root_links,
                 &root_attrs,
                 root_dense_blob.as_ref().map(|b| &b.attribute_info),
-                root_link_image.as_ref().map(|image| &image.info),
+                Some(&root_link_info),
                 self.root_link_phase_change.group_info(),
             )?;
             if root_oh.len() != root_oh_size {
@@ -2442,13 +2575,24 @@ impl FileWriter {
             }
             // Group OHs + dense blobs.
             for (gi, g) in groups.iter().enumerate() {
-                let links = tables.links(&g.ds_indices, &g.committed_indices, &g.sub_group_indices);
+                let links = tables.links(
+                    &g.ds_indices,
+                    &g.committed_indices,
+                    &g.sub_group_indices,
+                    &g.link_order,
+                    g.link_creation_order,
+                );
+                let link_info = g.link_creation_order.group_link_info(
+                    widths.offsets,
+                    links.len(),
+                    group_link_images[gi].as_ref().map(|image| &image.info),
+                );
                 let oh = build_group_oh(
                     widths,
                     &links,
                     &g.attrs,
                     group_dense_blobs[gi].as_ref().map(|b| &b.attribute_info),
-                    group_link_images[gi].as_ref().map(|image| &image.info),
+                    Some(&link_info),
                     g.link_phase_change.group_info(),
                 )?;
                 if oh.len() != group_oh_sizes[gi] {
@@ -2772,13 +2916,20 @@ impl FileWriter {
             &root_ds_indices,
             &root_committed_indices,
             &root_group_indices,
+            &root_link_order,
+            self.root_link_creation_order,
+        );
+        let root_link_info = self.root_link_creation_order.group_link_info(
+            widths.offsets,
+            root_links.len(),
+            root_link_image.as_ref().map(|image| &image.info),
         );
         let root_oh = build_group_oh(
             widths,
             &root_links,
             &root_attrs,
             root_dense_blob.as_ref().map(|b| &b.attribute_info),
-            root_link_image.as_ref().map(|image| &image.info),
+            Some(&root_link_info),
             self.root_link_phase_change.group_info(),
         )?;
         if root_oh.len() != root_oh_size {
@@ -2953,13 +3104,24 @@ impl FileWriter {
             FileData::Bytes(bytes) => writer.put(bytes).map_err(EmissionError::Writer),
             FileData::Group(gi) => {
                 let g = &groups[gi];
-                let links = tables.links(&g.ds_indices, &g.committed_indices, &g.sub_group_indices);
+                let links = tables.links(
+                    &g.ds_indices,
+                    &g.committed_indices,
+                    &g.sub_group_indices,
+                    &g.link_order,
+                    g.link_creation_order,
+                );
+                let link_info = g.link_creation_order.group_link_info(
+                    widths.offsets,
+                    links.len(),
+                    group_link_images[gi].as_ref().map(|image| &image.info),
+                );
                 let oh = build_group_oh(
                     widths,
                     &links,
                     &g.attrs,
                     group_dense_blobs[gi].as_ref().map(|b| &b.attribute_info),
-                    group_link_images[gi].as_ref().map(|image| &image.info),
+                    Some(&link_info),
                     g.link_phase_change.group_info(),
                 )?;
                 if oh.len() != group_oh_sizes[gi] {

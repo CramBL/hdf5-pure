@@ -20,7 +20,7 @@ The tables cover file-format compatibility and HDF5 behavior. Unlisted features 
 | Version 1 symbol table | ✅ | ⬆️ | 🟡 | Edits convert storage to compact or dense link storage. Conversion rejects links whose complete serialized Link message exceeds 65,535 bytes (`u16::MAX`). |
 | Compact link storage | ✅ | ✅ | ✅ | |
 | Dense link storage | ✅ | 🟡 | 🟡 | Edits: unfiltered managed heaps with seven-byte IDs. Encoded links up to 4096 bytes. |
-| Link creation-order tracking | ✅ | ❌ | ✅ | Preserved across compact/dense transitions. |
+| Link creation-order tracking | ✅ | ✅ | ✅ | Tracked and indexed policies. Preserved across compact/dense transitions. |
 | Link phase-change thresholds | ✅ | ✅ | ✅ | Default 8/6. |
 
 ### Link resolution

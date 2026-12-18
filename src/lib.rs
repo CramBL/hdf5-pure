@@ -714,6 +714,8 @@ pub use hdf5_pure_core::UserblockSize;
 #[doc(inline)]
 pub use hdf5_pure_core::ZfpRate;
 #[doc(inline)]
+pub use hdf5_pure_engine::CreationOrder;
+#[doc(inline)]
 pub use hdf5_pure_engine::DatasetCreateProperties;
 #[doc(inline)]
 pub use hdf5_pure_engine::FileCreateProperties;
