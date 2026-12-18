@@ -1,11 +1,14 @@
 //! Checked unit-stride dataset selections and their byte geometry.
 
-use alloc::vec;
-use alloc::vec::Vec;
 use core::num::NonZeroUsize;
+use core::ops::RangeBounds;
 
+use hdf5_pure_core::__private as core_private;
+use hdf5_pure_core::__private::{HyperslabExt, MAX_HYPERSLAB_RANK, ResolvedAxis};
+use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DataspaceType;
 use hdf5_pure_core::FormatError;
+use hdf5_pure_core::Hyperslab;
 use hdf5_pure_format::__private::Narrow;
 
 use crate::data_geometry;
@@ -45,73 +48,61 @@ pub struct ReadRegion<'a> {
 }
 
 impl<'a> ReadRegion<'a> {
-    /// Parses unit-stride bounds against the current dataspace.
+    /// Parses a [`Hyperslab`] selection against the current dataspace.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::RegionRankMismatch`] if either slice has a different length from
-    /// the rank, and [`FormatError::RegionOutOfBounds`] if any dimension exceeds its extent.
-    /// Returns [`FormatError::OffsetOverflow`] if a byte stride overflows, and
-    /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's buffer limit.
-    /// Returns errors from reading the datatype's element size.
-    pub fn parse(spec: RawReadSpec<'a>, start: &[u64], count: &[u64]) -> Result<Self, FormatError> {
+    /// Returns [`FormatError::RegionRankMismatch`] if the selection's axis count differs from the
+    /// dataset rank, [`FormatError::DatasetRankUnsupported`] if the rank exceeds 32,
+    /// [`FormatError::InvalidRegionRange`] if an axis range is inverted or overflows [`u64`], and
+    /// [`FormatError::RegionOutOfBounds`] if an axis exceeds its current extent. Returns
+    /// [`FormatError::OffsetOverflow`] if a byte stride overflows, and
+    /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's buffer
+    /// limit. Returns errors from reading the datatype's element size.
+    pub fn parse_hyperslab(
+        spec: RawReadSpec<'a>,
+        hyperslab: &Hyperslab,
+    ) -> Result<Self, FormatError> {
         let dimensions = spec.dataspace().dimensions();
-        let rank = dimensions.len();
-        if start.len() != rank || count.len() != rank {
-            return Err(FormatError::RegionRankMismatch {
-                rank,
-                start: start.len(),
-                count: count.len(),
-            });
-        }
-        for (dimension, ((&start, &count), &extent)) in
-            start.iter().zip(count).zip(dimensions).enumerate()
-        {
-            if start > extent || count > extent - start {
-                return Err(FormatError::RegionOutOfBounds {
-                    dimension,
-                    start,
-                    count,
-                    extent,
-                });
-            }
-        }
+        let resolved = hyperslab.resolve(dimensions)?;
+        let resolved_axes = resolved.axes();
         let element_size = spec.element_size_usize()?;
-        if count.contains(&0) || spec.dataspace().space_type() == DataspaceType::Null {
+        if resolved_axes.iter().any(|axis| axis.count() == 0)
+            || spec.dataspace().space_type() == DataspaceType::Null
+        {
             return Ok(Self {
                 spec,
                 element_size,
                 selection: Selection::Empty,
             });
         }
-        if start.iter().skip(1).all(|&coordinate| coordinate == 0)
-            && count.iter().skip(1).eq(dimensions.iter().skip(1))
+        if resolved_axes.iter().skip(1).all(|axis| axis.start() == 0)
+            && resolved_axes
+                .iter()
+                .skip(1)
+                .map(|axis| axis.count())
+                .eq(dimensions.iter().skip(1).copied())
         {
-            return Self::rows(
+            return Self::rows_checked(
                 spec,
-                start.first().copied().unwrap_or(0),
-                count.first().copied().unwrap_or(1),
+                element_size,
+                resolved_axes.first().map_or(0, |axis| axis.start()),
+                resolved_axes.first().map_or(1, |axis| axis.count()),
             );
         }
         let unit = element_size.get().to_u64();
-        let mut axes: Vec<_> = start
-            .iter()
-            .zip(count)
-            .map(|(&start, &count)| RegionAxis {
-                start,
-                end: start + count,
-                count,
-                input_stride: 0,
-                output_element_stride: 0,
-            })
-            .collect();
+        let mut axes = InlineAxes::from_resolved(resolved_axes)?;
         data_geometry::scan_row_major_strides_u64(dimensions, unit, |dimension, stride| {
-            axes[dimension].input_stride = stride;
+            if let Some(axis) = axes.as_mut_slice().get_mut(dimension) {
+                axis.input_stride = stride;
+            }
         })?;
-        let output_bytes = data_geometry::checked_product_u64(count, unit)?;
+        let output_bytes = axes.as_slice().iter().try_fold(unit, |total, axis| {
+            data_geometry::checked_mul_u64(total, axis.count)
+        })?;
         let byte_len = buffer_len(output_bytes)?;
         let mut output_element_stride = 1usize;
-        for axis in axes.iter_mut().rev() {
+        for axis in axes.as_mut_slice().iter_mut().rev() {
             axis.output_element_stride = output_element_stride;
             output_element_stride = output_element_stride
                 .checked_mul(axis.count.to_usize()?)
@@ -127,6 +118,43 @@ impl<'a> ReadRegion<'a> {
         })
     }
 
+    /// Parses unit-stride bounds against the current dataspace.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::RegionRankMismatch`] if either slice has a different length from
+    /// the rank, [`FormatError::DatasetRankUnsupported`] if the rank exceeds 32, and
+    /// [`FormatError::RegionOutOfBounds`] if any dimension exceeds its extent.
+    /// Returns [`FormatError::OffsetOverflow`] if a byte stride overflows, and
+    /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's buffer limit.
+    /// Returns errors from reading the datatype's element size.
+    pub fn parse(spec: RawReadSpec<'a>, start: &[u64], count: &[u64]) -> Result<Self, FormatError> {
+        Self::parse_hyperslab(spec, &Hyperslab::starting_at(start).with_count(count))
+    }
+
+    /// Parses a strict leading-dimension row range against the current dataspace.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidRegionRange`] if `rows` is inverted or overflows [`u64`],
+    /// and [`FormatError::RegionOutOfBounds`] if `rows` extends past the leading dimension.
+    /// Returns [`FormatError::OffsetOverflow`] if byte strides overflow, and
+    /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's buffer
+    /// limit. Returns errors from reading the datatype's element size.
+    pub fn parse_rows(
+        spec: RawReadSpec<'a>,
+        rows: impl RangeBounds<u64>,
+    ) -> Result<Self, FormatError> {
+        let extent = row_extent(spec.dataspace());
+        let resolved = core_private::resolve_range_against_extent(0, &rows, extent)?;
+        Self::rows_checked(
+            spec,
+            spec.element_size_usize()?,
+            resolved.start(),
+            resolved.count(),
+        )
+    }
+
     /// Selects complete rows after clamping the request to the leading dimension.
     ///
     /// # Errors
@@ -135,11 +163,20 @@ impl<'a> ReadRegion<'a> {
     /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's buffer limit.
     /// Returns errors from reading the datatype's element size.
     pub fn rows(spec: RawReadSpec<'a>, start: u64, count: u64) -> Result<Self, FormatError> {
-        let dimensions = spec.dataspace().dimensions();
-        let extent = dimensions.first().copied().unwrap_or(1);
+        let extent = row_extent(spec.dataspace());
         let start = start.min(extent);
         let count = count.min(extent - start);
-        let element_size = spec.element_size_usize()?;
+        Self::rows_checked(spec, spec.element_size_usize()?, start, count)
+    }
+
+    fn rows_checked(
+        spec: RawReadSpec<'a>,
+        element_size: NonZeroUsize,
+        start: u64,
+        count: u64,
+    ) -> Result<Self, FormatError> {
+        let dimensions = spec.dataspace().dimensions();
+        let extent = row_extent(spec.dataspace());
         if count == 0
             || dimensions.contains(&0)
             || spec.dataspace().space_type() == DataspaceType::Null
@@ -181,7 +218,7 @@ impl<'a> ReadRegion<'a> {
     /// Returns the selected coordinates and strides in dimension order.
     pub(crate) fn axes(&self) -> impl Iterator<Item = RegionAxis> + '_ {
         let mut owned = match &self.selection {
-            Selection::Elements { axes, .. } => axes.iter(),
+            Selection::Elements { axes, .. } => axes.as_slice().iter(),
             Selection::Empty | Selection::Rows(_) => [].iter(),
         };
         let mut dimensions = self.spec.dataspace().dimensions().iter().enumerate();
@@ -230,6 +267,7 @@ impl<'a> ReadRegion<'a> {
         match &self.selection {
             Selection::Empty => false,
             Selection::Elements { axes, .. } => axes
+                .as_slice()
                 .iter()
                 .zip(self.spec.dataspace().dimensions())
                 .all(|(axis, &extent)| axis.start == 0 && axis.count == extent),
@@ -311,7 +349,7 @@ impl<'a> ReadRegion<'a> {
                     rows.byte_len,
                 );
             }
-            Selection::Elements { axes, .. } => axes,
+            Selection::Elements { axes, .. } => axes.as_slice(),
         };
         let mut split = axes.len();
         let mut run_len = self.element_size.get().to_u64();
@@ -329,7 +367,14 @@ impl<'a> ReadRegion<'a> {
             )
         })?;
         let run_len = run_len.to_usize()?;
-        let mut coordinates = vec![0; split];
+        let mut coordinates = [0u64; MAX_HYPERSLAB_RANK];
+        let coordinates =
+            coordinates
+                .get_mut(..split)
+                .ok_or(FormatError::DatasetRankUnsupported {
+                    rank: split,
+                    maximum: MAX_HYPERSLAB_RANK_U8,
+                })?;
         loop {
             visit(offset, run_len)?;
             let mut advanced = false;
@@ -350,14 +395,55 @@ impl<'a> ReadRegion<'a> {
     }
 }
 
+#[expect(
+    variant_size_differences,
+    clippy::large_enum_variant,
+    reason = "Elements stores up to 32 axes inline to avoid heap allocation"
+)]
 #[derive(Clone)]
 enum Selection {
-    Elements {
-        axes: Vec<RegionAxis>,
-        byte_len: usize,
-    },
+    Elements { axes: InlineAxes, byte_len: usize },
     Empty,
     Rows(RowRegion),
+}
+
+#[derive(Clone)]
+struct InlineAxes {
+    axes: [RegionAxis; MAX_HYPERSLAB_RANK],
+    len: usize,
+}
+
+impl InlineAxes {
+    fn from_resolved(resolved: &[ResolvedAxis]) -> Result<Self, FormatError> {
+        if resolved.len() > MAX_HYPERSLAB_RANK {
+            return Err(FormatError::DatasetRankUnsupported {
+                rank: resolved.len(),
+                maximum: MAX_HYPERSLAB_RANK_U8,
+            });
+        }
+        let mut axes = [RegionAxis::ZERO; MAX_HYPERSLAB_RANK];
+        for (slot, axis) in axes.iter_mut().zip(resolved) {
+            *slot = RegionAxis {
+                start: axis.start(),
+                end: axis.start() + axis.count(),
+                count: axis.count(),
+                input_stride: 0,
+                output_element_stride: 0,
+            };
+        }
+        Ok(Self {
+            axes,
+            len: resolved.len(),
+        })
+    }
+
+    fn as_slice(&self) -> &[RegionAxis] {
+        self.axes.get(..self.len).unwrap_or(&[])
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [RegionAxis] {
+        self.axes.get_mut(..self.len).unwrap_or(&mut [])
+    }
 }
 
 /// Complete rows represented without allocating per-dimension geometry.
@@ -387,7 +473,7 @@ impl RowRegion {
 }
 
 /// Checked coordinates, input byte stride, and output element stride for one selected dimension.
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(crate) struct RegionAxis {
     start: u64,
     end: u64,
@@ -416,6 +502,22 @@ impl RegionAxis {
     pub(crate) fn output_element_stride(&self) -> usize {
         self.output_element_stride
     }
+
+    const ZERO: Self = Self {
+        start: 0,
+        end: 0,
+        count: 0,
+        input_stride: 0,
+        output_element_stride: 0,
+    };
+}
+
+fn row_extent(dataspace: &Dataspace) -> u64 {
+    match dataspace.space_type() {
+        DataspaceType::Null => 0,
+        DataspaceType::Scalar => 1,
+        DataspaceType::Simple => dataspace.dimensions().first().copied().unwrap_or(0),
+    }
 }
 
 fn buffer_len(length: u64) -> Result<usize, FormatError> {
@@ -429,13 +531,18 @@ fn buffer_len(length: u64) -> Result<usize, FormatError> {
     Ok(size)
 }
 
+// libhdf5 defines the same limit as `H5S_MAX_RANK` (`H5Spublic.h`, HDF5 1.14.6).
+const MAX_HYPERSLAB_RANK_U8: u8 = 32;
+
 #[cfg(test)]
 mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
+    use core::ops::{Bound, Range};
 
-    use hdf5_pure_core::Dataspace;
-    use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType, FormatError};
+    use hdf5_pure_core::{
+        Dataspace, Datatype, DatatypeByteOrder, FixedPointType, FormatError, Hyperslab,
+    };
     use hdf5_pure_format::__private::DataLayout;
     use rstest::rstest;
 
@@ -531,6 +638,166 @@ mod tests {
             expected
                 .last()
                 .map_or(0, |&(offset, length)| offset + length as u64)
+        );
+    }
+
+    #[test]
+    fn parse_hyperslab_supports_maximum_rank_and_rejects_excess_dataset_rank() {
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let datatype = make_u8_type();
+
+        let max_shape = vec![2u64; super::MAX_HYPERSLAB_RANK];
+        let max_space = Dataspace::simple(max_shape, None).unwrap();
+        let max_spec =
+            RawReadSpec::parse(&layout, &max_space, &datatype, None, FillPattern::ZERO).unwrap();
+        let max_ranges: [Range<u64>; super::MAX_HYPERSLAB_RANK] =
+            core::array::from_fn(|dimension| if dimension == 31 { 1..2 } else { 0..1 });
+        let region = ReadRegion::parse_hyperslab(max_spec, &Hyperslab::from(max_ranges)).unwrap();
+        assert_eq!(region.byte_len(), 1);
+        assert_eq!(region.end_offset().unwrap(), 2);
+
+        let over_shape = vec![1u64; super::MAX_HYPERSLAB_RANK + 1];
+        let over_space = Dataspace::simple(over_shape, None).unwrap();
+        let over_spec =
+            RawReadSpec::parse(&layout, &over_space, &datatype, None, FillPattern::ZERO).unwrap();
+        let over_slab = Hyperslab::starting_at(&[0; super::MAX_HYPERSLAB_RANK + 1]);
+        assert_eq!(
+            ReadRegion::parse_hyperslab(over_spec, &over_slab).err(),
+            Some(FormatError::DatasetRankUnsupported {
+                rank: super::MAX_HYPERSLAB_RANK + 1,
+                maximum: 32,
+            })
+        );
+    }
+
+    #[test]
+    fn parse_rows_enforces_strict_bounds_across_simple_scalar_and_null_dataspaces() {
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let datatype = make_u8_type();
+
+        let simple = Dataspace::simple(vec![5, 3], None).unwrap();
+        let simple_spec =
+            RawReadSpec::parse(&layout, &simple, &datatype, None, FillPattern::ZERO).unwrap();
+        assert_eq!(
+            ReadRegion::parse_rows(simple_spec, 1..4)
+                .unwrap()
+                .byte_len(),
+            9
+        );
+        assert_eq!(
+            ReadRegion::parse_rows(simple_spec, 2..).unwrap().byte_len(),
+            9
+        );
+        assert_eq!(
+            ReadRegion::parse_rows(simple_spec, ..=4)
+                .unwrap()
+                .byte_len(),
+            15
+        );
+        assert!(
+            ReadRegion::parse_rows(simple_spec, 5..5)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            ReadRegion::parse_rows(simple_spec, 0..6).err(),
+            Some(FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 0,
+                count: 6,
+                extent: 5,
+            })
+        );
+        assert_eq!(
+            ReadRegion::parse_rows(simple_spec, 6..6).err(),
+            Some(FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 6,
+                count: 0,
+                extent: 5,
+            })
+        );
+        assert_eq!(
+            ReadRegion::parse_rows(simple_spec, ..=u64::MAX).err(),
+            Some(FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Unbounded,
+                end: Bound::Included(u64::MAX),
+            })
+        );
+        assert_eq!(
+            ReadRegion::parse_rows(simple_spec, u64::MAX..=u64::MAX).err(),
+            Some(FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Included(u64::MAX),
+                end: Bound::Included(u64::MAX),
+            })
+        );
+        let inverted_start = 4u64;
+        assert_eq!(
+            ReadRegion::parse_rows(simple_spec, inverted_start..2).err(),
+            Some(FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Included(4),
+                end: Bound::Excluded(2),
+            })
+        );
+        assert_eq!(
+            ReadRegion::parse_rows(simple_spec, inverted_start..=3).err(),
+            Some(FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Included(4),
+                end: Bound::Included(3),
+            })
+        );
+
+        let scalar = Dataspace::scalar();
+        let scalar_spec =
+            RawReadSpec::parse(&layout, &scalar, &datatype, None, FillPattern::ZERO).unwrap();
+        assert_eq!(
+            ReadRegion::parse_rows(scalar_spec, ..).unwrap().byte_len(),
+            1
+        );
+        assert_eq!(
+            ReadRegion::parse_rows(scalar_spec, 0..=0)
+                .unwrap()
+                .byte_len(),
+            1
+        );
+        assert!(
+            ReadRegion::parse_rows(scalar_spec, 1..1)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            ReadRegion::parse_rows(scalar_spec, 0..2).err(),
+            Some(FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 0,
+                count: 2,
+                extent: 1,
+            })
+        );
+
+        let null = Dataspace::null();
+        let null_spec =
+            RawReadSpec::parse(&layout, &null, &datatype, None, FillPattern::ZERO).unwrap();
+        assert!(ReadRegion::parse_rows(null_spec, ..).unwrap().is_empty());
+        assert!(ReadRegion::parse_rows(null_spec, 0..0).unwrap().is_empty());
+        assert_eq!(
+            ReadRegion::parse_rows(null_spec, 0..1).err(),
+            Some(FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 0,
+                count: 1,
+                extent: 0,
+            })
         );
     }
 }
