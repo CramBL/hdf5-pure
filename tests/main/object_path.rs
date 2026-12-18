@@ -4,8 +4,9 @@
 //! `crates/crosscheck/tests/main/object_path.rs` runs the same spellings through the C library, which
 //! is the oracle for the grammar.
 
+use hdf5_pure::AttrValue;
 use hdf5_pure::Datatype;
-use hdf5_pure::{Dataset, Error, File, FileBuilder, FormatError, Group, Object};
+use hdf5_pure::{Dataset, Error, File, FileBuilder, FormatError, Group, Object, StagedGroup};
 use rstest::rstest;
 
 use test_util::fuzz;
@@ -329,12 +330,23 @@ impl StagedWrite {
 }
 
 #[rstest]
+#[case::empty("")]
+#[case::dot(".")]
+#[case::repeated_dots("./.")]
 #[case::root_separator("/")]
 #[case::repeated_root_separators("//")]
 #[case::root_with_dot("/./")]
-fn a_creation_staged_in_a_closure_at_the_root_group_path_is_rejected(#[case] spelling: &str) {
+fn staged_group_rejects_paths_without_a_link_name_and_rolls_back_earlier_edits(
+    #[case] spelling: &str,
+    #[values(
+        StagedGroupCreation::Group,
+        StagedGroupCreation::GroupWith,
+        StagedGroupCreation::Dataset
+    )]
+    creation: StagedGroupCreation,
+) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("root_creation.h5");
+    let path = dir.path().join("staged_group_linkless.h5");
     let mut builder = FileBuilder::new();
     let mut a = builder.create_group("a");
     a.create_dataset("d").with_i32_data(&[1]);
@@ -342,19 +354,88 @@ fn a_creation_staged_in_a_closure_at_the_root_group_path_is_rejected(#[case] spe
     builder.write(&path).unwrap();
 
     let file = File::open_rw(&path).unwrap();
+    let expected = file.root().create_group(spelling).unwrap_err();
+    let Error::EditUnsupported(expected_reason) = expected else {
+        panic!("expected EditUnsupported from Group::create_group, got {expected:?}");
+    };
+    assert_eq!(
+        expected_reason,
+        "a write needs a link name, and this path holds none"
+    );
+
+    let mut nested_called = false;
     let err = file
         .root()
         .create_group_with("g", |group| {
-            group.create_group(spelling);
+            group.set_attr("label", AttrValue::String(String::from("discarded")));
+            group.create_group("earlier_group");
+            group.create_dataset("earlier_dataset", |builder| {
+                builder.with_i32_data(&[9]);
+            });
+            creation.stage(group, spelling, &mut nested_called);
         })
         .unwrap_err();
-    let Error::EditUnsupported(reason) = &err else {
+    assert!(!nested_called);
+    let Error::EditUnsupported(reason) = err else {
         panic!("expected EditUnsupported, got {err:?}");
     };
-    assert_eq!(*reason, "cannot create the root group");
+    assert_eq!(reason, expected_reason);
+    assert!(!file.has_staged_edits());
+
+    let nested_err = file
+        .root()
+        .create_group_with("outer", |outer| {
+            outer.set_attr("k", AttrValue::I64(1));
+            outer.create_group_with("inner", |inner| {
+                creation.stage(inner, spelling, &mut nested_called);
+            });
+        })
+        .unwrap_err();
+    assert!(!nested_called);
+    let Error::EditUnsupported(nested_reason) = nested_err else {
+        panic!("expected EditUnsupported for nested StagedGroup, got {nested_err:?}");
+    };
+    assert_eq!(nested_reason, expected_reason);
+    assert!(!file.has_staged_edits());
 
     file.commit().unwrap();
-    assert_eq!(file.root().groups().unwrap(), vec!["a"]);
+    file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(reopened.root().groups().unwrap(), vec!["a"]);
+    assert_eq!(reopened.root().datasets().unwrap(), Vec::<String>::new());
+    assert!(reopened.root().attrs().unwrap().is_empty());
+    assert_eq!(reopened.group("a").unwrap().datasets().unwrap(), vec!["d"]);
+    reopened.close().unwrap();
+    dir.close().unwrap();
+}
+
+#[derive(Clone, Copy, Debug)]
+enum StagedGroupCreation {
+    Dataset,
+    Group,
+    GroupWith,
+}
+
+impl StagedGroupCreation {
+    fn stage(self, group: &mut StagedGroup<'_>, path: &str, called: &mut bool) {
+        match self {
+            Self::Dataset => {
+                group.create_dataset(path, |builder| {
+                    *called = true;
+                    builder.with_i32_data(&[1]);
+                });
+            }
+            Self::Group => {
+                group.create_group(path);
+            }
+            Self::GroupWith => {
+                group.create_group_with(path, |_| {
+                    *called = true;
+                });
+            }
+        }
+    }
 }
 
 #[rstest]

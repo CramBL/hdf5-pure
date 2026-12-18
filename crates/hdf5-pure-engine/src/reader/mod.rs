@@ -4048,11 +4048,13 @@ impl StagedGroup<'_> {
         self
     }
 
-    /// Stage an empty subgroup of this group.
+    /// Stages an empty subgroup of this group.
     ///
     /// `path` may have several components, which stages a group under this one, or begin with
     /// `/`, which stages it from the root group, both on the terms
-    /// [`Group::create_group`] sets out.
+    /// [`Group::create_group`] sets out. If `path` has no link name, such as `""`, `"."`, or
+    /// `"/"`, the enclosing [`Group::create_group_with`] call returns [`Error::EditUnsupported`]
+    /// and rolls back everything staged in the closure.
     ///
     /// To configure it in the same commit, use
     /// [`create_group_with`](Self::create_group_with). To get a [`Group`] handle
@@ -4062,13 +4064,20 @@ impl StagedGroup<'_> {
         self.create_group_with(path, |_| {})
     }
 
-    /// Stage a subgroup of this group, configured through `build`.
+    /// Stages a subgroup of this group, configured through `build`.
+    ///
+    /// `path` follows the rules of [`create_group`](Self::create_group). If `path` has no link
+    /// name, `build` is not called, and the enclosing [`Group::create_group_with`] call returns
+    /// [`Error::EditUnsupported`] and rolls back everything staged in the closure.
     pub fn create_group_with(
         &mut self,
         path: &str,
         build: impl FnOnce(&mut StagedGroup<'_>),
     ) -> &mut Self {
-        let child = self.path.join_path(&ObjectPath::parse(path));
+        let Some(child) = self.child_path(path) else {
+            self.ops.push(StagedOp::MissingLinkName);
+            return self;
+        };
         self.ops.push(StagedOp::CreateGroup(child.clone()));
         let mut staged = StagedGroup {
             ops: &mut *self.ops,
@@ -4078,21 +4087,35 @@ impl StagedGroup<'_> {
         self
     }
 
-    /// Stage a dataset in this group, configured through `build`.
+    /// Stages a dataset in this group, configured through `build`.
     ///
-    /// `path` may have several components, as it may for [`create_group`](Self::create_group).
+    /// `path` follows the rules of [`create_group`](Self::create_group). If `path` has no link
+    /// name, `build` is not called, and the enclosing [`Group::create_group_with`] call returns
+    /// [`Error::EditUnsupported`] and rolls back everything staged in the closure.
     pub fn create_dataset(
         &mut self,
         path: &str,
         build: impl FnOnce(&mut DatasetBuilder),
     ) -> &mut Self {
+        let Some(child) = self.child_path(path) else {
+            self.ops.push(StagedOp::MissingLinkName);
+            return self;
+        };
         let mut builder = DatasetBuilder::new(path);
         build(&mut builder);
         self.ops.push(StagedOp::CreateDataset {
-            path: self.path.join_path(&ObjectPath::parse(path)),
+            path: child,
             builder: Box::new(builder),
         });
         self
+    }
+
+    fn child_path(&self, path: &str) -> Option<ObjectPathBuf> {
+        let relative = ObjectPath::parse(path);
+        if relative.components().is_empty() {
+            return None;
+        }
+        Some(self.path.join_path(&relative))
     }
 }
 
@@ -4103,17 +4126,18 @@ impl StagedGroup<'_> {
 /// touches only this buffer, so calling back into the same [`File`] from inside
 /// it is at worst wrongly ordered rather than a deadlock (issue #200).
 enum StagedOp {
-    CreateGroup(ObjectPathBuf),
-    SetGroupAttr {
-        path: ObjectPathBuf,
-        name: String,
-        value: AttrValue,
-    },
     CreateDataset {
         path: ObjectPathBuf,
         /// Boxed because a `DatasetBuilder` dwarfs the other variants, and a
         /// closure staging many groups would otherwise pay its size per entry.
         builder: Box<DatasetBuilder>,
+    },
+    CreateGroup(ObjectPathBuf),
+    MissingLinkName,
+    SetGroupAttr {
+        path: ObjectPathBuf,
+        name: String,
+        value: AttrValue,
     },
 }
 
@@ -4123,12 +4147,13 @@ impl StagedOp {
     /// children.
     fn apply(self, session: &mut WriteEngine) -> Result<(), Error> {
         match self {
-            StagedOp::CreateGroup(path) => session.create_group(&path),
-            StagedOp::SetGroupAttr { path, name, value } => {
-                session.set_group_attr(&path, &name, value)
-            }
             StagedOp::CreateDataset { path, builder } => {
                 session.stage_created_dataset(&path, *builder)
+            }
+            StagedOp::CreateGroup(path) => session.create_group(&path),
+            StagedOp::MissingLinkName => Err(Error::EditUnsupported(NO_LINK_TO_WRITE)),
+            StagedOp::SetGroupAttr { path, name, value } => {
+                session.set_group_attr(&path, &name, value)
             }
         }
     }
@@ -4952,7 +4977,7 @@ impl Group {
     /// every [`Group`] and [`Dataset`] handle does; see [`File::close`].
     ///
     /// Requires a read-write file (`File::open_rw`), else
-    /// [`Error::ReadOnly`]. Name collisions are rejected on
+    /// [`Error::ReadOnly`]. Paths without a link name and name collisions are rejected on
     /// [`create_group`](Self::create_group)'s terms, for the group this creates
     /// and for everything the closure stages under it.
     ///
