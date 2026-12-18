@@ -38,6 +38,11 @@ use crate::type_builders::{
 /// [`FormatError::AttributeFieldTooLong`] if a name and its null terminator exceed [`u16::MAX`]
 /// bytes. Slashes, dots, and whitespace are permitted.
 ///
+/// Link names within each group, including the root group, must be unique across datasets,
+/// subgroups, and committed datatypes. [`Self::finish`], `Self::finish_to`, and `Self::write`
+/// return [`Error::Format`] with [`FormatError::DuplicateLinkName`] if two children in the same
+/// group share a name.
+///
 /// # Examples
 ///
 /// ```
@@ -68,7 +73,8 @@ impl FileBuilder {
     ///
     /// `name` is one link name: not empty, not `.`, and holding no `/`.
     /// The write reports [`FormatError::InvalidLinkName`] for a name that is not a component
-    /// of an object path.
+    /// of an object path, and [`FormatError::DuplicateLinkName`] if another child in the root
+    /// group has the same name.
     pub fn create_dataset(&mut self, name: &str) -> &mut FormatDatasetBuilder {
         self.writer.create_dataset(name)
     }
@@ -79,7 +85,8 @@ impl FileBuilder {
     ///
     /// `name` is one link name: not empty, not `.`, and holding no `/`.
     /// The write reports [`FormatError::InvalidLinkName`] for a name that is not a component
-    /// of an object path.
+    /// of an object path, and [`FormatError::DuplicateLinkName`] if another child in the root
+    /// group has the same name.
     pub fn create_group(&mut self, name: &str) -> FormatGroupBuilder {
         self.writer.create_group(name)
     }
@@ -90,7 +97,8 @@ impl FileBuilder {
     /// `configure` succeeds. The writer attaches the group under `name`, including when the
     /// callback replaces the builder. If `configure` returns an error or panics, the writer leaves
     /// this file's staged groups unchanged.
-    /// The writer checks staged datasets and attributes when writing the file.
+    /// The writer checks link-name uniqueness, staged datasets, and attributes when writing the
+    /// file.
     ///
     /// # Errors
     ///
@@ -128,14 +136,18 @@ impl FileBuilder {
     }
 
     /// Attaches a finished group to the root group.
+    ///
+    /// When producing output, the writer returns [`FormatError::DuplicateLinkName`] if another
+    /// child in the root group has the same name.
     pub fn add_group(&mut self, group: FinishedGroup) {
         self.writer.add_group(group);
     }
 
     /// Stages a named datatype in the root group for datasets and attributes to share.
     ///
-    /// `name` must be a nonempty object-path component other than `.`. The writer reports
-    /// [`FormatError::InvalidLinkName`] for an invalid component when producing output.
+    /// `name` must be a nonempty object-path component other than `.`. When producing output, the
+    /// writer returns [`FormatError::InvalidLinkName`] for an invalid component and
+    /// [`FormatError::DuplicateLinkName`] if another child in the root group has the same name.
     ///
     /// Reference the datatype with
     /// [`DatasetBuilder::with_committed_datatype`](crate::DatasetBuilder::with_committed_datatype),
@@ -409,8 +421,9 @@ impl FileBuilder {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if the staged content cannot be serialized, including a
-    /// variable-length element count greater than [`u32::MAX`] or a field that exceeds the
+    /// Returns [`Error::Format`] if the staged content cannot be serialized, including
+    /// [`FormatError::DuplicateLinkName`] if two children in the same group share a name, a
+    /// variable-length element count greater than [`u32::MAX`], or a field that exceeds the
     /// configured address or length width.
     pub fn finish(self) -> Result<Vec<u8>, Error> {
         Ok(self.writer.finish()?)
@@ -431,7 +444,8 @@ impl FileBuilder {
     /// # Errors
     ///
     /// Returns [`Error::Io`] with the original write or flush error if output fails, or
-    /// [`Error::Format`] if the settings or data cannot be serialized.
+    /// [`Error::Format`] if the settings or data cannot be serialized, including
+    /// [`FormatError::DuplicateLinkName`] for duplicate link names within a group.
     ///
     /// # Examples
     ///
@@ -475,7 +489,8 @@ impl FileBuilder {
     ///
     /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock on `path`,
     /// [`Error::Io`] for other storage errors, or [`Error::Format`] if the settings or data are
-    /// invalid.
+    /// invalid, including [`FormatError::DuplicateLinkName`] for duplicate link names within a
+    /// group.
     #[cfg(feature = "fs")]
     pub fn write<P: AsRef<Path>>(self, path: P) -> Result<(), Error> {
         let mut output = FileOutput::new(path.as_ref(), None);

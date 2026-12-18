@@ -21,6 +21,7 @@ mod chunked_edge_roundtrip;
 mod chunked_references;
 mod classic_aggregation;
 mod closure_reentrancy;
+mod compact_links;
 mod copy_symbolic_links;
 mod csr_multi_dataset;
 mod dataset_access_properties;
