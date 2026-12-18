@@ -53,11 +53,13 @@ use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectPathBuf;
 use crate::object_path::ObjectTarget;
 
+mod link_order;
 #[cfg(feature = "ndarray")]
 mod ndarray;
 mod producer;
 mod zfp;
 
+pub(crate) use self::link_order::{ChildLink, ChildLinkCounts, ChildLinkOrder};
 pub use self::producer::ContiguousProductionPlan;
 pub(crate) use self::producer::ProducedPayload;
 pub use self::producer::{DatasetBlock, DatasetDataProducer};
@@ -2296,7 +2298,7 @@ pub struct GroupBuilder {
     sub_groups: Vec<FinishedGroup>,
     attrs: AttributeSpecs,
     committed: Vec<CommittedDatatype>,
-    link_order: Vec<ChildLink>,
+    link_order: ChildLinkOrder,
 }
 
 impl GroupBuilder {
@@ -2310,7 +2312,7 @@ impl GroupBuilder {
             sub_groups: Vec::new(),
             attrs: AttributeSpecs::default(),
             committed: Vec::new(),
-            link_order: Vec::new(),
+            link_order: ChildLinkOrder::default(),
         }
     }
 
@@ -2386,9 +2388,12 @@ impl GroupBuilder {
     /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
     /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
     pub fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {
-        let index = self.datasets.len();
+        self.link_order.record_dataset(ChildLinkCounts {
+            datasets: self.datasets.len(),
+            committed: self.committed.len(),
+            groups: self.sub_groups.len(),
+        });
         self.datasets.push(DatasetBuilder::new(name));
-        self.link_order.push(ChildLink::Dataset(index));
         self.datasets.last_mut().unwrap()
     }
 
@@ -2443,9 +2448,8 @@ impl GroupBuilder {
         configure: impl FnOnce(&mut GroupBuilder) -> Result<(), FormatError>,
     ) -> Result<(), FormatError> {
         let group = Self::build_with(name, configure)?;
-        let index = self.sub_groups.len();
+        self.link_order.record_group(self.sub_groups.len());
         self.sub_groups.push(group);
-        self.link_order.push(ChildLink::Group(index));
         Ok(())
     }
 
@@ -2454,9 +2458,8 @@ impl GroupBuilder {
     /// When producing output, the writer returns [`FormatError::DuplicateLinkName`] if another
     /// child in this group has the same name.
     pub fn add_group(&mut self, group: FinishedGroup) {
-        let index = self.sub_groups.len();
+        self.link_order.record_group(self.sub_groups.len());
         self.sub_groups.push(group);
-        self.link_order.push(ChildLink::Group(index));
     }
 
     /// Stages an attribute for this group.
@@ -2486,12 +2489,15 @@ impl GroupBuilder {
     /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
     /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
     pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
-        let index = self.committed.len();
+        self.link_order.record_committed(ChildLinkCounts {
+            datasets: self.datasets.len(),
+            committed: self.committed.len(),
+            groups: self.sub_groups.len(),
+        });
         self.committed.push(CommittedDatatype {
             name: name.to_string(),
             datatype,
         });
-        self.link_order.push(ChildLink::Committed(index));
     }
 
     /// Consumes this builder and returns a [`FinishedGroup`] to attach to a parent group or
@@ -2632,7 +2638,7 @@ pub struct FinishedGroup {
     pub(crate) sub_groups: Vec<FinishedGroup>,
     pub(crate) attrs: AttributeSpecs,
     pub(crate) committed: Vec<CommittedDatatype>,
-    pub(crate) link_order: Vec<ChildLink>,
+    pub(crate) link_order: ChildLinkOrder,
 }
 
 /// The owned fields extracted from a [`FinishedGroup`] through [`FinishedGroupExt::into_parts`].
@@ -2645,15 +2651,7 @@ pub struct FinishedGroupParts {
     pub sub_groups: Vec<FinishedGroup>,
     pub attrs: AttributeSpecs,
     pub committed: Vec<CommittedDatatype>,
-    pub(crate) link_order: Vec<ChildLink>,
-}
-
-/// Identifies one staged child link in its attachment order within a group.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ChildLink {
-    Committed(usize),
-    Dataset(usize),
-    Group(usize),
+    pub(crate) link_order: ChildLinkOrder,
 }
 
 /// Crate-internal inspection and destructuring operations for [`FinishedGroup`].
