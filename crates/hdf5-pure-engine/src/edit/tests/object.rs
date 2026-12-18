@@ -344,7 +344,7 @@ fn a_raw_reference_target_is_screened_like_a_path_one() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("raw_target.h5");
     let mut b = crate::writer::FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
     let engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
 
@@ -405,7 +405,7 @@ fn reference_targets_resolve_equivalent_path_spellings(#[case] spelling: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("path_target.h5");
     let mut b = crate::writer::FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
     let engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
 
@@ -1747,7 +1747,7 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
     const UB: u64 = 512;
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB).unwrap());
-    b.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
     let mut data = std::fs::read(&path).unwrap();
@@ -1902,7 +1902,7 @@ fn group_of_three_datasets() -> (Vec<u8>, u64) {
     let mut builder = FileBuilder::new();
     let mut group = builder.create_group("g");
     for link_name in ["a", "b", "c"] {
-        group.create_dataset(link_name).with_i32_data(&[1]);
+        group.create_dataset(link_name).with_data::<i32>(&[1]);
     }
     builder.add_group(group.finish());
     let bytes = builder.finish().unwrap();
@@ -1929,10 +1929,10 @@ fn copied_subtrees_use_the_opened_signature(#[case] encoded_base: usize, #[case]
     let mut group = builder.create_group("source");
     group
         .create_dataset("contiguous")
-        .with_i32_data(&[17, 29, 41, 53]);
+        .with_data::<i32>(&[17, 29, 41, 53]);
     group
         .create_dataset("chunked")
-        .with_i32_data(&[61, 73, 89, 97])
+        .with_data::<i32>(&[61, 73, 89, 97])
         .with_chunks(&[2]);
     builder.add_group(group.finish());
     let bytes = builder.finish().unwrap();
@@ -1981,7 +1981,7 @@ fn copied_subtrees_use_the_opened_signature(#[case] encoded_base: usize, #[case]
     assert_eq!(
         file.dataset("copied/contiguous")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [17, 29, 41, 53]
     );
@@ -1993,7 +1993,10 @@ fn copied_subtrees_use_the_opened_signature(#[case] encoded_base: usize, #[case]
         }
     ));
     assert_eq!(
-        file.dataset("copied/chunked").unwrap().read_i32().unwrap(),
+        file.dataset("copied/chunked")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         [61, 73, 89, 97]
     );
     assert_eq!(

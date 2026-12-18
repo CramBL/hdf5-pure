@@ -50,7 +50,7 @@ pub(super) fn write_epoch(file: &File, spec: EpochSpec) {
                     );
                 }
                 group.create_dataset(DENSE_ATTR_DATASET, |builder| {
-                    builder.with_i32_data(&spec.dense_attr_data());
+                    builder.with_data::<i32>(&spec.dense_attr_data());
                     for index in 0..DENSE_DATASET_ATTRS {
                         builder.set_attr(
                             &format!("dense_attr{index}"),
@@ -61,7 +61,7 @@ pub(super) fn write_epoch(file: &File, spec: EpochSpec) {
                 group.create_group_with("fanout", |fanout| {
                     for index in 0..FANOUT_CHILDREN {
                         fanout.create_dataset(&format!("child{index:02}"), |builder| {
-                            builder.with_i32_data(&[
+                            builder.with_data::<i32>(&[
                                 i32::try_from(spec.sequence).unwrap(),
                                 i32::try_from(index).unwrap(),
                             ]);
@@ -69,7 +69,8 @@ pub(super) fn write_epoch(file: &File, spec: EpochSpec) {
                     }
                     fanout.create_group_with("nested", |nested| {
                         nested.create_dataset("leaf", |builder| {
-                            builder.with_i32_data(&[i32::try_from(spec.sequence).unwrap(), 0x51A7]);
+                            builder
+                                .with_data::<i32>(&[i32::try_from(spec.sequence).unwrap(), 0x51A7]);
                         });
                     });
                 });
@@ -125,7 +126,7 @@ pub(super) fn write_epoch(file: &File, spec: EpochSpec) {
             file.root()
                 .create_dataset(&spec.dataset_path(EXTENSIBLE), |builder| {
                     builder
-                        .with_i32_data(&data)
+                        .with_data::<i32>(&data)
                         .with_shape(&[u64::try_from(data.len()).unwrap()])
                         .with_maxshape(&[MaxExtent::unlimited()])
                         .with_chunks(&[u64::try_from(CHUNK).unwrap()]);
@@ -137,7 +138,7 @@ pub(super) fn write_epoch(file: &File, spec: EpochSpec) {
             file.root()
                 .create_dataset(&spec.dataset_path(RANK2), |builder| {
                     builder
-                        .with_i32_data(&rank2)
+                        .with_data::<i32>(&rank2)
                         .with_shape(&[
                             u64::try_from(RANK2_ROWS).unwrap(),
                             u64::try_from(RANK2_COLS).unwrap(),
@@ -153,7 +154,7 @@ pub(super) fn write_epoch(file: &File, spec: EpochSpec) {
             file.root()
                 .create_dataset(&spec.dataset_path(SINGLE_CHUNK), |builder| {
                     builder
-                        .with_i32_data(&single)
+                        .with_data::<i32>(&single)
                         .with_chunks(&[u64::try_from(SINGLE_CHUNK_LEN).unwrap()]);
                 })
                 .unwrap();
@@ -186,7 +187,7 @@ pub(super) fn validate_reopen_live_data(
     epochs_written: usize,
 ) {
     assert_eq!(
-        file.dataset("sentinel").unwrap().read_i32().unwrap(),
+        file.dataset("sentinel").unwrap().read::<i32>().unwrap(),
         vec![7, 11, 13, 17]
     );
     if let Some(&oldest) = live.front() {
@@ -215,7 +216,7 @@ fn create_i32_dataset(
 ) {
     file.root()
         .create_dataset(path, |builder| {
-            builder.with_i32_data(values);
+            builder.with_data::<i32>(values);
             if let Some(chunk) = chunk {
                 builder.with_chunks(&[u64::try_from(chunk).unwrap()]);
             }
@@ -408,7 +409,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
                 assert_eq!(
                     file.dataset(&format!("{fanout_path}/child{index:02}"))
                         .unwrap()
-                        .read_i32()
+                        .read::<i32>()
                         .unwrap(),
                     vec![
                         i32::try_from(spec.sequence).unwrap(),
@@ -419,7 +420,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
             assert_eq!(
                 file.dataset(&format!("{fanout_path}/nested/leaf"))
                     .unwrap()
-                    .read_i32()
+                    .read::<i32>()
                     .unwrap(),
                 vec![i32::try_from(spec.sequence).unwrap(), 0x51A7]
             );
@@ -537,7 +538,7 @@ fn validate_dataset(
         [FILTER_SCALE_OFFSET] => coverage.filter_scale_offset += 1,
         other => panic!("{path}: unexpected expected filter pipeline {other:?}"),
     }
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     coverage
 }
 

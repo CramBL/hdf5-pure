@@ -49,8 +49,10 @@ fn reusable_sections_precede_retained_aggregate_windows(
     if explicit {
         builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
     }
-    builder.create_dataset("scratch").with_u8_data(&[7; 4096]);
-    builder.create_dataset("keep").with_u8_data(&[11; 4096]);
+    builder
+        .create_dataset("scratch")
+        .with_data::<u8>(&[7; 4096]);
+    builder.create_dataset("keep").with_data::<u8>(&[11; 4096]);
     builder.write(&path).unwrap();
     let mut engine = open_engine(&path);
     engine.delete(&ObjectPathBuf::parse("scratch")).unwrap();
@@ -88,7 +90,10 @@ fn reusable_sections_precede_retained_aggregate_windows(
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), ["keep"]);
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [11; 4096]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        [11; 4096]
+    );
     assert_eq!(file.persisted_free_sections().unwrap(), None);
 }
 
@@ -335,14 +340,14 @@ fn large_chunk_appends_retain_only_metadata_spare() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_f64_data(&[0.0; 512])
+        .with_data::<f64>(&[0.0; 512])
         .with_shape(&[512])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[512]);
     builder.write(&path).unwrap();
     let mut engine = open_engine(&path);
     let mut batch = AppendBuilder::new();
-    batch.append_f64(&[1.0; 512]);
+    batch.append::<f64>(&[1.0; 512]);
     for _ in 0..16 {
         engine
             .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("values")), &batch)

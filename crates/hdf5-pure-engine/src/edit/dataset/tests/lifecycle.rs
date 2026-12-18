@@ -77,10 +77,10 @@ fn fragmented_replacements_preserve_journals_and_uncertain_ownership(
     }));
     assert!(free.iter().all(|&(_, length)| length < 4_096));
     assert_eq!(
-        file.dataset("spacer0").unwrap().read_i32().unwrap(),
+        file.dataset("spacer0").unwrap().read::<i32>().unwrap(),
         values()
     );
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [53; 64]);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [53; 64]);
     let journal = file.dataset("d").unwrap().chunks().unwrap()[0]
         .address()
         .get();
@@ -171,10 +171,10 @@ fn fragmented_replacements_preserve_journals_and_uncertain_ownership(
         drop(engine);
         let file = File::open(&path).unwrap();
         assert_eq!(
-            file.dataset("spacer0").unwrap().read_i32().unwrap(),
+            file.dataset("spacer0").unwrap().read::<i32>().unwrap(),
             values()
         );
-        assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [53; 64]);
+        assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [53; 64]);
         file.close().unwrap();
     } else {
         let reusable = engine
@@ -207,14 +207,14 @@ fn stage(engine: &mut WriteEngine) {
     engine.delete(&ObjectPathBuf::parse("spacer0")).unwrap();
     let mut builder = DatasetBuilder::new("spacer0");
     builder
-        .with_i32_data(&values())
+        .with_data::<i32>(&values())
         .with_chunks(&[64])
         .with_maxshape(&[MaxExtent::unlimited()]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("spacer0"), builder)
         .unwrap();
     let mut update = DatasetBuilder::new("d");
-    update.with_i32_data(&[53; 64]);
+    update.with_data::<i32>(&[53; 64]);
     engine
         .stage_dataset_write(&ObjectPathBuf::parse("d"), update)
         .unwrap();

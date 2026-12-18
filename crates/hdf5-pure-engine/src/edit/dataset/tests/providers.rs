@@ -208,10 +208,10 @@ fn failed_staged_chunk_copy_restores_original_free_space_before_publication() {
     );
     builder
         .create_dataset("d")
-        .with_i32_data(&[0; 160])
+        .with_data::<i32>(&[0; 160])
         .with_chunks(&[4]);
-    builder.create_dataset("hole").with_u8_data(&[7; 8_192]);
-    builder.create_dataset("kept").with_u8_data(&[31; 4_096]);
+    builder.create_dataset("hole").with_data::<u8>(&[7; 8_192]);
+    builder.create_dataset("kept").with_data::<u8>(&[31; 4_096]);
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);
     engine.sync_policy = SyncPolicy::OnClose;
@@ -257,9 +257,9 @@ fn failed_staged_chunk_copy_restores_original_free_space_before_publication() {
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), ["d", "kept"]);
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [0; 160]);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [0; 160]);
     assert_eq!(
-        file.dataset("kept").unwrap().read_u8().unwrap(),
+        file.dataset("kept").unwrap().read::<u8>().unwrap(),
         [31; 4_096]
     );
     file.close().unwrap();
@@ -341,7 +341,7 @@ fn engine() -> (tempfile::TempDir, WriteEngine, Vec<Extent>) {
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::MIN),
     );
-    builder.create_dataset("kept").with_i32_data(&[31; 16]);
+    builder.create_dataset("kept").with_data::<i32>(&[31; 16]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_rw(
         &path,

@@ -157,7 +157,7 @@ builder
     .create_dataset("colors")
     .with_enum_i32_data(enumeration.into(), &[0, 1, 2, 1]);
 # let file = hdf5_pure::File::from_bytes(builder.finish()?)?;
-# assert_eq!(file.dataset("colors")?.read_i32()?, vec![0, 1, 2, 1]);
+# assert_eq!(file.dataset("colors")?.read::<i32>()?, vec![0, 1, 2, 1]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 

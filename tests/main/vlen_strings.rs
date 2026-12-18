@@ -194,7 +194,7 @@ fn paged_vlen_dataset_spans_multiple_heap_collections() {
 fn edit_session_vlen_dataset_spans_multiple_heap_collections() {
     let path = test_util::temp::temp_path("edit.h5");
     let mut builder = hdf5_pure::FileBuilder::new();
-    builder.create_dataset("d").with_f64_data(&[1.0]);
+    builder.create_dataset("d").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let values = labels(SPLIT_COUNT);
@@ -211,7 +211,7 @@ fn edit_session_vlen_dataset_spans_multiple_heap_collections() {
     let file = File::open(&path).unwrap();
     let read = file.dataset("labels").unwrap().read_string().unwrap();
     assert_split_labels_roundtrip(&read, SPLIT_COUNT);
-    assert_eq!(file.dataset("d").unwrap().read_f64().unwrap(), vec![1.0]);
+    assert_eq!(file.dataset("d").unwrap().read::<f64>().unwrap(), vec![1.0]);
 }
 
 /// Repack re-stages variable-length data through fresh collections, so a file
@@ -337,7 +337,7 @@ fn string_attributes_past_one_collection_continue_in_the_next() {
 fn a_vlen_attribute_past_the_compact_message_size_is_stored_in_a_heap() {
     let path = test_util::temp::temp_path("ga.h5");
     let mut builder = hdf5_pure::FileBuilder::new();
-    builder.create_dataset("d").with_f64_data(&[1.0]);
+    builder.create_dataset("d").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let values = labels(u16::MAX as usize + 1);

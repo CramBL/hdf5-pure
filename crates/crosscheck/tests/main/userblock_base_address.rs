@@ -108,14 +108,14 @@ fn relocated_c_image_preserves_encoded_superblock_and_reads_data(
     assert_eq!(file.superblock().eof_address().get(), stored_eof);
     assert_eq!(file.root().groups().unwrap(), ["outer"]);
     assert_eq!(
-        file.root().dataset("child").unwrap().read_i32().unwrap(),
+        file.root().dataset("child").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
     assert_eq!(file.group("outer").unwrap().groups().unwrap(), ["inner"]);
     assert_eq!(
         file.dataset("outer/inner/data")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [4, 5, 6, 7]
     );
@@ -217,10 +217,10 @@ fn group_lookup_and_listing_follow_relocated_native_images(
         let expected: Vec<_> = (0..20).map(|index| format!("dataset_{index:03}")).collect();
         assert_eq!(names, expected);
         assert_eq!(
-            group.dataset("dataset_015").unwrap().read_i32().unwrap(),
+            group.dataset("dataset_015").unwrap().read::<i32>().unwrap(),
             [15]
         );
-        assert_eq!(group.dataset("alias").unwrap().read_i32().unwrap(), [15]);
+        assert_eq!(group.dataset("alias").unwrap().read::<i32>().unwrap(), [15]);
         let error = file.dataset("dense/absent").unwrap_err();
         let Error::Format(error) = error else {
             panic!("expected a format error, got {error:?}");
@@ -314,9 +314,9 @@ fn custom_sources_borrow_native_chunk_indexes_after_relocation(
     {
         let fixed = file.dataset("fixed").unwrap();
         assert_eq!(fixed.chunk_index().unwrap(), Some(ChunkIndex::FixedArray));
-        assert_eq!(fixed.read_i32().unwrap(), fixed_values);
+        assert_eq!(fixed.read::<i32>().unwrap(), fixed_values);
         assert_eq!(
-            fixed.read_i32_region(&[1], &[5]).unwrap(),
+            fixed.read_region::<i32>((1..6,)).unwrap(),
             fixed_values[1..6]
         );
         let extensible = file.dataset("extensible").unwrap();
@@ -324,16 +324,16 @@ fn custom_sources_borrow_native_chunk_indexes_after_relocation(
             extensible.chunk_index().unwrap(),
             Some(ChunkIndex::ExtensibleArray)
         );
-        assert_eq!(extensible.read_i32().unwrap(), extensible_values);
+        assert_eq!(extensible.read::<i32>().unwrap(), extensible_values);
         assert_eq!(
-            extensible.read_i32_region(&[1], &[5]).unwrap(),
+            extensible.read_region::<i32>((1..6,)).unwrap(),
             extensible_values[1..6]
         );
         let btree = file.dataset("btree").unwrap();
         assert_eq!(btree.chunk_index().unwrap(), Some(ChunkIndex::BTreeV2));
-        assert_eq!(btree.read_i32().unwrap(), btree_values);
+        assert_eq!(btree.read::<i32>().unwrap(), btree_values);
         assert_eq!(
-            btree.read_i32_region(&[0, 1], &[2, 2]).unwrap(),
+            btree.read_region::<i32>([0..2, 1..3]).unwrap(),
             [61, 67, 79, 83],
         );
     }
@@ -417,7 +417,7 @@ fn snapshot_open_requires_effective_eof(
         );
         if latest_format {
             let lazy = File::open_swmr(&path).unwrap();
-            assert_eq!(lazy.dataset("early").unwrap().read_i32().unwrap(), [42]);
+            assert_eq!(lazy.dataset("early").unwrap().read::<i32>().unwrap(), [42]);
         }
         return;
     }
@@ -434,9 +434,9 @@ fn snapshot_open_requires_effective_eof(
     assert_eq!(file.superblock().base_address().get(), stored_base as u64);
     assert_eq!(file.superblock().eof_address().get(), original.len() as u64);
     assert_eq!(file.file_size(), actual_len);
-    assert_eq!(file.dataset("early").unwrap().read_i32().unwrap(), [42]);
+    assert_eq!(file.dataset("early").unwrap().read::<i32>().unwrap(), [42]);
     assert_eq!(
-        file.dataset("tail").unwrap().read_i32().unwrap(),
+        file.dataset("tail").unwrap().read::<i32>().unwrap(),
         vec![7; 4096]
     );
 }
@@ -510,15 +510,15 @@ fn initial_legacy_swmr_open_requires_effective_eof(
     assert_eq!(file.superblock().version(), version);
     assert_eq!(file.superblock().base_address().get(), stored_base as u64);
     assert_eq!(file.superblock().eof_address().get(), original.len() as u64);
-    assert_eq!(file.dataset("early").unwrap().read_i32().unwrap(), [42]);
+    assert_eq!(file.dataset("early").unwrap().read::<i32>().unwrap(), [42]);
     assert_eq!(
-        file.dataset("tail").unwrap().read_i32().unwrap(),
+        file.dataset("tail").unwrap().read::<i32>().unwrap(),
         vec![7; 4096]
     );
     image.truncate(usize::try_from(effective_eof - 1).unwrap());
     std::fs::write(&path, image).unwrap();
     file.refresh().unwrap();
-    assert_eq!(file.dataset("early").unwrap().read_i32().unwrap(), [42]);
+    assert_eq!(file.dataset("early").unwrap().read::<i32>().unwrap(), [42]);
 }
 
 #[rstest]
@@ -555,11 +555,11 @@ fn swmr_open_and_refresh_accept_partially_extended_image(
     }
     let mut file = File::open_swmr(&path).unwrap();
     assert_eq!(file.superblock().version(), SuperblockVersion::Three);
-    assert_eq!(file.dataset("early").unwrap().read_i32().unwrap(), [42]);
+    assert_eq!(file.dataset("early").unwrap().read::<i32>().unwrap(), [42]);
     image.pop().unwrap();
     std::fs::write(&path, image).unwrap();
     file.refresh().unwrap();
-    assert_eq!(file.dataset("early").unwrap().read_i32().unwrap(), [42]);
+    assert_eq!(file.dataset("early").unwrap().read::<i32>().unwrap(), [42]);
     assert_eq!(file.superblock().base_address().get(), stored_base as u64);
     assert_eq!(file.superblock().eof_address().get(), original.len() as u64);
 }
@@ -611,7 +611,7 @@ fn editor_rejects_relocated_image(#[case] stored_base: usize, #[case] signature_
     let path = dir.path().join("relocated-edit.h5");
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(stored_base as u64).unwrap());
-    builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
     let original = builder.finish().unwrap();
     let mut relocated = vec![0; signature_offset];
     relocated.extend_from_slice(&original[stored_base..]);
@@ -700,7 +700,8 @@ fn c_modified_file_with_a_userblock_reads_whole() {
         if ub > 0 {
             b.with_userblock(UserblockSize::try_from(ub).unwrap());
         }
-        b.create_dataset("values").with_f64_data(&[1.0, 2.0, 3.0]);
+        b.create_dataset("values")
+            .with_data::<f64>(&[1.0, 2.0, 3.0]);
         b.write(&path).unwrap();
 
         {
@@ -714,12 +715,12 @@ fn c_modified_file_with_a_userblock_reads_whole() {
         // data-layout message of whichever dataset was pushed out of chunk 0.
         let f = File::open(&path).unwrap();
         assert_eq!(
-            f.dataset("values").unwrap().read_f64().unwrap(),
+            f.dataset("values").unwrap().read::<f64>().unwrap(),
             vec![1.0, 2.0, 3.0],
             "userblock {ub}"
         );
         assert_eq!(
-            f.dataset("added").unwrap().read_i32().unwrap(),
+            f.dataset("added").unwrap().read::<i32>().unwrap(),
             vec![4],
             "userblock {ub}"
         );
@@ -737,7 +738,7 @@ fn c_added_attribute_in_a_userblock_file_reads_whole() {
         if ub > 0 {
             b.with_userblock(UserblockSize::try_from(ub).unwrap());
         }
-        b.create_dataset("values").with_f64_data(&[1.5]);
+        b.create_dataset("values").with_data::<f64>(&[1.5]);
         b.write(&path).unwrap();
 
         {
@@ -753,7 +754,10 @@ fn c_added_attribute_in_a_userblock_file_reads_whole() {
 
         assert_every_backend_sees(&path, &["values"]);
         let f = File::open(&path).unwrap();
-        assert_eq!(f.dataset("values").unwrap().read_f64().unwrap(), vec![1.5]);
+        assert_eq!(
+            f.dataset("values").unwrap().read::<f64>().unwrap(),
+            vec![1.5]
+        );
         let attrs = f.dataset("values").unwrap().attrs().unwrap();
         assert_eq!(
             attrs.keys().collect::<Vec<_>>(),
@@ -787,7 +791,7 @@ fn c_written_dense_links_in_a_userblock_file() {
 
         let f = File::open(&path).unwrap();
         assert_eq!(
-            f.dataset("d17").unwrap().read_i32().unwrap(),
+            f.dataset("d17").unwrap().read::<i32>().unwrap(),
             vec![17],
             "userblock {ub}"
         );
@@ -823,7 +827,7 @@ fn c_written_nested_dense_group_in_a_userblock_file() {
     want.sort();
     assert_eq!(inner, want);
     assert_eq!(
-        f.dataset("inner/n23").unwrap().read_i32().unwrap(),
+        f.dataset("inner/n23").unwrap().read::<i32>().unwrap(),
         vec![23]
     );
 }
@@ -884,7 +888,7 @@ fn a_mat_file_repacked_by_the_c_library_still_reads() {
     want.sort();
     assert_eq!(got, want, "every variable survived the repack");
     assert_eq!(
-        f.dataset("var07").unwrap().read_f64().unwrap(),
+        f.dataset("var07").unwrap().read::<f64>().unwrap(),
         vec![7.0, 7.5]
     );
 }
@@ -931,14 +935,14 @@ fn every_c_written_shape_reads_under_a_userblock() {
                 .unwrap();
         });
         every_backend(&path, "chunked+deflate", |f| {
-            format!("{:?}", f.dataset("c").unwrap().read_f64().unwrap())
+            format!("{:?}", f.dataset("c").unwrap().read::<f64>().unwrap())
         });
         assert_eq!(
             File::open(&path)
                 .unwrap()
                 .dataset("c")
                 .unwrap()
-                .read_f64()
+                .read::<f64>()
                 .unwrap(),
             (0..64).map(f64::from).collect::<Vec<_>>(),
             "chunked+deflate under userblock {ub}"
@@ -1032,7 +1036,7 @@ fn every_c_written_shape_reads_under_a_userblock() {
                 "{:?}",
                 f.dataset("l0/l1/l2/l3/l4/l5/leaf")
                     .unwrap()
-                    .read_i32()
+                    .read::<i32>()
                     .unwrap()
             )
         });
@@ -1041,7 +1045,7 @@ fn every_c_written_shape_reads_under_a_userblock() {
                 .unwrap()
                 .dataset("l0/l1/l2/l3/l4/l5/leaf")
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             vec![42],
             "nested groups under userblock {ub}"
@@ -1060,7 +1064,7 @@ fn every_c_written_shape_reads_under_a_userblock() {
                 .unwrap();
         });
         every_backend(&path, "64-chunk index", |f| {
-            let v = f.dataset("b").unwrap().read_i32().unwrap();
+            let v = f.dataset("b").unwrap().read::<i32>().unwrap();
             format!("{} {} {}", v.len(), v[0], v[v.len() - 1])
         });
         assert_eq!(
@@ -1068,7 +1072,7 @@ fn every_c_written_shape_reads_under_a_userblock() {
                 .unwrap()
                 .dataset("b")
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             (0..1024).collect::<Vec<i32>>(),
             "64-chunk index under userblock {ub}"
@@ -1088,14 +1092,14 @@ fn every_c_written_shape_reads_under_a_userblock() {
             d.write(&(0..32).collect::<Vec<i32>>()).unwrap();
         });
         every_backend(&path, "extensible-array index", |f| {
-            format!("{:?}", f.dataset("u").unwrap().read_i32().unwrap())
+            format!("{:?}", f.dataset("u").unwrap().read::<i32>().unwrap())
         });
         assert_eq!(
             File::open(&path)
                 .unwrap()
                 .dataset("u")
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             (0..32).collect::<Vec<i32>>(),
             "extensible-array index under userblock {ub}"

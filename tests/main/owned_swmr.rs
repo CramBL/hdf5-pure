@@ -31,7 +31,7 @@ fn swmr_append_reads_back_and_flag_lifecycle() {
     {
         let mut ds = file.dataset("d").unwrap();
         ds.append(&[4i32, 5, 6, 7]).unwrap(); // one whole chunk
-        assert_eq!(ds.read_i32().unwrap(), (0..8).collect::<Vec<_>>());
+        assert_eq!(ds.read::<i32>().unwrap(), (0..8).collect::<Vec<_>>());
     }
     // The append preserves the SWMR-write flag; it is cleared only on close.
     assert_eq!(superblock::consistency_flags(&path), SWMR_WRITE_FLAGS);
@@ -41,7 +41,7 @@ fn swmr_append_reads_back_and_flag_lifecycle() {
     // The append persisted.
     let ro = File::open(&path).unwrap();
     assert_eq!(
-        ro.dataset("d").unwrap().read_i32().unwrap(),
+        ro.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..8).collect::<Vec<_>>()
     );
 }
@@ -68,7 +68,7 @@ fn swmr_refuses_the_staged_surface() {
     ));
     assert!(matches!(
         ds.append_staged(|b| {
-            b.append_i32(&[1, 2, 3, 4]);
+            b.append::<i32>(&[1, 2, 3, 4]);
         }),
         Err(Error::SwmrStagedUnsupported)
     ));
@@ -80,7 +80,7 @@ fn swmr_refuses_the_staged_surface() {
     ));
     assert!(matches!(
         root.create_dataset("d2", |b| {
-            b.with_i32_data(&[1]).with_shape(&[1]);
+            b.with_data::<i32>(&[1]).with_shape(&[1]);
         }),
         Err(Error::SwmrStagedUnsupported)
     ));

@@ -31,7 +31,7 @@ fn array_descriptors_read_metadata_before_fetching_each_payload_once(
     let mut builder = FileBuilder::new();
     for index in 0..3 {
         let dataset = builder.create_dataset(&format!("d{index}"));
-        dataset.with_i32_data(&values).with_chunks(&[32]);
+        dataset.with_data::<i32>(&values).with_chunks(&[32]);
         if unlimited {
             dataset.with_maxshape(&[MaxExtent::unlimited()]);
         }
@@ -104,7 +104,7 @@ fn array_descriptors_read_metadata_before_fetching_each_payload_once(
         let dataset = file.dataset(&format!("d{index}")).unwrap();
         assert_eq!(dataset.shape().unwrap(), [128]);
         assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![32]));
-        assert_eq!(dataset.read_i32().unwrap(), values);
+        assert_eq!(dataset.read::<i32>().unwrap(), values);
     }
 }
 

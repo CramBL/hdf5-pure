@@ -29,7 +29,7 @@ fn paged_persist_append_roundtrip() {
 
     paged::assert_consistent(&path, PAGE);
     let f = File::open(&path).unwrap();
-    let got = f.dataset("d").unwrap().read_i32().unwrap();
+    let got = f.dataset("d").unwrap().read::<i32>().unwrap();
     let want: Vec<i32> = (0..5000).collect();
     assert_eq!(got, want);
     // Growth allocated new pages beyond the original file.
@@ -58,7 +58,7 @@ fn paged_persist_many_appends_one_finalize() {
 
     paged::assert_consistent(&path, PAGE);
     let f = File::open(&path).unwrap();
-    let got = f.dataset("d").unwrap().read_i32().unwrap();
+    let got = f.dataset("d").unwrap().read::<i32>().unwrap();
     let want: Vec<i32> = (0..next).collect();
     assert_eq!(got, want, "all appended rows present");
 }
@@ -83,7 +83,7 @@ fn paged_persist_large_append_multi_batch() {
 
     paged::assert_consistent(&path, PAGE);
     let f = File::open(&path).unwrap();
-    let got = f.dataset("d").unwrap().read_i32().unwrap();
+    let got = f.dataset("d").unwrap().read::<i32>().unwrap();
     assert_eq!(got.len(), 400_000);
     assert_eq!(got[399_999], 399_999);
     assert_eq!(got[0], 0);
@@ -98,7 +98,7 @@ fn paged_persist_staged_append_commits() {
         let file = File::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append_staged(|b| {
-            b.append_i32(&[100, 101, 102]);
+            b.append::<i32>(&[100, 101, 102]);
         })
         .unwrap();
         file.commit().unwrap();
@@ -108,7 +108,7 @@ fn paged_persist_staged_append_commits() {
     paged::assert_consistent(&path, PAGE);
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("d").unwrap().read_i32().unwrap(),
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..103).collect::<Vec<i32>>()
     );
 }
@@ -129,7 +129,7 @@ fn paged_persist_drop_finalizes() {
     paged::assert_consistent(&path, PAGE);
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("d").unwrap().read_i32().unwrap(),
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..3000).collect::<Vec<i32>>()
     );
     assert!(
@@ -162,14 +162,14 @@ fn paged_non_persist_supports_staged_append() {
         );
         dataset
             .append_staged(|builder| {
-                builder.append_i32(&[100, 101, 102]);
+                builder.append::<i32>(&[100, 101, 102]);
             })
             .unwrap();
         file.commit().unwrap();
     }
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..103).collect::<Vec<i32>>()
     );
     assert_eq!(file.superblock().eof_address().get() % PAGE, 0);

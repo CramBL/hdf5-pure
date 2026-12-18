@@ -61,7 +61,7 @@ use crate::utf16;
 /// let bytes = builder.finish()?;
 /// userblock::verify_header(&bytes)?;
 /// let file = File::from_bytes(bytes)?;
-/// assert_eq!(file.dataset("gain")?.read_f64()?, vec![2.5]);
+/// assert_eq!(file.dataset("gain")?.read::<f64>()?, vec![2.5]);
 /// assert_eq!(file.dataset("matrix")?.shape()?, vec![3, 2]);
 /// # Ok::<(), hdf5_pure_mat::MatError>(())
 /// ```
@@ -118,7 +118,7 @@ impl MatBuilder {
     pub fn write_scalar_logical(&mut self, name: &str, value: bool) -> Result<&mut Self, MatError> {
         let target = self.resolve_target(name)?;
         let ds = self.dataset_at_target(&target);
-        ds.with_u8_data(&[u8::from(value)]).with_shape(&[1, 1]);
+        ds.with_data(&[u8::from(value)]).with_shape(&[1, 1]);
         ds.set_attr(
             "MATLAB_class",
             AttrValue::AsciiString(String::from(MatClass::Logical.as_str())),
@@ -135,7 +135,7 @@ impl MatBuilder {
     /// collision resolution exceeds its attempt limit.
     pub fn write_scalar_f64(&mut self, name: &str, value: f64) -> Result<&mut Self, MatError> {
         self.write_scalar_dataset(name, MatClass::Double, |ds| {
-            ds.with_f64_data(&[value]).with_shape(&[1, 1]);
+            ds.with_data(&[value]).with_shape(&[1, 1]);
         })
     }
 
@@ -147,7 +147,7 @@ impl MatBuilder {
     /// collision resolution exceeds its attempt limit.
     pub fn write_scalar_f32(&mut self, name: &str, value: f32) -> Result<&mut Self, MatError> {
         self.write_scalar_dataset(name, MatClass::Single, |ds| {
-            ds.with_f32_data(&[value]).with_shape(&[1, 1]);
+            ds.with_data(&[value]).with_shape(&[1, 1]);
         })
     }
 
@@ -159,7 +159,7 @@ impl MatBuilder {
     /// collision resolution exceeds its attempt limit.
     pub fn write_scalar_i8(&mut self, name: &str, value: i8) -> Result<&mut Self, MatError> {
         self.write_scalar_dataset(name, MatClass::Int8, |ds| {
-            ds.with_i8_data(&[value]).with_shape(&[1, 1]);
+            ds.with_data(&[value]).with_shape(&[1, 1]);
         })
     }
 
@@ -171,7 +171,7 @@ impl MatBuilder {
     /// collision resolution exceeds its attempt limit.
     pub fn write_scalar_i16(&mut self, name: &str, value: i16) -> Result<&mut Self, MatError> {
         self.write_scalar_dataset(name, MatClass::Int16, |ds| {
-            ds.with_i16_data(&[value]).with_shape(&[1, 1]);
+            ds.with_data(&[value]).with_shape(&[1, 1]);
         })
     }
 
@@ -183,7 +183,7 @@ impl MatBuilder {
     /// collision resolution exceeds its attempt limit.
     pub fn write_scalar_i32(&mut self, name: &str, value: i32) -> Result<&mut Self, MatError> {
         self.write_scalar_dataset(name, MatClass::Int32, |ds| {
-            ds.with_i32_data(&[value]).with_shape(&[1, 1]);
+            ds.with_data(&[value]).with_shape(&[1, 1]);
         })
     }
 
@@ -195,7 +195,7 @@ impl MatBuilder {
     /// collision resolution exceeds its attempt limit.
     pub fn write_scalar_i64(&mut self, name: &str, value: i64) -> Result<&mut Self, MatError> {
         self.write_scalar_dataset(name, MatClass::Int64, |ds| {
-            ds.with_i64_data(&[value]).with_shape(&[1, 1]);
+            ds.with_data(&[value]).with_shape(&[1, 1]);
         })
     }
 
@@ -207,7 +207,7 @@ impl MatBuilder {
     /// collision resolution exceeds its attempt limit.
     pub fn write_scalar_u8(&mut self, name: &str, value: u8) -> Result<&mut Self, MatError> {
         self.write_scalar_dataset(name, MatClass::UInt8, |ds| {
-            ds.with_u8_data(&[value]).with_shape(&[1, 1]);
+            ds.with_data(&[value]).with_shape(&[1, 1]);
         })
     }
 
@@ -219,7 +219,7 @@ impl MatBuilder {
     /// collision resolution exceeds its attempt limit.
     pub fn write_scalar_u16(&mut self, name: &str, value: u16) -> Result<&mut Self, MatError> {
         self.write_scalar_dataset(name, MatClass::UInt16, |ds| {
-            ds.with_u16_data(&[value]).with_shape(&[1, 1]);
+            ds.with_data(&[value]).with_shape(&[1, 1]);
         })
     }
 
@@ -231,7 +231,7 @@ impl MatBuilder {
     /// collision resolution exceeds its attempt limit.
     pub fn write_scalar_u32(&mut self, name: &str, value: u32) -> Result<&mut Self, MatError> {
         self.write_scalar_dataset(name, MatClass::UInt32, |ds| {
-            ds.with_u32_data(&[value]).with_shape(&[1, 1]);
+            ds.with_data(&[value]).with_shape(&[1, 1]);
         })
     }
 
@@ -243,7 +243,7 @@ impl MatBuilder {
     /// collision resolution exceeds its attempt limit.
     pub fn write_scalar_u64(&mut self, name: &str, value: u64) -> Result<&mut Self, MatError> {
         self.write_scalar_dataset(name, MatClass::UInt64, |ds| {
-            ds.with_u64_data(&[value]).with_shape(&[1, 1]);
+            ds.with_data(&[value]).with_shape(&[1, 1]);
         })
     }
 
@@ -269,7 +269,7 @@ impl MatBuilder {
             matlab_dims,
             data.len(),
             |ds, shape| {
-                ds.with_f64_data(data).with_shape(shape);
+                ds.with_data(data).with_shape(shape);
             },
         )
     }
@@ -296,7 +296,7 @@ impl MatBuilder {
             matlab_dims,
             data.len(),
             |ds, shape| {
-                ds.with_f32_data(data).with_shape(shape);
+                ds.with_data(data).with_shape(shape);
             },
         )
     }
@@ -323,7 +323,7 @@ impl MatBuilder {
             matlab_dims,
             data.len(),
             |ds, shape| {
-                ds.with_i8_data(data).with_shape(shape);
+                ds.with_data(data).with_shape(shape);
             },
         )
     }
@@ -350,7 +350,7 @@ impl MatBuilder {
             matlab_dims,
             data.len(),
             |ds, shape| {
-                ds.with_i16_data(data).with_shape(shape);
+                ds.with_data(data).with_shape(shape);
             },
         )
     }
@@ -377,7 +377,7 @@ impl MatBuilder {
             matlab_dims,
             data.len(),
             |ds, shape| {
-                ds.with_i32_data(data).with_shape(shape);
+                ds.with_data(data).with_shape(shape);
             },
         )
     }
@@ -404,7 +404,7 @@ impl MatBuilder {
             matlab_dims,
             data.len(),
             |ds, shape| {
-                ds.with_i64_data(data).with_shape(shape);
+                ds.with_data(data).with_shape(shape);
             },
         )
     }
@@ -431,7 +431,7 @@ impl MatBuilder {
             matlab_dims,
             data.len(),
             |ds, shape| {
-                ds.with_u8_data(data).with_shape(shape);
+                ds.with_data(data).with_shape(shape);
             },
         )
     }
@@ -458,7 +458,7 @@ impl MatBuilder {
             matlab_dims,
             data.len(),
             |ds, shape| {
-                ds.with_u16_data(data).with_shape(shape);
+                ds.with_data(data).with_shape(shape);
             },
         )
     }
@@ -485,7 +485,7 @@ impl MatBuilder {
             matlab_dims,
             data.len(),
             |ds, shape| {
-                ds.with_u32_data(data).with_shape(shape);
+                ds.with_data(data).with_shape(shape);
             },
         )
     }
@@ -512,7 +512,7 @@ impl MatBuilder {
             matlab_dims,
             data.len(),
             |ds, shape| {
-                ds.with_u64_data(data).with_shape(shape);
+                ds.with_data(data).with_shape(shape);
             },
         )
     }
@@ -543,7 +543,7 @@ impl MatBuilder {
             matlab_dims,
             data.len(),
             |ds, shape| {
-                ds.with_u8_data(data).with_shape(shape);
+                ds.with_data(data).with_shape(shape);
                 ds.set_attr("MATLAB_int_decode", AttrValue::I32(1));
             },
         )
@@ -566,8 +566,7 @@ impl MatBuilder {
         }
         let target = self.resolve_target(name)?;
         let ds = self.dataset_at_target(&target);
-        ds.with_u16_data(&units)
-            .with_shape(&[units.len() as u64, 1]);
+        ds.with_data(&units).with_shape(&[units.len() as u64, 1]);
         ds.set_attr(
             "MATLAB_class",
             AttrValue::AsciiString(String::from(MatClass::Char.as_str())),
@@ -617,7 +616,7 @@ impl MatBuilder {
     /// let bytes = builder.finish()?;
     ///
     /// let file = File::from_bytes(bytes)?;
-    /// assert_eq!(file.dataset("filled")?.read_i32()?, vec![7, 7, 7, 7]);
+    /// assert_eq!(file.dataset("filled")?.read::<i32>()?, vec![7, 7, 7, 7]);
     /// # Ok::<(), MatError>(())
     /// ```
     pub fn write_blocks<T: BlockElement>(
@@ -694,7 +693,7 @@ impl MatBuilder {
             let refs = self.refs_mut();
             let ds = refs.create_dataset(&payload_ref);
             ds.set_attr("H5PATH", refs_h5path(&payload_ref));
-            ds.with_u64_data(&payload).with_shape(&payload_shape);
+            ds.with_data(&payload).with_shape(&payload_shape);
             ds.set_attr(
                 "MATLAB_class",
                 AttrValue::AsciiString(String::from(MatClass::UInt64.as_str())),
@@ -705,7 +704,7 @@ impl MatBuilder {
 
         let metadata = string_object::create_string_object_metadata(object_id);
         let ds = self.dataset_at_target(&target);
-        ds.with_u32_data(&metadata)
+        ds.with_data(&metadata)
             .with_shape(&[1, metadata.len() as u64]);
         ds.set_attr(
             "MATLAB_class",
@@ -782,7 +781,7 @@ impl MatBuilder {
     /// })?;
     ///
     /// let file = File::from_bytes(builder.finish()?)?;
-    /// assert_eq!(file.dataset("config/version")?.read_u32()?, vec![2]);
+    /// assert_eq!(file.dataset("config/version")?.read::<u32>()?, vec![2]);
     /// # Ok::<(), hdf5_pure_mat::MatError>(())
     /// ```
     pub fn struct_(
@@ -980,7 +979,7 @@ impl MatBuilder {
     /// builder.write(&path)?;
     ///
     /// let file = File::open(&path)?;
-    /// assert_eq!(file.dataset("x")?.read_f64()?, vec![1.5]);
+    /// assert_eq!(file.dataset("x")?.read::<f64>()?, vec![1.5]);
     /// drop(file);
     /// # Ok::<(), hdf5_pure_mat::MatError>(())
     /// ```
@@ -1216,7 +1215,7 @@ impl MatBuilder {
             let refs = self.refs_mut();
             let ds = refs.create_dataset(&metadata_ref);
             ds.set_attr("H5PATH", refs_h5path(&metadata_ref));
-            ds.with_u8_data(&metadata).with_shape(&metadata_shape);
+            ds.with_data(&metadata).with_shape(&metadata_shape);
             ds.set_attr(
                 "MATLAB_class",
                 AttrValue::AsciiString(String::from(MatClass::UInt8.as_str())),
@@ -1255,7 +1254,7 @@ impl MatBuilder {
             let refs = self.refs_mut();
             let ds = refs.create_dataset(&alias_ref);
             ds.set_attr("H5PATH", refs_h5path(&alias_ref));
-            ds.with_i32_data(&[0i32, 0]).with_shape(&[1u64, 2]);
+            ds.with_data(&[0i32, 0]).with_shape(&[1u64, 2]);
             ds.set_attr(
                 "MATLAB_class",
                 AttrValue::AsciiString(String::from(MatClass::Int32.as_str())),
@@ -2414,50 +2413,48 @@ pub(crate) fn emit_empty_storage(
 fn emit_data_as_dims(ds: &mut DatasetBuilder, matlab_dims: &[usize]) {
     if matlab_dims.len() > STORAGE_DIMS_BUF_LEN {
         let dim_data: Vec<u64> = matlab_dims.iter().map(|&dim| dim as u64).collect();
-        ds.with_u64_data(&dim_data)
-            .with_shape(&[dim_data.len() as u64]);
+        ds.with_data(&dim_data).with_shape(&[dim_data.len() as u64]);
     } else {
         let mut dim_buf = [0u64; STORAGE_DIMS_BUF_LEN];
         let count = matlab_dims.len();
         for (slot, &dim) in dim_buf[..count].iter_mut().zip(matlab_dims) {
             *slot = dim as u64;
         }
-        ds.with_u64_data(&dim_buf[..count])
-            .with_shape(&[count as u64]);
+        ds.with_data(&dim_buf[..count]).with_shape(&[count as u64]);
     }
 }
 
 fn emit_zero_element(ds: &mut DatasetBuilder, class: MatClass, shape: &[u64]) {
     match class {
         MatClass::Double => {
-            ds.with_f64_data(&[]).with_shape(shape);
+            ds.with_data::<f64>(&[]).with_shape(shape);
         }
         MatClass::Single => {
-            ds.with_f32_data(&[]).with_shape(shape);
+            ds.with_data::<f32>(&[]).with_shape(shape);
         }
         MatClass::Int8 => {
-            ds.with_i8_data(&[]).with_shape(shape);
+            ds.with_data::<i8>(&[]).with_shape(shape);
         }
         MatClass::Int16 => {
-            ds.with_i16_data(&[]).with_shape(shape);
+            ds.with_data::<i16>(&[]).with_shape(shape);
         }
         MatClass::Int32 => {
-            ds.with_i32_data(&[]).with_shape(shape);
+            ds.with_data::<i32>(&[]).with_shape(shape);
         }
         MatClass::Int64 => {
-            ds.with_i64_data(&[]).with_shape(shape);
+            ds.with_data::<i64>(&[]).with_shape(shape);
         }
         MatClass::UInt8 | MatClass::Logical => {
-            ds.with_u8_data(&[]).with_shape(shape);
+            ds.with_data::<u8>(&[]).with_shape(shape);
         }
         MatClass::UInt16 | MatClass::Char => {
-            ds.with_u16_data(&[]).with_shape(shape);
+            ds.with_data::<u16>(&[]).with_shape(shape);
         }
         MatClass::UInt32 => {
-            ds.with_u32_data(&[]).with_shape(shape);
+            ds.with_data::<u32>(&[]).with_shape(shape);
         }
         MatClass::UInt64 | MatClass::Cell | MatClass::Struct => {
-            ds.with_u64_data(&[]).with_shape(shape);
+            ds.with_data::<u64>(&[]).with_shape(shape);
         }
     }
 }

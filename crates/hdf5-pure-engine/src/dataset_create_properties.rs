@@ -70,7 +70,7 @@ use crate::type_builders::DatasetBuilder;
 ///
 /// builder
 ///     .create_dataset("values")
-///     .with_i32_data(&values)
+///     .with_data(&values)
 ///     .with_create_properties(properties);
 ///
 /// let bytes = builder.finish()?;
@@ -184,7 +184,7 @@ impl DatasetCreateProperties {
     /// let mut builder = FileBuilder::new();
     /// builder
     ///     .create_dataset("values")
-    ///     .with_i32_data(&[3, 1, 4, 1, 5, 9])
+    ///     .with_data(&[3, 1, 4, 1, 5, 9])
     ///     .with_create_properties(properties);
     ///
     /// let bytes = builder.finish()?;
@@ -269,7 +269,7 @@ impl DatasetBuilder {
     /// let mut builder = FileBuilder::new();
     /// builder
     ///     .create_dataset("data")
-    ///     .with_i32_data(&[1, 2, 3, 4, 5, 6, 7, 8])
+    ///     .with_data(&[1, 2, 3, 4, 5, 6, 7, 8])
     ///     .with_create_properties(compressed)
     ///     .with_chunks(&[2]);
     ///

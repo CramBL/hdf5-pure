@@ -420,7 +420,7 @@ fn assert_collections_survive_owner_deletion(path: &Path) {
         let pressure = usize::try_from(collection.end - collection.start).unwrap();
         file.root()
             .create_dataset(&format!("pressure{index}"), |builder| {
-                builder.with_u8_data(&vec![0x5a; pressure]);
+                builder.with_data::<u8>(&vec![0x5a; pressure]);
             })
             .unwrap();
         file.commit().unwrap();

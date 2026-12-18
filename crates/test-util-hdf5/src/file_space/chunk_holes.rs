@@ -64,7 +64,7 @@ pub fn prepare(path: &Path, strategy: PersistedStrategy) -> (File, Vec<Range<u64
         for role in ["scratch", "spacer"] {
             file.root()
                 .create_dataset(&format!("{role}{index}"), |builder| {
-                    builder.with_i32_data(&(0..72).collect::<Vec<i32>>());
+                    builder.with_data::<i32>(&(0..72).collect::<Vec<i32>>());
                 })
                 .unwrap();
         }

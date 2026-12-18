@@ -37,7 +37,7 @@ fn c_reads_one_attribute_with_the_replacement_value(
         after,
         dense,
     );
-    let dataset = builder.create_dataset("data").with_i32_data(&[1]);
+    let dataset = builder.create_dataset("data").with_data::<i32>(&[1]);
     stage_attributes(
         |name, value, committed| {
             if committed {

@@ -44,7 +44,7 @@ fn delete_then_truncate_shrinks_within_session() {
     let path = temp::temp_path("hdf5_pure_fs_shrink.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep")
-        .with_f64_data(&[1.0, 2.0, 3.0, 4.0]);
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -55,7 +55,7 @@ fn delete_then_truncate_shrinks_within_session() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("big", |b| {
-                b.with_f64_data(&vec![7.0; 1024]);
+                b.with_data::<f64>(&vec![7.0; 1024]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -75,7 +75,7 @@ fn delete_then_truncate_shrinks_within_session() {
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
     assert_eq!(
-        file.dataset("keep").unwrap().read_f64().unwrap(),
+        file.dataset("keep").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     test_util_hdf5::assertion::path_not_found(file.dataset("big").unwrap_err(), "big");
@@ -85,7 +85,7 @@ fn delete_then_truncate_shrinks_within_session() {
 fn churn_within_session_stays_bounded() {
     let path = temp::temp_path("hdf5_pure_fs_churn.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
     let mut high_water = 0u64;
@@ -96,7 +96,7 @@ fn churn_within_session_stays_bounded() {
         for i in 0..8 {
             s.root()
                 .create_dataset("scratch", |b| {
-                    b.with_f64_data(&vec![i as f64; 512]);
+                    b.with_data::<f64>(&vec![i as f64; 512]);
                 })
                 .unwrap();
             s.commit().unwrap();
@@ -119,7 +119,7 @@ fn churn_within_session_stays_bounded() {
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
 }
@@ -128,8 +128,8 @@ fn churn_within_session_stays_bounded() {
 fn reuse_keeps_survivors_byte_exact() {
     let path = temp::temp_path("hdf5_pure_fs_reuse_exact.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("a").with_i32_data(&[10, 20, 30]);
-    b.create_dataset("b").with_f64_data(&[1.5, 2.5]);
+    b.create_dataset("a").with_data::<i32>(&[10, 20, 30]);
+    b.create_dataset("b").with_data::<f64>(&[1.5, 2.5]);
     b.write(&path).unwrap();
 
     {
@@ -140,7 +140,7 @@ fn reuse_keeps_survivors_byte_exact() {
         s.commit().unwrap();
         s.root()
             .create_dataset("c", |b| {
-                b.with_i32_data(&[7, 8, 9, 10]);
+                b.with_data::<i32>(&[7, 8, 9, 10]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -152,11 +152,11 @@ fn reuse_keeps_survivors_byte_exact() {
     names.sort();
     assert_eq!(names, vec!["a".to_string(), "c".to_string()]);
     assert_eq!(
-        file.dataset("a").unwrap().read_i32().unwrap(),
+        file.dataset("a").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30]
     );
     assert_eq!(
-        file.dataset("c").unwrap().read_i32().unwrap(),
+        file.dataset("c").unwrap().read::<i32>().unwrap(),
         vec![7, 8, 9, 10]
     );
     test_util_hdf5::assertion::path_not_found(file.dataset("b").unwrap_err(), "b");
@@ -166,7 +166,7 @@ fn reuse_keeps_survivors_byte_exact() {
 fn delete_subtree_reclaims_all_members() {
     let path = temp::temp_path("hdf5_pure_fs_subtree.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1]);
+    b.create_dataset("keep").with_data::<i32>(&[1]);
     b.write(&path).unwrap();
 
     {
@@ -174,12 +174,12 @@ fn delete_subtree_reclaims_all_members() {
         s.root().create_group("grp").unwrap();
         s.root()
             .create_dataset("grp/x", |b| {
-                b.with_f64_data(&vec![1.0; 256]);
+                b.with_data::<f64>(&vec![1.0; 256]);
             })
             .unwrap();
         s.root()
             .create_dataset("grp/y", |b| {
-                b.with_f64_data(&vec![2.0; 256]);
+                b.with_data::<f64>(&vec![2.0; 256]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -199,7 +199,10 @@ fn delete_subtree_reclaims_all_members() {
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
     test_util_hdf5::assertion::path_not_found(file.group("grp").unwrap_err(), "grp");
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), vec![1]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        vec![1]
+    );
 }
 
 #[test]
@@ -216,7 +219,7 @@ fn trailing_slack_past_recorded_eof_stays_readable() {
     // File::open_rw does not yet expose, and remains future work.)
     let path = temp::temp_path("hdf5_pure_fs_trailing_slack.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[11, 22, 33]);
+    b.create_dataset("keep").with_data::<i32>(&[11, 22, 33]);
     b.write(&path).unwrap();
 
     // Add then delete a large dataset so the second commit truncates the file
@@ -225,7 +228,7 @@ fn trailing_slack_past_recorded_eof_stays_readable() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("scratch", |b| {
-                b.with_f64_data(&vec![5.0; 2048]);
+                b.with_data::<f64>(&vec![5.0; 2048]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -272,7 +275,7 @@ fn trailing_slack_past_recorded_eof_stays_readable() {
     );
     assert_eq!(f.root().datasets().unwrap(), vec!["keep".to_string()]);
     assert_eq!(
-        f.dataset("keep").unwrap().read_i32().unwrap(),
+        f.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![11, 22, 33]
     );
     test_util_hdf5::assertion::path_not_found(f.dataset("scratch").unwrap_err(), "scratch");
@@ -286,7 +289,7 @@ fn deleting_filtered_chunked_dataset_reclaims_storage() {
     // stays byte-exact, and the file stays valid.
     let path = temp::temp_path("hdf5_pure_fs_chunked_filtered.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[42, 43, 44]);
+    b.create_dataset("keep").with_data::<i32>(&[42, 43, 44]);
     b.write(&path).unwrap();
     let size_keep_only = std::fs::metadata(&path).unwrap().len();
 
@@ -294,7 +297,7 @@ fn deleting_filtered_chunked_dataset_reclaims_storage() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("comp", |b| {
-                b.with_f64_data(&vec![3.0; 4096])
+                b.with_data::<f64>(&vec![3.0; 4096])
                     .with_chunks(&[512])
                     .with_deflate(DeflateLevel::Six);
             })
@@ -320,7 +323,7 @@ fn deleting_filtered_chunked_dataset_reclaims_storage() {
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![42, 43, 44]
     );
     test_util_hdf5::assertion::path_not_found(file.dataset("comp").unwrap_err(), "comp");
@@ -334,7 +337,7 @@ fn deleting_unfiltered_chunked_dataset_truncates_fully() {
     // a trailing run, truncating the file back to essentially its prior size.
     let path = temp::temp_path("hdf5_pure_fs_chunked_unfiltered.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -343,7 +346,7 @@ fn deleting_unfiltered_chunked_dataset_truncates_fully() {
         // 8 chunks of 512 f64 = 4096 bytes each.
         s.root()
             .create_dataset("big", |b| {
-                b.with_f64_data(&vec![7.0; 4096]).with_chunks(&[512]);
+                b.with_data::<f64>(&vec![7.0; 4096]).with_chunks(&[512]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -367,7 +370,7 @@ fn deleting_unfiltered_chunked_dataset_truncates_fully() {
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     test_util_hdf5::assertion::path_not_found(file.dataset("big").unwrap_err(), "big");
@@ -381,7 +384,7 @@ fn deleting_paged_fixed_array_dataset_reclaims_storage() {
     // data is reclaimed on delete.
     let path = temp::temp_path("hdf5_pure_fs_paged_fa.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[7]);
+    b.create_dataset("keep").with_data::<i32>(&[7]);
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -389,7 +392,7 @@ fn deleting_paged_fixed_array_dataset_reclaims_storage() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("paged", |b| {
-                b.with_f64_data(&vec![1.0; 1100 * 16]).with_chunks(&[16]);
+                b.with_data::<f64>(&vec![1.0; 1100 * 16]).with_chunks(&[16]);
             })
             .unwrap(); // 1100 chunks > 1024 page size
         s.commit().unwrap();
@@ -411,7 +414,10 @@ fn deleting_paged_fixed_array_dataset_reclaims_storage() {
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), vec![7]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        vec![7]
+    );
     test_util_hdf5::assertion::path_not_found(file.dataset("paged").unwrap_err(), "paged");
 }
 
@@ -422,7 +428,7 @@ fn deleting_extensible_dataset_reclaims_storage() {
     // reclaims the whole index plus its chunk data.
     let path = temp::temp_path("hdf5_pure_fs_extensible.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[9]);
+    b.create_dataset("keep").with_data::<i32>(&[9]);
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -432,7 +438,7 @@ fn deleting_extensible_dataset_reclaims_storage() {
         // slots into separate data blocks, exercising the data-block walk.
         s.root()
             .create_dataset("ext", |b| {
-                b.with_f64_data(&vec![2.5; 4096])
+                b.with_data::<f64>(&vec![2.5; 4096])
                     .with_chunks(&[64])
                     .with_maxshape(&[MaxExtent::unlimited()]);
             })
@@ -454,7 +460,10 @@ fn deleting_extensible_dataset_reclaims_storage() {
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), vec![9]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        vec![9]
+    );
     test_util_hdf5::assertion::path_not_found(file.dataset("ext").unwrap_err(), "ext");
 }
 
@@ -465,7 +474,7 @@ fn deleting_single_chunk_dataset_reclaims_storage() {
     // structure). Deleting it reclaims that one chunk block.
     let path = temp::temp_path("hdf5_pure_fs_single_chunk.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[5, 6]);
+    b.create_dataset("keep").with_data::<i32>(&[5, 6]);
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -475,7 +484,7 @@ fn deleting_single_chunk_dataset_reclaims_storage() {
         // trailing run.
         s.root()
             .create_dataset("one", |b| {
-                b.with_f64_data(&vec![1.25; 1024]).with_chunks(&[1024]);
+                b.with_data::<f64>(&vec![1.25; 1024]).with_chunks(&[1024]);
             })
             .unwrap(); // one chunk covers the whole dataset
         s.commit().unwrap();
@@ -499,7 +508,7 @@ fn deleting_single_chunk_dataset_reclaims_storage() {
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![5, 6]
     );
     test_util_hdf5::assertion::path_not_found(file.dataset("one").unwrap_err(), "one");
@@ -511,7 +520,7 @@ fn chunked_churn_within_session_stays_bounded() {
     // chunk + index reclaim and reuse the file must not grow without bound.
     let path = temp::temp_path("hdf5_pure_fs_chunked_churn.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
     let mut high_water = 0u64;
@@ -520,7 +529,7 @@ fn chunked_churn_within_session_stays_bounded() {
         for i in 0..8 {
             s.root()
                 .create_dataset("scratch", |b| {
-                    b.with_f64_data(&vec![i as f64; 2048])
+                    b.with_data::<f64>(&vec![i as f64; 2048])
                         .with_chunks(&[256])
                         .with_deflate(DeflateLevel::Four);
                 })
@@ -542,7 +551,7 @@ fn chunked_churn_within_session_stays_bounded() {
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
 }
@@ -553,7 +562,7 @@ fn deleting_subtree_with_chunked_members_reclaims() {
     // free walk descends the subtree).
     let path = temp::temp_path("hdf5_pure_fs_chunked_subtree.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1]);
+    b.create_dataset("keep").with_data::<i32>(&[1]);
     b.write(&path).unwrap();
 
     {
@@ -561,12 +570,12 @@ fn deleting_subtree_with_chunked_members_reclaims() {
         s.root().create_group("grp").unwrap();
         s.root()
             .create_dataset("grp/a", |b| {
-                b.with_f64_data(&vec![1.0; 4096]).with_chunks(&[512]);
+                b.with_data::<f64>(&vec![1.0; 4096]).with_chunks(&[512]);
             })
             .unwrap();
         s.root()
             .create_dataset("grp/b", |b| {
-                b.with_f64_data(&vec![2.0; 2048])
+                b.with_data::<f64>(&vec![2.0; 2048])
                     .with_chunks(&[256])
                     .with_deflate(DeflateLevel::Six);
             })
@@ -587,7 +596,10 @@ fn deleting_subtree_with_chunked_members_reclaims() {
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
     test_util_hdf5::assertion::path_not_found(file.group("grp").unwrap_err(), "grp");
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), vec![1]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        vec![1]
+    );
 }
 
 #[test]
@@ -596,9 +608,9 @@ fn persisted_chunked_reclaim_is_disjoint_and_reusable() {
     // free sections that stay disjoint and are reused across reopen.
     let path = temp::temp_path("hdf5_pure_fs_chunked_persist.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1; 50]);
+    b.create_dataset("keep").with_data::<i32>(&[1; 50]);
     b.create_dataset("comp")
-        .with_f64_data(&vec![3.0; 4096])
+        .with_data::<f64>(&vec![3.0; 4096])
         .with_chunks(&[512])
         .with_deflate(DeflateLevel::Six);
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
@@ -622,7 +634,10 @@ fn persisted_chunked_reclaim_is_disjoint_and_reusable() {
             "persisted free regions must be disjoint after a chunked delete: {free:?}"
         );
     }
-    assert_eq!(f.dataset("keep").unwrap().read_i32().unwrap(), vec![1; 50]);
+    assert_eq!(
+        f.dataset("keep").unwrap().read::<i32>().unwrap(),
+        vec![1; 50]
+    );
     test_util_hdf5::assertion::path_not_found(f.dataset("comp").unwrap_err(), "comp");
 }
 
@@ -657,8 +672,8 @@ fn persisted_free_space_survives_reopen_and_is_reused() {
                 .any(|section| section.length().get() >= 1600),
         "the deleted dataset's storage is persisted as a free section: {free:?}"
     );
-    assert_eq!(f.dataset("a").unwrap().read_i32().unwrap(), vec![1; 100]);
-    assert_eq!(f.dataset("c").unwrap().read_i32().unwrap(), vec![3; 100]);
+    assert_eq!(f.dataset("a").unwrap().read::<i32>().unwrap(), vec![1; 100]);
+    assert_eq!(f.dataset("c").unwrap().read::<i32>().unwrap(), vec![3; 100]);
     test_util_hdf5::assertion::path_not_found(f.dataset("big").unwrap_err(), "big");
     drop(f);
 
@@ -669,7 +684,7 @@ fn persisted_free_space_survives_reopen_and_is_reused() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("d", |b| {
-                b.with_i32_data(&[9; 300]);
+                b.with_data::<i32>(&[9; 300]);
             })
             .unwrap(); // 1200 bytes, fits the hole
         s.commit().unwrap();
@@ -683,9 +698,9 @@ fn persisted_free_space_survives_reopen_and_is_reused() {
     );
 
     let f = File::open(&path).unwrap();
-    assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), vec![9; 300]);
-    assert_eq!(f.dataset("a").unwrap().read_i32().unwrap(), vec![1; 100]);
-    assert_eq!(f.dataset("c").unwrap().read_i32().unwrap(), vec![3; 100]);
+    assert_eq!(f.dataset("d").unwrap().read::<i32>().unwrap(), vec![9; 300]);
+    assert_eq!(f.dataset("a").unwrap().read::<i32>().unwrap(), vec![1; 100]);
+    assert_eq!(f.dataset("c").unwrap().read::<i32>().unwrap(), vec![3; 100]);
     // Persistence remains armed: the file still records its free space on disk.
     assert!(f.file_space_info().unwrap().unwrap().persist());
 }
@@ -695,7 +710,7 @@ fn open_rw_rejects_a_paged_file_whose_page_size_is_out_of_range() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("out_of_range.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     b.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     b.write(&path).unwrap();
     let extension = {
@@ -797,7 +812,7 @@ fn a_version_0_message_s_persisted_free_space_is_recovered_and_reused() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("d", |b| {
-                b.with_i32_data(&[9; 300]);
+                b.with_data::<i32>(&[9; 300]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -810,9 +825,9 @@ fn a_version_0_message_s_persisted_free_space_is_recovered_and_reused() {
          (before={eof_before} after={eof_after})"
     );
     let f = File::open(&path).unwrap();
-    assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), vec![9; 300]);
-    assert_eq!(f.dataset("a").unwrap().read_i32().unwrap(), vec![1; 100]);
-    assert_eq!(f.dataset("c").unwrap().read_i32().unwrap(), vec![3; 100]);
+    assert_eq!(f.dataset("d").unwrap().read::<i32>().unwrap(), vec![9; 300]);
+    assert_eq!(f.dataset("a").unwrap().read::<i32>().unwrap(), vec![1; 100]);
+    assert_eq!(f.dataset("c").unwrap().read::<i32>().unwrap(), vec![3; 100]);
     assert!(f.file_space_info().unwrap().unwrap().persist());
 }
 
@@ -826,7 +841,7 @@ fn persisted_managers_stay_consistent_across_many_commits() {
     let mut b = FileBuilder::new();
     for i in 0..6 {
         b.create_dataset(&format!("d{i}"))
-            .with_i32_data(&vec![i; 200]);
+            .with_data::<i32>(&vec![i; 200]);
     }
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
@@ -838,7 +853,7 @@ fn persisted_managers_stay_consistent_across_many_commits() {
             s.root().delete(&format!("d{round}")).unwrap();
             s.root()
                 .create_dataset(&format!("n{round}"), |b| {
-                    b.with_i32_data(&vec![100 + round; 150]);
+                    b.with_data::<i32>(&vec![100 + round; 150]);
                 })
                 .unwrap();
             s.commit().unwrap();
@@ -862,13 +877,16 @@ fn persisted_managers_stay_consistent_across_many_commits() {
     let f = File::open(&path).unwrap();
     for i in 4..6 {
         assert_eq!(
-            f.dataset(&format!("d{i}")).unwrap().read_i32().unwrap(),
+            f.dataset(&format!("d{i}")).unwrap().read::<i32>().unwrap(),
             vec![i; 200]
         );
     }
     for round in 0..4 {
         assert_eq!(
-            f.dataset(&format!("n{round}")).unwrap().read_i32().unwrap(),
+            f.dataset(&format!("n{round}"))
+                .unwrap()
+                .read::<i32>()
+                .unwrap(),
             vec![100 + round; 150]
         );
     }
@@ -894,11 +912,11 @@ fn chunked_dataset_reuses_the_hole_a_chunked_delete_left() {
     let path = temp::temp_path("hdf5_pure_fs_chunked_reuse.h5");
     const ELEMS: usize = 32768; // 256 KiB of raw data
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.create_dataset("big")
-        .with_f64_data(&vec![1.0; ELEMS])
+        .with_data::<f64>(&vec![1.0; ELEMS])
         .with_chunks(&[4096]);
-    b.create_dataset("tail").with_i32_data(&[9; 16]);
+    b.create_dataset("tail").with_data::<i32>(&[9; 16]);
     b.write(&path).unwrap();
     let start = std::fs::metadata(&path).unwrap().len();
 
@@ -908,7 +926,7 @@ fn chunked_dataset_reuses_the_hole_a_chunked_delete_left() {
         s.commit().unwrap();
         s.root()
             .create_dataset("big2", |b| {
-                b.with_f64_data(&vec![2.0; ELEMS]).with_chunks(&[4096]);
+                b.with_data::<f64>(&vec![2.0; ELEMS]).with_chunks(&[4096]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -924,14 +942,17 @@ fn chunked_dataset_reuses_the_hole_a_chunked_delete_left() {
     file_space::assert_eof_matches_physical_size(&path);
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("big2").unwrap().read_f64().unwrap(),
+        f.dataset("big2").unwrap().read::<f64>().unwrap(),
         vec![2.0; ELEMS]
     );
     assert_eq!(
-        f.dataset("keep").unwrap().read_i32().unwrap(),
+        f.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
-    assert_eq!(f.dataset("tail").unwrap().read_i32().unwrap(), vec![9; 16]);
+    assert_eq!(
+        f.dataset("tail").unwrap().read::<i32>().unwrap(),
+        vec![9; 16]
+    );
     test_util_hdf5::assertion::path_not_found(f.dataset("big").unwrap_err(), "big");
 }
 
@@ -943,12 +964,12 @@ fn filtered_chunked_dataset_reuses_freed_space() {
     let path = temp::temp_path("hdf5_pure_fs_chunked_reuse_filtered.h5");
     const ELEMS: usize = 32768;
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.create_dataset("big")
-        .with_f64_data(&(0..ELEMS).map(|i| i as f64).collect::<Vec<f64>>())
+        .with_data::<f64>(&(0..ELEMS).map(|i| i as f64).collect::<Vec<f64>>())
         .with_chunks(&[4096])
         .with_deflate(DeflateLevel::Four);
-    b.create_dataset("tail").with_i32_data(&[9; 16]);
+    b.create_dataset("tail").with_data::<i32>(&[9; 16]);
     b.write(&path).unwrap();
     let start = std::fs::metadata(&path).unwrap().len();
     let hole = start; // an upper bound on what the deleted dataset can free
@@ -960,7 +981,7 @@ fn filtered_chunked_dataset_reuses_freed_space() {
         let after_delete = std::fs::metadata(&path).unwrap().len();
         s.root()
             .create_dataset("big2", |b| {
-                b.with_f64_data(&(0..ELEMS).map(|i| i as f64).collect::<Vec<f64>>())
+                b.with_data::<f64>(&(0..ELEMS).map(|i| i as f64).collect::<Vec<f64>>())
                     .with_chunks(&[4096])
                     .with_deflate(DeflateLevel::Four);
             })
@@ -977,10 +998,13 @@ fn filtered_chunked_dataset_reuses_freed_space() {
     file_space::assert_eof_matches_physical_size(&path);
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("big2").unwrap().read_f64().unwrap(),
+        f.dataset("big2").unwrap().read::<f64>().unwrap(),
         (0..ELEMS).map(|i| i as f64).collect::<Vec<f64>>()
     );
-    assert_eq!(f.dataset("tail").unwrap().read_i32().unwrap(), vec![9; 16]);
+    assert_eq!(
+        f.dataset("tail").unwrap().read::<i32>().unwrap(),
+        vec![9; 16]
+    );
 }
 
 #[test]
@@ -994,11 +1018,11 @@ fn reusing_a_chunked_hole_keeps_its_neighbors_byte_exact() {
     let below: Vec<f64> = (0..2048).map(|i| i as f64 * 0.5).collect();
     let above: Vec<i32> = (0..2048).map(|i| i * 3).collect();
     let mut b = FileBuilder::new();
-    b.create_dataset("below").with_f64_data(&below);
+    b.create_dataset("below").with_data::<f64>(&below);
     b.create_dataset("victim")
-        .with_f64_data(&vec![7.0; ELEMS])
+        .with_data::<f64>(&vec![7.0; ELEMS])
         .with_chunks(&[2048]);
-    b.create_dataset("above").with_i32_data(&above);
+    b.create_dataset("above").with_data::<i32>(&above);
     b.write(&path).unwrap();
 
     let replacement: Vec<f64> = (0..ELEMS).map(|i| (i % 97) as f64).collect();
@@ -1008,7 +1032,7 @@ fn reusing_a_chunked_hole_keeps_its_neighbors_byte_exact() {
         s.commit().unwrap();
         s.root()
             .create_dataset("fresh", |b| {
-                b.with_f64_data(&replacement).with_chunks(&[2048]);
+                b.with_data::<f64>(&replacement).with_chunks(&[2048]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -1016,9 +1040,12 @@ fn reusing_a_chunked_hole_keeps_its_neighbors_byte_exact() {
 
     file_space::assert_eof_matches_physical_size(&path);
     let f = File::open(&path).unwrap();
-    assert_eq!(f.dataset("below").unwrap().read_f64().unwrap(), below);
-    assert_eq!(f.dataset("above").unwrap().read_i32().unwrap(), above);
-    assert_eq!(f.dataset("fresh").unwrap().read_f64().unwrap(), replacement);
+    assert_eq!(f.dataset("below").unwrap().read::<f64>().unwrap(), below);
+    assert_eq!(f.dataset("above").unwrap().read::<i32>().unwrap(), above);
+    assert_eq!(
+        f.dataset("fresh").unwrap().read::<f64>().unwrap(),
+        replacement
+    );
 }
 
 #[test]
@@ -1034,11 +1061,11 @@ fn paged_commit_reuses_freed_space_within_its_page_type() {
     const ELEMS: usize = 32768;
     let mut b = FileBuilder::new();
     b.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.create_dataset("big")
-        .with_f64_data(&vec![1.0; ELEMS])
+        .with_data::<f64>(&vec![1.0; ELEMS])
         .with_chunks(&[4096]);
-    b.create_dataset("tail").with_i32_data(&[9; 16]);
+    b.create_dataset("tail").with_data::<i32>(&[9; 16]);
     b.write(&path).unwrap();
     let start = std::fs::metadata(&path).unwrap().len();
 
@@ -1048,7 +1075,7 @@ fn paged_commit_reuses_freed_space_within_its_page_type() {
         s.commit().unwrap();
         s.root()
             .create_dataset("big2", |b| {
-                b.with_f64_data(&vec![2.0; ELEMS]).with_chunks(&[4096]);
+                b.with_data::<f64>(&vec![2.0; ELEMS]).with_chunks(&[4096]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -1064,14 +1091,17 @@ fn paged_commit_reuses_freed_space_within_its_page_type() {
     file_space::assert_eof_matches_physical_size(&path);
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("big2").unwrap().read_f64().unwrap(),
+        f.dataset("big2").unwrap().read::<f64>().unwrap(),
         vec![2.0; ELEMS]
     );
     assert_eq!(
-        f.dataset("keep").unwrap().read_i32().unwrap(),
+        f.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
-    assert_eq!(f.dataset("tail").unwrap().read_i32().unwrap(), vec![9; 16]);
+    assert_eq!(
+        f.dataset("tail").unwrap().read::<i32>().unwrap(),
+        vec![9; 16]
+    );
 }
 
 #[test]
@@ -1084,11 +1114,11 @@ fn persisted_chunked_free_space_is_reused_after_a_reopen() {
     const ELEMS: usize = 32768;
     let mut b = FileBuilder::new();
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.create_dataset("big")
-        .with_f64_data(&vec![1.0; ELEMS + 4096])
+        .with_data::<f64>(&vec![1.0; ELEMS + 4096])
         .with_chunks(&[4096]);
-    b.create_dataset("tail").with_i32_data(&[9; 16]);
+    b.create_dataset("tail").with_data::<i32>(&[9; 16]);
     b.write(&path).unwrap();
     let start = std::fs::metadata(&path).unwrap().len();
 
@@ -1101,7 +1131,7 @@ fn persisted_chunked_free_space_is_reused_after_a_reopen() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("big2", |b| {
-                b.with_f64_data(&vec![2.0; ELEMS]).with_chunks(&[4096]);
+                b.with_data::<f64>(&vec![2.0; ELEMS]).with_chunks(&[4096]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -1117,11 +1147,11 @@ fn persisted_chunked_free_space_is_reused_after_a_reopen() {
     file_space::assert_eof_matches_physical_size(&path);
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("big2").unwrap().read_f64().unwrap(),
+        f.dataset("big2").unwrap().read::<f64>().unwrap(),
         vec![2.0; ELEMS]
     );
     assert_eq!(
-        f.dataset("keep").unwrap().read_i32().unwrap(),
+        f.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
 }
@@ -1132,9 +1162,9 @@ fn edit_session_reuses_a_freed_hole() {
     let path = temp::temp_path("hdf5_pure_fs_reuse_hole.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("big")
-        .with_f64_data(&vec![1.0; ELEMS])
+        .with_data::<f64>(&vec![1.0; ELEMS])
         .with_chunks(&[2048]);
-    b.create_dataset("tail").with_i32_data(&[9; 16]);
+    b.create_dataset("tail").with_data::<i32>(&[9; 16]);
     b.write(&path).unwrap();
     let start = std::fs::metadata(&path).unwrap().len();
 
@@ -1144,7 +1174,7 @@ fn edit_session_reuses_a_freed_hole() {
         s.commit().unwrap();
         s.root()
             .create_dataset("big2", |b| {
-                b.with_f64_data(&vec![2.0; ELEMS]).with_chunks(&[2048]);
+                b.with_data::<f64>(&vec![2.0; ELEMS]).with_chunks(&[2048]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -1158,10 +1188,13 @@ fn edit_session_reuses_a_freed_hole() {
     file_space::assert_eof_matches_physical_size(&path);
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("big2").unwrap().read_f64().unwrap(),
+        f.dataset("big2").unwrap().read::<f64>().unwrap(),
         vec![2.0; ELEMS]
     );
-    assert_eq!(f.dataset("tail").unwrap().read_i32().unwrap(), vec![9; 16]);
+    assert_eq!(
+        f.dataset("tail").unwrap().read::<i32>().unwrap(),
+        vec![9; 16]
+    );
 }
 
 #[test]
@@ -1192,22 +1225,24 @@ fn churn_of_groups_attributes_and_datasets_stays_bounded() {
                 .unwrap();
             s.root()
                 .create_dataset(&format!("{name}/plain"), |b| {
-                    b.with_f64_data(&vec![round as f64; ELEMS])
+                    b.with_data::<f64>(&vec![round as f64; ELEMS])
                         .with_chunks(&[1024]);
                 })
                 .unwrap();
             s.root()
                 .create_dataset(&format!("{name}/filtered"), |b| {
-                    b.with_f64_data(&(0..ELEMS).map(|i| (i + round) as f64).collect::<Vec<f64>>())
-                        .with_chunks(&[1024])
-                        .with_deflate(DeflateLevel::Four);
+                    b.with_data::<f64>(
+                        &(0..ELEMS).map(|i| (i + round) as f64).collect::<Vec<f64>>(),
+                    )
+                    .with_chunks(&[1024])
+                    .with_deflate(DeflateLevel::Four);
                 })
                 .unwrap();
         }
     };
 
     let mut b = FileBuilder::new();
-    b.create_dataset("anchor").with_i32_data(&[7; 64]);
+    b.create_dataset("anchor").with_data::<i32>(&[7; 64]);
     b.write(&path).unwrap();
 
     let baseline;
@@ -1220,7 +1255,7 @@ fn churn_of_groups_attributes_and_datasets_stays_bounded() {
         // round is an interior hole rather than a trailing run.
         s.root()
             .create_dataset("ceiling", |b| {
-                b.with_f64_data(&vec![1.25; ELEMS]);
+                b.with_data::<f64>(&vec![1.25; ELEMS]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -1248,21 +1283,21 @@ fn churn_of_groups_attributes_and_datasets_stays_bounded() {
     file_space::assert_eof_matches_physical_size(&path);
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("anchor").unwrap().read_i32().unwrap(),
+        f.dataset("anchor").unwrap().read::<i32>().unwrap(),
         vec![7; 64]
     );
     for g in 0..GROUPS {
         assert_eq!(
             f.dataset(&format!("g{g}/plain"))
                 .unwrap()
-                .read_f64()
+                .read::<f64>()
                 .unwrap(),
             vec![ROUNDS as f64; ELEMS]
         );
         assert_eq!(
             f.dataset(&format!("g{g}/filtered"))
                 .unwrap()
-                .read_f64()
+                .read::<f64>()
                 .unwrap(),
             (0..ELEMS)
                 .map(|i| (i + ROUNDS) as f64)
@@ -1286,8 +1321,8 @@ fn corrupt_persisted_section_is_skipped_not_fatal() {
     // the open + commit still succeeds and the live data stays intact.
     let path = temp::temp_path("hdf5_pure_fs_persist_corrupt.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[5; 50]);
-    b.create_dataset("victim").with_i32_data(&[6; 300]); // 1200-byte data block
+    b.create_dataset("keep").with_data::<i32>(&[5; 50]);
+    b.create_dataset("victim").with_data::<i32>(&[6; 300]); // 1200-byte data block
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
     {
@@ -1331,16 +1366,19 @@ fn corrupt_persisted_section_is_skipped_not_fatal() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("added", |b| {
-                b.with_i32_data(&[9; 250]);
+                b.with_data::<i32>(&[9; 250]);
             })
             .unwrap(); // 1000 bytes
         s.commit().unwrap();
     }
     file_space::assert_eof_matches_physical_size(&path);
     let f = File::open(&path).unwrap();
-    assert_eq!(f.dataset("keep").unwrap().read_i32().unwrap(), vec![5; 50]);
     assert_eq!(
-        f.dataset("added").unwrap().read_i32().unwrap(),
+        f.dataset("keep").unwrap().read::<i32>().unwrap(),
+        vec![5; 50]
+    );
+    assert_eq!(
+        f.dataset("added").unwrap().read::<i32>().unwrap(),
         vec![9; 250]
     );
 }
@@ -1368,7 +1406,7 @@ fn paged_churn_reaches_a_steady_size() {
 
     let path = temp::temp_path("hdf5_pure_fs_paged_churn.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("seed").with_i32_data(&[0i32; 4]);
+    b.create_dataset("seed").with_data::<i32>(&[0i32; 4]);
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -1390,7 +1428,7 @@ fn paged_churn_reaches_a_steady_size() {
             let g = f.group(&format!("g{round}")).unwrap();
             for name in ["a", "b"] {
                 g.create_dataset(name, |b| {
-                    b.with_i32_data(&rows)
+                    b.with_data::<i32>(&rows)
                         .with_shape(&[rows.len() as u64])
                         .with_maxshape(&[MaxExtent::unlimited()])
                         .with_chunks(&[128]);
@@ -1441,7 +1479,7 @@ fn paged_churn_reaches_a_steady_size() {
     for round in ROUNDS - LIVE..ROUNDS {
         let g = f.group(&format!("g{round}")).unwrap();
         for name in ["a", "b"] {
-            assert_eq!(g.dataset(name).unwrap().read_i32().unwrap(), rows);
+            assert_eq!(g.dataset(name).unwrap().read::<i32>().unwrap(), rows);
         }
     }
     drop(f);
@@ -1463,7 +1501,7 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
     const PAGE: u64 = 16384;
     let path = temp::temp_path("hdf5_pure_fs_paged_tail_reuse.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("seed").with_i32_data(&[0i32; 4]);
+    b.create_dataset("seed").with_data::<i32>(&[0i32; 4]);
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -1560,7 +1598,7 @@ fn a_paged_tail_conserves_free_space_across_layouts() {
         let path = temp::temp_path(&format!("hdf5_pure_fs_paged_sweep_{filler}.h5"));
         let mut b = FileBuilder::new();
         b.create_dataset("seed")
-            .with_i32_data(&(0..100 + filler as i32).collect::<Vec<i32>>());
+            .with_data::<i32>(&(0..100 + filler as i32).collect::<Vec<i32>>());
         b.with_file_space_settings(
             FileSpaceSettings::page()
                 .with_persistence(true)
@@ -1611,14 +1649,14 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("seed")
-        .with_i32_data(&(0..100 + FILLER as i32).collect::<Vec<i32>>());
+        .with_data::<i32>(&(0..100 + FILLER as i32).collect::<Vec<i32>>());
     for (index, len) in [256usize, 37, 91].into_iter().enumerate() {
         builder
             .create_dataset(&format!("scratch{index}"))
-            .with_i32_data(&vec![7i32; len + FILLER]);
+            .with_data::<i32>(&vec![7i32; len + FILLER]);
         builder
             .create_dataset(&format!("keep{index}"))
-            .with_i32_data(&[9i32; 4]);
+            .with_data::<i32>(&[9i32; 4]);
     }
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.write(&path).unwrap();
@@ -1702,7 +1740,7 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
     file_space::assert_eof_matches_physical_size(&path);
     let final_reader = File::open(&path).unwrap();
     assert_eq!(
-        final_reader.dataset("seed").unwrap().read_i32().unwrap(),
+        final_reader.dataset("seed").unwrap().read::<i32>().unwrap(),
         (0..100 + FILLER as i32).collect::<Vec<i32>>()
     );
     for index in 0..3 {
@@ -1710,7 +1748,7 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
             final_reader
                 .dataset(&format!("keep{index}"))
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             vec![9, 9, 9, 9]
         );
@@ -1738,11 +1776,11 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
 fn a_persisting_commit_tail_is_placed_in_free_space() {
     let path = temp::temp_path("hdf5_pure_fs_flat_tail_reuse.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("seed").with_i32_data(&[0i32; 4]);
-    b.create_dataset("scratch").with_i32_data(&[7i32; 256]);
+    b.create_dataset("seed").with_data::<i32>(&[0i32; 4]);
+    b.create_dataset("scratch").with_data::<i32>(&[7i32; 256]);
     // A live object above the hole, so the deletion below leaves an interior hole
     // rather than a run reaching end-of-file.
-    b.create_dataset("ceiling").with_i32_data(&[9i32; 4]);
+    b.create_dataset("ceiling").with_data::<i32>(&[9i32; 4]);
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
 
@@ -1804,8 +1842,8 @@ fn a_persisting_commit_tail_is_placed_in_free_space() {
 
     file_space::assert_eof_matches_physical_size(&path);
     let f = File::open(&path).unwrap();
-    assert_eq!(f.dataset("seed").unwrap().read_i32().unwrap(), [0; 4]);
-    assert_eq!(f.dataset("ceiling").unwrap().read_i32().unwrap(), [9; 4]);
+    assert_eq!(f.dataset("seed").unwrap().read::<i32>().unwrap(), [0; 4]);
+    assert_eq!(f.dataset("ceiling").unwrap().read::<i32>().unwrap(), [9; 4]);
 }
 
 /// The consequence of the test above, on the workload the issue describes: a
@@ -1824,7 +1862,7 @@ fn persisting_churn_reaches_a_steady_size() {
 
     let path = temp::temp_path("hdf5_pure_fs_flat_churn.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("seed").with_i32_data(&[0i32; 4]);
+    b.create_dataset("seed").with_data::<i32>(&[0i32; 4]);
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
 
@@ -1841,7 +1879,7 @@ fn persisting_churn_reaches_a_steady_size() {
             let g = f.group(&format!("g{round}")).unwrap();
             for name in ["a", "b"] {
                 g.create_dataset(name, |b| {
-                    b.with_i32_data(&rows);
+                    b.with_data::<i32>(&rows);
                 })
                 .unwrap();
             }
@@ -1867,7 +1905,7 @@ fn persisting_churn_reaches_a_steady_size() {
     for round in ROUNDS - LIVE..ROUNDS {
         let g = f.group(&format!("g{round}")).unwrap();
         for name in ["a", "b"] {
-            assert_eq!(g.dataset(name).unwrap().read_i32().unwrap(), rows);
+            assert_eq!(g.dataset(name).unwrap().read::<i32>().unwrap(), rows);
         }
     }
     drop(f);
@@ -1896,15 +1934,15 @@ fn a_persisting_tail_holds_its_size_across_layouts() {
         let path = temp::temp_path(&format!("hdf5_pure_fs_flat_sweep_{filler}.h5"));
         let mut b = FileBuilder::new();
         b.create_dataset("seed")
-            .with_i32_data(&(0..100 + filler as i32).collect::<Vec<i32>>());
+            .with_data::<i32>(&(0..100 + filler as i32).collect::<Vec<i32>>());
         // Three holes of unrelated sizes rather than one, so the free list the
         // tail is sized against has several sections and its length turns over as
         // the tail moves between them.
         for (i, len) in [256usize, 37, 91].into_iter().enumerate() {
             b.create_dataset(&format!("scratch{i}"))
-                .with_i32_data(&vec![7i32; len + filler]);
+                .with_data::<i32>(&vec![7i32; len + filler]);
             b.create_dataset(&format!("keep{i}"))
-                .with_i32_data(&[9i32; 4]);
+                .with_data::<i32>(&[9i32; 4]);
         }
         b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
         b.write(&path).unwrap();
@@ -1962,16 +2000,16 @@ fn paged_free_space_is_reused_after_a_reopen() {
     let path = temp::temp_path("hdf5_pure_fs_paged_persist_reuse.h5");
     let mut b = FileBuilder::new();
     b.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.create_dataset("big")
-        .with_f64_data(&vec![1.0; ELEMS])
+        .with_data::<f64>(&vec![1.0; ELEMS])
         .with_chunks(&[4096]);
     // Above `big`, and more than a page of it, so deleting `big` leaves an
     // interior hole rather than a run reaching end-of-file that the commit
     // releases: sixteen elements landed in a low hole and left the pages
     // trailing after all.
     b.create_dataset("tail")
-        .with_f64_data(&vec![9.0f64; CEILING_ELEMS])
+        .with_data::<f64>(&vec![9.0f64; CEILING_ELEMS])
         .with_chunks(&[4096]);
     b.write(&path).unwrap();
     let start = std::fs::metadata(&path).unwrap().len();
@@ -1989,7 +2027,7 @@ fn paged_free_space_is_reused_after_a_reopen() {
         );
         s.root()
             .create_dataset("big2", |b| {
-                b.with_f64_data(&vec![2.0; ELEMS]).with_chunks(&[4096]);
+                b.with_data::<f64>(&vec![2.0; ELEMS]).with_chunks(&[4096]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -2005,15 +2043,15 @@ fn paged_free_space_is_reused_after_a_reopen() {
     file_space::assert_eof_matches_physical_size(&path);
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("big2").unwrap().read_f64().unwrap(),
+        f.dataset("big2").unwrap().read::<f64>().unwrap(),
         vec![2.0; ELEMS]
     );
     assert_eq!(
-        f.dataset("keep").unwrap().read_i32().unwrap(),
+        f.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     assert_eq!(
-        f.dataset("tail").unwrap().read_f64().unwrap(),
+        f.dataset("tail").unwrap().read::<f64>().unwrap(),
         vec![9.0f64; CEILING_ELEMS]
     );
 }
@@ -2056,7 +2094,7 @@ fn create_populated_group(f: &File, name: &str, rows: usize, cols: usize) {
         .create_group_with(name, |g| {
             for c in 0..cols {
                 g.create_dataset(&format!("c{c}"), |b| {
-                    b.with_i32_data(&payload)
+                    b.with_data::<i32>(&payload)
                         .with_shape(&[rows as u64])
                         .with_chunks(&[512])
                         .with_maxshape(&[MaxExtent::unlimited()]);
@@ -2087,7 +2125,7 @@ fn deleting_a_populated_group_releases_the_end_of_a_flat_file() {
             .with_persistence(true)
             .with_threshold(0),
     );
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
     let f = open_rw_on_close(&path);
@@ -2117,7 +2155,7 @@ fn deleting_a_populated_group_releases_the_end_of_a_flat_file() {
 
     assert_released_file_is_self_consistent(&path);
     let f = File::open(&path).unwrap();
-    assert_eq!(f.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(f.dataset("keep").unwrap().read::<i32>().unwrap(), [1, 2, 3]);
     test_util_hdf5::assertion::path_not_found(f.group("scratch").unwrap_err(), "scratch");
 }
 
@@ -2141,7 +2179,7 @@ fn deleting_down_to_one_group_releases_a_paged_file_s_trailing_pages() {
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(RECLAIM_PAGE).unwrap()),
     );
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
     let f = open_rw_on_close(&path);
@@ -2173,9 +2211,9 @@ fn deleting_down_to_one_group_releases_a_paged_file_s_trailing_pages() {
 
     assert_released_file_is_self_consistent(&path);
     let f = File::open(&path).unwrap();
-    assert_eq!(f.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(f.dataset("keep").unwrap().read::<i32>().unwrap(), [1, 2, 3]);
     assert_eq!(
-        f.dataset("e00000/c0").unwrap().read_i32().unwrap(),
+        f.dataset("e00000/c0").unwrap().read::<i32>().unwrap(),
         (0..ROWS as i32).collect::<Vec<i32>>()
     );
 }
@@ -2197,7 +2235,7 @@ fn a_released_file_reopens_and_keeps_being_edited() {
             .with_persistence(true)
             .with_threshold(0),
     );
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
     let peak = {
@@ -2234,7 +2272,7 @@ fn a_released_file_reopens_and_keeps_being_edited() {
     );
     assert_released_file_is_self_consistent(&path);
     let f = File::open(&path).unwrap();
-    assert_eq!(f.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(f.dataset("keep").unwrap().read::<i32>().unwrap(), [1, 2, 3]);
 }
 
 /// A file that has released the end of itself then holds that length across a
@@ -2280,7 +2318,7 @@ fn a_released_file_holds_its_length_across_many_tail_rewrites() {
         } else {
             settings
         });
-        b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+        b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
         b.write(&path).unwrap();
 
         let f = open_rw_on_close(&path);
@@ -2329,9 +2367,9 @@ fn a_released_file_holds_its_length_across_many_tail_rewrites() {
 
         assert_released_file_is_self_consistent(&path);
         let f = File::open(&path).unwrap();
-        assert_eq!(f.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
+        assert_eq!(f.dataset("keep").unwrap().read::<i32>().unwrap(), [1, 2, 3]);
         assert_eq!(
-            f.dataset("e0/c0").unwrap().read_i32().unwrap(),
+            f.dataset("e0/c0").unwrap().read::<i32>().unwrap(),
             (0..ROWS as i32).collect::<Vec<i32>>()
         );
     }
@@ -2342,7 +2380,7 @@ fn create_log(session: &File, name: &str) {
     session
         .root()
         .create_dataset(name, |b| {
-            b.with_i32_data(&[])
+            b.with_data::<i32>(&[])
                 .with_shape(&[0])
                 .with_chunks(&[1024])
                 .with_maxshape(&[MaxExtent::unlimited()]);
@@ -2361,7 +2399,7 @@ fn immediate_append_reuses_a_freed_hole() {
     let payload: Vec<i32> = (0..16384).collect();
     let path = temp::temp_path("hdf5_pure_fs_immediate_append_reuse.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
     let session = File::open_rw(&path).unwrap();
@@ -2375,7 +2413,7 @@ fn immediate_append_reuses_a_freed_hole() {
     session
         .root()
         .create_dataset("ceiling", |b| {
-            b.with_i32_data(&[9; 1024]);
+            b.with_data::<i32>(&[9; 1024]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -2403,11 +2441,17 @@ fn immediate_append_reuses_a_freed_hole() {
     );
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("log2").unwrap().read_i32().unwrap(), payload);
-    // Reuse must not have written over either survivor.
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
     assert_eq!(
-        file.dataset("ceiling").unwrap().read_i32().unwrap(),
+        file.dataset("log2").unwrap().read::<i32>().unwrap(),
+        payload
+    );
+    // Reuse must not have written over either survivor.
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
+    assert_eq!(
+        file.dataset("ceiling").unwrap().read::<i32>().unwrap(),
         [9; 1024]
     );
 }
@@ -2438,14 +2482,14 @@ fn a_persisting_file_reuses_a_hole_smaller_than_a_batch() {
     let payload_bytes = payload.len() as u64 * 4;
     let path = temp::temp_path("hdf5_pure_fs_immediate_append_persisting.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     // Comfortably larger than the payload, so the hole still holds the whole
     // append after the commits below have placed their own tails inside it —
     // and still well under the batch an append reserves at most, so this is a
     // hole the old floor declined.
     b.create_dataset("scratch")
-        .with_i32_data(&vec![7; payload.len() + 1024]);
-    b.create_dataset("ceiling").with_i32_data(&[9, 9, 9]);
+        .with_data::<i32>(&vec![7; payload.len() + 1024]);
+    b.create_dataset("ceiling").with_data::<i32>(&[9, 9, 9]);
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
 
@@ -2480,8 +2524,11 @@ fn a_persisting_file_reuses_a_hole_smaller_than_a_batch() {
     session.close().unwrap();
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("log").unwrap().read_i32().unwrap(), payload);
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(file.dataset("log").unwrap().read::<i32>().unwrap(), payload);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
     let persisted: u64 = file
         .persisted_free_sections()
         .unwrap()
@@ -2549,7 +2596,7 @@ fn create_reuse_log(session: &File, name: &str) {
     session
         .root()
         .create_dataset(name, |b| {
-            b.with_i32_data(&[])
+            b.with_data::<i32>(&[])
                 .with_shape(&[0])
                 .with_chunks(&[REUSE_CHUNK])
                 .with_maxshape(&[MaxExtent::unlimited()]);
@@ -2576,7 +2623,7 @@ fn append_churn_on_a_persisting_file(
     } else {
         settings
     });
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
     let session = open_rw_on_close(&path);
@@ -2591,7 +2638,7 @@ fn append_churn_on_a_persisting_file(
     session
         .root()
         .create_dataset("ceiling", |b| {
-            b.with_i32_data(&vec![9i32; CEILING_ELEMS]);
+            b.with_data::<i32>(&vec![9i32; CEILING_ELEMS]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -2615,10 +2662,16 @@ fn append_churn_on_a_persisting_file(
 
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("log2").unwrap().read_i32().unwrap(), payload);
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
     assert_eq!(
-        file.dataset("ceiling").unwrap().read_i32().unwrap(),
+        file.dataset("log2").unwrap().read::<i32>().unwrap(),
+        payload
+    );
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
+    assert_eq!(
+        file.dataset("ceiling").unwrap().read::<i32>().unwrap(),
         vec![9i32; CEILING_ELEMS]
     );
     drop(file);
@@ -2723,14 +2776,14 @@ fn a_paged_append_reserve_keeps_pages_homogeneous() {
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::try_from(RECLAIM_PAGE).unwrap()),
     );
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     // The hole the appends draw from: four megabytes of raw chunk data an earlier
     // commit gives back.
     b.create_dataset("victim")
-        .with_i32_data(&vec![7i32; 1024 * 1024])
+        .with_data::<i32>(&vec![7i32; 1024 * 1024])
         .with_chunks(&[CHUNK]);
     b.create_dataset("ceiling")
-        .with_i32_data(&vec![9i32; CEILING_ELEMS]);
+        .with_data::<i32>(&vec![9i32; CEILING_ELEMS]);
     b.write(&path).unwrap();
 
     let session = open_rw_on_close(&path);
@@ -2765,7 +2818,7 @@ fn a_paged_append_reserve_keeps_pages_homogeneous() {
     session
         .root()
         .create_dataset("after", |b| {
-            b.with_i32_data(&vec![5i32; 4096]);
+            b.with_data::<i32>(&vec![5i32; 4096]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -2781,12 +2834,15 @@ fn a_paged_append_reserve_keeps_pages_homogeneous() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("log").unwrap().read_i32().unwrap().len(),
+        file.dataset("log").unwrap().read::<i32>().unwrap().len(),
         ROUNDS * CHUNK as usize
     );
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
     assert_eq!(
-        file.dataset("after").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
+    assert_eq!(
+        file.dataset("after").unwrap().read::<i32>().unwrap(),
         vec![5i32; 4096]
     );
     drop(file);
@@ -2847,7 +2903,7 @@ fn scratch_delete_releases(
     f.root()
         .create_group_with("scratch", |g| {
             g.create_dataset("log", |b| {
-                b.with_i32_data(&[]).with_shape(&[0]).with_chunks(&[64]);
+                b.with_data::<i32>(&[]).with_shape(&[0]).with_chunks(&[64]);
                 if resizable {
                     b.with_maxshape(&[MaxExtent::unlimited()]);
                 }
@@ -2914,7 +2970,7 @@ fn paged_delete_of_an_empty_extensible_dataset_reclaims_its_index() {
     f.root()
         .create_group_with("scratch", |g| {
             g.create_dataset("log", |b| {
-                b.with_i32_data(&[])
+                b.with_data::<i32>(&[])
                     .with_shape(&[0])
                     .with_chunks(&[64])
                     .with_maxshape(&[MaxExtent::unlimited()]);
@@ -3013,7 +3069,7 @@ fn paged_group_churn_with_empty_datasets_reaches_a_steady_size() {
             .create_group_with(&name, |g| {
                 for i in 0..3 {
                     g.create_dataset(&format!("log{i}"), |b| {
-                        b.with_i32_data(&[])
+                        b.with_data::<i32>(&[])
                             .with_shape(&[0])
                             .with_chunks(&[64])
                             .with_maxshape(&[MaxExtent::unlimited()]);
@@ -3063,7 +3119,7 @@ fn populated_group_churn(
             .create_group_with(name, |g| {
                 for i in 0..3 {
                     g.create_dataset(&format!("log{i}"), |b| {
-                        b.with_i32_data(&[])
+                        b.with_data::<i32>(&[])
                             .with_shape(&[0])
                             .with_chunks(&[64])
                             .with_maxshape(&[MaxExtent::unlimited()]);
@@ -3132,7 +3188,7 @@ fn assert_last_group_populated(path: &std::path::Path) {
         assert_eq!(
             f.dataset(&format!("last/log{i}"))
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             want
         );
@@ -3202,7 +3258,7 @@ fn paged_staged_append_churn_does_not_leak_the_old_index() {
         f.dataset("d")
             .unwrap()
             .append_staged(|b| {
-                b.append_i32(&[flush as i32; ROWS]);
+                b.append::<i32>(&[flush as i32; ROWS]);
             })
             .unwrap();
         f.commit().unwrap();
@@ -3224,7 +3280,7 @@ fn paged_staged_append_churn_does_not_leak_the_old_index() {
     let want: Vec<i32> = std::iter::repeat_n(0, ROWS)
         .chain((0..FLUSHES).flat_map(|n| std::iter::repeat_n(n as i32, ROWS)))
         .collect();
-    assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), want);
+    assert_eq!(f.dataset("d").unwrap().read::<i32>().unwrap(), want);
     drop(f);
     file_space::assert_eof_matches_physical_size(&path);
     // Reclaiming the superseded index is only worth doing if it is reclaimed
@@ -3309,7 +3365,7 @@ fn a_multi_chunk_staged_append_fills_chunk_sized_holes() {
         f.dataset("d")
             .unwrap()
             .append_staged(|b| {
-                b.append_i32(&(0..(APPENDED * CHUNK) as i32).collect::<Vec<i32>>());
+                b.append::<i32>(&(0..(APPENDED * CHUNK) as i32).collect::<Vec<i32>>());
             })
             .unwrap();
         f.commit().unwrap();
@@ -3358,7 +3414,7 @@ fn a_multi_chunk_staged_append_fills_chunk_sized_holes() {
         assert_no_persisted_free_space_holds_live_chunks(&path, &["d"]);
         let f = File::open(&path).unwrap();
         assert_eq!(
-            f.dataset("d").unwrap().read_i32().unwrap(),
+            f.dataset("d").unwrap().read::<i32>().unwrap(),
             (0..CHUNK as i32)
                 .chain(0..(APPENDED * CHUNK) as i32)
                 .collect::<Vec<i32>>()
@@ -3367,7 +3423,7 @@ fn a_multi_chunk_staged_append_fills_chunk_sized_holes() {
             assert_eq!(
                 f.dataset(&format!("spacer{i}"))
                     .unwrap()
-                    .read_i32()
+                    .read::<i32>()
                     .unwrap(),
                 (0..72).collect::<Vec<i32>>()
             );

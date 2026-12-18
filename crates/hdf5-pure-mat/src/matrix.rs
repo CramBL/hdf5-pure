@@ -51,7 +51,7 @@ use crate::value::ComplexTag;
 /// let file = File::from_bytes(bytes)?;
 /// let dataset = file.dataset("grid")?;
 /// assert_eq!(dataset.shape()?, vec![3, 2]);
-/// assert_eq!(dataset.read_i32()?, vec![1, 4, 2, 5, 3, 6]);
+/// assert_eq!(dataset.read::<i32>()?, vec![1, 4, 2, 5, 3, 6]);
 /// # Ok::<(), hdf5_pure_mat::MatError>(())
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]

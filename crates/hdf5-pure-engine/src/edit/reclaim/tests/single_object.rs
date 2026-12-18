@@ -162,7 +162,7 @@ fn chunk_storage_uses_encoded_lengths_and_keeps_index_allocations(#[case] filter
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::page());
     let dataset = builder.create_dataset("d");
-    dataset.with_i32_data(&[0; 256]).with_chunks(&[64]);
+    dataset.with_data::<i32>(&[0; 256]).with_chunks(&[64]);
     if filtered {
         dataset.with_deflate(DeflateLevel::Six);
     }

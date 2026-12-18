@@ -64,7 +64,7 @@ fn creation_preserves_consecutive_bytes_and_complete_placement(
         file_space::build_settings(strategy, |managed| managed.with_persistence(true))
             .with_page_size(FileSpacePageSize::try_from(512).unwrap()),
     );
-    builder.create_dataset("kept").with_i32_data(&[31; 32]);
+    builder.create_dataset("kept").with_data::<i32>(&[31; 32]);
     builder.write(&path).unwrap();
     std::fs::copy(&path, &reference).unwrap();
     let set = prepared(creation, filtered);
@@ -145,8 +145,10 @@ fn creation_write_failures_restore_reuse_without_publishing(
     );
     builder
         .create_dataset("hole")
-        .with_u8_data(&vec![13; 8_192]);
-    builder.create_dataset("kept").with_i32_data(&[31; 1_024]);
+        .with_data::<u8>(&vec![13; 8_192]);
+    builder
+        .create_dataset("kept")
+        .with_data::<i32>(&[31; 1_024]);
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);
     engine.sync_policy = SyncPolicy::OnClose;
@@ -200,7 +202,7 @@ fn creation_write_failures_restore_reuse_without_publishing(
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), ["kept"]);
     assert_eq!(
-        file.dataset("kept").unwrap().read_i32().unwrap(),
+        file.dataset("kept").unwrap().read::<i32>().unwrap(),
         [31; 1_024]
     );
     file.close().unwrap();

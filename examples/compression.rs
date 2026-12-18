@@ -3,7 +3,7 @@
 //! Deflate, shuffle, and scale-offset are built-in HDF5 filters, so those
 //! files stay readable by libhdf5, h5py, and MATLAB. LZF is
 //! h5py's registered filter (id 32000), which h5py reads with no plugin.
-//! Compression is transparent on read: the same `read_*` call returns the
+//! Compression is transparent on read: the same `Dataset::read` call returns the
 //! decoded data regardless of how it was stored.
 //!
 //! Run with:
@@ -26,12 +26,12 @@ fn main() {
     let chunk = &[1000u64];
 
     let uncompressed = build(|b| {
-        b.create_dataset("signal").with_f64_data(&signal);
+        b.create_dataset("signal").with_data(&signal);
     });
 
     let deflated = build(|b| {
         b.create_dataset("signal")
-            .with_f64_data(&signal)
+            .with_data(&signal)
             .with_chunks(chunk)
             .with_deflate(DeflateLevel::Six);
     });
@@ -40,7 +40,7 @@ fn main() {
     // usually helps the following deflate pass.
     let shuffled = build(|b| {
         b.create_dataset("signal")
-            .with_f64_data(&signal)
+            .with_data(&signal)
             .with_chunks(chunk)
             .with_shuffle()
             .with_deflate(DeflateLevel::Six);
@@ -50,7 +50,7 @@ fn main() {
     // preceding shuffle pass.
     let lzf = build(|b| {
         b.create_dataset("signal")
-            .with_f64_data(&signal)
+            .with_data(&signal)
             .with_chunks(chunk)
             .with_shuffle()
             .with_lzf();
@@ -60,7 +60,7 @@ fn main() {
     // as offsets from its minimum, packed into the fewest bits the range needs.
     let scale_offset_int = build(|b| {
         b.create_dataset("counts")
-            .with_i32_data(&counts)
+            .with_data(&counts)
             .with_chunks(chunk)
             .with_scale_offset(ScaleOffset::Integer(0)); // 0 = pick bit width per chunk
     });
@@ -78,7 +78,7 @@ fn main() {
         .unwrap()
         .dataset("signal")
         .unwrap()
-        .read_f64()
+        .read::<f64>()
         .unwrap();
     assert_eq!(back, signal);
 
@@ -86,7 +86,7 @@ fn main() {
         .unwrap()
         .dataset("signal")
         .unwrap()
-        .read_f64()
+        .read::<f64>()
         .unwrap();
     assert_eq!(back_lzf, signal);
 
@@ -94,7 +94,7 @@ fn main() {
         .unwrap()
         .dataset("counts")
         .unwrap()
-        .read_i32()
+        .read::<i32>()
         .unwrap();
     assert_eq!(back_counts, counts);
 
@@ -102,7 +102,7 @@ fn main() {
     // before packing, so the read-back is close but not exact.
     let dscale = build(|b| {
         b.create_dataset("signal")
-            .with_f64_data(&signal)
+            .with_data(&signal)
             .with_chunks(chunk)
             .with_scale_offset(ScaleOffset::FloatDScale(2)) // keep 2 decimal digits
             .with_deflate(DeflateLevel::Six);
@@ -112,7 +112,7 @@ fn main() {
         .unwrap()
         .dataset("signal")
         .unwrap()
-        .read_f64()
+        .read::<f64>()
         .unwrap();
     let max_err = signal
         .iter()

@@ -205,7 +205,7 @@ fn from_bytes_rejects_unsupported_legacy_matlab_object_decode_classes(
 ) {
     let mut builder = new_mat_file_builder();
     let ds = builder.create_dataset("obj");
-    ds.with_u32_data(&[0]).with_shape(&[1, 1]);
+    ds.with_data::<u32>(&[0]).with_shape(&[1, 1]);
     ds.set_attr(
         "MATLAB_class",
         AttrValue::AsciiString(String::from(class_name)),
@@ -249,7 +249,7 @@ fn userblock_verify_header_rejects_zeroed_buffer() {
 fn from_bytes_rejects_unknown_matlab_class() {
     let mut builder = new_mat_file_builder();
     let ds = builder.create_dataset("x");
-    ds.with_f64_data(&[1.0]).with_shape(&[1, 1]);
+    ds.with_data::<f64>(&[1.0]).with_shape(&[1, 1]);
     ds.set_attr(
         "MATLAB_class",
         AttrValue::AsciiString(String::from("sparse")),

@@ -15,7 +15,7 @@ use test_util_hdf5::dataset::Unlimited;
 /// A plain, in-place-editable starter file.
 fn write_starter(path: &std::path::Path) {
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     b.write(path).unwrap();
 }
 
@@ -81,7 +81,7 @@ fn swmr_writer_does_not_lock_so_a_reader_can_follow_it() {
     // would block the read outright).
     let reader = File::open_swmr(&path).expect("open_swmr should coexist with a live SWMR writer");
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..20).collect::<Vec<_>>()
     );
 

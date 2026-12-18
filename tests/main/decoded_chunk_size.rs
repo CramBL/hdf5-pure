@@ -25,7 +25,7 @@ use test_util_hdf5::reader::ReadBackend;
 #[test]
 fn a_present_short_chunk_returns_a_size_mismatch() {
     let file = File::from_bytes(chunk_file(Some(&7_i32.to_le_bytes()), 2, false, 0)).unwrap();
-    let read = file.dataset("d").unwrap().read_i32();
+    let read = file.dataset("d").unwrap().read::<i32>();
     let Err(Error::Format(FormatError::DataSizeMismatch { expected, actual })) = read else {
         panic!("expected DataSizeMismatch, got {read:?}");
     };
@@ -64,9 +64,9 @@ fn assert_rejected_before_cache_admission(file: &File, stored: &[u8], read: Read
         u64::try_from(stored.len()).unwrap()
     );
     let result = || match read {
-        Read::Whole => dataset.read_i32(),
-        Read::Rows => dataset.read_i32_rows(0, 1),
-        Read::Region => dataset.read_i32_region(&[0], &[1]),
+        Read::Whole => dataset.read::<i32>(),
+        Read::Rows => dataset.read_rows::<i32>(0..1),
+        Read::Region => dataset.read_region::<i32>((0..1,)),
     };
     let expected = FormatError::DataSizeMismatch {
         expected: 8,
@@ -110,11 +110,11 @@ fn complete_edge_chunks_and_absent_chunks_retain_their_values(
     });
     let file = File::from_bytes(chunk_file(stored.as_deref(), extent, skipped, 17)).unwrap();
     let dataset = file.dataset("d").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     let before = dataset.chunk_cache_stats();
-    assert_eq!(dataset.read_i32().unwrap(), expected);
-    assert_eq!(dataset.read_i32_rows(0, extent).unwrap(), expected);
-    assert_eq!(dataset.read_i32_region(&[0], &[extent]).unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    assert_eq!(dataset.read_rows::<i32>(0..extent).unwrap(), expected);
+    assert_eq!(dataset.read_region::<i32>((0..extent,)).unwrap(), expected);
     assert_eq!(
         dataset.chunk_cache_stats().cached_chunks(),
         usize::from(stored.is_some())

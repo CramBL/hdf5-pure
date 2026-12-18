@@ -67,7 +67,7 @@ fn created_page_metadata_tail_is_owned(
         Vec::new()
     };
     assert_eq!(
-        file.dataset("d").unwrap().read_u8().unwrap(),
+        file.dataset("d").unwrap().read::<u8>().unwrap(),
         vec![7; raw_len]
     );
     assert_eq!(
@@ -80,7 +80,7 @@ fn created_page_metadata_tail_is_owned(
     assert_eq!(file.reusable_free_sections().unwrap(), initial);
     file.root()
         .create_dataset("added", |builder| {
-            builder.with_u8_data(&[9; 32]);
+            builder.with_data::<u8>(&[9; 32]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -109,22 +109,22 @@ fn created_page_metadata_tail_is_owned(
     };
     reader_test_util::assert_space_ownership(&file, &unclassified);
     assert_eq!(
-        file.dataset("d").unwrap().read_u8().unwrap(),
+        file.dataset("d").unwrap().read::<u8>().unwrap(),
         vec![7; raw_len]
     );
     assert_eq!(
-        file.dataset("added").unwrap().read_u8().unwrap(),
+        file.dataset("added").unwrap().read::<u8>().unwrap(),
         vec![9; 32]
     );
     file.close().unwrap();
     let reopened = File::open_rw(&path).unwrap();
     assert_eq!(reopened.reusable_free_sections().unwrap(), reusable);
     assert_eq!(
-        reopened.dataset("d").unwrap().read_u8().unwrap(),
+        reopened.dataset("d").unwrap().read::<u8>().unwrap(),
         vec![7; raw_len]
     );
     assert_eq!(
-        reopened.dataset("added").unwrap().read_u8().unwrap(),
+        reopened.dataset("added").unwrap().read::<u8>().unwrap(),
         vec![9; 32]
     );
     reader_test_util::assert_space_ownership(&reopened, &unclassified);

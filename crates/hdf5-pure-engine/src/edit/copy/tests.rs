@@ -174,7 +174,7 @@ fn dense_copy_inspects_datatypes_before_short_values(
 #[case::streaming(false)]
 fn prepare_copy_from_reads_subtree_from_opened_source(#[case] resident: bool) {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("values").with_i32_data(&[11, 22]);
+    builder.create_dataset("values").with_data::<i32>(&[11, 22]);
     let bytes = builder.finish().unwrap();
     let located = superblock::read(bytes.as_slice()).unwrap();
     let format = ImageFormat::new(
@@ -239,7 +239,7 @@ fn prepare_copy_from_rejects_invalid_source_or_paths(
     if userblock > 0 {
         builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     }
-    builder.create_dataset("values").with_i32_data(&[11, 22]);
+    builder.create_dataset("values").with_data::<i32>(&[11, 22]);
     let bytes = builder.finish().unwrap();
     let located = superblock::read(bytes.as_slice()).unwrap();
     let opened = OpenedSource::from_bytes(

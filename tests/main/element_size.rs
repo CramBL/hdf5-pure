@@ -15,13 +15,13 @@ fn element_size_matches_datatype_and_read_raw() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("i32")
-            .with_i32_data(&(0..12).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..12).collect::<Vec<_>>())
             .with_shape(&[12]);
         b.create_dataset("f64")
-            .with_f64_data(&[1.0, 2.0, 3.0, 4.0])
+            .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
             .with_shape(&[4]);
         b.create_dataset("i64")
-            .with_i64_data(&[10, 20, 30])
+            .with_data::<i64>(&[10, 20, 30])
             .with_shape(&[3]);
         b.write(&path).unwrap();
     }

@@ -256,7 +256,7 @@ fn a_committed_dataset_datatype_resolves_and_its_data_reads(
     let file = backend.open(&path).unwrap();
     let typed = file.dataset("typed").unwrap();
     assert_eq!(typed.datatype().unwrap(), committed_i32());
-    assert_eq!(typed.read_i32().unwrap(), DATASET_VALUES);
+    assert_eq!(typed.read::<i32>().unwrap(), DATASET_VALUES);
     drop(typed);
     file.close().unwrap();
 }
@@ -488,7 +488,7 @@ fn the_streaming_backend_resolves_a_committed_datatype_too() {
         committed_i32()
     );
     assert_eq!(
-        file.dataset("typed").unwrap().read_i32().unwrap(),
+        file.dataset("typed").unwrap().read::<i32>().unwrap(),
         DATASET_VALUES
     );
 }
@@ -760,7 +760,7 @@ fn a_committed_char_sequence_attribute_on_a_dataset_stays_committed_across_a_rep
     builder.commit_datatype("fields", char_sequence);
     builder
         .create_dataset("data")
-        .with_i32_data(&[1])
+        .with_data::<i32>(&[1])
         .set_attr_committed(
             "names",
             AttrValue::VarLenAsciiCharArray(vec!["a".into(), "bc".into()]),
@@ -856,7 +856,7 @@ fn repack_refuses_dropping_a_committed_type_still_in_use(
             result.unwrap();
             let out = File::open(&dst).unwrap();
             assert!(out.root().named_datatypes().unwrap().is_empty());
-            assert_eq!(out.dataset("data").unwrap().read_f64().unwrap(), [1.0]);
+            assert_eq!(out.dataset("data").unwrap().read::<f64>().unwrap(), [1.0]);
             out.close().unwrap();
             let native = libhdf5::File::open(&dst).unwrap();
             assert_eq!(
@@ -885,7 +885,7 @@ fn a_committed_datatype_this_crate_writes_reads_back_as_committed() {
     builder.set_attr_committed("root_attr", AttrValue::I32(ATTR_VALUE), "mytype");
     builder
         .create_dataset("typed")
-        .with_i32_data(&DATASET_VALUES)
+        .with_data::<i32>(&DATASET_VALUES)
         // Absolute, where every other test here names the type relatively. This
         // is the only coverage of the absolute spelling, which the writer stores
         // under the same key as the relative one, so the two spellings must not
@@ -1000,7 +1000,7 @@ fn the_reference_count_matches_what_the_c_library_writes() {
     builder.set_attr_committed("shared_attr", AttrValue::I32(ATTR_VALUE), "mytype");
     builder
         .create_dataset("typed")
-        .with_i32_data(&DATASET_VALUES)
+        .with_data::<i32>(&DATASET_VALUES)
         .with_committed_datatype("mytype")
         .set_attr_committed("shared_attr", AttrValue::I32(ATTR_VALUE), "mytype");
     builder.write(&written).expect("write");
@@ -1027,7 +1027,7 @@ fn a_dataset_naming_a_type_it_does_not_match_is_refused() {
     builder.commit_datatype("mytype", Datatype::f64());
     builder
         .create_dataset("typed")
-        .with_i32_data(&DATASET_VALUES)
+        .with_data::<i32>(&DATASET_VALUES)
         .with_committed_datatype("mytype");
     let error = builder.finish().unwrap_err();
     let Error::Format(actual) = error else {
@@ -1049,7 +1049,7 @@ fn a_dataset_naming_a_type_the_file_does_not_commit_is_refused() {
     let mut builder = hdf5_pure::FileBuilder::new();
     builder
         .create_dataset("typed")
-        .with_i32_data(&DATASET_VALUES)
+        .with_data::<i32>(&DATASET_VALUES)
         .with_committed_datatype("nosuchtype");
     let error = builder.finish().unwrap_err();
     let Error::Format(actual) = error else {
@@ -1153,14 +1153,14 @@ fn an_in_place_edit_refuses_a_committed_datatype(#[case] attribute: bool) {
     builder.commit_datatype("mytype", committed_i32());
     builder
         .create_dataset("seed")
-        .with_i32_data(&DATASET_VALUES);
+        .with_data::<i32>(&DATASET_VALUES);
     builder.write(&path).expect("write the base file");
 
     let file = File::open_rw(&path).expect("open for editing");
     let error = file
         .root()
         .create_dataset("added", |builder| {
-            builder.with_i32_data(&DATASET_VALUES);
+            builder.with_data::<i32>(&DATASET_VALUES);
             if attribute {
                 builder.set_attr_committed("a", AttrValue::I32(ATTR_VALUE), "mytype");
             } else {
@@ -1294,7 +1294,7 @@ fn dense_attributes_resolve_committed_and_global_heap_references_through_relocat
     }
     builder.add_group(group.finish());
     let dataset = builder.create_dataset("d");
-    dataset.with_i32_data(&DATASET_VALUES);
+    dataset.with_data::<i32>(&DATASET_VALUES);
     dataset.set_attr_committed(
         "labels",
         AttrValue::VarLenStringArray(strings.clone()),

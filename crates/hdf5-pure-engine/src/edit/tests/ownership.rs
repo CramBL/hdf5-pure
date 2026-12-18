@@ -50,7 +50,7 @@ fn a_contiguous_i32_dataset_has_complete_ownership(
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
-    builder.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let engine = edit_test_util::open_engine(&path);
     let ownership: SpaceOwnership = engine.storage_snapshot();
@@ -75,11 +75,14 @@ fn default_creation_leaves_only_unused_metadata_spare_unclassified(
     let path = temp::temp_path("default_ownership.h5");
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
-    builder.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let data = contiguous_extent(&path, "d");
     let reader = File::open(&path).unwrap();
-    assert_eq!(reader.dataset("d").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
     reader.close().unwrap();
     let engine = edit_test_util::open_engine(&path);
     let ownership = engine.storage_snapshot();

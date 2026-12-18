@@ -152,7 +152,7 @@ fn group_link_representation_matches_child_count(
     for index in 0..count {
         let child = format!("{path}/data_{index:04}_λ");
         assert_eq!(
-            file.dataset(&child).unwrap().read_i32().unwrap(),
+            file.dataset(&child).unwrap().read::<i32>().unwrap(),
             [i32::try_from(index).unwrap(), 17]
         );
     }
@@ -224,9 +224,9 @@ fn link_creation_order_writes_link_info_and_indexes_for_compact_and_dense_groups
         let link_name = format!("entry_{:04}", count - index);
         let data = [i32::try_from(index).unwrap()];
         if nested {
-            group.create_dataset(&link_name).with_i32_data(&data);
+            group.create_dataset(&link_name).with_data::<i32>(&data);
         } else {
-            writer.create_dataset(&link_name).with_i32_data(&data);
+            writer.create_dataset(&link_name).with_data::<i32>(&data);
         }
     }
     if nested {
@@ -338,13 +338,13 @@ fn default_untracked_policy_matches_explicit_untracked_bytes(#[case] count: usiz
         for index in 0..count {
             nested
                 .create_dataset(&format!("child_{index}"))
-                .with_i32_data(&[i32::try_from(index).unwrap()]);
+                .with_data::<i32>(&[i32::try_from(index).unwrap()]);
         }
         writer.add_group(nested.finish());
         for index in 0..count {
             writer
                 .create_dataset(&format!("root_{index}"))
-                .with_i32_data(&[i32::try_from(index).unwrap()]);
+                .with_data::<i32>(&[i32::try_from(index).unwrap()]);
         }
         writer.finish().unwrap()
     };
@@ -371,9 +371,9 @@ fn link_writer(
         let link_name = format!("data_{index:04}_λ");
         let data = [i32::try_from(index).unwrap(), 17];
         if nested {
-            group.create_dataset(&link_name).with_i32_data(&data);
+            group.create_dataset(&link_name).with_data::<i32>(&data);
         } else {
-            writer.create_dataset(&link_name).with_i32_data(&data);
+            writer.create_dataset(&link_name).with_data::<i32>(&data);
         }
     }
     if nested {

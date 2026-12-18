@@ -40,7 +40,7 @@ fn write_everything(path: &std::path::Path, policy: SyncPolicy) -> Vec<u8> {
     file.group("g")
         .unwrap()
         .create_dataset("inner", |b| {
-            b.with_f64_data(&[2.5; 4]).with_shape(&[4]);
+            b.with_data::<f64>(&[2.5; 4]).with_shape(&[4]);
         })
         .unwrap();
     file.root().set_attr("tag", AttrValue::I64(7)).unwrap();
@@ -76,11 +76,11 @@ fn on_close_writes_the_same_file_as_always() {
     // And it is a working HDF5 file, not merely an identical one.
     let f = File::open(dir.path().join("on_close.h5")).unwrap();
     assert_eq!(
-        f.dataset("d").unwrap().read_i32().unwrap(),
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..12).collect::<Vec<_>>()
     );
     assert_eq!(
-        f.dataset("g/inner").unwrap().read_f64().unwrap(),
+        f.dataset("g/inner").unwrap().read::<f64>().unwrap(),
         vec![2.5; 4]
     );
     assert_eq!(
@@ -142,7 +142,7 @@ fn a_closed_file_refuses_sync_and_does_not_need_one() {
     drop(handle);
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("d").unwrap().read_i32().unwrap(),
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..12).collect::<Vec<_>>()
     );
     assert_eq!(

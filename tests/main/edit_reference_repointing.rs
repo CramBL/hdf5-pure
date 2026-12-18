@@ -61,7 +61,7 @@ fn a_reference_to_a_group_follows_it_when_the_group_gains_a_child() {
     session
         .root()
         .create_dataset("g/extra", |b| {
-            b.with_i32_data(&[9]);
+            b.with_data::<i32>(&[9]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -90,7 +90,7 @@ fn a_reference_to_a_dataset_follows_its_relocating_attribute_edit(#[case] heap_c
     let path = dir.path().join("dataset_target.h5");
 
     let mut b = FileBuilder::new();
-    b.create_dataset("target").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("target").with_data::<i32>(&[1, 2, 3]);
     b.create_dataset("refs").with_path_references(&["target"]);
     if heap_candidate {
         b.create_dataset("heap").with_vlen_strings(&["obsolete"]);
@@ -133,7 +133,7 @@ fn a_reference_to_a_dataset_follows_its_relocating_attribute_edit(#[case] heap_c
     assert_eq!(objects.len(), 1);
     match &objects[0] {
         Object::Dataset(d) => {
-            assert_eq!(d.read_i32().unwrap(), vec![1, 2, 3]);
+            assert_eq!(d.read::<i32>().unwrap(), vec![1, 2, 3]);
             assert_eq!(
                 d.attrs().unwrap().keys().collect::<Vec<_>>(),
                 vec!["units"],
@@ -152,7 +152,7 @@ fn a_reference_to_the_root_group_follows_the_rebuilt_root() {
     // Every commit rebuilds the root group, so a reference to it is the one that
     // moves on *every* commit rather than only on the ones that touch its target.
     let mut b = FileBuilder::new();
-    b.create_dataset("alpha").with_i32_data(&[1]);
+    b.create_dataset("alpha").with_data::<i32>(&[1]);
     b.create_dataset("refs").with_path_references(&[""]);
     b.write(&path).unwrap();
 
@@ -182,7 +182,7 @@ fn every_element_of_a_multi_reference_dataset_is_repointed() {
     let mut b = FileBuilder::new();
     for name in ["a", "b", "c"] {
         let mut g = b.create_group(name);
-        g.create_dataset("inner").with_i32_data(&[1]);
+        g.create_dataset("inner").with_data::<i32>(&[1]);
         b.add_group(g.finish());
     }
     b.create_dataset("refs")
@@ -195,7 +195,7 @@ fn every_element_of_a_multi_reference_dataset_is_repointed() {
         session
             .root()
             .create_dataset(&format!("{name}/extra"), |b| {
-                b.with_i32_data(&[9]);
+                b.with_data::<i32>(&[9]);
             })
             .unwrap();
     }
@@ -395,7 +395,7 @@ fn repeated_commits_in_one_session_each_repoint() {
         session
             .root()
             .create_dataset(&format!("g/d{i}"), |b| {
-                b.with_i32_data(&[i]);
+                b.with_data::<i32>(&[i]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -425,7 +425,7 @@ fn a_reference_dataset_added_after_a_reference_free_walk_is_still_repointed() {
     session
         .root()
         .create_dataset("plain", |b| {
-            b.with_i32_data(&[1]);
+            b.with_data::<i32>(&[1]);
         })
         .unwrap();
     session.commit().unwrap(); // the walk that finds no references
@@ -439,7 +439,7 @@ fn a_reference_dataset_added_after_a_reference_free_walk_is_still_repointed() {
     session
         .root()
         .create_dataset("g/extra", |b| {
-            b.with_i32_data(&[9]);
+            b.with_data::<i32>(&[9]);
         })
         .unwrap();
     session.commit().unwrap(); // and this one must walk
@@ -468,7 +468,7 @@ fn a_copy_made_in_the_same_commit_that_moves_its_target_is_repointed() {
     session
         .root()
         .create_dataset("g/extra", |b| {
-            b.with_i32_data(&[9]);
+            b.with_data::<i32>(&[9]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -502,7 +502,7 @@ fn a_reference_to_an_appended_dataset_follows_its_relocating_append() {
         .dataset("target")
         .unwrap()
         .append_staged(|a| {
-            a.append_i32(&[4, 5, 6]);
+            a.append::<i32>(&[4, 5, 6]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -512,7 +512,7 @@ fn a_reference_to_an_appended_dataset_follows_its_relocating_append() {
     let file = File::open(&path).unwrap();
     let objects = file.dataset("refs").unwrap().dereference().unwrap();
     match &objects[0] {
-        Object::Dataset(d) => assert_eq!(d.read_i32().unwrap(), vec![1, 2, 3, 4, 5, 6]),
+        Object::Dataset(d) => assert_eq!(d.read::<i32>().unwrap(), vec![1, 2, 3, 4, 5, 6]),
         other => panic!("expected the appended dataset, got {other:?}"),
     }
 }

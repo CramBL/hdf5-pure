@@ -54,9 +54,9 @@ pub fn write_small_large_i32(path: &Path, page_size: u64) {
     let big: Vec<i32> = (0..5000).collect();
 
     let mut builder = FileBuilder::new();
-    builder.create_dataset("a").with_i32_data(&small_a);
-    builder.create_dataset("b").with_i32_data(&small_b);
-    builder.create_dataset("big").with_i32_data(&big);
+    builder.create_dataset("a").with_data::<i32>(&small_a);
+    builder.create_dataset("b").with_data::<i32>(&small_b);
+    builder.create_dataset("big").with_data::<i32>(&big);
     configure(&mut builder, page_size, true);
     builder.write(path).unwrap();
 }
@@ -78,7 +78,7 @@ pub fn write_small_large_i32(path: &Path, page_size: u64) {
 /// # let path = dir.path().join("metadata_tail.h5");
 /// paged::write_metadata_tail(&path, 512, 0, 1, 18, 512);
 /// let file = File::open(&path)?;
-/// assert_eq!(file.dataset("d")?.read_u8()?, vec![7; 512]);
+/// assert_eq!(file.dataset("d")?.read::<u8>()?, vec![7; 512]);
 /// let report = file.persisted_free_sections()?.expect("persistence is configured");
 /// assert_eq!(report.section_count(), 2);
 /// assert_eq!(report.free_bytes(), 494);
@@ -118,7 +118,9 @@ pub fn write_metadata_tail(
         builder.with_userblock_content(b"PAGE metadata tail");
     }
     builder.set_attr("fill", AttrValue::U8Array(vec![0; attribute_len]));
-    builder.create_dataset("d").with_u8_data(&vec![7; raw_len]);
+    builder
+        .create_dataset("d")
+        .with_data::<u8>(&vec![7; raw_len]);
     builder.write(path).unwrap();
 }
 
@@ -133,12 +135,12 @@ pub fn write_chunked_f64(path: &Path, page_size: u64) {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("s")
-        .with_f64_data(&small)
+        .with_data::<f64>(&small)
         .with_shape(&[64])
         .with_chunks(&[16]);
     builder
         .create_dataset("big")
-        .with_f64_data(&big)
+        .with_data::<f64>(&big)
         .with_shape(&[8000])
         .with_chunks(&[1000])
         .with_shuffle()
@@ -162,7 +164,7 @@ pub fn write_contiguous_i32(path: &Path, page_size: u64, persist: bool, len: i32
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("d")
-        .with_i32_data(&data)
+        .with_data::<i32>(&data)
         .with_shape(&[len as u64]);
     configure(&mut builder, page_size, persist);
     builder.write(path).unwrap();

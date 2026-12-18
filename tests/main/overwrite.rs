@@ -49,7 +49,9 @@ impl Writer {
 
 fn builder() -> FileBuilder {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("values").with_i32_data(&[1, 2, 3]);
+    builder
+        .create_dataset("values")
+        .with_data::<i32>(&[1, 2, 3]);
     builder
 }
 
@@ -180,7 +182,7 @@ fn file_builder_rejects_data_that_does_not_fill_its_shape_before_output() {
             let mut builder = FileBuilder::new();
             builder
                 .create_dataset("values")
-                .with_i32_data(&[1, 2, 3])
+                .with_data::<i32>(&[1, 2, 3])
                 .with_shape(&[4]);
             builder.write(path)
         },
@@ -449,12 +451,12 @@ fn write_repack_source(path: &Path) {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("keep")
-        .with_u64_data(&(0..1000).collect::<Vec<_>>())
+        .with_data::<u64>(&(0..1000).collect::<Vec<_>>())
         .with_chunks(&[100])
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
-        .with_u64_data(&vec![0; 4096]);
+        .with_data::<u64>(&vec![0; 4096]);
     builder.write(path).unwrap();
 }
 
@@ -491,7 +493,7 @@ fn repack_rejects_its_source_as_the_destination(
             .unwrap()
             .dataset("keep")
             .unwrap()
-            .read_u64()
+            .read::<u64>()
             .unwrap(),
         (0..1000).collect::<Vec<_>>()
     );

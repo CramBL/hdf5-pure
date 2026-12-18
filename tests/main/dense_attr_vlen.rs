@@ -27,7 +27,7 @@ fn root_with_vlen(others: usize, labels: &[&str]) -> FileBuilder {
     for i in 0..others {
         builder.set_attr(&format!("a{i}"), AttrValue::I64(i as i64));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder
 }
 
@@ -75,7 +75,7 @@ fn a_paged_file_stores_variable_length_attributes_densely_too() {
 fn group_and_dataset_variable_length_attributes_survive_too() {
     let expected = ["p", "qq", "rrr"];
     let mut builder = FileBuilder::new();
-    let dataset = builder.create_dataset("x").with_f64_data(&[1.0]);
+    let dataset = builder.create_dataset("x").with_data::<f64>(&[1.0]);
     dataset.set_attr("labels", vlen(&expected));
     for i in 0..12 {
         dataset.set_attr(&format!("a{i}"), AttrValue::I64(i));
@@ -85,7 +85,7 @@ fn group_and_dataset_variable_length_attributes_survive_too() {
     for i in 0..12 {
         group.set_attr(&format!("a{i}"), AttrValue::I64(i));
     }
-    group.create_dataset("y").with_f64_data(&[2.0]);
+    group.create_dataset("y").with_data::<f64>(&[2.0]);
     builder.add_group(group.finish());
 
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
@@ -107,7 +107,7 @@ fn a_huge_variable_length_attribute_keeps_its_values() {
     let expected: Vec<String> = (0..4_200).map(|i| format!("s{i}")).collect();
     let mut builder = FileBuilder::new();
     builder.set_attr("labels", AttrValue::VarLenAsciiCharArray(expected.clone()));
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
     let bytes = builder.finish().unwrap();
     assert_eq!(
@@ -141,7 +141,7 @@ fn several_variable_length_attributes_keep_their_own_values() {
     for i in 0..12 {
         builder.set_attr(&format!("a{i}"), AttrValue::I64(i));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let attrs = file.root().attrs().unwrap();

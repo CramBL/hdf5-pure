@@ -50,7 +50,7 @@ pub fn fragmented_session(path: &Path, strategy: FileSpaceStrategy, holes: usize
     for index in 0..objects {
         file.root()
             .create_dataset(&format!("data_{index:05}"), |builder| {
-                builder.with_i32_data(&[7; 256]);
+                builder.with_data::<i32>(&[7; 256]);
             })
             .unwrap();
     }
@@ -77,11 +77,11 @@ pub fn write_strategy_triplet(
     threshold: u64,
 ) {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
     builder
         .create_dataset("b")
-        .with_i32_data(&[2; STRATEGY_DELETED_ELEMENTS]);
-    builder.create_dataset("c").with_i32_data(&[3; 100]);
+        .with_data::<i32>(&[2; STRATEGY_DELETED_ELEMENTS]);
+    builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
         managed.with_persistence(persist).with_threshold(threshold)
     }));
@@ -202,9 +202,9 @@ pub fn write_persisted_interior_hole(path: &Path) {
 /// Panics if writing `path` fails.
 pub fn write_interior_hole_source(path: &Path, persist: bool) {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
-    builder.create_dataset("big").with_i32_data(&[7; 400]);
-    builder.create_dataset("c").with_i32_data(&[3; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
+    builder.create_dataset("big").with_data::<i32>(&[7; 400]);
+    builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     if persist {
         builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     }

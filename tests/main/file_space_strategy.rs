@@ -29,7 +29,7 @@ fn each_strategy_roundtrips(#[case] strategy: FileSpaceStrategy, #[case] thresho
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("strategy.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3, 4]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3, 4]);
     b.with_file_space_settings(
         file_space::build_settings(strategy, |managed| managed.with_threshold(7))
             .with_page_size(FileSpacePageSize::try_from(8192).unwrap()),
@@ -57,7 +57,7 @@ fn each_strategy_roundtrips(#[case] strategy: FileSpaceStrategy, #[case] thresho
     let offset_width = f.superblock().offset_size();
     assert!(matches!(ext, Some(a) if !a.is_undefined(offset_width)));
     assert_eq!(
-        f.dataset("d").unwrap().read_i32().unwrap(),
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3, 4]
     );
 }
@@ -71,7 +71,7 @@ fn a_strategy_without_a_free_space_manager_records_neither_persistence_nor_a_thr
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("strategy.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3, 4]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3, 4]);
     b.with_file_space_settings(settings);
     b.write(&path).unwrap();
 
@@ -99,7 +99,7 @@ fn a_strategy_without_a_free_space_manager_records_neither_persistence_nor_a_thr
 fn no_config_writes_no_extension() {
     let path = temp::temp_path("hdf5_pure_fss_default.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_f64_data(&[1.5, 2.5]);
+    b.create_dataset("d").with_data::<f64>(&[1.5, 2.5]);
     b.write(&path).unwrap();
 
     let f = File::open(&path).unwrap();
@@ -124,7 +124,7 @@ fn no_config_writes_no_extension() {
 fn fsm_settings_record_a_custom_page_size() {
     let path = temp::temp_path("hdf5_pure_fss_pageonly.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[9]);
+    b.create_dataset("d").with_data::<i32>(&[9]);
     b.with_file_space_settings(
         FileSpaceSettings::fsm_aggr().with_page_size(FileSpacePageSize::try_from(2048).unwrap()),
     );
@@ -146,7 +146,7 @@ fn strategy_survives_userblock_and_empty_file() {
     // must still resolve; and a file with no datasets must still carry it.
     let path = temp::temp_path("hdf5_pure_fss_userblock.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[5, 6]);
+    b.create_dataset("d").with_data::<i32>(&[5, 6]);
     b.with_userblock(UserblockSize::MIN)
         .with_file_space_settings(FileSpaceSettings::none());
     b.write(&path).unwrap();
@@ -157,7 +157,7 @@ fn strategy_survives_userblock_and_empty_file() {
             .map(|settings| settings.strategy()),
         Some(FileSpaceStrategy::None)
     );
-    assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), vec![5, 6]);
+    assert_eq!(f.dataset("d").unwrap().read::<i32>().unwrap(), vec![5, 6]);
 
     let path = temp::temp_path("hdf5_pure_fss_empty.h5");
     let mut b = FileBuilder::new();
@@ -182,7 +182,7 @@ fn survives_in_place_edit() {
     // `tests/main/paged_mutation.rs`.
     let path = temp::temp_path("hdf5_pure_fss_edit.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr());
     b.write(&path).unwrap();
 
@@ -190,7 +190,7 @@ fn survives_in_place_edit() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("added", |b| {
-                b.with_f64_data(&vec![7.0; 512]);
+                b.with_data::<f64>(&vec![7.0; 512]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -206,7 +206,7 @@ fn survives_in_place_edit() {
         Some(FileSpaceStrategy::FsmAggr)
     );
     assert_eq!(
-        f.dataset("keep").unwrap().read_i32().unwrap(),
+        f.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     test_util_hdf5::assertion::path_not_found(f.dataset("added").unwrap_err(), "added");
@@ -216,7 +216,7 @@ fn survives_in_place_edit() {
 fn persist_true_records_reusable_spare_on_a_fresh_file() {
     let path = temp::temp_path("hdf5_pure_fss_persist.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
 
@@ -252,5 +252,8 @@ fn persist_true_records_reusable_spare_on_a_fresh_file() {
         })
         .sum::<u64>();
     assert_eq!(report.manager_metadata_bytes(), expected_total);
-    assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), vec![1, 2, 3]);
+    assert_eq!(
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3]
+    );
 }

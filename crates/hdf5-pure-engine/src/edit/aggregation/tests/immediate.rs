@@ -52,7 +52,7 @@ fn staged_and_immediate_edits_share_aggregate_windows(
     write_appendable(&path, initial, chunk, false, strategy);
     let mut engine = open_engine(&path);
     let mut first = DatasetBuilder::new("");
-    first.with_i32_data(&[41; 16]);
+    first.with_data::<i32>(&[41; 16]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("first"), first)
         .unwrap();
@@ -110,7 +110,7 @@ fn staged_and_immediate_edits_share_aggregate_windows(
         );
     }
     let mut last = DatasetBuilder::new("");
-    last.with_i32_data(&[43; 16]);
+    last.with_data::<i32>(&[43; 16]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("last"), last)
         .unwrap();
@@ -118,10 +118,16 @@ fn staged_and_immediate_edits_share_aggregate_windows(
     engine.finalize_persist().unwrap();
     drop(engine);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("first").unwrap().read_i32().unwrap(), [41; 16]);
-    assert_eq!(file.dataset("last").unwrap().read_i32().unwrap(), [43; 16]);
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("first").unwrap().read::<i32>().unwrap(),
+        [41; 16]
+    );
+    assert_eq!(
+        file.dataset("last").unwrap().read::<i32>().unwrap(),
+        [43; 16]
+    );
+    assert_eq!(
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         (0..end).collect::<Vec<_>>()
     );
     assert_eq!(file.persisted_free_sections().unwrap(), None);
@@ -171,7 +177,7 @@ fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
         let snapshot = File::from_bytes(image.clone()).unwrap();
         assert_eq!(snapshot.superblock().root_group_address(), root);
         let dataset = snapshot.dataset("values").unwrap();
-        let mut expected = dataset.read_i32().unwrap();
+        let mut expected = dataset.read::<i32>().unwrap();
         let end = i32::try_from(expected.len()).unwrap();
         assert!(end == 6 || end == 29, "{expected:?}");
         assert_eq!(expected, (0..end).collect::<Vec<_>>());
@@ -214,7 +220,7 @@ fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
                 .all(|section| { live.iter().all(|chunk| !section.range().overlaps(*chunk)) })
         );
         let mut dataset = retry.dataset("values").unwrap();
-        assert_eq!(dataset.read_i32().unwrap(), expected);
+        assert_eq!(dataset.read::<i32>().unwrap(), expected);
         dataset.append(&[97_i32, 98]).unwrap();
         let chunks = dataset.chunks().unwrap();
         let result = chunk_range(chunks.last().unwrap());
@@ -231,7 +237,7 @@ fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
         expected.extend_from_slice(&[97, 98]);
         let reopened = File::open(&path).unwrap();
         assert_eq!(
-            reopened.dataset("values").unwrap().read_i32().unwrap(),
+            reopened.dataset("values").unwrap().read::<i32>().unwrap(),
             expected
         );
         reopened.close().unwrap();
@@ -267,7 +273,7 @@ fn bounded_immediate_batches_share_aggregate_state(
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         (0..end + 2).collect::<Vec<_>>()
     );
 }
@@ -340,7 +346,7 @@ fn failed_immediate_append_preserves_consumed_space(
         .read_exact_at(0, usize::try_from(engine.image.len()).unwrap())
         .unwrap();
     let published = File::from_bytes(snapshot.clone()).unwrap();
-    let expected = published.dataset("values").unwrap().read_i32().unwrap();
+    let expected = published.dataset("values").unwrap().read::<i32>().unwrap();
     let new_dimension =
         matches!(target, FailureTarget::Dimension) && !matches!(mode, FailureMode::WriteBefore);
     assert_eq!(
@@ -397,7 +403,7 @@ fn failed_immediate_append_preserves_consumed_space(
         assert_eq!(file.root().groups().unwrap(), ["after"]);
     }
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         expected
     );
     assert_eq!(file.persisted_free_sections().unwrap(), None);
@@ -462,7 +468,7 @@ fn write_appendable(
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
     let dataset = builder.create_dataset("values");
     dataset
-        .with_i32_data(&(0..initial).collect::<Vec<_>>())
+        .with_data::<i32>(&(0..initial).collect::<Vec<_>>())
         .with_shape(&[initial as u64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[chunk]);

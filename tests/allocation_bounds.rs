@@ -246,7 +246,7 @@ fn measure_partial_replacements(
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
     builder
         .create_dataset("d")
-        .with_i32_data(&[1])
+        .with_data::<i32>(&[1])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4096]);
     builder.write(path).unwrap();
@@ -262,7 +262,7 @@ fn measure_partial_replacements(
             dataset.append(&[1_i32]).unwrap();
         }
     });
-    assert_eq!(dataset.read_i32().unwrap(), vec![1; count + 2]);
+    assert_eq!(dataset.read::<i32>().unwrap(), vec![1; count + 2]);
     drop(dataset);
     file.close().unwrap();
     measured
@@ -400,15 +400,17 @@ fn measure_persistent_appends(
     if initial == 0 {
         target.with_unallocated_storage(Datatype::i32(), &[0]);
     } else {
-        target.with_i32_data(&vec![7; initial]);
+        target.with_data::<i32>(&vec![7; initial]);
     }
     target
         .with_chunks(&[CHUNK as u64])
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
-        .with_u8_data(&vec![3; 2 * 1024 * 1024]);
-    builder.create_dataset("ceiling").with_u8_data(&[9; 8192]);
+        .with_data::<u8>(&vec![3; 2 * 1024 * 1024]);
+    builder
+        .create_dataset("ceiling")
+        .with_data::<u8>(&[9; 8192]);
     builder.write(path).unwrap();
     let options = FileAccessProperties::new()
         .with_chunk_cache(ChunkCacheConfig::disabled())
@@ -439,7 +441,7 @@ fn measure_persistent_appends(
     assert!(first.live_bytes > 0, "{first}");
     let initialized = file.dataset("d").unwrap();
     assert_eq!(initialized.chunks().unwrap().len(), chunks + 1);
-    assert_eq!(initialized.read_i32().unwrap(), vec![7; initial + CHUNK]);
+    assert_eq!(initialized.read::<i32>().unwrap(), vec![7; initial + CHUNK]);
     drop(initialized);
     let sections = file.reusable_free_sections().unwrap().section_count();
     assert!(sections <= 16, "sections before appends: {sections}");
@@ -470,11 +472,11 @@ fn measure_persistent_appends(
     );
     assert!(std::fs::metadata(path).unwrap().len() <= length + 64 * 1024);
     assert_eq!(
-        dataset.read_i32().unwrap(),
+        dataset.read::<i32>().unwrap(),
         vec![7; initial + (appends + 1) * CHUNK]
     );
     assert_eq!(
-        file.dataset("ceiling").unwrap().read_u8().unwrap(),
+        file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
         [9; 8192]
     );
     if let Some(buffer) = buffer {
@@ -488,7 +490,7 @@ fn measure_persistent_appends(
     file.close().unwrap();
     let file = File::open(path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![7; initial + (appends + 1) * CHUNK]
     );
     PersistentAppendMemory {
@@ -600,7 +602,7 @@ fn reusable_space_stats_poll_without_allocating(
         file.root()
             .create_dataset("log", |builder| {
                 builder
-                    .with_i32_data(&[])
+                    .with_data::<i32>(&[])
                     .with_shape(&[0])
                     .with_chunks(&[64])
                     .with_maxshape(&[MaxExtent::unlimited()]);
@@ -611,7 +613,7 @@ fn reusable_space_stats_poll_without_allocating(
     } else if strategy == FileSpaceStrategy::Aggr {
         file.root()
             .create_dataset("spare", |builder| {
-                builder.with_i32_data(&[3; 4]);
+                builder.with_data::<i32>(&[3; 4]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -853,13 +855,13 @@ fn full_inner_chunk_bands_preserve_the_whole_reads_allocation_count() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&values)
+        .with_data::<f64>(&values)
         .with_shape(&[128, 16])
         .with_chunks(&[64, 16]);
     builder.write(&path).unwrap();
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("data").unwrap();
-    assert_eq!(dataset.read_f64().unwrap(), values);
+    assert_eq!(dataset.read::<f64>().unwrap(), values);
     let (whole, baseline) =
         allocation::measure("chunk_bands_whole", || dataset.read_raw().unwrap());
     let (rows, measured) = allocation::measure("chunk_bands_rows", || {
@@ -883,17 +885,17 @@ fn typed_contiguous_sweeps_allocate_the_output_and_windows() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&values)
+        .with_data::<f64>(&values)
         .with_shape(&[1024, 1024]);
     builder.write(&path).unwrap();
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("data").unwrap();
-    assert_eq!(dataset.read_f64_rows(0, 1).unwrap(), values[..1024]);
+    assert_eq!(dataset.read_rows::<f64>(0..1).unwrap(), values[..1024]);
     assert_eq!(dataset.chunk_cache_stats(), ChunkCacheStats::default());
     let (whole, baseline) =
         allocation::measure("contiguous_sweep_whole", || dataset.read_raw().unwrap());
     let (typed, measured) =
-        allocation::measure("contiguous_sweep_typed", || dataset.read_f64().unwrap());
+        allocation::measure("contiguous_sweep_typed", || dataset.read::<f64>().unwrap());
     assert_eq!(typed, values);
     assert_f64_bytes(&whole, values.iter().copied());
     assert!(measured.live_bytes >= whole.len() as u64, "{measured}");
@@ -1089,7 +1091,7 @@ fn windowed_row_read_allocates_on_the_order_of_the_window() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("t")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[N0 as u64, 32, 8])
         .with_chunks(&[64, 16, 4])
         .with_deflate(DeflateLevel::Three);
@@ -1103,8 +1105,9 @@ fn windowed_row_read_allocates_on_the_order_of_the_window() {
 
     // A 64-row window straddling a chunk-band boundary mid-file, so it decodes
     // chunks from two leading bands.
-    let (window, measured) =
-        allocation::measure("windowed_row_read", || ds.read_f64_rows(992, 64).unwrap());
+    let (window, measured) = allocation::measure("windowed_row_read", || {
+        ds.read_rows::<f64>(992..1056).unwrap()
+    });
 
     // Window + raw/typed conversion + a few decompressed 32 KiB chunks lands
     // well under 1 MiB; a whole-read fallback peaks above the full dataset
@@ -1249,7 +1252,7 @@ fn whole_read_of_adjacent_chunks_costs_a_constant_per_chunk() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("t")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[N0 as u64])
         .with_chunks(&[CHUNK_ELEMS as u64]);
     builder.write(&path).unwrap();
@@ -1320,7 +1323,7 @@ fn a_warm_whole_read_lists_its_chunks_without_an_allocation_per_chunk(
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("t")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[CHUNKS * CHUNK_ELEMS])
         .with_chunks(&[CHUNK_ELEMS]);
     builder.write(&path).unwrap();
@@ -1369,7 +1372,7 @@ fn resident_whole_reads_borrow_large_unfiltered_chunks(
     builder.with_userblock(userblock);
     builder
         .create_dataset("data")
-        .with_i32_data(&values)
+        .with_data::<i32>(&values)
         .with_shape(&[CHUNK_ELEMENTS * 2])
         .with_chunks(&[CHUNK_ELEMENTS]);
     builder.write(&path).unwrap();
@@ -1430,7 +1433,7 @@ fn warm_chunk_scatter_uses_bounded_allocations(
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&values)
+        .with_data::<f64>(&values)
         .with_shape(shape)
         .with_chunks(chunks);
     builder.write(&path).unwrap();
@@ -1565,7 +1568,7 @@ fn typed_whole_read_costs_its_output_and_a_window() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("t")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[N0 as u64])
         .with_chunks(&[CHUNK_ELEMS as u64]);
     builder.write(&path).unwrap();
@@ -1574,7 +1577,7 @@ fn typed_whole_read_costs_its_output_and_a_window() {
     let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
 
-    let (values, measured) = allocation::measure("typed_whole_read", || ds.read_f64().unwrap());
+    let (values, measured) = allocation::measure("typed_whole_read", || ds.read::<f64>().unwrap());
 
     assert!(
         measured.peak_bytes < (DATASET_BYTES + DATASET_BYTES / 4) as u64,
@@ -1651,7 +1654,7 @@ fn chunked_write_costs_a_constant_per_chunk() {
         let mut builder = FileBuilder::new();
         builder
             .create_dataset("t")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[N0 as u64])
             .with_chunks(&[CHUNK_ELEMS]);
         builder.write(&path).unwrap();
@@ -1686,7 +1689,7 @@ fn chunked_write_costs_a_constant_per_chunk() {
 
     // The file must still be the right file.
     let file = File::open(&path).unwrap();
-    let back = file.dataset("t").unwrap().read_f64().unwrap();
+    let back = file.dataset("t").unwrap().read::<f64>().unwrap();
     assert_eq!(back, data);
 }
 
@@ -1713,7 +1716,7 @@ fn filtered_write_does_not_build_a_compressor_per_chunk() {
         let mut builder = FileBuilder::new();
         builder
             .create_dataset("t")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[N0 as u64])
             .with_chunks(&[CHUNK_ELEMS])
             .with_deflate(DeflateLevel::Three);
@@ -1739,7 +1742,7 @@ fn filtered_write_does_not_build_a_compressor_per_chunk() {
     );
 
     let file = File::open(&path).unwrap();
-    let back = file.dataset("t").unwrap().read_f64().unwrap();
+    let back = file.dataset("t").unwrap().read::<f64>().unwrap();
     assert_eq!(back, data);
 }
 
@@ -1757,7 +1760,7 @@ fn filtered_read_does_not_build_a_decompressor_per_chunk() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("t")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[N0 as u64])
         .with_chunks(&[512])
         .with_deflate(DeflateLevel::Three);
@@ -1815,7 +1818,7 @@ fn opening_one_child_does_not_allocate_per_child_of_the_group() {
     for i in 0..OBJECTS {
         builder
             .create_dataset(&format!("d{i:05}"))
-            .with_i32_data(&[i as i32]);
+            .with_data::<i32>(&[i as i32]);
     }
     builder.write(&path).unwrap();
 
@@ -1870,10 +1873,10 @@ fn opening_one_child_does_not_allocate_per_child_of_the_group() {
     }
 
     // Every handle must still be the right dataset.
-    assert_eq!(by_path.read_i32().unwrap(), vec![(OBJECTS - 1) as i32]);
-    assert_eq!(by_name.read_i32().unwrap(), vec![(OBJECTS - 1) as i32]);
+    assert_eq!(by_path.read::<i32>().unwrap(), vec![(OBJECTS - 1) as i32]);
+    assert_eq!(by_name.read::<i32>().unwrap(), vec![(OBJECTS - 1) as i32]);
     assert_eq!(
-        buffered_by_path.read_i32().unwrap(),
+        buffered_by_path.read::<i32>().unwrap(),
         vec![(OBJECTS - 1) as i32]
     );
 }
@@ -1962,7 +1965,7 @@ fn one_append_costs_its_batch_not_the_dataset() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("t")
-        .with_f64_data(&[0.0f64; CHUNK_ELEMS as usize])
+        .with_data::<f64>(&[0.0f64; CHUNK_ELEMS as usize])
         .with_shape(&[CHUNK_ELEMS])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK_ELEMS]);
@@ -2015,7 +2018,7 @@ fn one_append_costs_its_batch_not_the_dataset() {
     // The session is closed before reading: an open read-write file holds a lock
     // that a second open refuses on Windows.
     let file = File::open(&path).unwrap();
-    let back = file.dataset("t").unwrap().read_f64().unwrap();
+    let back = file.dataset("t").unwrap().read::<f64>().unwrap();
     // The dataset it was written with, plus the warmup appends and the measured
     // one.
     let mut expected = vec![0.0; CHUNK_ELEMS as usize];
@@ -2055,7 +2058,7 @@ fn gathering_writes_does_not_recopy_what_it_holds() {
     );
     builder
         .create_dataset("growing")
-        .with_f64_data(&[1.0f64; CHUNK])
+        .with_data::<f64>(&[1.0f64; CHUNK])
         .with_shape(&[CHUNK as u64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK as u64]);
@@ -2097,7 +2100,7 @@ fn gathering_writes_does_not_recopy_what_it_holds() {
     );
 
     let file = File::open(&path).unwrap();
-    let back = file.dataset("growing").unwrap().read_f64().unwrap();
+    let back = file.dataset("growing").unwrap().read::<f64>().unwrap();
     let mut expected = vec![1.0; CHUNK];
     expected.extend_from_slice(&batch);
     assert_eq!(back, expected);
@@ -2130,7 +2133,7 @@ fn a_page_buffer_does_not_recopy_what_it_holds_across_operations() {
     );
     builder
         .create_dataset("growing")
-        .with_f64_data(&[1.0f64; CHUNK])
+        .with_data::<f64>(&[1.0f64; CHUNK])
         .with_shape(&[CHUNK as u64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK as u64]);
@@ -2177,7 +2180,7 @@ fn a_page_buffer_does_not_recopy_what_it_holds_across_operations() {
     );
 
     let file = File::open(&path).unwrap();
-    let back = file.dataset("growing").unwrap().read_f64().unwrap();
+    let back = file.dataset("growing").unwrap().read::<f64>().unwrap();
     let mut expected = vec![1.0; CHUNK];
     expected.extend(batch.repeat(APPENDS));
     assert_eq!(back, expected);
@@ -2197,7 +2200,7 @@ fn a_write_larger_than_the_gather_budget_is_not_copied_into_it() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("seed")
-        .with_f64_data(&[1.0f64; 8])
+        .with_data::<f64>(&[1.0f64; 8])
         .with_shape(&[8]);
     builder.write(&path).unwrap();
 
@@ -2207,7 +2210,7 @@ fn a_write_larger_than_the_gather_budget_is_not_copied_into_it() {
         let root = file.root();
         let ((), m) = allocation::measure("big_staged_commit", || {
             root.create_dataset("big", |b| {
-                b.with_f64_data(&data).with_shape(&[ELEMS as u64]);
+                b.with_data::<f64>(&data).with_shape(&[ELEMS as u64]);
             })
             .unwrap();
             file.commit().unwrap();
@@ -2233,9 +2236,9 @@ fn a_write_larger_than_the_gather_budget_is_not_copied_into_it() {
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("big").unwrap();
     assert_eq!(dataset.shape().unwrap(), &[ELEMS as u64]);
-    assert_eq!(dataset.read_f64().unwrap(), data);
+    assert_eq!(dataset.read::<f64>().unwrap(), data);
     assert_eq!(
-        file.dataset("seed").unwrap().read_f64().unwrap(),
+        file.dataset("seed").unwrap().read::<f64>().unwrap(),
         vec![1.0; 8]
     );
 }
@@ -2262,7 +2265,7 @@ fn open_rw_of_a_persisting_fsm_file_does_not_allocate_the_file() {
     );
     builder
         .create_dataset("samples")
-        .with_u64_data(&data)
+        .with_data::<u64>(&data)
         .with_shape(&[data.len() as u64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK_ELEMS as u64]);
@@ -2291,7 +2294,7 @@ fn open_rw_of_a_persisting_fsm_file_does_not_allocate_the_file() {
     let mut expected: Vec<_> = (0..(CHUNK_ELEMS * CHUNKS) as u64).collect();
     expected.extend(batch.repeat(APPENDS));
     assert_eq!(dataset.shape().unwrap(), &[expected.len() as u64]);
-    assert_eq!(dataset.read_u64().unwrap(), expected);
+    assert_eq!(dataset.read::<u64>().unwrap(), expected);
     reopened.close().unwrap();
 
     // The appended batches are staged inside this measurement, so their bytes are
@@ -2420,7 +2423,7 @@ fn write_growing_fixture(path: &std::path::Path, datasets: usize, chunk_elems: u
     for i in 0..datasets {
         builder
             .create_dataset(&format!("d{i}"))
-            .with_f64_data(&initial)
+            .with_data::<f64>(&initial)
             .with_shape(&[chunk_elems])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[chunk_elems]);
@@ -2436,7 +2439,7 @@ fn commit_one_batch_per_dataset(file: &File, datasets: usize, batch: &[f64]) {
         file.dataset(&format!("d{i}"))
             .unwrap()
             .append_staged(|b| {
-                b.append_f64(batch);
+                b.append::<f64>(batch);
             })
             .unwrap();
     }
@@ -2457,7 +2460,7 @@ fn assert_growing_fixture_contents(
         let batch: Vec<_> = (0..chunk_elems).map(|index| index as f64).collect();
         expected.extend(batch.repeat(commits));
         assert_eq!(dataset.shape().unwrap(), &[expected.len() as u64]);
-        assert_eq!(dataset.read_f64().unwrap(), expected);
+        assert_eq!(dataset.read::<f64>().unwrap(), expected);
     }
 }
 
@@ -2489,7 +2492,7 @@ fn encoded_chunk_finish_avoids_a_payload_sized_assembly_allocation(
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
     let dataset = builder.create_dataset("encoded");
-    dataset.with_u8_data(&data).with_chunks(&[65_536]);
+    dataset.with_data::<u8>(&data).with_chunks(&[65_536]);
     if filtered {
         dataset.with_deflate(DeflateLevel::Three);
     }
@@ -2526,7 +2529,7 @@ fn writing_attributed_headers_has_bounded_allocations() {
     group.set_attr("group_index", AttrValue::I32(17));
     group
         .create_dataset("data")
-        .with_i32_data(&[3, 5, 8, 13])
+        .with_data::<i32>(&[3, 5, 8, 13])
         .with_chunks(&[2])
         .with_deflate(DeflateLevel::Three)
         .set_attr("dataset_index", AttrValue::I32(23));
@@ -2543,7 +2546,7 @@ fn writing_attributed_headers_has_bounded_allocations() {
         AttrValue::I32(17)
     );
     let dataset = written_group.dataset("data").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), [3, 5, 8, 13]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [3, 5, 8, 13]);
     assert_eq!(
         dataset.attrs().unwrap()["dataset_index"],
         AttrValue::I32(23)
@@ -3024,7 +3027,7 @@ fn repack_bounds_metadata_retention_and_preparation(
             let before = source.dataset(&path).unwrap();
             let after = output.dataset(&path).unwrap();
             let values = repack_resource_values(index);
-            assert_eq!(after.read_i32().unwrap(), values);
+            assert_eq!(after.read::<i32>().unwrap(), values);
             assert_eq!(
                 after.shape().unwrap(),
                 [u64::try_from(values.len()).unwrap()]
@@ -3055,7 +3058,7 @@ fn write_repack_resource_tree(path: &Path, branches: usize) {
                 let index = group + slot * 16;
                 let dataset = child.create_dataset(&format!("data{index:02}"));
                 dataset
-                    .with_i32_data(&repack_resource_values(index))
+                    .with_data::<i32>(&repack_resource_values(index))
                     .with_chunks(&[16])
                     .with_maxshape(&[MaxExtent::unlimited()])
                     .set_attr("index", AttrValue::I32(i32::try_from(index).unwrap()));
@@ -3087,7 +3090,9 @@ fn page_commit_memory_accounts_for_extension_reads(#[case] chunks: usize) {
     let path = directory.path().join("padded-extension.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3, 4]);
+    builder
+        .create_dataset("keep")
+        .with_data::<i32>(&[1, 2, 3, 4]);
     builder.write(&path).unwrap();
     let capacity = pad_page_extension(&path, chunks);
     let file = File::open_rw_with_options(
@@ -3104,12 +3109,12 @@ fn page_commit_memory_accounts_for_extension_reads(#[case] chunks: usize) {
     assert!(measured.bytes < 2 * capacity + 350_000, "{measured}");
     assert!(measured.peak_bytes < 350_000, "{measured}");
     assert!(measured.live_bytes < 32_768, "{measured}");
-    assert_eq!(dataset.read_i32().unwrap(), [1, 2, 3, 4]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3, 4]);
     drop(dataset);
     file.close().unwrap();
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         [1, 2, 3, 4]
     );
     assert_eq!(
@@ -3215,7 +3220,7 @@ fn large_page_small_creation_bounds_padding_allocation(#[case] page: u64) {
     .unwrap();
     file.root()
         .create_dataset("values", |builder| {
-            builder.with_i32_data(&[3, 5, 7, 11]);
+            builder.with_data::<i32>(&[3, 5, 7, 11]);
         })
         .unwrap();
     let name = format!("large_page_padding_commit_{page}");
@@ -3228,7 +3233,7 @@ fn large_page_small_creation_bounds_padding_allocation(#[case] page: u64) {
     file.close().unwrap();
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         [3, 5, 7, 11]
     );
     assert!(file.superblock().eof_address().get() >= 2 * page);
@@ -3253,7 +3258,7 @@ fn file_open_bounds_memory_without_buffering_the_file() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[ELEMENTS as u64])
         .with_chunks(&[1024]);
     builder.write(&path).unwrap();
@@ -3293,7 +3298,7 @@ fn file_open_swmr_and_refresh_bound_memory_without_buffering_the_file() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_f64_data(&data)
+        .with_data::<f64>(&data)
         .with_shape(&[ELEMENTS as u64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK as u64]);
@@ -3327,7 +3332,7 @@ fn file_open_swmr_and_refresh_bound_memory_without_buffering_the_file() {
         reader
             .dataset("values")
             .unwrap()
-            .read_f64_rows(ELEMENTS as u64, CHUNK as u64)
+            .read_rows::<f64>(ELEMENTS as u64..(ELEMENTS + CHUNK) as u64)
             .unwrap(),
         appended
     );
@@ -3368,7 +3373,7 @@ fn swmr_writer_keeps_memory_bounded_on_large_file_and_appends() {
         let mut builder = FileBuilder::new();
         builder
             .create_dataset("values")
-            .with_f64_data(&seed)
+            .with_data::<f64>(&seed)
             .with_shape(&[CHUNK_ELEMS * INITIAL_CHUNKS as u64])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[CHUNK_ELEMS]);
@@ -3409,7 +3414,7 @@ fn swmr_writer_keeps_memory_bounded_on_large_file_and_appends() {
     assert_eq!(dataset.shape().unwrap(), [expected_len]);
     assert_eq!(
         dataset
-            .read_f64_rows(expected_len - CHUNK_ELEMS, CHUNK_ELEMS)
+            .read_rows::<f64>(expected_len - CHUNK_ELEMS..expected_len)
             .unwrap(),
         batch
     );

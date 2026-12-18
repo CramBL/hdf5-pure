@@ -92,7 +92,7 @@ fn a_crashed_append_can_be_reopened_and_appended_to() {
                 other => return other,
             }
             let before = crate::reader::File::open(p)
-                .and_then(|f| f.dataset("d")?.read_i32())
+                .and_then(|f| f.dataset("d")?.read::<i32>())
                 .expect("just read it")
                 .len() as i32;
             // Catch panics from following an uninitialized index pointer so the sweep records
@@ -101,7 +101,7 @@ fn a_crashed_append_can_be_reopened_and_appended_to() {
                 let mut s = WriteEngine::open_with_locking(p, FileLocking::Enabled)?;
                 s.set_sync_policy(SyncPolicy::OnClose);
                 let mut b = AppendBuilder::new();
-                b.append_i32(&(before..before + RECOVER_APPEND).collect::<Vec<_>>());
+                b.append::<i32>(&(before..before + RECOVER_APPEND).collect::<Vec<_>>());
                 s.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &b)?;
                 drop(s);
                 Ok::<(), Error>(())
@@ -173,7 +173,7 @@ fn appending_into_a_persisted_hole_survives_a_crash_at_every_write() {
 fn warmed_shuffled_base(path: &Path) {
     let mut b = FileBuilder::new();
     b.create_dataset("d")
-        .with_i32_data(&(0..CHUNK as i32).collect::<Vec<_>>())
+        .with_data::<i32>(&(0..CHUNK as i32).collect::<Vec<_>>())
         .with_shape(&[CHUNK])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK])
@@ -199,15 +199,15 @@ fn warmed_base_with_a_persisted_hole(path: &Path) {
     let mut b = FileBuilder::new();
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.create_dataset("d")
-        .with_i32_data(&[0i32])
+        .with_data::<i32>(&[0i32])
         .with_shape(&[1])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK]);
     b.create_dataset("victim")
-        .with_i32_data(&vec![7i32; REUSE_HOLE / 4]);
+        .with_data::<i32>(&vec![7i32; REUSE_HOLE / 4]);
     // Allocates `ceiling` above `victim` so deleting `victim` leaves an interior hole that commit
     // does not truncate away at end-of-file.
-    b.create_dataset("ceiling").with_i32_data(&[9i32, 9, 9]);
+    b.create_dataset("ceiling").with_data::<i32>(&[9i32, 9, 9]);
     b.write(path).unwrap();
 
     let mut s = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
@@ -229,7 +229,7 @@ fn inspect_reused_append_prefix(path: &Path, lo: i32, hi: i32) -> Verdict {
         Verdict::Clean => {}
         other => return other,
     }
-    let ceiling = crate::reader::File::open(path).and_then(|f| f.dataset("ceiling")?.read_i32());
+    let ceiling = crate::reader::File::open(path).and_then(|f| f.dataset("ceiling")?.read::<i32>());
     match ceiling {
         Ok(v) if v == vec![9, 9, 9] => {}
         Ok(v) => return Verdict::Silent(std::format!("`ceiling` reads as {v:?}")),

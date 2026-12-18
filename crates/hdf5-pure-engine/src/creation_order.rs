@@ -26,10 +26,10 @@ use hdf5_pure_format::__private::Narrow;
 ///     .with_root_group_link_creation_order(CreationOrder::Indexed);
 /// let mut builder = FileBuilder::new();
 /// builder.with_create_properties(properties);
-/// builder.create_dataset("second").with_i32_data(&[2]);
+/// builder.create_dataset("second").with_data(&[2]);
 /// builder.create_group_with("nested", |group| {
 ///     group.with_link_creation_order(CreationOrder::Tracked);
-///     group.create_dataset("first").with_i32_data(&[1]);
+///     group.create_dataset("first").with_data(&[1]);
 ///     Ok(())
 /// })?;
 /// let bytes = builder.finish()?;

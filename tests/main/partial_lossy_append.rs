@@ -46,13 +46,13 @@ fn unfiltered_lossy_tails_grow_and_filter_when_complete(
             (chunks[1].storage_size(), chunks[1].filter_mask().raw_bits()),
             (32, 0)
         );
-        committed = dataset.read_f64().unwrap();
+        committed = dataset.read::<f64>().unwrap();
         assert_eq!(committed, expected);
     }
     {
         let file = File::open_rw(&path).unwrap();
         append.write(&file, &[3.56]).unwrap();
-        let actual = file.dataset("d").unwrap().read_f64().unwrap();
+        let actual = file.dataset("d").unwrap().read::<f64>().unwrap();
         assert_eq!(&actual[..4], &committed[..4]);
         assert_eq!(&actual[4..], &[3.46, 3.56]);
     }
@@ -117,7 +117,7 @@ fn a_buffered_lossy_writer_continues_after_partial_flushes() {
     appender.flush().unwrap();
     appender.finish().unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_f64().unwrap(),
+        file.dataset("d").unwrap().read::<f64>().unwrap(),
         [1.5, 1.6, 1.0, 2.0, 3.46, 3.56]
     );
 }
@@ -146,7 +146,7 @@ fn filtered_lossy_tails_reencode_after_reopening_with_explicit_options(
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         [1.5, 2.5]
     );
@@ -161,7 +161,10 @@ fn filtered_lossy_tails_reencode_after_reopening_with_explicit_options(
     append.reopen(&path, options, &[4.5]);
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("d").unwrap();
-    assert_eq!(dataset.read_f64().unwrap(), [1.5, 2.5, 1.0, 2.0, 3.5, 4.5]);
+    assert_eq!(
+        dataset.read::<f64>().unwrap(),
+        [1.5, 2.5, 1.0, 2.0, 3.5, 4.5]
+    );
     let chunks = dataset.chunks().unwrap();
     assert_eq!(chunks.len(), 2);
     assert_eq!(chunks[0], completed);
@@ -201,7 +204,10 @@ fn lossy_tail_permission_applies_only_to_one_append(
             .write(&file, AppendOptions::new(), &[2.0])
             .unwrap_err(),
     );
-    assert_eq!(file.dataset("d").unwrap().read_f64().unwrap(), [1.5, 2.5]);
+    assert_eq!(
+        file.dataset("d").unwrap().read::<f64>().unwrap(),
+        [1.5, 2.5]
+    );
     drop(file);
     assert_eq!(std::fs::read(&path).unwrap(), before);
     let file = File::open_rw(&path).unwrap();
@@ -212,7 +218,10 @@ fn lossy_tail_permission_applies_only_to_one_append(
             .unwrap_err(),
     );
     file.commit().unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_f64().unwrap(), [1.5, 2.5]);
+    assert_eq!(
+        file.dataset("d").unwrap().read::<f64>().unwrap(),
+        [1.5, 2.5]
+    );
     drop(file);
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
@@ -227,7 +236,7 @@ fn staged_appends_with_lossy_tail_permission_accept_pending_and_committed_datase
         .root()
         .create_dataset("d", |builder| {
             builder
-                .with_f64_data(&[1.5])
+                .with_data::<f64>(&[1.5])
                 .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[4])
                 .with_scale_offset(ScaleOffset::FloatDScale(1));
@@ -236,18 +245,18 @@ fn staged_appends_with_lossy_tail_permission_accept_pending_and_committed_datase
     let options = AppendOptions::new().with_lossy_tail_reencoding(LossyTailReencoding::Allow);
     dataset
         .append_staged_with_options(options, |builder| {
-            builder.append_f64(&[2.5]);
+            builder.append::<f64>(&[2.5]);
         })
         .unwrap();
     file.commit().unwrap();
     dataset
         .append_staged_with_options(options, |builder| {
-            builder.append_f64(&[2.0]);
+            builder.append::<f64>(&[2.0]);
         })
         .unwrap();
     file.commit().unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_f64().unwrap(),
+        file.dataset("d").unwrap().read::<f64>().unwrap(),
         [1.5, 2.5, 2.0]
     );
 }
@@ -287,7 +296,7 @@ fn lossy_tail_options_preserve_raw_and_lossless_tail_support(#[case] raw_lossy: 
         let mut builder = FileBuilder::new();
         builder
             .create_dataset("d")
-            .with_f64_data(&[1.46])
+            .with_data::<f64>(&[1.46])
             .with_chunks(&[4])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_fletcher32();
@@ -301,7 +310,10 @@ fn lossy_tail_options_preserve_raw_and_lossless_tail_support(#[case] raw_lossy: 
             &[2.56],
         )
         .unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_f64().unwrap(), [1.46, 2.56]);
+    assert_eq!(
+        file.dataset("d").unwrap().read::<f64>().unwrap(),
+        [1.46, 2.56]
+    );
 }
 
 #[rstest]
@@ -325,10 +337,13 @@ fn buffered_lossy_tails_reencode_after_flushes_reopening_and_automatic_writes(
         appender.flush().unwrap();
         input.write(&mut appender, &[2.5]).unwrap();
         appender.flush().unwrap();
-        assert_eq!(file.dataset("d").unwrap().read_f64().unwrap(), [1.5, 2.5]);
+        assert_eq!(
+            file.dataset("d").unwrap().read::<f64>().unwrap(),
+            [1.5, 2.5]
+        );
         input.write(&mut appender, &[1.0, 2.0, 3.5, 4.5]).unwrap();
         assert_eq!(
-            file.dataset("d").unwrap().read_f64().unwrap(),
+            file.dataset("d").unwrap().read::<f64>().unwrap(),
             [1.5, 2.5, 1.0, 2.0]
         );
         assert_eq!(appender.buffered_elements(), 2);
@@ -348,7 +363,7 @@ fn buffered_lossy_tails_reencode_after_flushes_reopening_and_automatic_writes(
             drop(appender);
         }
         assert_eq!(
-            file.dataset("d").unwrap().read_f64().unwrap(),
+            file.dataset("d").unwrap().read::<f64>().unwrap(),
             [1.5, 2.5, 1.0, 2.0, 3.5, 4.5, 5.5]
         );
         assert_buffered_lossy_rejection(dataset.buffered_appender().unwrap_err());
@@ -364,7 +379,7 @@ fn buffered_lossy_tails_reencode_after_flushes_reopening_and_automatic_writes(
     input.write(&mut appender, &[-0.5]).unwrap();
     appender.finish().unwrap();
     assert_eq!(
-        dataset.read_f64().unwrap(),
+        dataset.read::<f64>().unwrap(),
         [1.5, 2.5, 1.0, 2.0, 3.5, 4.5, 5.5, -0.5]
     );
     assert_eq!(dataset.chunks().unwrap()[0], complete);
@@ -401,7 +416,7 @@ fn buffered_lossy_permission_preserves_a_split_element_until_completed(#[case] f
     appender.flush().unwrap();
     appender.append(&[3.5]).unwrap();
     assert_eq!(appender.discard(), 3.5_f64.to_le_bytes());
-    assert_eq!(dataset.read_f64().unwrap(), [1.5, 2.5]);
+    assert_eq!(dataset.read::<f64>().unwrap(), [1.5, 2.5]);
 }
 
 #[test]
@@ -442,7 +457,7 @@ fn buffered_lossy_permission_retains_unwritten_bytes_after_a_failed_write() {
              back with BufferedAppender::unwritten and start a new appender"
         );
         assert_eq!(appender.discard(), expected);
-        assert_eq!(dataset.read_f64().unwrap(), [1.5]);
+        assert_eq!(dataset.read::<f64>().unwrap(), [1.5]);
     }
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
@@ -492,7 +507,7 @@ fn buffered_lossy_permission_preserves_raw_and_lossless_tails(#[case] raw_lossy:
         let mut builder = FileBuilder::new();
         builder
             .create_dataset("d")
-            .with_f64_data(&[1.46])
+            .with_data::<f64>(&[1.46])
             .with_chunks(&[4])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_fletcher32();
@@ -508,7 +523,7 @@ fn buffered_lossy_permission_preserves_raw_and_lossless_tails(#[case] raw_lossy:
     appender.append(&[2.56]).unwrap();
     appender.flush().unwrap();
     appender.finish().unwrap();
-    assert_eq!(dataset.read_f64().unwrap(), [1.46, 2.56]);
+    assert_eq!(dataset.read::<f64>().unwrap(), [1.46, 2.56]);
 }
 
 #[test]
@@ -602,7 +617,7 @@ impl AppendWithOptions {
                                 .collect::<Vec<_>>(),
                         );
                     } else {
-                        builder.append_f64(values);
+                        builder.append::<f64>(values);
                     }
                 })?;
                 file.commit()
@@ -652,7 +667,7 @@ impl Append {
             Self::Immediate => dataset.append(values),
             Self::Staged => {
                 dataset.append_staged(|builder| {
-                    builder.append_f64(values);
+                    builder.append::<f64>(values);
                 })?;
                 file.commit()
             }
@@ -672,7 +687,7 @@ impl Filter {
         let mut builder = FileBuilder::new();
         let dataset = builder
             .create_dataset("d")
-            .with_f64_data(values)
+            .with_data::<f64>(values)
             .with_shape(&[values.len() as u64])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_create_properties(
@@ -690,7 +705,7 @@ impl Filter {
 }
 
 fn assert_raw_tail(dataset: &Dataset, expected: &[f64]) {
-    assert_eq!(dataset.read_f64().unwrap(), expected);
+    assert_eq!(dataset.read::<f64>().unwrap(), expected);
     let chunks = dataset.chunks().unwrap();
     assert_eq!(chunks.len(), 1);
     assert_eq!(
@@ -723,13 +738,13 @@ fn owned_default_lossy_flush_is_recoverable_until_terminal_completion(#[case] fi
     assert_eq!(appender.unwritten(), 3.5_f64.to_le_bytes());
     assert_eq!(appender.buffered_elements(), 1);
     assert_eq!(
-        file.dataset("d").unwrap().read_f64().unwrap(),
+        file.dataset("d").unwrap().read::<f64>().unwrap(),
         [1.5, 2.5, 1.0, 2.0]
     );
     appender.append::<f64>(&[]).unwrap();
     appender.finish().unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_f64().unwrap(),
+        file.dataset("d").unwrap().read::<f64>().unwrap(),
         [1.5, 2.5, 1.0, 2.0, 3.5]
     );
     assert_buffered_lossy_rejection(
@@ -775,11 +790,14 @@ fn owned_lossy_options_apply_to_split_input_flushes_and_automatic_writes(#[case]
     assert_eq!(appender.unwritten(), &bytes[..5]);
     appender.append_raw(&bytes[5..]).unwrap();
     appender.flush().unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_f64().unwrap(), [1.5, 2.5]);
+    assert_eq!(
+        file.dataset("d").unwrap().read::<f64>().unwrap(),
+        [1.5, 2.5]
+    );
     appender.append(&[1.0_f64, 2.0, 3.5, 4.5]).unwrap();
     assert_eq!(file.dataset("d").unwrap().shape().unwrap(), [4]);
     assert_eq!(
-        file.dataset("d").unwrap().read_f64().unwrap(),
+        file.dataset("d").unwrap().read::<f64>().unwrap(),
         [1.5, 2.5, 1.0, 2.0]
     );
     assert_eq!(
@@ -793,7 +811,7 @@ fn owned_lossy_options_apply_to_split_input_flushes_and_automatic_writes(#[case]
     appender.append(&[5.5_f64]).unwrap();
     appender.finish().unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_f64().unwrap(),
+        file.dataset("d").unwrap().read::<f64>().unwrap(),
         [1.5, 2.5, 1.0, 2.0, 3.5, 4.5, 5.5]
     );
     drop(file);
@@ -814,7 +832,7 @@ fn an_owned_appender_preserves_unfiltered_partial_edges_until_complete() {
     appender.append(&[1.0_f64, 2.0, 3.46, 3.56]).unwrap();
     let observer = file.dataset("d").unwrap();
     assert_eq!(observer.shape().unwrap(), [4]);
-    assert_eq!(observer.read_f64().unwrap(), [1.5, 1.6, 1.0, 2.0]);
+    assert_eq!(observer.read::<f64>().unwrap(), [1.5, 1.6, 1.0, 2.0]);
     assert_eq!(observer.chunks().unwrap()[0].filter_mask().raw_bits(), 0);
     appender.finish().unwrap();
     let chunks = observer.chunks().unwrap();
@@ -824,7 +842,7 @@ fn an_owned_appender_preserves_unfiltered_partial_edges_until_complete() {
         (32, 0)
     );
     assert_eq!(
-        observer.read_f64().unwrap(),
+        observer.read::<f64>().unwrap(),
         [1.5, 1.6, 1.0, 2.0, 3.46, 3.56]
     );
     drop(observer);

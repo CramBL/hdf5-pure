@@ -1150,7 +1150,7 @@ mod tests {
     #[case::never(FillTime::Never)]
     fn overwrites_reject_explicit_fill_time(#[case] fill_time: FillTime) {
         let mut builder = DatasetBuilder::new("values");
-        builder.with_i32_data(&[1]).with_fill_time(fill_time);
+        builder.with_data::<i32>(&[1]).with_fill_time(fill_time);
         let result = PreparedDataset::parse(LengthWidth::Eight, builder)
             .unwrap()
             .into_overwrite();
@@ -1194,7 +1194,7 @@ mod tests {
     fn incompatible_fills_are_rejected_without_reading_providers(#[case] chunks: bool) {
         let mut builder = DatasetBuilder::new("values");
         if chunks {
-            builder.with_f32_data(&[1.0]).with_fill_value([1_u8; 4]);
+            builder.with_data::<f32>(&[1.0]).with_fill_value([1_u8; 4]);
             builder.data = None;
             builder.raw_chunks = Some(raw_chunks());
         } else {

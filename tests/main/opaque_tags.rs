@@ -45,7 +45,7 @@ fn staged_opaque_dataset_commit_rejects_an_oversized_tag() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("edited.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("seed").with_u8_data(&[1, 2]);
+    builder.create_dataset("seed").with_data::<u8>(&[1, 2]);
     builder.write(&path).unwrap();
     {
         let file = File::open_rw(&path).unwrap();
@@ -72,6 +72,6 @@ fn staged_opaque_dataset_commit_rejects_an_oversized_tag() {
     }
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), ["seed"]);
-    assert_eq!(file.dataset("seed").unwrap().read_u8().unwrap(), [1, 2]);
+    assert_eq!(file.dataset("seed").unwrap().read::<u8>().unwrap(), [1, 2]);
     file.close().unwrap();
 }

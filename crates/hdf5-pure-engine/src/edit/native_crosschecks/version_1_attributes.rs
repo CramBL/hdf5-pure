@@ -109,7 +109,7 @@ fn conversion_rejection_preserves_bytes_and_values_and_discards_the_batch(
     );
     assert_eq!(reader.group("g").unwrap().groups().unwrap(), ["child"]);
     assert_eq!(
-        reader.dataset("original").unwrap().read_i32().unwrap(),
+        reader.dataset("original").unwrap().read::<i32>().unwrap(),
         [11, 13]
     );
     reader.close().unwrap();
@@ -127,13 +127,13 @@ fn public_commit_rejection_discards_both_staged_datasets() {
         .group("g")
         .unwrap()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[19]);
+            builder.with_data::<i32>(&[19]);
         })
         .unwrap();
     session
         .root()
         .create_dataset("valid", |builder| {
-            builder.with_i32_data(&[23]);
+            builder.with_data::<i32>(&[23]);
         })
         .unwrap();
     assert_conversion_error(session.commit().unwrap_err());
@@ -156,14 +156,17 @@ fn public_commit_rejection_discards_both_staged_datasets() {
     session
         .root()
         .create_dataset("valid", |builder| {
-            builder.with_i32_data(&[23]);
+            builder.with_data::<i32>(&[23]);
         })
         .unwrap();
     session.commit().unwrap();
     assert!(!session.has_staged_edits());
     drop(session);
     let reader = File::open(&path).unwrap();
-    assert_eq!(reader.dataset("valid").unwrap().read_i32().unwrap(), [23]);
+    assert_eq!(
+        reader.dataset("valid").unwrap().read::<i32>().unwrap(),
+        [23]
+    );
     assert_eq!(
         reader.group("g").unwrap().attrs().unwrap(),
         Storage::Dense.attrs()
@@ -209,7 +212,7 @@ fn supported_attribute_storage_remains_editable(#[case] storage: Storage) {
         .group("g")
         .unwrap()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[31]);
+            builder.with_data::<i32>(&[31]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -226,7 +229,7 @@ fn supported_attribute_storage_remains_editable(#[case] storage: Storage) {
     ]);
     let reader = File::open(&path).unwrap();
     assert_eq!(reader.group("g").unwrap().attrs().unwrap(), expected);
-    assert_eq!(reader.dataset("g/d").unwrap().read_i32().unwrap(), [31]);
+    assert_eq!(reader.dataset("g/d").unwrap().read::<i32>().unwrap(), [31]);
     reader.close().unwrap();
     let reference = file::libhdf5_open(&path);
     let group = reference.group("g").unwrap();
@@ -267,7 +270,7 @@ fn an_unreconstructed_legacy_group_retains_its_dense_attributes(#[case] operatio
             session
                 .root()
                 .create_dataset("valid", |builder| {
-                    builder.with_i32_data(&[41]);
+                    builder.with_data::<i32>(&[41]);
                 })
                 .unwrap();
         }
@@ -275,7 +278,7 @@ fn an_unreconstructed_legacy_group_retains_its_dense_attributes(#[case] operatio
             .dataset("original")
             .unwrap()
             .write_staged(|builder| {
-                builder.with_i32_data(&[43, 47]);
+                builder.with_data::<i32>(&[43, 47]);
             })
             .unwrap(),
     }
@@ -293,11 +296,14 @@ fn an_unreconstructed_legacy_group_retains_its_dense_attributes(#[case] operatio
         [11, 13]
     };
     assert_eq!(
-        reader.dataset("original").unwrap().read_i32().unwrap(),
+        reader.dataset("original").unwrap().read::<i32>().unwrap(),
         values
     );
     if matches!(operation, Unrelated::RootLink) {
-        assert_eq!(reader.dataset("valid").unwrap().read_i32().unwrap(), [41]);
+        assert_eq!(
+            reader.dataset("valid").unwrap().read::<i32>().unwrap(),
+            [41]
+        );
     }
     if matches!(operation, Unrelated::Read) {
         assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -314,7 +320,7 @@ fn a_version_0_superblock_commits_staged_edits() {
     let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("added", |dataset| {
-            dataset.with_i32_data(&[41]);
+            dataset.with_data::<i32>(&[41]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -371,7 +377,7 @@ fn assert_conversion_error(error: Error) {
 
 fn i32_dataset(values: &[i32]) -> DatasetBuilder {
     let mut builder = DatasetBuilder::new("");
-    builder.with_i32_data(values);
+    builder.with_data::<i32>(values);
     builder
 }
 

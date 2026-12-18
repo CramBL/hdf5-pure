@@ -50,13 +50,13 @@ fn large_page_small_commits_preserve_native_values_and_free_sections(
     let initial_len = usize::try_from(engine.image.len()).unwrap();
     disk_log::start();
     let mut first = DatasetBuilder::new("first");
-    first.with_i32_data(&[11, 12, 13, 14]);
+    first.with_data::<i32>(&[11, 12, 13, 14]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("first"), first)
         .unwrap();
     engine.commit().unwrap();
     let mut second = DatasetBuilder::new("second");
-    second.with_i32_data(&[21, 22, 23]);
+    second.with_data::<i32>(&[21, 22, 23]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("second"), second)
         .unwrap();
@@ -93,11 +93,11 @@ fn large_page_small_commits_preserve_native_values_and_free_sections(
         PAGE
     );
     assert_eq!(
-        reader.dataset("first").unwrap().read_i32().unwrap(),
+        reader.dataset("first").unwrap().read::<i32>().unwrap(),
         [11, 12, 13, 14]
     );
     assert_eq!(
-        reader.dataset("second").unwrap().read_i32().unwrap(),
+        reader.dataset("second").unwrap().read::<i32>().unwrap(),
         [21, 22, 23]
     );
     let sections = reader.persisted_free_sections().unwrap().unwrap();
@@ -117,7 +117,7 @@ fn large_page_small_commits_preserve_native_values_and_free_sections(
     reopened
         .root()
         .create_dataset("third", |builder| {
-            builder.with_i32_data(&[31, 32]);
+            builder.with_data::<i32>(&[31, 32]);
         })
         .unwrap();
     reopened.commit().unwrap();

@@ -40,7 +40,7 @@ fn assert_contents(path: &Path) {
 
     // Contiguous dataset with an attribute.
     assert_eq!(
-        f.dataset("values").unwrap().read_f64().unwrap(),
+        f.dataset("values").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5, 3.5, 4.5],
         "{path:?}: /values"
     );
@@ -54,7 +54,7 @@ fn assert_contents(path: &Path) {
     // both were written under 1.8 bounds, and 1.8 had no other chunk index.
     let expected: Vec<i32> = (0..1000).map(|i| i % 97).collect();
     assert_eq!(
-        f.dataset("chunked").unwrap().read_i32().unwrap(),
+        f.dataset("chunked").unwrap().read::<i32>().unwrap(),
         expected,
         "{path:?}: /chunked"
     );
@@ -69,7 +69,7 @@ fn assert_contents(path: &Path) {
         "{path:?}: /grp tag"
     );
     assert_eq!(
-        f.dataset("grp/inner").unwrap().read_f64().unwrap(),
+        f.dataset("grp/inner").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5, 3.5, 4.5],
         "{path:?}: /grp/inner"
     );

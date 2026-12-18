@@ -49,10 +49,10 @@ fn fragmented_creation_bounds_complete_operation_storage_and_io(
     for index in 0..16 {
         builder
             .create_dataset(&format!("scratch{index}"))
-            .with_u8_data(&vec![13; hole_size]);
+            .with_data::<u8>(&vec![13; hole_size]);
         builder
             .create_dataset(&format!("spacer{index}"))
-            .with_u8_data(&[31; 4_096]);
+            .with_data::<u8>(&[31; 4_096]);
     }
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
@@ -143,7 +143,7 @@ fn fragmented_creation_bounds_complete_operation_storage_and_io(
     assert!(persisted.section_count() as u64 <= available_sections + 64);
     assert!(persisted.manager_metadata_bytes() <= 4_096 + (available_sections + 64) * 128);
     let created = file.dataset("replacement").unwrap();
-    assert_eq!(created.read_u8().unwrap(), expected);
+    assert_eq!(created.read::<u8>().unwrap(), expected);
     assert_eq!(
         created.chunk_index().unwrap(),
         Some(ChunkIndex::ExtensibleArray)
@@ -161,7 +161,7 @@ fn fragmented_creation_bounds_complete_operation_storage_and_io(
         assert_eq!(
             file.dataset(&format!("spacer{index}"))
                 .unwrap()
-                .read_u8()
+                .read::<u8>()
                 .unwrap(),
             [31; 4_096]
         );
@@ -174,7 +174,7 @@ fn create_replacement(file: &File, contents: &[u8]) {
     file.root()
         .create_dataset("replacement", |dataset| {
             dataset
-                .with_u8_data(contents)
+                .with_data::<u8>(contents)
                 .with_chunks(&[16_384])
                 .with_maxshape(&[MaxExtent::unlimited()]);
         })
@@ -258,8 +258,8 @@ fn small_creation_bounds_allocation_and_places_complete_chunks(
     });
     builder
         .create_dataset("scratch")
-        .with_u8_data(&vec![13; 65_536]);
-    builder.create_dataset("kept").with_u8_data(&[31; 1_024]);
+        .with_data::<u8>(&vec![13; 65_536]);
+    builder.create_dataset("kept").with_data::<u8>(&[31; 1_024]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     if reuse {
@@ -273,7 +273,7 @@ fn small_creation_bounds_allocation_and_places_complete_chunks(
     let ((), measured) = allocation::measure(&region, || {
         file.root()
             .create_dataset("d", |dataset| {
-                dataset.with_u8_data(&expected).with_chunks(&[1_024]);
+                dataset.with_data::<u8>(&expected).with_chunks(&[1_024]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -286,7 +286,7 @@ fn small_creation_bounds_allocation_and_places_complete_chunks(
 
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("d").unwrap();
-    assert_eq!(dataset.read_u8().unwrap(), expected);
+    assert_eq!(dataset.read::<u8>().unwrap(), expected);
     assert_eq!(
         dataset.chunk_index().unwrap(),
         Some(if count != 1 {
@@ -317,7 +317,7 @@ fn small_creation_bounds_allocation_and_places_complete_chunks(
         }
     }
     assert_eq!(
-        file.dataset("kept").unwrap().read_u8().unwrap(),
+        file.dataset("kept").unwrap().read::<u8>().unwrap(),
         [31; 1_024]
     );
     drop(dataset);
@@ -342,13 +342,13 @@ fn fragmented_creation_cycles_bound_growth_and_publish_once_per_commit(
         let added = vec![cycle + 17; 64];
         file.root()
             .create_dataset("replacement", |created| {
-                created.with_i32_data(&values).with_chunks(&[64]);
+                created.with_data::<i32>(&values).with_chunks(&[64]);
             })
             .unwrap();
         file.dataset("d")
             .unwrap()
             .append_staged(|append| {
-                append.append_i32(&added);
+                append.append::<i32>(&added);
             })
             .unwrap();
 
@@ -362,11 +362,11 @@ fn fragmented_creation_cycles_bound_growth_and_publish_once_per_commit(
             file.reusable_free_sections().unwrap().free_bytes(),
         );
         let dataset = file.dataset("replacement").unwrap();
-        assert_eq!(dataset.read_i32().unwrap(), values);
+        assert_eq!(dataset.read::<i32>().unwrap(), values);
         assert_eq!(dataset.chunks().unwrap().len(), 16);
         drop(dataset);
         expected.extend_from_slice(&added);
-        assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), expected);
+        assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), expected);
 
         file.root().delete("replacement").unwrap();
         disk_log::start();
@@ -376,7 +376,10 @@ fn fragmented_creation_cycles_bound_growth_and_publish_once_per_commit(
         file.close().unwrap();
 
         let reopened = File::open(&path).unwrap();
-        assert_eq!(reopened.dataset("d").unwrap().read_i32().unwrap(), expected);
+        assert_eq!(
+            reopened.dataset("d").unwrap().read::<i32>().unwrap(),
+            expected
+        );
         assert!(
             !reopened
                 .root()
@@ -390,7 +393,7 @@ fn fragmented_creation_cycles_bound_growth_and_publish_once_per_commit(
                 reopened
                     .dataset(&format!("spacer{index}"))
                     .unwrap()
-                    .read_i32()
+                    .read::<i32>()
                     .unwrap(),
                 (0..72).collect::<Vec<i32>>()
             );

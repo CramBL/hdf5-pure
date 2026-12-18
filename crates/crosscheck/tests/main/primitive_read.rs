@@ -13,7 +13,7 @@ use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::region;
 
 macro_rules! exact_reads {
-    ($name:ident, $ty:ty, $whole:ident, $rows:ident, $region:ident) => {
+    ($name:ident, $ty:ty) => {
         #[rstest]
         fn $name(
             #[values(Layout::Compact, Layout::Contiguous, Layout::Chunked)] layout: Layout,
@@ -31,9 +31,9 @@ macro_rules! exact_reads {
             };
             let file = backend.open(&path).unwrap();
             let dataset = file.dataset("data").unwrap();
-            assert_eq!(bytes(&dataset.$whole().unwrap()), bytes(&expected));
+            assert_eq!(bytes(&dataset.read::<$ty>().unwrap()), bytes(&expected));
             assert_eq!(
-                bytes(&dataset.$rows(1, 2).unwrap()),
+                bytes(&dataset.read_rows::<$ty>(1..3).unwrap()),
                 bytes(&expected[5..15])
             );
             let selected = [
@@ -45,30 +45,30 @@ macro_rules! exact_reads {
                 expected[13],
             ];
             assert_eq!(
-                bytes(&dataset.$region(&[1, 1], &[2, 3]).unwrap()),
+                bytes(&dataset.read_region::<$ty>([1..3, 1..4]).unwrap()),
                 bytes(&selected)
             );
             assert_eq!(
-                bytes(&dataset.$region(&[1, 1], &[2, 3]).unwrap()),
+                bytes(&dataset.read_region::<$ty>([1..3, 1..4]).unwrap()),
                 bytes(&selected)
             );
         }
     };
 }
 
-exact_reads!(reads_i8, i8, read_i8, read_i8_rows, read_i8_region);
-exact_reads!(reads_i16, i16, read_i16, read_i16_rows, read_i16_region);
-exact_reads!(reads_i32, i32, read_i32, read_i32_rows, read_i32_region);
-exact_reads!(reads_i64, i64, read_i64, read_i64_rows, read_i64_region);
-exact_reads!(reads_u8, u8, read_u8, read_u8_rows, read_u8_region);
-exact_reads!(reads_u16, u16, read_u16, read_u16_rows, read_u16_region);
-exact_reads!(reads_u32, u32, read_u32, read_u32_rows, read_u32_region);
-exact_reads!(reads_u64, u64, read_u64, read_u64_rows, read_u64_region);
-exact_reads!(reads_f32, f32, read_f32, read_f32_rows, read_f32_region);
-exact_reads!(reads_f64, f64, read_f64, read_f64_rows, read_f64_region);
+exact_reads!(reads_i8, i8);
+exact_reads!(reads_i16, i16);
+exact_reads!(reads_i32, i32);
+exact_reads!(reads_i64, i64);
+exact_reads!(reads_u8, u8);
+exact_reads!(reads_u16, u16);
+exact_reads!(reads_u32, u32);
+exact_reads!(reads_u64, u64);
+exact_reads!(reads_f32, f32);
+exact_reads!(reads_f64, f64);
 
 macro_rules! windowed_reads {
-    ($name:ident, $ty:ty, $whole:ident, $rows:ident, $region:ident) => {
+    ($name:ident, $ty:ty) => {
         #[rstest]
         fn $name(
             #[values(false, true)] filtered: bool,
@@ -100,33 +100,21 @@ macro_rules! windowed_reads {
             };
             let file = backend.open(&path).unwrap();
             let dataset = file.dataset("data").unwrap();
-            assert_eq!(bytes(&dataset.$whole().unwrap()), bytes(&values));
+            assert_eq!(bytes(&dataset.read::<$ty>().unwrap()), bytes(&values));
             assert_eq!(
-                bytes(&dataset.$rows(7_931, 264).unwrap()),
+                bytes(&dataset.read_rows::<$ty>(7_931..8_195).unwrap()),
                 bytes(&values[7_931 * 33..])
             );
             assert_eq!(
-                bytes(&dataset.$region(&[7_931, 0], &[264, 33]).unwrap()),
+                bytes(&dataset.read_region::<$ty>([7_931..8_195, 0..33]).unwrap()),
                 bytes(&values[7_931 * 33..])
             );
         }
     };
 }
 
-windowed_reads!(
-    reads_i32_windows,
-    i32,
-    read_i32,
-    read_i32_rows,
-    read_i32_region
-);
-windowed_reads!(
-    reads_f64_windows,
-    f64,
-    read_f64,
-    read_f64_rows,
-    read_f64_region
-);
+windowed_reads!(reads_i32_windows, i32);
+windowed_reads!(reads_f64_windows, f64);
 
 #[rstest]
 fn reads_i32_enumeration(
@@ -143,9 +131,9 @@ fn reads_i32_enumeration(
     numeric::write_stored(&path, &datatype, &bytes, values.len());
     let file = backend.open(&path).unwrap();
     let dataset = file.dataset("values").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), values);
-    assert_eq!(dataset.read_i32_rows(1, 2).unwrap(), values[1..]);
-    assert_eq!(dataset.read_i32_region(&[1], &[2]).unwrap(), values[1..]);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
+    assert_eq!(dataset.read_rows::<i32>(1..3).unwrap(), values[1..]);
+    assert_eq!(dataset.read_region::<i32>((1..3,)).unwrap(), values[1..]);
 }
 
 #[rstest]
@@ -187,24 +175,30 @@ fn converts_fill_across_numeric_readers(
     let file = backend.open(&path).unwrap();
     let dataset = file.dataset("values").unwrap();
     macro_rules! assert_conversion {
-        ($ty:ty, $whole:ident, $rows:ident, $region:ident, $expected:expr) => {
+        ($ty:ty, $expected:expr) => {
             let expected: $ty = $expected;
             assert_eq!(dataset.fill_value::<$ty>().unwrap(), Some(expected));
-            assert_eq!(dataset.$whole().unwrap(), vec![expected; count]);
-            assert_eq!(dataset.$rows(599_999, 4).unwrap(), [expected; 4]);
-            assert_eq!(dataset.$region(&[599_999], &[4]).unwrap(), [expected; 4]);
+            assert_eq!(dataset.read::<$ty>().unwrap(), vec![expected; count]);
+            assert_eq!(
+                dataset.read_rows::<$ty>(599_999..600_003).unwrap(),
+                [expected; 4]
+            );
+            assert_eq!(
+                dataset.read_region::<$ty>((599_999..600_003,)).unwrap(),
+                [expected; 4]
+            );
         };
     }
-    assert_conversion!(i8, read_i8, read_i8_rows, read_i8_region, 42);
-    assert_conversion!(i16, read_i16, read_i16_rows, read_i16_region, 42);
-    assert_conversion!(i32, read_i32, read_i32_rows, read_i32_region, 42);
-    assert_conversion!(i64, read_i64, read_i64_rows, read_i64_region, 42);
-    assert_conversion!(u8, read_u8, read_u8_rows, read_u8_region, 42);
-    assert_conversion!(u16, read_u16, read_u16_rows, read_u16_region, 42);
-    assert_conversion!(u32, read_u32, read_u32_rows, read_u32_region, 42);
-    assert_conversion!(u64, read_u64, read_u64_rows, read_u64_region, 42);
-    assert_conversion!(f32, read_f32, read_f32_rows, read_f32_region, 42.0);
-    assert_conversion!(f64, read_f64, read_f64_rows, read_f64_region, 42.0);
+    assert_conversion!(i8, 42);
+    assert_conversion!(i16, 42);
+    assert_conversion!(i32, 42);
+    assert_conversion!(i64, 42);
+    assert_conversion!(u8, 42);
+    assert_conversion!(u16, 42);
+    assert_conversion!(u32, 42);
+    assert_conversion!(u64, 42);
+    assert_conversion!(f32, 42.0);
+    assert_conversion!(f64, 42.0);
 }
 
 #[rstest]
@@ -229,11 +223,11 @@ fn rejects_empty_nonnumeric_reads(
     let file = backend.open(&path).unwrap();
     let dataset = file.dataset("values").unwrap();
     macro_rules! assert_type_mismatch {
-        ($whole:ident, $rows:ident, $region:ident) => {
+        ($ty:ty) => {
             let error = match selection {
-                NumericSelection::Whole => dataset.$whole().unwrap_err(),
-                NumericSelection::Rows => dataset.$rows(0, 0).unwrap_err(),
-                NumericSelection::Region => dataset.$region(&[0], &[0]).unwrap_err(),
+                NumericSelection::Whole => dataset.read::<$ty>().unwrap_err(),
+                NumericSelection::Rows => dataset.read_rows::<$ty>(0..0).unwrap_err(),
+                NumericSelection::Region => dataset.read_region::<$ty>((0..0,)).unwrap_err(),
             };
             let Error::Format(FormatError::TypeMismatch { expected, actual }) = error else {
                 panic!("expected TypeMismatch, got {error:?}");
@@ -242,9 +236,9 @@ fn rejects_empty_nonnumeric_reads(
             assert_eq!(actual, "String");
         };
     }
-    assert_type_mismatch!(read_i8, read_i8_rows, read_i8_region);
-    assert_type_mismatch!(read_u8, read_u8_rows, read_u8_region);
-    assert_type_mismatch!(read_f64, read_f64_rows, read_f64_region);
+    assert_type_mismatch!(i8);
+    assert_type_mismatch!(u8);
+    assert_type_mismatch!(f64);
 }
 
 #[derive(Clone, Copy)]

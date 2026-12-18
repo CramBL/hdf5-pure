@@ -23,15 +23,15 @@ sensors.set_attr("location", AttrValue::AsciiString("lab_a".into()));
 sensors.set_attr("channels", AttrValue::I64Array(vec![0, 1, 2]));
 sensors
     .create_dataset("pressure")
-    .with_f32_data(&[101.3, 101.5, 101.4]);
+    .with_data(&[101.3_f32, 101.5, 101.4]);
 sensors
     .create_dataset("humidity")
-    .with_f32_data(&[40.0, 41.5]);
+    .with_data(&[40.0_f32, 41.5]);
 
 // A nested sub-group. Build it, finish it, and attach it to its parent.
 let mut imu = sensors.create_group("imu");
 imu.set_attr("model", AttrValue::String("MPU-9250".into()));
-imu.create_dataset("accel").with_f64_data(&[0.0, 0.0, 9.81]);
+imu.create_dataset("accel").with_data(&[0.0, 0.0, 9.81]);
 sensors.add_group(imu.finish());
 
 // Attach the top-level group to the file.
@@ -105,10 +105,10 @@ Open the file and start from [`File::root()`](crate::File::root), which returns 
 # let mut builder = FileBuilder::new();
 # let mut sensors = builder.create_group("sensors");
 # sensors.set_attr("location", AttrValue::AsciiString("lab_a".into()));
-# sensors.create_dataset("pressure").with_f32_data(&[101.3, 101.5, 101.4]);
-# sensors.create_dataset("humidity").with_f32_data(&[40.0, 41.5]);
+# sensors.create_dataset("pressure").with_data(&[101.3_f32, 101.5, 101.4]);
+# sensors.create_dataset("humidity").with_data(&[40.0_f32, 41.5]);
 # let mut imu = sensors.create_group("imu");
-# imu.create_dataset("accel").with_f64_data(&[0.0, 0.0, 9.81]);
+# imu.create_dataset("accel").with_data(&[0.0, 0.0, 9.81]);
 # sensors.add_group(imu.finish());
 # builder.add_group(sensors.finish());
 let file = File::from_bytes(builder.finish()?)?;
@@ -227,18 +227,18 @@ Datasets are addressable two ways: by path from the file, or by a path relative 
 # let mut builder = FileBuilder::new();
 # let mut sensors = builder.create_group("sensors");
 # let mut imu = sensors.create_group("imu");
-# imu.create_dataset("accel").with_f64_data(&[0.0, 0.0, 9.81]);
+# imu.create_dataset("accel").with_data(&[0.0, 0.0, 9.81]);
 # sensors.add_group(imu.finish());
 # builder.add_group(sensors.finish());
 # let file = File::from_bytes(builder.finish()?)?;
 // Full path from the file.
 let accel = file.dataset("sensors/imu/accel")?;
-println!("{:?}", accel.read_f64()?); // [0.0, 0.0, 9.81]
+println!("{:?}", accel.read::<f64>()?); // [0.0, 0.0, 9.81]
 
 // By name, relative to the parent group.
 let imu = file.group("sensors/imu")?;
 let accel = imu.dataset("accel")?;
-# assert_eq!(accel.read_f64()?, vec![0.0, 0.0, 9.81]);
+# assert_eq!(accel.read::<f64>()?, vec![0.0, 0.0, 9.81]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 

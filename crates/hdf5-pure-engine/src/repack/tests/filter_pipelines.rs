@@ -40,7 +40,7 @@ fn repack_preserves_an_unallocated_unknown_filter(
     let pipeline_source = dataset.filter_pipeline_source().unwrap();
     let (_, body) = pipeline_source.read().unwrap().unwrap();
     assert_eq!(body.as_bytes(), pipeline);
-    assert_eq!(dataset.read_f64().unwrap(), vec![0.0; 17]);
+    assert_eq!(dataset.read::<f64>().unwrap(), vec![0.0; 17]);
 }
 
 #[rstest]

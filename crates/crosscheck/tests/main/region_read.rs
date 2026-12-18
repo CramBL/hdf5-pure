@@ -41,7 +41,6 @@ fn numeric_regions_match_reference_selections(
     let hyperslab = Hyperslab::starting_at(&start).with_count(&count);
     assert_eq!(dataset.read_raw_region(hyperslab).unwrap(), expected_bytes);
     assert_eq!(dataset.read_region::<f64>(hyperslab).unwrap(), expected);
-    assert_eq!(dataset.read_f64_region(&start, &count).unwrap(), expected);
     let row_end = start[0] + count[0];
     let reference_rows = reference_dataset
         .read_slice::<f64, _, IxDyn>(region::selection(
@@ -137,7 +136,7 @@ fn regions_read_fill_and_allocated_intersections(
         expected
     );
     assert_eq!(
-        dataset.read_i32_region(&[1, 1, 2], &[2, 3, 3]).unwrap(),
+        dataset.read_region::<i32>([1..3, 1..4, 2..5]).unwrap(),
         expected
     );
 }

@@ -61,7 +61,7 @@ fn header_classification_uses_stored_alignment_and_preserves_physical_extents(
     let path = dir.path().join("userblock.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
-    builder.create_dataset("keep").with_i32_data(&[7; 64]);
+    builder.create_dataset("keep").with_data::<i32>(&[7; 64]);
     builder.write(&path).unwrap();
     userblock::prepend(&path, &[0xA5; 512]);
 
@@ -104,7 +104,10 @@ fn header_classification_uses_stored_alignment_and_preserves_physical_extents(
     drop(engine);
     assert_eq!(&fs::read(&path).unwrap()[..512], &[0xA5; 512]);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [7; 64]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [7; 64]
+    );
     assert_eq!(file.root().attrs().unwrap()["changed"], AttrValue::I32(9));
 }
 
@@ -118,8 +121,8 @@ fn deleting_a_small_header_preserves_metadata_reuse(#[values(512, 4_096, 8_192)]
             .with_persistence(true)
             .with_page_size(FileSpacePageSize::try_from(page).unwrap()),
     );
-    builder.create_dataset("victim").with_i32_data(&[3; 64]);
-    builder.create_dataset("keep").with_i32_data(&[7; 64]);
+    builder.create_dataset("victim").with_data::<i32>(&[3; 64]);
+    builder.create_dataset("keep").with_data::<i32>(&[7; 64]);
     builder.write(&path).unwrap();
     let file = File::open(&path).unwrap();
     let address = file.dataset("victim").unwrap().header_address().unwrap();
@@ -155,7 +158,10 @@ fn deleting_a_small_header_preserves_metadata_reuse(#[values(512, 4_096, 8_192)]
     );
     drop(engine);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [7; 64]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [7; 64]
+    );
 }
 
 fn assert_large_header_tail(engine: &WriteEngine) {

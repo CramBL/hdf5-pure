@@ -20,7 +20,7 @@ pub const INVALID_GEOMETRY_CASES: &[InvalidGeometryCase] = &[
         label: "auto-chunked empty shape",
         configure: |builder| {
             builder
-                .with_f64_data(&[])
+                .with_data::<f64>(&[])
                 .with_shape(&[0])
                 .with_maxshape(&[MaxExtent::unlimited()]);
         },
@@ -30,7 +30,7 @@ pub const INVALID_GEOMETRY_CASES: &[InvalidGeometryCase] = &[
         label: "chunk rank mismatch",
         configure: |builder| {
             builder
-                .with_i32_data(&[1, 2, 3, 4, 5, 6])
+                .with_data::<i32>(&[1, 2, 3, 4, 5, 6])
                 .with_shape(&[2, 3])
                 .with_chunks(&[2]);
         },
@@ -40,7 +40,7 @@ pub const INVALID_GEOMETRY_CASES: &[InvalidGeometryCase] = &[
         label: "zero chunk dim",
         configure: |builder| {
             builder
-                .with_i32_data(&[1, 2, 3, 4])
+                .with_data::<i32>(&[1, 2, 3, 4])
                 .with_shape(&[4])
                 .with_chunks(&[0]);
         },
@@ -50,7 +50,7 @@ pub const INVALID_GEOMETRY_CASES: &[InvalidGeometryCase] = &[
         label: "maxshape rank mismatch",
         configure: |builder| {
             builder
-                .with_i32_data(&[1, 2, 3, 4])
+                .with_data::<i32>(&[1, 2, 3, 4])
                 .with_shape(&[4])
                 .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::unlimited()])
                 .with_chunks(&[2]);
@@ -61,7 +61,7 @@ pub const INVALID_GEOMETRY_CASES: &[InvalidGeometryCase] = &[
         label: "scalar with chunks",
         configure: |builder| {
             builder
-                .with_f64_data(&[1.0])
+                .with_data::<f64>(&[1.0])
                 .with_shape(&[])
                 .with_chunks(&[1]);
         },
@@ -71,7 +71,7 @@ pub const INVALID_GEOMETRY_CASES: &[InvalidGeometryCase] = &[
         label: "maxshape below shape",
         configure: |builder| {
             builder
-                .with_i32_data(&[1, 2, 3, 4])
+                .with_data::<i32>(&[1, 2, 3, 4])
                 .with_shape(&[4])
                 .with_maxshape(&[MaxExtent::fixed(2).unwrap()]);
         },
@@ -84,7 +84,7 @@ pub const WRITER_ONLY_INVALID_GEOMETRY_CASES: &[InvalidGeometryCase] = &[Invalid
     label: "auto-chunked empty inner dim",
     configure: |builder| {
         builder
-            .with_i32_data(&[])
+            .with_data::<i32>(&[])
             .with_shape(&[4, 0])
             .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::unlimited()]);
     },

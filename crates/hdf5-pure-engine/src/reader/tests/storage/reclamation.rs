@@ -30,9 +30,9 @@ fn edited_storage_partitions_every_byte_across_close_and_reopen(
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
         managed.with_persistence(true)
     }));
-    builder.create_dataset("first").with_u8_data(&[7; 8_192]);
-    builder.create_dataset("hole").with_u8_data(&[9; 8_192]);
-    builder.create_dataset("last").with_u8_data(&[11; 8_192]);
+    builder.create_dataset("first").with_data::<u8>(&[7; 8_192]);
+    builder.create_dataset("hole").with_data::<u8>(&[9; 8_192]);
+    builder.create_dataset("last").with_data::<u8>(&[11; 8_192]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     reader_test_util::assert_exact_space_ownership(&file);
@@ -67,11 +67,11 @@ fn edited_storage_partitions_every_byte_across_close_and_reopen(
     let reopened = File::open_rw(&path).unwrap();
     reader_test_util::assert_exact_space_ownership(&reopened);
     assert_eq!(
-        reopened.dataset("first").unwrap().read_u8().unwrap(),
+        reopened.dataset("first").unwrap().read::<u8>().unwrap(),
         [7; 8_192]
     );
     assert_eq!(
-        reopened.dataset("last").unwrap().read_u8().unwrap(),
+        reopened.dataset("last").unwrap().read::<u8>().unwrap(),
         [11; 8_192]
     );
 }
@@ -92,9 +92,9 @@ fn isolated_deletion_classifies_exactly_the_bytes_admitted_by_the_threshold(
             .with_persistence(persist)
             .with_threshold(threshold),
     );
-    builder.create_dataset("first").with_i32_data(&[7; 256]);
-    builder.create_dataset("hole").with_i32_data(&[9; 256]);
-    builder.create_dataset("last").with_i32_data(&[11; 256]);
+    builder.create_dataset("first").with_data::<i32>(&[7; 256]);
+    builder.create_dataset("hole").with_data::<i32>(&[9; 256]);
+    builder.create_dataset("last").with_data::<i32>(&[11; 256]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let deleted = reader_test_util::contiguous_extent(&file, "hole");
@@ -118,8 +118,14 @@ fn isolated_deletion_classifies_exactly_the_bytes_admitted_by_the_threshold(
         );
         assert_eq!(range::covered_len(&owned.reusable_free_space, &deleted), 0);
     }
-    assert_eq!(file.dataset("first").unwrap().read_i32().unwrap(), [7; 256]);
-    assert_eq!(file.dataset("last").unwrap().read_i32().unwrap(), [11; 256]);
+    assert_eq!(
+        file.dataset("first").unwrap().read::<i32>().unwrap(),
+        [7; 256]
+    );
+    assert_eq!(
+        file.dataset("last").unwrap().read::<i32>().unwrap(),
+        [11; 256]
+    );
 }
 
 #[test]
@@ -127,7 +133,7 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
     const PAGE: u64 = 16_384;
     let path = temp::temp_path("hdf5_pure_fs_paged_tail_reuse.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("seed").with_i32_data(&[0i32; 4]);
+    b.create_dataset("seed").with_data::<i32>(&[0i32; 4]);
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -215,14 +221,14 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("seed")
-        .with_i32_data(&(0..100 + FILLER as i32).collect::<Vec<i32>>());
+        .with_data::<i32>(&(0..100 + FILLER as i32).collect::<Vec<i32>>());
     for (index, len) in [256usize, 37, 91].into_iter().enumerate() {
         builder
             .create_dataset(&format!("scratch{index}"))
-            .with_i32_data(&vec![7i32; len + FILLER]);
+            .with_data::<i32>(&vec![7i32; len + FILLER]);
         builder
             .create_dataset(&format!("keep{index}"))
-            .with_i32_data(&[9i32; 4]);
+            .with_data::<i32>(&[9i32; 4]);
     }
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.write(&path).unwrap();
@@ -309,7 +315,7 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
     reader_test_util::assert_eof_matches_physical_size(&path);
     let final_reader = File::open(&path).unwrap();
     assert_eq!(
-        final_reader.dataset("seed").unwrap().read_i32().unwrap(),
+        final_reader.dataset("seed").unwrap().read::<i32>().unwrap(),
         (0..100 + FILLER as i32).collect::<Vec<i32>>()
     );
     for index in 0..3 {
@@ -317,7 +323,7 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
             final_reader
                 .dataset(&format!("keep{index}"))
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             vec![9, 9, 9, 9]
         );
@@ -361,7 +367,7 @@ fn a_relocating_overwrite_reclaims_the_old_header_with_its_storage() {
         .dataset("d")
         .unwrap()
         .write_staged(|b| {
-            b.with_i32_data(&incompressible);
+            b.with_data::<i32>(&incompressible);
         })
         .unwrap();
     session.commit().unwrap();
@@ -395,7 +401,7 @@ fn a_relocating_overwrite_reclaims_the_old_header_with_its_storage() {
     drop(session);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         incompressible
     );
 }
@@ -428,7 +434,7 @@ fn scratch_delete_releases(
     f.root()
         .create_group_with("scratch", |g| {
             g.create_dataset("log", |b| {
-                b.with_i32_data(&[]).with_shape(&[0]).with_chunks(&[64]);
+                b.with_data::<i32>(&[]).with_shape(&[0]).with_chunks(&[64]);
                 if resizable {
                     b.with_maxshape(&[MaxExtent::unlimited()]);
                 }

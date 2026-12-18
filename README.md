@@ -120,11 +120,11 @@ use hdf5_pure::{FileBuilder, AttrValue};
 
 let mut builder = FileBuilder::new();
 builder.create_dataset("temperature")
-    .with_f64_data(&[22.5, 23.1, 21.8])
+    .with_data(&[22.5, 23.1, 21.8])
     .with_shape(&[3]);
 
 let mut grp = builder.create_group("sensors");
-grp.create_dataset("pressure").with_f32_data(&[101.3, 101.5]);
+grp.create_dataset("pressure").with_data(&[101.3_f32, 101.5]);
 grp.set_attr("location", AttrValue::AsciiString("lab_a".into()));
 builder.add_group(grp.finish());
 
@@ -142,7 +142,7 @@ let file = File::open("output.h5").unwrap();
 let ds = file.dataset("temperature").unwrap();
 
 println!("shape: {:?}", ds.shape().unwrap());    // [3]
-println!("data:  {:?}", ds.read_f64().unwrap());  // [22.5, 23.1, 21.8]
+println!("data:  {:?}", ds.read::<f64>().unwrap());  // [22.5, 23.1, 21.8]
 
 let attrs = file.root().attrs().unwrap();
 println!("version: {:?}", attrs.get("version"));  // Some(I64(2))
@@ -171,7 +171,7 @@ let file = File::open_rw("output.h5").unwrap();
 let root = file.root();
 
 let run2 = root.create_group("run2").unwrap();
-run2.create_dataset("signal", |b| { b.with_f64_data(&[1.0, 2.0, 3.0]); }).unwrap();
+run2.create_dataset("signal", |b| { b.with_data(&[1.0, 2.0, 3.0]); }).unwrap();
 file.copy("temperature", "temperature_backup").unwrap();
 root.delete("sensors/pressure").unwrap();
 
@@ -227,7 +227,7 @@ use hdf5_pure::{File, FileAccessProperties, MetadataCacheConfig};
 let access = FileAccessProperties::new()
     .with_metadata_cache(MetadataCacheConfig::new(8 * 1024 * 1024));
 let file = File::open_with_options("huge.h5", access).unwrap();
-let values = file.dataset("signal").unwrap().read_f64().unwrap();
+let values = file.dataset("signal").unwrap().read::<f64>().unwrap();
 ```
 
 The [streaming guide](https://docs.rs/hdf5-pure/latest/hdf5_pure/_guide/streaming/index.html)
@@ -240,7 +240,7 @@ bounded-memory read/write paths.
 use hdf5_pure::FileBuilder;
 
 let mut builder = FileBuilder::new();
-builder.create_dataset("x").with_f64_data(&[1.0, 2.0]);
+builder.create_dataset("x").with_data(&[1.0, 2.0]);
 
 let bytes: Vec<u8> = builder.finish().unwrap();
 ```
@@ -332,7 +332,7 @@ use hdf5_pure::{DeflateLevel, FileBuilder};
 let data: Vec<f64> = (0..1000).map(|i| f64::from(i).sin()).collect();
 let mut builder = FileBuilder::new();
 builder.create_dataset("compressed")
-    .with_f64_data(&data)
+    .with_data(&data)
     .with_chunks(&[100])
     .with_shuffle()
     .with_deflate(DeflateLevel::Six);
@@ -355,7 +355,7 @@ use hdf5_pure::mat::userblock;
 let mut builder = FileBuilder::new();
 builder.with_userblock(UserblockSize::MIN);
 builder.with_userblock_content(&userblock::header_block(userblock::DEFAULT_DESCRIPTION));
-builder.create_dataset("data").with_f64_data(&[1.0]);
+builder.create_dataset("data").with_data(&[1.0]);
 
 let bytes = builder.finish().unwrap();
 ```
@@ -371,7 +371,7 @@ let mut grp = builder.create_group("my_struct");
 let mut fields = Vec::new();
 for (name, data) in [("x", vec![1.0, 2.0]), ("y", vec![3.0, 4.0])] {
     fields.push(name.to_string());
-    grp.create_dataset(name).with_f64_data(&data)
+    grp.create_dataset(name).with_data(&data)
         .set_attr("MATLAB_class", AttrValue::AsciiString("double".into()));
 }
 

@@ -31,12 +31,12 @@ fn overwriting_the_root_group_is_rejected_at_staging() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("root_overwrite.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1]);
+    b.create_dataset("d").with_data::<i32>(&[1]);
     b.write(&path).unwrap();
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let mut db = crate::type_builders::DatasetBuilder::new("whatever");
-    db.with_i32_data(&[1]);
+    db.with_data::<i32>(&[1]);
     let err = s
         .stage_dataset_write(&ObjectPathBuf::parse("/"), db)
         .unwrap_err();
@@ -51,7 +51,7 @@ fn staging_unallocated_storage_into_an_existing_file_preserves_the_schema() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("unallocated.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1]);
+    b.create_dataset("d").with_data::<i32>(&[1]);
     b.write(&path).unwrap();
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
@@ -76,7 +76,7 @@ fn staged_queries_report_only_explicit_creations() {
     let mut e = open_session(&dir.path().join("q.h5"));
     e.create_group(&ObjectPathBuf::parse("a")).unwrap();
     let mut col = DatasetBuilder::new("");
-    col.with_i32_data(&[1, 2])
+    col.with_data::<i32>(&[1, 2])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[2]);
     e.stage_created_dataset(&ObjectPathBuf::parse("a/b/col"), col)
@@ -117,7 +117,7 @@ fn staged_dataset_metadata_respects_filter_availability(
     let path = test_util::temp::temp_path("q.h5");
     let mut e = open_session(&path);
     let mut col = DatasetBuilder::new("");
-    col.with_i32_data(&[1, 2, 3, 4])
+    col.with_data::<i32>(&[1, 2, 3, 4])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[2]);
     match filter {
@@ -174,12 +174,12 @@ fn staged_dataset_metadata_respects_filter_availability(
     e.commit().unwrap();
     drop(e);
     let file = crate::File::open(&path).unwrap();
-    assert_eq!(file.dataset("plain").unwrap().read_i32().unwrap(), [5]);
+    assert_eq!(file.dataset("plain").unwrap().read::<i32>().unwrap(), [5]);
     if !matches!(filter, MetadataFilter::Deflate)
         || cfg!(any(feature = "deflate", feature = "fast-deflate"))
     {
         assert_eq!(
-            file.dataset("col").unwrap().read_i32().unwrap(),
+            file.dataset("col").unwrap().read::<i32>().unwrap(),
             [1, 2, 3, 4]
         );
     }
@@ -326,7 +326,7 @@ fn deleting_an_ancestor_alone_preserves_committed_child_visibility() {
     let path = dir.path().join("prefix.h5");
     let mut b = crate::writer::FileBuilder::new();
     let mut g = b.create_group("g");
-    g.create_dataset("inner").with_i32_data(&[1]);
+    g.create_dataset("inner").with_data::<i32>(&[1]);
     b.add_group(g.finish());
     b.write(&path).unwrap();
 
@@ -365,7 +365,7 @@ fn recreating_a_deleted_group_makes_staged_children_visible() {
     let path = dir.path().join("replaced.h5");
     let mut b = crate::writer::FileBuilder::new();
     let mut g = b.create_group("g");
-    g.create_dataset("inner").with_i32_data(&[1]);
+    g.create_dataset("inner").with_data::<i32>(&[1]);
     b.add_group(g.finish());
     b.write(&path).unwrap();
 
@@ -441,7 +441,7 @@ fn an_append_onto_a_staged_dataset_grows_the_pending_creation() {
         .unwrap();
 
     let mut b = AppendBuilder::new();
-    b.append_i32(&[3, 4]);
+    b.append::<i32>(&[3, 4]);
     e.stage_dataset_append_pending(&ObjectPathBuf::parse("col"), b)
         .unwrap();
     assert_eq!(
@@ -471,7 +471,7 @@ fn an_append_through_a_handle_onto_the_replaced_object_is_rejected() {
     e.stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[100]))
         .unwrap();
     let mut b = AppendBuilder::new();
-    b.append_i32(&[200]);
+    b.append::<i32>(&[200]);
     common::assert_unsupported(
         e.stage_dataset_append(&ObjectPathBuf::parse("existing"), b)
             .unwrap_err(),
@@ -497,7 +497,7 @@ fn incompatible_staged_appends_preserve_pending_dataset_shape() {
         .unwrap();
 
     let mut wrong_type = AppendBuilder::new();
-    wrong_type.append_f64(&[1.0]);
+    wrong_type.append::<f64>(&[1.0]);
     let error = e
         .stage_dataset_append_pending(&ObjectPathBuf::parse("col"), wrong_type)
         .unwrap_err();
@@ -523,13 +523,13 @@ fn incompatible_staged_appends_preserve_pending_dataset_shape() {
     );
     let mut capped = DatasetBuilder::new("");
     capped
-        .with_i32_data(&[1, 2])
+        .with_data::<i32>(&[1, 2])
         .with_maxshape(&[MaxExtent::fixed(3).unwrap()])
         .with_chunks(&[2]);
     e.stage_created_dataset(&ObjectPathBuf::parse("capped"), capped)
         .unwrap();
     let mut over = AppendBuilder::new();
-    over.append_i32(&[3, 4]);
+    over.append::<i32>(&[3, 4]);
     let error = e
         .stage_dataset_append_pending(&ObjectPathBuf::parse("capped"), over)
         .unwrap_err();
@@ -559,12 +559,12 @@ fn committed_dataset_appends_remain_separate_staged_operations() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
     let mut b = AppendBuilder::new();
-    b.append_i32(&[4]);
+    b.append::<i32>(&[4]);
     e.stage_dataset_append(&ObjectPathBuf::parse("existing"), b)
         .unwrap();
     assert_eq!(e.staged.appends().len(), 1);
     let mut b = AppendBuilder::new();
-    b.append_i32(&[5]);
+    b.append::<i32>(&[5]);
     e.stage_dataset_append_pending(&ObjectPathBuf::parse("existing"), b)
         .unwrap();
     assert_eq!(e.staged.appends().len(), 2);
@@ -670,7 +670,7 @@ fn an_edit_that_changes_staged_work_is_rejected_inside_a_batch() {
         .unwrap();
     let folded: Result<(), Error> = e.stage_atomically(|s| {
         let mut b = AppendBuilder::new();
-        b.append_i32(&[3]);
+        b.append::<i32>(&[3]);
         s.stage_dataset_append_pending(&ObjectPathBuf::parse("col"), b)
     });
     common::assert_unsupported(
@@ -696,7 +696,7 @@ fn an_edit_that_changes_staged_work_is_rejected_inside_a_batch() {
 /// Writes dataset `existing` and opens an editor with its metadata cache disabled.
 fn open_session(path: &Path) -> WriteEngine {
     let mut b = crate::writer::FileBuilder::new();
-    b.create_dataset("existing").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("existing").with_data::<i32>(&[1, 2, 3]);
     b.write(path).unwrap();
     WriteEngine::open_rw(
         path,
@@ -709,7 +709,7 @@ fn open_session(path: &Path) -> WriteEngine {
 
 fn i32_dataset(data: &[i32]) -> DatasetBuilder {
     let mut b = DatasetBuilder::new("");
-    b.with_i32_data(data);
+    b.with_data::<i32>(data);
     b
 }
 

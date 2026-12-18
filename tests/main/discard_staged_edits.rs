@@ -39,7 +39,7 @@ use test_util_hdf5::assertion;
         .dataset("values")
         .unwrap()
         .write_staged(|builder| {
-            builder.with_f64_data(&[4.0, 5.0]);
+            builder.with_data::<f64>(&[4.0, 5.0]);
         })
         .unwrap(),
     |error| assertion::edit_unsupported(
@@ -74,7 +74,7 @@ fn unrelated_edits_commit_after_a_rejected_commit(
     .dataset("log")
     .unwrap()
     .append_staged(|builder| {
-        builder.append_i32(&[5, 6]);
+        builder.append::<i32>(&[5, 6]);
     })
     .unwrap())]
 #[case::cross_file_copy(|file: &File, source: &File| file
@@ -88,7 +88,7 @@ fn unrelated_edits_commit_after_a_rejected_commit(
 #[case::dataset_creation(|file: &File, _: &File| drop(
     file.root()
         .create_dataset("created", |builder| {
-            builder.with_i32_data(&[1]);
+            builder.with_data::<i32>(&[1]);
         })
         .unwrap()
 ))]
@@ -149,13 +149,13 @@ fn discarding_keeps_immediate_appends() {
     log.set_attr("label", AttrValue::I64(1)).unwrap();
 
     file.discard_staged_edits().unwrap();
-    assert_eq!(log.read_i32().unwrap(), [1, 2, 3, 4, 5, 6]);
+    assert_eq!(log.read::<i32>().unwrap(), [1, 2, 3, 4, 5, 6]);
     drop(log);
     file.close().unwrap();
 
     let reopened = File::open(&fixture.path).unwrap();
     let log = reopened.dataset("log").unwrap();
-    assert_eq!(log.read_i32().unwrap(), [1, 2, 3, 4, 5, 6]);
+    assert_eq!(log.read::<i32>().unwrap(), [1, 2, 3, 4, 5, 6]);
     assert!(log.attrs().unwrap().is_empty());
 }
 
@@ -193,7 +193,7 @@ fn handles_to_discarded_creations_stay_withdrawn(#[case] discard: fn(&File)) {
     let root = file.root();
     let mut created = root
         .create_dataset("created", |builder| {
-            builder.with_i32_data(&[1]);
+            builder.with_data::<i32>(&[1]);
         })
         .unwrap();
     let looked_up = file.dataset("created").unwrap();
@@ -201,7 +201,7 @@ fn handles_to_discarded_creations_stay_withdrawn(#[case] discard: fn(&File)) {
     root.delete("values").unwrap();
     let mut replacement = root
         .create_dataset("values", |builder| {
-            builder.with_i32_data(&[9]);
+            builder.with_data::<i32>(&[9]);
         })
         .unwrap();
 
@@ -219,17 +219,17 @@ fn handles_to_discarded_creations_stay_withdrawn(#[case] discard: fn(&File)) {
 
     let recreated = root
         .create_dataset("created", |builder| {
-            builder.with_i32_data(&[3, 4]);
+            builder.with_data::<i32>(&[3, 4]);
         })
         .unwrap();
     assert_eq!(recreated.shape().unwrap(), [2]);
     assert_withdrawn(created.shape().unwrap_err(), "created");
     file.commit().unwrap();
-    assert_eq!(recreated.read_i32().unwrap(), [3, 4]);
-    assert_withdrawn(created.read_i32().unwrap_err(), "created");
-    assert_withdrawn(looked_up.read_i32().unwrap_err(), "created");
+    assert_eq!(recreated.read::<i32>().unwrap(), [3, 4]);
+    assert_withdrawn(created.read::<i32>().unwrap_err(), "created");
+    assert_withdrawn(looked_up.read::<i32>().unwrap_err(), "created");
     assert_withdrawn(group.attrs().unwrap_err(), "created_group");
-    assert_withdrawn(replacement.read_f64().unwrap_err(), "values");
+    assert_withdrawn(replacement.read::<f64>().unwrap_err(), "values");
 }
 
 #[rstest]
@@ -244,12 +244,12 @@ fn handles_to_stored_objects_read_the_file_after_a_discard(#[case] discard: fn(&
     group.set_attr("label", AttrValue::I64(1)).unwrap();
 
     discard(&file);
-    assert_eq!(values.read_f64().unwrap(), VALUES);
+    assert_eq!(values.read::<f64>().unwrap(), VALUES);
     assert!(group.attrs().unwrap().is_empty());
 
     values.write(&[7.0, 8.0, 9.0]).unwrap();
     file.commit().unwrap();
-    assert_eq!(values.read_f64().unwrap(), [7.0, 8.0, 9.0]);
+    assert_eq!(values.read::<f64>().unwrap(), [7.0, 8.0, 9.0]);
 }
 
 #[test]
@@ -310,10 +310,10 @@ impl Fixture {
         assert_eq!(datasets, ["log", "values"]);
         assert!(file.root().attrs().unwrap().is_empty());
         let values = file.dataset("values").unwrap();
-        assert_eq!(values.read_f64().unwrap(), VALUES);
+        assert_eq!(values.read::<f64>().unwrap(), VALUES);
         assert!(values.attrs().unwrap().is_empty());
         assert_eq!(
-            file.dataset("log").unwrap().read_i32().unwrap(),
+            file.dataset("log").unwrap().read::<i32>().unwrap(),
             [1, 2, 3, 4]
         );
     }
@@ -321,13 +321,15 @@ impl Fixture {
 
 fn write_original(path: &Path) {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("values").with_f64_data(&VALUES);
+    builder.create_dataset("values").with_data::<f64>(&VALUES);
     builder
         .create_dataset("log")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_chunks(&[2])
         .with_maxshape(&[MaxExtent::unlimited()]);
-    builder.create_dataset("removed").with_i32_data(&[0; 1_024]);
+    builder
+        .create_dataset("removed")
+        .with_data::<i32>(&[0; 1_024]);
     let group = builder.create_group("group").finish();
     builder.add_group(group);
     builder.write(path).unwrap();

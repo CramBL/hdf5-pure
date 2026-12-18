@@ -158,7 +158,7 @@ fn replacing_element_data_clears_a_staged_count_error(#[case] strings: bool) {
     if strings {
         dataset.with_vlen_strings(&["é"]);
     } else {
-        dataset.with_u8_data(&[7]);
+        dataset.with_data::<u8>(&[7]);
     }
     let bytes = writer.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;

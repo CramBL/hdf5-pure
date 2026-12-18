@@ -158,7 +158,7 @@ fn large_page_commit_bounds_padding_allocations() {
     let expected = [17, 23, 41, 59];
     file.root()
         .create_dataset("numbers", |builder| {
-            builder.with_i32_data(&expected);
+            builder.with_data::<i32>(&expected);
         })
         .unwrap();
     let ((), commit) = allocation::measure("large_page_commit_padding", || {
@@ -180,7 +180,7 @@ fn large_page_commit_bounds_padding_allocations() {
     assert!(commit.peak_bytes < 128 * 1024, "{commit:?}");
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("numbers").unwrap().read_i32().unwrap(),
+        reopened.dataset("numbers").unwrap().read::<i32>().unwrap(),
         expected
     );
     assert_eq!(

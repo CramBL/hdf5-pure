@@ -90,7 +90,7 @@ fn damaged_collection_does_not_release_a_residual_groups_predecessor() {
         file.dataset("victim").unwrap().read_string().unwrap(),
         ["removed"]
     );
-    assert_eq!(file.dataset("keeper").unwrap().read_i32().unwrap(), [17]);
+    assert_eq!(file.dataset("keeper").unwrap().read::<i32>().unwrap(), [17]);
 
     file.root().delete("victim").unwrap();
     file.dataset("keeper")
@@ -109,7 +109,7 @@ fn damaged_collection_does_not_release_a_residual_groups_predecessor() {
     let raw = [31; 256];
     file.root()
         .create_dataset("added", |dataset| {
-            dataset.with_u8_data(&raw);
+            dataset.with_data::<u8>(&raw);
         })
         .unwrap();
     file.commit().unwrap();
@@ -129,13 +129,13 @@ fn damaged_collection_does_not_release_a_residual_groups_predecessor() {
     let mut datasets = file.root().datasets().unwrap();
     datasets.sort();
     assert_eq!(datasets, ["added", "damaged", "keeper"]);
-    assert_eq!(file.dataset("added").unwrap().read_u8().unwrap(), raw);
+    assert_eq!(file.dataset("added").unwrap().read::<u8>().unwrap(), raw);
     assert!(matches!(
         file.dataset("damaged").unwrap().read_string(),
         Err(Error::Format(FormatError::InvalidGlobalHeapVersion(2)))
     ));
     let keeper = file.dataset("keeper").unwrap();
-    assert_eq!(keeper.read_i32().unwrap(), [17]);
+    assert_eq!(keeper.read::<i32>().unwrap(), [17]);
     assert_eq!(keeper.attrs().unwrap()["a"], AttrValue::I64(9));
 }
 
@@ -257,7 +257,7 @@ fn append_to_partial_chunk(path: &Path, before: &[u8], original_tail: &Range<u64
     let [original]: [Range<u64>; 1] = file_space::raw_extents(&file, "keeper").try_into().unwrap();
     assert_eq!(original, tail..tail_end);
     assert_eq!(
-        file.dataset("keeper").unwrap().read_i32().unwrap(),
+        file.dataset("keeper").unwrap().read::<i32>().unwrap(),
         [17, 18]
     );
     assert_eq!(
@@ -269,7 +269,7 @@ fn append_to_partial_chunk(path: &Path, before: &[u8], original_tail: &Range<u64
     file.dataset("keeper")
         .unwrap()
         .append_staged(|append| {
-            append.append_i32(&[19]);
+            append.append::<i32>(&[19]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -303,7 +303,7 @@ fn append_followup_dataset(
     let raw = [31_u8; 16];
     file.root()
         .create_dataset("added", |dataset| {
-            dataset.with_u8_data(&raw);
+            dataset.with_data::<u8>(&raw);
         })
         .unwrap();
     file.commit().unwrap();
@@ -321,11 +321,11 @@ fn append_followup_dataset(
 
     let file = File::open(path).unwrap();
     assert_eq!(
-        file.dataset("keeper").unwrap().read_i32().unwrap(),
+        file.dataset("keeper").unwrap().read::<i32>().unwrap(),
         [17, 18, 19]
     );
-    assert_eq!(file.dataset("anchor").unwrap().read_i32().unwrap(), [23]);
-    assert_eq!(file.dataset("added").unwrap().read_u8().unwrap(), raw);
+    assert_eq!(file.dataset("anchor").unwrap().read::<i32>().unwrap(), [23]);
+    assert_eq!(file.dataset("added").unwrap().read::<u8>().unwrap(), raw);
     assert!(
         !file
             .root()
@@ -349,7 +349,7 @@ fn the_collections_of_a_deleted_object_are_reclaimed_and_reused_for_raw_data(
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     written.add_to(&mut builder, "x");
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let collections = collections(&path);
     let file = File::open_rw(&path).unwrap();
@@ -363,8 +363,11 @@ fn the_collections_of_a_deleted_object_are_reclaimed_and_reused_for_raw_data(
     file.close().unwrap();
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
-    assert_eq!(file.dataset("raw").unwrap().read_u8().unwrap(), raw);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
+    assert_eq!(file.dataset("raw").unwrap().read::<u8>().unwrap(), raw);
 }
 
 #[rstest]
@@ -438,15 +441,15 @@ fn the_collections_of_each_kind_of_reference_are_reclaimed_and_reused_for_raw_da
     file.close().unwrap();
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), kept);
-    assert_eq!(file.dataset("raw").unwrap().read_u8().unwrap(), raw);
+    assert_eq!(file.dataset("keep").unwrap().read::<u8>().unwrap(), kept);
+    assert_eq!(file.dataset("raw").unwrap().read::<u8>().unwrap(), raw);
 }
 
 #[test]
 fn deleting_a_group_reclaims_the_collections_of_its_subtree() {
     let path = temp::temp_path("reclaim_group.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let group = file.root().create_group("g").unwrap();
@@ -466,7 +469,7 @@ fn deleting_a_group_reclaims_the_collections_of_its_subtree() {
     }
     file.root()
         .create_dataset("after", |b| {
-            b.with_i32_data(&[4, 5, 6]);
+            b.with_data::<i32>(&[4, 5, 6]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -484,9 +487,12 @@ fn deleting_a_group_reclaims_the_collections_of_its_subtree() {
     }
     file.close().unwrap();
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [1, 2, 3]);
     assert_eq!(
-        file.dataset("after").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
+    assert_eq!(
+        file.dataset("after").unwrap().read::<i32>().unwrap(),
         [4, 5, 6]
     );
 }
@@ -498,7 +504,7 @@ fn a_collection_a_remaining_copy_refers_to_is_kept(#[case] same_commit: bool) {
     let path = temp::temp_path("reclaim_shared_kept.h5");
     let mut builder = FileBuilder::new();
     builder.create_dataset("a").with_vlen_strings(&STRINGS);
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let collections = collections(&path);
     let file = File::open_rw(&path).unwrap();
@@ -523,7 +529,7 @@ fn a_collection_two_deleted_datasets_share_is_reclaimed() {
     let path = temp::temp_path("reclaim_shared_deleted.h5");
     let mut builder = FileBuilder::new();
     builder.create_dataset("a").with_vlen_strings(&STRINGS);
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let collections = collections(&path);
     let file = File::open_rw(&path).unwrap();
@@ -550,7 +556,7 @@ fn a_collection_string_attributes_share_is_kept_while_one_refers_to_it(#[case] c
     builder.set_attr("kept", strings(&["alpha", "beta"]));
     builder
         .create_dataset("x")
-        .with_i32_data(&[1, 2])
+        .with_data::<i32>(&[1, 2])
         .set_attr("changed", strings(&["gamma", "delta"]));
     builder.write(&path).unwrap();
     let collections = collections(&path);
@@ -582,10 +588,10 @@ fn a_collection_the_string_attributes_of_two_deleted_datasets_share_is_reclaimed
     for (name, value) in [("x", "alpha"), ("y", "beta")] {
         builder
             .create_dataset(name)
-            .with_i32_data(&[1, 2])
+            .with_data::<i32>(&[1, 2])
             .set_attr("label", strings(&[value]));
     }
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let collections = collections(&path);
     assert_eq!(collections.len(), 1, "the attributes share one collection");
@@ -679,7 +685,7 @@ fn a_detached_group_keeps_a_deleted_groups_descendant_allocations() {
     assert_eq!(&after[range.clone()], &before[range]);
     let file = File::open(&path).unwrap();
     assert!(file.root().groups().unwrap().is_empty());
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), kept);
+    assert_eq!(file.dataset("keep").unwrap().read::<u8>().unwrap(), kept);
     file.close().unwrap();
 }
 
@@ -771,7 +777,7 @@ fn an_unreadable_chunk_of_the_deleted_dataset_keeps_every_collection() {
             "labels",
             AttrValue::VarLenStringArray(vec!["alpha".into(), "beta".into()]),
         );
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let collections = collections(&path);
     let chunk = File::open(&path)
@@ -858,7 +864,7 @@ fn a_collection_reclaimed_in_a_paged_file_is_reused_in_place_by_raw_data() {
     let path = temp::temp_path("reclaim_paged.h5");
     let mut builder = FileBuilder::new();
     builder.create_dataset("x").with_vlen_strings(&STRINGS);
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     builder.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -877,7 +883,7 @@ fn a_collection_reclaimed_in_a_paged_file_is_reused_in_place_by_raw_data() {
     assert_reclaimed(&file, collection);
     file.root()
         .create_dataset("raw", |b| {
-            b.with_u8_data(&vec![7; (collection.end - collection.start) as usize]);
+            b.with_data::<u8>(&vec![7; (collection.end - collection.start) as usize]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -900,7 +906,7 @@ impl Written {
         let dataset = builder.create_dataset(name);
         match self {
             Self::Attribute => {
-                dataset.with_i32_data(&[1, 2]).set_attr(
+                dataset.with_data::<i32>(&[1, 2]).set_attr(
                     "labels",
                     AttrValue::VarLenStringArray(vec!["alpha".into(), "beta".into()]),
                 );
@@ -1027,7 +1033,7 @@ fn assert_reused_for_raw_data(file: &File, collection: &Range<u64>) -> Vec<u8> {
     let raw = vec![7; (collection.end - collection.start) as usize];
     file.root()
         .create_dataset("raw", |b| {
-            b.with_u8_data(&raw);
+            b.with_data::<u8>(&raw);
         })
         .unwrap();
     file.commit().unwrap();

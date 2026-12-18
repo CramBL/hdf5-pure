@@ -46,13 +46,16 @@ fn replacements_preserve_reusable_storage_across_commit_and_reopen(
             .unwrap();
     }
     let expected = [vec![1.5, 2.5, 3.5], (0..37).map(f64::from).collect()].concat();
-    assert_eq!(file.dataset("d").unwrap().read_f64().unwrap(), expected);
+    assert_eq!(file.dataset("d").unwrap().read::<f64>().unwrap(), expected);
     let stats = file.reusable_space_stats().unwrap();
     assert!(stats.reusable_free_bytes() > 0);
     file.commit().unwrap();
     file.close().unwrap();
     let reopened = File::open_rw(&path).unwrap();
-    assert_eq!(reopened.dataset("d").unwrap().read_f64().unwrap(), expected);
+    assert_eq!(
+        reopened.dataset("d").unwrap().read::<f64>().unwrap(),
+        expected
+    );
     let sections = reopened.reusable_free_sections().unwrap();
     assert_eq!(
         reopened
@@ -115,12 +118,12 @@ fn buffered_flush_modes_retire_replaced_tails(#[case] owned: bool) {
         assert_retired_chunk_is_reusable(&file, &predecessor);
     }
     let expected = [vec![1.0], vec![2.0; 10], vec![3.0; 520], vec![4.0; 7]].concat();
-    assert_eq!(dataset.read_f64().unwrap(), expected);
+    assert_eq!(dataset.read::<f64>().unwrap(), expected);
     drop(dataset);
     file.commit().unwrap();
     file.close().unwrap();
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_f64().unwrap(), expected);
+    assert_eq!(file.dataset("d").unwrap().read::<f64>().unwrap(), expected);
 }
 
 #[test]
@@ -139,7 +142,7 @@ fn page_buffered_replacements_survive_sync_and_reopen() {
         dataset.append(&[f64::from(value)]).unwrap();
     }
     let expected = (1..130).map(f64::from).collect::<Vec<_>>();
-    assert_eq!(dataset.read_f64().unwrap(), expected);
+    assert_eq!(dataset.read::<f64>().unwrap(), expected);
     let eof = file.reusable_space_stats().unwrap().logical_size();
     dataset.append(&[130.0]).unwrap();
     assert_eq!(file.reusable_space_stats().unwrap().logical_size(), eof);
@@ -149,7 +152,7 @@ fn page_buffered_replacements_survive_sync_and_reopen() {
     file.close().unwrap();
     let file = File::open_rw(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_f64().unwrap(),
+        file.dataset("d").unwrap().read::<f64>().unwrap(),
         (1..131).map(f64::from).collect::<Vec<_>>()
     );
     assert!(file.reusable_space_stats().unwrap().reusable_free_bytes() > 0);
@@ -229,7 +232,7 @@ fn retained_after_deletion(path: &Path, flushes: usize, entry: EntryPoint) -> u6
             }
         }
     }
-    assert_eq!(dataset.read_f64().unwrap(), vec![0.0; flushes * 64]);
+    assert_eq!(dataset.read::<f64>().unwrap(), vec![0.0; flushes * 64]);
     drop(dataset);
     file.root().delete("d").unwrap();
     file.commit().unwrap();
@@ -266,7 +269,7 @@ fn create(path: &Path, strategy: FileSpaceStrategy, encoding: Encoding, values: 
     }));
     let dataset = builder.create_dataset("d");
     dataset
-        .with_f64_data(values)
+        .with_data::<f64>(values)
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_create_properties(
             DatasetCreateProperties::new()

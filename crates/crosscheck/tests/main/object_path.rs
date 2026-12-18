@@ -54,9 +54,16 @@ fn both_libraries_resolve_every_spelling_of_a_path_to_one_dataset(#[case] spelli
     assert_eq!(c_read, vec![1], "the C library read {spelling:?}");
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset(spelling).unwrap().read_i32().unwrap(), c_read);
     assert_eq!(
-        file.root().dataset(spelling).unwrap().read_i32().unwrap(),
+        file.dataset(spelling).unwrap().read::<i32>().unwrap(),
+        c_read
+    );
+    assert_eq!(
+        file.root()
+            .dataset(spelling)
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         c_read
     );
 }
@@ -90,7 +97,7 @@ fn both_libraries_walk_a_path_opened_on_a_group_from_the_same_place(
             .unwrap()
             .dataset(spelling)
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         c_read
     );
@@ -139,9 +146,16 @@ fn both_libraries_read_two_dots_as_an_ordinary_link_name() {
     );
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("a/../b").unwrap().read_i32().unwrap(), vec![3]);
     assert_eq!(
-        file.root().dataset("a/../b").unwrap().read_i32().unwrap(),
+        file.dataset("a/../b").unwrap().read::<i32>().unwrap(),
+        vec![3]
+    );
+    assert_eq!(
+        file.root()
+            .dataset("a/../b")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         vec![3]
     );
 }

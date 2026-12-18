@@ -82,7 +82,7 @@ fn failed_batch_restores_every_staged_operation() {
             .unwrap()
             .dataset("retained")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![8]
     );
@@ -210,19 +210,19 @@ fn open_session(path: &Path) -> WriteEngine {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("appendable")
-        .with_i32_data(&[1])
+        .with_data::<i32>(&[1])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[1]);
-    builder.create_dataset("overwritten").with_i32_data(&[1]);
-    builder.create_dataset("attributed").with_i32_data(&[1]);
-    builder.create_dataset("deleted").with_i32_data(&[1]);
+    builder.create_dataset("overwritten").with_data::<i32>(&[1]);
+    builder.create_dataset("attributed").with_data::<i32>(&[1]);
+    builder.create_dataset("deleted").with_data::<i32>(&[1]);
     builder.write(path).unwrap();
     WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap()
 }
 
 fn source_file(path: &Path) -> File {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("source").with_i32_data(&[4]);
+    builder.create_dataset("source").with_data::<i32>(&[4]);
     builder.write(path).unwrap();
     File::open(path).unwrap()
 }
@@ -232,7 +232,7 @@ impl WriteEngine {
         self.stage_created_dataset(&ObjectPathBuf::parse("created"), dataset(&[7]))?;
         self.stage_dataset_write(&ObjectPathBuf::parse("overwritten"), dataset(&[2]))?;
         let mut append = AppendBuilder::new();
-        append.append_i32(&[3]);
+        append.append::<i32>(&[3]);
         self.stage_dataset_append(&ObjectPathBuf::parse("appendable"), append)?;
         self.create_group(&ObjectPathBuf::parse("group"))?;
         self.set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I32(5))?;
@@ -257,27 +257,30 @@ impl WriteEngine {
 
 fn dataset(values: &[i32]) -> DatasetBuilder {
     let mut builder = DatasetBuilder::new("");
-    builder.with_i32_data(values);
+    builder.with_data::<i32>(values);
     builder
 }
 
 fn assert_contents(path: &Path) {
     let file = File::open(path).unwrap();
     assert_eq!(
-        file.dataset("created").unwrap().read_i32().unwrap(),
+        file.dataset("created").unwrap().read::<i32>().unwrap(),
         vec![7]
     );
     assert_eq!(
-        file.dataset("overwritten").unwrap().read_i32().unwrap(),
+        file.dataset("overwritten").unwrap().read::<i32>().unwrap(),
         vec![2]
     );
     assert_eq!(
-        file.dataset("appendable").unwrap().read_i32().unwrap(),
+        file.dataset("appendable").unwrap().read::<i32>().unwrap(),
         vec![1, 3]
     );
-    assert_eq!(file.dataset("copied").unwrap().read_i32().unwrap(), vec![1]);
     assert_eq!(
-        file.dataset("foreign").unwrap().read_i32().unwrap(),
+        file.dataset("copied").unwrap().read::<i32>().unwrap(),
+        vec![1]
+    );
+    assert_eq!(
+        file.dataset("foreign").unwrap().read::<i32>().unwrap(),
         vec![4]
     );
     assert!(file.group("group").unwrap().datasets().unwrap().is_empty());

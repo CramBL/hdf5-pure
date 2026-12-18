@@ -80,7 +80,7 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
                 values.datatype().unwrap(),
                 Datatype::FixedPoint(FixedPointType::new(4, byte_order, true, 0, 32).unwrap())
             );
-            assert_eq!(values.read_i32().unwrap(), [10, 20, 30]);
+            assert_eq!(values.read::<i32>().unwrap(), [10, 20, 30]);
             assert!(values.attrs().unwrap().is_empty());
             assert_contiguous(&values.layout().unwrap(), 12);
             let temps = file.dataset("group2/temps").unwrap();
@@ -89,7 +89,7 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
                 temps.datatype().unwrap(),
                 Datatype::FloatingPoint(FloatingPointType::ieee754_binary32(byte_order))
             );
-            assert_eq!(temps.read_f32().unwrap(), [98.6, 37.0]);
+            assert_eq!(temps.read::<f32>().unwrap(), [98.6, 37.0]);
             assert!(temps.attrs().unwrap().is_empty());
             assert_contiguous(&temps.layout().unwrap(), 8);
         }
@@ -272,7 +272,7 @@ fn assert_f64(file: &File, path: &str, expected: &[f64], byte_order: DatatypeByt
         dataset.datatype().unwrap(),
         Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(byte_order))
     );
-    assert_eq!(dataset.read_f64().unwrap(), expected);
+    assert_eq!(dataset.read::<f64>().unwrap(), expected);
     assert!(dataset.attrs().unwrap().is_empty());
     assert_contiguous(&dataset.layout().unwrap(), expected.len() as u64 * 8);
 }

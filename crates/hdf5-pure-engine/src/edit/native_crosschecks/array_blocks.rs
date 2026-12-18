@@ -49,7 +49,7 @@ fn staged_appends_keep_native_array_blocks_in_metadata_pages(
         file.dataset("d")
             .unwrap()
             .append_staged(|append| {
-                append.append_u8(&ownership_append::payload(0x3cb6_7710 + cycle));
+                append.append::<u8>(&ownership_append::payload(0x3cb6_7710 + cycle));
             })
             .unwrap();
         file.commit().unwrap();
@@ -87,7 +87,7 @@ fn immediate_first_writes_keep_native_array_blocks_in_metadata_pages(
             .unwrap();
     let mut target = file.dataset("d").unwrap();
     target.append(&[0_i32, 1, 2]).unwrap();
-    assert_eq!(target.read_i32().unwrap(), [0, 1, 2]);
+    assert_eq!(target.read::<i32>().unwrap(), [0, 1, 2]);
     drop(target);
     file.close().unwrap();
     let engine = test_util::open_engine(&path);
@@ -158,7 +158,7 @@ fn immediate_growth_keeps_complete_native_index_blocks_in_metadata_pages(
             .unwrap();
     let mut target = pure.dataset("d").unwrap();
     target.append(&expected[4..]).unwrap();
-    assert_eq!(target.read_i32().unwrap(), expected);
+    assert_eq!(target.read::<i32>().unwrap(), expected);
     drop(target);
     pure.close().unwrap();
     let engine = test_util::open_engine(&path);
@@ -265,12 +265,12 @@ fn staged_first_writes_preserve_native_deferred_array_values(
     file.dataset("d")
         .unwrap()
         .append_staged(|append| {
-            append.append_i32(&expected);
+            append.append::<i32>(&expected);
         })
         .unwrap();
     file.commit().unwrap();
     let header = file.dataset("d").unwrap().header_address().unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), expected);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), expected);
     file.close().unwrap();
     let engine = test_util::open_engine(&path);
     engine.assert_array_metadata_pages(header);
@@ -315,12 +315,12 @@ fn contiguous_creation_preserves_native_values_and_physical_records(
     if matches!(creation, Creation::Pending) {
         dataset
             .append_staged(|append| {
-                append.append_i32(&[5, 6, 7, 8]);
+                append.append::<i32>(&[5, 6, 7, 8]);
             })
             .unwrap();
     }
     pure.commit().unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), creation.expected());
+    assert_eq!(dataset.read::<i32>().unwrap(), creation.expected());
     let mut coordinates: Vec<_> = dataset
         .chunks()
         .unwrap()
@@ -361,7 +361,7 @@ fn contiguous_creation_preserves_native_values_and_physical_records(
     native_chunks.sort_unstable();
     assert_eq!(chunks, native_chunks);
     assert_eq!(
-        pure.dataset("d").unwrap().read_i32().unwrap(),
+        pure.dataset("d").unwrap().read::<i32>().unwrap(),
         creation.expected()
     );
     pure.close().unwrap();
@@ -398,13 +398,13 @@ fn staged_creations_keep_native_array_blocks_in_metadata_pages(
     if matches!(creation, Creation::Pending) {
         dataset
             .append_staged(|builder| {
-                builder.append_i32(&[5, 6, 7, 8]);
+                builder.append::<i32>(&[5, 6, 7, 8]);
             })
             .unwrap();
     }
     file.commit().unwrap();
     let header = dataset.header_address().unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), creation.expected());
+    assert_eq!(dataset.read::<i32>().unwrap(), creation.expected());
     drop(dataset);
     file.close().unwrap();
     let engine = test_util::open_engine(&path);
@@ -482,7 +482,7 @@ fn native_written_rotated_arrays_preserve_values_and_physical_records(#[case] ma
     native.close().unwrap();
     let pure = File::open(&path).unwrap();
     assert_eq!(
-        pure.dataset("d").unwrap().read_i32().unwrap(),
+        pure.dataset("d").unwrap().read::<i32>().unwrap(),
         [11, 12, 13, 14]
     );
     let chunks = pure.dataset("d").unwrap().chunks().unwrap();
@@ -551,7 +551,7 @@ fn copied_and_replaced_native_arrays_use_complete_metadata_blocks(
     let reader = File::open(input_path).unwrap();
     let input_records = reader.dataset(name).unwrap().chunks().unwrap();
     assert_eq!(
-        reader.dataset(name).unwrap().read_i32().unwrap(),
+        reader.dataset(name).unwrap().read::<i32>().unwrap(),
         geometry.initial_values()
     );
     reader.close().unwrap();
@@ -588,7 +588,7 @@ fn copied_and_replaced_native_arrays_use_complete_metadata_blocks(
             .unwrap()
             .write_staged(|builder| {
                 builder
-                    .with_i32_data(&expected)
+                    .with_data::<i32>(&expected)
                     .with_shape(&geometry.shape());
             })
             .unwrap(),
@@ -596,7 +596,7 @@ fn copied_and_replaced_native_arrays_use_complete_metadata_blocks(
     file.commit().unwrap();
     let dataset = file.dataset("d").unwrap();
     let header = dataset.header_address().unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     let records = dataset.chunks().unwrap();
     for record in &records {
         assert!(

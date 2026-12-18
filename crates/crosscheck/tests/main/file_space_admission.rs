@@ -37,7 +37,7 @@ fn seeded_chunk_deletion_preserves_publication_reopen_and_reuse(
     .unwrap();
     file.root()
         .create_dataset("replacement", |builder| {
-            builder.with_u8_data(&values);
+            builder.with_data::<u8>(&values);
         })
         .unwrap();
     file.commit().unwrap();
@@ -48,7 +48,7 @@ fn seeded_chunk_deletion_preserves_publication_reopen_and_reuse(
         ]);
     assert!(allocated.difference(&result.free).is_empty());
     assert_eq!(
-        file.dataset("replacement").unwrap().read_u8().unwrap(),
+        file.dataset("replacement").unwrap().read::<u8>().unwrap(),
         values
     );
     file.close().unwrap();

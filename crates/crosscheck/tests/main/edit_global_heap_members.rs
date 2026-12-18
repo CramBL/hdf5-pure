@@ -74,7 +74,10 @@ fn native_attribute_removal_compacts_the_shared_parent(#[case] tail: Tail) {
         attrs["third"],
         AttrValue::VarLenAsciiString(retained.clone())
     );
-    assert_eq!(pure.dataset("data").unwrap().read_i32().unwrap(), NUMBERS);
+    assert_eq!(
+        pure.dataset("data").unwrap().read::<i32>().unwrap(),
+        NUMBERS
+    );
     pure.close().unwrap();
     let native = file::libhdf5_open(&path);
     assert_eq!(native.attr_names().unwrap(), ["third"]);
@@ -181,7 +184,7 @@ fn native_readers_resolve_sparse_members_after_compaction() {
     let pure = File::open(&path).unwrap();
     assert_eq!(pure.dataset("keep").unwrap().read_string().unwrap(), KEPT);
     let data = pure.dataset("data").unwrap();
-    assert_eq!(data.read_i32().unwrap(), NUMBERS);
+    assert_eq!(data.read::<i32>().unwrap(), NUMBERS);
     assert!(data.attrs().unwrap().is_empty());
     drop(data);
     pure.close().unwrap();
@@ -375,7 +378,7 @@ fn distinct_heap_members_remain_reclaimable_after_partial_edit_and_reopen(
     let pure = open();
     pure.root()
         .create_dataset("reuse", |dataset| {
-            dataset.with_u8_data(&payload);
+            dataset.with_data::<u8>(&payload);
         })
         .unwrap();
     pure.commit().unwrap();
@@ -470,7 +473,7 @@ fn assert_lifecycle_values(path: &Path, expected: &[(&str, &str)], reused: Optio
     assert!(settings.persist());
     assert_eq!(settings.threshold(), 1);
     assert_eq!(
-        pure.dataset("data").unwrap().read_i32().unwrap(),
+        pure.dataset("data").unwrap().read::<i32>().unwrap(),
         [7, 11, 13, 17]
     );
     assert_eq!(
@@ -485,7 +488,10 @@ fn assert_lifecycle_values(path: &Path, expected: &[(&str, &str)], reused: Optio
             .collect()
     );
     if let Some(payload) = reused {
-        assert_eq!(pure.dataset("reuse").unwrap().read_u8().unwrap(), payload);
+        assert_eq!(
+            pure.dataset("reuse").unwrap().read::<u8>().unwrap(),
+            payload
+        );
     }
     drop(pure);
     let native = file::libhdf5_open(path);

@@ -22,7 +22,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
             .with_threshold(threshold),
     );
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
-    builder.create_dataset("values").with_i32_data(&[17; 16]);
+    builder.create_dataset("values").with_data::<i32>(&[17; 16]);
     builder.write(&path).unwrap();
     let file = File::open(&path).unwrap();
     let free = file.persisted_free_sections().unwrap().unwrap();
@@ -42,7 +42,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
     assert_eq!(reusable.section_count() > 0, has_manager);
     file.root()
         .create_dataset("added", |builder| {
-            builder.with_i32_data(&[23; 16]);
+            builder.with_data::<i32>(&[23; 16]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -60,18 +60,24 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
     let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("third", |builder| {
-            builder.with_i32_data(&[29; 16]);
+            builder.with_data::<i32>(&[29; 16]);
         })
         .unwrap();
     file.commit().unwrap();
     file.close().unwrap();
     let file = File::open_rw(&path).unwrap();
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         [17; 16]
     );
-    assert_eq!(file.dataset("added").unwrap().read_i32().unwrap(), [23; 16]);
-    assert_eq!(file.dataset("third").unwrap().read_i32().unwrap(), [29; 16]);
+    assert_eq!(
+        file.dataset("added").unwrap().read::<i32>().unwrap(),
+        [23; 16]
+    );
+    assert_eq!(
+        file.dataset("third").unwrap().read::<i32>().unwrap(),
+        [29; 16]
+    );
     let after = reader_test_util::ownership(&file).unwrap();
     assert_eq!(after.physical_size, after.logical_size);
     assert_eq!(after.trailing_slack_space, []);
@@ -92,7 +98,7 @@ fn staged_aggr_allocations_reuse_session_windows(
     let original_end = reader_test_util::ownership(&file).unwrap().logical_size;
     file.root()
         .create_dataset("first", |builder| {
-            builder.with_i32_data(&[23; 16]);
+            builder.with_data::<i32>(&[23; 16]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -121,7 +127,7 @@ fn staged_aggr_allocations_reuse_session_windows(
     let before_second = reader_test_util::ownership(&file).unwrap().logical_size;
     file.root()
         .create_dataset("second", |builder| {
-            builder.with_i32_data(&[29; 16]);
+            builder.with_data::<i32>(&[29; 16]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -137,9 +143,12 @@ fn staged_aggr_allocations_reuse_session_windows(
     }
     file.close().unwrap();
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("first").unwrap().read_i32().unwrap(), [23; 16]);
     assert_eq!(
-        file.dataset("second").unwrap().read_i32().unwrap(),
+        file.dataset("first").unwrap().read::<i32>().unwrap(),
+        [23; 16]
+    );
+    assert_eq!(
+        file.dataset("second").unwrap().read::<i32>().unwrap(),
         [29; 16]
     );
     assert_eq!(file.persisted_free_sections().unwrap(), None);

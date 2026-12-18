@@ -277,7 +277,7 @@ fn try_decode_enum_instance(
     let Ok(tag_ds) = group.dataset("EnumerationInstanceTag") else {
         return Ok(None);
     };
-    let tag = tag_ds.read_u32().map_err(MatError::Hdf5)?;
+    let tag = tag_ds.read::<u32>().map_err(MatError::Hdf5)?;
     if tag.first() != Some(&MCOS_MAGIC_NUMBER) {
         return Ok(None);
     }
@@ -329,7 +329,7 @@ fn enum_dataset(group: &Group, field: &str) -> Result<Dataset, MatError> {
 fn read_enum_scalar_u32(group: &Group, field: &str) -> Result<u32, MatError> {
     let ds = enum_dataset(group, field)?;
     Ok(ds
-        .read_u32()
+        .read::<u32>()
         .map_err(MatError::Hdf5)?
         .first()
         .copied()
@@ -338,7 +338,7 @@ fn read_enum_scalar_u32(group: &Group, field: &str) -> Result<u32, MatError> {
 
 fn read_enum_u32_vec(group: &Group, field: &str) -> Result<Vec<u32>, MatError> {
     enum_dataset(group, field)?
-        .read_u32()
+        .read::<u32>()
         .map_err(MatError::Hdf5)
 }
 
@@ -423,7 +423,7 @@ fn read_dataset(
         && datatype.numeric_kind() == Some(NumericKind::U32)
         && let Some(mcos) = mcos
     {
-        let raw = ds.read_u32().map_err(MatError::Hdf5)?;
+        let raw = ds.read::<u32>().map_err(MatError::Hdf5)?;
         if let Ok(meta) = mcos_reader::parse_opaque_metadata(&raw)
             && !meta.object_ids.is_empty()
         {
@@ -454,7 +454,7 @@ fn read_dataset(
 
     match class {
         MatClass::Char => {
-            let units = ds.read_u16().map_err(MatError::Hdf5)?;
+            let units = ds.read::<u16>().map_err(MatError::Hdf5)?;
             Ok(MatValue::String(utf16::decode_utf16(&units)?))
         }
         MatClass::Logical => read_numeric(ds, &shape, class),
@@ -535,7 +535,7 @@ fn decode_opaque(
         return mcos.decode_string(ds);
     }
 
-    let meta = ds.read_u32().map_err(MatError::Hdf5)?;
+    let meta = ds.read::<u32>().map_err(MatError::Hdf5)?;
     let parsed = mcos_reader::parse_opaque_metadata(&meta)?;
     if parsed.object_ids.is_empty() {
         let class_name = mcos.class_name(parsed.class_id).unwrap_or(class);
@@ -812,18 +812,18 @@ fn checked_element_count(a: usize, b: usize, shape: &[u64]) -> Result<usize, Mat
 
 fn read_all_elements(ds: &Dataset, class: MatClass) -> Result<NumVec, MatError> {
     Ok(match class {
-        MatClass::Double => NumVec::F64(ds.read_f64().map_err(MatError::Hdf5)?),
-        MatClass::Single => NumVec::F32(ds.read_f32().map_err(MatError::Hdf5)?),
-        MatClass::Int8 => NumVec::I8(ds.read_i8().map_err(MatError::Hdf5)?),
-        MatClass::Int16 => NumVec::I16(ds.read_i16().map_err(MatError::Hdf5)?),
-        MatClass::Int32 => NumVec::I32(ds.read_i32().map_err(MatError::Hdf5)?),
-        MatClass::Int64 => NumVec::I64(ds.read_i64().map_err(MatError::Hdf5)?),
-        MatClass::UInt8 => NumVec::U8(ds.read_u8().map_err(MatError::Hdf5)?),
-        MatClass::UInt16 => NumVec::U16(ds.read_u16().map_err(MatError::Hdf5)?),
-        MatClass::UInt32 => NumVec::U32(ds.read_u32().map_err(MatError::Hdf5)?),
-        MatClass::UInt64 => NumVec::U64(ds.read_u64().map_err(MatError::Hdf5)?),
+        MatClass::Double => NumVec::F64(ds.read::<f64>().map_err(MatError::Hdf5)?),
+        MatClass::Single => NumVec::F32(ds.read::<f32>().map_err(MatError::Hdf5)?),
+        MatClass::Int8 => NumVec::I8(ds.read::<i8>().map_err(MatError::Hdf5)?),
+        MatClass::Int16 => NumVec::I16(ds.read::<i16>().map_err(MatError::Hdf5)?),
+        MatClass::Int32 => NumVec::I32(ds.read::<i32>().map_err(MatError::Hdf5)?),
+        MatClass::Int64 => NumVec::I64(ds.read::<i64>().map_err(MatError::Hdf5)?),
+        MatClass::UInt8 => NumVec::U8(ds.read::<u8>().map_err(MatError::Hdf5)?),
+        MatClass::UInt16 => NumVec::U16(ds.read::<u16>().map_err(MatError::Hdf5)?),
+        MatClass::UInt32 => NumVec::U32(ds.read::<u32>().map_err(MatError::Hdf5)?),
+        MatClass::UInt64 => NumVec::U64(ds.read::<u64>().map_err(MatError::Hdf5)?),
         MatClass::Logical => {
-            let bytes = ds.read_u8().map_err(MatError::Hdf5)?;
+            let bytes = ds.read::<u8>().map_err(MatError::Hdf5)?;
             NumVec::Bool(bytes.into_iter().map(|b| b != 0).collect())
         }
         MatClass::Cell | MatClass::Char | MatClass::Struct => {
@@ -836,77 +836,77 @@ fn read_scalar(ds: &Dataset, class: MatClass) -> Result<ScalarNum, MatError> {
     let missing = || MatError::Custom(String::from("single-element dataset had no element"));
     Ok(match class {
         MatClass::Double => ScalarNum::F64(
-            ds.read_f64()
+            ds.read::<f64>()
                 .map_err(MatError::Hdf5)?
                 .into_iter()
                 .next()
                 .ok_or_else(missing)?,
         ),
         MatClass::Single => ScalarNum::F32(
-            ds.read_f32()
+            ds.read::<f32>()
                 .map_err(MatError::Hdf5)?
                 .into_iter()
                 .next()
                 .ok_or_else(missing)?,
         ),
         MatClass::Int8 => ScalarNum::I8(
-            ds.read_i8()
+            ds.read::<i8>()
                 .map_err(MatError::Hdf5)?
                 .into_iter()
                 .next()
                 .ok_or_else(missing)?,
         ),
         MatClass::Int16 => ScalarNum::I16(
-            ds.read_i16()
+            ds.read::<i16>()
                 .map_err(MatError::Hdf5)?
                 .into_iter()
                 .next()
                 .ok_or_else(missing)?,
         ),
         MatClass::Int32 => ScalarNum::I32(
-            ds.read_i32()
+            ds.read::<i32>()
                 .map_err(MatError::Hdf5)?
                 .into_iter()
                 .next()
                 .ok_or_else(missing)?,
         ),
         MatClass::Int64 => ScalarNum::I64(
-            ds.read_i64()
+            ds.read::<i64>()
                 .map_err(MatError::Hdf5)?
                 .into_iter()
                 .next()
                 .ok_or_else(missing)?,
         ),
         MatClass::UInt8 => ScalarNum::U8(
-            ds.read_u8()
+            ds.read::<u8>()
                 .map_err(MatError::Hdf5)?
                 .into_iter()
                 .next()
                 .ok_or_else(missing)?,
         ),
         MatClass::UInt16 => ScalarNum::U16(
-            ds.read_u16()
+            ds.read::<u16>()
                 .map_err(MatError::Hdf5)?
                 .into_iter()
                 .next()
                 .ok_or_else(missing)?,
         ),
         MatClass::UInt32 => ScalarNum::U32(
-            ds.read_u32()
+            ds.read::<u32>()
                 .map_err(MatError::Hdf5)?
                 .into_iter()
                 .next()
                 .ok_or_else(missing)?,
         ),
         MatClass::UInt64 => ScalarNum::U64(
-            ds.read_u64()
+            ds.read::<u64>()
                 .map_err(MatError::Hdf5)?
                 .into_iter()
                 .next()
                 .ok_or_else(missing)?,
         ),
         MatClass::Logical => ScalarNum::Bool(
-            ds.read_u8()
+            ds.read::<u8>()
                 .map_err(MatError::Hdf5)?
                 .into_iter()
                 .next()

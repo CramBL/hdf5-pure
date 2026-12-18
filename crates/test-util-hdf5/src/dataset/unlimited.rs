@@ -43,13 +43,13 @@ impl AppendRefusalFixture {
             Self::Contiguous => {
                 builder
                     .create_dataset("d")
-                    .with_i32_data(&[1, 2, 3])
+                    .with_data::<i32>(&[1, 2, 3])
                     .with_shape(&[3]);
             }
             Self::FixedChunked => {
                 builder
                     .create_dataset("d")
-                    .with_i32_data(&(0..6).collect::<Vec<_>>())
+                    .with_data::<i32>(&(0..6).collect::<Vec<_>>())
                     .with_shape(&[6])
                     .with_maxshape(&[MaxExtent::fixed(100).unwrap()])
                     .with_chunks(&[3]);
@@ -57,7 +57,7 @@ impl AppendRefusalFixture {
             Self::Rank2 => {
                 builder
                     .create_dataset("d")
-                    .with_i32_data(&(0..12).collect::<Vec<_>>())
+                    .with_data::<i32>(&(0..12).collect::<Vec<_>>())
                     .with_shape(&[3, 4])
                     .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(4).unwrap()])
                     .with_chunks(&[1, 4]);

@@ -11,7 +11,7 @@ fn round_trip(cases: &[(&str, AttrValue)]) -> BTreeMap<String, AttrValue> {
     for (name, value) in cases {
         builder.set_attr(name, value.clone());
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     let bytes = builder.finish().unwrap();
     File::from_bytes(bytes).unwrap().root().attrs().unwrap()
 }

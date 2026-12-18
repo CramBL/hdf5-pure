@@ -35,7 +35,7 @@ fn chunked_public_copy_bounds_header_allocations(
     let mut source_builder = builder(widths);
     source_builder
         .create_dataset("values")
-        .with_u32_data(&[1, 2])
+        .with_data::<u32>(&[1, 2])
         .with_chunks(&[1])
         .set_attr("padding", AttrValue::String(attribute.clone()));
     source_builder.write(&source_path).unwrap();
@@ -253,7 +253,7 @@ fn assert_values(file: &File, name: &str, attribute: &str) {
             partial_edge_filtering: hdf5_pure::PartialEdgeFiltering::Apply,
         }
     );
-    assert_eq!(dataset.read_u32().unwrap(), [1, 2]);
+    assert_eq!(dataset.read::<u32>().unwrap(), [1, 2]);
     let attributes = dataset.attrs().unwrap();
     assert_eq!(attributes.len(), 1);
     assert_eq!(attributes["padding"], AttrValue::String(attribute.into()));

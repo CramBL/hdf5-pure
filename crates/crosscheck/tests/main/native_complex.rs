@@ -80,7 +80,7 @@ fn native_complex_editing_applies_ceilings_to_native_datatypes(
         assert_eq!(std::fs::read(&path).unwrap(), original);
         file.root()
             .create_dataset("plain", |builder| {
-                builder.with_i32_data(&[7]);
+                builder.with_data::<i32>(&[7]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -312,7 +312,7 @@ fn native_complex_preserves_native_dataset_and_attribute_values(
         );
         if matches!(shape, FixedShape::Native) {
             assert_eq!(datatype.numeric_kind(), None);
-            let error = dataset.read_f64().unwrap_err();
+            let error = dataset.read::<f64>().unwrap_err();
             let Error::Format(FormatError::TypeMismatch { expected, actual }) = &error else {
                 panic!("{error:?}");
             };

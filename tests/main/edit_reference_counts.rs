@@ -65,9 +65,15 @@ fn public_commits_retire_only_zero_count_allocations(
         }));
     }
     if removed == 1 {
-        assert_eq!(file.dataset("b").unwrap().read_i32().unwrap(), [7; 1_024]);
+        assert_eq!(
+            file.dataset("b").unwrap().read::<i32>().unwrap(),
+            [7; 1_024]
+        );
     }
-    assert_eq!(file.dataset("survivor").unwrap().read_i32().unwrap(), [11]);
+    assert_eq!(
+        file.dataset("survivor").unwrap().read::<i32>().unwrap(),
+        [11]
+    );
     file.close().unwrap();
     if !retired {
         let after = std::fs::read(&path).unwrap();
@@ -107,8 +113,14 @@ fn public_count_contradictions_preserve_bytes_and_discard_the_batch(#[case] orig
     );
     assert!(!file.has_staged_edits());
     assert_eq!(file.reusable_free_sections().unwrap(), free);
-    assert_eq!(file.dataset("a").unwrap().read_i32().unwrap(), [7; 1_024]);
-    assert_eq!(file.dataset("b").unwrap().read_i32().unwrap(), [7; 1_024]);
+    assert_eq!(
+        file.dataset("a").unwrap().read::<i32>().unwrap(),
+        [7; 1_024]
+    );
+    assert_eq!(
+        file.dataset("b").unwrap().read::<i32>().unwrap(),
+        [7; 1_024]
+    );
     drop(file);
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
@@ -165,7 +177,10 @@ fn committed_type_copies_check_original_links_before_final_net_counts(
         file.root().named_datatype_references("type").unwrap(),
         original
     );
-    assert_eq!(file.dataset("source").unwrap().read_f64().unwrap(), [17.0]);
+    assert_eq!(
+        file.dataset("source").unwrap().read::<f64>().unwrap(),
+        [17.0]
+    );
 
     file.copy("source", "copy").unwrap();
     if !matches!(boundary, CopyCountBoundary::Overflow) {
@@ -239,9 +254,12 @@ fn committed_type_copies_check_original_links_before_final_net_counts(
         (false, CopyCountRoute::Captured) => &["heap", "source"],
     };
     assert_eq!(names, expected);
-    assert_eq!(file.dataset("source").unwrap().read_f64().unwrap(), [17.0]);
+    assert_eq!(
+        file.dataset("source").unwrap().read::<f64>().unwrap(),
+        [17.0]
+    );
     if committed {
-        assert_eq!(file.dataset("copy").unwrap().read_f64().unwrap(), [17.0]);
+        assert_eq!(file.dataset("copy").unwrap().read::<f64>().unwrap(), [17.0]);
     }
     if parent.is_some() {
         let heap = file.dataset("heap").unwrap();
@@ -315,7 +333,7 @@ fn public_commits_project_root_counts_and_update_retained_type_users_together() 
     names.sort();
     assert_eq!(names, ["copy", "source"]);
     for name in ["copy", "source"] {
-        assert_eq!(file.dataset(name).unwrap().read_f64().unwrap(), [17.0]);
+        assert_eq!(file.dataset(name).unwrap().read::<f64>().unwrap(), [17.0]);
     }
     file.close().unwrap();
 }
@@ -394,7 +412,10 @@ fn unlinking_retained_objects_preserves_their_allocations_and_heap_roots(
             "{sections:?}"
         );
     }
-    assert_eq!(file.dataset("survivor").unwrap().read_i32().unwrap(), [11]);
+    assert_eq!(
+        file.dataset("survivor").unwrap().read::<i32>().unwrap(),
+        [11]
+    );
     file.close().unwrap();
     let after = std::fs::read(&path).unwrap();
     for extent in [collection..heap_end, header..header_end] {
@@ -406,7 +427,10 @@ fn unlinking_retained_objects_preserves_their_allocations_and_heap_roots(
     assert_eq!(file.root().datasets().unwrap(), ["survivor"]);
     assert!(file.root().groups().unwrap().is_empty());
     assert!(file.root().named_datatypes().unwrap().is_empty());
-    assert_eq!(file.dataset("survivor").unwrap().read_i32().unwrap(), [11]);
+    assert_eq!(
+        file.dataset("survivor").unwrap().read::<i32>().unwrap(),
+        [11]
+    );
     file.close().unwrap();
 }
 

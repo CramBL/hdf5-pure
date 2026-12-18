@@ -23,7 +23,7 @@ fn compact_groups_reject_duplicate_link_names(
                 for index in 0..extra_siblings {
                     group
                         .create_dataset(&format!("sibling_{index}"))
-                        .with_i32_data(&[i32::try_from(index).unwrap()]);
+                        .with_data::<i32>(&[i32::try_from(index).unwrap()]);
                 }
                 kind.stage_group(group, duplicate);
                 Ok(())
@@ -33,7 +33,7 @@ fn compact_groups_reject_duplicate_link_names(
         for index in 0..extra_siblings {
             builder
                 .create_dataset(&format!("sibling_{index}"))
-                .with_i32_data(&[i32::try_from(index).unwrap()]);
+                .with_data::<i32>(&[i32::try_from(index).unwrap()]);
         }
         kind.stage_root(&mut builder, duplicate);
     }
@@ -51,13 +51,15 @@ fn compact_groups_allow_distinct_link_names_and_attribute_replacement() {
     builder.set_attr("version", AttrValue::I32(1));
     builder.set_attr("version", AttrValue::I32(2));
     builder.commit_datatype("shared_t", Datatype::i32());
-    builder.create_dataset("shared_name").with_i32_data(&[10]);
+    builder
+        .create_dataset("shared_name")
+        .with_data::<i32>(&[10]);
     builder
         .create_group_with("nested", |group| {
             group.set_attr("tag", AttrValue::String(String::from("first")));
             group.set_attr("tag", AttrValue::String(String::from("second")));
             group.commit_datatype("shared_t", Datatype::f64());
-            group.create_dataset("shared_name").with_i32_data(&[20]);
+            group.create_dataset("shared_name").with_data::<i32>(&[20]);
             group.create_group_with("leaf", |_| Ok(()))?;
             Ok(())
         })
@@ -73,7 +75,7 @@ fn compact_groups_allow_distinct_link_names_and_attribute_replacement() {
     assert_eq!(file.root().groups().unwrap(), vec!["nested"]);
     assert_eq!(file.root().named_datatypes().unwrap(), vec!["shared_t"]);
     assert_eq!(
-        file.dataset("shared_name").unwrap().read_i32().unwrap(),
+        file.dataset("shared_name").unwrap().read::<i32>().unwrap(),
         vec![10]
     );
     assert_eq!(
@@ -90,7 +92,11 @@ fn compact_groups_allow_distinct_link_names_and_attribute_replacement() {
     assert_eq!(nested.groups().unwrap(), vec!["leaf"]);
     assert_eq!(nested.named_datatypes().unwrap(), vec!["shared_t"]);
     assert_eq!(
-        nested.dataset("shared_name").unwrap().read_i32().unwrap(),
+        nested
+            .dataset("shared_name")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         vec![20]
     );
     assert_eq!(nested.named_datatype("shared_t").unwrap(), Datatype::f64());
@@ -117,18 +123,18 @@ impl DuplicateKind {
             }
             Self::CommittedAndDataset => {
                 builder.commit_datatype(name, Datatype::i32());
-                builder.create_dataset(name).with_i32_data(&[1]);
+                builder.create_dataset(name).with_data::<i32>(&[1]);
             }
             Self::CommittedAndGroup => {
                 builder.commit_datatype(name, Datatype::i32());
                 builder.create_group_with(name, |_| Ok(())).unwrap();
             }
             Self::DatasetAndDataset => {
-                builder.create_dataset(name).with_i32_data(&[1]);
-                builder.create_dataset(name).with_i32_data(&[2]);
+                builder.create_dataset(name).with_data::<i32>(&[1]);
+                builder.create_dataset(name).with_data::<i32>(&[2]);
             }
             Self::DatasetAndGroup => {
-                builder.create_dataset(name).with_i32_data(&[1]);
+                builder.create_dataset(name).with_data::<i32>(&[1]);
                 builder.create_group_with(name, |_| Ok(())).unwrap();
             }
             Self::GroupAddAndGroupAdd => {
@@ -157,18 +163,18 @@ impl DuplicateKind {
             }
             Self::CommittedAndDataset => {
                 group.commit_datatype(name, Datatype::i32());
-                group.create_dataset(name).with_i32_data(&[1]);
+                group.create_dataset(name).with_data::<i32>(&[1]);
             }
             Self::CommittedAndGroup => {
                 group.commit_datatype(name, Datatype::i32());
                 group.create_group_with(name, |_| Ok(())).unwrap();
             }
             Self::DatasetAndDataset => {
-                group.create_dataset(name).with_i32_data(&[1]);
-                group.create_dataset(name).with_i32_data(&[2]);
+                group.create_dataset(name).with_data::<i32>(&[1]);
+                group.create_dataset(name).with_data::<i32>(&[2]);
             }
             Self::DatasetAndGroup => {
-                group.create_dataset(name).with_i32_data(&[1]);
+                group.create_dataset(name).with_data::<i32>(&[1]);
                 group.create_group_with(name, |_| Ok(())).unwrap();
             }
             Self::GroupAddAndGroupAdd => {

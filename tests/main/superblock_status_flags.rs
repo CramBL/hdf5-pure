@@ -92,7 +92,7 @@ fn a_swmr_reader_follows_a_flagged_file() {
 
     let reader = File::open_swmr(&path).expect("a SWMR reader attaches to a flagged file");
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..8).collect::<Vec<_>>()
     );
     drop(reader);
@@ -114,7 +114,7 @@ fn clearing_the_flag_restores_every_open() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         (0..4).collect::<Vec<_>>()
     );
@@ -144,7 +144,7 @@ fn from_bytes_reads_a_flagged_file() {
         SuperblockStatusFlags::swmr_write_marked()
     );
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..4).collect::<Vec<_>>()
     );
 }
@@ -219,7 +219,7 @@ fn a_page_buffered_session_marks_the_file_for_its_lifetime() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [0i32; 64].into_iter().chain([1i32; 64]).collect::<Vec<_>>(),
         "and leave a file that reads"
@@ -250,7 +250,7 @@ fn a_commit_in_a_page_buffered_session_leaves_the_mark_standing() {
     let file = File::open_rw_with_options(&path, session::page_buffered()).unwrap();
     file.root()
         .create_dataset("added", |b| {
-            b.with_f64_data(&[2.5f64; 32]).with_shape(&[32]);
+            b.with_data::<f64>(&[2.5f64; 32]).with_shape(&[32]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -267,7 +267,7 @@ fn a_commit_in_a_page_buffered_session_leaves_the_mark_standing() {
     // dropped would pass a single-commit test.
     file.root()
         .create_dataset("again", |b| {
-            b.with_f64_data(&[3.5f64; 32]).with_shape(&[32]);
+            b.with_data::<f64>(&[3.5f64; 32]).with_shape(&[32]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -282,7 +282,7 @@ fn a_commit_in_a_page_buffered_session_leaves_the_mark_standing() {
     assert_eq!(superblock::consistency_flags(&path), 0x00);
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("again").unwrap().read_f64().unwrap(),
+        reopened.dataset("again").unwrap().read::<f64>().unwrap(),
         vec![3.5; 32]
     );
 }
@@ -416,7 +416,7 @@ fn the_opt_in_reads_a_flushed_write_marked_file() {
         }),
     ] {
         assert_eq!(
-            file.dataset("d").unwrap().read_i32().unwrap(),
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
             expected,
             "{what} read something other than what the writer committed"
         );
@@ -535,7 +535,7 @@ fn dropping_a_page_buffered_session_takes_the_mark_down() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [0i32; 64].into_iter().chain([4i32; 64]).collect::<Vec<_>>(),
         "and the append must be in the file it leaves"

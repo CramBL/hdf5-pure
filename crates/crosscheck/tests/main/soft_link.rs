@@ -38,11 +38,15 @@ fn dataset_lookups_follow_soft_link_paths(
     drop(reference);
     let file = backend.open(&path);
     assert_eq!(
-        file.dataset(spelling).unwrap().read_i32().unwrap(),
+        file.dataset(spelling).unwrap().read::<i32>().unwrap(),
         [expected]
     );
     assert_eq!(
-        file.root().dataset(spelling).unwrap().read_i32().unwrap(),
+        file.root()
+            .dataset(spelling)
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         [expected]
     );
     let (parent, leaf) = spelling.rsplit_once('/').unwrap();
@@ -51,7 +55,7 @@ fn dataset_lookups_follow_soft_link_paths(
             .unwrap()
             .dataset(leaf)
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [expected]
     );
@@ -60,7 +64,7 @@ fn dataset_lookups_follow_soft_link_paths(
             .unwrap()
             .dataset(&format!("/{spelling}"))
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [expected]
     );
@@ -99,7 +103,7 @@ fn group_lookups_follow_soft_link_paths(
             .unwrap()
             .dataset("value")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [expected]
     );
@@ -109,7 +113,7 @@ fn group_lookups_follow_soft_link_paths(
             .unwrap()
             .dataset("value")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [expected]
     );
@@ -121,7 +125,7 @@ fn group_lookups_follow_soft_link_paths(
             .unwrap()
             .dataset("value")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [expected]
     );
@@ -132,7 +136,7 @@ fn group_lookups_follow_soft_link_paths(
             .unwrap()
             .dataset("value")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [expected]
     );

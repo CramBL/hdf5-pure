@@ -166,7 +166,7 @@ pub(super) fn reject(path: &Path, damage: Damage, writer: WritePath) {
     }
     let file = File::from_bytes(bytes).unwrap();
     assert_eq!(
-        file.dataset("ceiling").unwrap().read_u8().unwrap(),
+        file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
         vec![9; super::CEILING]
     );
 }

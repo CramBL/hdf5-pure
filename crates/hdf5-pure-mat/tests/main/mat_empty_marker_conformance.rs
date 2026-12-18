@@ -40,7 +40,7 @@ fn empty_markers(file: &File) -> Vec<(String, Vec<String>, Vec<u64>)> {
         .filter(|object| object.attrs.contains_key("MATLAB_empty"))
         .filter_map(|object| {
             let class = object.string_attr(mat_file::CLASS)?.to_owned();
-            let dims = file.dataset(&object.path).unwrap().read_u64().unwrap();
+            let dims = file.dataset(&object.path).unwrap().read::<u64>().unwrap();
             Some((class, object.attrs.into_keys().collect(), dims))
         })
         .collect()

@@ -26,9 +26,9 @@ fn append_and_read_through_one_handle() {
         ds.append(&[6i32, 7, 8]).unwrap();
         // The appending handle observes the new length immediately.
         assert_eq!(ds.shape().unwrap(), vec![9]);
-        assert_eq!(ds.read_i32().unwrap(), (0..9).collect::<Vec<_>>());
+        assert_eq!(ds.read::<i32>().unwrap(), (0..9).collect::<Vec<_>>());
         ds.append(&[9i32]).unwrap();
-        assert_eq!(ds.read_i32().unwrap(), (0..10).collect::<Vec<_>>());
+        assert_eq!(ds.read::<i32>().unwrap(), (0..10).collect::<Vec<_>>());
     }
     // Scope the writer before re-opening: Windows file locks are mandatory.
     assert_eq!(
@@ -69,7 +69,7 @@ fn refetched_handle_observes_appends() {
     ds.append(&[4i32, 5, 6, 7]).unwrap();
     let fresh = file.dataset("d").unwrap();
     assert_eq!(fresh.shape().unwrap(), vec![8]);
-    assert_eq!(fresh.read_i32().unwrap(), (0..8).collect::<Vec<_>>());
+    assert_eq!(fresh.read::<i32>().unwrap(), (0..8).collect::<Vec<_>>());
 }
 
 #[test]
@@ -84,15 +84,15 @@ fn filtered_appends_start_and_end_at_any_length() {
         let mut ds = file.dataset("d").unwrap();
         // Chunk-aligned.
         ds.append(&[8i32, 9, 10, 11]).unwrap();
-        assert_eq!(ds.read_i32().unwrap(), (0..12).collect::<Vec<_>>());
+        assert_eq!(ds.read::<i32>().unwrap(), (0..12).collect::<Vec<_>>());
         // A length that is not a chunk multiple: adds a new partial chunk.
         ds.append(&[12i32]).unwrap();
-        assert_eq!(ds.read_i32().unwrap(), (0..13).collect::<Vec<_>>());
+        assert_eq!(ds.read::<i32>().unwrap(), (0..13).collect::<Vec<_>>());
         // Growing that partial chunk: the bounded engine reads and re-encodes
         // exactly the one trailing chunk, the same rule as open_rw.
         ds.append(&[13i32]).unwrap();
         ds.append(&[14i32, 15, 16]).unwrap();
-        assert_eq!(ds.read_i32().unwrap(), (0..17).collect::<Vec<_>>());
+        assert_eq!(ds.read::<i32>().unwrap(), (0..17).collect::<Vec<_>>());
     }
     assert_eq!(
         dataset::read_pure::<i32>(&p, "d"),
@@ -155,7 +155,7 @@ fn staged_edit_operations_commit_and_read_back() {
         ds.set_attr("units", AttrValue::String("m".into())).unwrap();
         let mut d2 = file.dataset("d2").unwrap();
         d2.append_staged(|b| {
-            b.append_i32(&[7]);
+            b.append::<i32>(&[7]);
         })
         .unwrap();
         file.root().delete("g").unwrap();
@@ -180,13 +180,13 @@ fn staged_edit_operations_commit_and_read_back() {
 
     let file = File::open(&p).unwrap();
     let ds = file.dataset("d").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), vec![9, 9, 9, 9]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![9, 9, 9, 9]);
     assert_eq!(
         ds.attrs().unwrap().get("units").map(|v| format!("{v:?}")),
         Some(format!("{:?}", AttrValue::String("m".into())))
     );
     assert_eq!(
-        file.dataset("d2").unwrap().read_i32().unwrap(),
+        file.dataset("d2").unwrap().read::<i32>().unwrap(),
         vec![9, 9, 9, 9, 7]
     );
     test_util_hdf5::assertion::path_not_found(file.group("g").unwrap_err(), "g");
@@ -203,7 +203,7 @@ fn close_seals_writes_but_not_reads() {
     file.clone().close().unwrap();
     assert!(matches!(ds.append(&[5i32]), Err(Error::FileClosed)));
     // Reads through the surviving handle still work.
-    assert_eq!(ds.read_i32().unwrap(), (0..5).collect::<Vec<_>>());
+    assert_eq!(ds.read::<i32>().unwrap(), (0..5).collect::<Vec<_>>());
 }
 
 #[test]
@@ -238,7 +238,7 @@ fn userblock_file_rejects_immediate_append_and_commits_staged_append() {
         "in-place append does not support a file with a userblock (non-zero base address); use Dataset::append_staged"
     );
     ds.append_staged(|append| {
-        append.append_i32(&[4, 5]);
+        append.append::<i32>(&[4, 5]);
     })
     .unwrap();
     drop(ds);
@@ -250,7 +250,7 @@ fn userblock_file_rejects_immediate_append_and_commits_staged_append() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [1, 2, 3, 4, 5]
     );
@@ -276,7 +276,7 @@ fn persisted_free_space_file_appends_and_finalizes() {
     // strategy, and hdf5-pure recovers free space the finalize wrote on disk.
     let f = File::open(&p).unwrap();
     assert_eq!(
-        f.dataset("d").unwrap().read_i32().unwrap(),
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..25).collect::<Vec<_>>()
     );
     assert_eq!(
@@ -409,7 +409,7 @@ fn paged_non_persist_rejects_immediate_append_and_commits_staged_append() {
         "in-place append is not supported on a paged file (H5F_FSPACE_STRATEGY_PAGE) without persisted free space; recreate the file with with_file_space_settings(FileSpaceSettings::page().with_persistence(true))"
     );
     ds.append_staged(|append| {
-        append.append_i32(&[4, 5]);
+        append.append::<i32>(&[4, 5]);
     })
     .unwrap();
     drop(ds);
@@ -421,7 +421,7 @@ fn paged_non_persist_rejects_immediate_append_and_commits_staged_append() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [1, 2, 3, 4, 5]
     );
@@ -438,12 +438,12 @@ fn metadata_cache_stays_coherent_across_appends() {
     let mut ds = file.dataset("d").unwrap();
     // Prime the metadata cache with the object-header windows.
     assert_eq!(ds.shape().unwrap(), vec![4]);
-    assert_eq!(ds.read_i32().unwrap(), vec![0, 1, 2, 3]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![0, 1, 2, 3]);
     // The append patches the dataspace dimension in place; overlapping cached
     // windows must be invalidated so re-reads observe the new length.
     ds.append(&[4i32, 5]).unwrap();
     assert_eq!(ds.shape().unwrap(), vec![6]);
-    assert_eq!(ds.read_i32().unwrap(), (0..6).collect::<Vec<_>>());
+    assert_eq!(ds.read::<i32>().unwrap(), (0..6).collect::<Vec<_>>());
     let fresh = file.dataset("d").unwrap();
     assert_eq!(fresh.shape().unwrap(), vec![6]);
 }
@@ -462,7 +462,7 @@ fn appends_report_the_cached_windows_they_invalidate() {
     let file = File::open_rw_with_options(&p, properties).unwrap();
     let mut ds = file.dataset("d").unwrap();
 
-    assert_eq!(ds.read_i32().unwrap(), vec![0, 1, 2, 3]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![0, 1, 2, 3]);
     let primed = file
         .metadata_cache_stats()
         .expect("a bounded session with a budget has a cache");
@@ -476,7 +476,7 @@ fn appends_report_the_cached_windows_they_invalidate() {
         after.invalidations() > 0,
         "the append patched the dataspace under a cached window: {after:?}"
     );
-    assert_eq!(ds.read_i32().unwrap(), (0..6).collect::<Vec<_>>());
+    assert_eq!(ds.read::<i32>().unwrap(), (0..6).collect::<Vec<_>>());
 }
 
 #[test]
@@ -487,7 +487,7 @@ fn reads_match_streaming_capabilities() {
     Unlimited::new("d", &[1, 2, 3], 2).add_to(&mut b);
     let mut grp = b.create_group("grp");
     grp.create_dataset("nested")
-        .with_f64_data(&[1.5, 2.5])
+        .with_data::<f64>(&[1.5, 2.5])
         .with_shape(&[2]);
     b.add_group(grp.finish());
     b.write(&p).unwrap();
@@ -495,13 +495,13 @@ fn reads_match_streaming_capabilities() {
     let file = session::open_rw(&p).unwrap();
     // Groups, nested paths, and non-append datasets all read.
     assert_eq!(
-        file.dataset("grp/nested").unwrap().read_f64().unwrap(),
+        file.dataset("grp/nested").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5]
     );
     let grp = file.group("grp").unwrap();
     assert_eq!(grp.datasets().unwrap(), vec!["nested"]);
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
 }
@@ -576,7 +576,7 @@ fn a_commit_truncates_when_the_freed_run_reaches_the_end() {
         let file = session::open_rw(&p).unwrap();
         file.root()
             .create_dataset("big", |b| {
-                b.with_i32_data(&(0..2000).collect::<Vec<i32>>())
+                b.with_data::<i32>(&(0..2000).collect::<Vec<i32>>())
                     .with_shape(&[2000]);
             })
             .unwrap();

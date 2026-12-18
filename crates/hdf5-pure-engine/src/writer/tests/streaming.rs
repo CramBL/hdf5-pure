@@ -57,7 +57,7 @@ fn mixed_reservations_stream_identically(
         }
         let dataset = group.create_dataset("values");
         dataset
-            .with_i32_data(&[1, 2, 3])
+            .with_data::<i32>(&[1, 2, 3])
             .with_committed_datatype("integer_type");
         dataset.set_attr(
             "dataset_label",
@@ -67,7 +67,7 @@ fn mixed_reservations_stream_identically(
             dataset.set_attr(&format!("dataset_{index}"), AttrValue::I64(index));
         }
         builder.add_group(group.finish());
-        builder.create_dataset("empty").with_u8_data(&[]);
+        builder.create_dataset("empty").with_data::<u8>(&[]);
         builder
             .create_dataset("references")
             .with_path_references(&["group/values"]);
@@ -81,7 +81,7 @@ fn mixed_reservations_stream_identically(
             .with_deflate(DeflateLevel::Six);
         builder
             .create_dataset("filtered")
-            .with_f64_data(&[1.0, 2.0, 3.0, 4.0, 5.0])
+            .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0, 5.0])
             .with_chunks(&[2])
             .with_deflate(DeflateLevel::Six);
         builder
@@ -129,7 +129,7 @@ fn mixed_reservations_stream_identically(
     assert_eq!(*chunk_calls.lock().unwrap(), [0, 1]);
     let file = crate::reader::File::from_bytes(buffered).unwrap();
     assert_eq!(
-        file.dataset("group/values").unwrap().read_i32().unwrap(),
+        file.dataset("group/values").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
     assert_eq!(
@@ -185,20 +185,22 @@ fn aggregated_creation_streams_final_addresses(
                 for i in 0..40 {
                     builder
                         .create_dataset(&format!("values_{i}"))
-                        .with_u8_data(&[i; 17]);
+                        .with_data::<u8>(&[i; 17]);
                 }
             }
             2 => {
                 for i in 0..20 {
                     let mut group = builder.create_group(&format!("group_{i}"));
-                    group.create_dataset("values").with_i32_data(&[i; 13]);
+                    group.create_dataset("values").with_data::<i32>(&[i; 13]);
                     builder.add_group(group.finish());
                 }
             }
             3 => {
-                builder.create_dataset("first").with_u8_data(&[11; 17]);
-                builder.create_dataset("large").with_u8_data(&[13; 4_097]);
-                builder.create_dataset("last").with_u8_data(&[17; 19]);
+                builder.create_dataset("first").with_data::<u8>(&[11; 17]);
+                builder
+                    .create_dataset("large")
+                    .with_data::<u8>(&[13; 4_097]);
+                builder.create_dataset("last").with_data::<u8>(&[17; 19]);
             }
             _ => {}
         }
@@ -251,7 +253,7 @@ fn aggregated_creation_streams_final_addresses(
                 assert_eq!(
                     file.dataset(&format!("group_{i}/values"))
                         .unwrap()
-                        .read_i32()
+                        .read::<i32>()
                         .unwrap(),
                     [i; 13]
                 );
@@ -372,7 +374,7 @@ fn aggregated_creation_reports_sink_errors(
             managed.with_persistence(persist)
         }));
     }
-    builder.create_dataset("data").with_u8_data(&[17; 19]);
+    builder.create_dataset("data").with_data::<u8>(&[17; 19]);
     let error = builder.finish_to(BrokenOutput).unwrap_err();
     let Error::Io(error) = error else {
         panic!("expected Io, got {error:?}");
@@ -405,7 +407,7 @@ fn streaming_results_preserve_io_causes(
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_u8_data(&vec![17; 32_768]);
+        .with_data::<u8>(&vec![17; 32_768]);
     let error = if public {
         let error = builder.finish_to(output).unwrap_err();
         let Error::Io(error) = error else {
@@ -809,8 +811,8 @@ fn streamed_dataset_with_attribute_and_contiguous_sibling() {
             )
             .set_attr("units", AttrValue::I64(7));
         b.create_dataset("contig")
-            .with_f64_data(&[10.0, 11.0, 12.0]);
-        b.create_dataset("empty").with_f64_data(&[]);
+            .with_data::<f64>(&[10.0, 11.0, 12.0]);
+        b.create_dataset("empty").with_data::<f64>(&[]);
         b
     };
     let buffered = build().finish().unwrap();
@@ -831,7 +833,7 @@ fn userblock_content_leads_the_file_on_both_output_paths() {
         let mut b = FileBuilder::new();
         b.with_userblock(UserblockSize::MIN)
             .with_userblock_content(HEADER);
-        b.create_dataset("x").with_f64_data(&[1.0, 2.0]);
+        b.create_dataset("x").with_data::<f64>(&[1.0, 2.0]);
         b
     };
     let buffered = build().finish().unwrap();
@@ -853,7 +855,7 @@ fn userblock_content_leads_the_file_on_both_output_paths() {
 fn an_unset_userblock_stays_zero_filled() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::MIN);
-    b.create_dataset("x").with_f64_data(&[1.0]);
+    b.create_dataset("x").with_data::<f64>(&[1.0]);
     let bytes = b.finish().unwrap();
     assert!(bytes[..512].iter().all(|&b| b == 0));
 }
@@ -1030,7 +1032,7 @@ fn a_produced_block_of_the_wrong_size_is_rejected_by_the_emitter(#[case] short: 
 fn writes_valid_userblock_sizes(#[case] size: u64) {
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(size).unwrap());
-    builder.create_dataset("x").with_f64_data(&[1.0, 2.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0, 2.0]);
     let bytes = builder.finish().unwrap();
     let offset = usize::try_from(size).unwrap();
     assert_eq!(
@@ -1045,7 +1047,7 @@ fn userblock_content_longer_than_its_region_is_refused() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::MIN)
         .with_userblock_content(&[7u8; 513]);
-    b.create_dataset("x").with_f64_data(&[1.0]);
+    b.create_dataset("x").with_data::<f64>(&[1.0]);
     match b.finish() {
         Err(Error::Format(FormatError::UserblockContentTooLarge { content, userblock })) => {
             assert_eq!((content, userblock), (513, 512));

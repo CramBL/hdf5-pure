@@ -49,7 +49,7 @@ fn write_cases(path: &std::path::Path) {
     }
     {
         let d = b.create_dataset("d");
-        d.with_f64_data(&[1.0]);
+        d.with_data::<f64>(&[1.0]);
         for (name, value) in cases() {
             d.set_attr(name, value);
         }
@@ -214,7 +214,7 @@ fn the_matlab_shape_keeps_its_own_datatype() {
     let words = vec!["alpha".to_string(), "beta".to_string()];
 
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_f64_data(&[1.0]);
+    b.create_dataset("d").with_data::<f64>(&[1.0]);
     b.set_attr("matlab", AttrValue::VarLenAsciiCharArray(words.clone()));
     b.set_attr("standard", AttrValue::VarLenAsciiStringArray(words.clone()));
     b.write(&path).unwrap();
@@ -262,7 +262,7 @@ fn an_empty_variable_length_string_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("empty.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_f64_data(&[1.0]);
+    b.create_dataset("d").with_data::<f64>(&[1.0]);
     b.set_attr("empty", AttrValue::VarLenString(String::new()));
     b.set_attr(
         "some_empty",
@@ -304,7 +304,7 @@ fn an_edit_session_writes_the_standard_datatype() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edit.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_f64_data(&[1.0]);
+    b.create_dataset("d").with_data::<f64>(&[1.0]);
     b.write(&path).unwrap();
 
     {
@@ -355,7 +355,7 @@ fn a_dense_rebuild_keeps_the_standard_datatype() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dense.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_f64_data(&[1.0]);
+    b.create_dataset("d").with_data::<f64>(&[1.0]);
     b.write(&path).unwrap();
 
     {
@@ -480,7 +480,7 @@ fn a_committed_datatype_attribute_stages_its_heap() {
     b.commit_datatype("vlstr", standard);
     b.commit_datatype("vlchar", matlab);
     b.commit_datatype("class", fixed);
-    b.create_dataset("d").with_f64_data(&[1.0]);
+    b.create_dataset("d").with_data::<f64>(&[1.0]);
     b.set_attr_committed("class", AttrValue::AsciiString("double".into()), "/class");
     b.set_attr_committed("units", AttrValue::VarLenString("m/s".into()), "/vlstr");
     b.set_attr_committed(

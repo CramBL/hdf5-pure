@@ -200,48 +200,48 @@ fn apply_complex(ds: &mut DatasetBuilder, pairs: ComplexVec, shape: &[u64]) {
 fn apply_scalar(ds: &mut DatasetBuilder, n: ScalarNum) {
     match n {
         ScalarNum::Bool(b) => {
-            ds.with_u8_data(&[u8::from(b)]).with_shape(&[1, 1]);
+            ds.with_data(&[u8::from(b)]).with_shape(&[1, 1]);
             set_class(ds, MatClass::Logical);
             set_logical_decode(ds);
         }
         ScalarNum::F32(x) => {
-            ds.with_f32_data(&[x]).with_shape(&[1, 1]);
+            ds.with_data(&[x]).with_shape(&[1, 1]);
             set_class(ds, MatClass::Single);
         }
         ScalarNum::F64(x) => {
-            ds.with_f64_data(&[x]).with_shape(&[1, 1]);
+            ds.with_data(&[x]).with_shape(&[1, 1]);
             set_class(ds, MatClass::Double);
         }
         ScalarNum::I8(x) => {
-            ds.with_i8_data(&[x]).with_shape(&[1, 1]);
+            ds.with_data(&[x]).with_shape(&[1, 1]);
             set_class(ds, MatClass::Int8);
         }
         ScalarNum::I16(x) => {
-            ds.with_i16_data(&[x]).with_shape(&[1, 1]);
+            ds.with_data(&[x]).with_shape(&[1, 1]);
             set_class(ds, MatClass::Int16);
         }
         ScalarNum::I32(x) => {
-            ds.with_i32_data(&[x]).with_shape(&[1, 1]);
+            ds.with_data(&[x]).with_shape(&[1, 1]);
             set_class(ds, MatClass::Int32);
         }
         ScalarNum::I64(x) => {
-            ds.with_i64_data(&[x]).with_shape(&[1, 1]);
+            ds.with_data(&[x]).with_shape(&[1, 1]);
             set_class(ds, MatClass::Int64);
         }
         ScalarNum::U8(x) => {
-            ds.with_u8_data(&[x]).with_shape(&[1, 1]);
+            ds.with_data(&[x]).with_shape(&[1, 1]);
             set_class(ds, MatClass::UInt8);
         }
         ScalarNum::U16(x) => {
-            ds.with_u16_data(&[x]).with_shape(&[1, 1]);
+            ds.with_data(&[x]).with_shape(&[1, 1]);
             set_class(ds, MatClass::UInt16);
         }
         ScalarNum::U32(x) => {
-            ds.with_u32_data(&[x]).with_shape(&[1, 1]);
+            ds.with_data(&[x]).with_shape(&[1, 1]);
             set_class(ds, MatClass::UInt32);
         }
         ScalarNum::U64(x) => {
-            ds.with_u64_data(&[x]).with_shape(&[1, 1]);
+            ds.with_data(&[x]).with_shape(&[1, 1]);
             set_class(ds, MatClass::UInt64);
         }
     }
@@ -257,48 +257,48 @@ fn apply_vec_1d(ds: &mut DatasetBuilder, v: NumVec) {
     match v {
         NumVec::Bool(vec) => {
             let bytes: Vec<u8> = vec.into_iter().map(u8::from).collect();
-            ds.with_u8_data(&bytes).with_shape(&shape);
+            ds.with_data(&bytes).with_shape(&shape);
             set_class(ds, MatClass::Logical);
             set_logical_decode(ds);
         }
         NumVec::F32(vec) => {
-            ds.with_f32_data(&vec).with_shape(&shape);
+            ds.with_data(&vec).with_shape(&shape);
             set_class(ds, MatClass::Single);
         }
         NumVec::F64(vec) => {
-            ds.with_f64_data(&vec).with_shape(&shape);
+            ds.with_data(&vec).with_shape(&shape);
             set_class(ds, MatClass::Double);
         }
         NumVec::I8(vec) => {
-            ds.with_i8_data(&vec).with_shape(&shape);
+            ds.with_data(&vec).with_shape(&shape);
             set_class(ds, MatClass::Int8);
         }
         NumVec::I16(vec) => {
-            ds.with_i16_data(&vec).with_shape(&shape);
+            ds.with_data(&vec).with_shape(&shape);
             set_class(ds, MatClass::Int16);
         }
         NumVec::I32(vec) => {
-            ds.with_i32_data(&vec).with_shape(&shape);
+            ds.with_data(&vec).with_shape(&shape);
             set_class(ds, MatClass::Int32);
         }
         NumVec::I64(vec) => {
-            ds.with_i64_data(&vec).with_shape(&shape);
+            ds.with_data(&vec).with_shape(&shape);
             set_class(ds, MatClass::Int64);
         }
         NumVec::U8(vec) => {
-            ds.with_u8_data(&vec).with_shape(&shape);
+            ds.with_data(&vec).with_shape(&shape);
             set_class(ds, MatClass::UInt8);
         }
         NumVec::U16(vec) => {
-            ds.with_u16_data(&vec).with_shape(&shape);
+            ds.with_data(&vec).with_shape(&shape);
             set_class(ds, MatClass::UInt16);
         }
         NumVec::U32(vec) => {
-            ds.with_u32_data(&vec).with_shape(&shape);
+            ds.with_data(&vec).with_shape(&shape);
             set_class(ds, MatClass::UInt32);
         }
         NumVec::U64(vec) => {
-            ds.with_u64_data(&vec).with_shape(&shape);
+            ds.with_data(&vec).with_shape(&shape);
             set_class(ds, MatClass::UInt64);
         }
     }
@@ -319,58 +319,58 @@ fn apply_matrix(ds: &mut DatasetBuilder, rows: usize, cols: usize, vec: NumVec) 
                     bytes.push(u8::from(row_major[r * cols + c]));
                 }
             }
-            ds.with_u8_data(&bytes).with_shape(&shape);
+            ds.with_data(&bytes).with_shape(&shape);
             set_class(ds, MatClass::Logical);
             set_logical_decode(ds);
         }
         NumVec::F32(row_major) => {
             let col = transpose::transpose_scalars(rows, cols, &row_major);
-            ds.with_f32_data(&col).with_shape(&shape);
+            ds.with_data(&col).with_shape(&shape);
             set_class(ds, MatClass::Single);
         }
         NumVec::F64(row_major) => {
             let col = transpose::transpose_scalars(rows, cols, &row_major);
-            ds.with_f64_data(&col).with_shape(&shape);
+            ds.with_data(&col).with_shape(&shape);
             set_class(ds, MatClass::Double);
         }
         NumVec::I8(row_major) => {
             let col = transpose::transpose_scalars(rows, cols, &row_major);
-            ds.with_i8_data(&col).with_shape(&shape);
+            ds.with_data(&col).with_shape(&shape);
             set_class(ds, MatClass::Int8);
         }
         NumVec::I16(row_major) => {
             let col = transpose::transpose_scalars(rows, cols, &row_major);
-            ds.with_i16_data(&col).with_shape(&shape);
+            ds.with_data(&col).with_shape(&shape);
             set_class(ds, MatClass::Int16);
         }
         NumVec::I32(row_major) => {
             let col = transpose::transpose_scalars(rows, cols, &row_major);
-            ds.with_i32_data(&col).with_shape(&shape);
+            ds.with_data(&col).with_shape(&shape);
             set_class(ds, MatClass::Int32);
         }
         NumVec::I64(row_major) => {
             let col = transpose::transpose_scalars(rows, cols, &row_major);
-            ds.with_i64_data(&col).with_shape(&shape);
+            ds.with_data(&col).with_shape(&shape);
             set_class(ds, MatClass::Int64);
         }
         NumVec::U8(row_major) => {
             let col = transpose::transpose_scalars(rows, cols, &row_major);
-            ds.with_u8_data(&col).with_shape(&shape);
+            ds.with_data(&col).with_shape(&shape);
             set_class(ds, MatClass::UInt8);
         }
         NumVec::U16(row_major) => {
             let col = transpose::transpose_scalars(rows, cols, &row_major);
-            ds.with_u16_data(&col).with_shape(&shape);
+            ds.with_data(&col).with_shape(&shape);
             set_class(ds, MatClass::UInt16);
         }
         NumVec::U32(row_major) => {
             let col = transpose::transpose_scalars(rows, cols, &row_major);
-            ds.with_u32_data(&col).with_shape(&shape);
+            ds.with_data(&col).with_shape(&shape);
             set_class(ds, MatClass::UInt32);
         }
         NumVec::U64(row_major) => {
             let col = transpose::transpose_scalars(rows, cols, &row_major);
-            ds.with_u64_data(&col).with_shape(&shape);
+            ds.with_data(&col).with_shape(&shape);
             set_class(ds, MatClass::UInt64);
         }
     }
@@ -383,7 +383,7 @@ fn apply_char_string(ds: &mut DatasetBuilder, s: &str) {
         emit_empty(ds, MatClass::Char, &[0, 0]);
         return;
     }
-    ds.with_u16_data(&units).with_shape(&[n, 1]);
+    ds.with_data(&units).with_shape(&[n, 1]);
     set_class(ds, MatClass::Char);
     set_char_decode(ds);
 }

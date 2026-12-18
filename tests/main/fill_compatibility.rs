@@ -102,7 +102,7 @@ fn incompatible_fill_is_rejected_before_output_or_staging(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("existing.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("seed").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("seed").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
@@ -154,7 +154,7 @@ fn replacement_uses_only_the_final_fill(#[case] replacement: Replacement) {
     let dataset = file.dataset("values").unwrap();
     let fill = (!matches!(replacement, Replacement::Unset)).then_some(-7_i32);
     assert_eq!(dataset.fill_value::<i32>().unwrap(), fill);
-    assert_eq!(dataset.read_i32().unwrap(), [fill.unwrap_or(0); 2]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [fill.unwrap_or(0); 2]);
 }
 
 #[test]

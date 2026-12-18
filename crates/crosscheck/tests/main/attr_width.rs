@@ -156,7 +156,7 @@ fn c_reads_every_width_this_crate_writes() {
     for (name, value, _) in &cases {
         builder.set_attr(name, value.clone());
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -291,7 +291,7 @@ fn c_reads_the_string_width_this_crate_declared() {
         "labels",
         AttrValue::ascii_string_array_sized(vec!["north".into(), "s".into()], 16).unwrap(),
     );
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();

@@ -105,7 +105,7 @@ fn oversized_link_rejection_preserves_native_tracking_for_the_next_commit(
             .create_group("retained")
             .unwrap()
             .create_dataset("payload", |dataset| {
-                dataset.with_i32_data(&[61]);
+                dataset.with_data::<i32>(&[61]);
             })
             .unwrap();
     };
@@ -115,7 +115,7 @@ fn oversized_link_rejection_preserves_native_tracking_for_the_next_commit(
         .create_group(&name)
         .unwrap()
         .create_dataset("child", |dataset| {
-            dataset.with_i32_data(&[67]);
+            dataset.with_data::<i32>(&[67]);
         })
         .unwrap();
     let error = file.commit().unwrap_err();
@@ -209,14 +209,14 @@ fn tracked_group_additions_and_replacements_assign_monotonic_indexes(
     creation_order::write_link_fixture(&path, "/", count, indexing, (8, 6));
     let source_path = dir.path().join("source.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("source").with_i32_data(&[17, 23]);
+    builder.create_dataset("source").with_data::<i32>(&[17, 23]);
     builder.write(&source_path).unwrap();
     let source = File::open(&source_path).unwrap();
     let file = group_inspection::open_group_inspection(&path).unwrap();
     file.root().delete("link_0000").unwrap();
     file.root()
         .create_dataset("link_0000", |dataset| {
-            dataset.with_i32_data(&[99]);
+            dataset.with_data::<i32>(&[99]);
         })
         .unwrap();
     file.copy_from(&source, "source", "imported").unwrap();
@@ -229,7 +229,7 @@ fn tracked_group_additions_and_replacements_assign_monotonic_indexes(
     file.root().create_group("added").unwrap();
     file.root()
         .create_dataset("dataset", |dataset| {
-            dataset.with_i32_data(&[11]);
+            dataset.with_data::<i32>(&[11]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -271,7 +271,7 @@ fn tracked_group_additions_and_replacements_assign_monotonic_indexes(
     let [Object::Dataset(target)] = targets.as_slice() else {
         panic!("expected a dataset reference");
     };
-    assert_eq!(target.read_i32().unwrap(), [11]);
+    assert_eq!(target.read::<i32>().unwrap(), [11]);
     drop(targets);
     drop(file);
     creation_order::assert_link_replacements(&path);

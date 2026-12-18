@@ -3044,7 +3044,7 @@ mod tests {
         builder.with_offset_width(offsets);
         builder
             .create_dataset("d")
-            .with_i32_data(&[0, 1, 2])
+            .with_data::<i32>(&[0, 1, 2])
             .with_shape(&[3])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
@@ -3273,7 +3273,7 @@ mod tests {
         builder.with_offset_width(OffsetWidth::Two);
         builder
             .create_dataset("d")
-            .with_i32_data(&[0, 1, 2])
+            .with_data::<i32>(&[0, 1, 2])
             .with_shape(&[3])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
@@ -3313,7 +3313,7 @@ mod tests {
         assert!(store.retired.is_empty());
         store.publication.available().unwrap();
         let file = crate::File::from_bytes(store.data).unwrap();
-        assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [0, 1, 2]);
+        assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [0, 1, 2]);
         file.close().unwrap();
     }
 
@@ -3500,7 +3500,7 @@ mod tests {
         if unallocated {
             dataset.with_unallocated_storage(Datatype::i32(), shape);
         } else {
-            dataset.with_i32_data(&[]).with_shape(shape);
+            dataset.with_data::<i32>(&[]).with_shape(shape);
         }
         dataset.with_chunks(chunk).with_maxshape(maximum);
         let mut store = WindowProbeStore::open(builder.finish().unwrap());
@@ -3560,7 +3560,7 @@ mod tests {
         );
         let file = crate::File::from_bytes(store.data).unwrap();
         assert_eq!(
-            file.dataset("d").unwrap().read_i32().unwrap(),
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
             [0, 1, 2, 3, 4]
         );
     }
@@ -3656,7 +3656,7 @@ mod tests {
         apply_ea_append(&mut store, state.index.allocated_mut().unwrap(), plan).unwrap();
         let file = crate::File::from_bytes(store.data).unwrap();
         assert_eq!(
-            file.dataset("d").unwrap().read_i32().unwrap(),
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
             (0..50_002).collect::<Vec<_>>()
         );
     }
@@ -3665,7 +3665,7 @@ mod tests {
         let mut builder = FileBuilder::new();
         let dataset = builder
             .create_dataset("d")
-            .with_i32_data(&(0..n).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..n).collect::<Vec<_>>())
             .with_shape(&[u64::try_from(n).unwrap()])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[1]);
@@ -4231,7 +4231,7 @@ mod tests {
         let data: Vec<i32> = (0..n).collect();
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&data)
+            .with_data::<i32>(&data)
             .with_shape(&[n as u64])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[chunk]);
@@ -4566,7 +4566,7 @@ mod tests {
                 .unwrap()
                 .dataset("d")
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             [0, 1, 2, 3]
         );
@@ -5131,7 +5131,7 @@ mod tests {
         // The grown file reads back correctly through the public reader.
         let file = crate::File::from_bytes(store.data).unwrap();
         let ds = file.dataset("d").unwrap();
-        let got = ds.read_i32().unwrap();
+        let got = ds.read::<i32>().unwrap();
         let expected: Vec<i32> = (0..next).collect();
         assert_eq!(got.len(), expected.len());
         assert_eq!(got, expected);
@@ -5156,7 +5156,7 @@ mod tests {
         );
 
         let file = crate::File::from_bytes(store.data).unwrap();
-        let got = file.dataset("d").unwrap().read_i32().unwrap();
+        let got = file.dataset("d").unwrap().read::<i32>().unwrap();
         let expected: Vec<i32> = (0..n + 7 + 13).collect();
         assert_eq!(got, expected);
     }
@@ -5167,7 +5167,7 @@ mod tests {
         let path = dir.path().join("wide_elem.h5");
         let mut b = crate::writer::FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..4096).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..4096).collect::<Vec<_>>())
             .with_shape(&[4096])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4])
@@ -5257,7 +5257,7 @@ mod tests {
             let chunks = stored_chunks(&image);
             let file = crate::File::from_bytes(image.clone()).unwrap();
             let dataset = file.dataset("d").unwrap();
-            let visible = dataset.read_i32().unwrap();
+            let visible = dataset.read::<i32>().unwrap();
             if visible == EDGE_INITIAL {
                 if chunks == before {
                     assert_eq!(states, 0);
@@ -5301,7 +5301,7 @@ mod tests {
         for name in ["d", "e"] {
             builder
                 .create_dataset(name)
-                .with_f64_data(&[1.46, 1.56])
+                .with_data::<f64>(&[1.46, 1.56])
                 .with_maxshape(&[MaxExtent::unlimited()])
                 .with_create_properties(
                     DatasetCreateProperties::new()
@@ -5367,9 +5367,12 @@ mod tests {
         assert_eq!(reason, expected);
         assert_eq!(store.retired, confirmed);
         let file = crate::File::from_bytes(store.data).unwrap();
-        assert_eq!(file.dataset("e").unwrap().read_f64().unwrap(), [1.46, 1.56]);
         assert_eq!(
-            file.dataset("d").unwrap().read_f64().unwrap(),
+            file.dataset("e").unwrap().read::<f64>().unwrap(),
+            [1.46, 1.56]
+        );
+        assert_eq!(
+            file.dataset("d").unwrap().read::<f64>().unwrap(),
             match change {
                 ReferenceChange::PublishExtent => vec![1.5, 1.6, 1.0, 2.0],
                 ReferenceChange::PublishIndex | ReferenceChange::UseOtherDataset =>
@@ -5409,7 +5412,7 @@ mod tests {
         let mut builder = FileBuilder::new();
         builder
             .create_dataset("d")
-            .with_i32_data(&[0])
+            .with_data::<i32>(&[0])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[512])
             .with_deflate(DeflateLevel::Six);
@@ -5463,7 +5466,7 @@ mod tests {
         assert!(grows > 0, "no encoded allocation grew");
         assert!(shrinks > 0, "no encoded allocation shrank");
         let file = crate::File::from_bytes(store.data).unwrap();
-        assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), expected);
+        assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), expected);
     }
 
     #[rstest]
@@ -5562,7 +5565,7 @@ mod tests {
         );
         let file = crate::File::from_bytes(data).unwrap();
         assert_eq!(
-            file.dataset("d").unwrap().read_i32().unwrap(),
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
             [&EDGE_INITIAL[..], appended].concat()
         );
     }
@@ -5654,7 +5657,7 @@ mod tests {
             let mut builder = FileBuilder::new();
             let dataset = builder
                 .create_dataset("d")
-                .with_i32_data(&EDGE_INITIAL)
+                .with_data::<i32>(&EDGE_INITIAL)
                 .with_shape(&[6])
                 .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[4])

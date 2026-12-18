@@ -11,7 +11,7 @@ fn sample_file() -> Vec<u8> {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_f64_data(&[1.0, 2.0, 3.0, 4.0])
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
         .with_shape(&[4]);
     builder.finish().unwrap()
 }
@@ -28,7 +28,7 @@ fn open_owned(bytes: Vec<u8>) -> Result<Dataset, Error> {
 fn dataset_outlives_the_file_binding() {
     let ds = open_owned(sample_file()).unwrap();
     // `file` inside `open_owned` is long gone; the handle kept the file alive.
-    assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
 }
 
 #[test]
@@ -45,8 +45,11 @@ fn file_is_cloneable_and_both_clones_read() {
     let file = File::from_bytes(sample_file()).unwrap();
     let file2 = file.clone();
     let expect = vec![1.0, 2.0, 3.0, 4.0];
-    assert_eq!(file.dataset("data").unwrap().read_f64().unwrap(), expect);
-    assert_eq!(file2.dataset("data").unwrap().read_f64().unwrap(), expect);
+    assert_eq!(file.dataset("data").unwrap().read::<f64>().unwrap(), expect);
+    assert_eq!(
+        file2.dataset("data").unwrap().read::<f64>().unwrap(),
+        expect
+    );
 }
 
 #[test]
@@ -66,7 +69,7 @@ fn refresh_reports_outstanding_handles() {
 fn handle_moves_across_threads() {
     let file = File::from_bytes(sample_file()).unwrap();
     let ds = file.dataset("data").unwrap();
-    let sum = std::thread::spawn(move || ds.read_f64().unwrap().iter().sum::<f64>())
+    let sum = std::thread::spawn(move || ds.read::<f64>().unwrap().iter().sum::<f64>())
         .join()
         .unwrap();
     assert_eq!(sum, 10.0);

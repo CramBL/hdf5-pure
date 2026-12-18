@@ -48,7 +48,7 @@ fn creation_requests_preserve_reference_values_and_metadata(
     }
     let configure = |dataset: &mut DatasetBuilder| {
         dataset
-            .with_i32_data(&values)
+            .with_data::<i32>(&values)
             .with_shape(&[2, 3])
             .with_chunks(&[2, 2])
             .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()])
@@ -125,8 +125,8 @@ fn creation_requests_preserve_reference_values_and_metadata(
     let pure = File::open(&pure_path).unwrap();
     let expected = reference.dataset("data").unwrap();
     let actual = pure.dataset("created").unwrap();
-    assert_eq!(expected.read_i32().unwrap(), values);
-    assert_eq!(actual.read_i32().unwrap(), values);
+    assert_eq!(expected.read::<i32>().unwrap(), values);
+    assert_eq!(actual.read::<i32>().unwrap(), values);
     assert_eq!(expected.fill_time().unwrap(), fill_time);
     assert_eq!(actual.fill_time().unwrap(), fill_time);
     assert_eq!(expected.fill_value::<i32>().unwrap(), Some(-7));
@@ -147,7 +147,7 @@ fn c_reads_pure_written_contiguous_fill() {
     let path = dir.path().join("pure_contig.h5");
     let mut fb = FileBuilder::new();
     fb.create_dataset("d")
-        .with_i32_data(&[10, 20, 30])
+        .with_data::<i32>(&[10, 20, 30])
         .with_fill_value(-7_i32);
     fb.write(&path).unwrap();
 
@@ -170,7 +170,7 @@ fn c_sees_no_fill_value_when_pure_sets_none() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("pure_none.h5");
     let mut fb = FileBuilder::new();
-    fb.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    fb.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     fb.write(&path).unwrap();
 
     // The crate writes HDF5's *default* fill message (neither the "defined" nor
@@ -192,7 +192,7 @@ fn pure_reads_c_written_v2_fill() {
     let file = File::open(&path).unwrap();
     let ds = file.dataset("d").unwrap();
     assert_eq!(ds.fill_value::<i32>().unwrap(), Some(-7));
-    assert_eq!(ds.read_i32().unwrap(), vec![10, 20, 30]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![10, 20, 30]);
 }
 
 #[test]
@@ -204,7 +204,7 @@ fn pure_reads_c_written_v3_fill() {
     let file = File::open(&path).unwrap();
     let ds = file.dataset("d").unwrap();
     assert_eq!(ds.fill_value::<i32>().unwrap(), Some(-7));
-    assert_eq!(ds.read_i32().unwrap(), vec![10, 20, 30]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![10, 20, 30]);
 }
 
 #[rstest]
@@ -296,7 +296,7 @@ fn pure_reads_c_written_chunked_f64_fill() {
     let file = File::open(&path).unwrap();
     let ds = file.dataset("d").unwrap();
     assert_eq!(ds.fill_value::<f64>().unwrap(), Some(2.5));
-    assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
 }
 
 #[rstest]
@@ -328,11 +328,11 @@ fn pure_reads_c_written_dense_edge_chunks(
         dataset.chunk_shape().unwrap(),
         Some(chunks.iter().map(|&edge| edge as u64).collect())
     );
-    assert_eq!(dataset.read_i32().unwrap(), expected);
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     let row_elements = shape[1..].iter().product::<usize>();
     assert_eq!(
-        dataset.read_i32_rows(1, 1).unwrap(),
+        dataset.read_rows::<i32>(1..2).unwrap(),
         expected[row_elements..2 * row_elements]
     );
     drop(dataset);
@@ -363,7 +363,7 @@ fn c_reads_pure_scaleoffset_dataset_data_and_fill() {
     let data: Vec<i32> = (0..16).collect();
     let mut fb = FileBuilder::new();
     fb.create_dataset("d")
-        .with_i32_data(&data)
+        .with_data::<i32>(&data)
         .with_shape(&[16])
         .with_chunks(&[8])
         .with_scale_offset(ScaleOffset::Integer(0))
@@ -386,10 +386,10 @@ fn c_reads_pure_written_fill_time_never() {
     let path = dir.path().join("pure_never.h5");
     let mut fb = FileBuilder::new();
     fb.create_dataset("contig")
-        .with_i32_data(&[10, 20, 30])
+        .with_data::<i32>(&[10, 20, 30])
         .with_fill_time(FillTime::Never);
     fb.create_dataset("chunked")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_shape(&[4])
         .with_chunks(&[2])
         .with_fill_time(FillTime::Never);
@@ -409,7 +409,7 @@ fn c_reads_pure_written_fill_time_alloc() {
     let path = dir.path().join("pure_alloc.h5");
     let mut fb = FileBuilder::new();
     fb.create_dataset("d")
-        .with_f64_data(&[1.5, 2.5])
+        .with_data::<f64>(&[1.5, 2.5])
         .with_fill_time(FillTime::Alloc);
     fb.write(&path).unwrap();
 
@@ -425,7 +425,7 @@ fn c_reads_pure_written_fill_time_never_with_defined_fill() {
     let path = dir.path().join("pure_never_def.h5");
     let mut fb = FileBuilder::new();
     fb.create_dataset("d")
-        .with_i32_data(&[1, 2, 3])
+        .with_data::<i32>(&[1, 2, 3])
         .with_fill_value(-7_i32)
         .with_fill_time(FillTime::Never);
     fb.write(&path).unwrap();

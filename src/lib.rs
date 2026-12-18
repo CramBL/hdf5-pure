@@ -35,7 +35,7 @@
 //!
 //! let mut builder = FileBuilder::new();
 //! builder.create_dataset("data")
-//!     .with_f64_data(&[1.0, 2.0, 3.0])
+//!     .with_data(&[1.0, 2.0, 3.0])
 //!     .with_shape(&[3])
 //!     .set_attr("unit", AttrValue::String("m/s".into()));
 //! builder.set_attr("version", AttrValue::I64(2));
@@ -54,7 +54,7 @@
 //! # let path = dir.path().join("data.h5");
 //! # let mut builder = hdf5_pure::FileBuilder::new();
 //! # builder.create_dataset("data")
-//! #     .with_f64_data(&[1.0, 2.0, 3.0])
+//! #     .with_data(&[1.0, 2.0, 3.0])
 //! #     .set_attr("unit", AttrValue::String("m/s".into()));
 //! # builder.set_attr("version", AttrValue::I64(2));
 //! # builder.write(&path)?;
@@ -64,7 +64,7 @@
 //! let dataset = file.dataset("data")?;
 //!
 //! assert_eq!(dataset.shape()?, vec![3]);
-//! assert_eq!(dataset.read_f64()?, vec![1.0, 2.0, 3.0]);
+//! assert_eq!(dataset.read::<f64>()?, vec![1.0, 2.0, 3.0]);
 //! assert_eq!(dataset.attrs()?["unit"], AttrValue::String("m/s".into()));
 //! assert_eq!(file.root().attrs()?["version"], AttrValue::I64(2));
 //! # Ok::<(), hdf5_pure::Error>(())
@@ -120,14 +120,14 @@
 //! # let dir = tempfile::tempdir()?;
 //! # let path = dir.path().join("data.h5");
 //! # let mut builder = hdf5_pure::FileBuilder::new();
-//! # builder.create_dataset("data").with_f64_data(&[1.0, 2.0, 3.0]);
-//! # builder.create_dataset("old").with_i32_data(&[0]);
+//! # builder.create_dataset("data").with_data(&[1.0, 2.0, 3.0]);
+//! # builder.create_dataset("old").with_data(&[0]);
 //! # builder.write(&path)?;
 //! use hdf5_pure::File;
 //!
 //! let file = File::open_rw(&path)?;
 //! let root = file.root();
-//! root.create_dataset("extra", |b| { b.with_f64_data(&[4.0, 5.0]); })?;
+//! root.create_dataset("extra", |b| { b.with_data(&[4.0, 5.0]); })?;
 //! file.dataset("data")?.write(&[7.0, 8.0, 9.0])?; // H5Dwrite (overwrite)
 //! root.delete("old")?;                            // H5Ldelete
 //! file.commit()?;                                 // apply staged edits
@@ -135,7 +135,7 @@
 //! # drop(file);
 //! # let reopened = File::open(&path)?;
 //! # assert_eq!(reopened.root().datasets()?, vec!["data", "extra"]);
-//! # assert_eq!(reopened.dataset("data")?.read_f64()?, vec![7.0, 8.0, 9.0]);
+//! # assert_eq!(reopened.dataset("data")?.read::<f64>()?, vec![7.0, 8.0, 9.0]);
 //! # Ok::<(), hdf5_pure::Error>(())
 //! ```
 //!
@@ -158,14 +158,14 @@
 //! # let dir = tempfile::tempdir()?;
 //! # let path = dir.path().join("signals.h5");
 //! # let mut builder = hdf5_pure::FileBuilder::new();
-//! # builder.create_dataset("signal").with_f64_data(&[1.0, 2.0, 3.0]);
+//! # builder.create_dataset("signal").with_data(&[1.0, 2.0, 3.0]);
 //! # builder.write(&path)?;
 //! use hdf5_pure::{File, FileAccessProperties, MetadataCacheConfig};
 //!
 //! let props = FileAccessProperties::new()
 //!     .with_metadata_cache(MetadataCacheConfig::new(8 << 20));
 //! let file = File::open_with_options(&path, props)?;
-//! let values = file.dataset("signal")?.read_f64()?;
+//! let values = file.dataset("signal")?.read::<f64>()?;
 //! # assert_eq!(values, vec![1.0, 2.0, 3.0]);
 //! # Ok::<(), hdf5_pure::Error>(())
 //! ```
@@ -317,7 +317,7 @@
 //!
 //! let mut builder = FileBuilder::new();
 //! builder.create_dataset("measurements")
-//!     .with_f64_data(&[1.0, 2.0, 3.0])
+//!     .with_data(&[1.0, 2.0, 3.0])
 //!     .with_provenance("acquisition-rig", "2026-06-16T00:00:00Z", None);
 //! let bytes = builder.finish().unwrap();
 //!
@@ -346,7 +346,7 @@
 //! # let data: Vec<f32> = (0..ny * nx).map(|i| i as f32).collect();
 //! let mut builder = hdf5_pure::FileBuilder::new();
 //! builder.create_dataset("temperature")
-//!     .with_f32_data(&data)
+//!     .with_data(&data)
 //!     .with_shape(&[ny as u64, nx as u64])
 //!     .with_chunks(&[ny as u64, nx as u64])
 //!     .with_zfp(ZfpRate::try_from(16.0)?);  // 16 bits per value

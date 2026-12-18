@@ -53,8 +53,8 @@ use crate::options::Options;
 /// })?;
 ///
 /// let file = File::from_bytes(bytes)?;
-/// assert_eq!(file.dataset("gain")?.read_f64()?, vec![2.5]);
-/// assert_eq!(file.dataset("values")?.read_i32()?, vec![1, 2, 3]);
+/// assert_eq!(file.dataset("gain")?.read::<f64>()?, vec![2.5]);
+/// assert_eq!(file.dataset("values")?.read::<i32>()?, vec![1, 2, 3]);
 /// # Ok::<(), hdf5_pure_mat::MatError>(())
 /// ```
 pub fn to_bytes<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, MatError> {
@@ -190,7 +190,7 @@ pub fn to_writer_with_options<T: Serialize + ?Sized, W: Write>(
 /// to_file(&Sample { gain: 2.5 }, &path)?;
 ///
 /// let file = File::open(&path)?;
-/// assert_eq!(file.dataset("gain")?.read_f64()?, vec![2.5]);
+/// assert_eq!(file.dataset("gain")?.read::<f64>()?, vec![2.5]);
 /// drop(file);
 /// # Ok::<(), hdf5_pure_mat::MatError>(())
 /// ```

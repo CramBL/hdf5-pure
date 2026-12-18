@@ -78,11 +78,11 @@ fn properties_write_the_bytes_of_the_builder_setters(
 ) {
     let with_properties = write(writer, |builder| {
         builder
-            .with_i32_data(&VALUES)
+            .with_data::<i32>(&VALUES)
             .with_create_properties(properties(DatasetCreateProperties::new()));
     });
     let with_setters = write(writer, |builder| {
-        setters(builder.with_i32_data(&VALUES));
+        setters(builder.with_data::<i32>(&VALUES));
     });
     assert_eq!(with_properties, with_setters);
 }
@@ -96,12 +96,12 @@ fn default_properties_keep_the_builder_defaults(#[case] setters: fn(&mut Dataset
     let with_properties = write(DatasetWriter::Buffered, |builder| {
         setters(
             builder
-                .with_i32_data(&VALUES)
+                .with_data::<i32>(&VALUES)
                 .with_create_properties(DatasetCreateProperties::default()),
         );
     });
     let with_setters = write(DatasetWriter::Buffered, |builder| {
-        setters(builder.with_i32_data(&VALUES));
+        setters(builder.with_data::<i32>(&VALUES));
     });
     assert_eq!(with_properties, with_setters);
 }
@@ -119,7 +119,7 @@ fn cloned_properties_write_the_bytes_of_the_builder_setters_on_each_dataset() {
     for name in ["first", "second"] {
         builder
             .create_dataset(name)
-            .with_i32_data(&VALUES)
+            .with_data::<i32>(&VALUES)
             .with_create_properties(properties.clone());
     }
     let with_properties = builder.finish().unwrap();
@@ -128,7 +128,7 @@ fn cloned_properties_write_the_bytes_of_the_builder_setters_on_each_dataset() {
     for name in ["first", "second"] {
         builder
             .create_dataset(name)
-            .with_i32_data(&VALUES)
+            .with_data::<i32>(&VALUES)
             .with_chunks(&[4])
             .with_shuffle()
             .with_deflate(DeflateLevel::Six)
@@ -152,7 +152,7 @@ fn properties_replace_earlier_builder_settings(
 ) {
     let replaced = write(DatasetWriter::Buffered, |builder| {
         builder
-            .with_i32_data(&VALUES)
+            .with_data::<i32>(&VALUES)
             .with_chunks(&[4])
             .with_deflate(DeflateLevel::Six)
             .with_fletcher32()
@@ -161,7 +161,7 @@ fn properties_replace_earlier_builder_settings(
             .with_create_properties(properties(DatasetCreateProperties::new()));
     });
     let expected = write(DatasetWriter::Buffered, |builder| {
-        setters(builder.with_i32_data(&VALUES));
+        setters(builder.with_data::<i32>(&VALUES));
     });
     assert_eq!(replaced, expected);
 }
@@ -170,7 +170,7 @@ fn properties_replace_earlier_builder_settings(
 fn properties_replace_earlier_properties() {
     let replaced = write(DatasetWriter::Buffered, |builder| {
         builder
-            .with_i32_data(&VALUES)
+            .with_data::<i32>(&VALUES)
             .with_create_properties(
                 DatasetCreateProperties::new()
                     .with_chunks(&[4])
@@ -180,7 +180,7 @@ fn properties_replace_earlier_properties() {
             .with_create_properties(DatasetCreateProperties::new().with_fletcher32());
     });
     let expected = write(DatasetWriter::Buffered, |builder| {
-        builder.with_i32_data(&VALUES).with_fletcher32();
+        builder.with_data::<i32>(&VALUES).with_fletcher32();
     });
     assert_eq!(replaced, expected);
 }
@@ -194,7 +194,7 @@ fn properties_replace_earlier_properties() {
 fn builder_setters_override_applied_properties(#[case] setters: fn(&mut DatasetBuilder)) {
     let overridden = write(DatasetWriter::Buffered, |builder| {
         setters(
-            builder.with_i32_data(&VALUES).with_create_properties(
+            builder.with_data::<i32>(&VALUES).with_create_properties(
                 DatasetCreateProperties::new()
                     .with_chunks(&[4])
                     .with_shuffle()
@@ -207,7 +207,7 @@ fn builder_setters_override_applied_properties(#[case] setters: fn(&mut DatasetB
     let expected = write(DatasetWriter::Buffered, |builder| {
         setters(
             builder
-                .with_i32_data(&VALUES)
+                .with_data::<i32>(&VALUES)
                 .with_chunks(&[4])
                 .with_shuffle()
                 .with_deflate(DeflateLevel::Six)
@@ -253,13 +253,13 @@ fn builder_setters_keep_the_partial_edge_filtering_of_applied_properties(
     let overridden = write(writer, |builder| {
         setter(
             builder
-                .with_i32_data(&VALUES)
+                .with_data::<i32>(&VALUES)
                 .with_create_properties(skipping()),
         );
     });
     let expected = write(writer, |builder| {
         builder
-            .with_i32_data(&VALUES)
+            .with_data::<i32>(&VALUES)
             .with_create_properties(property(skipping()));
     });
     assert_eq!(overridden, expected);
@@ -273,7 +273,7 @@ fn builder_setters_keep_the_partial_edge_filtering_of_applied_properties(
 fn properties_replace_earlier_partial_edge_filtering() {
     let replaced = write(DatasetWriter::Buffered, |builder| {
         builder
-            .with_i32_data(&VALUES)
+            .with_data::<i32>(&VALUES)
             .with_create_properties(
                 DatasetCreateProperties::new()
                     .with_chunks(&[3])
@@ -288,7 +288,7 @@ fn properties_replace_earlier_partial_edge_filtering() {
     });
     let expected = write(DatasetWriter::Buffered, |builder| {
         builder
-            .with_i32_data(&VALUES)
+            .with_data::<i32>(&VALUES)
             .with_chunks(&[3])
             .with_deflate(DeflateLevel::Six);
     });
@@ -304,7 +304,7 @@ fn only_a_partial_edge_chunk_under_skip_bypasses_the_pipeline(
     #[values(DatasetWriter::Buffered, DatasetWriter::Staged)] writer: DatasetWriter,
 ) {
     let bytes = write(writer, |builder| {
-        builder.with_i32_data(&VALUES).with_create_properties(
+        builder.with_data::<i32>(&VALUES).with_create_properties(
             DatasetCreateProperties::new()
                 .with_chunks(&[3])
                 .with_shuffle()
@@ -334,7 +334,7 @@ fn only_a_partial_edge_chunk_under_skip_bypasses_the_pipeline(
             (vec![6], 0, bypassed[2]),
         ]
     );
-    assert_eq!(dataset.read_i32().unwrap(), VALUES);
+    assert_eq!(dataset.read::<i32>().unwrap(), VALUES);
 }
 
 #[rstest]
@@ -357,7 +357,7 @@ fn skipping_partial_edge_filters_is_accepted_on_a_dataset_chunked_without_chunk_
     #[values(DatasetWriter::Buffered, DatasetWriter::Staged)] writer: DatasetWriter,
 ) {
     let bytes = write(writer, |builder| {
-        configure(builder.with_i32_data(&VALUES));
+        configure(builder.with_data::<i32>(&VALUES));
     });
     let file = File::from_bytes(bytes).unwrap();
     let dataset = file.dataset("data").unwrap();
@@ -369,20 +369,20 @@ fn skipping_partial_edge_filters_is_accepted_on_a_dataset_chunked_without_chunk_
             partial_edge_filtering: PartialEdgeFiltering::Skip,
         }
     );
-    assert_eq!(dataset.read_i32().unwrap(), VALUES);
+    assert_eq!(dataset.read::<i32>().unwrap(), VALUES);
 }
 
 #[rstest]
 #[case::rank_1(
-    |b: &mut DatasetBuilder| { b.with_i32_data(&VALUES); },
+    |b: &mut DatasetBuilder| { b.with_data::<i32>(&VALUES); },
     |p: DatasetCreateProperties| p,
 )]
 #[case::scalar(
-    |b: &mut DatasetBuilder| { b.with_i32_data(&[1]).with_shape(&[]); },
+    |b: &mut DatasetBuilder| { b.with_data::<i32>(&[1]).with_shape(&[]); },
     |p: DatasetCreateProperties| p,
 )]
 #[case::fill_value(
-    |b: &mut DatasetBuilder| { b.with_i32_data(&VALUES); },
+    |b: &mut DatasetBuilder| { b.with_data::<i32>(&VALUES); },
     |p: DatasetCreateProperties| p.with_fill_value(-1_i32).with_fill_time(FillTime::Alloc),
 )]
 fn skipping_partial_edge_filters_on_a_contiguous_dataset_is_rejected(
@@ -420,12 +420,12 @@ fn skipping_partial_edge_filters_on_a_contiguous_dataset_is_rejected(
 }
 
 #[rstest]
-#[case::contiguous(|b: &mut DatasetBuilder| { b.with_i32_data(&VALUES); })]
+#[case::contiguous(|b: &mut DatasetBuilder| { b.with_data::<i32>(&VALUES); })]
 #[case::chunked(|b: &mut DatasetBuilder| {
-    b.with_i32_data(&VALUES).with_chunks(&[3]).with_deflate(DeflateLevel::Six);
+    b.with_data::<i32>(&VALUES).with_chunks(&[3]).with_deflate(DeflateLevel::Six);
 })]
 #[case::chunked_skipping_partial_edge_filters(|b: &mut DatasetBuilder| {
-    b.with_i32_data(&VALUES)
+    b.with_data::<i32>(&VALUES)
         .with_create_properties(skipping_with(|p| p.with_chunks(&[3]).with_deflate(DeflateLevel::Six)));
 })]
 fn an_overwrite_that_sets_partial_edge_filtering_is_rejected(
@@ -443,7 +443,7 @@ fn an_overwrite_that_sets_partial_edge_filtering_is_rejected(
             .dataset("data")
             .unwrap()
             .write_staged(|builder| {
-                builder.with_i32_data(&VALUES).with_create_properties(
+                builder.with_data::<i32>(&VALUES).with_create_properties(
                     DatasetCreateProperties::new().with_partial_edge_filtering(filtering),
                 );
             })
@@ -462,9 +462,9 @@ fn an_overwrite_that_sets_partial_edge_filtering_is_rejected(
 }
 
 #[rstest]
-#[case::without_properties(|b: &mut DatasetBuilder| { b.with_i32_data(&OVERWRITTEN); })]
+#[case::without_properties(|b: &mut DatasetBuilder| { b.with_data::<i32>(&OVERWRITTEN); })]
 #[case::default_properties(|b: &mut DatasetBuilder| {
-    b.with_i32_data(&OVERWRITTEN).with_create_properties(DatasetCreateProperties::new());
+    b.with_data::<i32>(&OVERWRITTEN).with_create_properties(DatasetCreateProperties::new());
 })]
 fn an_overwrite_that_leaves_partial_edge_filtering_unset_keeps_skipping_partial_edge_filters(
     #[case] overwrite: fn(&mut DatasetBuilder),
@@ -473,7 +473,7 @@ fn an_overwrite_that_leaves_partial_edge_filtering_unset_keeps_skipping_partial_
     let path = directory.path().join("overwritten.h5");
     DatasetWriter::Streaming.create(&path, "data", |builder| {
         builder
-            .with_i32_data(&VALUES)
+            .with_data::<i32>(&VALUES)
             .with_create_properties(skipping_with(|p| {
                 p.with_chunks(&[3]).with_deflate(DeflateLevel::Six)
             }));
@@ -493,7 +493,7 @@ fn an_overwrite_that_leaves_partial_edge_filtering_unset_keeps_skipping_partial_
     );
     let file = File::from_bytes(bytes).unwrap();
     assert_eq!(
-        file.dataset("data").unwrap().read_i32().unwrap(),
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
         OVERWRITTEN
     );
 }
@@ -510,7 +510,7 @@ fn applying_partial_edge_filters_writes_the_bytes_of_the_default_policy(
     let write_with = |properties: DatasetCreateProperties| {
         write(writer, |builder| {
             builder
-                .with_i32_data(&VALUES)
+                .with_data::<i32>(&VALUES)
                 .with_create_properties(properties);
         })
     };
@@ -532,7 +532,7 @@ fn applying_partial_edge_filters_writes_the_bytes_of_the_default_policy(
 #[case::if_set(FillTime::IfSet)]
 fn fill_value_and_fill_time_read_back(#[case] fill_time: FillTime) {
     let bytes = write(DatasetWriter::Buffered, |builder| {
-        builder.with_i32_data(&VALUES).with_create_properties(
+        builder.with_data::<i32>(&VALUES).with_create_properties(
             DatasetCreateProperties::new()
                 .with_chunks(&[4])
                 .with_fill_value(-1_i32)
@@ -543,7 +543,7 @@ fn fill_value_and_fill_time_read_back(#[case] fill_time: FillTime) {
     let dataset = file.dataset("data").unwrap();
     assert_eq!(dataset.fill_value::<i32>().unwrap(), Some(-1));
     assert_eq!(dataset.fill_time().unwrap(), fill_time);
-    assert_eq!(dataset.read_i32().unwrap(), VALUES);
+    assert_eq!(dataset.read::<i32>().unwrap(), VALUES);
 }
 
 #[rstest]
@@ -556,10 +556,10 @@ fn fill_value_of_another_width_is_rejected(#[case] data_after_properties: bool) 
     if data_after_properties {
         dataset
             .with_create_properties(properties)
-            .with_i32_data(&VALUES);
+            .with_data::<i32>(&VALUES);
     } else {
         dataset
-            .with_i32_data(&VALUES)
+            .with_data::<i32>(&VALUES)
             .with_create_properties(properties);
     }
     let err = builder.finish().unwrap_err();
@@ -578,7 +578,7 @@ fn fill_value_of_another_width_is_rejected(#[case] data_after_properties: bool) 
 #[test]
 fn properties_place_filters_in_canonical_order_with_lzf_optional() {
     let bytes = write(DatasetWriter::Buffered, |builder| {
-        builder.with_i32_data(&VALUES).with_create_properties(
+        builder.with_data::<i32>(&VALUES).with_create_properties(
             DatasetCreateProperties::new()
                 .with_chunks(&[4])
                 .with_fletcher32()
@@ -621,7 +621,7 @@ fn conflicting_filters_are_rejected(
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
-        .with_i32_data(&VALUES)
+        .with_data::<i32>(&VALUES)
         .with_create_properties(properties(DatasetCreateProperties::new().with_chunks(&[4])));
     let err = builder.finish().unwrap_err();
     let Error::Format(FormatError::FilterError(message)) = &err else {
@@ -639,7 +639,7 @@ fn zfp_properties_write_the_bytes_of_the_builder_setter(
 
     let rate = ZfpRate::try_from(16.0).unwrap();
     let with_properties = write(writer, |builder| {
-        builder.with_i32_data(&VALUES).with_create_properties(
+        builder.with_data::<i32>(&VALUES).with_create_properties(
             DatasetCreateProperties::new()
                 .with_chunks(&[4])
                 .with_zfp(rate),
@@ -647,7 +647,7 @@ fn zfp_properties_write_the_bytes_of_the_builder_setter(
     });
     let with_setters = write(writer, |builder| {
         builder
-            .with_i32_data(&VALUES)
+            .with_data::<i32>(&VALUES)
             .with_chunks(&[4])
             .with_zfp(rate);
     });

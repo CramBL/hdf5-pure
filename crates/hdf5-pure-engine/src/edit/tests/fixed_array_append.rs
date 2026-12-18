@@ -48,7 +48,7 @@ fn measure(entries: u64, chunks: u32) -> Measured {
     builder.with_file_space_settings(FileSpaceSettings::none());
     builder
         .create_dataset("d")
-        .with_i32_data(&[0])
+        .with_data::<i32>(&[0])
         .with_maxshape(&[MaxExtent::fixed(entries * 4).unwrap()])
         .with_chunks(&[4]);
     builder.write(&path).unwrap();
@@ -165,7 +165,7 @@ fn measure(entries: u64, chunks: u32) -> Measured {
     drop(output);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..end * 2).collect::<Vec<_>>()
     );
     file.close().unwrap();

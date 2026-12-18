@@ -97,7 +97,7 @@ fn a_sibling_edit_preserves_the_link_messages_of_a_version_1_header(
             .group("g")
             .unwrap()
             .create_dataset("added", |b| {
-                b.with_i32_data(&[3]);
+                b.with_data::<i32>(&[3]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -167,9 +167,9 @@ fn a_sibling_edit_preserves_the_link_messages_of_a_version_1_header(
 
     let file = File::open(&path).unwrap();
     for name in ["g/d", "g/soft"] {
-        assert_eq!(file.dataset(name).unwrap().read_i32().unwrap(), [1, 2]);
+        assert_eq!(file.dataset(name).unwrap().read::<i32>().unwrap(), [1, 2]);
     }
-    assert_eq!(file.dataset("g/added").unwrap().read_i32().unwrap(), [3]);
+    assert_eq!(file.dataset("g/added").unwrap().read::<i32>().unwrap(), [3]);
     assert_eq!(
         file.group("g").unwrap().attrs().unwrap()["units"],
         AttrValue::I32(7)
@@ -236,7 +236,7 @@ fn an_edit_of_a_group_mixing_a_symbol_table_with_link_messages_is_rejected_and_l
             .group("g")
             .unwrap()
             .create_dataset("added", |b| {
-                b.with_i32_data(&[3]);
+                b.with_data::<i32>(&[3]);
             })
             .unwrap();
         session.commit().unwrap_err()

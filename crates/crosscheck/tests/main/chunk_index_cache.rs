@@ -60,14 +60,10 @@ fn reads_with_and_without_a_retained_index_match_libhdf5(
     let whole_bytes: Vec<_> = whole.iter().flat_map(|value| value.to_ne_bytes()).collect();
     let read = || {
         assert_eq!(dataset.read_raw().unwrap(), whole_bytes);
-        assert_eq!(dataset.read_u32().unwrap(), whole);
-        assert_eq!(
-            dataset
-                .read_raw_region(Hyperslab::starting_at(&start).with_count(&count))
-                .unwrap(),
-            window_bytes
-        );
-        assert_eq!(dataset.read_u32_region(&start, &count).unwrap(), window);
+        assert_eq!(dataset.read::<u32>().unwrap(), whole);
+        let region = Hyperslab::starting_at(&start).with_count(&count);
+        assert_eq!(dataset.read_raw_region(region).unwrap(), window_bytes);
+        assert_eq!(dataset.read_region::<u32>(region).unwrap(), window);
     };
 
     read();
@@ -141,9 +137,9 @@ fn shared_metadata_reads_preserve_native_values_and_userblock_coordinates(
         dataset.attrs().unwrap().get("bounds"),
         Some(&AttrValue::I32Array(vec![0, 95]))
     );
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     assert_eq!(
-        dataset.read_i32_region(&[11], &[17]).unwrap(),
+        dataset.read_region::<i32>((11..28,)).unwrap(),
         expected[11..28]
     );
     let populated = file.metadata_cache_stats().unwrap();
@@ -151,9 +147,9 @@ fn shared_metadata_reads_preserve_native_values_and_userblock_coordinates(
     assert!(populated.misses() > 0);
     assert_eq!(populated.evictions(), 0);
     file.reset_metadata_cache_stats();
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     assert_eq!(
-        dataset.read_i32_region(&[11], &[17]).unwrap(),
+        dataset.read_region::<i32>((11..28,)).unwrap(),
         expected[11..28]
     );
     let warm = file.metadata_cache_stats().unwrap();
@@ -232,13 +228,14 @@ fn multi_level_v1_btree_region_reads_match_libhdf5_with_and_without_index_cache(
     for ((start, count), expected_values) in queries.iter().zip(&expected) {
         let start_u64: Vec<u64> = start.iter().map(|&v| v as u64).collect();
         let count_u64: Vec<u64> = count.iter().map(|&v| v as u64).collect();
+        let region = Hyperslab::starting_at(&start_u64).with_count(&count_u64);
         assert_eq!(
-            uncached.read_u32_region(&start_u64, &count_u64).unwrap(),
+            uncached.read_region::<u32>(region).unwrap(),
             *expected_values,
             "uncached mismatch for start={start:?}, count={count:?}"
         );
         assert_eq!(
-            cached.read_u32_region(&start_u64, &count_u64).unwrap(),
+            cached.read_region::<u32>(region).unwrap(),
             *expected_values,
             "cached mismatch for start={start:?}, count={count:?}"
         );

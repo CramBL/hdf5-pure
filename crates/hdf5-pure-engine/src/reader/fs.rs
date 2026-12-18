@@ -472,7 +472,7 @@ impl File {
     /// let mut builder = FileBuilder::new();
     /// builder.with_offset_width(OffsetWidth::Two).with_length_width(LengthWidth::Eight);
     /// builder.create_dataset("samples")
-    ///     .with_i32_data(&[1, 2, 3])
+    ///     .with_data(&[1, 2, 3])
     ///     .with_chunks(&[4])
     ///     .with_maxshape(&[MaxExtent::unlimited()]);
     /// builder.write(&path)?;
@@ -484,7 +484,7 @@ impl File {
     /// file.close()?;
     ///
     /// let reopened = File::open(&path)?;
-    /// assert_eq!(reopened.dataset("samples")?.read_i32()?, [1, 2, 3, 4, 5]);
+    /// assert_eq!(reopened.dataset("samples")?.read::<i32>()?, [1, 2, 3, 4, 5]);
     /// assert_eq!(reopened.superblock().offset_size(), OffsetWidth::Two);
     /// assert_eq!(reopened.superblock().length_size(), LengthWidth::Eight);
     /// reopened.close()?;
@@ -699,18 +699,18 @@ impl File {
     /// )?;
     /// let max = MaxExtent::fixed(12)?;
     /// let mut samples = file.root().create_dataset("samples", |dataset| {
-    ///     dataset.with_i32_data(&[1, 2]).with_chunks(&[4])
+    ///     dataset.with_data(&[1, 2]).with_chunks(&[4])
     ///         .with_maxshape(&[max]);
     /// })?;
     /// file.commit()?;
-    /// samples.append_staged(|append| { append.append_i32(&[3, 4]); })?;
+    /// samples.append_staged(|append| { append.append(&[3, 4]); })?;
     /// file.commit()?;
     /// samples.append(&[5_i32, 6])?;
     /// drop(samples);
     /// file.close()?;
     ///
     /// let reopened = File::open(&path)?;
-    /// assert_eq!(reopened.dataset("samples")?.read_i32()?, [1, 2, 3, 4, 5, 6]);
+    /// assert_eq!(reopened.dataset("samples")?.read::<i32>()?, [1, 2, 3, 4, 5, 6]);
     /// assert_eq!(reopened.superblock().offset_size(), OffsetWidth::Eight);
     /// assert_eq!(reopened.superblock().length_size(), LengthWidth::Two);
     /// reopened.close()?;

@@ -74,7 +74,10 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder) {
             dataset.datatype().unwrap(),
             Datatype::FixedPoint(FixedPointType::new(4, order, true, 0, 32).unwrap())
         );
-        assert_eq!(dataset.read_i32().unwrap(), [i32::try_from(index).unwrap()]);
+        assert_eq!(
+            dataset.read::<i32>().unwrap(),
+            [i32::try_from(index).unwrap()]
+        );
         assert!(dataset.attrs().unwrap().is_empty());
         assert!(dataset.filter_pipeline().unwrap().is_empty());
         assert_eq!(dataset.chunk_shape().unwrap(), None);

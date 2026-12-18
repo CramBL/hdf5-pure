@@ -89,7 +89,7 @@ fn write_source(path: &Path, subtrees: usize) -> Result<(), Box<dyn StdError>> {
                 let values = values(index);
                 let dataset = child.create_dataset(&format!("data{index:02}"));
                 dataset
-                    .with_i32_data(&values)
+                    .with_data(&values)
                     .with_shape(&[u64::try_from(values.len())?])
                     .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[CHUNK_ELEMENTS])
@@ -209,7 +209,7 @@ fn verify(src: &Path, dst: &Path, subtrees: usize) -> Result<(), Box<dyn StdErro
             let path = format!("{root}/group{:02}/data{index:02}", index % GROUPS);
             let before = source.dataset(&path)?;
             let after = output.dataset(&path)?;
-            assert_eq!(after.read_i32()?, values(index));
+            assert_eq!(after.read::<i32>()?, values(index));
             assert_eq!(after.shape()?, before.shape()?);
             assert_eq!(after.maxshape()?, before.maxshape()?);
             assert_eq!(after.chunk_shape()?, Some(vec![CHUNK_ELEMENTS]));

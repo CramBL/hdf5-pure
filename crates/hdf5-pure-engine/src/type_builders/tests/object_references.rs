@@ -49,7 +49,7 @@ fn chunked_reference_patches_preserve_embedded_values(#[case] embedded: bool) {
         .with_chunks(&[2])
         .with_shuffle()
         .with_deflate(DeflateLevel::Six);
-    builder.create_dataset("target").with_i32_data(&[42]);
+    builder.create_dataset("target").with_data::<i32>(&[42]);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let address = file.dataset("probe").unwrap().read_raw().unwrap();
     let expected_addresses = [address.as_slice(), &[0; 8], &u64::MAX.to_le_bytes()].concat();

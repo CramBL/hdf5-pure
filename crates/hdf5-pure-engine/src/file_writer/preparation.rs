@@ -1519,7 +1519,7 @@ mod tests {
     ) {
         let values: Vec<_> = (0..i32::try_from(chunks * 2).unwrap()).collect();
         let mut builder = DatasetBuilder::new("values");
-        builder.with_i32_data(&values).with_chunks(&[2]);
+        builder.with_data::<i32>(&values).with_chunks(&[2]);
         if unlimited {
             builder.with_maxshape(&[MaxExtent::unlimited()]);
         }
@@ -1560,7 +1560,7 @@ mod tests {
     #[test]
     fn preparing_an_object_preserves_attribute_order_and_heap_indices() {
         let mut builder = DatasetBuilder::new("values");
-        builder.with_i32_data(&[1]);
+        builder.with_data::<i32>(&[1]);
         builder.set_attr("count", AttrValue::I32(7));
         builder.set_attr("label", AttrValue::VarLenString("sample".into()));
         builder.set_attr_committed("typed", AttrValue::I32(11), "types/int");
@@ -1595,7 +1595,7 @@ mod tests {
     #[case::emission_plan(true)]
     fn absent_encoded_chunks_report_an_internal_error(#[case] build: bool) {
         let mut builder = DatasetBuilder::new("values");
-        builder.with_i32_data(&[1, 2, 3, 4]).with_chunks(&[2]);
+        builder.with_data::<i32>(&[1, 2, 3, 4]).with_chunks(&[2]);
         let (dataset, _) =
             PreparedDataset::prepare(builder, &mut SharedHeapCollections::new()).unwrap();
         let empty = super::super::layout::DataMeasure::new(
@@ -1639,7 +1639,7 @@ mod tests {
         #[case] filtered: bool,
     ) {
         let mut builder = DatasetBuilder::new("values");
-        builder.with_i32_data(&[1, 2, 3, 4]).with_chunks(&[2]);
+        builder.with_data::<i32>(&[1, 2, 3, 4]).with_chunks(&[2]);
         if unlimited {
             builder.with_maxshape(&[MaxExtent::unlimited()]);
         }
@@ -1824,7 +1824,7 @@ mod tests {
 
         let values: Vec<_> = (0..i32::try_from(count * 2).unwrap()).collect();
         let mut builder = DatasetBuilder::new("values");
-        builder.with_i32_data(&values).with_chunks(&[2]);
+        builder.with_data::<i32>(&values).with_chunks(&[2]);
         if unlimited {
             builder.with_maxshape(&[MaxExtent::unlimited()]);
         }
@@ -2004,7 +2004,7 @@ mod tests {
         #[case] expected: FormatError,
     ) {
         let mut builder = DatasetBuilder::new("values");
-        builder.with_i32_data(&[1, 2, 3, 4]).with_chunks(&[2]);
+        builder.with_data::<i32>(&[1, 2, 3, 4]).with_chunks(&[2]);
         if unlimited {
             builder.with_maxshape(&[MaxExtent::unlimited()]);
         }
@@ -2036,7 +2036,7 @@ mod tests {
         #[case] change_kind: bool,
     ) {
         let mut builder = DatasetBuilder::new("values");
-        builder.with_i32_data(&[1, 2, 3, 4]).with_chunks(&[2]);
+        builder.with_data::<i32>(&[1, 2, 3, 4]).with_chunks(&[2]);
         let (dataset, _) =
             PreparedDataset::prepare(builder, &mut SharedHeapCollections::new()).unwrap();
         let chunks = dataset.compress_chunks().unwrap();
@@ -2067,11 +2067,11 @@ mod tests {
             dataset
         };
         let mut other = DatasetBuilder::new("other");
-        other.with_i32_data(&[1, 2, 3, 4]).with_chunks(&[2]);
+        other.with_data::<i32>(&[1, 2, 3, 4]).with_chunks(&[2]);
         if change_kind {
             other.with_maxshape(&[MaxExtent::unlimited()]);
         } else {
-            other.with_i32_data(&[1, 2, 3, 4, 5, 6]).with_shape(&[6]);
+            other.with_data::<i32>(&[1, 2, 3, 4, 5, 6]).with_shape(&[6]);
         }
         let (other, _) =
             PreparedDataset::prepare(other, &mut SharedHeapCollections::new()).unwrap();
@@ -2210,7 +2210,7 @@ mod tests {
         #[values(false, true)] attributes_only: bool,
     ) {
         let mut builder = DatasetBuilder::new("values");
-        builder.with_i32_data(&[7]);
+        builder.with_data::<i32>(&[7]);
         builder.set_attr_verbatim(
             AttributeMessage {
                 name: "reference".into(),

@@ -47,7 +47,7 @@ fn libhdf5_recovers_and_reuses_new_file_aggregate_spare(
             .with_threshold(threshold),
     );
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
-    builder.create_dataset("values").with_i32_data(&[17; 16]);
+    builder.create_dataset("values").with_data::<i32>(&[17; 16]);
     builder.write(&path).unwrap();
     let file = File::open(&path).unwrap();
     let sections = file.persisted_free_sections().unwrap().unwrap();
@@ -103,13 +103,16 @@ fn libhdf5_recovers_and_reuses_new_file_aggregate_spare(
         .collect::<Vec<_>>();
     storage::assert_unavailable(&file, &raw);
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         [17; 16]
     );
-    assert_eq!(file.dataset("added").unwrap().read_i32().unwrap(), [23; 16]);
+    assert_eq!(
+        file.dataset("added").unwrap().read::<i32>().unwrap(),
+        [23; 16]
+    );
     file.root()
         .create_dataset("third", |builder| {
-            builder.with_i32_data(&[29; 16]);
+            builder.with_data::<i32>(&[29; 16]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -160,9 +163,11 @@ fn libhdf5_reads_and_edits_an_aggregated_creation(
         builder.set_attr(&format!("attribute_{index}"), AttrValue::I64(index));
     }
     builder.set_attr("label", AttrValue::VarLenString("collection".into()));
-    builder.create_dataset("small").with_i32_data(&[11; 17]);
-    builder.create_dataset("large").with_u8_data(&[13; 4_097]);
-    builder.create_dataset("last").with_u8_data(&[17; 19]);
+    builder.create_dataset("small").with_data::<i32>(&[11; 17]);
+    builder
+        .create_dataset("large")
+        .with_data::<u8>(&[13; 4_097]);
+    builder.create_dataset("last").with_data::<u8>(&[17; 19]);
     builder
         .create_dataset("strings")
         .with_vlen_strings(&["late", "collection"]);
@@ -173,11 +178,11 @@ fn libhdf5_reads_and_edits_an_aggregated_creation(
         .with_deflate(DeflateLevel::Six);
     builder
         .create_dataset("fixed")
-        .with_i32_data(&[1, 2, 3, 4, 5])
+        .with_data::<i32>(&[1, 2, 3, 4, 5])
         .with_chunks(&[2]);
     builder
         .create_dataset("extensible")
-        .with_i32_data(&[7, 8, 9])
+        .with_data::<i32>(&[7, 8, 9])
         .with_chunks(&[2])
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
@@ -269,7 +274,10 @@ fn libhdf5_reads_and_edits_an_aggregated_creation(
             .unwrap();
     }
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("small").unwrap().read_i32().unwrap(), [23; 17]);
+    assert_eq!(
+        file.dataset("small").unwrap().read::<i32>().unwrap(),
+        [23; 17]
+    );
     assert_eq!(
         file.dataset("added").unwrap().read_raw().unwrap(),
         [29, 31, 37]
@@ -463,7 +471,7 @@ fn libhdf5_reads_and_mutates_its_classic_file_after_staged_edits(
         .unwrap();
     file.close().unwrap();
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("c_added").unwrap().read_u8().unwrap(), [31]);
+    assert_eq!(file.dataset("c_added").unwrap().read::<u8>().unwrap(), [31]);
 }
 
 #[rstest]
@@ -502,7 +510,7 @@ fn libhdf5_reads_and_extends_its_classic_file_after_immediate_appends(
     let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("first", |dataset| {
-            dataset.with_u8_data(&[17; 16]);
+            dataset.with_data::<u8>(&[17; 16]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -553,7 +561,7 @@ fn libhdf5_reads_and_extends_its_classic_file_after_immediate_appends(
     }
     file.root()
         .create_dataset("last", |dataset| {
-            dataset.with_u8_data(&[19; 16]);
+            dataset.with_data::<u8>(&[19; 16]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -588,7 +596,7 @@ fn libhdf5_reads_and_extends_its_classic_file_after_immediate_appends(
             .unwrap()
             .dataset("values")
             .unwrap()
-            .read_u8()
+            .read::<u8>()
             .unwrap(),
         expected
     );
@@ -631,7 +639,7 @@ fn libhdf5_fsm_file_reuses_deleted_storage_before_aggregate_spare(
     let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("first", |dataset| {
-            dataset.with_u8_data(&[17; 64]);
+            dataset.with_data::<u8>(&[17; 64]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -651,7 +659,7 @@ fn libhdf5_fsm_file_reuses_deleted_storage_before_aggregate_spare(
     let free_size = free.length().get();
     file.root()
         .create_dataset("replacement", |dataset| {
-            dataset.with_u8_data(&[19; 3072]);
+            dataset.with_data::<u8>(&[19; 3072]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -747,7 +755,7 @@ fn libhdf5_fsm_file_reuses_deleted_storage_before_aggregate_spare(
             .unwrap()
             .dataset("values")
             .unwrap()
-            .read_u8()
+            .read::<u8>()
             .unwrap(),
         expected
     );

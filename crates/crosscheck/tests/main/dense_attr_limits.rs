@@ -195,7 +195,7 @@ fn c_reads_a_lone_huge_attribute(#[case] producer: Producer, #[case] others: usi
             for i in 0..others {
                 builder.set_attr(&format!("a{i}"), AttrValue::I64(i as i64));
             }
-            builder.create_dataset("x").with_f64_data(&[1.0]);
+            builder.create_dataset("x").with_data::<f64>(&[1.0]);
             builder.write(&path).unwrap();
         }
         Producer::Native => {
@@ -261,7 +261,7 @@ fn c_adds_a_huge_attribute_to_a_heap_this_crate_wrote() {
     for i in 0..8 {
         builder.set_attr(&format!("a{i}"), AttrValue::I64(i as i64));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
     assert_eq!(
         fractal_heap::huge_object_count(&std::fs::read(&path).unwrap()),
@@ -296,7 +296,7 @@ fn c_reads_a_heap_mixing_managed_and_huge_objects() {
             counting_attr(i as i64 * 100_000, 10_000),
         );
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     let bytes = std::fs::read(&path).unwrap();
@@ -339,7 +339,7 @@ fn c_reads_a_heap_of_many_huge_objects() {
             counting_attr(i as i64 * 1_000_000, len(i)),
         );
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     assert_eq!(
@@ -625,7 +625,7 @@ fn c_reads_attribute_counts_that_need_a_multi_level_index() {
         for i in 0..n {
             builder.set_attr(&format!("a{i:06}"), AttrValue::I64(i as i64));
         }
-        builder.create_dataset("x").with_f64_data(&[1.0]);
+        builder.create_dataset("x").with_data::<f64>(&[1.0]);
         builder
     };
 
@@ -702,7 +702,7 @@ fn c_reads_a_heap_whose_managed_blocks_need_indirect_blocks() {
                 counting_attr(i as i64 * 1_000_000, len),
             );
         }
-        builder.create_dataset("x").with_f64_data(&[1.0]);
+        builder.create_dataset("x").with_data::<f64>(&[1.0]);
         builder.write(&path).unwrap();
 
         let bytes = std::fs::read(&path).unwrap();
@@ -769,7 +769,7 @@ fn c_reads_a_multi_megabyte_dense_heap() {
     for i in 0..40 {
         builder.set_attr(&format!("a{i}"), AttrValue::AsciiString("y".repeat(60_000)));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
 
     assert!(std::fs::metadata(&path).unwrap().len() > 2_000_000);
@@ -817,7 +817,7 @@ fn colliding_attrs(total: usize) -> (FileBuilder, Vec<String>, Vec<i64>) {
     for i in names.len()..total {
         builder.set_attr(&format!("pad{i:06}"), AttrValue::I64(i as i64));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     (builder, names, values)
 }
 
@@ -1020,7 +1020,7 @@ fn c_finds_attributes_whose_names_hash_alike() {
     for i in 0..8 {
         builder.set_attr(&format!("f{i}"), AttrValue::I64(i));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("colliding_names.h5");

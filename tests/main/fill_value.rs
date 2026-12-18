@@ -30,20 +30,20 @@ use test_util_hdf5::reader::ReadBackend;
 fn contiguous_fill_round_trips_and_keeps_data() {
     let file = file_builder::build_and_open(|fb| {
         fb.create_dataset("d")
-            .with_i32_data(&[10, 20, 30])
+            .with_data::<i32>(&[10, 20, 30])
             .with_fill_value(-7_i32);
     });
     let ds = file.dataset("d").unwrap();
     assert_eq!(ds.fill_value::<i32>().unwrap(), Some(-7));
     // The fill value must not disturb the stored data.
-    assert_eq!(ds.read_i32().unwrap(), vec![10, 20, 30]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![10, 20, 30]);
 }
 
 #[test]
 fn chunked_extensible_fill_round_trips() {
     let file = file_builder::build_and_open(|fb| {
         fb.create_dataset("d")
-            .with_f64_data(&[1.0, 2.0, 3.0, 4.0])
+            .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
             .with_shape(&[4])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[2])
@@ -51,13 +51,13 @@ fn chunked_extensible_fill_round_trips() {
     });
     let ds = file.dataset("d").unwrap();
     assert_eq!(ds.fill_value::<f64>().unwrap(), Some(3.5));
-    assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
 }
 
 #[test]
 fn no_fill_value_reports_none() {
     let file = file_builder::build_and_open(|fb| {
-        fb.create_dataset("d").with_i32_data(&[1, 2, 3]);
+        fb.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     });
     // The crate's library-default fill message carries no user-defined value.
     assert_eq!(
@@ -82,61 +82,62 @@ fn fill_value_across_datatypes() {
     }
     check::<u8>(
         |d| {
-            d.with_u8_data(&[1, 2]).with_fill_value(200_u8);
+            d.with_data::<u8>(&[1, 2]).with_fill_value(200_u8);
         },
         200,
     );
     check::<i8>(
         |d| {
-            d.with_i8_data(&[1, 2]).with_fill_value(-5_i8);
+            d.with_data::<i8>(&[1, 2]).with_fill_value(-5_i8);
         },
         -5,
     );
     check::<u16>(
         |d| {
-            d.with_u16_data(&[1, 2]).with_fill_value(60000_u16);
+            d.with_data::<u16>(&[1, 2]).with_fill_value(60000_u16);
         },
         60000,
     );
     check::<i16>(
         |d| {
-            d.with_i16_data(&[1, 2]).with_fill_value(-30000_i16);
+            d.with_data::<i16>(&[1, 2]).with_fill_value(-30000_i16);
         },
         -30000,
     );
     check::<u32>(
         |d| {
-            d.with_u32_data(&[1, 2]).with_fill_value(4_000_000_000_u32);
+            d.with_data::<u32>(&[1, 2])
+                .with_fill_value(4_000_000_000_u32);
         },
         4_000_000_000,
     );
     check::<i32>(
         |d| {
-            d.with_i32_data(&[1, 2]).with_fill_value(i32::MIN);
+            d.with_data::<i32>(&[1, 2]).with_fill_value(i32::MIN);
         },
         i32::MIN,
     );
     check::<u64>(
         |d| {
-            d.with_u64_data(&[1, 2]).with_fill_value(u64::MAX);
+            d.with_data::<u64>(&[1, 2]).with_fill_value(u64::MAX);
         },
         u64::MAX,
     );
     check::<i64>(
         |d| {
-            d.with_i64_data(&[1, 2]).with_fill_value(i64::MIN);
+            d.with_data::<i64>(&[1, 2]).with_fill_value(i64::MIN);
         },
         i64::MIN,
     );
     check::<f32>(
         |d| {
-            d.with_f32_data(&[1.0, 2.0]).with_fill_value(-1.5_f32);
+            d.with_data::<f32>(&[1.0, 2.0]).with_fill_value(-1.5_f32);
         },
         -1.5,
     );
     check::<f64>(
         |d| {
-            d.with_f64_data(&[1.0, 2.0])
+            d.with_data::<f64>(&[1.0, 2.0])
                 .with_fill_value(f64::NEG_INFINITY);
         },
         f64::NEG_INFINITY,
@@ -149,7 +150,7 @@ fn fill_value_size_mismatch_is_refused() {
     // build time, before any bytes are produced.
     let mut fb = FileBuilder::new();
     fb.create_dataset("d")
-        .with_i32_data(&[1, 2, 3]) // 4-byte element
+        .with_data::<i32>(&[1, 2, 3]) // 4-byte element
         .with_fill_value(9_u8); // 1-byte fill value
     let err = fb.finish().unwrap_err();
     assert!(
@@ -188,7 +189,7 @@ fn fill_value_coerces_like_a_read() {
     // an i32 fill value read as f64 widens.
     let file = file_builder::build_and_open(|fb| {
         fb.create_dataset("d")
-            .with_i32_data(&[1])
+            .with_data::<i32>(&[1])
             .with_fill_value(-3_i32);
     });
     let ds = file.dataset("d").unwrap();
@@ -201,7 +202,7 @@ fn empty_dataset_carries_a_fill_value() {
     // A zero-element dataset owns no data block but still records its fill value.
     let file = file_builder::build_and_open(|fb| {
         fb.create_dataset("d")
-            .with_i32_data(&[])
+            .with_data::<i32>(&[])
             .with_shape(&[0])
             .with_fill_value(123_i32);
     });
@@ -219,7 +220,7 @@ fn edit_session_created_dataset_carries_fill() {
     // A base file to open for editing.
     {
         let mut fb = FileBuilder::new();
-        fb.create_dataset("seed").with_i32_data(&[0]);
+        fb.create_dataset("seed").with_data::<i32>(&[0]);
         fb.write(&p).unwrap();
     }
 
@@ -229,7 +230,7 @@ fn edit_session_created_dataset_carries_fill() {
         let s = File::open_rw(&p).unwrap();
         s.root()
             .create_dataset("added", |b| {
-                b.with_f64_data(&[1.0, 2.0]).with_fill_value(-9.5_f64);
+                b.with_data::<f64>(&[1.0, 2.0]).with_fill_value(-9.5_f64);
             })
             .unwrap();
         s.commit().unwrap();
@@ -241,7 +242,7 @@ fn edit_session_created_dataset_carries_fill() {
         Some(-9.5)
     );
     assert_eq!(
-        file.dataset("added").unwrap().read_f64().unwrap(),
+        file.dataset("added").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0]
     );
 }
@@ -252,7 +253,7 @@ fn edit_session_fill_size_mismatch_is_refused() {
     let p = dir.path().join("edit_bad.h5");
     {
         let mut fb = FileBuilder::new();
-        fb.create_dataset("seed").with_i32_data(&[0]);
+        fb.create_dataset("seed").with_data::<i32>(&[0]);
         fb.write(&p).unwrap();
     }
     let s = File::open_rw(&p).unwrap();
@@ -260,7 +261,7 @@ fn edit_session_fill_size_mismatch_is_refused() {
     let err = s
         .root()
         .create_dataset("added", |b| {
-            b.with_i32_data(&[1, 2, 3]).with_fill_value(1_u16);
+            b.with_data::<i32>(&[1, 2, 3]).with_fill_value(1_u16);
         })
         .unwrap_err();
     assert!(
@@ -284,7 +285,7 @@ fn write_dataset_refuses_a_fill_value() {
     let p = dir.path().join("overwrite.h5");
     {
         let mut fb = FileBuilder::new();
-        fb.create_dataset("d").with_i32_data(&[1, 2, 3]);
+        fb.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
         fb.write(&p).unwrap();
     }
     let s = File::open_rw(&p).unwrap();
@@ -292,7 +293,7 @@ fn write_dataset_refuses_a_fill_value() {
         .dataset("d")
         .unwrap()
         .write_staged(|b| {
-            b.with_i32_data(&[4, 5, 6]).with_fill_value(-1_i32);
+            b.with_data::<i32>(&[4, 5, 6]).with_fill_value(-1_i32);
         })
         .unwrap_err();
     let Error::EditUnsupported(actual) = err else {
@@ -323,10 +324,10 @@ fn repack_preserves_fill_value() {
     {
         let mut fb = FileBuilder::new();
         fb.create_dataset("contig")
-            .with_i32_data(&[1, 2, 3])
+            .with_data::<i32>(&[1, 2, 3])
             .with_fill_value(-7_i32);
         fb.create_dataset("chunked")
-            .with_f64_data(&[1.0, 2.0, 3.0, 4.0])
+            .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
             .with_shape(&[4])
             .with_chunks(&[2])
             .with_fill_value(2.5_f64);
@@ -343,9 +344,9 @@ fn repack_preserves_fill_value() {
 #[test]
 fn fill_time_defaults_to_if_set() {
     let file = file_builder::build_and_open(|fb| {
-        fb.create_dataset("without").with_i32_data(&[1, 2, 3]);
+        fb.create_dataset("without").with_data::<i32>(&[1, 2, 3]);
         fb.create_dataset("with")
-            .with_i32_data(&[1, 2, 3])
+            .with_data::<i32>(&[1, 2, 3])
             .with_fill_value(42_i32);
     });
     assert_eq!(
@@ -362,7 +363,7 @@ fn fill_time_defaults_to_if_set() {
 fn fill_time_never_with_defined_fill_retains_metadata() {
     let mut fb = FileBuilder::new();
     fb.create_dataset("d")
-        .with_f64_data(&[1.0, 2.0, 3.0, 4.0])
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
         .with_shape(&[4])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[2])
@@ -392,7 +393,7 @@ fn fill_time_never_with_defined_fill_retains_metadata() {
 fn fill_time_invalid_flag_is_rejected() {
     let mut fb = FileBuilder::new();
     fb.create_dataset("d")
-        .with_f64_data(&[1.0, 2.0])
+        .with_data::<f64>(&[1.0, 2.0])
         .with_fill_value(3.5_f64);
     let mut bytes = fb.finish().unwrap();
 
@@ -499,10 +500,10 @@ fn version_1_fill_image(body: &[u8]) -> Vec<u8> {
 fn fill_time_selection_round_trips(#[case] fill_time: FillTime) {
     let file = file_builder::build_and_open(|fb| {
         fb.create_dataset("contig")
-            .with_i32_data(&[1, 2, 3])
+            .with_data::<i32>(&[1, 2, 3])
             .with_fill_time(fill_time);
         fb.create_dataset("chunked")
-            .with_i32_data(&[4, 5, 6, 7])
+            .with_data::<i32>(&[4, 5, 6, 7])
             .with_shape(&[4])
             .with_chunks(&[2])
             .with_fill_time(fill_time);
@@ -516,11 +517,11 @@ fn fill_time_selection_round_trips(#[case] fill_time: FillTime) {
         fill_time
     );
     assert_eq!(
-        file.dataset("contig").unwrap().read_i32().unwrap(),
+        file.dataset("contig").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     assert_eq!(
-        file.dataset("chunked").unwrap().read_i32().unwrap(),
+        file.dataset("chunked").unwrap().read::<i32>().unwrap(),
         vec![4, 5, 6, 7]
     );
 }
@@ -529,7 +530,7 @@ fn fill_time_selection_round_trips(#[case] fill_time: FillTime) {
 fn fill_time_never_with_defined_fill_round_trips_through_builder() {
     let file = file_builder::build_and_open(|fb| {
         fb.create_dataset("d")
-            .with_f64_data(&[1.0, 2.0, 3.0, 4.0])
+            .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
             .with_shape(&[4])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[2])
@@ -539,19 +540,19 @@ fn fill_time_never_with_defined_fill_round_trips_through_builder() {
     let ds = file.dataset("d").unwrap();
     assert_eq!(ds.fill_time().unwrap(), FillTime::Never);
     assert_eq!(ds.fill_value::<f64>().unwrap(), Some(3.5));
-    assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
 }
 
 #[test]
 fn chunk_edge_padding_is_zeroed_under_fill_time_never() {
     let mut b = FileBuilder::new();
     b.create_dataset("default_fill")
-        .with_i32_data(&[1, 2, 3, 4, 5])
+        .with_data::<i32>(&[1, 2, 3, 4, 5])
         .with_shape(&[5])
         .with_chunks(&[4])
         .with_fill_value(99_i32);
     b.create_dataset("never_fill")
-        .with_i32_data(&[1, 2, 3, 4, 5])
+        .with_data::<i32>(&[1, 2, 3, 4, 5])
         .with_shape(&[5])
         .with_chunks(&[4])
         .with_fill_value(99_i32)
@@ -589,7 +590,7 @@ fn edit_session_created_dataset_preserves_fill_time() {
 
     {
         let mut fb = FileBuilder::new();
-        fb.create_dataset("seed").with_i32_data(&[0]);
+        fb.create_dataset("seed").with_data::<i32>(&[0]);
         fb.write(&p).unwrap();
     }
 
@@ -597,14 +598,15 @@ fn edit_session_created_dataset_preserves_fill_time() {
         let s = File::open_rw(&p).unwrap();
         s.root()
             .create_dataset("never", |b| {
-                b.with_f64_data(&[1.0, 2.0])
+                b.with_data::<f64>(&[1.0, 2.0])
                     .with_fill_value(-9.5_f64)
                     .with_fill_time(FillTime::Never);
             })
             .unwrap();
         s.root()
             .create_dataset("alloc", |b| {
-                b.with_i32_data(&[10, 20]).with_fill_time(FillTime::Alloc);
+                b.with_data::<i32>(&[10, 20])
+                    .with_fill_time(FillTime::Alloc);
             })
             .unwrap();
         s.commit().unwrap();
@@ -614,11 +616,11 @@ fn edit_session_created_dataset_preserves_fill_time() {
     let never_ds = file.dataset("never").unwrap();
     assert_eq!(never_ds.fill_time().unwrap(), FillTime::Never);
     assert_eq!(never_ds.fill_value::<f64>().unwrap(), Some(-9.5));
-    assert_eq!(never_ds.read_f64().unwrap(), vec![1.0, 2.0]);
+    assert_eq!(never_ds.read::<f64>().unwrap(), vec![1.0, 2.0]);
 
     let alloc_ds = file.dataset("alloc").unwrap();
     assert_eq!(alloc_ds.fill_time().unwrap(), FillTime::Alloc);
-    assert_eq!(alloc_ds.read_i32().unwrap(), vec![10, 20]);
+    assert_eq!(alloc_ds.read::<i32>().unwrap(), vec![10, 20]);
 }
 
 #[rstest]
@@ -629,7 +631,7 @@ fn write_dataset_rejects_an_explicit_fill_time(#[case] fill_time: FillTime) {
     let p = test_util::temp::temp_path("overwrite_fill_time.h5");
     {
         let mut fb = FileBuilder::new();
-        fb.create_dataset("d").with_i32_data(&[1, 2, 3]);
+        fb.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
         fb.write(&p).unwrap();
     }
     let before = std::fs::read(&p).unwrap();
@@ -638,7 +640,7 @@ fn write_dataset_rejects_an_explicit_fill_time(#[case] fill_time: FillTime) {
         .dataset("d")
         .unwrap()
         .write_staged(|b| {
-            b.with_i32_data(&[4, 5, 6]).with_fill_time(fill_time);
+            b.with_data::<i32>(&[4, 5, 6]).with_fill_time(fill_time);
         })
         .unwrap_err();
     let Error::EditUnsupported(reason) = err else {
@@ -666,21 +668,21 @@ fn repack_preserves_fill_time_policies() {
     {
         let mut fb = FileBuilder::new();
         fb.create_dataset("never")
-            .with_i32_data(&[1, 2, 3])
+            .with_data::<i32>(&[1, 2, 3])
             .with_fill_time(FillTime::Never);
         fb.create_dataset("never_with_value")
-            .with_i32_data(&[4, 5, 6])
+            .with_data::<i32>(&[4, 5, 6])
             .with_fill_value(-7_i32)
             .with_fill_time(FillTime::Never);
         fb.create_dataset("alloc")
-            .with_f64_data(&[1.0, 2.0])
+            .with_data::<f64>(&[1.0, 2.0])
             .with_fill_time(FillTime::Alloc);
         fb.create_dataset("if_set")
-            .with_f64_data(&[3.0, 4.0])
+            .with_data::<f64>(&[3.0, 4.0])
             .with_fill_value(9.5_f64)
             .with_fill_time(FillTime::IfSet);
         fb.create_dataset("default_policy")
-            .with_i32_data(&[7, 8, 9]);
+            .with_data::<i32>(&[7, 8, 9]);
         fb.write(&src).unwrap();
     }
 
@@ -759,7 +761,7 @@ fn preserves_scalar_fill_bits(#[case] bits: u64) {
     let file = file_builder::build_and_open(|builder| {
         builder
             .create_dataset("d")
-            .with_f64_data(&[value])
+            .with_data::<f64>(&[value])
             .with_fill_value(value);
     });
     let dataset = file.dataset("d").unwrap();
@@ -767,7 +769,7 @@ fn preserves_scalar_fill_bits(#[case] bits: u64) {
         dataset.fill_value::<f64>().unwrap().unwrap().to_bits(),
         bits
     );
-    assert_eq!(dataset.read_f64().unwrap()[0].to_bits(), bits);
+    assert_eq!(dataset.read::<f64>().unwrap()[0].to_bits(), bits);
 }
 
 #[rstest]
@@ -780,7 +782,7 @@ fn preserves_scalar_f32_fill_bits(#[case] bits: u32) {
     let file = file_builder::build_and_open(|builder| {
         builder
             .create_dataset("d")
-            .with_f32_data(&[value])
+            .with_data::<f32>(&[value])
             .with_fill_value(value);
     });
     let dataset = file.dataset("d").unwrap();
@@ -788,7 +790,7 @@ fn preserves_scalar_f32_fill_bits(#[case] bits: u32) {
         dataset.fill_value::<f32>().unwrap().unwrap().to_bits(),
         bits
     );
-    assert_eq!(dataset.read_f32().unwrap()[0].to_bits(), bits);
+    assert_eq!(dataset.read::<f32>().unwrap()[0].to_bits(), bits);
 }
 
 #[rstest]

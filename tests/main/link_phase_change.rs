@@ -332,7 +332,7 @@ fn configured_group_headers_match_between_buffered_and_streaming_output(
         for index in 0..13 {
             builder
                 .create_dataset(&format!("root_{index}"))
-                .with_i32_data(&[index]);
+                .with_data::<i32>(&[index]);
         }
         builder
             .create_group_with("nested", |group| {
@@ -340,7 +340,7 @@ fn configured_group_headers_match_between_buffered_and_streaming_output(
                 for index in 0..13 {
                     group
                         .create_dataset(&format!("child_{index}"))
-                        .with_i32_data(&[index]);
+                        .with_data::<i32>(&[index]);
                 }
                 Ok(())
             })

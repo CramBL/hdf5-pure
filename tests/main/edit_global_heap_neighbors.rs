@@ -218,7 +218,9 @@ impl Keeper {
                 file.dataset("keeper").unwrap().read_string().unwrap(),
                 ["keep!"]
             ),
-            Self::Scalar => assert_eq!(file.dataset("keeper").unwrap().read_i32().unwrap(), [17]),
+            Self::Scalar => {
+                assert_eq!(file.dataset("keeper").unwrap().read::<i32>().unwrap(), [17])
+            }
         }
     }
 }

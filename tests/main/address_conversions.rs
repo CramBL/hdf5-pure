@@ -15,7 +15,7 @@ fn file_address_conversions_use_the_opened_signature(
 ) {
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(u64::try_from(encoded_base).unwrap()).unwrap());
-    builder.create_dataset("data").with_i32_data(&[17, 29]);
+    builder.create_dataset("data").with_data::<i32>(&[17, 29]);
     let bytes = builder.finish().unwrap();
     let mut relocated = vec![0; signature];
     relocated.extend_from_slice(&bytes[encoded_base..]);
@@ -83,5 +83,8 @@ fn file_address_conversions_use_the_opened_signature(
             }
         );
     }
-    assert_eq!(file.dataset("data").unwrap().read_i32().unwrap(), [17, 29]);
+    assert_eq!(
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
+        [17, 29]
+    );
 }

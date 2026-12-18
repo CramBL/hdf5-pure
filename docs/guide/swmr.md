@@ -28,7 +28,7 @@ use hdf5_pure::{FileBuilder, MaxExtent};
 let mut builder = FileBuilder::new();
 builder
     .create_dataset("log")
-    .with_i32_data(&[0, 1, 2])   // initial rows
+    .with_data(&[0, 1, 2])   // initial rows
     .with_shape(&[3])
     .with_maxshape(&[MaxExtent::unlimited()])  // one unlimited dimension
     .with_chunks(&[1]);
@@ -47,7 +47,7 @@ Open the existing file with [`File::open_swmr_writer`](crate::File::open_swmr_wr
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder
 #     .create_dataset("log")
-#     .with_i32_data(&[0, 1, 2])
+#     .with_data(&[0, 1, 2])
 #     .with_shape(&[3])
 #     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[1]);
@@ -61,7 +61,7 @@ log.append(&[3i32, 4, 5])?;
 log.append(&[6i32, 7])?;
 drop(log);
 writer.close()?; // clears the SWMR flag; or just drop the file
-# assert_eq!(File::open(&path)?.dataset("log")?.read_i32()?, vec![0, 1, 2, 3, 4, 5, 6, 7]);
+# assert_eq!(File::open(&path)?.dataset("log")?.read::<i32>()?, vec![0, 1, 2, 3, 4, 5, 6, 7]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -88,7 +88,7 @@ Open the file for reading with [`File::open_swmr`](crate::File::open_swmr), whic
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder
 #     .create_dataset("log")
-#     .with_i32_data(&[0, 1, 2])
+#     .with_data(&[0, 1, 2])
 #     .with_shape(&[3])
 #     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[1]);
@@ -144,7 +144,7 @@ Use it only after the writer has stopped:
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder
 #     .create_dataset("log")
-#     .with_i32_data(&[0, 1, 2])
+#     .with_data(&[0, 1, 2])
 #     .with_shape(&[3])
 #     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[1]);

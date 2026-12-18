@@ -265,7 +265,7 @@ fn attribute_lifecycles_preserve_timestamps_through_repack() {
                     );
                 }
             }
-            assert_eq!(pure.dataset("d").unwrap().read_i32().unwrap(), [0; 4]);
+            assert_eq!(pure.dataset("d").unwrap().read::<i32>().unwrap(), [0; 4]);
             assert_eq!(
                 native.dataset("d").unwrap().read_raw::<i32>().unwrap(),
                 [0; 4]

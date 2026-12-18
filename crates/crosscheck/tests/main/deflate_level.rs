@@ -39,7 +39,7 @@ fn reads_c_deflate_values_and_level_metadata(
         file.close().unwrap();
     }
     let dataset = File::open(&path).unwrap().dataset("data").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), [1, 2, 3, 4]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3, 4]);
     assert_eq!(
         dataset
             .filter_pipeline()
@@ -74,7 +74,7 @@ fn c_reads_requested_deflate_levels(
     let path = dir.path().join("pure.h5");
     let configure = |builder: &mut DatasetBuilder| {
         builder
-            .with_i32_data(&[1, 2, 3, 4])
+            .with_data::<i32>(&[1, 2, 3, 4])
             .with_chunks(&[2])
             .with_deflate(level);
         if shuffle {

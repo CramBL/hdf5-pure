@@ -564,7 +564,7 @@ fn read_native_dataset(file: NativeFile) -> Result<Vec<i32>, NativeReadFailure> 
 /// Returns an error if the file or dataset cannot be opened, or its values cannot be read.
 fn read_with_pure(path: &Path, backend: ReadBackend) -> Result<Vec<i32>, Error> {
     let file = backend.open(path)?;
-    file.dataset("data")?.read_i32()
+    file.dataset("data")?.read::<i32>()
 }
 
 #[rstest]

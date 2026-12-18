@@ -119,8 +119,8 @@ fn damaged_datatype_size_on_filtered_chunked_fixtures_fails_before_output_alloca
                 .read_raw_region(Hyperslab::new((0..region_count,)).with_stride(&[2]))
                 .map(|_| ()),
             ChunkedReadKind::Rows => dataset.read_raw_rows(0..region_count).map(|_| ()),
-            ChunkedReadKind::Typed if is_i64 => dataset.read_i64().map(|_| ()),
-            ChunkedReadKind::Typed => dataset.read_i32().map(|_| ()),
+            ChunkedReadKind::Typed if is_i64 => dataset.read::<i64>().map(|_| ()),
+            ChunkedReadKind::Typed => dataset.read::<i32>().map(|_| ()),
         });
 
     let Err(Error::Format(FormatError::DataSizeMismatch { expected, actual })) = result else {
@@ -171,7 +171,7 @@ fn damaged_datatype_size_on_unfiltered_dense_and_sparse_chunked_fails_before_out
                 .read_raw_region(Hyperslab::new((0..200,)).with_stride(&[2]))
                 .map(|_| ()),
             ChunkedReadKind::Rows => dataset.read_raw_rows(0..200).map(|_| ()),
-            ChunkedReadKind::Typed => dataset.read_i32().map(|_| ()),
+            ChunkedReadKind::Typed => dataset.read::<i32>().map(|_| ()),
         });
 
     let Err(Error::Format(FormatError::DataSizeMismatch { expected, actual })) = result else {

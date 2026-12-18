@@ -56,8 +56,10 @@ fn append_publication_preserves_configured_section_threshold(
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
-        .with_u8_data(&vec![7; SCRATCH]);
-    builder.create_dataset("ceiling").with_u8_data(&[9; 8192]);
+        .with_data::<u8>(&vec![7; SCRATCH]);
+    builder
+        .create_dataset("ceiling")
+        .with_data::<u8>(&[9; 8192]);
     builder.write(&path).unwrap();
     let reader = File::open(&path).unwrap();
     let DataLayout::Contiguous {
@@ -120,9 +122,9 @@ fn append_publication_preserves_configured_section_threshold(
         }
     }
     let reader = File::open(&path).unwrap();
-    assert_eq!(reader.dataset("d").unwrap().read_i32().unwrap(), data);
+    assert_eq!(reader.dataset("d").unwrap().read::<i32>().unwrap(), data);
     assert_eq!(
-        reader.dataset("ceiling").unwrap().read_u8().unwrap(),
+        reader.dataset("ceiling").unwrap().read::<u8>().unwrap(),
         [9; 8192]
     );
     drop(reader);
@@ -137,12 +139,12 @@ fn confirmed_deletion_reclaims_a_trailing_allocation(#[case] strategy: FileSpace
     let path = directory.path().join("trailing.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(settings(strategy, 1));
-    builder.create_dataset("d").with_i32_data(&[0, 1, 2, 3]);
+    builder.create_dataset("d").with_data::<i32>(&[0, 1, 2, 3]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine.set_sync_policy(SyncPolicy::OnClose);
     let mut tail = DatasetBuilder::new("tail");
-    tail.with_u8_data(&vec![17; 131_072]);
+    tail.with_data::<u8>(&vec![17; 131_072]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("tail"), tail)
         .unwrap();
@@ -176,7 +178,7 @@ fn confirmed_deletion_reclaims_a_trailing_allocation(#[case] strategy: FileSpace
         operation.apply(&mut image);
         let reader = File::from_bytes(image.clone()).unwrap();
         assert_eq!(
-            reader.dataset("d").unwrap().read_i32().unwrap(),
+            reader.dataset("d").unwrap().read::<i32>().unwrap(),
             [0, 1, 2, 3],
             "{strategy:?}, prefix {point}"
         );
@@ -184,7 +186,7 @@ fn confirmed_deletion_reclaims_a_trailing_allocation(#[case] strategy: FileSpace
         if datasets.iter().any(|dataset| dataset == "tail") {
             assert_eq!(datasets, ["d", "tail"]);
             assert_eq!(
-                reader.dataset("tail").unwrap().read_u8().unwrap(),
+                reader.dataset("tail").unwrap().read::<u8>().unwrap(),
                 vec![17; 131_072]
             );
         } else {
@@ -338,7 +340,7 @@ fn page_buffered_index_creation_preserves_complete_extents(#[case] paged: bool) 
             })
             .unwrap();
         let mut append = AppendBuilder::new();
-        append.append_i32(data);
+        append.append::<i32>(data);
         engine
             .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &append)
             .unwrap();

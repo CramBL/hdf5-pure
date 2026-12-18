@@ -199,7 +199,7 @@ pub(super) fn stage(file: &File, copies: usize, extra_alias: bool, remove_source
         file.dataset("value")
             .unwrap()
             .write_staged(|builder| {
-                builder.with_f64_data(&[31.0]);
+                builder.with_data::<f64>(&[31.0]);
             })
             .unwrap();
     }
@@ -286,16 +286,19 @@ fn assert_values_with_heap(file: &File, copies: usize, remove_source: bool, heap
         assert_eq!(
             file.dataset(&format!("copy{index}"))
                 .unwrap()
-                .read_f64()
+                .read::<f64>()
                 .unwrap(),
             [17.0]
         );
     }
     if !remove_source {
-        assert_eq!(file.dataset("source").unwrap().read_f64().unwrap(), [17.0]);
+        assert_eq!(
+            file.dataset("source").unwrap().read::<f64>().unwrap(),
+            [17.0]
+        );
     }
     assert_eq!(
-        file.dataset("value").unwrap().read_f64().unwrap(),
+        file.dataset("value").unwrap().read::<f64>().unwrap(),
         [if remove_source { 17.0 } else { 31.0 }]
     );
 }

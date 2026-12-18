@@ -14,7 +14,7 @@ use test_util_hdf5::file_space;
 fn write_chunked(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     b.create_dataset("data")
-        .with_f64_data(&(0..4096).map(|i| i as f64).collect::<Vec<_>>())
+        .with_data::<f64>(&(0..4096).map(|i| i as f64).collect::<Vec<_>>())
         .with_shape(&[4096])
         .with_chunks(&[256]);
     b.write(path).unwrap();
@@ -36,7 +36,7 @@ fn one_properties_value_serves_read_and_read_write_opens() {
     {
         let file = File::open_with_options(&path, properties).unwrap();
         assert_eq!(
-            file.dataset("data").unwrap().read_f64().unwrap().len(),
+            file.dataset("data").unwrap().read::<f64>().unwrap().len(),
             4096
         );
     }
@@ -44,7 +44,7 @@ fn one_properties_value_serves_read_and_read_write_opens() {
     {
         let file = File::open_rw_with_options(&path, properties).unwrap();
         assert_eq!(
-            file.dataset("data").unwrap().read_f64().unwrap().len(),
+            file.dataset("data").unwrap().read::<f64>().unwrap().len(),
             4096
         );
     }
@@ -62,7 +62,7 @@ fn open_rw_honors_the_configured_chunk_cache() {
             .with_chunk_cache(ChunkCacheConfig::new().with_max_bytes(1 << 20));
         let file = File::open_rw_with_options(&path, enabled).unwrap();
         let ds = file.dataset("data").unwrap();
-        ds.read_f64().unwrap();
+        ds.read::<f64>().unwrap();
         let stats = ds.chunk_cache_stats();
         assert!(
             stats.cached_chunks() > 0,
@@ -73,7 +73,7 @@ fn open_rw_honors_the_configured_chunk_cache() {
         let disabled = FileAccessProperties::new().with_chunk_cache(ChunkCacheConfig::disabled());
         let file = File::open_rw_with_options(&path, disabled).unwrap();
         let ds = file.dataset("data").unwrap();
-        ds.read_f64().unwrap();
+        ds.read::<f64>().unwrap();
         assert_eq!(
             ds.chunk_cache_stats().cached_chunks(),
             0,
@@ -124,7 +124,7 @@ fn create_properties_match_the_individual_setters() {
     let from_value = {
         let mut b = FileBuilder::new();
         b.with_create_properties(properties);
-        b.create_dataset("d").with_f64_data(&[1.0, 2.0]);
+        b.create_dataset("d").with_data::<f64>(&[1.0, 2.0]);
         b.finish().unwrap()
     };
     let from_setters = {
@@ -136,7 +136,7 @@ fn create_properties_match_the_individual_setters() {
                 .with_threshold(8)
                 .with_page_size(FileSpacePageSize::DEFAULT),
         );
-        b.create_dataset("d").with_f64_data(&[1.0, 2.0]);
+        b.create_dataset("d").with_data::<f64>(&[1.0, 2.0]);
         b.finish().unwrap()
     };
     assert_eq!(
@@ -163,7 +163,7 @@ fn create_properties_are_reusable_across_files() {
         let path = dir.path().join(name);
         let mut b = FileBuilder::new();
         b.with_create_properties(shared_layout());
-        b.create_dataset("d").with_f64_data(&[1.0]);
+        b.create_dataset("d").with_data::<f64>(&[1.0]);
         b.write(&path).unwrap();
 
         let file = File::open(&path).unwrap();
@@ -257,7 +257,7 @@ fn creation_properties_preserve_typed_userblock_size() {
     let copied = WITH_USERBLOCK;
     let mut builder = FileBuilder::new();
     builder.with_create_properties(copied);
-    builder.create_dataset("d").with_f64_data(&[1.0]);
+    builder.create_dataset("d").with_data::<f64>(&[1.0]);
     let bytes = builder.finish().unwrap();
     assert_eq!(
         &bytes[512..512 + superblock::SIGNATURE.len()],
@@ -282,11 +282,11 @@ fn create_properties_reset_the_properties_they_do_not_carry() {
     );
     b.with_userblock(UserblockSize::try_from(1024).unwrap());
     b.with_create_properties(FileCreateProperties::new());
-    b.create_dataset("d").with_f64_data(&[1.0]);
+    b.create_dataset("d").with_data::<f64>(&[1.0]);
     let overwritten = b.finish().unwrap();
 
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_f64_data(&[1.0]);
+    b.create_dataset("d").with_data::<f64>(&[1.0]);
     let pristine = b.finish().unwrap();
 
     assert_eq!(
@@ -314,7 +314,7 @@ fn a_refused_build_does_not_touch_the_destination_file() {
     let mut b = FileBuilder::new();
     b.with_libver_bounds(LibVer::Earliest, LibVer::V18);
     b.create_dataset("d")
-        .with_i32_data(&(0..100).collect::<Vec<_>>())
+        .with_data::<i32>(&(0..100).collect::<Vec<_>>())
         .with_chunks(&[10]);
     let Error::Format(actual) = b.write(&path).unwrap_err() else {
         panic!("expected a format error");
@@ -339,7 +339,7 @@ fn a_refused_build_does_not_touch_the_destination_file() {
     let mut b = FileBuilder::new();
     b.with_libver_bounds(LibVer::Earliest, LibVer::V18);
     b.create_dataset("d")
-        .with_i32_data(&(0..100).collect::<Vec<_>>())
+        .with_data::<i32>(&(0..100).collect::<Vec<_>>())
         .with_chunks(&[10]);
     let error = b.write(&fresh).unwrap_err();
     assert!(
@@ -358,14 +358,14 @@ fn a_refused_build_does_not_touch_the_destination_file() {
     // The same path still writes normally when the build is accepted.
     let mut b = FileBuilder::new();
     b.with_libver_bounds(LibVer::Earliest, LibVer::V18);
-    b.create_dataset("d").with_f64_data(&[1.0, 2.0]);
+    b.create_dataset("d").with_data::<f64>(&[1.0, 2.0]);
     b.write(&path).unwrap();
     assert_eq!(
         File::open(&path)
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         vec![1.0, 2.0]
     );
@@ -383,7 +383,7 @@ fn an_editing_session_honors_the_library_version_bound() {
         session
             .root()
             .create_dataset("added", |b| {
-                b.with_i32_data(&(0..100).collect::<Vec<_>>())
+                b.with_data::<i32>(&(0..100).collect::<Vec<_>>())
                     .with_chunks(&[10]);
             })
             .unwrap();
@@ -393,7 +393,8 @@ fn an_editing_session_honors_the_library_version_bound() {
     let path = dir.path().join("v18.h5");
     let mut b = FileBuilder::new();
     b.with_libver_bounds(LibVer::Earliest, LibVer::V18);
-    b.create_dataset("values").with_f64_data(&[1.0, 2.0, 3.0]);
+    b.create_dataset("values")
+        .with_data::<f64>(&[1.0, 2.0, 3.0]);
     b.write(&path).unwrap();
 
     let bounded = FileAccessProperties::new().with_libver_bounds(LibVer::Earliest, LibVer::V18);
@@ -419,7 +420,7 @@ fn an_editing_session_honors_the_library_version_bound() {
         let file = File::open(&path).unwrap();
         test_util_hdf5::assertion::path_not_found(file.dataset("added").unwrap_err(), "added");
         assert_eq!(
-            file.dataset("values").unwrap().read_f64().unwrap(),
+            file.dataset("values").unwrap().read::<f64>().unwrap(),
             vec![1.0, 2.0, 3.0]
         );
     }
@@ -431,7 +432,7 @@ fn an_editing_session_honors_the_library_version_bound() {
         session
             .root()
             .create_dataset("plain", |b| {
-                b.with_f64_data(&[4.0, 5.0]);
+                b.with_data::<f64>(&[4.0, 5.0]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -441,7 +442,7 @@ fn an_editing_session_honors_the_library_version_bound() {
             .unwrap()
             .dataset("plain")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         vec![4.0, 5.0]
     );
@@ -459,7 +460,7 @@ fn an_editing_session_honors_the_library_version_bound() {
             .unwrap()
             .dataset("added")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap()
             .len(),
         100
@@ -482,7 +483,7 @@ fn userblock_size_sets_signature_offset_in_buffered_streamed_and_owned_output(
         if size != UserblockSize::NONE {
             builder.with_userblock_content(b"wrapper");
         }
-        builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+        builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
         builder
     };
     let buffered = build().finish().unwrap();
@@ -501,7 +502,7 @@ fn userblock_size_sets_signature_offset_in_buffered_streamed_and_owned_output(
     let file = File::from_bytes(buffered).unwrap();
     assert_eq!(file.superblock().base_address().get(), size.get());
     assert_eq!(
-        file.dataset("data").unwrap().read_i32().unwrap(),
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
 
@@ -510,7 +511,7 @@ fn userblock_size_sets_signature_offset_in_buffered_streamed_and_owned_output(
     let file = File::create_with_options(&path, properties, FileAccessProperties::new()).unwrap();
     file.root()
         .create_dataset("data", |builder| {
-            builder.with_i32_data(&[1, 2, 3]);
+            builder.with_data::<i32>(&[1, 2, 3]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -518,7 +519,7 @@ fn userblock_size_sets_signature_offset_in_buffered_streamed_and_owned_output(
     let file = File::open(&path).unwrap();
     assert_eq!(file.superblock().base_address().get(), size.get());
     assert_eq!(
-        file.dataset("data").unwrap().read_i32().unwrap(),
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     let bytes = std::fs::read(path).unwrap();

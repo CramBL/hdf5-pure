@@ -165,7 +165,7 @@ impl Fixture {
         );
         native.close().unwrap();
         let pure = File::open(path).unwrap();
-        assert_eq!(pure.dataset("d").unwrap().read_u8().unwrap(), expected);
+        assert_eq!(pure.dataset("d").unwrap().read::<u8>().unwrap(), expected);
         let chunks = array_index::libhdf5_chunks(path, 0);
         assert_eq!(array_index::pure_chunks(&pure), chunks);
         let latest = chunks.last().unwrap();

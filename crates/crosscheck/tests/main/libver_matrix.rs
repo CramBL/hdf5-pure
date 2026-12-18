@@ -102,29 +102,30 @@ fn plain_builder() -> FileBuilder {
     let mut b = FileBuilder::new();
     b.set_attr("root_attr", AttrValue::AsciiString("r".into()));
     b.create_dataset("values")
-        .with_f64_data(&[1.0, 2.0, 3.0])
+        .with_data::<f64>(&[1.0, 2.0, 3.0])
         .set_attr("units", AttrValue::AsciiString("m/s".into()));
     b.commit_datatype("reading_t", Datatype::i32());
     b.create_dataset("typed")
-        .with_i32_data(&[3, 1, 4])
+        .with_data::<i32>(&[3, 1, 4])
         .with_committed_datatype("reading_t")
         .set_attr_committed("baseline", AttrValue::I32(9), "reading_t");
     b.create_dataset("cube")
-        .with_i32_data(&(0..24).collect::<Vec<_>>())
+        .with_data::<i32>(&(0..24).collect::<Vec<_>>())
         .with_shape(&[2, 3, 4]);
     let dense = b.create_dataset("dense_attrs");
-    dense.with_i32_data(&[1, 2]);
+    dense.with_data::<i32>(&[1, 2]);
     for i in 0..12 {
         dense.set_attr(&format!("a{i:02}"), AttrValue::I32(i));
     }
     let mut wide = b.create_group("wide");
     for i in 0..64 {
-        wide.create_dataset(&format!("m{i:03}")).with_i32_data(&[i]);
+        wide.create_dataset(&format!("m{i:03}"))
+            .with_data::<i32>(&[i]);
     }
     b.add_group(wide.finish());
     let mut g = b.create_group("grp");
     g.set_attr("tag", AttrValue::I64(7));
-    g.create_dataset("inner").with_i32_data(&[7, 8]);
+    g.create_dataset("inner").with_data::<i32>(&[7, 8]);
     b.add_group(g.finish());
     b
 }
@@ -392,7 +393,7 @@ impl NewerContent {
 }
 
 fn stage_chunked(dataset: &mut DatasetBuilder) -> &mut DatasetBuilder {
-    dataset.with_i32_data(&[1, 2, 3]).with_chunks(&[2])
+    dataset.with_data::<i32>(&[1, 2, 3]).with_chunks(&[2])
 }
 
 fn write_newer(path: &Path, content: NewerContent) {
@@ -460,7 +461,7 @@ fn releases_from_1_10_on_read_and_write_a_chunked_dataset_under_a_version_2_supe
             .unwrap()
             .dataset("newer")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [4, 5, 6]
     );
@@ -726,7 +727,7 @@ fn check_c_written(path: &Path) {
     let f =
         hdf5_pure::File::open(path).unwrap_or_else(|e| panic!("open {}: {e:?}", path.display()));
     assert_eq!(
-        f.dataset("values").unwrap().read_f64().unwrap(),
+        f.dataset("values").unwrap().read::<f64>().unwrap(),
         [1.0, 2.0, 3.0]
     );
     assert_eq!(
@@ -739,11 +740,14 @@ fn check_c_written(path: &Path) {
     );
     let grp = f.group("grp").unwrap();
     assert_eq!(grp.attrs().unwrap().get("tag"), Some(&AttrValue::I64(7)));
-    assert_eq!(f.dataset("grp/inner").unwrap().read_i32().unwrap(), [7, 8]);
+    assert_eq!(
+        f.dataset("grp/inner").unwrap().read::<i32>().unwrap(),
+        [7, 8]
+    );
 
     assert_eq!(f.root().named_datatypes().unwrap(), ["reading_t"]);
     let typed = f.dataset("typed").unwrap();
-    assert_eq!(typed.read_i32().unwrap(), [3, 1, 4]);
+    assert_eq!(typed.read::<i32>().unwrap(), [3, 1, 4]);
     assert_eq!(
         typed.attrs().unwrap().get("baseline"),
         Some(&AttrValue::I32(9))
@@ -751,7 +755,7 @@ fn check_c_written(path: &Path) {
 
     let cube = f.dataset("cube").unwrap();
     assert_eq!(cube.shape().unwrap(), [2, 3, 4]);
-    assert_eq!(cube.read_i32().unwrap(), (0..24).collect::<Vec<_>>());
+    assert_eq!(cube.read::<i32>().unwrap(), (0..24).collect::<Vec<_>>());
 
     let dense = f.dataset("dense_attrs").unwrap().attrs().unwrap();
     assert_eq!(dense.len(), 12);
@@ -760,7 +764,7 @@ fn check_c_written(path: &Path) {
 
     let wide = f.group("wide").unwrap();
     assert_eq!(wide.datasets().unwrap().len(), 64);
-    assert_eq!(f.dataset("wide/m063").unwrap().read_i32().unwrap(), [63]);
+    assert_eq!(f.dataset("wide/m063").unwrap().read::<i32>().unwrap(), [63]);
 
     let refs = f.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(refs.len(), 2);
@@ -769,7 +773,7 @@ fn check_c_written(path: &Path) {
         "refs[0] is the group"
     );
     match &refs[1] {
-        hdf5_pure::Object::Dataset(d) => assert_eq!(d.read_f64().unwrap(), [1.0, 2.0, 3.0]),
+        hdf5_pure::Object::Dataset(d) => assert_eq!(d.read::<f64>().unwrap(), [1.0, 2.0, 3.0]),
         other => panic!("refs[1] is {other:?}, not the values dataset"),
     }
 }

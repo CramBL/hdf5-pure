@@ -29,7 +29,7 @@ fn unpublished_append_restores_space_before_a_larger_retry(
     );
     builder
         .create_dataset("values")
-        .with_i32_data(&vec![0; CHUNK_ELEMENTS])
+        .with_data::<i32>(&vec![0; CHUNK_ELEMENTS])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK_ELEMENTS as u64]);
     builder.write(&path).unwrap();
@@ -60,7 +60,7 @@ fn unpublished_append_restores_space_before_a_larger_retry(
     assert_eq!(error.to_string(), "injected disk write failure");
     assert_eq!(file.disk_bytes().unwrap(), before);
     assert_eq!(dataset.shape().unwrap(), [CHUNK_ELEMENTS as u64]);
-    assert_eq!(dataset.read_i32().unwrap(), vec![0; CHUNK_ELEMENTS]);
+    assert_eq!(dataset.read::<i32>().unwrap(), vec![0; CHUNK_ELEMENTS]);
 
     dataset.append(&vec![2; 2 * CHUNK_ELEMENTS]).unwrap();
     let mut expected = vec![0; CHUNK_ELEMENTS];
@@ -80,7 +80,7 @@ fn unpublished_append_restores_space_before_a_larger_retry(
     assert_image(&fs::read(&path).unwrap(), &expected);
     let file = File::open_rw_with_options(&path, properties).unwrap();
     let mut dataset = file.dataset("values").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     dataset.append(&vec![3; CHUNK_ELEMENTS]).unwrap();
     expected.extend(vec![3; CHUNK_ELEMENTS]);
     assert_image(&file.disk_bytes().unwrap(), &expected);
@@ -93,7 +93,7 @@ fn assert_image(bytes: &[u8], expected: &[i32]) -> Vec<(u64, u64)> {
     let file = File::from_bytes(bytes.to_vec()).unwrap();
     let dataset = file.dataset("values").unwrap();
     assert_eq!(dataset.shape().unwrap(), [expected.len() as u64]);
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     let chunks = dataset.chunks().unwrap();
     assert_eq!(chunks.len(), expected.len() / CHUNK_ELEMENTS);
     let free = file.persisted_free_sections().unwrap().unwrap();

@@ -64,7 +64,10 @@ fn continued_count_decrease_uses_physical_addresses_and_preserves_the_allocation
         file.dataset("kept").unwrap().header_address().unwrap(),
         target as u64
     );
-    assert_eq!(file.dataset("alias").unwrap().read_f64().unwrap(), [17.0]);
+    assert_eq!(
+        file.dataset("alias").unwrap().read::<f64>().unwrap(),
+        [17.0]
+    );
 
     file.root().delete("alias").unwrap();
     disk_log::start();
@@ -118,7 +121,7 @@ fn continued_count_decrease_uses_physical_addresses_and_preserves_the_allocation
     );
     assert_eq!(reopened.root().datasets().unwrap(), ["kept"]);
     assert_eq!(
-        reopened.dataset("kept").unwrap().read_f64().unwrap(),
+        reopened.dataset("kept").unwrap().read::<f64>().unwrap(),
         [17.0]
     );
     reopened.close().unwrap();
@@ -299,7 +302,7 @@ fn assert_values(file: &File, targets: [usize; 2], aliases: bool) {
             dataset.header_address().unwrap(),
             u64::try_from(target).unwrap()
         );
-        assert_eq!(dataset.read_f64().unwrap(), [value]);
+        assert_eq!(dataset.read::<f64>().unwrap(), [value]);
     }
 }
 

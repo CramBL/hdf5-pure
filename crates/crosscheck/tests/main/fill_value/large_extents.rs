@@ -43,7 +43,7 @@ fn row_windows_read_large_chunked_extents_written_by_the_c_library(
     assert_eq!(
         file.dataset("values")
             .unwrap()
-            .read_f64_rows(start, 1)
+            .read_rows::<f64>(start..start + 1)
             .unwrap(),
         vec![expected],
     );
@@ -97,15 +97,21 @@ fn high_row_windows_read_chunks_written_by_the_c_library(
         .copied()
         .collect::<Vec<_>>();
     assert_eq!(
-        dataset.read_f64_rows(start as u64 + 3, 3).unwrap(),
+        dataset
+            .read_rows::<f64>(start as u64 + 3..start as u64 + 6)
+            .unwrap(),
         expected
     );
     assert_eq!(
-        dataset.read_f64_rows(start as u64 + 3, 3).unwrap(),
+        dataset
+            .read_rows::<f64>(start as u64 + 3..start as u64 + 6)
+            .unwrap(),
         expected
     );
     assert_eq!(
-        dataset.read_f64_rows(start as u64 + 1, 1).unwrap(),
+        dataset
+            .read_rows::<f64>(start as u64 + 1..start as u64 + 2)
+            .unwrap(),
         values.row(1).to_vec()
     );
 }
@@ -145,9 +151,9 @@ fn empty_row_windows_read_large_extents_written_by_the_c_library(
     }
     .unwrap();
     let dataset = file.dataset("values").unwrap();
-    assert_eq!(dataset.read_f64().unwrap(), Vec::<f64>::new());
+    assert_eq!(dataset.read::<f64>().unwrap(), Vec::<f64>::new());
     assert_eq!(
-        dataset.read_f64_rows(start, count).unwrap(),
+        dataset.read_rows::<f64>(start..start + count).unwrap(),
         Vec::<f64>::new()
     );
 }

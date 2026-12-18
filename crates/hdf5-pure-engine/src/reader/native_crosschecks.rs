@@ -163,8 +163,14 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
         assert_eq!(section.length().get(), length);
         assert!(physical_end.get() <= u64::try_from(relocated.len()).unwrap());
     }
-    assert_eq!(reader.dataset("a").unwrap().read_i32().unwrap(), [1; 100]);
-    assert_eq!(reader.dataset("c").unwrap().read_i32().unwrap(), [3; 100]);
+    assert_eq!(
+        reader.dataset("a").unwrap().read::<i32>().unwrap(),
+        [1; 100]
+    );
+    assert_eq!(
+        reader.dataset("c").unwrap().read::<i32>().unwrap(),
+        [3; 100]
+    );
     reader.close().unwrap();
     assert_eq!(std::fs::read(&relocated_path).unwrap(), relocated);
 }
@@ -205,13 +211,13 @@ fn typed_sweeps_read_reference_chunks_without_retaining_indexes(
         });
     }
     if sparse && unknown {
-        let error = dataset.read_i32().unwrap_err();
+        let error = dataset.read::<i32>().unwrap_err();
         assert!(
             matches!(error, Error::Format(FormatError::UnreadableFillValue)),
             "{error:?}"
         );
     } else {
-        assert_eq!(dataset.read_i32().unwrap(), expected);
+        assert_eq!(dataset.read::<i32>().unwrap(), expected);
         let stats = dataset.chunk_cache_stats();
         assert_eq!(stats.misses(), descriptors as u64);
         assert_eq!(stats.hits(), 0);
@@ -253,7 +259,7 @@ fn nonpersistent_page_publication_errors_preserve_c_created_objects(
     }
     file.root()
         .create_dataset("second", |dataset| {
-            dataset.with_u8_data(&[11; 64]);
+            dataset.with_data::<u8>(&[11; 64]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -293,13 +299,13 @@ fn publication_failure_hook_rejects_other_strategies(#[case] strategy: Publicati
 fn stage_page_recovery_edits(file: &File) {
     file.root()
         .create_dataset("added", |dataset| {
-            dataset.with_u8_data(&[9; 64]);
+            dataset.with_data::<u8>(&[9; 64]);
         })
         .unwrap();
     file.dataset("replace")
         .unwrap()
         .write_staged(|dataset| {
-            dataset.with_u8_data(&[17; 64]);
+            dataset.with_data::<u8>(&[17; 64]);
         })
         .unwrap();
     file.root().delete("remove").unwrap();
@@ -317,7 +323,7 @@ fn reopen_page_recovery(file: File, path: &Path, published: &[u8], sync: SyncPol
     snapshot
         .root()
         .create_dataset("reopened", |dataset| {
-            dataset.with_u8_data(&[23; 64]);
+            dataset.with_data::<u8>(&[23; 64]);
         })
         .unwrap();
     snapshot.commit().unwrap();
@@ -339,7 +345,10 @@ fn assert_page_recovery_state(file: &File, additional: &[(&str, u8)]) {
     actual.sort_unstable();
     assert_eq!(actual, paths);
     for (path, value) in expected {
-        assert_eq!(file.dataset(path).unwrap().read_u8().unwrap(), [value; 64]);
+        assert_eq!(
+            file.dataset(path).unwrap().read::<u8>().unwrap(),
+            [value; 64]
+        );
     }
     assert_eq!(file.root().groups().unwrap(), ["group"]);
     assert_eq!(

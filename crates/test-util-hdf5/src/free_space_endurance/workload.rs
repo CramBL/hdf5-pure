@@ -342,17 +342,17 @@ impl GroupSpec {
                         );
                     }
                     group.create_dataset("contiguous", |builder| {
-                        builder.with_i32_data(&self.data(0));
+                        builder.with_data::<i32>(&self.data(0));
                         builder.set_attr("tag", AttrValue::U8Array(self.attribute(0)));
                     });
                     group.create_dataset("chunked", |builder| {
-                        builder.with_i32_data(&self.data(1)).with_chunks(&[32]);
+                        builder.with_data::<i32>(&self.data(1)).with_chunks(&[32]);
                     });
                     group.create_group_with("nested", |nested| {
                         nested.set_attr("tag", AttrValue::U8Array(self.attribute(1)));
                         for index in 0..1 + pattern % 3 {
                             nested.create_dataset(&format!("child{index}"), |builder| {
-                                builder.with_i32_data(&self.child_data(index));
+                                builder.with_data::<i32>(&self.child_data(index));
                             });
                         }
                     });
@@ -383,7 +383,7 @@ impl GroupSpec {
         for (dataset_index, name) in ["contiguous", "chunked"].into_iter().enumerate() {
             let dataset = context.unwrap(group.dataset(name));
             assert_eq!(
-                context.unwrap(dataset.read_i32()),
+                context.unwrap(dataset.read::<i32>()),
                 self.data(dataset_index),
                 "{name}; {context}"
             );
@@ -423,7 +423,7 @@ impl GroupSpec {
                 context.unwrap(
                     context
                         .unwrap(nested.dataset(&format!("child{index}")))
-                        .read_i32()
+                        .read::<i32>()
                 ),
                 self.child_data(index),
                 "child data; {context}"

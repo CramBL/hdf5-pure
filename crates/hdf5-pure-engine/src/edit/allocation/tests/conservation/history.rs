@@ -78,7 +78,7 @@ fn readable_control_rejects_missing_previously_released_manager_storage() {
     assert_eq!(missing, removed);
     let file = crate::File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         before.values
     );
     drop(file);

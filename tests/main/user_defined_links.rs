@@ -37,7 +37,7 @@ fn group_listings_skip_and_lookups_report_user_defined_links_missing(
     let iter_datasets: Vec<(String, Vec<i32>)> = root
         .iter_datasets()
         .unwrap()
-        .map(|(name, dataset)| (name, dataset.read_i32().unwrap()))
+        .map(|(name, dataset)| (name, dataset.read::<i32>().unwrap()))
         .collect();
     assert_eq!(iter_datasets, vec![(String::from("ds"), vec![42])]);
 
@@ -47,7 +47,7 @@ fn group_listings_skip_and_lookups_report_user_defined_links_missing(
         root.group("sub").unwrap().datasets().unwrap(),
         Vec::<String>::new()
     );
-    assert_eq!(root.dataset("ds").unwrap().read_i32().unwrap(), vec![42]);
+    assert_eq!(root.dataset("ds").unwrap().read::<i32>().unwrap(), vec![42]);
     assert_eq!(root.named_datatype("dt").unwrap(), Datatype::i32());
 
     assert_path_not_found(root.group("ud").err().unwrap(), "ud");
@@ -164,7 +164,7 @@ fn deleting_compact_subgroup_with_user_defined_link_succeeds() {
     assert_eq!(reopened.root().groups().unwrap(), Vec::<String>::new());
     assert_eq!(reopened.root().datasets().unwrap(), vec!["keep"]);
     assert_eq!(
-        reopened.dataset("keep").unwrap().read_i32().unwrap(),
+        reopened.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![7]
     );
     reopened.close().unwrap();

@@ -36,18 +36,18 @@ fn synthetic_userblock_file_roundtrip() {
         s.dataset("alpha")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&[9.0, 8.0, 7.0, 6.0]);
+                b.with_data::<f64>(&[9.0, 8.0, 7.0, 6.0]);
             })
             .unwrap();
         // Add contiguous datasets at the root and inside the nested group.
         s.root()
             .create_dataset("added", |b| {
-                b.with_i32_data(&[100, 200]);
+                b.with_data::<i32>(&[100, 200]);
             })
             .unwrap();
         s.root()
             .create_dataset("grp/added_inner", |b| {
-                b.with_f64_data(&[3.25]);
+                b.with_data::<f64>(&[3.25]);
             })
             .unwrap();
         // Create a new group and set a compact attribute on it, in one batch.
@@ -62,25 +62,28 @@ fn synthetic_userblock_file_roundtrip() {
     let file = File::open(&path).unwrap();
     // Overwritten value.
     assert_eq!(
-        file.dataset("alpha").unwrap().read_f64().unwrap(),
+        file.dataset("alpha").unwrap().read::<f64>().unwrap(),
         vec![9.0, 8.0, 7.0, 6.0]
     );
     // Untouched originals.
     assert_eq!(
-        file.dataset("beta").unwrap().read_i32().unwrap(),
+        file.dataset("beta").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30]
     );
     assert_eq!(
-        file.dataset("grp/inner").unwrap().read_f64().unwrap(),
+        file.dataset("grp/inner").unwrap().read::<f64>().unwrap(),
         vec![7.5, 8.5]
     );
     // Additions.
     assert_eq!(
-        file.dataset("added").unwrap().read_i32().unwrap(),
+        file.dataset("added").unwrap().read::<i32>().unwrap(),
         vec![100, 200]
     );
     assert_eq!(
-        file.dataset("grp/added_inner").unwrap().read_f64().unwrap(),
+        file.dataset("grp/added_inner")
+            .unwrap()
+            .read::<f64>()
+            .unwrap(),
         vec![3.25]
     );
     // New group and its attribute.
@@ -110,7 +113,7 @@ fn userblock_inplace_overwrite_only_takes_fast_path() {
         s.dataset("beta")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&[-1, -2, -3]);
+                b.with_data::<i32>(&[-1, -2, -3]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -118,11 +121,11 @@ fn userblock_inplace_overwrite_only_takes_fast_path() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("beta").unwrap().read_i32().unwrap(),
+        file.dataset("beta").unwrap().read::<i32>().unwrap(),
         vec![-1, -2, -3]
     );
     assert_eq!(
-        file.dataset("alpha").unwrap().read_f64().unwrap(),
+        file.dataset("alpha").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     userblock.assert_unchanged(&path);
@@ -173,7 +176,7 @@ fn userblock_add_empty_dataset_roundtrip() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("empty", |b| {
-                b.with_f64_data(&[]).with_shape(&[0, 3]);
+                b.with_data::<f64>(&[]).with_shape(&[0, 3]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -182,10 +185,10 @@ fn userblock_add_empty_dataset_roundtrip() {
     let file = File::open(&path).unwrap();
     let empty = file.dataset("empty").unwrap();
     assert_eq!(empty.shape().unwrap(), vec![0, 3]);
-    assert_eq!(empty.read_f64().unwrap(), Vec::<f64>::new());
+    assert_eq!(empty.read::<f64>().unwrap(), Vec::<f64>::new());
     // Untouched original still reads correctly.
     assert_eq!(
-        file.dataset("alpha").unwrap().read_f64().unwrap(),
+        file.dataset("alpha").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     userblock.assert_unchanged(&path);
@@ -210,7 +213,7 @@ fn userblock_add_empty_chunked_dataset_and_grow_it() {
         let s = File::open_rw(&path).unwrap();
         let root = s.root();
         root.create_dataset("col", |b| {
-            b.with_i64_data(&[])
+            b.with_data::<i64>(&[])
                 .with_shape(&[0])
                 .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[4]);
@@ -220,7 +223,7 @@ fn userblock_add_empty_chunked_dataset_and_grow_it() {
         // all, so its layout message names the undefined address rather than a
         // base-relative one — the case a blanket `- base` would corrupt.
         root.create_dataset("fixed", |b| {
-            b.with_i64_data(&[]).with_shape(&[0]).with_chunks(&[4]);
+            b.with_data::<i64>(&[]).with_shape(&[0]).with_chunks(&[4]);
         })
         .unwrap();
         s.commit().unwrap();
@@ -230,11 +233,11 @@ fn userblock_add_empty_chunked_dataset_and_grow_it() {
         let file = File::open(&path).unwrap();
         assert_eq!(file.dataset("col").unwrap().shape().unwrap(), vec![0]);
         assert_eq!(
-            file.dataset("col").unwrap().read_i64().unwrap(),
+            file.dataset("col").unwrap().read::<i64>().unwrap(),
             Vec::<i64>::new()
         );
         assert_eq!(
-            file.dataset("fixed").unwrap().read_i64().unwrap(),
+            file.dataset("fixed").unwrap().read::<i64>().unwrap(),
             Vec::<i64>::new()
         );
     }
@@ -246,7 +249,7 @@ fn userblock_add_empty_chunked_dataset_and_grow_it() {
         s.dataset("col")
             .unwrap()
             .append_staged(|a| {
-                a.append_i64(&(0..10).collect::<Vec<i64>>());
+                a.append::<i64>(&(0..10).collect::<Vec<i64>>());
             })
             .unwrap();
         s.commit().unwrap();
@@ -254,12 +257,12 @@ fn userblock_add_empty_chunked_dataset_and_grow_it() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("col").unwrap().read_i64().unwrap(),
+        file.dataset("col").unwrap().read::<i64>().unwrap(),
         (0..10).collect::<Vec<i64>>()
     );
     // Untouched original still reads correctly, and the userblock is intact.
     assert_eq!(
-        file.dataset("alpha").unwrap().read_f64().unwrap(),
+        file.dataset("alpha").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     userblock.assert_unchanged(&path);
@@ -281,7 +284,7 @@ fn userblock_add_provenance_dataset_roundtrip() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("sensor", |b| {
-                b.with_f64_data(&[1.0, 2.0, 3.0]).with_provenance(
+                b.with_data::<f64>(&[1.0, 2.0, 3.0]).with_provenance(
                     "test-suite",
                     "2026-02-19T12:00:00Z",
                     Some("bench"),
@@ -293,7 +296,7 @@ fn userblock_add_provenance_dataset_roundtrip() {
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("sensor").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0]);
     assert_eq!(ds.verify_provenance().unwrap(), VerifyResult::Ok);
     assert_eq!(
         ds.attrs().unwrap().get("_provenance_creator"),
@@ -315,7 +318,7 @@ fn userblock_add_dataset_with_vlen_attribute_roundtrip() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("labeled", |b| {
-                b.with_i32_data(&[1, 2, 3]).set_attr(
+                b.with_data::<i32>(&[1, 2, 3]).set_attr(
                     "tags",
                     AttrValue::VarLenAsciiCharArray(vec!["one".into(), "two".into()]),
                 );
@@ -326,7 +329,7 @@ fn userblock_add_dataset_with_vlen_attribute_roundtrip() {
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("labeled").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), vec![1, 2, 3]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![1, 2, 3]);
     assert_eq!(
         ds.attrs().unwrap().get("tags"),
         Some(&AttrValue::VarLenAsciiCharArray(vec![
@@ -388,7 +391,7 @@ fn userblock_add_reference_dataset_roundtrip() {
     assert_eq!(targets.len(), 1);
     match &targets[0] {
         Object::Dataset(ds) => assert_eq!(
-            ds.read_f64().unwrap(),
+            ds.read::<f64>().unwrap(),
             vec![1.0, 2.0, 3.0, 4.0],
             "reference should resolve to `alpha`'s original contents"
         ),
@@ -415,14 +418,14 @@ fn real_mat_add_dataset_preserves_userblock_and_data() {
         .unwrap()
         .dataset("string_scalar")
         .unwrap()
-        .read_u32()
+        .read::<u32>()
         .unwrap();
 
     {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("hdf5_pure_probe", |b| {
-                b.with_f64_data(&[42.0, -1.0, 3.5]);
+                b.with_data::<f64>(&[42.0, -1.0, 3.5]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -431,12 +434,18 @@ fn real_mat_add_dataset_preserves_userblock_and_data() {
     let file = File::open(&path).unwrap();
     // The added dataset reads back correctly.
     assert_eq!(
-        file.dataset("hdf5_pure_probe").unwrap().read_f64().unwrap(),
+        file.dataset("hdf5_pure_probe")
+            .unwrap()
+            .read::<f64>()
+            .unwrap(),
         vec![42.0, -1.0, 3.5]
     );
     // The untouched original still reads identically.
     assert_eq!(
-        file.dataset("string_scalar").unwrap().read_u32().unwrap(),
+        file.dataset("string_scalar")
+            .unwrap()
+            .read::<u32>()
+            .unwrap(),
         before
     );
     // The original variables and MATLAB's MCOS groups are still present.

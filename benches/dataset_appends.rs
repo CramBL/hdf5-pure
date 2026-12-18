@@ -83,7 +83,7 @@ fn empty_unlimited_dataset_file(pipeline: Pipeline) -> Vec<u8> {
     let mut builder = FileBuilder::new();
     let dataset = builder
         .create_dataset("samples")
-        .with_f64_data(&[])
+        .with_data::<f64>(&[])
         .with_shape(&[0])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK_ELEMENTS]);
@@ -142,7 +142,7 @@ fn dataset_appends(criterion: &mut Criterion) {
                     .unwrap()
                     .dataset("samples")
                     .unwrap()
-                    .read_f64();
+                    .read::<f64>();
                 assert_eq!(stored.unwrap(), values, "{case} round trip");
 
                 group.bench_function(&case, |bencher| {

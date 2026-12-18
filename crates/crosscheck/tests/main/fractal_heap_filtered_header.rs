@@ -278,9 +278,9 @@ fn c_written_filtered_huge_fixtures_expose_both_record_representations(#[case] d
         .unwrap();
     c_file.close().unwrap();
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("heap_id").unwrap().read_u8().unwrap(), c_id);
+    assert_eq!(file.dataset("heap_id").unwrap().read::<u8>().unwrap(), c_id);
     assert_eq!(
-        file.dataset("heap_address").unwrap().read_u64().unwrap(),
+        file.dataset("heap_address").unwrap().read::<u64>().unwrap(),
         [c_address]
     );
     file.close().unwrap();

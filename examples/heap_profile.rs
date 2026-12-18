@@ -88,7 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut builder = FileBuilder::new();
         builder
             .create_dataset("t")
-            .with_f64_data(&data)
+            .with_data(&data)
             .with_shape(&[ELEMENTS as u64])
             .with_chunks(&[CHUNK_ELEMS]);
         builder.write(&numeric)?;
@@ -124,7 +124,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let window = {
         let _region = heapscope::region("read chunked window");
-        numeric_ds.read_f64_rows(ELEMENTS as u64 / 2, 4096)?
+        let start = ELEMENTS as u64 / 2;
+        numeric_ds.read_rows::<f64>(start..start + 4096)?
     };
     assert_eq!(window.len(), 4096, "row window returned wrong length");
     assert_eq!(
@@ -152,7 +153,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let typed = {
         let _region = heapscope::region("read chunked whole typed");
-        numeric_ds.read_f64()?
+        numeric_ds.read::<f64>()?
     };
     assert_eq!(
         typed.len(),
@@ -181,7 +182,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for i in 0..OBJECTS {
             builder
                 .create_dataset(&format!("d{i:05}"))
-                .with_i32_data(&[i as i32])
+                .with_data(&[i as i32])
                 .set_attr("units", hdf5_pure::AttrValue::I32(i as i32));
         }
         builder.write(&many)?;
@@ -224,7 +225,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut builder = FileBuilder::new();
         builder
             .create_dataset("t")
-            .with_f64_data(&[0.0f64; CHUNK_ELEMS as usize])
+            .with_data(&[0.0f64; CHUNK_ELEMS as usize])
             .with_shape(&[CHUNK_ELEMS])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[CHUNK_ELEMS]);

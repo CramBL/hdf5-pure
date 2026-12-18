@@ -320,13 +320,13 @@ fn strict_persisted_open_preserves_reuse_and_policy(
     strict
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[9; 300]);
+            builder.with_data::<i32>(&[9; 300]);
         })
         .unwrap();
     tolerant
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[9; 300]);
+            builder.with_data::<i32>(&[9; 300]);
         })
         .unwrap();
     strict.commit().unwrap();
@@ -343,8 +343,8 @@ fn strict_persisted_open_preserves_reuse_and_policy(
     strict.close().unwrap();
     tolerant.close().unwrap();
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [9; 300]);
-    assert_eq!(file.dataset("a").unwrap().read_i32().unwrap(), [1; 100]);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [9; 300]);
+    assert_eq!(file.dataset("a").unwrap().read::<i32>().unwrap(), [1; 100]);
     stamped.assert_unchanged(&path);
 }
 
@@ -582,14 +582,14 @@ fn paged_manager_tail_survives_reopen(#[case] userblock: u64) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("paged.h5");
     let mut builder = userblock_builder(userblock);
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
     builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     for i in 0..60 {
         file.root()
             .create_dataset(&format!("b{i}"), |b| {
-                b.with_i32_data(&[2; 100]);
+                b.with_data::<i32>(&[2; 100]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -598,13 +598,16 @@ fn paged_manager_tail_survives_reopen(#[case] userblock: u64) {
     file.close().unwrap();
     let reopened = File::open_rw(&path).unwrap();
     assert_eq!(reopened.reusable_free_sections().unwrap(), before);
-    assert_eq!(reopened.dataset("a").unwrap().read_i32().unwrap(), [1; 100]);
+    assert_eq!(
+        reopened.dataset("a").unwrap().read::<i32>().unwrap(),
+        [1; 100]
+    );
     for i in 0..60 {
         assert_eq!(
             reopened
                 .dataset(&format!("b{i}"))
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             [2; 100],
         );
@@ -668,7 +671,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
     second
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[9; 300]);
+            builder.with_data::<i32>(&[9; 300]);
         })
         .unwrap();
     second.commit().unwrap();
@@ -679,9 +682,18 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
         file_space::contiguous_extent(&file, "d"),
         expected..expected + 1200
     );
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), vec![9; 300]);
-    assert_eq!(file.dataset("a").unwrap().read_i32().unwrap(), vec![1; 100]);
-    assert_eq!(file.dataset("c").unwrap().read_i32().unwrap(), vec![3; 100]);
+    assert_eq!(
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
+        vec![9; 300]
+    );
+    assert_eq!(
+        file.dataset("a").unwrap().read::<i32>().unwrap(),
+        vec![1; 100]
+    );
+    assert_eq!(
+        file.dataset("c").unwrap().read::<i32>().unwrap(),
+        vec![3; 100]
+    );
     stamped.assert_unchanged(&path);
 }
 
@@ -813,7 +825,7 @@ fn a_deletion_that_frees_the_end_of_the_file_truncates_it(
         "persisted_truncate_{strategy:?}_{userblock}_{persist}.h5"
     ));
     let mut builder = userblock_builder(userblock);
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
     strategy.configure(&mut builder, persist);
     builder.write(&path).unwrap();
     let stamped = Userblock::read(&path, usize::try_from(userblock).unwrap());
@@ -823,7 +835,7 @@ fn a_deletion_that_frees_the_end_of_the_file_truncates_it(
     session
         .root()
         .create_dataset("tail", |builder| {
-            builder.with_i32_data(&vec![5; TAIL_ELEMENTS]);
+            builder.with_data::<i32>(&vec![5; TAIL_ELEMENTS]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -852,7 +864,10 @@ fn a_deletion_that_frees_the_end_of_the_file_truncates_it(
         );
         assert_eq!((truncated - userblock) % PAGE, 0);
     }
-    assert_eq!(file.dataset("a").unwrap().read_i32().unwrap(), vec![1; 100]);
+    assert_eq!(
+        file.dataset("a").unwrap().read::<i32>().unwrap(),
+        vec![1; 100]
+    );
     stamped.assert_unchanged(&path);
 }
 
@@ -863,9 +878,9 @@ fn a_reopened_paged_session_reuses_each_page_type_in_its_own_pages(
     let userblock = base.userblock(Strategy::Page);
     let path = temp::temp_path(&format!("persisted_page_types_{userblock}.h5"));
     let mut builder = userblock_builder(userblock);
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
-    builder.create_dataset("pages").with_i32_data(&[2; 2048]);
-    builder.create_dataset("c").with_i32_data(&[3; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
+    builder.create_dataset("pages").with_data::<i32>(&[2; 2048]);
+    builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     Strategy::Page.configure(&mut builder, true);
     builder.write(&path).unwrap();
     let stamped = Userblock::read(&path, usize::try_from(userblock).unwrap());
@@ -903,7 +918,7 @@ fn a_reopened_paged_session_reuses_each_page_type_in_its_own_pages(
     second
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[9; 300]);
+            builder.with_data::<i32>(&[9; 300]);
         })
         .unwrap();
     second.commit().unwrap();
@@ -935,8 +950,14 @@ fn a_reopened_paged_session_reuses_each_page_type_in_its_own_pages(
         file_space::contiguous_extent(&file, "d"),
         c.end..c.end + 1200
     );
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), vec![9; 300]);
-    assert_eq!(file.dataset("c").unwrap().read_i32().unwrap(), vec![3; 100]);
+    assert_eq!(
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
+        vec![9; 300]
+    );
+    assert_eq!(
+        file.dataset("c").unwrap().read::<i32>().unwrap(),
+        vec![3; 100]
+    );
     stamped.assert_unchanged(&path);
 }
 
@@ -976,7 +997,7 @@ impl Step {
                 session
                     .root()
                     .create_dataset("d", |builder| {
-                        builder.with_i32_data(&[9; 300]);
+                        builder.with_data::<i32>(&[9; 300]);
                     })
                     .unwrap();
             }
@@ -984,7 +1005,7 @@ impl Step {
                 session
                     .root()
                     .create_dataset("e", |builder| {
-                        builder.with_i32_data(&[8; 50]);
+                        builder.with_data::<i32>(&[8; 50]);
                     })
                     .unwrap();
             }
@@ -1050,9 +1071,9 @@ fn assert_pages_homogeneous(path: &Path) {
 
 fn write_fixture(path: &Path, strategy: Strategy, userblock: u64) -> Userblock {
     let mut builder = userblock_builder(userblock);
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
-    builder.create_dataset("b").with_i32_data(&[2; 400]);
-    builder.create_dataset("c").with_i32_data(&[3; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
+    builder.create_dataset("b").with_data::<i32>(&[2; 400]);
+    builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     strategy.configure(&mut builder, true);
     builder.write(path).unwrap();
     Userblock::read(path, usize::try_from(userblock).unwrap())

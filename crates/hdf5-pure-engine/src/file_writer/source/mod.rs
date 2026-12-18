@@ -2335,7 +2335,7 @@ mod tests {
             if *unallocated {
                 builder.with_unallocated_storage(Datatype::i32(), &[0]);
             } else {
-                builder.with_i32_data(&[]).with_shape(&[0]);
+                builder.with_data::<i32>(&[]).with_shape(&[0]);
             }
             builder
                 .with_chunks(&[2])
@@ -2633,7 +2633,7 @@ mod tests {
                     .map(|value| i32::try_from(value).unwrap())
                     .collect();
                 builder
-                    .with_i32_data(&values)
+                    .with_data::<i32>(&values)
                     .with_chunks(&[*chunk_elements as u64])
                     .with_fletcher32();
                 if *unlimited {

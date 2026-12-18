@@ -212,7 +212,7 @@ impl ContinuedOwner {
         assert_eq!(
             file.dataset(&format!("{prefix}/child"))
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             [31]
         );

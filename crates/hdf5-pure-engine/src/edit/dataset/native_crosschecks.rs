@@ -288,7 +288,7 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
     }
     let reopened = crate::File::from_bytes(bytes).unwrap();
     assert_eq!(
-        reopened.dataset("values").unwrap().read_u32().unwrap(),
+        reopened.dataset("values").unwrap().read::<u32>().unwrap(),
         (1..=u32::try_from(index_case.grown()).unwrap()).collect::<Vec<_>>()
     );
     reopened.close().unwrap();
@@ -575,7 +575,7 @@ fn finite_staged_commits_preserve_native_values(
         builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
         let dataset = builder.create_dataset("values");
         dataset
-            .with_u32_data(&(1..=u32::try_from(index.initial()).unwrap()).collect::<Vec<_>>())
+            .with_data::<u32>(&(1..=u32::try_from(index.initial()).unwrap()).collect::<Vec<_>>())
             .with_chunks(&[4])
             .with_maxshape(&[
                 MaxExtent::fixed(u64::try_from(index.maximum().unwrap()).unwrap()).unwrap(),
@@ -609,7 +609,7 @@ fn finite_staged_commits_preserve_native_values(
     drop(target);
     edited.commit().unwrap();
     assert_eq!(
-        edited.dataset("values").unwrap().read_u32().unwrap(),
+        edited.dataset("values").unwrap().read::<u32>().unwrap(),
         (1..=u32::try_from(index.grown()).unwrap()).collect::<Vec<_>>()
     );
     edited.close().unwrap();

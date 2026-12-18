@@ -90,7 +90,7 @@ fn native_complex_editing_applies_ceilings_to_attribute_metadata(
     let dataset = file
         .root()
         .create_dataset("data", |builder| {
-            builder.with_i32_data(&[1]);
+            builder.with_data::<i32>(&[1]);
             if dense {
                 for index in 0..10 {
                     builder.set_attr(&format!("filler{index}"), AttrValue::I32(index));
@@ -115,7 +115,7 @@ fn native_complex_editing_applies_ceilings_to_attribute_metadata(
         assert_eq!(std::fs::read(&path).unwrap(), original);
     } else {
         file.commit().unwrap();
-        assert_eq!(dataset.read_i32().unwrap(), [1]);
+        assert_eq!(dataset.read::<i32>().unwrap(), [1]);
         let attributes = dataset.attr_datatypes().unwrap();
         assert_eq!(attributes["complex"], datatype);
         assert_eq!(attributes.len(), if dense { 11 } else { 1 });
@@ -183,7 +183,7 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
     message.raw_data = vec![0; 8];
     let mut builder = FileBuilder::new();
     let mut group = builder.create_group("group");
-    group.create_dataset("plain").with_i32_data(&[7]);
+    group.create_dataset("plain").with_data::<i32>(&[7]);
     if dense {
         for index in 0..10 {
             group.set_attr(&format!("filler{index}"), AttrValue::I32(index));
@@ -224,7 +224,7 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
         assert_eq!(attributes["complex"], datatype);
         assert_eq!(attributes.len(), if dense { 11 } else { 1 });
         assert_eq!(
-            file.dataset("copied/plain").unwrap().read_i32().unwrap(),
+            file.dataset("copied/plain").unwrap().read::<i32>().unwrap(),
             [7]
         );
         drop(group);
@@ -275,7 +275,7 @@ fn creation_backends_preserve_common_request_causes(
     let mut file = FileBuilder::new();
     let builder = file.create_dataset("values");
     if seed_i32 {
-        builder.with_i32_data(&[1]);
+        builder.with_data::<i32>(&[1]);
     }
     configure(builder);
     let error = file.finish().unwrap_err();
@@ -286,7 +286,7 @@ fn creation_backends_preserve_common_request_causes(
 
     let mut builder = DatasetBuilder::new("values");
     if seed_i32 {
-        builder.with_i32_data(&[1]);
+        builder.with_data::<i32>(&[1]);
     }
     configure(&mut builder);
     let result = edit::dataset::flatten_dataset(
@@ -558,7 +558,7 @@ fn overwrite_preserves_the_on_disk_one_byte_order(#[case] vlen: bool, #[case] ch
     if vlen {
         dataset.with_vlen_strings(&["before", "original"]);
     } else {
-        dataset.with_u8_data(&[1, 2]);
+        dataset.with_data::<u8>(&[1, 2]);
     }
     dataset.with_dtype(datatype.clone());
     if chunked {
@@ -573,7 +573,7 @@ fn overwrite_preserves_the_on_disk_one_byte_order(#[case] vlen: bool, #[case] ch
                 if vlen {
                     dataset.with_vlen_strings(&["after", "replacement"]);
                 } else {
-                    dataset.with_u8_data(&[3, 4]);
+                    dataset.with_data::<u8>(&[3, 4]);
                 }
             })
             .unwrap();
@@ -585,7 +585,7 @@ fn overwrite_preserves_the_on_disk_one_byte_order(#[case] vlen: bool, #[case] ch
     if vlen {
         assert_eq!(dataset.read_string().unwrap(), ["after", "replacement"]);
     } else {
-        assert_eq!(dataset.read_u8().unwrap(), [3, 4]);
+        assert_eq!(dataset.read::<u8>().unwrap(), [3, 4]);
     }
 }
 
@@ -600,7 +600,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
     let build = |path: &std::path::Path| {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_f64_data(&committed)
+            .with_data::<f64>(&committed)
             .with_shape(&[6])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4])
@@ -637,7 +637,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         committed
     );
@@ -645,7 +645,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_f64_data(&committed[..4])
+            .with_data::<f64>(&committed[..4])
             .with_shape(&[4])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4])
@@ -660,7 +660,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
         let file = PureFile::open(&p).unwrap();
         let dataset = file.dataset("d").unwrap();
         assert_eq!(dataset.shape().unwrap(), [7]);
-        let values = dataset.read_f64().unwrap();
+        let values = dataset.read::<f64>().unwrap();
         assert_eq!(values.len(), 7);
         assert_eq!(values[..4], committed[..4], "an untouched chunk changed");
         assert!(
@@ -680,7 +680,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
             .dataset("d")
             .unwrap()
             .append_staged(|b| {
-                b.append_f64(&[99.0, 98.0, 97.0]);
+                b.append::<f64>(&[99.0, 98.0, 97.0]);
             })
             .expect_err("a staged append must not re-encode the committed tail either");
         assert!(
@@ -732,7 +732,7 @@ fn a_lossy_scale_offset_mode_is_rejected_and_a_lossless_one_is_not() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_f64_data(&[0.5, 1.5, 2.5, 3.5, 4.5, 5.5])
+            .with_data::<f64>(&[0.5, 1.5, 2.5, 3.5, 4.5, 5.5])
             .with_shape(&[6])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4])
@@ -761,7 +761,7 @@ fn a_lossy_scale_offset_mode_is_rejected_and_a_lossless_one_is_not() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..6).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..6).collect::<Vec<_>>())
             .with_shape(&[6])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4])
@@ -779,7 +779,7 @@ fn a_lossy_scale_offset_mode_is_rejected_and_a_lossless_one_is_not() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         (0..10).collect::<Vec<_>>()
     );
@@ -845,7 +845,7 @@ fn add_vlen_string_dataset_with_null_elements_via_edit_session() {
     let path = dir.path().join("vlen_null.h5");
 
     let mut b = FileBuilder::new();
-    b.create_dataset("seed").with_i32_data(&[0]);
+    b.create_dataset("seed").with_data::<i32>(&[0]);
     b.write(&path).unwrap();
 
     let datatype = crate::type_builders::make_vlen_string_type(hdf5_pure_core::CharacterSet::Utf8);
@@ -882,7 +882,7 @@ fn bounded_multi_batch_append_commits_every_batch() {
         let mut engine = common::open_bounded_session(&p);
         let addr = common::dataset_addr(&engine);
         let mut b = AppendBuilder::new();
-        b.append_i32(&(5..total).collect::<Vec<_>>());
+        b.append::<i32>(&(5..total).collect::<Vec<_>>());
         engine
             .append_inplace_gathered(
                 AppendTarget::Header(ObjectId::new(PhysicalAddress::new(addr))),
@@ -894,7 +894,7 @@ fn bounded_multi_batch_append_commits_every_batch() {
         .unwrap()
         .dataset("d")
         .unwrap()
-        .read_i32()
+        .read::<i32>()
         .unwrap();
     assert_eq!(got.len(), total as usize);
     assert!(got.iter().enumerate().all(|(i, &v)| v == i as i32));

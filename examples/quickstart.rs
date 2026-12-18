@@ -17,7 +17,7 @@ fn main() {
     // for a flat 1-D array; it is shown here for clarity.
     builder
         .create_dataset("temperature")
-        .with_f64_data(&[22.5, 23.1, 21.8])
+        .with_data(&[22.5, 23.1, 21.8])
         .with_shape(&[3])
         .set_attr("unit", AttrValue::AsciiString("degC".into()));
 
@@ -34,14 +34,14 @@ fn main() {
 
     let ds = file.dataset("temperature").expect("open dataset");
     println!("shape: {:?}", ds.shape().unwrap());
-    println!("data:  {:?}", ds.read_f64().unwrap());
+    println!("data:  {:?}", ds.read::<f64>().unwrap());
     println!("unit:  {:?}", ds.attrs().unwrap().get("unit"));
 
     let root_attrs = file.root().attrs().unwrap();
     println!("version: {:?}", root_attrs.get("version"));
 
     // The example doubles as a self-check.
-    assert_eq!(ds.read_f64().unwrap(), vec![22.5, 23.1, 21.8]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![22.5, 23.1, 21.8]);
     assert_eq!(root_attrs.get("version"), Some(&AttrValue::I64(2)));
     println!("\nround-trip verified");
 }

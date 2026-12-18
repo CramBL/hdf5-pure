@@ -134,7 +134,7 @@ mod tests {
             .collect();
         let inherited = reconstruction(phase, current_dense, 17.max(count), &fields).unwrap();
         let mut builder = DatasetBuilder::new("data");
-        builder.with_i32_data(&[7]);
+        builder.with_data::<i32>(&[7]);
         for attribute in inherited.messages {
             builder.set_attr_verbatim(attribute, None);
         }

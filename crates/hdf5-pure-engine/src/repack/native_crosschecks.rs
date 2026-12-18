@@ -77,7 +77,7 @@ fn whole_file_page_arrays_match_native_page_buffered_values(
     native.close().unwrap();
     let source = File::open(&native_path).unwrap();
     let input = source.dataset("values").unwrap();
-    assert_eq!(input.read_i32().unwrap(), expected);
+    assert_eq!(input.read::<i32>().unwrap(), expected);
     assert_eq!(
         input.chunk_index().unwrap(),
         Some(if unlimited {
@@ -98,7 +98,7 @@ fn whole_file_page_arrays_match_native_page_buffered_values(
                 .with_page_size(page_size),
         );
         let dataset = builder.create_dataset("values");
-        dataset.with_i32_data(&expected).with_chunks(&[1]);
+        dataset.with_data::<i32>(&expected).with_chunks(&[1]);
         if unlimited {
             dataset.with_maxshape(&[MaxExtent::unlimited()]);
         }
@@ -121,7 +121,7 @@ fn whole_file_page_arrays_match_native_page_buffered_values(
     native.close().unwrap();
     let file = File::open(&destination).unwrap();
     let dataset = file.dataset("values").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     assert_eq!(
         dataset.chunk_index().unwrap(),
         Some(if unlimited {
@@ -466,7 +466,7 @@ fn repack_preserves_complete_link_metadata(
             .unwrap()
             .dataset("soft")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [7, 17]
     );

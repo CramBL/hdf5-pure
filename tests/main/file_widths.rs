@@ -184,18 +184,21 @@ fn creation_returns_an_editable_handle_at_independent_widths(
     .unwrap();
     file.root()
         .create_dataset("d", |dataset| {
-            dataset.with_i32_data(&[11, 13, 17]);
+            dataset.with_data::<i32>(&[11, 13, 17]);
         })
         .unwrap();
     file.root()
         .create_dataset("empty", |dataset| {
-            dataset.with_i32_data(&[]).with_shape(&[0]);
+            dataset.with_data::<i32>(&[]).with_shape(&[0]);
         })
         .unwrap();
     file.commit().unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [11, 13, 17]);
     assert_eq!(
-        file.dataset("empty").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
+        [11, 13, 17]
+    );
+    assert_eq!(
+        file.dataset("empty").unwrap().read::<i32>().unwrap(),
         Vec::<i32>::new()
     );
     file.close().unwrap();
@@ -205,7 +208,7 @@ fn creation_returns_an_editable_handle_at_independent_widths(
     );
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("d").unwrap().read_i32().unwrap(),
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
         [11, 13, 17]
     );
     reopened.close().unwrap();
@@ -266,7 +269,7 @@ fn creation_supports_nonpersistent_page_and_userblock_widths(
     let file = File::create_with_options(&path, properties, FileAccessProperties::new()).unwrap();
     file.root()
         .create_dataset("d", |dataset| {
-            dataset.with_i32_data(&[11, 13]);
+            dataset.with_data::<i32>(&[11, 13]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -274,7 +277,10 @@ fn creation_supports_nonpersistent_page_and_userblock_widths(
     let reopened = File::open(&path).unwrap();
     assert_eq!(reopened.superblock().offset_size(), offsets);
     assert_eq!(reopened.superblock().length_size(), lengths);
-    assert_eq!(reopened.dataset("d").unwrap().read_i32().unwrap(), [11, 13]);
+    assert_eq!(
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
+        [11, 13]
+    );
     reopened.close().unwrap();
 }
 
@@ -310,7 +316,7 @@ fn staged_length_failures_preserve_published_content(
     .unwrap();
     file.root()
         .create_dataset("kept", |dataset| {
-            dataset.with_i32_data(&[11, 13]);
+            dataset.with_data::<i32>(&[11, 13]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -331,13 +337,16 @@ fn staged_length_failures_preserve_published_content(
         "{error:?}"
     );
     assert!(!file.has_staged_edits());
-    assert_eq!(file.dataset("kept").unwrap().read_i32().unwrap(), [11, 13]);
+    assert_eq!(
+        file.dataset("kept").unwrap().read::<i32>().unwrap(),
+        [11, 13]
+    );
     file.close().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), before);
     let reopened = File::open(&path).unwrap();
     assert_eq!(reopened.root().datasets().unwrap(), ["kept"]);
     assert_eq!(
-        reopened.dataset("kept").unwrap().read_i32().unwrap(),
+        reopened.dataset("kept").unwrap().read::<i32>().unwrap(),
         [11, 13]
     );
     reopened.close().unwrap();
@@ -391,7 +400,7 @@ fn builders_store_an_unlimited_maximum_as_the_length_width_maximum(
     builder.with_create_properties(FileCreateProperties::new().with_length_width(lengths));
     builder
         .create_dataset("d")
-        .with_i32_data(&values)
+        .with_data::<i32>(&values)
         .with_shape(shape)
         .with_chunks(chunks)
         .with_maxshape(declared);
@@ -407,7 +416,7 @@ fn builders_store_an_unlimited_maximum_as_the_length_width_maximum(
     let dataset = file.dataset("d").unwrap();
     assert_eq!(dataset.shape().unwrap(), shape);
     assert_eq!(dataset.maxshape().unwrap(), Some(stored.to_vec()));
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
 }
 
 #[rstest]
@@ -458,7 +467,7 @@ fn edits_store_an_unlimited_maximum_as_the_length_width_maximum(
     file.root()
         .create_dataset("d", |dataset| {
             dataset
-                .with_i32_data(&values)
+                .with_data::<i32>(&values)
                 .with_shape(shape)
                 .with_chunks(chunks)
                 .with_maxshape(declared);
@@ -477,7 +486,7 @@ fn edits_store_an_unlimited_maximum_as_the_length_width_maximum(
     let reopened = File::open(&path).unwrap();
     let dataset = reopened.dataset("d").unwrap();
     assert_eq!(dataset.maxshape().unwrap(), Some(stored.to_vec()));
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
     drop(dataset);
     reopened.close().unwrap();
 }
@@ -511,7 +520,7 @@ fn maxima_at_the_four_byte_length_limit_reject_fine_chunks(
         .with_create_properties(FileCreateProperties::new().with_length_width(LengthWidth::Four));
     builder
         .create_dataset("d")
-        .with_i32_data(&vec![
+        .with_data::<i32>(&vec![
             0;
             usize::try_from(shape.iter().product::<u64>()).unwrap()
         ])
@@ -626,9 +635,9 @@ fn appends_reach_the_length_width_maximum_of_an_unlimited_dimension(
     let dataset = reopened.dataset("d").unwrap();
     assert_eq!(dataset.shape().unwrap(), [maximum]);
     assert_eq!(dataset.maxshape().unwrap(), None);
-    assert_eq!(dataset.read_u8_region(&[0], &[2]).unwrap(), [0, 0]);
+    assert_eq!(dataset.read_region::<u8>((0..2,)).unwrap(), [0, 0]);
     assert_eq!(
-        dataset.read_u8_region(&[maximum - 3], &[3]).unwrap(),
+        dataset.read_region::<u8>((maximum - 3..maximum,)).unwrap(),
         [0, 1, 2]
     );
     drop(dataset);
@@ -679,9 +688,9 @@ fn staged_appends_reject_growth_past_the_four_byte_length_limit() {
     let dataset = reopened.dataset("d").unwrap();
     assert_eq!(dataset.shape().unwrap(), [maximum]);
     assert_eq!(dataset.maxshape().unwrap(), None);
-    assert_eq!(dataset.read_u8_region(&[0], &[2]).unwrap(), [0, 0]);
+    assert_eq!(dataset.read_region::<u8>((0..2,)).unwrap(), [0, 0]);
     assert_eq!(
-        dataset.read_u8_region(&[maximum - 3], &[3]).unwrap(),
+        dataset.read_region::<u8>((maximum - 3..maximum,)).unwrap(),
         [0, 0, 0]
     );
     drop(dataset);
@@ -737,14 +746,14 @@ fn oversized_commit_reservations_preserve_the_published_root(#[case] lengths: Le
         .with_offset_width(OffsetWidth::Two)
         .with_length_width(lengths)
         .with_file_space_settings(FileSpaceSettings::none());
-    builder.create_dataset("kept").with_u8_data(&[11, 13]);
+    builder.create_dataset("kept").with_data::<u8>(&[11, 13]);
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let root = file.superblock().root_group_address();
     file.root()
         .create_dataset("oversized", |dataset| {
-            dataset.with_u8_data(&vec![17; 65_535]);
+            dataset.with_data::<u8>(&vec![17; 65_535]);
         })
         .unwrap();
     let error = file.commit().unwrap_err();
@@ -753,13 +762,16 @@ fn oversized_commit_reservations_preserve_the_published_root(#[case] lengths: Le
         "{error:?}"
     );
     assert_eq!(file.superblock().root_group_address(), root);
-    assert_eq!(file.dataset("kept").unwrap().read_u8().unwrap(), [11, 13]);
+    assert_eq!(
+        file.dataset("kept").unwrap().read::<u8>().unwrap(),
+        [11, 13]
+    );
     drop(file);
     assert_eq!(std::fs::read(&path).unwrap(), before);
     let reopened = File::open(&path).unwrap();
     assert_eq!(reopened.root().datasets().unwrap(), ["kept"]);
     assert_eq!(
-        reopened.dataset("kept").unwrap().read_u8().unwrap(),
+        reopened.dataset("kept").unwrap().read::<u8>().unwrap(),
         [11, 13]
     );
     reopened.close().unwrap();
@@ -794,7 +806,7 @@ fn mismatched_cross_file_copies_preserve_the_destination(
     destination
         .root()
         .create_dataset("kept", |dataset| {
-            dataset.with_u8_data(&[11, 13]);
+            dataset.with_data::<u8>(&[11, 13]);
         })
         .unwrap();
     destination.commit().unwrap();
@@ -819,7 +831,7 @@ fn mismatched_cross_file_copies_preserve_the_destination(
             });
         }
     }
-    source.create_dataset("source").with_u8_data(&[17, 19]);
+    source.create_dataset("source").with_data::<u8>(&[17, 19]);
     let source = File::from_bytes(source.finish().unwrap()).unwrap();
     let error = destination
         .copy_from(&source, "source", "copied")
@@ -833,11 +845,11 @@ fn mismatched_cross_file_copies_preserve_the_destination(
     );
     assert!(!destination.has_staged_edits());
     assert_eq!(
-        destination.dataset("kept").unwrap().read_u8().unwrap(),
+        destination.dataset("kept").unwrap().read::<u8>().unwrap(),
         [11, 13]
     );
     assert_eq!(
-        source.dataset("source").unwrap().read_u8().unwrap(),
+        source.dataset("source").unwrap().read::<u8>().unwrap(),
         [17, 19]
     );
     source.close().unwrap();
@@ -921,7 +933,7 @@ fn narrow_reference_creation_is_rejected_before_sink_output(
             );
         }
         ReferenceStorage::Paths => {
-            builder.create_dataset("target").with_i32_data(&[7]);
+            builder.create_dataset("target").with_data::<i32>(&[7]);
             builder
                 .create_dataset("references")
                 .with_path_references(&["target"]);

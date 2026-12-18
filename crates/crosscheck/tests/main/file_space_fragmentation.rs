@@ -39,7 +39,7 @@ fn native_fragmentation_preserves_managers_survivors_and_publication(
     let file = File::open_rw_with_options(&path, fragmentation::access_properties(policy)).unwrap();
     file.root()
         .create_dataset("replacement", |builder| {
-            builder.with_u32_data(&replacement);
+            builder.with_data::<u32>(&replacement);
         })
         .unwrap();
     file.root()
@@ -70,7 +70,7 @@ fn native_fragmentation_preserves_managers_survivors_and_publication(
     file_space_oracle::assert_persisted_sections(&path);
     let file = File::open_rw_with_options(&path, fragmentation::access_properties(policy)).unwrap();
     assert_eq!(
-        file.dataset("replacement").unwrap().read_u32().unwrap(),
+        file.dataset("replacement").unwrap().read::<u32>().unwrap(),
         replacement
     );
     file.root().delete("replacement").unwrap();

@@ -66,7 +66,7 @@ pub(super) fn run(
         .with_file_space_settings(settings);
     builder
         .create_dataset("d")
-        .with_i32_data(&[0; 16])
+        .with_data::<i32>(&[0; 16])
         .with_chunks(&[16])
         .with_maxshape(&[MaxExtent::fixed(16 + 8 * u64::try_from(holes).unwrap() * 4).unwrap()]);
     builder
@@ -74,10 +74,10 @@ pub(super) fn run(
             for index in 0..holes {
                 group
                     .create_dataset(&format!("hole_{index:02}"))
-                    .with_i32_data(&vec![-1; hole_elements(index, mixed)]);
+                    .with_data::<i32>(&vec![-1; hole_elements(index, mixed)]);
                 group
                     .create_dataset(&format!("keep_{index:02}"))
-                    .with_i32_data(&[i32::try_from(index).unwrap(); 16]);
+                    .with_data::<i32>(&[i32::try_from(index).unwrap(); 16]);
             }
             Ok(())
         })
@@ -234,10 +234,10 @@ pub(super) fn run(
                 partial_edge_filtering: PartialEdgeFiltering::Apply,
             }
         );
-        assert_eq!(replacement.read_i32().unwrap(), values);
+        assert_eq!(replacement.read::<i32>().unwrap(), values);
         drop(replacement);
         assert_eq!(
-            reader.dataset("d").unwrap().read_i32().unwrap(),
+            reader.dataset("d").unwrap().read::<i32>().unwrap(),
             [0; 16]
                 .into_iter()
                 .chain(0..i32::try_from((cycle + 1) * batch).unwrap())
@@ -248,7 +248,7 @@ pub(super) fn run(
                 reader
                     .dataset(&format!("g/keep_{index:02}"))
                     .unwrap()
-                    .read_i32()
+                    .read::<i32>()
                     .unwrap(),
                 [i32::try_from(index).unwrap(); 16]
             );
@@ -325,7 +325,7 @@ fn append_and_replace(file: &File, values: &[i32], cycle: usize) {
     file.root()
         .create_dataset(&format!("batch_{cycle}"), |builder| {
             builder
-                .with_i32_data(values)
+                .with_data::<i32>(values)
                 .with_chunks(&[4])
                 .with_maxshape(&[
                     MaxExtent::fixed(u64::try_from(values.len() + 4).unwrap()).unwrap()
@@ -335,7 +335,7 @@ fn append_and_replace(file: &File, values: &[i32], cycle: usize) {
     file.dataset("d")
         .unwrap()
         .append_staged(|append| {
-            append.append_i32(values);
+            append.append::<i32>(values);
         })
         .unwrap();
     file.commit().unwrap();

@@ -12,7 +12,7 @@ use crate::reader::{Backend, File};
 fn deleting_a_subtree_removes_its_three_reachable_collections() {
     let path = temp::temp_path("subtree_owned_collections.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     file.root()

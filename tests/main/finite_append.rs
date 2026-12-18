@@ -50,7 +50,10 @@ fn finite_chunk_appends_preserve_extents_after_reopening(
                 } else {
                     target.append(&[value]).unwrap();
                 }
-                assert_eq!(target.read_i32().unwrap(), (0..=value).collect::<Vec<_>>());
+                assert_eq!(
+                    target.read::<i32>().unwrap(),
+                    (0..=value).collect::<Vec<_>>()
+                );
             }
         }
         Operation::Borrowed => {
@@ -68,7 +71,7 @@ fn finite_chunk_appends_preserve_extents_after_reopening(
             target = file.dataset("d").unwrap();
         }
     }
-    assert_eq!(target.read_i32().unwrap(), expected);
+    assert_eq!(target.read::<i32>().unwrap(), expected);
     assert_eq!(target.shape().unwrap(), [index.maximum()]);
     assert!(matches!(target.layout().unwrap(), Layout::Chunked { .. }));
     let before = fs::read(&path).unwrap();
@@ -81,7 +84,7 @@ fn finite_chunk_appends_preserve_extents_after_reopening(
     drop(target);
     file.close().unwrap();
     let file = File::open_rw_with_options(&path, access).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), expected);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), expected);
     assert_eq!(file.superblock().offset_size().get(), 8);
     assert_eq!(file.superblock().length_size().get(), 8);
     file.close().unwrap();
@@ -152,7 +155,7 @@ fn finite_maximum_rejection_preserves_pending_input_and_published_values(
             target = file.dataset("d").unwrap();
         }
     }
-    assert_eq!(target.read_i32().unwrap(), [0, 1, 2, 3]);
+    assert_eq!(target.read::<i32>().unwrap(), [0, 1, 2, 3]);
     drop(target);
     file.close().unwrap();
     directory.close().unwrap();
@@ -179,8 +182,8 @@ fn buffered_finite_capacity_accounts_for_other_handle_appends() {
     assert_eq!(appender.unwritten(), 2_i32.to_le_bytes());
     appender.append(&[3_i32]).unwrap();
     appender.finish().unwrap();
-    assert_eq!(target.read_i32().unwrap(), [0, 1, 2, 3]);
-    assert_eq!(other.read_i32().unwrap(), [0, 1, 2, 3]);
+    assert_eq!(target.read::<i32>().unwrap(), [0, 1, 2, 3]);
+    assert_eq!(other.read::<i32>().unwrap(), [0, 1, 2, 3]);
     drop(other);
     drop(target);
     file.close().unwrap();

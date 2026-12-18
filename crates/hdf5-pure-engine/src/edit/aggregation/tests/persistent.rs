@@ -85,7 +85,10 @@ fn persistent_reuse_precedes_aggregates(
     engine.finalize_persist().unwrap();
     drop(engine);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [11; 4096]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        [11; 4096]
+    );
     assert!(
         !file
             .root()
@@ -120,7 +123,7 @@ fn active_spare_is_excluded_until_persistent_settlement(#[values(0, 512)] userbl
     assert_eq!(engine.image.len(), engine.fsm_len);
     assert_ne!(engine.aggregation, Some(before));
     let mut anchor = DatasetBuilder::new("");
-    anchor.with_u8_data(&[]);
+    anchor.with_data::<u8>(&[]);
     anchor.set_attr("padding", AttrValue::AsciiString("p".repeat(4_096)));
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("anchor"), anchor)
@@ -148,7 +151,10 @@ fn active_spare_is_excluded_until_persistent_settlement(#[values(0, 512)] userbl
     assert_eq!(engine.image.len(), length);
     drop(engine);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("first").unwrap().read_u8().unwrap(), [37; 64]);
+    assert_eq!(
+        file.dataset("first").unwrap().read::<u8>().unwrap(),
+        [37; 64]
+    );
     assert!(
         file.persisted_free_sections()
             .unwrap()
@@ -171,7 +177,7 @@ fn persistent_staged_edits_and_immediate_appends_survive_reopen(
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder
         .create_dataset("values")
-        .with_u8_data(&vec![7; chunk])
+        .with_data::<u8>(&vec![7; chunk])
         .with_shape(&[chunk as u64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[chunk as u64]);
@@ -180,7 +186,7 @@ fn persistent_staged_edits_and_immediate_appends_survive_reopen(
     stage_dataset(&mut engine, "first", 37);
     engine.commit().unwrap();
     let mut batch = AppendBuilder::new();
-    batch.append_u8(&vec![11; end - chunk]);
+    batch.append::<u8>(&vec![11; end - chunk]);
     engine
         .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("values")), &batch)
         .unwrap();
@@ -197,11 +203,20 @@ fn persistent_staged_edits_and_immediate_appends_survive_reopen(
     engine.finalize_persist().unwrap();
     drop(engine);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("first").unwrap().read_u8().unwrap(), [37; 64]);
-    assert_eq!(file.dataset("last").unwrap().read_u8().unwrap(), [43; 64]);
+    assert_eq!(
+        file.dataset("first").unwrap().read::<u8>().unwrap(),
+        [37; 64]
+    );
+    assert_eq!(
+        file.dataset("last").unwrap().read::<u8>().unwrap(),
+        [43; 64]
+    );
     let mut expected = vec![7; chunk];
     expected.extend(vec![11; end - chunk]);
-    assert_eq!(file.dataset("values").unwrap().read_u8().unwrap(), expected);
+    assert_eq!(
+        file.dataset("values").unwrap().read::<u8>().unwrap(),
+        expected
+    );
     drop(file);
     let mut engine = open_engine(&path);
     engine.delete(&ObjectPathBuf::parse("first")).unwrap();
@@ -212,7 +227,10 @@ fn persistent_staged_edits_and_immediate_appends_survive_reopen(
     let mut datasets = file.root().datasets().unwrap();
     datasets.sort_unstable();
     assert_eq!(datasets, ["last", "values"]);
-    assert_eq!(file.dataset("values").unwrap().read_u8().unwrap(), expected);
+    assert_eq!(
+        file.dataset("values").unwrap().read::<u8>().unwrap(),
+        expected
+    );
 }
 
 #[rstest]
@@ -286,8 +304,14 @@ fn persistent_settlement_failure_preserves_publication_order(
     assert!(engine.image.len() <= prior);
     drop(engine);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [11; 4096]);
-    assert_eq!(file.dataset("first").unwrap().read_u8().unwrap(), [37; 64]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        [11; 4096]
+    );
+    assert_eq!(
+        file.dataset("first").unwrap().read::<u8>().unwrap(),
+        [37; 64]
+    );
     file.persisted_free_sections().unwrap().unwrap();
 }
 
@@ -402,7 +426,10 @@ fn ownership_publication_failure_preserves_known_free_space(
     }
     drop(engine);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [11; 4096]);
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        [11; 4096]
+    );
     file.persisted_free_sections().unwrap().unwrap();
 }
 
@@ -439,7 +466,7 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
     let mut first = DatasetBuilder::new("");
-    first.with_u8_data(&[37; 2_000]);
+    first.with_data::<u8>(&[37; 2_000]);
     first.set_attr("padding", AttrValue::AsciiString("p".repeat(1_750)));
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("first"), first)
@@ -473,14 +500,17 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
             vec!["first", "keep", "scratch"]
         }
     );
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [11; 4096]);
     assert_eq!(
-        file.dataset("scratch").unwrap().read_u8().unwrap(),
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        [11; 4096]
+    );
+    assert_eq!(
+        file.dataset("scratch").unwrap().read::<u8>().unwrap(),
         [7; 4096]
     );
     if !deleted {
         assert_eq!(
-            file.dataset("first").unwrap().read_u8().unwrap(),
+            file.dataset("first").unwrap().read::<u8>().unwrap(),
             [37; 2_000]
         );
     }
@@ -647,7 +677,7 @@ fn assert_spare_excluded(engine: &WriteEngine, spare: &[Extent]) {
 
 fn stage_dataset(engine: &mut WriteEngine, path: &str, value: u8) {
     let mut dataset = DatasetBuilder::new("");
-    dataset.with_u8_data(&[value; 64]);
+    dataset.with_data::<u8>(&[value; 64]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse(path), dataset)
         .unwrap();
@@ -657,8 +687,10 @@ fn write_file(path: &Path, userblock: u64) {
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
-    builder.create_dataset("scratch").with_u8_data(&[7; 4096]);
-    builder.create_dataset("keep").with_u8_data(&[11; 4096]);
+    builder
+        .create_dataset("scratch")
+        .with_data::<u8>(&[7; 4096]);
+    builder.create_dataset("keep").with_data::<u8>(&[11; 4096]);
     builder.write(path).unwrap();
 }
 

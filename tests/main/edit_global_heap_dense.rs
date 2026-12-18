@@ -284,7 +284,7 @@ impl DenseOwner {
             Owner::Group => file.group("retained").unwrap().attrs().unwrap(),
             Owner::Dataset => {
                 let dataset = file.dataset("retained").unwrap();
-                assert_eq!(dataset.read_i32().unwrap(), [17]);
+                assert_eq!(dataset.read::<i32>().unwrap(), [17]);
                 dataset.attrs().unwrap()
             }
         };

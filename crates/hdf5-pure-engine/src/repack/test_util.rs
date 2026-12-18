@@ -97,7 +97,7 @@ impl ExoticAttributes {
         for message in &self.messages {
             b.set_attr_verbatim(message.clone(), None);
         }
-        let ds = b.create_dataset("data").with_f64_data(&[1.0]);
+        let ds = b.create_dataset("data").with_data::<f64>(&[1.0]);
         for message in &self.messages {
             ds.set_attr_verbatim(message.clone(), None);
         }

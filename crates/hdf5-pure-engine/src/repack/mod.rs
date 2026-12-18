@@ -276,7 +276,7 @@ impl RepackOptions {
     /// # let source = dir.path().join("source.h5");
     /// # let destination = dir.path().join("destination.h5");
     /// # let mut builder = hdf5_pure_engine::FileBuilder::new();
-    /// # builder.create_dataset("values").with_f64_data(&[1.0, 2.0, 3.0]);
+    /// # builder.create_dataset("values").with_data(&[1.0, 2.0, 3.0]);
     /// # builder.write(&source)?;
     /// use hdf5_pure_engine::{File, LibVer, RepackOptions, repack};
     ///
@@ -387,7 +387,7 @@ impl RepackOptions {
     /// # let src = dir.path().join("data.h5");
     /// # let dst = dir.path().join("compact.h5");
     /// # let mut builder = hdf5_pure_engine::FileBuilder::new();
-    /// # builder.create_dataset("values").with_i32_data(&[1, 2, 3]);
+    /// # builder.create_dataset("values").with_data(&[1, 2, 3]);
     /// # builder.write(&src)?;
     /// use hdf5_pure_engine::{File, RepackOptions, repack};
     ///
@@ -395,7 +395,7 @@ impl RepackOptions {
     /// let options = RepackOptions::new().reject_unknown_messages_only_a_writer_must_understand();
     /// repack(&src, &dst, &options)?;
     ///
-    /// assert_eq!(File::open(&dst)?.dataset("values")?.read_i32()?, vec![1, 2, 3]);
+    /// assert_eq!(File::open(&dst)?.dataset("values")?.read::<i32>()?, vec![1, 2, 3]);
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn reject_unknown_messages_only_a_writer_must_understand(mut self) -> Self {
@@ -446,8 +446,8 @@ impl RepackOptions {
 /// # let dir = tempfile::tempdir()?;
 /// # let path = dir.path().join("data.h5");
 /// # let mut builder = hdf5_pure_engine::FileBuilder::new();
-/// # builder.create_dataset("keep").with_i32_data(&[1, 2, 3]);
-/// # builder.create_dataset("drop").with_f64_data(&[0.0; 64]);
+/// # builder.create_dataset("keep").with_data(&[1, 2, 3]);
+/// # builder.create_dataset("drop").with_data(&[0.0; 64]);
 /// # builder.write(&path)?;
 /// use hdf5_pure_engine::{File, RepackOptions, repack_into};
 ///

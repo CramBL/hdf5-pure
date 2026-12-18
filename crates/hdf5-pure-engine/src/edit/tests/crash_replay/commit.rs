@@ -71,19 +71,19 @@ fn commit_base(path: &Path, paged: bool) {
         );
     }
     b.create_dataset("d")
-        .with_i32_data(&(0..COMMIT_BASE).collect::<Vec<i32>>())
+        .with_data::<i32>(&(0..COMMIT_BASE).collect::<Vec<i32>>())
         .with_shape(&[COMMIT_BASE as u64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[COMMIT_STEP as u64]);
     for r in 0..CHURN {
         let v = doomed_values(r);
         b.create_dataset(&std::format!("doomed{r}"))
-            .with_i32_data(&v)
+            .with_data::<i32>(&v)
             .with_shape(&[v.len() as u64]);
     }
     let v = slot_values(0);
     b.create_dataset("slot")
-        .with_i32_data(&v)
+        .with_data::<i32>(&v)
         .with_shape(&[v.len() as u64]);
     b.write(path).unwrap();
 }
@@ -92,13 +92,13 @@ fn commit_base(path: &Path, paged: bool) {
 fn churn(s: &mut WriteEngine, r: i32) {
     let from = COMMIT_BASE + r * COMMIT_STEP;
     let mut b = AppendBuilder::new();
-    b.append_i32(&(from..from + COMMIT_STEP).collect::<Vec<_>>());
+    b.append::<i32>(&(from..from + COMMIT_STEP).collect::<Vec<_>>());
     s.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &b)
         .unwrap();
 
     let v = added_values(r);
     let mut db = DatasetBuilder::new(&std::format!("added{r}"));
-    db.with_i32_data(&v).with_shape(&[v.len() as u64]);
+    db.with_data::<i32>(&v).with_shape(&[v.len() as u64]);
     s.stage_created_dataset(&ObjectPathBuf::parse(&std::format!("/added{r}")), db)
         .unwrap();
     s.delete(&ObjectPathBuf::parse(&std::format!("doomed{r}")))
@@ -108,7 +108,7 @@ fn churn(s: &mut WriteEngine, r: i32) {
     s.delete(&ObjectPathBuf::parse("slot")).unwrap();
     let v = slot_values(r + 1);
     let mut sb = DatasetBuilder::new("slot");
-    sb.with_i32_data(&v).with_shape(&[v.len() as u64]);
+    sb.with_data::<i32>(&v).with_shape(&[v.len() as u64]);
     s.stage_created_dataset(&ObjectPathBuf::parse("/slot"), sb)
         .unwrap();
 
@@ -126,7 +126,7 @@ fn churn(s: &mut WriteEngine, r: i32) {
 fn commit_state_is_one_or_the_other(path: &Path) -> Verdict {
     let read = (|| -> Result<CommitState, Error> {
         let f = crate::reader::File::open(path)?;
-        let d = f.dataset("d")?.read_i32()?;
+        let d = f.dataset("d")?.read::<i32>()?;
         let mut added = Vec::new();
         let mut doomed = Vec::new();
         for r in 0..CHURN {
@@ -136,7 +136,7 @@ fn commit_state_is_one_or_the_other(path: &Path) -> Verdict {
         // Maps a missing `slot` path to an empty vector so the check below reports it as
         // `Verdict::Silent` with a path-missing reason.
         let slot = match f.dataset("slot") {
-            Ok(ds) => ds.read_i32()?,
+            Ok(ds) => ds.read::<i32>()?,
             Err(Error::Format(FormatError::PathNotFound { .. })) => Vec::new(),
             Err(e) => return Err(e),
         };
@@ -233,7 +233,7 @@ fn every_round_committed(path: &Path) -> Result<(), String> {
         .map_err(|e| std::format!("the finished file does not open: {e:?}"))?;
     let d = f
         .dataset("d")
-        .and_then(|d| d.read_i32())
+        .and_then(|d| d.read::<i32>())
         .map_err(|e| std::format!("the finished `d` does not read: {e:?}"))?;
     let want = COMMIT_BASE + CHURN * COMMIT_STEP;
     if d.iter().copied().ne(0..want) {
@@ -255,7 +255,7 @@ fn every_round_committed(path: &Path) -> Result<(), String> {
     }
     let slot = f
         .dataset("slot")
-        .and_then(|d| d.read_i32())
+        .and_then(|d| d.read::<i32>())
         .map_err(|e| std::format!("the finished `slot` does not read: {e:?}"))?;
     if slot != slot_values(CHURN) {
         return Err(std::format!(
@@ -275,7 +275,7 @@ fn every_round_committed(path: &Path) -> Result<(), String> {
 /// [`FormatError::PathNotFound`] for `path`.
 fn read_optional(f: &crate::reader::File, path: &str) -> Result<Option<Vec<i32>>, Error> {
     match f.dataset(path) {
-        Ok(ds) => ds.read_i32().map(Some),
+        Ok(ds) => ds.read::<i32>().map(Some),
         Err(Error::Format(FormatError::PathNotFound(missing))) if missing == path => Ok(None),
         Err(e) => Err(e),
     }

@@ -183,7 +183,7 @@ fn journal_scope_preserves_prior_entries_and_restores_its_overlapping_writes(
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("data").unwrap().read_i32().unwrap(),
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
         if matches!(outcome, Outcome::Success) {
             [1, 41, 51]
         } else {
@@ -282,7 +282,7 @@ fn an_invalid_undo_checkpoint_preserves_the_existing_journal() {
 fn fixture(syncs: Arc<AtomicU64>, policy: SyncPolicy) -> (TempPath, WriteEngine, PhysicalAddress) {
     let path = test_util::temp::temp_path("journal-scope.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let address = {
         let file = File::open(&path).unwrap();

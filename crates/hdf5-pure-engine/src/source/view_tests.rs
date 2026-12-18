@@ -355,7 +355,7 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
     builder.with_userblock(UserblockSize::try_from(base).unwrap());
     builder.set_attr("root_attr", AttrValue::I64(42));
     let mut nested = builder.create_group("nested");
-    nested.create_dataset("values").with_i32_data(&[1, 2, 3]);
+    nested.create_dataset("values").with_data::<i32>(&[1, 2, 3]);
     builder.add_group(nested.finish());
     let image = builder.finish().unwrap();
 

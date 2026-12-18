@@ -50,7 +50,7 @@ fn capable_indexes_append_within_the_maximum(
     if unallocated {
         target.with_unallocated_storage_for::<i32>(&[0]);
     } else {
-        target.with_i32_data(&[1]);
+        target.with_data::<i32>(&[1]);
     }
     target.with_chunks(&[4]).with_maxshape(&[maximum]);
     builder.write(&path).unwrap();
@@ -66,7 +66,7 @@ fn capable_indexes_append_within_the_maximum(
     } else {
         vec![1, 2, 3]
     };
-    assert_eq!(target.read_i32().unwrap(), expected);
+    assert_eq!(target.read::<i32>().unwrap(), expected);
     assert_eq!(target.shape().unwrap(), [expected.len() as u64]);
     if !maximum.is_unlimited() {
         let error = target.append(&[4_i32; 8]).unwrap_err();
@@ -77,7 +77,7 @@ fn capable_indexes_append_within_the_maximum(
             reason,
             "append exceeds the dataset's maximum first dimension"
         );
-        assert_eq!(target.read_i32().unwrap(), expected);
+        assert_eq!(target.read::<i32>().unwrap(), expected);
         assert_eq!(target.shape().unwrap(), [expected.len() as u64]);
     }
     drop(target);
@@ -95,14 +95,14 @@ fn chunk_dimensions_at_and_above_the_two_byte_limit_preserve_values(#[case] chun
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("d")
-        .with_i32_data(&values)
+        .with_data::<i32>(&values)
         .with_chunks(&[chunk])
         .with_maxshape(&[MaxExtent::unlimited()]);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let dataset = file.dataset("d").unwrap();
     assert_eq!(dataset.shape().unwrap(), vec![200_000]);
     assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![chunk]));
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
 }
 
 fn open(f: &File, name: &str) -> Dataset {
@@ -130,7 +130,7 @@ fn contiguous_fixed_dataset() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..12).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..12).collect::<Vec<_>>())
             .with_shape(&[12]);
         b.write(&p).unwrap();
     }
@@ -168,7 +168,7 @@ fn chunked_single_chunk() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..8).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..8).collect::<Vec<_>>())
             .with_shape(&[8])
             .with_chunks(&[8]); // one chunk covers the whole dataset
         b.write(&p).unwrap();
@@ -210,7 +210,7 @@ fn chunked_fixed_array() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..8).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..8).collect::<Vec<_>>())
             .with_shape(&[8])
             .with_chunks(&[4]); // 2 chunks, fixed shape -> fixed array
         b.write(&p).unwrap();
@@ -257,7 +257,7 @@ fn chunk_addresses_of_a_userblock_file_are_absolute() {
         let mut b = FileBuilder::new();
         b.with_userblock(UserblockSize::try_from(USERBLOCK).unwrap());
         b.create_dataset("d")
-            .with_i32_data(&values)
+            .with_data::<i32>(&values)
             .with_shape(&[values.len() as u64])
             .with_chunks(&[CHUNK_ELEMS as u64]);
         b.write(&p).unwrap();
@@ -296,7 +296,7 @@ fn chunked_extensible_array_supports_append() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..8).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..8).collect::<Vec<_>>())
             .with_shape(&[8])
             .with_maxshape(&[MaxExtent::unlimited()]) // unlimited -> extensible array
             .with_chunks(&[4]);
@@ -331,7 +331,7 @@ fn deflate_pipeline_details() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..8).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..8).collect::<Vec<_>>())
             .with_shape(&[8])
             .with_chunks(&[4])
             .with_deflate(DeflateLevel::Six);
@@ -370,7 +370,7 @@ fn shuffle_then_deflate_pipeline_order() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..64).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..64).collect::<Vec<_>>())
             .with_shape(&[64])
             .with_chunks(&[16])
             .with_shuffle()
@@ -410,7 +410,7 @@ fn unallocated_extensible_has_no_chunks() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&[]) // empty
+            .with_data::<i32>(&[]) // empty
             .with_shape(&[0])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[8]);
@@ -439,7 +439,7 @@ fn layout_chunk_shape_agrees_with_chunk_shape_accessor() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..20).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..20).collect::<Vec<_>>())
             .with_shape(&[20])
             .with_chunks(&[6]);
         b.write(&p).unwrap();
@@ -462,13 +462,13 @@ fn chunks_retain_their_own_pipeline_after_the_dataset_is_dropped() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("first")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_chunks(&[2])
         .with_shuffle()
         .with_fletcher32();
     builder
         .create_dataset("second")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_chunks(&[2])
         .with_deflate(DeflateLevel::Six)
         .with_fletcher32();
@@ -597,7 +597,7 @@ fn chunked_layout_reports_partial_edge_filtering(#[case] filtering: PartialEdgeF
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("d")
-        .with_i32_data(&[1, 2, 3, 4, 5])
+        .with_data::<i32>(&[1, 2, 3, 4, 5])
         .with_create_properties(
             DatasetCreateProperties::new()
                 .with_chunks(&[4])
@@ -625,17 +625,17 @@ fn staged_datasets_report_consistent_layout_chunk_shape_and_chunk_index() {
     let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("contiguous", |b| {
-            b.with_i32_data(&[1, 2, 3]);
+            b.with_data::<i32>(&[1, 2, 3]);
         })
         .unwrap();
     file.root()
         .create_dataset("single", |b| {
-            b.with_i32_data(&[1, 2, 3]).with_chunks(&[4]);
+            b.with_data::<i32>(&[1, 2, 3]).with_chunks(&[4]);
         })
         .unwrap();
     file.root()
         .create_dataset("fixed_skip", |b| {
-            b.with_i32_data(&[1, 2, 3, 4, 5]).with_create_properties(
+            b.with_data::<i32>(&[1, 2, 3, 4, 5]).with_create_properties(
                 DatasetCreateProperties::new()
                     .with_chunks(&[4])
                     .with_deflate(DeflateLevel::Six)
@@ -645,7 +645,7 @@ fn staged_datasets_report_consistent_layout_chunk_shape_and_chunk_index() {
         .unwrap();
     file.root()
         .create_dataset("extensible", |b| {
-            b.with_i32_data(&[1, 2])
+            b.with_data::<i32>(&[1, 2])
                 .with_chunks(&[4])
                 .with_maxshape(&[MaxExtent::unlimited()]);
         })
@@ -794,13 +794,13 @@ fn chunk_getters_and_filter_view_cover_inline_and_five_dimensional_datasets() {
     let values_5d: Vec<i32> = (0..32).collect();
     builder
         .create_dataset("d2")
-        .with_i32_data(&[1, 2, 3, 4, 5, 6, 7, 8])
+        .with_data::<i32>(&[1, 2, 3, 4, 5, 6, 7, 8])
         .with_shape(&[2, 4])
         .with_chunks(&[1, 2])
         .with_deflate(DeflateLevel::Six);
     builder
         .create_dataset("d5")
-        .with_i32_data(&values_5d)
+        .with_data::<i32>(&values_5d)
         .with_shape(&[2, 2, 2, 2, 2])
         .with_chunks(&[1, 2, 2, 2, 2])
         .with_deflate(DeflateLevel::Six);
@@ -829,5 +829,8 @@ fn chunk_getters_and_filter_view_cover_inline_and_five_dimensional_datasets() {
     assert!(chunks_5d[0].storage_size() > 0);
     assert_eq!(chunks_5d[0].filter_mask().raw_bits(), 0);
     assert_eq!(chunks_5d[0].filters(), chunks_5d[1].filters());
-    assert_eq!(file.dataset("d5").unwrap().read_i32().unwrap(), values_5d);
+    assert_eq!(
+        file.dataset("d5").unwrap().read::<i32>().unwrap(),
+        values_5d
+    );
 }

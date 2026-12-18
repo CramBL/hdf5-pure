@@ -133,14 +133,14 @@ impl Case {
                 group.set_attr(&format!("attribute_{value}"), AttrValue::U32(value));
                 group
                     .create_dataset(&format!("member_{value}"))
-                    .with_u32_data(&[value; 3]);
+                    .with_data::<u32>(&[value; 3]);
             }
             Ok(())
         })?;
         builder.create_group_with("data", |group| {
             let series = group.create_dataset("series");
             series
-                .with_i32_data(&(0..8).collect::<Vec<_>>())
+                .with_data::<i32>(&(0..8).collect::<Vec<_>>())
                 .with_chunks(&[4])
                 .with_maxshape(&[self.maximum()]);
             if filtered {
@@ -148,10 +148,12 @@ impl Case {
             }
             group
                 .create_dataset("single")
-                .with_i32_data(&[1])
+                .with_data::<i32>(&[1])
                 .with_chunks(&[4])
                 .with_maxshape(&[MaxExtent::fixed(4).unwrap()]);
-            group.create_dataset("contiguous").with_i32_data(&[13; 32]);
+            group
+                .create_dataset("contiguous")
+                .with_data::<i32>(&[13; 32]);
             group
                 .create_dataset("strings")
                 .with_vlen_strings(&["alpha", "", "ζ"]);
@@ -161,10 +163,10 @@ impl Case {
             for index in 0..4 {
                 group
                     .create_dataset(&format!("scratch_{index}"))
-                    .with_u8_data(&[17; 128]);
+                    .with_data::<u8>(&[17; 128]);
                 group
                     .create_dataset(&format!("spacer_{index}"))
-                    .with_u8_data(&[31; 64]);
+                    .with_data::<u8>(&[31; 64]);
             }
             Ok(())
         })?;
@@ -212,7 +214,7 @@ impl Case {
     pub fn stage_reuse(&self, file: &File) -> Result<(), Error> {
         file.group("holes")?
             .create_dataset("replacement", |builder| {
-                builder.with_u8_data(&[43; 128]);
+                builder.with_data::<u8>(&[43; 128]);
             })?;
         Ok(())
     }
@@ -329,7 +331,7 @@ impl Case {
             assert_eq!(
                 file.dataset(&format!("metadata/member_{value}"))
                     .unwrap()
-                    .read_u32()
+                    .read::<u32>()
                     .unwrap(),
                 [value; 3]
             );
@@ -359,7 +361,7 @@ impl Case {
             if phase == Phase::Create { 8 } else { 12 },
         );
         assert_eq!(
-            series.read_i32().unwrap(),
+            series.read::<i32>().unwrap(),
             (0..if phase == Phase::Create { 8 } else { 12 }).collect::<Vec<_>>()
         );
         assert_eq!(series.maxshape().unwrap(), Some(vec![self.maximum()]));
@@ -394,7 +396,7 @@ impl Case {
         );
         assert!(single.filters().unwrap().is_empty());
         assert_eq!(
-            single.read_i32().unwrap(),
+            single.read::<i32>().unwrap(),
             if phase == Phase::Create {
                 vec![1]
             } else {
@@ -412,7 +414,7 @@ impl Case {
         let contiguous = file.dataset("data/contiguous").unwrap();
         assert_schema(&contiguous, Datatype::FixedPoint(FixedPointType::i32()), 32);
         assert_eq!(
-            contiguous.read_i32().unwrap(),
+            contiguous.read::<i32>().unwrap(),
             [13; 32],
             "width workload contiguous values differ"
         );
@@ -442,7 +444,7 @@ impl Case {
             assert_eq!(
                 file.dataset("holes/replacement")
                     .unwrap()
-                    .read_u8()
+                    .read::<u8>()
                     .unwrap(),
                 [43; 128]
             );
@@ -472,7 +474,7 @@ impl Case {
             assert_eq!(
                 file.dataset(&format!("holes/spacer_{index}"))
                     .unwrap()
-                    .read_u8()
+                    .read::<u8>()
                     .unwrap(),
                 [31; 64]
             );
@@ -480,7 +482,7 @@ impl Case {
                 assert_eq!(
                     file.dataset(&format!("holes/scratch_{index}"))
                         .unwrap()
-                        .read_u8()
+                        .read::<u8>()
                         .unwrap(),
                     [17; 128]
                 );

@@ -732,7 +732,7 @@ fn terminal_failure(operation: Terminal, policy: SyncPolicy, fault: Fault, clean
         file.root().create_group("retry").unwrap();
         file.commit().unwrap();
         assert_eq!(dataset.data_layout().unwrap(), layout);
-        assert_eq!(dataset.read_i32().unwrap(), snapshot.values);
+        assert_eq!(dataset.read::<i32>().unwrap(), snapshot.values);
         drop(dataset);
         file.close().unwrap();
         let retry = disk_log::finish();
@@ -815,7 +815,7 @@ fn actual_truncation_failure_preserves_published_source_bounds(
     super::pure_fixture(&path, paged, false, false);
     let mut engine = open_engine(&path, policy);
     let mut tail = DatasetBuilder::new("tail");
-    tail.with_u8_data(&vec![17; 262_144]);
+    tail.with_data::<u8>(&vec![17; 262_144]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("tail"), tail)
         .unwrap();
@@ -855,7 +855,7 @@ fn actual_truncation_failure_preserves_published_source_bounds(
         if datasets.iter().any(|path| path == "tail") {
             assert_eq!(datasets, ["ceiling", "d", "tail"]);
             assert_eq!(
-                reader.dataset("tail").unwrap().read_u8().unwrap(),
+                reader.dataset("tail").unwrap().read::<u8>().unwrap(),
                 vec![17; 262_144]
             );
         } else {
@@ -930,7 +930,7 @@ fn actual_truncation_failure_preserves_published_source_bounds(
     for cycle in 0..3 {
         let file = open(&path, policy);
         let mut dataset = file.dataset("d").unwrap();
-        let start = dataset.read_i32().unwrap().len();
+        let start = dataset.read::<i32>().unwrap().len();
         dataset.append(&[i32::try_from(start).unwrap()]).unwrap();
         drop(dataset);
         file.close().unwrap();
@@ -982,7 +982,7 @@ fn unrelated_commits_preserve_active_appender_and_object_identities(
     let mut dataset = file.dataset("d").unwrap();
     let identity = dataset.header_address().unwrap();
     let ceiling = file.dataset("ceiling").unwrap().header_address().unwrap();
-    let initial = dataset.read_i32().unwrap().len();
+    let initial = dataset.read::<i32>().unwrap().len();
     let mut buffer = if owned {
         Buffer::Owned(file.dataset("d").unwrap().into_buffered_appender().unwrap())
     } else {

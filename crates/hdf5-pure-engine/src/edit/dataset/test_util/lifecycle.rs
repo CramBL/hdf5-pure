@@ -40,7 +40,7 @@ pub(in crate::edit) fn created_fixture(
     let dataset = file
         .root()
         .create_dataset("replacement", |builder| {
-            builder.with_i32_data(&expected).with_chunks(&[64]);
+            builder.with_data::<i32>(&expected).with_chunks(&[64]);
             if extensible {
                 builder.with_maxshape(&[MaxExtent::unlimited()]);
             }
@@ -56,7 +56,7 @@ pub(in crate::edit) fn created_fixture(
                 && chunk.address().get() + chunk.storage_size() <= start + length
         })
     }));
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     drop(dataset);
     file.close().unwrap();
     expected
@@ -77,7 +77,7 @@ pub(in crate::edit) fn created_fixture(
 pub(in crate::edit) fn retire_and_reuse(path: &Path, name: &str, expected: &[i32]) -> Vec<i32> {
     let file = File::open(path).unwrap();
     let dataset = file.dataset(name).unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     let header = dataset.header_address().unwrap();
     let payload = dataset
         .chunks()
@@ -205,11 +205,11 @@ pub(in crate::edit) fn retire_and_reuse(path: &Path, name: &str, expected: &[i32
     let next = file
         .root()
         .create_dataset("successor", |builder| {
-            builder.with_i32_data(&successor).with_chunks(&[64]);
+            builder.with_data::<i32>(&successor).with_chunks(&[64]);
         })
         .unwrap();
     file.commit().unwrap();
-    assert_eq!(next.read_i32().unwrap(), successor);
+    assert_eq!(next.read::<i32>().unwrap(), successor);
     let chunks = next.chunks().unwrap();
     assert!(chunks.iter().all(|chunk| {
         available.iter().any(|extent| {
@@ -229,18 +229,18 @@ pub(in crate::edit) fn retire_and_reuse(path: &Path, name: &str, expected: &[i32
     file.close().unwrap();
     let file = File::open(path).unwrap();
     assert_eq!(
-        file.dataset("successor").unwrap().read_i32().unwrap(),
+        file.dataset("successor").unwrap().read::<i32>().unwrap(),
         successor
     );
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..64).collect::<Vec<i32>>()
     );
     for index in 0..16 {
         assert_eq!(
             file.dataset(&format!("spacer{index}"))
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             (0..72).collect::<Vec<i32>>()
         );

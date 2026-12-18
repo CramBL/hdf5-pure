@@ -482,7 +482,7 @@ mod tests {
         create_partial_tail(&path, filtered, true);
         let mut engine = edit_test_util::open_engine(&path);
         let mut append = AppendBuilder::new();
-        append.append_i32(&[3]);
+        append.append::<i32>(&[3]);
         engine
             .stage_dataset_append_pending(&ObjectPathBuf::parse("d"), append)
             .unwrap();
@@ -495,7 +495,7 @@ mod tests {
         drop(engine);
         let file = File::open(&path).unwrap();
         assert_eq!(
-            file.dataset("d").unwrap().read_i32().unwrap(),
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
             vec![0, 1, 2, 3]
         );
     }
@@ -526,7 +526,7 @@ mod tests {
         )
         .unwrap();
         let mut append = AppendBuilder::new();
-        append.append_i32(&[3]);
+        append.append::<i32>(&[3]);
         let write = WriteEngine::prepare_append(
             &engine.opened_source(),
             ObjectId::new(PhysicalAddress::new(address)),
@@ -602,7 +602,7 @@ mod tests {
         drop(engine);
         let file = File::open(&path).unwrap();
         assert_eq!(
-            file.dataset("d").unwrap().read_i32().unwrap(),
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
             if root {
                 vec![0, 1, 2, 3]
             } else {
@@ -637,7 +637,7 @@ mod tests {
         drop(engine);
         let file = File::open(&path).unwrap();
         assert_eq!(
-            file.dataset("d").unwrap().read_i32().unwrap(),
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
             [0, 1, 2, 3, 4]
         );
     }
@@ -729,14 +729,14 @@ mod tests {
         drop(engine);
         let file = File::open(&path).unwrap();
         assert_eq!(
-            file.dataset("d").unwrap().read_i32().unwrap(),
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
             [0, 1, 2, 3, 4]
         );
     }
 
     fn append_one(engine: &mut WriteEngine, value: i32) {
         let mut append = AppendBuilder::new();
-        append.append_i32(&[value]);
+        append.append::<i32>(&[value]);
         engine
             .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &append)
             .unwrap();
@@ -749,13 +749,13 @@ mod tests {
         }));
         builder
             .create_dataset("d")
-            .with_i32_data(&[0, 1, 2])
+            .with_data::<i32>(&[0, 1, 2])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[512]);
         builder
             .create_dataset("spare")
-            .with_u8_data(&vec![0; 131_072]);
-        builder.create_dataset("ceiling").with_i32_data(&[99]);
+            .with_data::<u8>(&vec![0; 131_072]);
+        builder.create_dataset("ceiling").with_data::<i32>(&[99]);
         builder.write(path).unwrap();
     }
 
@@ -765,7 +765,7 @@ mod tests {
             .with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(persistent));
         let dataset = builder.create_dataset("d");
         dataset
-            .with_i32_data(&[0, 1, 2])
+            .with_data::<i32>(&[0, 1, 2])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[512]);
         if filtered {

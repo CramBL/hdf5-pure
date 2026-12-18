@@ -1,5 +1,4 @@
-//! Reading a leading-dimension row window of a dataset with the clamping
-//! `Dataset::read_f64_rows` helper.
+//! Reading a leading-dimension row window of a dataset with `Dataset::read_rows`.
 //!
 //! A windowed read fetches only the storage the window overlaps: a single
 //! bounded sub-read for compact or contiguous layouts, and only the chunks
@@ -8,11 +7,9 @@
 //! of rows at a time. A window matches the whole-dataset read sliced to the
 //! same rows.
 //!
-//! The monomorphic numeric `read_*_rows(start, count)` helpers clamp
-//! `[start, start + count)` to the leading dimension. The range-based
 //! `Dataset::read_rows`, `Dataset::read_raw_rows`, and
-//! `Dataset::read_string_rows` methods accept any `RangeBounds<u64>` and check
-//! bounds strictly without clamping.
+//! `Dataset::read_string_rows` accept any `RangeBounds<u64>` and check bounds
+//! against the leading dimension without clamping.
 //!
 //! Run with:
 //!
@@ -33,7 +30,7 @@ fn main() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("frames")
-        .with_f64_data(&data)
+        .with_data(&data)
         .with_shape(&[rows as u64, cols as u64])
         .with_chunks(&[64, cols as u64]);
     builder.write(&path).expect("write file");
@@ -43,28 +40,30 @@ fn main() {
 
     // ---- Read only a row window ------------------------------------------
     // Rows 100..150 (each row is 4 columns), decoded straight to `f64`.
-    let window = ds.read_f64_rows(100, 50).expect("windowed read");
+    let window = ds.read_rows::<f64>(100..150).expect("windowed read");
     assert_eq!(window.len(), 50 * cols);
     println!("read rows 100..150 -> {} elements", window.len());
 
     // ---- Stream the whole dataset a window at a time ---------------------
     // Only the chunks each window overlaps are decoded, so peak memory stays at
     // one window plus a chunk regardless of how large the dataset is.
-    // `read_f64_rows` clamps the final window to the leading dimension, whereas
     // `read_rows`, `read_raw_rows`, and `read_string_rows` require in-bounds
-    // ranges.
+    // ranges, so bound the final window to `n0`.
     let n0 = ds.shape().unwrap()[0];
     let step = 128u64;
     let mut total = 0usize;
     for start in (0..n0).step_by(step as usize) {
-        total += ds.read_f64_rows(start, step).unwrap().len();
+        let end = (start + step).min(n0);
+        total += ds.read_rows::<f64>(start..end).unwrap().len();
     }
     assert_eq!(total, rows * cols);
 
     // ---- A window equals the whole read sliced to the same rows ----------
-    let whole = ds.read_f64().unwrap();
+    let whole = ds.read::<f64>().unwrap();
     let (start, count) = (250usize, 300usize);
-    let w = ds.read_f64_rows(start as u64, count as u64).unwrap();
+    let w = ds
+        .read_rows::<f64>(start as u64..(start + count) as u64)
+        .unwrap();
     assert_eq!(w, whole[start * cols..(start + count) * cols]);
     println!("row window matches the whole read sliced to the same rows");
 

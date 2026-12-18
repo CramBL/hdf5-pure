@@ -70,7 +70,7 @@ fn one_large_attribute_forces_dense_storage_on_its_own() {
         for i in 0..others {
             builder.set_attr(&format!("a{i}"), AttrValue::I64(i as i64));
         }
-        builder.create_dataset("x").with_f64_data(&[1.0]);
+        builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
         let bytes = builder
             .finish()
@@ -98,7 +98,7 @@ fn small_attributes_below_the_count_threshold_stay_compact() {
     for i in 0..8 {
         builder.set_attr(&format!("a{i}"), AttrValue::AsciiString("y".repeat(1_000)));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
     let bytes = builder.finish().unwrap();
     assert!(
@@ -122,7 +122,7 @@ fn the_reported_shape_round_trips_through_huge_storage() {
             AttrValue::AsciiString("y".repeat(100_000)),
         );
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("reported.h5");
@@ -157,7 +157,7 @@ fn a_mixed_managed_and_huge_set_round_trips() {
             AttrValue::AsciiString("z".repeat(80_000)),
         );
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
     let bytes = builder.finish().unwrap();
     // The heap counts the two classes separately and every attribute is in
@@ -194,7 +194,7 @@ fn a_multi_megabyte_set_of_small_attributes_stays_managed() {
     for i in 0..40 {
         builder.set_attr(&format!("a{i}"), AttrValue::AsciiString("y".repeat(60_000)));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
     let bytes = builder.finish().unwrap();
     assert!(bytes.len() > 2_000_000, "expected a multi-megabyte heap");
@@ -225,7 +225,7 @@ fn managed_attributes_span_as_many_blocks_as_they_need() {
                 .repeat(payload);
             builder.set_attr(&format!("a{i:04}"), AttrValue::AsciiString(text));
         }
-        builder.create_dataset("x").with_f64_data(&[1.0]);
+        builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
         let bytes = builder.finish().unwrap();
         assert_eq!(
@@ -266,7 +266,7 @@ fn the_attribute_count_has_no_bound_at_the_old_single_leaf_limit() {
         for i in 0..n {
             builder.set_attr(&format!("a{i:06}"), AttrValue::I64(i as i64));
         }
-        builder.create_dataset("x").with_f64_data(&[1.0]);
+        builder.create_dataset("x").with_data::<f64>(&[1.0]);
         builder
     };
 
@@ -301,7 +301,7 @@ fn an_attribute_name_too_long_for_its_length_field_is_refused() {
     for i in 0..8 {
         builder.set_attr(&format!("a{i}"), AttrValue::I64(i));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
     match builder.finish().unwrap_err() {
         Error::Format(FormatError::AttributeFieldTooLong {
@@ -321,7 +321,7 @@ fn an_attribute_name_too_long_for_its_length_field_is_refused() {
     for i in 0..8 {
         builder.set_attr(&format!("a{i}"), AttrValue::I64(i));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let attrs = file.root().attrs().unwrap();
@@ -341,7 +341,7 @@ fn group_and_dataset_attributes_use_huge_storage_too() {
     for i in 0..8 {
         group.set_attr(&format!("a{i}"), AttrValue::I64(i));
     }
-    group.create_dataset("y").with_f64_data(&[1.0]);
+    group.create_dataset("y").with_data::<f64>(&[1.0]);
     builder.add_group(group.finish());
 
     let bytes = builder.finish().unwrap();
@@ -350,7 +350,7 @@ fn group_and_dataset_attributes_use_huge_storage_too() {
     assert_eq!(file.group("g").unwrap().attrs().unwrap().len(), 9);
 
     let mut builder = FileBuilder::new();
-    let ds = builder.create_dataset("x").with_f64_data(&[1.0]);
+    let ds = builder.create_dataset("x").with_data::<f64>(&[1.0]);
     ds.set_attr("big", AttrValue::AsciiString("y".repeat(payload)));
     for i in 0..8 {
         ds.set_attr(&format!("a{i}"), AttrValue::I64(i));
@@ -386,7 +386,7 @@ fn colliding_name_hashes_are_indexed_in_name_order() {
     for i in 0..8 {
         builder.set_attr(&format!("f{i}"), AttrValue::I64(i));
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
     let bytes = builder.finish().unwrap();
     assert!(

@@ -16,7 +16,7 @@ fn paged_persist_staged_create_dataset() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("added", |b| {
-                b.with_i32_data(&(1000..1100).collect::<Vec<i32>>());
+                b.with_data::<i32>(&(1000..1100).collect::<Vec<i32>>());
             })
             .unwrap();
         s.commit().unwrap();
@@ -24,11 +24,11 @@ fn paged_persist_staged_create_dataset() {
 
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("d").unwrap().read_i32().unwrap(),
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..64).collect::<Vec<i32>>()
     );
     assert_eq!(
-        f.dataset("added").unwrap().read_i32().unwrap(),
+        f.dataset("added").unwrap().read::<i32>().unwrap(),
         (1000..1100).collect::<Vec<i32>>()
     );
     drop(f);
@@ -48,12 +48,12 @@ fn paged_staged_commit_keeps_pages_homogeneous() {
         let s = File::open_rw(&path).unwrap();
         let mut ds = s.dataset("d").unwrap();
         ds.append_staged(|b| {
-            b.append_i32(&(64..4000).collect::<Vec<i32>>());
+            b.append::<i32>(&(64..4000).collect::<Vec<i32>>());
         })
         .unwrap();
         s.root()
             .create_dataset("added", |b| {
-                b.with_f64_data(&vec![2.5f64; 1024]);
+                b.with_data::<f64>(&vec![2.5f64; 1024]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -61,7 +61,7 @@ fn paged_staged_commit_keeps_pages_homogeneous() {
 
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("d").unwrap().read_i32().unwrap(),
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..4000).collect::<Vec<i32>>()
     );
     drop(f);
@@ -76,14 +76,14 @@ fn paged_without_persist_commits_staged_edits() {
     let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("added", |b| {
-            b.with_i32_data(&[1, 2, 3]);
+            b.with_data::<i32>(&[1, 2, 3]);
         })
         .unwrap();
     file.commit().unwrap();
     drop(file);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("added").unwrap().read_i32().unwrap(),
+        file.dataset("added").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
 }

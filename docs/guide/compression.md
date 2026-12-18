@@ -21,7 +21,7 @@ let data: Vec<f64> = (0..10_000).map(|i| (f64::from(i) / 50.0).sin() * 1000.0).c
 let mut builder = FileBuilder::new();
 builder
     .create_dataset("signal")
-    .with_f64_data(&data)
+    .with_data(&data)
     .with_chunks(&[1000])
     .with_deflate(DeflateLevel::Six);
 let bytes = builder.finish()?;
@@ -42,7 +42,7 @@ See [Writing files](crate::_guide::writing) for the full dataset builder API. Th
 # let mut builder = FileBuilder::new();
 builder
     .create_dataset("compressed")
-    .with_f64_data(&data)
+    .with_data(&data)
     .with_chunks(&[100])
     .with_deflate(DeflateLevel::Six);
 # builder.finish()?;
@@ -62,7 +62,7 @@ By default the `deflate` feature is on (it is part of the crate's default featur
 # let mut builder = FileBuilder::new();
 builder
     .create_dataset("shuffled")
-    .with_f64_data(&data)
+    .with_data(&data)
     .with_chunks(&[100])
     .with_shuffle()
     .with_deflate(DeflateLevel::Six);
@@ -80,7 +80,7 @@ builder
 # let mut builder = FileBuilder::new();
 builder
     .create_dataset("fast")
-    .with_f64_data(&data)
+    .with_data(&data)
     .with_chunks(&[100])
     .with_shuffle()
     .with_lzf();
@@ -108,11 +108,11 @@ use hdf5_pure::ScaleOffset;
 // Integer(0) is lossless: the encoder computes the bit width per chunk.
 builder
     .create_dataset("counts")
-    .with_i32_data(&counts)
+    .with_data(&counts)
     .with_chunks(&[1000])
     .with_scale_offset(ScaleOffset::Integer(0));
 # let bytes = builder.finish()?;
-# assert_eq!(hdf5_pure::File::from_bytes(bytes)?.dataset("counts")?.read_i32()?, counts);
+# assert_eq!(hdf5_pure::File::from_bytes(bytes)?.dataset("counts")?.read::<i32>()?, counts);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -126,7 +126,7 @@ builder
 // Float D-scale is lossy: values are rounded to N decimal digits before packing.
 builder
     .create_dataset("readings")
-    .with_f64_data(&readings)
+    .with_data(&readings)
     .with_chunks(&[1000])
     .with_scale_offset(ScaleOffset::FloatDScale(3)) // keep 3 decimal digits
     .with_deflate(DeflateLevel::Six);                               // may be followed by deflate
@@ -152,7 +152,7 @@ Filters compose. Shuffle is meant to be chained before deflate, and scale-offset
 // shuffle then deflate
 builder
     .create_dataset("a")
-    .with_f64_data(&data)
+    .with_data(&data)
     .with_chunks(&[1000])
     .with_shuffle()
     .with_deflate(DeflateLevel::Six);
@@ -160,7 +160,7 @@ builder
 // scale-offset then deflate
 builder
     .create_dataset("b")
-    .with_f64_data(&data)
+    .with_data(&data)
     .with_chunks(&[1000])
     .with_scale_offset(ScaleOffset::FloatDScale(2))
     .with_deflate(DeflateLevel::Six);
@@ -185,7 +185,7 @@ Deflate and LZF are both general-purpose byte compressors. Combining them on the
 # let mut builder = FileBuilder::new();
 builder
     .create_dataset("contradiction")
-    .with_f64_data(&[1.0, 2.0, 3.0])
+    .with_data(&[1.0, 2.0, 3.0])
     .with_chunks(&[3])
     .with_shuffle()
     .with_scale_offset(ScaleOffset::FloatDScale(2));
@@ -208,13 +208,13 @@ Decompression is automatic. Whatever filters a dataset was written with, the sam
 # let mut builder = FileBuilder::new();
 # builder
 #     .create_dataset("signal")
-#     .with_f64_data(&data)
+#     .with_data(&data)
 #     .with_chunks(&[1000])
 #     .with_deflate(DeflateLevel::Six);
 # let bytes = builder.finish()?;
 use hdf5_pure::File;
 
-let back = File::from_bytes(bytes)?.dataset("signal")?.read_f64()?;
+let back = File::from_bytes(bytes)?.dataset("signal")?.read::<f64>()?;
 assert_eq!(back, data);
 # Ok::<(), hdf5_pure::Error>(())
 ```
@@ -248,7 +248,7 @@ use hdf5_pure::ZfpRate;
 # let mut builder = FileBuilder::new();
 builder
     .create_dataset("temperature")
-    .with_f32_data(&data)
+    .with_data(&data)
     .with_shape(&[ny, nx])
     .with_chunks(&[ny, nx])
     .with_zfp(ZfpRate::try_from(16.0)?); // 16 bits per value

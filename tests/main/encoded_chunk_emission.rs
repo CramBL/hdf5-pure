@@ -51,10 +51,10 @@ fn buffered_and_streaming_encoded_chunks_have_identical_bytes(
         if userblock {
             builder.with_userblock(UserblockSize::MIN);
         }
-        builder.create_dataset("prefix").with_i32_data(&[7, 9]);
+        builder.create_dataset("prefix").with_data::<i32>(&[7, 9]);
         let dataset = builder.create_dataset("encoded");
         dataset
-            .with_i32_data(&values)
+            .with_data::<i32>(&values)
             .with_shape(shape)
             .with_create_properties(
                 DatasetCreateProperties::new()
@@ -76,7 +76,7 @@ fn buffered_and_streaming_encoded_chunks_have_identical_bytes(
             .with_unallocated_storage(Datatype::i32(), &[33])
             .with_chunks(&[8])
             .with_fill_value(-37_i32);
-        builder.create_dataset("suffix").with_i32_data(&[11, 13]);
+        builder.create_dataset("suffix").with_data::<i32>(&[11, 13]);
         builder
     };
     let buffered = build().finish().unwrap();
@@ -84,14 +84,20 @@ fn buffered_and_streaming_encoded_chunks_have_identical_bytes(
     build().finish_to(&mut streamed).unwrap();
     assert_eq!(buffered, streamed);
     let file = File::from_bytes(buffered).unwrap();
-    assert_eq!(file.dataset("encoded").unwrap().read_i32().unwrap(), values);
-    assert_eq!(file.dataset("prefix").unwrap().read_i32().unwrap(), [7, 9]);
     assert_eq!(
-        file.dataset("suffix").unwrap().read_i32().unwrap(),
+        file.dataset("encoded").unwrap().read::<i32>().unwrap(),
+        values
+    );
+    assert_eq!(
+        file.dataset("prefix").unwrap().read::<i32>().unwrap(),
+        [7, 9]
+    );
+    assert_eq!(
+        file.dataset("suffix").unwrap().read::<i32>().unwrap(),
         [11, 13]
     );
     assert_eq!(
-        file.dataset("unallocated").unwrap().read_i32().unwrap(),
+        file.dataset("unallocated").unwrap().read::<i32>().unwrap(),
         [-37; 33]
     );
 }
@@ -101,7 +107,7 @@ fn encoded_chunk_geometry_errors_precede_streaming_output() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("invalid")
-        .with_i32_data(&[1])
+        .with_data::<i32>(&[1])
         .with_chunks(&[1 << 30]);
     let mut output = Vec::new();
     let error = builder.finish_to(&mut output).unwrap_err();
@@ -120,7 +126,7 @@ fn encoded_chunk_streaming_returns_the_storage_error() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("encoded")
-        .with_i32_data(&vec![17; 65_536])
+        .with_data::<i32>(&vec![17; 65_536])
         .with_chunks(&[16_384]);
     let mut output = InterruptedOutput { accepted: 0 };
     let error = builder.finish_to(&mut output).unwrap_err();

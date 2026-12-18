@@ -260,7 +260,7 @@ impl Fixture {
                         order.pure_order()
                     ))
                 );
-                assert_eq!(dataset.read_f64().unwrap(), [1.0; 64]);
+                assert_eq!(dataset.read::<f64>().unwrap(), [1.0; 64]);
                 assert_eq!(
                     dataset.attrs().unwrap(),
                     BTreeMap::from([("big_attr".to_owned(), AttrValue::I64Array(vec![7; 512]))])
@@ -623,7 +623,7 @@ fn assert_i32(file: &File, name: &str, values: &[i32], order: NumericOrder) {
         dataset.datatype().unwrap(),
         integer_type(FixedPointType::i32(), order)
     );
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
     assert!(dataset.attrs().unwrap().is_empty());
 }
 

@@ -177,7 +177,7 @@ pub(crate) fn assert_data(file: &File, fixture: Fixture, order: DatatypeByteOrde
         let dataset = file.dataset(name).unwrap();
         assert_eq!(dataset.shape().unwrap(), [values.len() as u64]);
         assert_eq!(dataset.datatype().unwrap(), datatype);
-        assert_eq!(dataset.read_i32().unwrap(), values);
+        assert_eq!(dataset.read::<i32>().unwrap(), values);
         assert!(dataset.attrs().unwrap().is_empty());
     }
 }

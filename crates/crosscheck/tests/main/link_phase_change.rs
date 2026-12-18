@@ -307,7 +307,7 @@ fn created_policy_survives_edit_boundaries_and_symbolic_links(
             for index in 0..13 {
                 builder
                     .create_dataset(&link_name(index))
-                    .with_i32_data(&[i32::try_from(index).unwrap(), 17]);
+                    .with_data::<i32>(&[i32::try_from(index).unwrap(), 17]);
             }
         }
         Target::Nested => {
@@ -319,7 +319,7 @@ fn created_policy_survives_edit_boundaries_and_symbolic_links(
                         for index in 0..13 {
                             group
                                 .create_dataset(&link_name(index))
-                                .with_i32_data(&[i32::try_from(index).unwrap(), 17]);
+                                .with_data::<i32>(&[i32::try_from(index).unwrap(), 17]);
                         }
                         Ok(())
                     })
@@ -355,7 +355,7 @@ fn created_policy_survives_edit_boundaries_and_symbolic_links(
     for index in 5..10 {
         group
             .create_dataset(&link_name(index), |builder| {
-                builder.with_i32_data(&[i32::try_from(index).unwrap(), 17]);
+                builder.with_data::<i32>(&[i32::try_from(index).unwrap(), 17]);
             })
             .unwrap();
     }
@@ -367,7 +367,7 @@ fn created_policy_survives_edit_boundaries_and_symbolic_links(
     let group = file.group(target.path()).unwrap();
     group
         .create_dataset(&link_name(10), |builder| {
-            builder.with_i32_data(&[10, 17]);
+            builder.with_data::<i32>(&[10, 17]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -500,12 +500,12 @@ fn populate_root(builder: &mut FileBuilder, count: usize) {
             0 => {
                 builder
                     .create_dataset(&name)
-                    .with_i32_data(&[i32::try_from(index).unwrap(), 17]);
+                    .with_data::<i32>(&[i32::try_from(index).unwrap(), 17]);
             }
             1 => {
                 builder
                     .create_group_with(&name, |child| {
-                        child.create_dataset("payload").with_i32_data(&[23]);
+                        child.create_dataset("payload").with_data::<i32>(&[23]);
                         Ok(())
                     })
                     .unwrap();
@@ -522,12 +522,12 @@ fn populate_group(builder: &mut GroupBuilder, count: usize) {
             0 => {
                 builder
                     .create_dataset(&name)
-                    .with_i32_data(&[i32::try_from(index).unwrap(), 17]);
+                    .with_data::<i32>(&[i32::try_from(index).unwrap(), 17]);
             }
             1 => {
                 builder
                     .create_group_with(&name, |child| {
-                        child.create_dataset("payload").with_i32_data(&[23]);
+                        child.create_dataset("payload").with_data::<i32>(&[23]);
                         Ok(())
                     })
                     .unwrap();
@@ -650,7 +650,10 @@ fn check_edited(
     let file = File::open(path).unwrap();
     let group = file.group(target.path()).unwrap();
     assert_eq!(group.link_phase_change().unwrap(), policy);
-    assert_eq!(group.dataset("soft").unwrap().read_i32().unwrap(), [0, 17]);
+    assert_eq!(
+        group.dataset("soft").unwrap().read::<i32>().unwrap(),
+        [0, 17]
+    );
     let error = group.dataset("external").unwrap_err();
     let Error::Format(error) = error else {
         panic!("expected Format, got {error:?}");

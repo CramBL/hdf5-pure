@@ -415,7 +415,7 @@ pub(super) fn root_range(image: &[u8]) -> Range<usize> {
 pub(super) fn assert_quarantined(file: &File, after: &[u8]) {
     file.root()
         .create_dataset("after", |builder| {
-            builder.with_i32_data(&[1]);
+            builder.with_data::<i32>(&[1]);
         })
         .unwrap();
     assert!(file.has_staged_edits());

@@ -27,7 +27,10 @@ fn public_commits_order_source_counts_around_tree_publication(
     .unwrap();
     let before = file.disk_bytes().unwrap();
     fixture.assert_header(&before, original);
-    assert_eq!(file.dataset("source").unwrap().read_f64().unwrap(), [17.0]);
+    assert_eq!(
+        file.dataset("source").unwrap().read::<f64>().unwrap(),
+        [17.0]
+    );
     support::stage(&file, copies, extra_alias, remove_source);
     disk_log::start();
     file.commit().unwrap();

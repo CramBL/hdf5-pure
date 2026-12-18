@@ -14,7 +14,7 @@ use test_util::fuzz;
 #[test]
 fn chunked_path_references_resolve() {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("target").with_i32_data(&[7]);
+    builder.create_dataset("target").with_data::<i32>(&[7]);
     builder
         .create_dataset("refs")
         .with_path_references(&["target"])
@@ -25,7 +25,7 @@ fn chunked_path_references_resolve() {
     let Object::Dataset(target) = &objects[0] else {
         panic!("expected a dataset target, got {:?}", objects[0]);
     };
-    assert_eq!(target.read_i32().unwrap(), [7]);
+    assert_eq!(target.read::<i32>().unwrap(), [7]);
 }
 
 /// Returns a file holding `/b`, `/a/b`, `/a/mytype` and `/a/inner`, where `/b` reads 2 and `/a/b`
@@ -33,9 +33,9 @@ fn chunked_path_references_resolve() {
 /// different data.
 fn nested_file() -> Vec<u8> {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("b").with_i32_data(&[2]);
+    builder.create_dataset("b").with_data::<i32>(&[2]);
     let mut a = builder.create_group("a");
-    a.create_dataset("b").with_i32_data(&[1]);
+    a.create_dataset("b").with_data::<i32>(&[1]);
     a.commit_datatype("mytype", Datatype::i32());
     let inner = a.create_group("inner");
     a.add_group(inner.finish());
@@ -76,7 +76,11 @@ fn every_spelling_of_a_path_names_one_dataset(
 ) {
     let file = File::from_bytes(nested_file()).unwrap();
     assert_eq!(
-        entry.dataset(&file, spelling).unwrap().read_i32().unwrap(),
+        entry
+            .dataset(&file, spelling)
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         vec![1]
     );
 }
@@ -86,7 +90,7 @@ fn a_group_resolves_every_kind_of_object_below_it() {
     let file = File::from_bytes(nested_file()).unwrap();
     let root = file.root();
 
-    assert_eq!(root.dataset("a/b").unwrap().read_i32().unwrap(), vec![1]);
+    assert_eq!(root.dataset("a/b").unwrap().read::<i32>().unwrap(), vec![1]);
     assert_eq!(
         root.group("a/inner").unwrap().groups().unwrap(),
         Vec::<String>::new()
@@ -102,7 +106,7 @@ fn a_group_resolves_every_kind_of_object_below_it() {
 fn a_subgroup_resolves_a_path_relative_to_itself(#[case] spelling: &str) {
     let file = File::from_bytes(nested_file()).unwrap();
     let a = file.group("a").unwrap();
-    assert_eq!(a.dataset(spelling).unwrap().read_i32().unwrap(), vec![1]);
+    assert_eq!(a.dataset(spelling).unwrap().read::<i32>().unwrap(), vec![1]);
 }
 
 #[rstest]
@@ -117,7 +121,7 @@ fn an_absolute_path_through_a_subgroup_starts_at_the_root(
     let file = File::from_bytes(nested_file()).unwrap();
     let a = file.group("a").unwrap();
     assert_eq!(
-        a.dataset(spelling).unwrap().read_i32().unwrap(),
+        a.dataset(spelling).unwrap().read::<i32>().unwrap(),
         vec![value]
     );
 }
@@ -134,14 +138,14 @@ fn an_absolute_path_stages_a_creation_at_the_root() {
     let file = File::open_rw(&path).unwrap();
     let a = file.group("a").unwrap();
     a.create_dataset("/z", |b| {
-        b.with_i32_data(&[7]);
+        b.with_data::<i32>(&[7]);
     })
     .unwrap();
     file.commit().unwrap();
 
     assert_eq!(file.root().datasets().unwrap(), vec!["z"]);
     assert_eq!(a.datasets().unwrap(), Vec::<String>::new());
-    assert_eq!(file.dataset("z").unwrap().read_i32().unwrap(), vec![7]);
+    assert_eq!(file.dataset("z").unwrap().read::<i32>().unwrap(), vec![7]);
 }
 
 #[rstest]
@@ -249,13 +253,16 @@ fn a_group_created_at_a_path_is_found_at_that_path() {
     );
 
     root.create_dataset("x//y/./z", |b| {
-        b.with_i32_data(&[7]);
+        b.with_data::<i32>(&[7]);
     })
     .unwrap();
     file.commit().unwrap();
-    assert_eq!(root.dataset("x/y/z").unwrap().read_i32().unwrap(), vec![7]);
     assert_eq!(
-        file.dataset("/x/y/z/").unwrap().read_i32().unwrap(),
+        root.dataset("x/y/z").unwrap().read::<i32>().unwrap(),
+        vec![7]
+    );
+    assert_eq!(
+        file.dataset("/x/y/z/").unwrap().read::<i32>().unwrap(),
         vec![7]
     );
 }
@@ -320,7 +327,7 @@ impl StagedWrite {
         match self {
             StagedWrite::CreateDataset => group
                 .create_dataset(path, |b| {
-                    b.with_i32_data(&[1]);
+                    b.with_data::<i32>(&[1]);
                 })
                 .map(|_| ()),
             StagedWrite::CreateGroup => group.create_group(path).map(|_| ()),
@@ -349,7 +356,7 @@ fn staged_group_rejects_paths_without_a_link_name_and_rolls_back_earlier_edits(
     let path = dir.path().join("staged_group_linkless.h5");
     let mut builder = FileBuilder::new();
     let mut a = builder.create_group("a");
-    a.create_dataset("d").with_i32_data(&[1]);
+    a.create_dataset("d").with_data::<i32>(&[1]);
     builder.add_group(a.finish());
     builder.write(&path).unwrap();
 
@@ -370,7 +377,7 @@ fn staged_group_rejects_paths_without_a_link_name_and_rolls_back_earlier_edits(
             group.set_attr("label", AttrValue::String(String::from("discarded")));
             group.create_group("earlier_group");
             group.create_dataset("earlier_dataset", |builder| {
-                builder.with_i32_data(&[9]);
+                builder.with_data::<i32>(&[9]);
             });
             creation.stage(group, spelling, &mut nested_called);
         })
@@ -423,7 +430,7 @@ impl StagedGroupCreation {
             Self::Dataset => {
                 group.create_dataset(path, |builder| {
                     *called = true;
-                    builder.with_i32_data(&[1]);
+                    builder.with_data::<i32>(&[1]);
                 });
             }
             Self::Group => {
@@ -455,7 +462,7 @@ fn a_path_that_spells_no_link_is_no_target_for_a_write(
     let path = dir.path().join("write.h5");
     let mut builder = FileBuilder::new();
     let mut a = builder.create_group("a");
-    a.create_dataset("d").with_i32_data(&[1]);
+    a.create_dataset("d").with_data::<i32>(&[1]);
     builder.add_group(a.finish());
     builder.write(&path).unwrap();
 
@@ -497,11 +504,11 @@ impl BuilderEntryPoint {
             }
             BuilderEntryPoint::GroupDataset => {
                 let mut group = builder.create_group("g");
-                group.create_dataset(name).with_i32_data(&[1]);
+                group.create_dataset(name).with_data::<i32>(&[1]);
                 builder.add_group(group.finish());
             }
             BuilderEntryPoint::RootDataset => {
-                builder.create_dataset(name).with_i32_data(&[1]);
+                builder.create_dataset(name).with_data::<i32>(&[1]);
             }
             BuilderEntryPoint::RootGroup => {
                 let group = builder.create_group(name);
@@ -542,11 +549,11 @@ fn a_builder_name_that_is_not_a_link_name_is_rejected_by_the_write(
 #[case::whitespace("a b")]
 fn a_builder_name_that_is_one_link_name_is_written(#[case] name: &str) {
     let mut builder = FileBuilder::new();
-    builder.create_dataset(name).with_i32_data(&[7]);
+    builder.create_dataset(name).with_data::<i32>(&[7]);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
 
     assert_eq!(file.root().datasets().unwrap(), vec![name]);
-    assert_eq!(file.dataset(name).unwrap().read_i32().unwrap(), vec![7]);
+    assert_eq!(file.dataset(name).unwrap().read::<i32>().unwrap(), vec![7]);
 }
 
 #[rstest]
@@ -557,7 +564,7 @@ fn a_builder_name_that_is_one_link_name_is_written(#[case] name: &str) {
 fn every_spelling_of_a_reference_target_names_one_object(#[case] spelling: &str) {
     let mut builder = FileBuilder::new();
     let mut a = builder.create_group("a");
-    a.create_dataset("b").with_i32_data(&[1]);
+    a.create_dataset("b").with_data::<i32>(&[1]);
     builder.add_group(a.finish());
     builder
         .create_dataset("refs")
@@ -568,5 +575,5 @@ fn every_spelling_of_a_reference_target_names_one_object(#[case] spelling: &str)
     let [Object::Dataset(target)] = &objects[..] else {
         panic!("expected one referenced dataset, got {objects:?}");
     };
-    assert_eq!(target.read_i32().unwrap(), vec![1]);
+    assert_eq!(target.read::<i32>().unwrap(), vec![1]);
 }

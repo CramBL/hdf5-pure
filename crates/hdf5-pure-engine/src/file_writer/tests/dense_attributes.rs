@@ -20,7 +20,7 @@ use crate::type_builders;
 fn dense_attrs_self_roundtrip() {
     let mut fw = FileWriter::new();
     let ds = fw.create_dataset("data");
-    ds.with_f64_data(&[1.0, 2.0, 3.0]);
+    ds.with_data::<f64>(&[1.0, 2.0, 3.0]);
     for i in 0..20 {
         ds.set_attr(&format!("attr_{i:03}"), AttrValue::F64(i as f64 * 1.5));
     }
@@ -70,7 +70,7 @@ fn dense_attrs_self_roundtrip() {
 #[test]
 fn dense_attrs_root_group_self_roundtrip() {
     let mut fw = FileWriter::new();
-    fw.create_dataset("dummy").with_f64_data(&[0.0]);
+    fw.create_dataset("dummy").with_data::<f64>(&[0.0]);
     for i in 0..15 {
         fw.set_root_attr(&format!("root_{i:02}"), AttrValue::F64(i as f64 * 2.0));
     }
@@ -411,7 +411,7 @@ fn the_root_grows_into_an_indirect_block_rather_than_a_bigger_direct_one() {
 fn attributes_survive_a_heap_with_nested_indirect_blocks() {
     let mut fw = FileWriter::new();
     let ds = fw.create_dataset("data");
-    ds.with_f64_data(&[1.0]);
+    ds.with_data::<f64>(&[1.0]);
     // The count requires dense storage, and each value requires the largest direct block.
     let count = usize::from(attribute_policy::DEFAULT_MAX_COMPACT) + 2;
     let value = |i: usize| char::from(b'a' + i as u8).to_string().repeat(60_000);

@@ -134,7 +134,7 @@ impl ResidualEdit {
             file.dataset("gone").unwrap().read_string().unwrap(),
             ["removed"]
         );
-        assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [17]);
+        assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [17]);
         file.root().delete("gone").unwrap();
         Self {
             source,
@@ -174,7 +174,7 @@ impl ResidualEdit {
         let file = File::open(path).unwrap();
         assert_eq!(file.root().datasets().unwrap(), ["keep"]);
         assert_eq!(file.root().groups().unwrap(), ["added"]);
-        assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [17]);
+        assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [17]);
         keeper.assert_attributes(&file);
     }
 }

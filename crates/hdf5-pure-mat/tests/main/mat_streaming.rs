@@ -121,7 +121,7 @@ fn read_f64(path: &std::path::Path, name: &str) -> Vec<f64> {
     mat_file::open(path)
         .dataset(name)
         .unwrap()
-        .read_f64()
+        .read::<f64>()
         .unwrap()
 }
 
@@ -446,7 +446,7 @@ fn a_produced_dataset_can_live_inside_a_struct() {
     assert_eq!(read_f64(&path, "top"), ramp_elements(6));
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("outer/tag").unwrap().read_i32().unwrap(),
+        file.dataset("outer/tag").unwrap().read::<i32>().unwrap(),
         vec![1]
     );
 }
@@ -707,7 +707,10 @@ fn write_blocks_rejects_excessive_rank_without_modifying_builder() {
     let bytes = mb.finish().unwrap();
     let file = File::from_bytes(bytes).unwrap();
     assert_eq!(
-        file.dataset("too_many_dims").unwrap().read_f64().unwrap(),
+        file.dataset("too_many_dims")
+            .unwrap()
+            .read::<f64>()
+            .unwrap(),
         [42.0]
     );
 }

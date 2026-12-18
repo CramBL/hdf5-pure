@@ -50,7 +50,7 @@ use crate::type_builders::{
 /// use hdf5_pure_engine::FileBuilder;
 ///
 /// let mut builder = FileBuilder::new();
-/// builder.create_dataset("data").with_f64_data(&[1.0, 2.0, 3.0]);
+/// builder.create_dataset("data").with_data(&[1.0, 2.0, 3.0]);
 /// builder.set_attr("version", AttrValue::I64(1));
 /// let bytes = builder.finish()?;
 /// assert_eq!(&bytes[..4], b"\x89HDF");
@@ -115,9 +115,9 @@ impl FileBuilder {
     /// let mut builder = FileBuilder::new();
     /// builder.create_group_with("run", |run| {
     ///     run.set_attr("version", AttrValue::I32(1));
-    ///     run.create_dataset("time").with_f64_data(&[0.0, 1.0]);
+    ///     run.create_dataset("time").with_data(&[0.0, 1.0]);
     ///     run.create_group_with("sensor", |sensor| {
-    ///         sensor.create_dataset("values").with_i32_data(&[12, 15]);
+    ///         sensor.create_dataset("values").with_data(&[12, 15]);
     ///         Ok(())
     ///     })?;
     ///     Ok(())
@@ -165,7 +165,7 @@ impl FileBuilder {
     /// let mut b = FileBuilder::new();
     /// b.commit_datatype("mytype", Datatype::i32());
     /// b.create_dataset("d")
-    ///     .with_i32_data(&[1, 2, 3])
+    ///     .with_data(&[1, 2, 3])
     ///     .with_committed_datatype("mytype");
     /// let bytes = b.finish().unwrap();
     /// assert_eq!(&bytes[..4], b"\x89HDF");
@@ -202,7 +202,7 @@ impl FileBuilder {
     /// builder.with_create_properties(
     ///     FileCreateProperties::new().with_userblock(UserblockSize::MIN),
     /// );
-    /// builder.create_dataset("values").with_f64_data(&[1.0]);
+    /// builder.create_dataset("values").with_data(&[1.0]);
     ///
     /// let bytes = builder.finish()?;
     /// assert_eq!(bytes[512 + 8], 3); // version 3 superblock after the userblock
@@ -253,7 +253,7 @@ impl FileBuilder {
     /// builder.with_userblock(UserblockSize::MIN);
     /// let raw_size = 1024;
     /// builder.with_userblock(UserblockSize::try_from(raw_size)?);
-    /// builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    /// builder.create_dataset("data").with_data(&[1, 2, 3]);
     /// let bytes = builder.finish()?;
     /// assert_eq!(&bytes[1024..1028], b"\x89HDF");
     /// # Ok::<(), hdf5_pure_engine::Error>(())
@@ -279,7 +279,7 @@ impl FileBuilder {
     /// let mut builder = FileBuilder::new();
     /// builder.with_userblock(UserblockSize::MIN);
     /// builder.with_userblock_content(b"my wrapper format's header");
-    /// builder.create_dataset("x").with_f64_data(&[1.0, 2.0]);
+    /// builder.create_dataset("x").with_data(&[1.0, 2.0]);
     ///
     /// let bytes = builder.finish().unwrap();
     /// assert_eq!(&bytes[..26], b"my wrapper format's header");
@@ -324,7 +324,7 @@ impl FileBuilder {
     ///
     /// let mut builder = FileBuilder::new();
     /// builder.with_libver_bounds(LibVer::Earliest, LibVer::V18);
-    /// builder.create_dataset("values").with_f64_data(&[1.0, 2.0, 3.0]);
+    /// builder.create_dataset("values").with_data(&[1.0, 2.0, 3.0]);
     /// let bytes = builder.finish().unwrap();
     /// assert_eq!(bytes[8], 2); // version 2 superblock
     /// ```
@@ -337,8 +337,8 @@ impl FileBuilder {
     ///
     /// let mut builder = FileBuilder::new();
     /// builder.with_libver_bounds(LibVer::V18, LibVer::LATEST);
-    /// builder.create_dataset("plain").with_f64_data(&[1.0, 2.0, 3.0]);
-    /// builder.create_dataset("chunked").with_f64_data(&[1.0, 2.0, 3.0]).with_chunks(&[2]);
+    /// builder.create_dataset("plain").with_data(&[1.0, 2.0, 3.0]);
+    /// builder.create_dataset("chunked").with_data(&[1.0, 2.0, 3.0]).with_chunks(&[2]);
     /// let bytes = builder.finish().unwrap();
     /// assert_eq!(bytes[8], 2); // version 2 superblock
     /// ```
@@ -454,7 +454,7 @@ impl FileBuilder {
     ///
     /// let build = || {
     ///     let mut b = FileBuilder::new();
-    ///     b.create_dataset("x").with_f64_data(&[1.0, 2.0, 3.0]);
+    ///     b.create_dataset("x").with_data(&[1.0, 2.0, 3.0]);
     ///     b
     /// };
     ///

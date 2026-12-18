@@ -102,7 +102,7 @@ fn the_c_library_reads_a_file_written_through_a_page_buffer() {
             }
             file.root()
                 .create_dataset("added", |b| {
-                    b.with_f64_data(&[2.5f64; 32]).with_shape(&[32]);
+                    b.with_data::<f64>(&[2.5f64; 32]).with_shape(&[32]);
                 })
                 .unwrap();
             file.commit().unwrap();

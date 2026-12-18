@@ -92,7 +92,7 @@ fn a_copied_compact_group_keeps_libhdf5_soft_and_external_links(
     let file = File::open(&destination).unwrap();
     for (path, expected) in &values {
         assert_eq!(
-            &file.dataset(path).unwrap().read_i32().unwrap(),
+            &file.dataset(path).unwrap().read::<i32>().unwrap(),
             expected,
             "{path}"
         );

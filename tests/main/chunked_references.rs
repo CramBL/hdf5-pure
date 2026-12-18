@@ -63,9 +63,9 @@ fn chunked_references_resolve_every_target(
         .create_dataset("peer")
         .with_path_references(&["refs"])
         .with_chunks(&[1]);
-    builder.create_dataset("later").with_i32_data(&[7]);
+    builder.create_dataset("later").with_data::<i32>(&[7]);
     let mut group = builder.create_group("nested");
-    group.create_dataset("data").with_i32_data(&[21]);
+    group.create_dataset("data").with_data::<i32>(&[21]);
     builder.add_group(group.finish());
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("references.h5");
@@ -96,13 +96,13 @@ fn chunked_references_resolve_every_target(
     assert_eq!(objects.len(), 6);
     for (position, object) in objects.into_iter().enumerate() {
         match (position, object) {
-            (0, Object::Dataset(target)) => assert_eq!(target.read_i32().unwrap(), [7]),
-            (1, Object::Dataset(target)) => assert_eq!(target.read_i32().unwrap(), [21]),
+            (0, Object::Dataset(target)) => assert_eq!(target.read::<i32>().unwrap(), [7]),
+            (1, Object::Dataset(target)) => assert_eq!(target.read::<i32>().unwrap(), [21]),
             (2, Object::Group(target)) => {
-                assert_eq!(target.dataset("later").unwrap().read_i32().unwrap(), [7])
+                assert_eq!(target.dataset("later").unwrap().read::<i32>().unwrap(), [7])
             }
             (3, Object::Group(target)) => {
-                assert_eq!(target.dataset("data").unwrap().read_i32().unwrap(), [21])
+                assert_eq!(target.dataset("data").unwrap().read::<i32>().unwrap(), [21])
             }
             (4, Object::Dataset(target)) => assert_eq!(target.read_raw().unwrap(), raw),
             (5, Object::Dataset(target)) => {
@@ -185,7 +185,7 @@ fn chunked_reference_errors_preserve_the_destination(#[case] old_bounds: bool) {
     if !old_bounds {
         dataset.with_scale_offset(ScaleOffset::Integer(0));
     }
-    builder.create_dataset("target").with_i32_data(&[7]);
+    builder.create_dataset("target").with_data::<i32>(&[7]);
     let mut bytes = b"previous bytes".to_vec();
     let error = builder.finish_to(&mut bytes).unwrap_err();
     assert_eq!(bytes, b"previous bytes");

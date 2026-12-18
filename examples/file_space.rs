@@ -51,12 +51,12 @@ fn replace_dataset_across_sessions(
     builder.with_file_space_settings(settings);
     builder
         .create_dataset("scratch")
-        .with_f64_data(&vec![0.0; 4096]);
+        .with_data(&vec![0.0; 4096]);
     builder.write(path)?;
 
     let session = File::open_rw(path)?;
     session.root().create_dataset("keep", |dataset| {
-        dataset.with_i32_data(&vec![1; 4096]);
+        dataset.with_data(&vec![1; 4096]);
     })?;
     session.commit()?;
     drop(session);
@@ -82,7 +82,7 @@ fn replace_dataset_across_sessions(
 
     let session = File::open_rw(path)?;
     session.root().create_dataset("replacement", |dataset| {
-        dataset.with_f64_data(&vec![7.0; 4096]);
+        dataset.with_data(&vec![7.0; 4096]);
     })?;
     session.commit()?;
     drop(session);
@@ -92,10 +92,10 @@ fn replace_dataset_across_sessions(
     );
 
     let file = File::open(path)?;
-    if file.dataset("keep")?.read_i32()? != vec![1; 4096] {
+    if file.dataset("keep")?.read::<i32>()? != vec![1; 4096] {
         return Err("surviving dataset differs from the original data".into());
     }
-    if file.dataset("replacement")?.read_f64()? != vec![7.0; 4096] {
+    if file.dataset("replacement")?.read::<f64>()? != vec![7.0; 4096] {
         return Err("replacement dataset differs from the new data".into());
     }
     Ok(())

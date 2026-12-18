@@ -148,7 +148,7 @@ fn content_validation_detects_a_changed_dataset() {
     file.dataset("data/contiguous")
         .unwrap()
         .write_staged(|builder| {
-            builder.with_i32_data(&[29; 32]);
+            builder.with_data::<i32>(&[29; 32]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -163,11 +163,13 @@ fn schema_validation_detects_equal_values_with_a_different_datatype() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("datatype.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("different").with_u32_data(&[13; 32]);
+    builder
+        .create_dataset("different")
+        .with_data::<u32>(&[13; 32]);
     builder.write(&path).unwrap();
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("different").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), [13; 32]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [13; 32]);
     case::assert_schema(&dataset, Datatype::FixedPoint(FixedPointType::i32()), 32);
 }
 
@@ -179,12 +181,12 @@ fn schema_validation_detects_equal_values_with_a_different_shape() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("different")
-        .with_i32_data(&[13; 32])
+        .with_data::<i32>(&[13; 32])
         .with_shape(&[4, 8]);
     builder.write(&path).unwrap();
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("different").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), [13; 32]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [13; 32]);
     case::assert_schema(&dataset, Datatype::FixedPoint(FixedPointType::i32()), 32);
 }
 

@@ -70,7 +70,7 @@ fn fragmented_creation_uses_original_holes_and_accounts_for_metadata_growth(
     let dataset = file
         .root()
         .create_dataset("replacement", |builder| {
-            builder.with_i32_data(&expected).with_chunks(&[64]);
+            builder.with_data::<i32>(&expected).with_chunks(&[64]);
             if let Some(maximum) = maximum {
                 builder.with_maxshape(&[maximum]);
             }
@@ -97,7 +97,7 @@ fn fragmented_creation_uses_original_holes_and_accounts_for_metadata_growth(
             "{chunk:?}, {holes:?}, {available:?}"
         );
     }
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     drop(dataset);
     file.close().unwrap();
     let reopened = File::open(&path).unwrap();
@@ -182,18 +182,18 @@ fn fragmented_creation_uses_original_holes_and_accounts_for_metadata_growth(
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("replacement").unwrap().read_i32().unwrap(),
+        file.dataset("replacement").unwrap().read::<i32>().unwrap(),
         expected
     );
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..64).collect::<Vec<i32>>()
     );
     for index in 0..chunk_holes::APPENDED_CHUNKS {
         assert_eq!(
             file.dataset(&format!("spacer{index}"))
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             (0..72).collect::<Vec<i32>>()
         );
@@ -242,7 +242,7 @@ fn fragmented_creation_failures_preserve_free_state_and_published_datasets(
                 .with_chunks(&[64]);
         }
         Failure::Geometry | Failure::Prefix => {
-            builder.with_i32_data(&expected).with_chunks(&[
+            builder.with_data::<i32>(&expected).with_chunks(&[
                 if matches!(failure, Failure::Geometry) {
                     1 << 30
                 } else {
@@ -335,14 +335,14 @@ fn fragmented_creation_failures_preserve_free_state_and_published_datasets(
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), names);
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         (0..64).collect::<Vec<i32>>()
     );
     for index in 0..chunk_holes::APPENDED_CHUNKS {
         assert_eq!(
             file.dataset(&format!("spacer{index}"))
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             (0..72).collect::<Vec<i32>>()
         );

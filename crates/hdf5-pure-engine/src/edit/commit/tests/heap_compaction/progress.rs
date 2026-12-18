@@ -67,7 +67,7 @@ fn public_heap_later_failure_allows_fresh_heap_reclamation_in_the_same_editor() 
     support::assert_allocated(&file, &parents);
     support::assert_published_values(&file);
     assert_eq!(labels.read_string().unwrap(), ["retained"; 3]);
-    assert_eq!(numbers.read_i32().unwrap(), [23]);
+    assert_eq!(numbers.read::<i32>().unwrap(), [23]);
     assert!(!file.has_staged_edits());
     disk_log::start();
     file.commit().unwrap();
@@ -88,7 +88,7 @@ fn public_heap_later_failure_allows_fresh_heap_reclamation_in_the_same_editor() 
         .unwrap();
     numbers
         .write_staged(|builder| {
-            builder.with_i32_data(&[29]);
+            builder.with_data::<i32>(&[29]);
         })
         .unwrap();
     assert!(file.has_staged_edits());
@@ -150,7 +150,7 @@ fn public_heap_later_failure_allows_fresh_heap_reclamation_in_the_same_editor() 
     support::assert_allocated(&file, &parents);
     assert_eq!(labels.read_raw().unwrap(), replacement);
     assert_eq!(labels.read_string().unwrap(), ["retained", "", "retained"]);
-    assert_eq!(numbers.read_i32().unwrap(), [29]);
+    assert_eq!(numbers.read::<i32>().unwrap(), [29]);
     drop(labels);
     drop(numbers);
     file.close().unwrap();
@@ -228,9 +228,12 @@ fn assert_followup_values(file: &File, expected: &[u8]) {
     let labels = file.dataset("keep").unwrap();
     assert_eq!(labels.read_raw().unwrap(), expected);
     assert_eq!(labels.read_string().unwrap(), ["retained", "", "retained"]);
-    assert_eq!(file.dataset("numbers").unwrap().read_i32().unwrap(), [29]);
+    assert_eq!(
+        file.dataset("numbers").unwrap().read::<i32>().unwrap(),
+        [29]
+    );
     let value = file.dataset("value").unwrap();
-    assert_eq!(value.read_i32().unwrap(), [17]);
+    assert_eq!(value.read::<i32>().unwrap(), [17]);
     assert_eq!(value.attrs().unwrap().get("a"), Some(&AttrValue::I64(9)));
 }
 

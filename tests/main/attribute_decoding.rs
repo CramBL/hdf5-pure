@@ -185,7 +185,7 @@ fn attrs_and_attr_datatypes_iterate_in_sorted_key_order(
         group.set_attr(name, AttrValue::I64(i64::try_from(index).unwrap()));
     }
     builder.add_group(group.finish());
-    let ds = builder.create_dataset("data").with_i32_data(&[1]);
+    let ds = builder.create_dataset("data").with_data::<i32>(&[1]);
     for (index, name) in names.iter().enumerate() {
         ds.set_attr(name, AttrValue::I64(i64::try_from(index).unwrap()));
     }
@@ -238,7 +238,7 @@ fn attr_opens_present_and_absent_attributes_across_compact_and_dense_storage(
         group.set_attr(&format!("a{index:02}"), AttrValue::I64(index));
     }
     builder.add_group(group.finish());
-    let ds = builder.create_dataset("data").with_i32_data(&[1]);
+    let ds = builder.create_dataset("data").with_data::<i32>(&[1]);
     for index in 0..count {
         ds.set_attr(&format!("a{index:02}"), AttrValue::I64(index));
     }
@@ -597,7 +597,7 @@ fn attr_reads_committed_attributes_and_rejects_uncommitted_and_withdrawn_handles
     let staged_dataset = file
         .root()
         .create_dataset("pending_dataset", |builder| {
-            builder.with_i32_data(&[1, 2]);
+            builder.with_data::<i32>(&[1, 2]);
             builder.set_attr("k", AttrValue::I32(5));
         })
         .unwrap();
@@ -640,7 +640,7 @@ fn attr_resolves_shared_committed_datatype_attributes() {
     builder.add_group(group.finish());
     builder
         .create_dataset("d")
-        .with_i32_data(&[1])
+        .with_data::<i32>(&[1])
         .set_attr_committed("shared", AttrValue::I32(99), "shared_i32");
 
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();

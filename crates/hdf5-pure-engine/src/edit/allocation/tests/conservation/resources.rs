@@ -167,7 +167,7 @@ fn recover_interrupted_sessions(path: &Path, hole: &Coverage, initial: usize) {
         observation.inspect("interrupted reopen", cycle, hole, &mut history);
         let file = File::open(path).unwrap();
         assert_eq!(file.superblock().root_group_address(), root);
-        assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), expected);
+        assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), expected);
         file.close().unwrap();
         assert_eq!(fs::read(path).unwrap(), image);
     }
@@ -263,7 +263,7 @@ fn run(path: &Path, paged: bool, deferred: bool, retained_chunks: usize, appends
     let values = (0..expected)
         .map(|i| i32::try_from(i).unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), values);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), values);
     drop(file);
     let bytes = fs::read(path).unwrap();
     let observation = Observation::read_with_threshold(&bytes, 4096);

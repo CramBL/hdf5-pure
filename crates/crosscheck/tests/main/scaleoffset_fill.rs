@@ -105,10 +105,10 @@ fn a_dataset_this_crate_writes_carries_the_filter_parameters_the_c_library_recor
     let dir = tempfile::tempdir().unwrap();
 
     macro_rules! compare {
-        ($name:literal, $ty:ty, $with:ident, $data:expr, $fill:expr) => {
-            compare!($name, $ty, $with, $data, $fill, ScaleOffset::Integer(0))
+        ($name:literal, $ty:ty, $data:expr, $fill:expr) => {
+            compare!($name, $ty, $data, $fill, ScaleOffset::Integer(0))
         };
-        ($name:literal, $ty:ty, $with:ident, $data:expr, $fill:expr, $mode:expr) => {{
+        ($name:literal, $ty:ty, $data:expr, $fill:expr, $mode:expr) => {{
             let data: Vec<$ty> = $data;
             let fill: Option<$ty> = $fill;
             let c_path = dir.path().join(concat!($name, "-c.h5"));
@@ -117,7 +117,7 @@ fn a_dataset_this_crate_writes_carries_the_filter_parameters_the_c_library_recor
             let mut b = hdf5_pure::FileBuilder::new();
             let ds = b
                 .create_dataset("col")
-                .$with(&data)
+                .with_data(&data)
                 .with_shape(&[data.len() as u64])
                 .with_chunks(&[data.len() as u64])
                 .with_scale_offset($mode);
@@ -143,48 +143,17 @@ fn a_dataset_this_crate_writes_carries_the_filter_parameters_the_c_library_recor
 
     // A fill value the caller chose, at each width and signedness. Every fixture
     // holds copies of its own fill value, so the sentinel is exercised too.
-    compare!("u8", u8, with_u8_data, vec![7, 1, 2, 7, 3], Some(7));
-    compare!("i8", i8, with_i8_data, vec![-9, 1, -2, -9, 3], Some(-9));
-    compare!(
-        "u16",
-        u16,
-        with_u16_data,
-        vec![700, 1, 2, 700, 3],
-        Some(700)
-    );
-    compare!(
-        "i16",
-        i16,
-        with_i16_data,
-        vec![-700, 1, -2, -700, 3],
-        Some(-700)
-    );
-    compare!(
-        "u32",
-        u32,
-        with_u32_data,
-        vec![70_000, 1, 2, 70_000, 3],
-        Some(70_000)
-    );
-    compare!(
-        "i32",
-        i32,
-        with_i32_data,
-        vec![-70_000, 1, -2, -70_000, 3],
-        Some(-70_000)
-    );
+    compare!("u8", u8, vec![7, 1, 2, 7, 3], Some(7));
+    compare!("i8", i8, vec![-9, 1, -2, -9, 3], Some(-9));
+    compare!("u16", u16, vec![700, 1, 2, 700, 3], Some(700));
+    compare!("i16", i16, vec![-700, 1, -2, -700, 3], Some(-700));
+    compare!("u32", u32, vec![70_000, 1, 2, 70_000, 3], Some(70_000));
+    compare!("i32", i32, vec![-70_000, 1, -2, -70_000, 3], Some(-70_000));
     // Eight bytes: the fill value spans two `cd_values` entries.
-    compare!(
-        "u64",
-        u64,
-        with_u64_data,
-        vec![1 << 40, 1, 2, 1 << 40, 3],
-        Some(1 << 40)
-    );
+    compare!("u64", u64, vec![1 << 40, 1, 2, 1 << 40, 3], Some(1 << 40));
     compare!(
         "i64",
         i64,
-        with_i64_data,
         vec![-(1i64 << 40), 1, -2, -(1i64 << 40), 3],
         Some(-(1i64 << 40))
     );
@@ -193,7 +162,7 @@ fn a_dataset_this_crate_writes_carries_the_filter_parameters_the_c_library_recor
     // defined one, of zero. The zeros in the data are what that turns into a
     // sentinel, so this fixture would pass with the filter parameters right and
     // the encoding wrong if it held none.
-    compare!("default", i32, with_i32_data, vec![0, 5, 0, 7, 0], None);
+    compare!("default", i32, vec![0, 5, 0, 7, 0], None);
 
     // Float D-scale is the other emit path through the same parameters, and it
     // matches an element against the fill value within one decimal quantum
@@ -203,7 +172,6 @@ fn a_dataset_this_crate_writes_carries_the_filter_parameters_the_c_library_recor
     compare!(
         "f64",
         f64,
-        with_f64_data,
         vec![-999.0, 1.5, 2.25, -999.0004, 3.125],
         Some(-999.0),
         ScaleOffset::FloatDScale(3)
@@ -211,7 +179,6 @@ fn a_dataset_this_crate_writes_carries_the_filter_parameters_the_c_library_recor
     compare!(
         "f64-default",
         f64,
-        with_f64_data,
         vec![0.0, 1.5, 0.0004, 2.25, -0.0002],
         None,
         ScaleOffset::FloatDScale(3)
@@ -219,7 +186,6 @@ fn a_dataset_this_crate_writes_carries_the_filter_parameters_the_c_library_recor
     compare!(
         "f32-default",
         f32,
-        with_f32_data,
         vec![0.0, 1.5, 0.0004, 2.25, -0.0002],
         None,
         ScaleOffset::FloatDScale(3)
@@ -246,7 +212,7 @@ fn a_recorded_fill_value_shrinks_a_mostly_fill_chunk() {
         let mut b = hdf5_pure::FileBuilder::new();
         let ds = b
             .create_dataset("col")
-            .with_i32_data(&data)
+            .with_data::<i32>(&data)
             .with_shape(&[data.len() as u64])
             .with_chunks(&[data.len() as u64])
             .with_scale_offset(ScaleOffset::Integer(0));
@@ -796,11 +762,11 @@ fn the_fallback_header_matches_the_c_library_at_every_width() {
     };
 
     macro_rules! case {
-        ($name:literal, $data:expr, $with:ident, $want:expr) => {{
+        ($name:literal, $data:expr, $want:expr) => {{
             let header = check($name, $want, &|p: &std::path::Path| {
                 let mut b = hdf5_pure::FileBuilder::new();
                 b.create_dataset("col")
-                    .$with(&$data)
+                    .with_data(&$data)
                     .with_shape(&[$data.len() as u64])
                     .with_chunks(&[$data.len() as u64])
                     .with_scale_offset(ScaleOffset::Integer(0));
@@ -819,10 +785,10 @@ fn the_fallback_header_matches_the_c_library_at_every_width() {
 
     // The fill value these are written with is the defined default, so all four
     // take the macro-driven path and carry zero.
-    case!("i8", i8_data, with_i8_data, 0);
-    case!("u8", u8_data, with_u8_data, 0);
-    case!("i16", i16_data, with_i16_data, 0);
-    case!("u16", u16_data, with_u16_data, 0);
+    case!("i8", i8_data, 0);
+    case!("u8", u8_data, 0);
+    case!("i16", i16_data, 0);
+    case!("u16", u16_data, 0);
 
     // The same holds for a fill value the caller chose, on the one width whose
     // hand-expanded branch could have differed. Non-fill values spread
@@ -863,7 +829,7 @@ fn a_full_width_minbits_stores_the_chunk_unfiltered() {
     let data: Vec<i32> = (0..64).map(|i| 100 + i % 9).collect();
     let mut b = hdf5_pure::FileBuilder::new();
     b.create_dataset("col")
-        .with_i32_data(&data)
+        .with_data::<i32>(&data)
         .with_shape(&[64])
         .with_chunks(&[64])
         .with_scale_offset(ScaleOffset::Integer(32));
@@ -1025,7 +991,7 @@ fn integer_minbits_regimes_match_libhdf5_unsigned(
     let mut builder = hdf5_pure::FileBuilder::new();
     let ds = builder
         .create_dataset("col")
-        .with_u32_data(input)
+        .with_data::<u32>(input)
         .with_shape(&[input.len() as u64])
         .with_chunks(&[input.len() as u64])
         .with_scale_offset(ScaleOffset::Integer(minbits));
@@ -1073,7 +1039,7 @@ fn integer_minbits_regimes_match_libhdf5_signed(
     let mut builder = hdf5_pure::FileBuilder::new();
     let ds = builder
         .create_dataset("col")
-        .with_i32_data(input)
+        .with_data::<i32>(input)
         .with_shape(&[input.len() as u64])
         .with_chunks(&[input.len() as u64])
         .with_scale_offset(ScaleOffset::Integer(minbits));

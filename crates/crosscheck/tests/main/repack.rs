@@ -49,11 +49,11 @@ fn c_file_repacked_then_read_by_c_library() {
     // hdf5-pure reads the repacked file: survivors intact, dropped gone.
     let f = File::open(&dst).unwrap();
     assert_eq!(
-        f.dataset("alpha").unwrap().read_f64().unwrap(),
+        f.dataset("alpha").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0]
     );
     assert_eq!(
-        f.dataset("grp/beta").unwrap().read_i32().unwrap(),
+        f.dataset("grp/beta").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30, 40]
     );
     assertion::path_not_found(f.dataset("doomed").unwrap_err(), "doomed");
@@ -154,7 +154,7 @@ fn repack_rebuilds_a_native_persistent_page_files_allocation_policy(
     assert_eq!(output.file_space_settings().unwrap(), Some(expected));
     let output_info = output.file_space_info().unwrap().unwrap();
     let dataset = output.dataset("values").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
     assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![512]));
     assert_eq!(dataset.filter_pipeline().unwrap(), pipeline);
     assert_eq!(encoded_chunks(&dst, "values"), encoded);
@@ -215,7 +215,7 @@ fn repack_rebuilds_a_native_persistent_page_files_allocation_policy(
     output
         .root()
         .create_dataset("added", |dataset| {
-            dataset.with_i32_data(&[4, 5, 6]);
+            dataset.with_data::<i32>(&[4, 5, 6]);
         })
         .unwrap();
     output.commit().unwrap();
@@ -260,7 +260,7 @@ fn repack_policy_overrides_preserve_native_encoded_chunks_with_skipped_filters(
         dataset.filter_pipeline().unwrap(),
         source_dataset.filter_pipeline().unwrap()
     );
-    assert_eq!(dataset.read_i32().unwrap(), chunks.concat());
+    assert_eq!(dataset.read::<i32>().unwrap(), chunks.concat());
     drop(dataset);
     drop(output);
     let native = libhdf5::File::open(&dst).unwrap();
@@ -308,7 +308,7 @@ fn c_reads_repacked_scale_offset() {
     {
         let mut b = hdf5_pure::FileBuilder::new();
         b.create_dataset("vals")
-            .with_i32_data(&data)
+            .with_data::<i32>(&data)
             .with_chunks(&[128])
             .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0));
         b.write(&src).unwrap();
@@ -317,7 +317,7 @@ fn c_reads_repacked_scale_offset() {
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
     let f = File::open(&dst).unwrap();
-    assert_eq!(f.dataset("vals").unwrap().read_i32().unwrap(), data);
+    assert_eq!(f.dataset("vals").unwrap().read::<i32>().unwrap(), data);
 
     let c = libhdf5::File::open(&dst).unwrap();
     assert_eq!(c.dataset("vals").unwrap().read_raw::<i32>().unwrap(), data);
@@ -1017,7 +1017,7 @@ fn c_deflate_dataset_repacked_verbatim_read_by_both() {
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
     let f = File::open(&dst).unwrap();
-    assert_eq!(f.dataset("vals").unwrap().read_i32().unwrap(), data);
+    assert_eq!(f.dataset("vals").unwrap().read::<i32>().unwrap(), data);
 
     let c = libhdf5::File::open(&dst).unwrap();
     assert_eq!(c.dataset("vals").unwrap().read_raw::<i32>().unwrap(), data);
@@ -1053,7 +1053,7 @@ fn c_sparse_chunked_lossless_repacked_falls_back() {
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
     let f = File::open(&dst).unwrap();
-    let vals = f.dataset("data").unwrap().read_i32().unwrap();
+    let vals = f.dataset("data").unwrap().read::<i32>().unwrap();
     assert_eq!(vals.len(), n);
     assert_eq!(&vals[..written], head.as_slice());
     assert!(
@@ -1134,7 +1134,7 @@ fn c_sparse_chunked_scale_offset_repacks_with_its_fill_value() {
             .unwrap()
             .dataset("data")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         want
     );
@@ -1979,7 +1979,7 @@ fn repack_preserves_c_written_unallocated_storage_in_every_layout() {
         let ds = f.dataset("col").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![N as u64], "[{layout}] shape");
         assert_eq!(
-            ds.read_i32().unwrap(),
+            ds.read::<i32>().unwrap(),
             vec![FILL; N],
             "[{layout}] values still read as the fill value"
         );
@@ -2123,7 +2123,7 @@ fn repack_keeps_the_chunks_a_partly_written_dataset_holds() {
     let f = File::open(&dst).unwrap();
     let ds = f.dataset("col").unwrap();
     assert_eq!(
-        ds.read_i32().unwrap(),
+        ds.read::<i32>().unwrap(),
         expected,
         "the written chunk must survive a repack"
     );
@@ -2288,7 +2288,7 @@ fn c_pipeline_order_and_optional_flags_survive_re_encoding_repack() {
     // The data still round-trips, through both readers.
     let f = File::open(&dst).unwrap();
     let ds = f.dataset("data").unwrap();
-    let vals = ds.read_i32().unwrap();
+    let vals = ds.read::<i32>().unwrap();
     assert_eq!(&vals[..written], head.as_slice());
     assert!(vals[written..].iter().all(|&v| v == 0));
 
@@ -2452,7 +2452,7 @@ fn every_spelling_of_a_drop_path_drops_one_object_the_c_library_wrote(#[case] sp
 
     let f = File::open(&dst).unwrap();
     assert_eq!(
-        f.dataset("grp/kept").unwrap().read_i32().unwrap(),
+        f.dataset("grp/kept").unwrap().read::<i32>().unwrap(),
         vec![1, 2]
     );
     let err = f.dataset("grp/doomed").unwrap_err();
@@ -2900,7 +2900,7 @@ fn assert_native_metadata_tree(
             } else {
                 Vec::new()
             };
-            assert_eq!(dataset.read_i32().unwrap(), expected);
+            assert_eq!(dataset.read::<i32>().unwrap(), expected);
             assert_eq!(
                 dataset.shape().unwrap(),
                 [u64::try_from(expected.len()).unwrap()]

@@ -71,7 +71,7 @@ fn native_groups_with_user_defined_links_list_and_resolve_siblings(
     let iter_datasets: Vec<(String, Vec<i32>)> = root
         .iter_datasets()
         .unwrap()
-        .map(|(name, dataset)| (name, dataset.read_i32().unwrap()))
+        .map(|(name, dataset)| (name, dataset.read::<i32>().unwrap()))
         .collect();
     assert_eq!(
         iter_datasets,
@@ -85,7 +85,7 @@ fn native_groups_with_user_defined_links_list_and_resolve_siblings(
         Vec::<String>::new()
     );
     assert_eq!(
-        root.dataset("values").unwrap().read_i32().unwrap(),
+        root.dataset("values").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30]
     );
     assert_eq!(

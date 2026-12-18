@@ -466,11 +466,11 @@ fn assert_rejected(
         "{error:?}"
     );
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         original.values
     );
     assert_eq!(
-        file.dataset("ceiling").unwrap().read_u8().unwrap(),
+        file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
         [9; super::CEILING]
     );
 }

@@ -80,7 +80,7 @@ fn relocating_append_updates_only_the_first_dataspace_dimension() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("d")
-        .with_i32_data(&[1, 2, 3])
+        .with_data::<i32>(&[1, 2, 3])
         .with_chunks(&[4])
         .with_maxshape(&[MaxExtent::fixed(8).unwrap()]);
     let mut image = builder.finish().unwrap();
@@ -103,7 +103,7 @@ fn relocating_append_updates_only_the_first_dataspace_dimension() {
     image.extend_from_slice(&header);
     let source = BytesSource::new(image.as_slice());
     let mut append = AppendBuilder::new();
-    append.append_i32(&[4, 5]);
+    append.append::<i32>(&[4, 5]);
     let planned = WriteEngine::prepare_append(
         &OpenedSource::from_source(&source, ImageFormat::new(widths, addresses)),
         replacement,
@@ -162,7 +162,7 @@ fn empty_page_creation_reserves_only_defined_index_storage(
     disk_log::start_write_ranges(0);
     let mut dataset = DatasetBuilder::new("d");
     if allocated {
-        dataset.with_i32_data(&[]).with_shape(&[0]);
+        dataset.with_data::<i32>(&[]).with_shape(&[0]);
     } else {
         dataset.with_unallocated_storage_for::<i32>(&[0]);
     }
@@ -263,7 +263,7 @@ fn staged_page_creation_preserves_values_and_complete_index_allocations(
             .with_threshold(1)
             .with_page_size(FileSpacePageSize::try_from(page).unwrap()),
     );
-    builder.create_dataset("kept").with_i32_data(&[31; 32]);
+    builder.create_dataset("kept").with_data::<i32>(&[31; 32]);
     builder.write(&path).unwrap();
     let file = File::open_rw_with_options(
         &path,
@@ -277,13 +277,13 @@ fn staged_page_creation_preserves_values_and_complete_index_allocations(
     if matches!(creation, Creation::Pending) {
         dataset
             .append_staged(|builder| {
-                builder.append_i32(&[5, 6, 7, 8]);
+                builder.append::<i32>(&[5, 6, 7, 8]);
             })
             .unwrap();
     }
     file.commit().unwrap();
     let header = dataset.header_address().unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), creation.expected());
+    assert_eq!(dataset.read::<i32>().unwrap(), creation.expected());
     let mut coordinates: Vec<_> = dataset
         .chunks()
         .unwrap()
@@ -309,10 +309,13 @@ fn staged_page_creation_preserves_values_and_complete_index_allocations(
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         creation.expected()
     );
-    assert_eq!(file.dataset("kept").unwrap().read_i32().unwrap(), [31; 32]);
+    assert_eq!(
+        file.dataset("kept").unwrap().read::<i32>().unwrap(),
+        [31; 32]
+    );
     file.close().unwrap();
 }
 
@@ -336,8 +339,10 @@ fn failed_page_creation_preserves_reusable_state_and_existing_values(
     );
     builder
         .create_dataset("hole")
-        .with_u8_data(&vec![13; 8_192]);
-    builder.create_dataset("kept").with_i32_data(&[31; 1_024]);
+        .with_data::<u8>(&vec![13; 8_192]);
+    builder
+        .create_dataset("kept")
+        .with_data::<i32>(&[31; 1_024]);
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);
     engine.sync_policy = SyncPolicy::OnClose;
@@ -392,7 +397,7 @@ fn failed_page_creation_preserves_reusable_state_and_existing_values(
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), ["kept"]);
     assert_eq!(
-        file.dataset("kept").unwrap().read_i32().unwrap(),
+        file.dataset("kept").unwrap().read::<i32>().unwrap(),
         [31; 1_024]
     );
     file.close().unwrap();

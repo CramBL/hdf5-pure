@@ -109,7 +109,7 @@ fn primitive_and_compound_produced_datasets_match_materialized_bytes_across_fina
     let mut materialized = FileBuilder::new();
     materialized
         .create_dataset("signal")
-        .with_f64_data(&f64_values)
+        .with_data::<f64>(&f64_values)
         .with_shape(&[13])
         .set_attr("unit", AttrValue::String("volts".into()))
         .set_attr(
@@ -216,7 +216,7 @@ fn primitive_and_compound_produced_datasets_match_materialized_bytes_across_fina
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("signal").unwrap().read_f64().unwrap(),
+        file.dataset("signal").unwrap().read::<f64>().unwrap(),
         f64_values
     );
     let expected_complex_bytes: Vec<u8> = complex_pairs
@@ -257,7 +257,7 @@ fn geometry_variants_match_materialized_output_and_callback_schedule(
     let mut materialized = FileBuilder::new();
     materialized
         .create_dataset("data")
-        .with_f64_data(&values)
+        .with_data::<f64>(&values)
         .with_shape(shape);
     let expected_bytes = materialized.finish().unwrap();
 
@@ -299,7 +299,7 @@ fn paged_and_libver_18_files_support_produced_datasets() {
 
     let mut mat_paged = FileBuilder::new();
     mat_paged.with_file_space_settings(FileSpaceSettings::page());
-    mat_paged.create_dataset("d").with_f64_data(&values);
+    mat_paged.create_dataset("d").with_data::<f64>(&values);
     let expected_paged = mat_paged.finish().unwrap();
 
     let blocks = Arc::new(Mutex::new(Vec::new()));
@@ -318,7 +318,7 @@ fn paged_and_libver_18_files_support_produced_datasets() {
 
     let mut mat_v18 = FileBuilder::new();
     mat_v18.with_libver_bounds(LibVer::Earliest, LibVer::V18);
-    mat_v18.create_dataset("d").with_f64_data(&values);
+    mat_v18.create_dataset("d").with_data::<f64>(&values);
     let expected_v18 = mat_v18.finish().unwrap();
 
     let blocks = Arc::new(Mutex::new(Vec::new()));
@@ -384,7 +384,7 @@ fn emitter_reuses_one_cleared_output_buffer_across_blocks() {
     let bytes = builder.finish().unwrap();
     let file = File::from_bytes(bytes).unwrap();
     assert_eq!(
-        file.dataset("reused").unwrap().read_u8().unwrap().len(),
+        file.dataset("reused").unwrap().read::<u8>().unwrap().len(),
         100
     );
 
@@ -677,7 +677,7 @@ fn incompatible_builder_state_before_with_data_producer_is_rejected_without_call
         },
         BuilderMutationCase {
             mutate: |b| {
-                b.with_f64_data(&[1.0, 2.0]);
+                b.with_data::<f64>(&[1.0, 2.0]);
             },
             expected: FormatError::ConflictingDatasetStorage,
         },
@@ -774,7 +774,7 @@ fn incompatible_builder_modifiers_after_with_data_producer_fail_before_producer_
         },
         BuilderMutationCase {
             mutate: |b| {
-                b.with_f64_data(&[1.0, 2.0, 3.0, 4.0]);
+                b.with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
             },
             expected: FormatError::ConflictingDatasetStorage,
         },
@@ -967,7 +967,7 @@ fn file_width_and_libver_constraints_reject_produced_datasets_before_producer_or
 fn in_place_editor_rejects_produced_datasets_before_invoking_producer() {
     let path = temp::temp_path("dataset_data_producer_edit_reject.h5");
     let mut seed = FileBuilder::new();
-    seed.create_dataset("existing").with_i32_data(&[1, 2, 3]);
+    seed.create_dataset("existing").with_data::<i32>(&[1, 2, 3]);
     seed.write(&path).unwrap();
 
     let calls = Arc::new(AtomicUsize::new(0));

@@ -1,5 +1,5 @@
-//! Reading and writing datasets generically over the element type, without
-//! reaching for the per-type `with_f64_data` / `read_f64` family.
+//! Reading and writing datasets generically over the element type with
+//! `DatasetBuilder::with_data` and `Dataset::read`.
 //!
 //! [`H5Element`] supports numeric scalars, fixed byte arrays, and
 //! [`FixedAscii`](hdf5_pure::FixedAscii) strings. Numeric conversions can lose precision.
@@ -53,8 +53,8 @@ fn main() {
     assert_eq!(offsets, vec![-1, 0, 7]);
     assert_eq!(readings, vec![1.5, 2.5, 3.5]);
 
-    // Cross-type coercion: an i16 dataset requested as f64 widens, exactly like
-    // `read_f64` on the same dataset would.
+    // Cross-type coercion: an i16 dataset read as f64 widens without losing
+    // precision.
     let widened: Vec<f64> = load(&file, "i16s").unwrap();
     assert_eq!(widened, vec![-1.0, 0.0, 7.0]);
     println!("\ngeneric round-trip verified (including i16 -> f64 widening)");

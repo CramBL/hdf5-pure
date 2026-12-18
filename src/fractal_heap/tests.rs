@@ -210,7 +210,7 @@ fn a_reader_requests_the_huge_index_once_per_batch() {
             crate::AttrValue::StringArray(vec![format!("{i:0700}"); 100]),
         );
     }
-    builder.create_dataset("x").with_f64_data(&[1.0]);
+    builder.create_dataset("x").with_data::<f64>(&[1.0]);
     let bytes = builder.finish().unwrap();
 
     let frhp = bytes

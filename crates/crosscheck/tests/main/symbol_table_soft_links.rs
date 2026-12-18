@@ -74,7 +74,7 @@ fn a_soft_link_does_not_hide_hard_links_in_a_symbol_table_group() {
         "expected a v0/v1 superblock from the earliest libver bound"
     );
     assert_eq!(f.root().datasets().unwrap(), ["d"]);
-    assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), [1, 2]);
+    assert_eq!(f.dataset("d").unwrap().read::<i32>().unwrap(), [1, 2]);
 }
 
 #[rstest]
@@ -95,7 +95,7 @@ fn a_sibling_edit_preserves_the_links_and_attributes_of_a_symbol_table_group(
             .group(group_path)
             .unwrap()
             .create_dataset("added", |b| {
-                b.with_i32_data(&[3]);
+                b.with_data::<i32>(&[3]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -156,7 +156,7 @@ fn a_sibling_edit_preserves_the_links_and_attributes_of_a_symbol_table_group(
         assert_eq!(
             file.dataset(&member(group_path, name))
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             [1, 2]
         );
@@ -164,7 +164,7 @@ fn a_sibling_edit_preserves_the_links_and_attributes_of_a_symbol_table_group(
     assert_eq!(
         file.dataset(&member(group_path, "added"))
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [3]
     );
@@ -201,7 +201,7 @@ fn an_edit_of_a_group_with_a_damaged_symbolic_entry_is_rejected_and_leaves_the_f
         session
             .root()
             .create_dataset("added", |b| {
-                b.with_i32_data(&[3]);
+                b.with_data::<i32>(&[3]);
             })
             .unwrap();
         session.commit().unwrap_err()

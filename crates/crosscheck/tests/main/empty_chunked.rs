@@ -26,14 +26,14 @@ use test_util_hdf5::dataset::{Filter, Unlimited};
 /// in-place edit engine, the path issue #284 refused.
 fn edit_in_an_empty_chunked_dataset(path: &std::path::Path, unlimited: bool) {
     let mut b = FileBuilder::new();
-    b.create_dataset("existing").with_f64_data(&[1.0, 2.0]);
+    b.create_dataset("existing").with_data::<f64>(&[1.0, 2.0]);
     b.write(path).unwrap();
 
     let session = File::open_rw(path).unwrap();
     session
         .root()
         .create_dataset("col", |b| {
-            b.with_i64_data(&[]).with_shape(&[0]).with_chunks(&[512]);
+            b.with_data::<i64>(&[]).with_shape(&[0]).with_chunks(&[512]);
             if unlimited {
                 b.with_maxshape(&[MaxExtent::unlimited()]);
             }
@@ -65,12 +65,12 @@ fn c_grows_an_empty_chunked_dataset_added_in_place() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("col").unwrap().read_i64().unwrap(),
+        file.dataset("col").unwrap().read::<i64>().unwrap(),
         vec![10, 20, 30, 40]
     );
     // The pre-existing dataset the edit appended past is untouched.
     assert_eq!(
-        file.dataset("existing").unwrap().read_f64().unwrap(),
+        file.dataset("existing").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0]
     );
 }
@@ -126,7 +126,7 @@ fn c_opens_the_chunk_index_of_every_empty_chunked_dataset_we_write() {
         {
             let ds = b
                 .create_dataset("col")
-                .with_i64_data(&[])
+                .with_data::<i64>(&[])
                 .with_shape(shape)
                 .with_chunks(chunks);
             if unlimited {
@@ -214,7 +214,7 @@ fn an_empty_filtered_dataset_declares_the_width_its_first_chunk_needs() {
         file.close().unwrap();
     }
     let file = File::open(&empty).unwrap();
-    assert_eq!(file.dataset("col").unwrap().read_i32().unwrap(), data);
+    assert_eq!(file.dataset("col").unwrap().read::<i32>().unwrap(), data);
 }
 
 /// And the same dataset grown by *this* crate rather than the C library. The
@@ -240,7 +240,7 @@ fn an_empty_filtered_dataset_accepts_an_append_that_fills_its_chunk() {
         session.dataset("col").unwrap().append(&data).unwrap();
     }
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("col").unwrap().read_i32().unwrap(), data);
+    assert_eq!(file.dataset("col").unwrap().read::<i32>().unwrap(), data);
     drop(file);
     let file = libhdf5::File::open(&path).unwrap();
     assert_eq!(
@@ -262,7 +262,7 @@ fn c_reads_the_whole_file_writers_empty_chunked_datasets() {
         {
             let ds = b
                 .create_dataset("col")
-                .with_i64_data(&[])
+                .with_data::<i64>(&[])
                 .with_shape(&[0])
                 .with_chunks(&[512]);
             if unlimited {
@@ -319,7 +319,7 @@ fn pure_reads_unallocated_empty_chunked_datasets_the_c_library_wrote() {
             let ds = file.dataset("col").unwrap();
             assert_eq!(ds.shape().unwrap(), vec![0], "[{label}] buffered");
             assert_eq!(
-                ds.read_i64().unwrap(),
+                ds.read::<i64>().unwrap(),
                 Vec::<i64>::new(),
                 "[{label}] buffered"
             );
@@ -329,7 +329,7 @@ fn pure_reads_unallocated_empty_chunked_datasets_the_c_library_wrote() {
             let ds = file.dataset("col").unwrap();
             assert_eq!(ds.shape().unwrap(), vec![0], "[{label}] streaming");
             assert_eq!(
-                ds.read_i64().unwrap(),
+                ds.read::<i64>().unwrap(),
                 Vec::<i64>::new(),
                 "[{label}] streaming"
             );
@@ -386,13 +386,13 @@ fn pure_materializes_an_unallocated_dataset_that_owns_elements() {
                 };
                 let ds = file.dataset("col").unwrap();
                 assert_eq!(
-                    ds.read_i32().unwrap(),
+                    ds.read::<i32>().unwrap(),
                     expected,
                     "[{label} streaming={streaming}] whole read"
                 );
                 // A window over unallocated storage answers the same way.
                 assert_eq!(
-                    ds.read_i32_rows(2, 5).unwrap(),
+                    ds.read_rows::<i32>(2..7).unwrap(),
                     expected[2..7].to_vec(),
                     "[{label} streaming={streaming}] window"
                 );
@@ -441,19 +441,19 @@ fn pure_fills_the_gaps_of_a_partially_written_chunked_dataset() {
             };
             let ds = file.dataset("col").unwrap();
             assert_eq!(
-                ds.read_i32().unwrap(),
+                ds.read::<i32>().unwrap(),
                 expected,
                 "[{label} streaming={streaming}] whole read"
             );
             // A window landing entirely inside the unallocated chunk.
             assert_eq!(
-                ds.read_i32_rows(5, 5).unwrap(),
+                ds.read_rows::<i32>(5..10).unwrap(),
                 expected[5..].to_vec(),
                 "[{label} streaming={streaming}] window over the gap"
             );
             // And one straddling the written chunk and the gap.
             assert_eq!(
-                ds.read_i32_rows(3, 4).unwrap(),
+                ds.read_rows::<i32>(3..7).unwrap(),
                 expected[3..7].to_vec(),
                 "[{label} streaming={streaming}] straddling window"
             );
@@ -516,12 +516,12 @@ fn a_fill_value_the_file_says_is_never_written_reads_as_zeros() {
             };
             let ds = file.dataset("col").unwrap();
             assert_eq!(
-                ds.read_i32().unwrap(),
+                ds.read::<i32>().unwrap(),
                 expected,
                 "[{label} streaming={streaming}] whole read"
             );
             assert_eq!(
-                ds.read_i32_rows(4, 4).unwrap(),
+                ds.read_rows::<i32>(4..8).unwrap(),
                 expected[4..].to_vec(),
                 "[{label} streaming={streaming}] window over the unwritten tail"
             );
@@ -576,7 +576,11 @@ fn repack_preserves_a_never_written_dataset() {
 
     let after = File::open(&dst).unwrap();
     let ds = after.dataset("col").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), vec![7i32; N], "values round-trip");
+    assert_eq!(
+        ds.read::<i32>().unwrap(),
+        vec![7i32; N],
+        "values round-trip"
+    );
     assert_eq!(
         ds.fill_value::<i32>().unwrap(),
         Some(7),
@@ -670,7 +674,7 @@ fn a_swept_typed_read_of_lazily_allocated_storage_reads_holes_as_fill() {
         let file = File::open(path).unwrap();
         let ds = file.dataset("col").unwrap();
         assert_eq!(
-            &ds.read_i32().unwrap(),
+            &ds.read::<i32>().unwrap(),
             expected,
             "a swept read of {} did not match what the C library stored",
             path.display()
@@ -678,8 +682,8 @@ fn a_swept_typed_read_of_lazily_allocated_storage_reads_holes_as_fill() {
         // The same values the whole-read path answers: a full-range window
         // delegates to it, which makes this the before-and-after comparison.
         assert_eq!(
-            ds.read_i32().unwrap(),
-            ds.read_i32_rows(0, N as u64).unwrap(),
+            ds.read::<i32>().unwrap(),
+            ds.read_rows::<i32>(0..N as u64).unwrap(),
             "the sweep and the whole read disagree over {}",
             path.display()
         );

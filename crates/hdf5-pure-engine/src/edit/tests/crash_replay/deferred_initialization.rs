@@ -43,7 +43,7 @@ fn deferred_initialization_survives_every_completed_write(
             }
             let before = std::fs::read(path).unwrap();
             let file = crate::File::open(path).unwrap();
-            let values = file.dataset("d").unwrap().read_i32().unwrap();
+            let values = file.dataset("d").unwrap().read::<i32>().unwrap();
             file.close().unwrap();
             assert_eq!(std::fs::read(path).unwrap(), before);
             if values.is_empty() && states.get() & 2 != 0 {

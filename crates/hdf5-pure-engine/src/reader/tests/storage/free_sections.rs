@@ -107,13 +107,13 @@ fn reusable_space_stats_match_session_transitions(
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder
         .create_dataset("log")
-        .with_i32_data(&vec![1; 4_096])
+        .with_data::<i32>(&vec![1; 4_096])
         .with_chunks(&[4_096])
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
-        .with_i32_data(&vec![7; 16_384]);
-    builder.create_dataset("keep").with_i32_data(&[9; 256]);
+        .with_data::<i32>(&vec![7; 16_384]);
+    builder.create_dataset("keep").with_data::<i32>(&[9; 256]);
     builder.write(&path).unwrap();
     let options = FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose);
     let file = File::open_rw_with_options(&path, options).unwrap();
@@ -131,7 +131,7 @@ fn reusable_space_stats_match_session_transitions(
         file.dataset("log")
             .unwrap()
             .append_staged(|builder| {
-                builder.append_i32(&vec![2; 4_096]);
+                builder.append::<i32>(&vec![2; 4_096]);
             })
             .unwrap();
         assert_eq!(assert_summary_and_sections(&file), committed);
@@ -141,7 +141,7 @@ fn reusable_space_stats_match_session_transitions(
     let appended = assert_summary_and_sections(&file);
     file.root()
         .create_dataset("marker", |builder| {
-            builder.with_i32_data(&[3; 4]);
+            builder.with_data::<i32>(&[3; 4]);
         })
         .unwrap();
     assert_eq!(assert_summary_and_sections(&file), appended);
@@ -174,9 +174,9 @@ fn stored_and_reusable_views_have_distinct_coordinates(
         managed.with_persistence(true)
     }));
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
-    builder.create_dataset("b").with_i32_data(&[2; 400]);
-    builder.create_dataset("c").with_i32_data(&[3; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
+    builder.create_dataset("b").with_data::<i32>(&[2; 400]);
+    builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     builder.write(&path).unwrap();
     {
         let file = File::open_rw(&path).unwrap();
@@ -243,13 +243,13 @@ fn reusable_sections_follow_commits_and_immediate_appends() {
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder
         .create_dataset("log")
-        .with_i32_data(&[1; 4_096])
+        .with_data::<i32>(&[1; 4_096])
         .with_chunks(&[4_096])
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("scratch")
-        .with_i32_data(&vec![7; 16_384]);
-    builder.create_dataset("keep").with_i32_data(&[9; 4]);
+        .with_data::<i32>(&vec![7; 16_384]);
+    builder.create_dataset("keep").with_data::<i32>(&[9; 4]);
     builder.write(&path).unwrap();
     let file = File::open_rw_with_options(
         &path,
@@ -305,7 +305,7 @@ fn reusable_sections_follow_commits_and_immediate_appends() {
     );
     file.root()
         .create_dataset("replacement", |builder| {
-            builder.with_i32_data(&[3; 32]);
+            builder.with_data::<i32>(&[3; 32]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -320,7 +320,7 @@ fn reusable_sections_follow_commits_and_immediate_appends() {
     };
     assert!(address.get() <= opening_extension && opening_extension < address.get() + size);
     assert_eq!(
-        file.dataset("replacement").unwrap().read_i32().unwrap(),
+        file.dataset("replacement").unwrap().read::<i32>().unwrap(),
         [3; 32]
     );
 }
@@ -365,7 +365,7 @@ fn malformed_file_space_info_is_reported(
 ) {
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
-    builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("malformed-fsinfo.h5");
     builder.write(&path).unwrap();
@@ -393,7 +393,10 @@ fn malformed_file_space_info_is_reported(
         panic!("expected a file-space settings format error");
     };
     assert_eq!(error, expected);
-    assert_eq!(file.dataset("data").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
     let Error::Format(error) = file.persisted_free_sections().unwrap_err() else {
         panic!("expected a persisted free sections format error");
     };
@@ -411,7 +414,7 @@ fn invalid_file_space_metadata_returns_the_format_error(
 ) {
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
-    builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
     let mut bytes = builder.finish().unwrap();
     let extension = usize::try_from(
         File::from_bytes(bytes.clone())
@@ -451,7 +454,10 @@ fn invalid_file_space_metadata_returns_the_format_error(
         panic!("expected a file-space settings format error");
     };
     assert_eq!(error, expected);
-    assert_eq!(file.dataset("data").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
 }
 
 #[rstest]
@@ -489,7 +495,7 @@ fn an_extension_without_file_space_info_has_no_recorded_settings(
 fn unreadable_extension_returns_a_source_error_without_preventing_dataset_reads() {
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
-    builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
     let bytes = builder.finish().unwrap();
     let extension = File::from_bytes(bytes.clone())
         .unwrap()
@@ -510,7 +516,10 @@ fn unreadable_extension_returns_a_source_error_without_preventing_dataset_reads(
         panic!("expected an extension source error");
     };
     assert_eq!(error, FormatError::Source("unreadable extension".into()));
-    assert_eq!(file.dataset("data").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
 }
 
 struct UnreadableExtension {
@@ -557,7 +566,7 @@ fn recorded_settings_match_the_writer_configuration(
     if userblock {
         builder.with_userblock(UserblockSize::try_from(8192).unwrap());
     }
-    builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
     let bytes = builder.finish().unwrap();
     let file = if streaming {
         File::from_source(BytesSource::new(bytes)).unwrap()
@@ -574,7 +583,10 @@ fn recorded_settings_match_the_writer_configuration(
     assert_eq!(info.persist(), expected.persist());
     assert_eq!(info.threshold(), expected.threshold());
     assert_eq!(info.page_size(), Some(expected.page_size()));
-    assert_eq!(file.dataset("data").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
 }
 
 #[rstest]
@@ -589,9 +601,9 @@ fn corrupted_manager_checksums_return_the_decode_error(
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.with_userblock(UserblockSize::try_from(512).unwrap());
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
-    builder.create_dataset("b").with_i32_data(&[2; 400]);
-    builder.create_dataset("c").with_i32_data(&[3; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
+    builder.create_dataset("b").with_data::<i32>(&[2; 400]);
+    builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     builder.write(&path).unwrap();
     {
         let file = File::open_rw(&path).unwrap();
@@ -669,9 +681,9 @@ fn relocated_sources_preserve_stored_section_coordinates(
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
         managed.with_persistence(true)
     }));
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
-    builder.create_dataset("b").with_i32_data(&[2; 400]);
-    builder.create_dataset("c").with_i32_data(&[3; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
+    builder.create_dataset("b").with_data::<i32>(&[2; 400]);
+    builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     builder.write(&path).unwrap();
     let session = File::open_rw(&path).unwrap();
     session.root().delete("b").unwrap();
@@ -751,8 +763,8 @@ fn relocated_sources_preserve_stored_section_coordinates(
         assert_eq!(file.relative_address(physical_end).unwrap(), end);
         assert!(physical_end.get() <= u64::try_from(relocated.len()).unwrap());
     }
-    assert_eq!(file.dataset("a").unwrap().read_i32().unwrap(), [1; 100]);
-    assert_eq!(file.dataset("c").unwrap().read_i32().unwrap(), [3; 100]);
+    assert_eq!(file.dataset("a").unwrap().read::<i32>().unwrap(), [1; 100]);
+    assert_eq!(file.dataset("c").unwrap().read::<i32>().unwrap(), [3; 100]);
     file.close().unwrap();
     if encoded_base != signature {
         let error = File::open_rw(&relocated_path).unwrap_err();

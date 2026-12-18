@@ -61,7 +61,7 @@ fn file_parsers_use_source_metadata_owners(#[case] cache_enabled: bool) {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_shape(&[4])
         .with_chunks(&[2]);
     let source = BorrowedSource(builder.finish().unwrap());
@@ -75,7 +75,7 @@ fn file_parsers_use_source_metadata_owners(#[case] cache_enabled: bool) {
     }
     .unwrap();
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3, 4]
     );
     if cache_enabled {

@@ -55,7 +55,7 @@ fn edited_schemas_read_fill_without_element_storage(
         fill.unwrap_or(0)
     };
     assert_eq!(
-        dataset.read_i32().unwrap(),
+        dataset.read::<i32>().unwrap(),
         vec![expected_fill; shape.iter().product::<u64>() as usize]
     );
     assert_eq!(
@@ -103,8 +103,8 @@ fn edited_schemas_reject_unrepresentable_shapes(
 #[case::maximum_shape(|schema: &mut DatasetBuilder| { schema.with_maxshape(&[MaxExtent::fixed(2).unwrap(), MaxExtent::fixed(4).unwrap()]); }, Error::Format(FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension")))]
 #[case::scalar_chunk(|schema: &mut DatasetBuilder| { schema.with_shape(&[]).with_chunks(&[]); }, Error::Format(FormatError::InvalidChunkGeometry("a scalar dataset cannot be chunked, filtered, or extensible")))]
 #[case::filter_type(|schema: &mut DatasetBuilder| { schema.with_dtype(Datatype::String(StringType::new(const { NonZeroU32::new(4).unwrap() }, hdf5_pure::StringPadding::NullPad, hdf5_pure::CharacterSet::Ascii))).with_scale_offset(hdf5_pure::ScaleOffset::Integer(0)); }, Error::Format(FormatError::FilterError("scale-offset requires an integer or floating-point scalar datatype with a definite (little/big endian) byte order".into())))]
-#[case::payload(|schema: &mut DatasetBuilder| { schema.with_i32_data(&[1, 2, 3]); }, Error::Format(FormatError::ConflictingDatasetStorage))]
-#[case::empty_payload(|schema: &mut DatasetBuilder| { schema.with_i32_data(&[]); }, Error::Format(FormatError::ConflictingDatasetStorage))]
+#[case::payload(|schema: &mut DatasetBuilder| { schema.with_data::<i32>(&[1, 2, 3]); }, Error::Format(FormatError::ConflictingDatasetStorage))]
+#[case::empty_payload(|schema: &mut DatasetBuilder| { schema.with_data::<i32>(&[]); }, Error::Format(FormatError::ConflictingDatasetStorage))]
 fn edited_schemas_reject_incompatible_settings(
     #[case] configure: fn(&mut DatasetBuilder),
     #[case] expected: Error,
@@ -146,7 +146,7 @@ fn edited_logging_schema_can_be_appended(#[case] commit_before_append: bool) {
         }
         dataset
             .append_staged(|append| {
-                append.append_f64(&[18.5, 19.0]);
+                append.append::<f64>(&[18.5, 19.0]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -154,7 +154,7 @@ fn edited_logging_schema_can_be_appended(#[case] commit_before_append: bool) {
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("temperature").unwrap();
     assert_eq!(dataset.shape().unwrap(), [2]);
-    assert_eq!(dataset.read_f64().unwrap(), [18.5, 19.0]);
+    assert_eq!(dataset.read::<f64>().unwrap(), [18.5, 19.0]);
 }
 
 #[rstest]
@@ -179,7 +179,7 @@ fn appending_to_a_staged_schema_preserves_fill(#[case] chunked: bool) {
             .unwrap();
         dataset
             .append_staged(|append| {
-                append.append_i32(&[8, 9]);
+                append.append::<i32>(&[8, 9]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -189,7 +189,7 @@ fn appending_to_a_staged_schema_preserves_fill(#[case] chunked: bool) {
             .unwrap()
             .dataset("schema")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [-7, -7, -7, 8, 9]
     );
@@ -200,7 +200,9 @@ fn unallocated_storage_cannot_replace_dataset_values() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("schema.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("schema").with_i32_data(&[1, 2, 3]);
+    builder
+        .create_dataset("schema")
+        .with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let error = file
@@ -220,7 +222,7 @@ fn unallocated_storage_cannot_replace_dataset_values() {
     assert!(!file.has_staged_edits());
     file.commit().unwrap();
     assert_eq!(
-        file.dataset("schema").unwrap().read_i32().unwrap(),
+        file.dataset("schema").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
 }

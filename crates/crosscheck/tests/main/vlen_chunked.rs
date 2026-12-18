@@ -603,7 +603,7 @@ fn paged_global_heap_references_survive_creation_edit_and_reopen(
             .unwrap()
             .dataset("c_added")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [12, 34]
     );

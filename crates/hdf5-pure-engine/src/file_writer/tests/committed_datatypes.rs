@@ -32,7 +32,7 @@ fn the_reference_count_is_the_link_plus_every_user() {
     w.commit_datatype("mytype", Datatype::i32());
     w.set_root_attr_committed("root_attr", AttrValue::I32(1), "mytype");
     let ds = w.create_dataset("typed");
-    ds.with_i32_data(&[1, 2]);
+    ds.with_data::<i32>(&[1, 2]);
     ds.with_committed_datatype("mytype");
     ds.set_attr_committed("shared_attr", AttrValue::I32(2), "mytype");
     let bytes = w.finish().unwrap();
@@ -117,7 +117,7 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
     let mut w = FileWriter::new();
     w.commit_datatype("mytype", Datatype::i32());
     let ds = w.create_dataset("typed");
-    ds.with_i32_data(&[1, 2]);
+    ds.with_data::<i32>(&[1, 2]);
     ds.with_committed_datatype("mytype");
     let bytes = w.finish().unwrap();
 

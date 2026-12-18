@@ -98,7 +98,9 @@ mod tests {
         let path = directory.path().join("original-source.h5");
         let mut builder = FileBuilder::new();
         builder.with_userblock(UserblockSize::try_from(encoded_base as u64).unwrap());
-        builder.create_dataset("values").with_i32_data(&[9, 8, 7]);
+        builder
+            .create_dataset("values")
+            .with_data::<i32>(&[9, 8, 7]);
         let original = builder.finish().unwrap();
         let expected = &original[encoded_base..encoded_base + HDF5_SIGNATURE.len()];
         let mut relocated = vec![0; signature];
@@ -124,7 +126,9 @@ mod tests {
         let path = directory.path().join("opened-image.h5");
         let mut builder = FileBuilder::new();
         builder.with_userblock(UserblockSize::try_from(base).unwrap());
-        builder.create_dataset("values").with_i32_data(&[9, 8, 7]);
+        builder
+            .create_dataset("values")
+            .with_data::<i32>(&[9, 8, 7]);
         builder.write(&path).unwrap();
         let image = std::fs::read(&path).unwrap();
         let base = usize::try_from(base).unwrap();
@@ -149,7 +153,7 @@ mod tests {
         builder.with_userblock(UserblockSize::try_from(encoded_base as u64).unwrap());
         builder
             .create_dataset("values")
-            .with_u8_data(&vec![17; 1_048_576]);
+            .with_data::<u8>(&vec![17; 1_048_576]);
         let original = builder.finish().unwrap();
         let mut relocated = vec![0; effective_base];
         relocated.extend_from_slice(&original[encoded_base..]);

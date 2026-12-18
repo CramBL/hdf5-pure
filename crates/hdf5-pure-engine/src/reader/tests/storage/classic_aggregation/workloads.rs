@@ -170,7 +170,7 @@ fn apply_step(step: Step, file: &File) {
         Step::Create(Object::Dataset(name, len)) => {
             file.root()
                 .create_dataset(name, |builder| {
-                    builder.with_i32_data(&vec![aggregation::DATASET_VALUE; len]);
+                    builder.with_data::<i32>(&vec![aggregation::DATASET_VALUE; len]);
                 })
                 .unwrap();
         }

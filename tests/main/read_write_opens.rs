@@ -51,7 +51,7 @@ fn open_rw_appends_to_an_ordinary_file() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![1, 2, 3, 4]
     );
@@ -74,7 +74,7 @@ fn open_rw_rejects_in_place_appends_and_persists_staged_appends_on_a_userblock_f
         "in-place append does not support a file with a userblock (non-zero base address); use Dataset::append_staged",
     );
     ds.append_staged(|b| {
-        b.append_i32(&[4, 5]);
+        b.append::<i32>(&[4, 5]);
     })
     .unwrap();
     drop(ds);
@@ -82,7 +82,7 @@ fn open_rw_rejects_in_place_appends_and_persists_staged_appends_on_a_userblock_f
 
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("d").unwrap().read_i32().unwrap(),
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3, 4, 5]
     );
 }
@@ -96,7 +96,7 @@ fn open_rw_commits_staged_appends_to_a_userblock_file() {
     let file = File::open_rw(&path).unwrap();
     let mut ds = file.dataset("d").unwrap();
     ds.append_staged(|b| {
-        b.append_i32(&[4, 5]);
+        b.append::<i32>(&[4, 5]);
     })
     .unwrap();
     drop(ds);
@@ -105,7 +105,7 @@ fn open_rw_commits_staged_appends_to_a_userblock_file() {
 
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("d").unwrap().read_i32().unwrap(),
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3, 4, 5]
     );
 }
@@ -121,7 +121,7 @@ fn open_rw_applies_configured_metadata_cache_and_invalidates_it_on_append() {
     let file = File::open_rw_with_options(&path, props).unwrap();
     assert!(file.metadata_cache_stats().is_some());
     let mut ds = file.dataset("d").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(ds.read::<i32>().unwrap(), [1, 2, 3]);
     assert!(file.metadata_cache_stats().unwrap().entries() > 0);
     ds.append(&[4i32]).unwrap();
     assert!(file.metadata_cache_stats().unwrap().invalidations() > 0);
@@ -133,7 +133,7 @@ fn open_rw_applies_configured_metadata_cache_and_invalidates_it_on_append() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [1, 2, 3, 4]
     );
@@ -145,10 +145,10 @@ fn open_rw_commits_staged_edits_to_a_nonpersistent_page_file() {
     let path = dir.path().join("paged.h5");
     paged_nonpersist_file(&path);
     let file = File::open_rw(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [1, 2, 3]);
     file.root()
         .create_dataset("added", |builder| {
-            builder.with_i32_data(&[7, 8]);
+            builder.with_data::<i32>(&[7, 8]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -156,11 +156,11 @@ fn open_rw_commits_staged_edits_to_a_nonpersistent_page_file() {
 
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("d").unwrap().read_i32().unwrap(),
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
     assert_eq!(
-        reopened.dataset("added").unwrap().read_i32().unwrap(),
+        reopened.dataset("added").unwrap().read::<i32>().unwrap(),
         [7, 8]
     );
 }
@@ -173,14 +173,14 @@ fn open_rw_commits_staged_edits_to_a_nonpersistent_page_file_with_a_userblock() 
     b.with_userblock(UserblockSize::try_from(4096).unwrap());
     b.with_file_space_settings(FileSpaceSettings::page().with_threshold(0));
     b.create_dataset("d")
-        .with_i32_data(&[1, 2, 3])
+        .with_data::<i32>(&[1, 2, 3])
         .with_shape(&[3]);
     b.write(&path).unwrap();
 
     let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("added", |builder| {
-            builder.with_i32_data(&[4]);
+            builder.with_data::<i32>(&[4]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -188,10 +188,13 @@ fn open_rw_commits_staged_edits_to_a_nonpersistent_page_file_with_a_userblock() 
 
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("d").unwrap().read_i32().unwrap(),
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
-    assert_eq!(reopened.dataset("added").unwrap().read_i32().unwrap(), [4]);
+    assert_eq!(
+        reopened.dataset("added").unwrap().read::<i32>().unwrap(),
+        [4]
+    );
 }
 
 #[rstest::rstest]
@@ -215,7 +218,7 @@ fn open_rw_commits_staged_edits_to_a_pre_v2_superblock_file(#[case] fixture: Pre
     assert_eq!(file.superblock().version(), expected_version);
     file.root()
         .create_dataset("added", |builder| {
-            builder.with_i32_data(&[10, 20, 30]);
+            builder.with_data::<i32>(&[10, 20, 30]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -224,7 +227,7 @@ fn open_rw_commits_staged_edits_to_a_pre_v2_superblock_file(#[case] fixture: Pre
     let reopened = File::open(&path).unwrap();
     assert_eq!(reopened.superblock().version(), expected_version);
     assert_eq!(
-        reopened.dataset("added").unwrap().read_i32().unwrap(),
+        reopened.dataset("added").unwrap().read::<i32>().unwrap(),
         [10, 20, 30]
     );
 }
@@ -243,7 +246,7 @@ fn swmr_writer_appends_to_an_unlimited_dataset() {
 
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("d").unwrap().read_i32().unwrap(),
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
         [1, 2, 3, 4, 5, 6]
     );
 }
@@ -260,15 +263,15 @@ fn swmr_writer_applies_configured_metadata_cache_and_stays_coherent_across_appen
     assert!(writer.metadata_cache_stats().is_some());
 
     let mut ds = writer.dataset("d").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(ds.read::<i32>().unwrap(), [1, 2, 3]);
     let before = writer.metadata_cache_stats().unwrap();
     assert!(before.entries() > 0);
 
     ds.append(&[4i32, 5, 6]).unwrap();
     assert_eq!(ds.shape().unwrap(), [6]);
-    assert_eq!(ds.read_i32().unwrap(), [1, 2, 3, 4, 5, 6]);
+    assert_eq!(ds.read::<i32>().unwrap(), [1, 2, 3, 4, 5, 6]);
     assert_eq!(
-        writer.dataset("d").unwrap().read_i32().unwrap(),
+        writer.dataset("d").unwrap().read::<i32>().unwrap(),
         [1, 2, 3, 4, 5, 6]
     );
     drop(ds);
@@ -289,7 +292,7 @@ fn create_with_options_commits_to_nonpersistent_page_and_userblock_files_and_rej
     .unwrap();
     file.root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[1, 2]);
+            builder.with_data::<i32>(&[1, 2]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -299,7 +302,7 @@ fn create_with_options_commits_to_nonpersistent_page_and_userblock_files_and_rej
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [1, 2]
     );
@@ -313,7 +316,7 @@ fn create_with_options_commits_to_nonpersistent_page_and_userblock_files_and_rej
     .unwrap();
     file.root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[3, 4]);
+            builder.with_data::<i32>(&[3, 4]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -323,7 +326,7 @@ fn create_with_options_commits_to_nonpersistent_page_and_userblock_files_and_rej
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [3, 4]
     );
@@ -369,7 +372,7 @@ fn create_with_options_writes_a_paged_file_with_a_userblock_that_reopens_read_wr
     .unwrap();
     file.root()
         .create_dataset("d", |b| {
-            b.with_i32_data(&[1, 2, 3]);
+            b.with_data::<i32>(&[1, 2, 3]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -378,7 +381,7 @@ fn create_with_options_writes_a_paged_file_with_a_userblock_that_reopens_read_wr
     let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("e", |b| {
-            b.with_i32_data(&[4, 5]);
+            b.with_data::<i32>(&[4, 5]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -389,10 +392,13 @@ fn create_with_options_writes_a_paged_file_with_a_userblock_that_reopens_read_wr
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
-    assert_eq!(file.dataset("e").unwrap().read_i32().unwrap(), vec![4, 5]);
+    assert_eq!(
+        file.dataset("e").unwrap().read::<i32>().unwrap(),
+        vec![4, 5]
+    );
 }
 
 #[test]
@@ -454,7 +460,7 @@ fn open_rw_edits_a_persisting_fsm_file_and_keeps_its_strategy() {
     // performs writes a change.
     file.root()
         .create_dataset("second", |b| {
-            b.with_u64_data(&[10, 11]);
+            b.with_data::<u64>(&[10, 11]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -462,11 +468,11 @@ fn open_rw_edits_a_persisting_fsm_file_and_keeps_its_strategy() {
 
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("samples").unwrap().read_u64().unwrap(),
+        reopened.dataset("samples").unwrap().read::<u64>().unwrap(),
         vec![0, 1, 2, 3, 4, 5, 6, 7]
     );
     assert_eq!(
-        reopened.dataset("second").unwrap().read_u64().unwrap(),
+        reopened.dataset("second").unwrap().read::<u64>().unwrap(),
         vec![10, 11]
     );
     assert_eq!(
@@ -500,7 +506,7 @@ fn create_with_options_of_a_persisting_fsm_file_appends_and_reopens() {
 
     file.root()
         .create_dataset("samples", |b| {
-            b.with_u64_data(&[0u64; 256])
+            b.with_data::<u64>(&[0u64; 256])
                 .with_shape(&[256])
                 .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[256]);
@@ -518,7 +524,7 @@ fn create_with_options_of_a_persisting_fsm_file_appends_and_reopens() {
 
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("samples").unwrap().read_u64().unwrap(),
+        reopened.dataset("samples").unwrap().read::<u64>().unwrap(),
         core::iter::repeat_n(0u64, 256)
             .chain(batch.iter().copied().cycle().take(64 * 256))
             .collect::<Vec<_>>()

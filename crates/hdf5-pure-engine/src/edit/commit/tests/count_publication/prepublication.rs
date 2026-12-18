@@ -122,7 +122,7 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure
         disk_log::start();
         file.root()
             .create_dataset("unavailable", |builder| {
-                builder.with_i32_data(&[1]);
+                builder.with_data::<i32>(&[1]);
             })
             .unwrap();
         assert!(file.has_staged_edits());
@@ -152,11 +152,17 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure
         );
         assert_eq!(file.root().named_datatype_references("type").unwrap(), 3);
         assert_eq!(
-            file.dataset("dead").unwrap().read_i32().unwrap(),
+            file.dataset("dead").unwrap().read::<i32>().unwrap(),
             [7; 1_024]
         );
-        assert_eq!(file.dataset("source").unwrap().read_f64().unwrap(), [17.0]);
-        assert_eq!(file.dataset("value").unwrap().read_f64().unwrap(), [31.0]);
+        assert_eq!(
+            file.dataset("source").unwrap().read::<f64>().unwrap(),
+            [17.0]
+        );
+        assert_eq!(
+            file.dataset("value").unwrap().read::<f64>().unwrap(),
+            [31.0]
+        );
         file.close().unwrap();
     } else {
         assert_eq!(&after[..before.len()], before);

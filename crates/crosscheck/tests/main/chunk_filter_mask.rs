@@ -79,7 +79,7 @@ fn a_c_written_partial_edge_chunk_reports_a_bypassed_pipeline_with_a_zero_mask()
             .collect::<Vec<_>>(),
         [FilterDisposition::PipelineBypassed; 2]
     );
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
 }
 
 fn assert_masks(path: &Path, mask: u32, uninterpreted: u32) {

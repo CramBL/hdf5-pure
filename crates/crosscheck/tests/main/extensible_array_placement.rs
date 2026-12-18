@@ -137,7 +137,7 @@ fn native_reads_and_mutates_independently_placed_extensible_array_allocations(
     drop(dataset);
     native.close().unwrap();
     let pure = File::open(&path).unwrap();
-    assert_eq!(pure.dataset("d").unwrap().read_i32().unwrap(), expected);
+    assert_eq!(pure.dataset("d").unwrap().read::<i32>().unwrap(), expected);
     pure.close().unwrap();
     if widths.offsets == OffsetWidth::Eight && (userblock == 0 || dense) {
         let pure = File::open_rw(&path).unwrap();

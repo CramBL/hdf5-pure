@@ -50,7 +50,7 @@ impl Mcos {
         let cells = mcos.dereference().map_err(MatError::Hdf5)?;
 
         let blob = match cells.first() {
-            Some(Object::Dataset(ds)) => ds.read_u8().map_err(MatError::Hdf5)?,
+            Some(Object::Dataset(ds)) => ds.read::<u8>().map_err(MatError::Hdf5)?,
             Some(Object::Group(_)) => {
                 return Err(MatError::Custom(String::from(
                     "#subsystem#/MCOS cell 0 is a group; expected the FileWrapper metadata blob",
@@ -190,7 +190,7 @@ impl Mcos {
     /// payload contains invalid UTF-16 code units, or [`MatError::Custom`] if the opaque metadata,
     /// object table entry, or `saveobj` payload is malformed.
     pub(super) fn decode_string(&self, ds: &Dataset) -> Result<MatValue, MatError> {
-        let metadata = ds.read_u32().map_err(MatError::Hdf5)?;
+        let metadata = ds.read::<u32>().map_err(MatError::Hdf5)?;
         let object_ids = parse_opaque_metadata(&metadata)?.object_ids;
 
         let mut values: Vec<String> = Vec::new();
@@ -234,7 +234,7 @@ impl Mcos {
                         index.0
                     )));
                 }
-                ds.read_u64().map_err(MatError::Hdf5)
+                ds.read::<u64>().map_err(MatError::Hdf5)
             }
             Object::Group(_) => Err(MatError::Custom(format!(
                 "MCOS saveobj heap value {} is a group; expected a dataset",

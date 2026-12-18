@@ -59,7 +59,7 @@ fn native_filtered_heap_storage_stays_unavailable_during_an_unrelated_edit() {
     );
     file.root()
         .create_dataset("probe", |builder| {
-            builder.with_i32_data(&[19; 32]);
+            builder.with_data::<i32>(&[19; 32]);
         })
         .unwrap();
     file.commit().unwrap();

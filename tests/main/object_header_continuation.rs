@@ -23,7 +23,7 @@ fn a_continuation_to_the_undefined_address_is_rejected(#[case] streaming: bool) 
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("d")
-        .with_f64_data(&[1.0])
+        .with_data::<f64>(&[1.0])
         .set_attr(MARKER_ATTRIBUTE, AttrValue::I64(7));
     let mut image = builder.finish().unwrap();
     let marker_at = image

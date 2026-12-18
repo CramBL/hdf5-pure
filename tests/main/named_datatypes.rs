@@ -144,7 +144,7 @@ fn file_builder_counts_committed_datatype_references_from_all_attribute_owners()
         .unwrap();
     builder
         .create_dataset("dataset")
-        .with_u8_data(&[5])
+        .with_data::<u8>(&[5])
         .set_attr_committed("label", value.clone(), "string");
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let root = file.root();
@@ -172,7 +172,9 @@ fn in_place_creation_rejects_committed_datatypes_without_changing_the_file(
     let path = test_util::temp::temp_path("committed.h5");
     let mut builder = FileBuilder::new();
     builder.commit_datatype("integer_type", Datatype::i32());
-    builder.create_dataset("preserved").with_i32_data(&[11, 13]);
+    builder
+        .create_dataset("preserved")
+        .with_data::<i32>(&[11, 13]);
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
     {
@@ -180,7 +182,7 @@ fn in_place_creation_rejects_committed_datatypes_without_changing_the_file(
         let error = file
             .root()
             .create_dataset("created", |builder| {
-                builder.with_i32_data(&[1]);
+                builder.with_data::<i32>(&[1]);
                 configure(builder);
             })
             .unwrap_err();
@@ -200,7 +202,7 @@ fn in_place_creation_rejects_committed_datatypes_without_changing_the_file(
             .unwrap()
             .dataset("preserved")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         [11, 13]
     );

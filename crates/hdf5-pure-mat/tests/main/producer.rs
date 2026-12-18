@@ -125,7 +125,7 @@ fn produced_multiblock_dataset_matches_materialized_bytes_and_reuses_buffer() {
     let file = support::open_verified(produced);
     assert_eq!(support::dataset_class(&file, "samples"), "double");
     assert_eq!(
-        file.dataset("samples").unwrap().read_f64().unwrap(),
+        file.dataset("samples").unwrap().read::<f64>().unwrap(),
         ramp_elements(element_count)
     );
 }
@@ -223,7 +223,10 @@ fn write_blocks_inside_struct_records_field_and_writes_values() {
         vec!["tag", "samples"]
     );
     assert_eq!(
-        file.dataset("payload/samples").unwrap().read_f64().unwrap(),
+        file.dataset("payload/samples")
+            .unwrap()
+            .read::<f64>()
+            .unwrap(),
         ramp_elements(6)
     );
 }
@@ -249,7 +252,7 @@ fn write_blocks_rejects_unlimited_dimension_without_modifying_builder() {
     mb.write_scalar_u8("unlimited", 7).unwrap();
     let file = support::open_verified(mb.finish().unwrap());
     assert_eq!(
-        file.dataset("unlimited").unwrap().read_u8().unwrap(),
+        file.dataset("unlimited").unwrap().read::<u8>().unwrap(),
         vec![7]
     );
 }
@@ -278,7 +281,7 @@ fn write_blocks_rejects_byte_size_overflow_without_modifying_builder() {
     mb.write_scalar_u8("overflow", 9).unwrap();
     let file = support::open_verified(mb.finish().unwrap());
     assert_eq!(
-        file.dataset("overflow").unwrap().read_u8().unwrap(),
+        file.dataset("overflow").unwrap().read::<u8>().unwrap(),
         vec![9]
     );
 }

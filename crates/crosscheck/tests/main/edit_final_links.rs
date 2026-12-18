@@ -53,7 +53,7 @@ fn final_link_commits_reuse_the_original_contiguous_allocation_after_reopen(
     let retained = matches!(removal, Removal::SurvivingAlias);
     assert_extent(&file, &extent, !retained);
     assert_eq!(
-        file.dataset("survivor").unwrap().read_i32().unwrap(),
+        file.dataset("survivor").unwrap().read::<i32>().unwrap(),
         survivor()
     );
     file.close().unwrap();
@@ -63,7 +63,7 @@ fn final_link_commits_reuse_the_original_contiguous_allocation_after_reopen(
     assert_extent(&file, &extent, !retained);
     if retained {
         assert_eq!(
-            file.dataset("outside").unwrap().read_i32().unwrap(),
+            file.dataset("outside").unwrap().read::<i32>().unwrap(),
             source()
         );
         file.root().delete("outside").unwrap();
@@ -81,14 +81,14 @@ fn final_link_commits_reuse_the_original_contiguous_allocation_after_reopen(
     drop(
         file.root()
             .create_dataset("replacement", |dataset| {
-                dataset.with_i32_data(&replacement());
+                dataset.with_data::<i32>(&replacement());
             })
             .unwrap(),
     );
     file.commit().unwrap();
     assert!(!file.has_staged_edits());
     assert_eq!(
-        file.dataset("replacement").unwrap().read_i32().unwrap(),
+        file.dataset("replacement").unwrap().read::<i32>().unwrap(),
         replacement()
     );
     assert!(file.file_size() <= before + GROWTH_ALLOWANCE);
@@ -117,11 +117,11 @@ fn final_link_commits_reuse_the_original_contiguous_allocation_after_reopen(
     let file = session.open(&path);
     assert_extent(&file, &replacement_extent, false);
     assert_eq!(
-        file.dataset("replacement").unwrap().read_i32().unwrap(),
+        file.dataset("replacement").unwrap().read::<i32>().unwrap(),
         replacement()
     );
     assert_eq!(
-        file.dataset("survivor").unwrap().read_i32().unwrap(),
+        file.dataset("survivor").unwrap().read::<i32>().unwrap(),
         survivor()
     );
     file.close().unwrap();
@@ -234,8 +234,14 @@ fn unused_named_datatype_unlinks_retain_storage_and_apply_other_count_updates(
         assert_extent(&file, &(extent.start().get()..extent.end().get()), false);
     }
     assert_eq!(file.root().named_datatype_references("used").unwrap(), 3);
-    assert_eq!(file.dataset("source").unwrap().read_i32().unwrap(), [7, 11]);
-    assert_eq!(file.dataset("copied").unwrap().read_i32().unwrap(), [7, 11]);
+    assert_eq!(
+        file.dataset("source").unwrap().read::<i32>().unwrap(),
+        [7, 11]
+    );
+    assert_eq!(
+        file.dataset("copied").unwrap().read::<i32>().unwrap(),
+        [7, 11]
+    );
     file.close().unwrap();
 }
 
@@ -286,7 +292,7 @@ fn copied_aliases_reclaim_the_complete_independent_payload_after_reopen(#[case] 
     drop(
         file.root()
             .create_dataset("survivor", |dataset| {
-                dataset.with_i32_data(&[41; 1_024]);
+                dataset.with_data::<i32>(&[41; 1_024]);
             })
             .unwrap(),
     );
@@ -314,11 +320,11 @@ fn copied_aliases_reclaim_the_complete_independent_payload_after_reopen(#[case] 
     assert_extent(&file, &extent, true);
     assert_extent(&file, &(original_start..original_start + 4_096), false);
     assert_eq!(
-        file.dataset(source_path).unwrap().read_i32().unwrap(),
+        file.dataset(source_path).unwrap().read::<i32>().unwrap(),
         values
     );
     assert_eq!(
-        file.dataset("survivor").unwrap().read_i32().unwrap(),
+        file.dataset("survivor").unwrap().read::<i32>().unwrap(),
         [41; 1_024]
     );
     file.close().unwrap();
@@ -343,11 +349,11 @@ fn copied_aliases_reclaim_the_complete_independent_payload_after_reopen(#[case] 
     assert_extent(&file, &extent, true);
     assert_extent(&file, &(original_start..original_start + 4_096), false);
     assert_eq!(
-        file.dataset(source_path).unwrap().read_i32().unwrap(),
+        file.dataset(source_path).unwrap().read::<i32>().unwrap(),
         values
     );
     assert_eq!(
-        file.dataset("survivor").unwrap().read_i32().unwrap(),
+        file.dataset("survivor").unwrap().read::<i32>().unwrap(),
         [41; 1_024]
     );
     file.close().unwrap();

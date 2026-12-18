@@ -296,11 +296,14 @@ fn assert_batch_values(file: &File, targets: usize) {
         } else {
             format!("source{index}")
         };
-        assert_eq!(file.dataset(&source).unwrap().read_f64().unwrap(), [17.0]);
+        assert_eq!(
+            file.dataset(&source).unwrap().read::<f64>().unwrap(),
+            [17.0]
+        );
         assert_eq!(
             file.dataset(&format!("copy{index}"))
                 .unwrap()
-                .read_f64()
+                .read::<f64>()
                 .unwrap(),
             [17.0]
         );
@@ -313,5 +316,8 @@ fn assert_batch_values(file: &File, targets: usize) {
     names.sort();
     assert_eq!(names, expected);
     assert!(file.root().named_datatypes().unwrap().is_empty());
-    assert_eq!(file.dataset("value").unwrap().read_f64().unwrap(), [31.0]);
+    assert_eq!(
+        file.dataset("value").unwrap().read::<f64>().unwrap(),
+        [31.0]
+    );
 }

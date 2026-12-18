@@ -62,8 +62,8 @@ fn failed_chunk_reservations_preserve_the_published_tree_and_reusable_space() {
                 .with_threshold(1)
                 .with_page_size(FileSpacePageSize::try_from(512).unwrap()),
         );
-    builder.create_dataset("hole").with_u8_data(&[7; 1_024]);
-    builder.create_dataset("kept").with_u8_data(&[11, 13]);
+    builder.create_dataset("hole").with_data::<u8>(&[7; 1_024]);
+    builder.create_dataset("kept").with_data::<u8>(&[11, 13]);
     builder.write(&path).unwrap();
     let file = File::open_rw_with_options(
         &path,
@@ -94,7 +94,9 @@ fn failed_chunk_reservations_preserve_the_published_tree_and_reusable_space() {
 
     file.root()
         .create_dataset("too_large", |dataset| {
-            dataset.with_u8_data(&vec![17; 65_536]).with_chunks(&[512]);
+            dataset
+                .with_data::<u8>(&vec![17; 65_536])
+                .with_chunks(&[512]);
         })
         .unwrap();
     disk_log::start();
@@ -119,11 +121,14 @@ fn failed_chunk_reservations_preserve_the_published_tree_and_reusable_space() {
     assert_eq!(file.reusable_free_sections().unwrap(), free);
     assert!(!file.has_staged_edits());
     assert_eq!(file.root().datasets().unwrap(), ["kept"]);
-    assert_eq!(file.dataset("kept").unwrap().read_u8().unwrap(), [11, 13]);
+    assert_eq!(
+        file.dataset("kept").unwrap().read::<u8>().unwrap(),
+        [11, 13]
+    );
 
     file.root()
         .create_dataset("fit", |dataset| {
-            dataset.with_u8_data(&[19; 512]).with_chunks(&[512]);
+            dataset.with_data::<u8>(&[19; 512]).with_chunks(&[512]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -136,8 +141,8 @@ fn failed_chunk_reservations_preserve_the_published_tree_and_reusable_space() {
     );
     file.close().unwrap();
     let reopened = File::open(&path).unwrap();
-    let fit = reopened.dataset("fit").unwrap().read_u8().unwrap();
-    let kept = reopened.dataset("kept").unwrap().read_u8().unwrap();
+    let fit = reopened.dataset("fit").unwrap().read::<u8>().unwrap();
+    let kept = reopened.dataset("kept").unwrap().read::<u8>().unwrap();
     assert_eq!(fit, [19; 512]);
     assert_eq!(kept, [11, 13]);
 }
@@ -150,7 +155,7 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
 ) {
     let path = test_util::temp::temp_path("mixed.h5");
     let mut builder = FileBuilder::new();
-    builder.create_dataset("fixed").with_i32_data(&[1, 2, 3]);
+    builder.create_dataset("fixed").with_data::<i32>(&[1, 2, 3]);
     builder
         .create_dataset("strings")
         .with_vlen_strings(&["old", "values"]);
@@ -190,7 +195,7 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
         .stage_dataset_write(&ObjectPathBuf::parse("strings"), strings)
         .unwrap();
     let mut fixed = DatasetBuilder::new("");
-    fixed.with_i32_data(&[11, 22, 33]);
+    fixed.with_data::<i32>(&[11, 22, 33]);
     engine
         .stage_dataset_write(&ObjectPathBuf::parse("fixed"), fixed)
         .unwrap();
@@ -214,7 +219,7 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("fixed").unwrap().read_i32().unwrap(),
+        file.dataset("fixed").unwrap().read::<i32>().unwrap(),
         if published { [11, 22, 33] } else { [1, 2, 3] }
     );
     assert_eq!(
@@ -294,7 +299,7 @@ fn failed_flag_publication_preserves_the_confirmed_context(
             SuperblockStatusFlags::new()
         );
         assert_eq!(
-            file.dataset("d").unwrap().read_i32().unwrap(),
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
             vec![0, 1, 2, 3, 5, 6, 7, 8]
         );
     } else {
@@ -353,7 +358,7 @@ fn publication_encodes_the_physical_root_once(
     assert_eq!(file.superblock().root_group_address(), stored_root);
     assert_eq!(file.superblock().eof_address().get(), eof);
     assert_eq!(
-        file.dataset("values").unwrap().read_f64().unwrap(),
+        file.dataset("values").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5, 3.5, 4.5]
     );
     drop(file);
@@ -407,7 +412,7 @@ fn context_tracks_root_publication_and_ordered_append(
     engine.set_sync_policy(sync);
     let old_root = engine.context.superblock().root_group_address();
     let mut added = DatasetBuilder::new("added");
-    added.with_u8_data(&[9]);
+    added.with_data::<u8>(&[9]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("added"), added)
         .unwrap();
@@ -447,7 +452,7 @@ fn context_tracks_root_publication_and_ordered_append(
     drop(engine);
     let file = crate::reader::File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![0, 1, 2, 3, 5, 6, 7, 8]
     );
 }
@@ -528,13 +533,13 @@ fn a_failed_commit_that_reused_free_space_leaves_the_file_intact() {
     let victim: Vec<f64> = (0..4096).map(|i| (i % 13) as f64).collect();
     let ceiling: Vec<i32> = (0..500).collect();
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.create_dataset("victim")
-        .with_f64_data(&victim)
+        .with_data::<f64>(&victim)
         .with_shape(&[4096])
         .with_chunks(&[512]);
     b.create_dataset("ceiling")
-        .with_i32_data(&ceiling)
+        .with_data::<i32>(&ceiling)
         .with_shape(&[500]);
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
@@ -556,7 +561,7 @@ fn a_failed_commit_that_reused_free_space_leaves_the_file_intact() {
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     let mut db = crate::type_builders::DatasetBuilder::new("fresh");
-    db.with_f64_data(&vec![7.5f64; 4096])
+    db.with_data::<f64>(&vec![7.5f64; 4096])
         .with_shape(&[4096])
         .with_chunks(&[512]);
     s.stage_created_dataset(&ObjectPathBuf::parse("/fresh"), db)
@@ -575,10 +580,13 @@ fn a_failed_commit_that_reused_free_space_leaves_the_file_intact() {
     let f = crate::reader::File::open(&path).unwrap();
     assert_eq!(f.file_size(), len_before);
     assert_eq!(
-        f.dataset("keep").unwrap().read_i32().unwrap(),
+        f.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
-    assert_eq!(f.dataset("ceiling").unwrap().read_i32().unwrap(), ceiling);
+    assert_eq!(
+        f.dataset("ceiling").unwrap().read::<i32>().unwrap(),
+        ceiling
+    );
     let error = f.dataset("victim").unwrap_err();
     let Error::Format(FormatError::PathNotFound(path)) = error else {
         panic!("expected PathNotFound, got {error:?}");
@@ -598,7 +606,7 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("inplace_partial.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("nums").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("nums").with_data::<i32>(&[1, 2, 3]);
     b.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
@@ -615,13 +623,13 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_i32_data(&[9, 9, 9]);
+        db.with_data::<i32>(&[9, 9, 9]);
         db
     })
     .unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_i32_data(&[42]);
+        db.with_data::<i32>(&[42]);
         db
     })
     .unwrap();
@@ -635,7 +643,7 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
     s.context.adopt(proposed).unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/later"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_i32_data(&[7]);
+        db.with_data::<i32>(&[7]);
         db
     })
     .unwrap();
@@ -645,7 +653,7 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
 
     let f = crate::reader::File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("nums").unwrap().read_i32().unwrap(),
+        f.dataset("nums").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3],
         "the refused batch's value overwrite is in the file"
     );
@@ -654,7 +662,7 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
         panic!("expected PathNotFound, got {error:?}");
     };
     assert_eq!(path, "extra");
-    assert_eq!(f.dataset("later").unwrap().read_i32().unwrap(), vec![7]);
+    assert_eq!(f.dataset("later").unwrap().read::<i32>().unwrap(), vec![7]);
 }
 
 #[test]
@@ -664,8 +672,8 @@ fn failed_fast_path_commit_reports_partial_rollback() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("inplace_fast_path_torn.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("kept").with_i32_data(&[1, 2, 3]);
-    b.create_dataset("victim").with_i32_data(&[4, 5, 6]);
+    b.create_dataset("kept").with_data::<i32>(&[1, 2, 3]);
+    b.create_dataset("victim").with_data::<i32>(&[4, 5, 6]);
     b.write(&path).unwrap();
     let victim_block = {
         let f = crate::reader::File::open(&path).unwrap();
@@ -682,7 +690,7 @@ fn failed_fast_path_commit_reports_partial_rollback() {
     for (name, data) in [("/kept", [9, 9, 9]), ("/victim", [8, 8, 8])] {
         s.stage_dataset_write(&ObjectPathBuf::parse(name), {
             let mut db = crate::type_builders::DatasetBuilder::new("");
-            db.with_i32_data(&data);
+            db.with_data::<i32>(&data);
             db
         })
         .unwrap();
@@ -697,12 +705,12 @@ fn failed_fast_path_commit_reports_partial_rollback() {
 
     let f = crate::reader::File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("kept").unwrap().read_i32().unwrap(),
+        f.dataset("kept").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3],
         "the overwrite the rollback could reach is put back"
     );
     assert_eq!(
-        f.dataset("victim").unwrap().read_i32().unwrap(),
+        f.dataset("victim").unwrap().read::<i32>().unwrap(),
         vec![8, 8, 8],
         "the overwrite it could not reach is the value the error is about"
     );
@@ -715,7 +723,7 @@ fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("inplace_after_repoint.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("nums").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("nums").with_data::<i32>(&[1, 2, 3]);
     b.create_dataset("refs").with_path_references(&[""]);
     b.write(&path).unwrap();
 
@@ -733,13 +741,13 @@ fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
     let mut s = WriteEngine::open_torn_writes(&path, refs_block).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_i32_data(&[9, 9, 9]);
+        db.with_data::<i32>(&[9, 9, 9]);
         db
     })
     .unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_i32_data(&[42]);
+        db.with_data::<i32>(&[42]);
         db
     })
     .unwrap();
@@ -752,11 +760,11 @@ fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
 
     let f = crate::reader::File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("nums").unwrap().read_i32().unwrap(),
+        f.dataset("nums").unwrap().read::<i32>().unwrap(),
         vec![9, 9, 9],
         "the published overwrite must not be rolled back under it"
     );
-    assert_eq!(f.dataset("extra").unwrap().read_i32().unwrap(), vec![42]);
+    assert_eq!(f.dataset("extra").unwrap().read::<i32>().unwrap(), vec![42]);
 }
 
 #[test]
@@ -766,7 +774,7 @@ fn open_rejection_precedes_image_construction() {
     let dir = tempfile::tempdir().unwrap();
     let flagged = dir.path().join("flagged.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     b.write(&flagged).unwrap();
     let ancient = dir.path().join("ancient.h5");
     std::fs::copy(&flagged, &ancient).unwrap();
@@ -820,7 +828,7 @@ fn a_stale_consistency_flag_is_rejected_then_cleared_by_a_commit() {
     let path = dir.path().join("stale_flag.h5");
 
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
     {
         let mut data = std::fs::read(&path).unwrap();
@@ -886,7 +894,7 @@ fn a_stale_consistency_flag_is_rejected_then_cleared_by_a_commit() {
         let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled)
             .expect("the gate skips a v2 superblock, so this opens");
         let mut b = DatasetBuilder::new("e");
-        b.with_i32_data(&[4, 5]);
+        b.with_data::<i32>(&[4, 5]);
         s.stage_created_dataset(&ObjectPathBuf::parse("e"), b)
             .unwrap();
         s.commit().unwrap();
@@ -910,7 +918,7 @@ fn bounded_persist_append_without_finalize_is_readable() {
     let mut b = crate::writer::FileBuilder::new();
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.create_dataset("d")
-        .with_i32_data(&(0..6).collect::<Vec<i32>>())
+        .with_data::<i32>(&(0..6).collect::<Vec<i32>>())
         .with_shape(&[6])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
@@ -920,7 +928,7 @@ fn bounded_persist_append_without_finalize_is_readable() {
         assert!(engine.persist.is_some(), "persist state is armed at open");
         let addr = common::dataset_addr(&engine);
         let mut ab = AppendBuilder::new();
-        ab.append_i32(&(6..20).collect::<Vec<_>>());
+        ab.append::<i32>(&(6..20).collect::<Vec<_>>());
         engine
             .append_inplace_gathered(
                 AppendTarget::Header(ObjectId::new(PhysicalAddress::new(addr))),
@@ -932,7 +940,7 @@ fn bounded_persist_append_without_finalize_is_readable() {
         .unwrap()
         .dataset("d")
         .unwrap()
-        .read_i32()
+        .read::<i32>()
         .unwrap();
     assert_eq!(got, (0..20).collect::<Vec<_>>());
 }
@@ -949,7 +957,7 @@ fn bounded_paged_reopen_after_publication_stays_aligned_and_readable() {
             .with_page_size(FileSpacePageSize::DEFAULT),
     );
     b.create_dataset("d")
-        .with_i32_data(&(0..64).collect::<Vec<i32>>())
+        .with_data::<i32>(&(0..64).collect::<Vec<i32>>())
         .with_shape(&[64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[64]);
@@ -958,7 +966,7 @@ fn bounded_paged_reopen_after_publication_stays_aligned_and_readable() {
         let mut engine = common::open_bounded_session(&p);
         let addr = common::dataset_addr(&engine);
         let mut ab = AppendBuilder::new();
-        ab.append_i32(&(64..2000).collect::<Vec<_>>());
+        ab.append::<i32>(&(64..2000).collect::<Vec<_>>());
         engine
             .append_inplace_gathered(
                 AppendTarget::Header(ObjectId::new(PhysicalAddress::new(addr))),
@@ -975,7 +983,7 @@ fn bounded_paged_reopen_after_publication_stays_aligned_and_readable() {
         let mut engine = common::open_bounded_session(&p);
         let addr = common::dataset_addr(&engine);
         let mut ab = AppendBuilder::new();
-        ab.append_i32(&(2000..2500).collect::<Vec<_>>());
+        ab.append::<i32>(&(2000..2500).collect::<Vec<_>>());
         engine
             .append_inplace_gathered(
                 AppendTarget::Header(ObjectId::new(PhysicalAddress::new(addr))),
@@ -994,7 +1002,7 @@ fn bounded_paged_reopen_after_publication_stays_aligned_and_readable() {
         .unwrap()
         .dataset("d")
         .unwrap()
-        .read_i32()
+        .read::<i32>()
         .unwrap();
     assert_eq!(got, (0..2500).collect::<Vec<_>>());
 }
@@ -1079,7 +1087,7 @@ fn a_status_flag_write_leaves_a_userblock_files_root_alone() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(4096).unwrap());
     b.create_dataset("d")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_shape(&[4]);
     b.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
@@ -1108,7 +1116,7 @@ fn a_status_flag_write_leaves_a_userblock_files_root_alone() {
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![1, 2, 3, 4],
         "and the file must still read"
@@ -1141,7 +1149,7 @@ fn a_page_buffered_session_flushes_when_it_exceeds_its_budget() {
             .unwrap()
             .dataset("t0")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap()
             .len(),
         256 + (1 << 20),
@@ -1167,7 +1175,7 @@ fn page_buffer_budget_controls_writes_within_publication_batches(
         );
         for t in 0..tables {
             b.create_dataset(&std::format!("t{t}"))
-                .with_i32_data(&(0..256).collect::<Vec<_>>())
+                .with_data::<i32>(&(0..256).collect::<Vec<_>>())
                 .with_shape(&[256])
                 .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[64]);
@@ -1219,7 +1227,7 @@ fn page_buffer_budget_controls_writes_within_publication_batches(
             assert_eq!(
                 file.dataset(&std::format!("t{table}"))
                     .unwrap()
-                    .read_i32()
+                    .read::<i32>()
                     .unwrap(),
                 expected
             );
@@ -1261,7 +1269,7 @@ fn a_page_buffer_marks_a_userblock_file_without_repointing_its_root(
         );
     }
     b.create_dataset("t0")
-        .with_i32_data(&(0..256).collect::<Vec<_>>())
+        .with_data::<i32>(&(0..256).collect::<Vec<_>>())
         .with_shape(&[256]);
     b.write(&path).unwrap();
     let userblock_before = std::fs::read(&path).unwrap()[..4096].to_vec();
@@ -1283,7 +1291,7 @@ fn a_page_buffer_marks_a_userblock_file_without_repointing_its_root(
     );
     for t in 0..3 {
         let mut db = crate::type_builders::DatasetBuilder::new(&std::format!("n{t}"));
-        db.with_f64_data(&[2.5f64; 32]).with_shape(&[32]);
+        db.with_data::<f64>(&[2.5f64; 32]).with_shape(&[32]);
         s.stage_created_dataset(&ObjectPathBuf::parse(&std::format!("/n{t}")), db)
             .unwrap();
     }
@@ -1299,7 +1307,7 @@ fn a_page_buffer_marks_a_userblock_file_without_repointing_its_root(
     );
     let f = crate::reader::File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("t0").unwrap().read_i32().unwrap(),
+        f.dataset("t0").unwrap().read::<i32>().unwrap(),
         (0..256).collect::<Vec<_>>(),
         "the commit must have left the original dataset alone"
     );
@@ -1307,7 +1315,7 @@ fn a_page_buffer_marks_a_userblock_file_without_repointing_its_root(
         assert_eq!(
             f.dataset(&std::format!("n{t}"))
                 .unwrap()
-                .read_f64()
+                .read::<f64>()
                 .unwrap(),
             vec![2.5f64; 32],
             "n{t}: the committed dataset must read back"
@@ -1370,7 +1378,7 @@ fn a_page_buffer_below_the_gather_budget_writes_the_same_file() {
         .unwrap();
         file.root()
             .create_dataset("d", |b| {
-                b.with_i32_data(&(0..64).collect::<Vec<i32>>())
+                b.with_data::<i32>(&(0..64).collect::<Vec<i32>>())
                     .with_shape(&[64])
                     .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[64]);
@@ -1383,7 +1391,7 @@ fn a_page_buffer_below_the_gather_budget_writes_the_same_file() {
         }
         file.root()
             .create_dataset("added", |b| {
-                b.with_f64_data(&[2.5f64; 32]).with_shape(&[32]);
+                b.with_data::<f64>(&[2.5f64; 32]).with_shape(&[32]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -1391,11 +1399,11 @@ fn a_page_buffer_below_the_gather_budget_writes_the_same_file() {
 
         let reopened = crate::reader::File::open(path).unwrap();
         assert_eq!(
-            reopened.dataset("added").unwrap().read_f64().unwrap(),
+            reopened.dataset("added").unwrap().read::<f64>().unwrap(),
             vec![2.5f64; 32],
             "the dataset committed through the buffer must read back"
         );
-        reopened.dataset("d").unwrap().read_i32().unwrap()
+        reopened.dataset("d").unwrap().read::<i32>().unwrap()
     };
 
     let small = dir.path().join("small_budget.h5");
@@ -1434,7 +1442,7 @@ fn a_barrier_orders_the_publish_point_last_under_every_policy() {
         s.set_sync_policy(policy);
 
         let mut db = crate::type_builders::DatasetBuilder::new("added");
-        db.with_f64_data(&[2.5f64; 64]).with_shape(&[64]);
+        db.with_data::<f64>(&[2.5f64; 64]).with_shape(&[64]);
         s.stage_created_dataset(&ObjectPathBuf::parse("/added"), db)
             .unwrap();
         disk_log::start_write_ranges(0);
@@ -1494,7 +1502,7 @@ fn a_page_buffer_changes_no_byte_through_the_bounded_backing() {
             }
             for t in 0..4 {
                 root.create_dataset(&std::format!("n{t}"), |b| {
-                    b.with_f64_data(&[2.5f64; 32]).with_shape(&[32]);
+                    b.with_data::<f64>(&[2.5f64; 32]).with_shape(&[32]);
                 })
                 .unwrap();
             }
@@ -1537,7 +1545,7 @@ fn a_finished_operation_has_nothing_left_to_write() {
     );
 
     let mut db = crate::type_builders::DatasetBuilder::new("added");
-    db.with_f64_data(&[1.5f64; 8]).with_shape(&[8]);
+    db.with_data::<f64>(&[1.5f64; 8]).with_shape(&[8]);
     s.stage_created_dataset(&ObjectPathBuf::parse("/added"), db)
         .unwrap();
     disk_log::start_write_ranges(0);
@@ -1554,9 +1562,9 @@ fn a_finished_operation_has_nothing_left_to_write() {
     );
     drop(s);
     let f = crate::reader::File::open(&path).unwrap();
-    assert_eq!(f.dataset("t0").unwrap().read_i32().unwrap().len(), 320);
+    assert_eq!(f.dataset("t0").unwrap().read::<i32>().unwrap().len(), 320);
     assert_eq!(
-        f.dataset("added").unwrap().read_f64().unwrap(),
+        f.dataset("added").unwrap().read::<f64>().unwrap(),
         vec![1.5f64; 8]
     );
 }
@@ -1570,7 +1578,7 @@ fn finalize_persist_has_nothing_left_to_write() {
     let mut b = FileBuilder::new();
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.create_dataset("t0")
-        .with_i32_data(&(0..256).collect::<Vec<_>>())
+        .with_data::<i32>(&(0..256).collect::<Vec<_>>())
         .with_shape(&[256])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[64]);
@@ -1628,7 +1636,7 @@ fn swmr_issues_payload_before_the_eof_that_covers_it() {
     let reader = File::open_swmr(&path).unwrap();
     let dataset = reader.dataset("t0").unwrap();
     let expected: Vec<i32> = (0..256).chain(values).collect();
-    assert_eq!(dataset.read_i32().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
     let chunks = dataset.chunks().unwrap();
     let appended = chunks.last().unwrap();
     assert_eq!(appended.offset(), [256]);
@@ -1694,7 +1702,7 @@ fn swmr_issues_payload_before_the_eof_that_covers_it() {
 
     let reader = File::open_swmr(&path).unwrap();
     assert_eq!(
-        reader.dataset("t0").unwrap().read_i32().unwrap(),
+        reader.dataset("t0").unwrap().read::<i32>().unwrap(),
         (0..256).collect::<Vec<i32>>()
     );
     reader.close().unwrap();
@@ -1702,7 +1710,7 @@ fn swmr_issues_payload_before_the_eof_that_covers_it() {
     File::clear_status_flags(&path).unwrap();
     let reader = File::open(&path).unwrap();
     assert_eq!(
-        reader.dataset("t0").unwrap().read_i32().unwrap(),
+        reader.dataset("t0").unwrap().read::<i32>().unwrap(),
         (0..256).collect::<Vec<i32>>()
     );
     reader.close().unwrap();
@@ -1720,7 +1728,7 @@ fn sync_policy_governs_every_barrier() {
         let path = dir.path().join(name);
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..8).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..8).collect::<Vec<_>>())
             .with_shape(&[8])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
@@ -1731,13 +1739,13 @@ fn sync_policy_governs_every_barrier() {
         s.append_inplace_i32("d", &[8, 9, 10, 11]).unwrap();
         let after_append = syncs.load(Ordering::Relaxed);
         let mut db = crate::type_builders::DatasetBuilder::new("added");
-        db.with_f64_data(&[2.5f64; 8]).with_shape(&[8]);
+        db.with_data::<f64>(&[2.5f64; 8]).with_shape(&[8]);
         s.stage_created_dataset(&ObjectPathBuf::parse("/added"), db)
             .unwrap();
         s.commit().unwrap();
         let after_commit = syncs.load(Ordering::Relaxed);
         let mut ow = crate::type_builders::DatasetBuilder::new("added");
-        ow.with_f64_data(&[4.5f64; 8]).with_shape(&[8]);
+        ow.with_data::<f64>(&[4.5f64; 8]).with_shape(&[8]);
         s.stage_dataset_write(&ObjectPathBuf::parse("/added"), ow)
             .unwrap();
         s.commit().unwrap();
@@ -1751,7 +1759,7 @@ fn sync_policy_governs_every_barrier() {
         drop(s);
         let f = crate::reader::File::open(&path).unwrap();
         assert_eq!(
-            f.dataset("d").unwrap().read_i32().unwrap(),
+            f.dataset("d").unwrap().read::<i32>().unwrap(),
             (0..12).collect::<Vec<_>>(),
             "the append must land under {policy:?}"
         );
@@ -1811,12 +1819,12 @@ fn sync_policy_governs_the_persisting_and_flag_barriers() {
         let path = dir.path().join(name);
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&(0..8).collect::<Vec<_>>())
+            .with_data::<i32>(&(0..8).collect::<Vec<_>>())
             .with_shape(&[8])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
         b.create_dataset("victim")
-            .with_f64_data(&[1.5f64; 64])
+            .with_data::<f64>(&[1.5f64; 64])
             .with_shape(&[64]);
         b.with_file_space_settings(file_space::build_settings(strategy, |managed| {
             managed
@@ -1863,7 +1871,7 @@ fn sync_policy_governs_the_persisting_and_flag_barriers() {
         };
         assert_eq!(path, "victim");
         assert_eq!(
-            f.dataset("d").unwrap().read_i32().unwrap(),
+            f.dataset("d").unwrap().read::<i32>().unwrap(),
             (0..14).collect::<Vec<_>>(),
             "and so must the append under {policy:?}"
         );
@@ -1907,18 +1915,18 @@ fn a_commit_whose_publish_write_fails_rolls_nothing_back() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("torn_publish.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("nums").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("nums").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
     let mut s = WriteEngine::open_torn_writes(&path, 0..48).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_i32_data(&[9, 9, 9]);
+        db.with_data::<i32>(&[9, 9, 9]);
         db
     })
     .unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_i32_data(&[42]);
+        db.with_data::<i32>(&[42]);
         db
     })
     .unwrap();
@@ -1927,12 +1935,12 @@ fn a_commit_whose_publish_write_fails_rolls_nothing_back() {
 
     let f = crate::reader::File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("extra").unwrap().read_i32().unwrap(),
+        f.dataset("extra").unwrap().read::<i32>().unwrap(),
         vec![42],
         "the publish landed despite reporting failure, so this commit is live"
     );
     assert_eq!(
-        f.dataset("nums").unwrap().read_i32().unwrap(),
+        f.dataset("nums").unwrap().read::<i32>().unwrap(),
         vec![9, 9, 9],
         "a rollback under a commit that did publish would tear it"
     );
@@ -1976,7 +1984,7 @@ fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
         .collect();
     let mut b = FileBuilder::new();
     b.create_dataset("grid")
-        .with_i32_data(&original)
+        .with_data::<i32>(&original)
         .with_shape(&[4096])
         .with_chunks(&[512])
         .with_deflate(DeflateLevel::Six);
@@ -1994,13 +2002,13 @@ fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/grid"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_i32_data(&vec![0i32; 4096]);
+        db.with_data::<i32>(&vec![0i32; 4096]);
         db
     })
     .unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_i32_data(&[42]);
+        db.with_data::<i32>(&[42]);
         db
     })
     .unwrap();
@@ -2012,7 +2020,7 @@ fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
 
     let f = crate::reader::File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("grid").unwrap().read_i32().unwrap(),
+        f.dataset("grid").unwrap().read::<i32>().unwrap(),
         original,
         "every chunk, and the index sizing them, must read as it did before"
     );
@@ -2025,7 +2033,7 @@ fn a_commit_does_not_replay_a_journal_it_did_not_write() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("stale_journal.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("nums").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("nums").with_data::<i32>(&[1, 2, 3]);
     b.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
@@ -2054,7 +2062,7 @@ fn a_commit_does_not_replay_a_journal_it_did_not_write() {
     s.context.adopt(proposed).unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_i32_data(&[42]);
+        db.with_data::<i32>(&[42]);
         db
     })
     .unwrap();
@@ -2066,7 +2074,7 @@ fn a_commit_does_not_replay_a_journal_it_did_not_write() {
 
     let f = crate::reader::File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("nums").unwrap().read_i32().unwrap(),
+        f.dataset("nums").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3],
         "the commit replayed a journal entry that was not its own"
     );
@@ -2087,7 +2095,7 @@ fn a_rollback_orders_the_values_it_puts_back(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("rollback_syncs.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("nums").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("nums").with_data::<i32>(&[1, 2, 3]);
     b.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
@@ -2105,14 +2113,14 @@ fn a_rollback_orders_the_values_it_puts_back(
     if with_overwrite {
         s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
             let mut db = crate::type_builders::DatasetBuilder::new("");
-            db.with_i32_data(&[9, 9, 9]);
+            db.with_data::<i32>(&[9, 9, 9]);
             db
         })
         .unwrap();
     }
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_i32_data(&[42]);
+        db.with_data::<i32>(&[42]);
         db
     })
     .unwrap();
@@ -2136,7 +2144,7 @@ fn a_bounded_commit_reads_the_value_it_is_replacing() {
     let data: Vec<i32> = (0..250_000).collect();
     let payload = (data.len() * 4) as u64;
     let mut b = FileBuilder::new();
-    b.create_dataset("nums").with_i32_data(&data);
+    b.create_dataset("nums").with_data::<i32>(&data);
     b.write(&p).unwrap();
 
     let read_bytes = Arc::new(AtomicU64::new(0));
@@ -2144,7 +2152,7 @@ fn a_bounded_commit_reads_the_value_it_is_replacing() {
     engine
         .stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
             let mut db = crate::type_builders::DatasetBuilder::new("");
-            db.with_i32_data(&data);
+            db.with_data::<i32>(&data);
             db
         })
         .unwrap();
@@ -2174,7 +2182,7 @@ fn gather_workload(session: &mut WriteEngine) -> (usize, usize) {
     }
     for t in 0..4 {
         let mut db = crate::type_builders::DatasetBuilder::new(&std::format!("n{t}"));
-        db.with_f64_data(&[2.5f64; 32]).with_shape(&[32]);
+        db.with_data::<f64>(&[2.5f64; 32]).with_shape(&[32]);
         session
             .stage_created_dataset(&ObjectPathBuf::parse(&std::format!("/n{t}")), db)
             .unwrap();

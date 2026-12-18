@@ -22,16 +22,14 @@ fn main() {
     // A file with a large "scratch" dataset we no longer need, a whole group
     // subtree to drop, and the data we want to keep.
     let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("keep")
-        .with_f64_data(&[1.0, 2.0, 3.0]);
+    builder.create_dataset("keep").with_data(&[1.0, 2.0, 3.0]);
     builder
         .create_dataset("scratch")
-        .with_f64_data(&vec![0.0; 50_000]);
+        .with_data(&vec![0.0; 50_000]);
     let mut aborted = builder.create_group("runs");
     aborted
         .create_dataset("aborted")
-        .with_f64_data(&vec![0.0; 50_000]);
+        .with_data(&vec![0.0; 50_000]);
     builder.add_group(aborted.finish());
     builder.write(&input).expect("write input");
 
@@ -47,7 +45,7 @@ fn main() {
 
     // Surviving data is reproduced exactly; dropped objects are gone.
     let file = File::open(&output).unwrap();
-    let keep = file.dataset("keep").unwrap().read_f64().unwrap();
+    let keep = file.dataset("keep").unwrap().read::<f64>().unwrap();
     println!("kept 'keep' = {keep:?}");
     println!(
         "'scratch' present after repack: {}",

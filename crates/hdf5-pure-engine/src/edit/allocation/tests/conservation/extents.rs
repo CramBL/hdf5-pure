@@ -167,7 +167,7 @@ fn fresh_paged_storage_is_covered_by_eof_before_references(#[case] filtered: boo
             saw_paged = true;
         }
         let file = File::from_bytes(image.clone()).unwrap();
-        let values = file.dataset("d").unwrap().read_i32().unwrap();
+        let values = file.dataset("d").unwrap().read::<i32>().unwrap();
         assert_eq!(
             values,
             (0..values.len())
@@ -184,7 +184,7 @@ fn fresh_paged_storage_is_covered_by_eof_before_references(#[case] filtered: boo
             .unwrap()
             .dataset("d")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         (0..ROUNDS * CHUNK)
             .map(|value| i32::try_from(value).unwrap())
@@ -271,7 +271,7 @@ fn free_storage_controls_include_complete_owned_capacity(#[case] control: Storag
     fs::write(&path, &damaged).unwrap();
     let reader = File::open(&path).unwrap();
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         observation.values
     );
     drop(reader);
@@ -330,14 +330,14 @@ fn complete_page_capacity_requires_both_file_bounds(#[case] boundary: ExtentBoun
                 .unwrap()
                 .dataset("d")
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap();
             assert_eq!(
                 File::from_bytes(damaged.clone())
                     .unwrap()
                     .dataset("d")
                     .unwrap()
-                    .read_i32()
+                    .read::<i32>()
                     .unwrap(),
                 before
             );

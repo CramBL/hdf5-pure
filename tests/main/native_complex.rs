@@ -105,7 +105,7 @@ fn editing_ceilings_preserve_existing_native_complex_content(
     file.root().set_attr("label", AttrValue::I32(10)).unwrap();
     file.root()
         .create_dataset("plain", |builder| {
-            builder.with_i32_data(&[11]);
+            builder.with_data::<i32>(&[11]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -120,7 +120,7 @@ fn editing_ceilings_preserve_existing_native_complex_content(
         &datatype(Component::F32Le, container),
         &Component::F32Le.values(),
     );
-    assert_eq!(file.dataset("plain").unwrap().read_i32().unwrap(), [11]);
+    assert_eq!(file.dataset("plain").unwrap().read::<i32>().unwrap(), [11]);
     file.close().unwrap();
 }
 
@@ -255,19 +255,19 @@ fn native_complex_public_inspection_preserves_type_and_extent(
 fn native_complex_numeric_readers_report_the_complex_class(#[case] component: Component) {
     let file = File::from_bytes(Container::Native.file(component)).unwrap();
     let dataset = file.dataset("values").unwrap();
-    numeric_mismatch(dataset.read_f64().unwrap_err());
-    numeric_mismatch(dataset.read_f32().unwrap_err());
-    numeric_mismatch(dataset.read_i64().unwrap_err());
-    numeric_mismatch(dataset.read_i32().unwrap_err());
-    numeric_mismatch(dataset.read_i16().unwrap_err());
-    numeric_mismatch(dataset.read_i8().unwrap_err());
-    numeric_mismatch(dataset.read_u64().unwrap_err());
-    numeric_mismatch(dataset.read_u32().unwrap_err());
-    numeric_mismatch(dataset.read_u16().unwrap_err());
-    numeric_mismatch(dataset.read_u8().unwrap_err());
     numeric_mismatch(dataset.read::<f64>().unwrap_err());
-    numeric_mismatch(dataset.read_f64_rows(0, 1).unwrap_err());
-    numeric_mismatch(dataset.read_f64_region(&[0], &[1]).unwrap_err());
+    numeric_mismatch(dataset.read::<f32>().unwrap_err());
+    numeric_mismatch(dataset.read::<i64>().unwrap_err());
+    numeric_mismatch(dataset.read::<i32>().unwrap_err());
+    numeric_mismatch(dataset.read::<i16>().unwrap_err());
+    numeric_mismatch(dataset.read::<i8>().unwrap_err());
+    numeric_mismatch(dataset.read::<u64>().unwrap_err());
+    numeric_mismatch(dataset.read::<u32>().unwrap_err());
+    numeric_mismatch(dataset.read::<u16>().unwrap_err());
+    numeric_mismatch(dataset.read::<u8>().unwrap_err());
+    numeric_mismatch(dataset.read::<f64>().unwrap_err());
+    numeric_mismatch(dataset.read_rows::<f64>(0..1).unwrap_err());
+    numeric_mismatch(dataset.read_region::<f64>((0..1,)).unwrap_err());
 }
 
 #[rstest]

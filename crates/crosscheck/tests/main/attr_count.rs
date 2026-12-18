@@ -60,7 +60,9 @@ fn write_compact_attrs(path: &std::path::Path, count: usize) {
         b.set_attr(name, AttrValue::I64(1));
     }
     {
-        let ds = b.create_dataset("values").with_f64_data(&[1.0, 2.0, 3.0]);
+        let ds = b
+            .create_dataset("values")
+            .with_data::<f64>(&[1.0, 2.0, 3.0]);
         for name in &names {
             ds.set_attr(name, AttrValue::I64(2));
         }
@@ -69,7 +71,7 @@ fn write_compact_attrs(path: &std::path::Path, count: usize) {
     for name in &names {
         g.set_attr(name, AttrValue::I64(3));
     }
-    g.create_dataset("inner").with_f64_data(&[1.0]);
+    g.create_dataset("inner").with_data::<f64>(&[1.0]);
     let g = g.finish();
     b.add_group(g);
     b.write(path).unwrap();
@@ -136,7 +138,7 @@ fn c_counts_the_attributes_an_edit_session_added() {
     let path = dir.path().join("edited.h5");
 
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3, 4]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3, 4]);
     let g = b.create_group("g").finish();
     b.add_group(g);
     b.write(&path).unwrap();

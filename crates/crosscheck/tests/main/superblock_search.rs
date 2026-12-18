@@ -61,7 +61,7 @@ fn every_reader_finds_the_superblock_after_a_userblock_libhdf5_wrote(
     assert_eq!(file.superblock().base_address().get(), userblock);
     assert_eq!(file.superblock().eof_address().get(), bytes.len() as u64);
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
 }

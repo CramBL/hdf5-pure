@@ -49,7 +49,7 @@ fn appending_leaves_the_fill_value_in_the_rest_of_the_chunk() {
         f.dataset("col")
             .unwrap()
             .append_staged(|b| {
-                b.append_u32(&[3]);
+                b.append::<u32>(&[3]);
             })
             .unwrap();
         f.commit().unwrap();
@@ -193,7 +193,7 @@ fn overwriting_values_keeps_the_fill_value_in_the_rest_of_the_chunk() {
             .dataset("col")
             .unwrap()
             .write_staged(|b| {
-                b.with_u32_data(&[9u32, 8, 7, 6, 5]);
+                b.with_data::<u32>(&[9u32, 8, 7, 6, 5]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -218,7 +218,7 @@ fn a_dataset_created_in_a_session_pads_with_its_fill_value() {
         session
             .root()
             .create_dataset("col", |b| {
-                b.with_u32_data(&[1u32, 2, 3, 4, 5])
+                b.with_data::<u32>(&[1u32, 2, 3, 4, 5])
                     .with_shape(&[5])
                     .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[4])
@@ -277,7 +277,7 @@ fn c_reads_pure_written_chunk_padding_under_fill_time_never() {
 
     let mut b = FileBuilder::new();
     b.create_dataset("col")
-        .with_u32_data(&data)
+        .with_data::<u32>(&data)
         .with_shape(&[5])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4])
@@ -325,7 +325,7 @@ fn assert_chunks_match_the_c_library(shape: &[usize], chunks: &[usize], fill: u3
     let chunks_u64: Vec<u64> = chunks.iter().map(|&d| d as u64).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("col")
-        .with_u32_data(&data)
+        .with_data::<u32>(&data)
         .with_shape(&shape_u64)
         .with_chunks(&chunks_u64)
         .with_fill_value(fill);

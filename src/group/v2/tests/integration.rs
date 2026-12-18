@@ -52,7 +52,7 @@ fn path_navigation_uses_the_opened_image_context(#[case] source_backed: bool) {
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::MIN);
     let mut group = builder.create_group("group");
-    group.create_dataset("data").with_i32_data(&[1, 2, 3]);
+    group.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
     builder.add_group(group.finish());
     let bytes = builder.finish().unwrap();
     let file = File::from_bytes(bytes.clone()).unwrap();
@@ -356,7 +356,7 @@ fn a_link_target_that_overflows_the_base_address_is_refused() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB).unwrap());
     b.create_dataset("d")
-        .with_i32_data(&[1, 2, 3])
+        .with_data::<i32>(&[1, 2, 3])
         .with_shape(&[3]);
     let mut bytes = b.finish().unwrap();
 

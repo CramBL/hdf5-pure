@@ -1569,7 +1569,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("vacated.h5");
         let mut b = crate::writer::FileBuilder::new();
-        b.create_dataset("d").with_i32_data(&[1, 2, 3]);
+        b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
         b.create_dataset("refs").with_path_references(&["d"]);
         b.write(&path).unwrap();
 

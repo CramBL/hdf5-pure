@@ -39,7 +39,7 @@ fn an_unknown_message_that_must_always_be_understood_is_rejected_as_the_c_librar
     c.close().unwrap();
     let pure = File::open(&path).unwrap();
     assert_eq!(
-        pure.dataset(DATASET_NAME).unwrap().read_i32().unwrap(),
+        pure.dataset(DATASET_NAME).unwrap().read::<i32>().unwrap(),
         DATA
     );
     drop(pure);

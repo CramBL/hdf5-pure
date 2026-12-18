@@ -23,9 +23,9 @@ fn main() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("temperature")
-        .with_f64_data(&[22.5, 23.1, 21.8]);
+        .with_data(&[22.5, 23.1, 21.8]);
     let mut sensors = builder.create_group("sensors");
-    sensors.create_dataset("pressure").with_f32_data(&[101.3]);
+    sensors.create_dataset("pressure").with_data(&[101.3_f32]);
     builder.add_group(sensors.finish());
     builder.write(&path).expect("write initial file");
     let original_len = std::fs::metadata(&path).unwrap().len();
@@ -35,7 +35,7 @@ fn main() {
     let mut lib_builder = FileBuilder::new();
     lib_builder
         .create_dataset("calibration")
-        .with_f64_data(&[0.99, 1.00, 1.01]);
+        .with_data(&[0.99, 1.00, 1.01]);
     lib_builder.write(&lib_path).expect("write library file");
     let library = File::open(&lib_path).expect("open library for reading");
 
@@ -50,7 +50,7 @@ fn main() {
     session
         .root()
         .create_dataset("run2/signal", |b| {
-            b.with_f64_data(&[1.0, 2.0, 3.0]);
+            b.with_data(&[1.0, 2.0, 3.0]);
         })
         .unwrap();
     // A chunked, shuffled, deflate-compressed dataset can be added in place too;
@@ -59,7 +59,7 @@ fn main() {
     session
         .root()
         .create_dataset("run2/waveform", |b| {
-            b.with_f64_data(&waveform)
+            b.with_data(&waveform)
                 .with_chunks(&[512])
                 .with_shuffle()
                 .with_deflate(DeflateLevel::Six);
@@ -71,7 +71,7 @@ fn main() {
         .dataset("temperature")
         .unwrap()
         .write_staged(|b| {
-            b.with_f64_data(&[24.0, 24.4, 23.9]);
+            b.with_data(&[24.0, 24.4, 23.9]);
         })
         .unwrap();
     session.copy("temperature", "temperature_backup").unwrap(); // H5Ocopy (same file)
@@ -85,21 +85,25 @@ fn main() {
 
     // ---- Verify ---------------------------------------------------------
     let file = File::open(&path).expect("reopen");
-    let signal = file.dataset("run2/signal").unwrap().read_f64().unwrap();
-    let waveform_read = file.dataset("run2/waveform").unwrap().read_f64().unwrap();
+    let signal = file.dataset("run2/signal").unwrap().read::<f64>().unwrap();
+    let waveform_read = file
+        .dataset("run2/waveform")
+        .unwrap()
+        .read::<f64>()
+        .unwrap();
     let backup = file
         .dataset("temperature_backup")
         .unwrap()
-        .read_f64()
+        .read::<f64>()
         .unwrap();
     let run2_attrs = file.group("run2").unwrap().attrs().unwrap();
     let calibration = file
         .dataset("run2/calibration")
         .unwrap()
-        .read_f64()
+        .read::<f64>()
         .unwrap();
 
-    let temperature = file.dataset("temperature").unwrap().read_f64().unwrap();
+    let temperature = file.dataset("temperature").unwrap().read::<f64>().unwrap();
 
     println!("added   run2/signal        = {signal:?}");
     println!("overwr. temperature        = {temperature:?}");

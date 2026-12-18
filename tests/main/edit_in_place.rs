@@ -25,7 +25,7 @@ use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
 fn write_starter(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     b.create_dataset("original")
-        .with_f64_data(&[1.0, 2.0, 3.0, 4.0]);
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
     b.write(path).unwrap();
 }
 
@@ -40,7 +40,7 @@ fn add_dataset_preserves_original_and_adds_new() {
         session
             .root()
             .create_dataset("added", |b| {
-                b.with_i32_data(&[10, 20, 30]);
+                b.with_data::<i32>(&[10, 20, 30]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -57,14 +57,14 @@ fn add_dataset_preserves_original_and_adds_new() {
         orig.datatype().unwrap().numeric_kind(),
         Some(NumericKind::F64)
     );
-    assert_eq!(orig.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(orig.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
     // New dataset present and correct.
     let added = file.dataset("added").unwrap();
     assert_eq!(
         added.datatype().unwrap().numeric_kind(),
         Some(NumericKind::I32)
     );
-    assert_eq!(added.read_i32().unwrap(), vec![10, 20, 30]);
+    assert_eq!(added.read::<i32>().unwrap(), vec![10, 20, 30]);
 
     // Root group lists exactly the two datasets.
     let mut names = file.root().datasets().unwrap();
@@ -82,13 +82,13 @@ fn add_multiple_datasets_in_one_commit() {
         session
             .root()
             .create_dataset("a", |b| {
-                b.with_f64_data(&[1.5, 2.5]);
+                b.with_data::<f64>(&[1.5, 2.5]);
             })
             .unwrap();
         session
             .root()
             .create_dataset("b", |b| {
-                b.with_i32_data(&[7, 8, 9]);
+                b.with_data::<i32>(&[7, 8, 9]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -96,15 +96,15 @@ fn add_multiple_datasets_in_one_commit() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("a").unwrap().read_f64().unwrap(),
+        file.dataset("a").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5]
     );
     assert_eq!(
-        file.dataset("b").unwrap().read_i32().unwrap(),
+        file.dataset("b").unwrap().read::<i32>().unwrap(),
         vec![7, 8, 9]
     );
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
 }
@@ -119,24 +119,30 @@ fn successive_commits_accumulate() {
         session
             .root()
             .create_dataset("first", |b| {
-                b.with_i32_data(&[1]);
+                b.with_data::<i32>(&[1]);
             })
             .unwrap();
         session.commit().unwrap();
         session
             .root()
             .create_dataset("second", |b| {
-                b.with_i32_data(&[2]);
+                b.with_data::<i32>(&[2]);
             })
             .unwrap();
         session.commit().unwrap();
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("first").unwrap().read_i32().unwrap(), vec![1]);
-    assert_eq!(file.dataset("second").unwrap().read_i32().unwrap(), vec![2]);
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("first").unwrap().read::<i32>().unwrap(),
+        vec![1]
+    );
+    assert_eq!(
+        file.dataset("second").unwrap().read::<i32>().unwrap(),
+        vec![2]
+    );
+    assert_eq!(
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
 }
@@ -151,7 +157,7 @@ fn add_dataset_with_multidim_shape() {
         session
             .root()
             .create_dataset("matrix", |b| {
-                b.with_f64_data(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+                b.with_data::<f64>(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
                     .with_shape(&[2, 3]);
             })
             .unwrap();
@@ -161,7 +167,7 @@ fn add_dataset_with_multidim_shape() {
     let file = File::open(&path).unwrap();
     let m = file.dataset("matrix").unwrap();
     assert_eq!(m.shape().unwrap(), vec![2, 3]);
-    assert_eq!(m.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+    assert_eq!(m.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
 }
 
 #[test]
@@ -202,7 +208,7 @@ fn create_group_at_root() {
     );
     // Original dataset intact.
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
 }
@@ -219,7 +225,7 @@ fn add_dataset_into_new_nested_group() {
         session
             .root()
             .create_dataset("measurements/run1/signal", |b| {
-                b.with_f64_data(&[10.0, 11.0, 12.0]);
+                b.with_data::<f64>(&[10.0, 11.0, 12.0]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -227,14 +233,14 @@ fn add_dataset_into_new_nested_group() {
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("measurements/run1/signal").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), vec![10.0, 11.0, 12.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![10.0, 11.0, 12.0]);
     // Ancestors and the original survive.
     assert_eq!(
         file.group("measurements").unwrap().groups().unwrap(),
         vec!["run1".to_string()]
     );
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
 }
@@ -250,7 +256,7 @@ fn add_into_existing_group_across_commits() {
         session
             .root()
             .create_dataset("g/a", |b| {
-                b.with_i32_data(&[1, 2]);
+                b.with_data::<i32>(&[1, 2]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -258,15 +264,21 @@ fn add_into_existing_group_across_commits() {
         session
             .root()
             .create_dataset("g/b", |b| {
-                b.with_i32_data(&[3, 4]);
+                b.with_data::<i32>(&[3, 4]);
             })
             .unwrap();
         session.commit().unwrap();
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("g/a").unwrap().read_i32().unwrap(), vec![1, 2]);
-    assert_eq!(file.dataset("g/b").unwrap().read_i32().unwrap(), vec![3, 4]);
+    assert_eq!(
+        file.dataset("g/a").unwrap().read::<i32>().unwrap(),
+        vec![1, 2]
+    );
+    assert_eq!(
+        file.dataset("g/b").unwrap().read::<i32>().unwrap(),
+        vec![3, 4]
+    );
     let mut names = file.group("g").unwrap().datasets().unwrap();
     names.sort();
     assert_eq!(names, vec!["a".to_string(), "b".to_string()]);
@@ -284,21 +296,21 @@ fn add_into_two_sibling_groups_one_commit() {
         session
             .root()
             .create_dataset("x/d", |b| {
-                b.with_i32_data(&[1]);
+                b.with_data::<i32>(&[1]);
             })
             .unwrap();
         session
             .root()
             .create_dataset("y/d", |b| {
-                b.with_i32_data(&[2]);
+                b.with_data::<i32>(&[2]);
             })
             .unwrap();
         session.commit().unwrap();
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("x/d").unwrap().read_i32().unwrap(), vec![1]);
-    assert_eq!(file.dataset("y/d").unwrap().read_i32().unwrap(), vec![2]);
+    assert_eq!(file.dataset("x/d").unwrap().read::<i32>().unwrap(), vec![1]);
+    assert_eq!(file.dataset("y/d").unwrap().read::<i32>().unwrap(), vec![2]);
 }
 
 #[test]
@@ -312,7 +324,7 @@ fn dataset_into_missing_group_is_rejected() {
         session
             .root()
             .create_dataset("nope/d", |b| {
-                b.with_i32_data(&[1]);
+                b.with_data::<i32>(&[1]);
             })
             .unwrap();
         let err = session.commit().unwrap_err();
@@ -338,7 +350,7 @@ fn duplicate_name_is_rejected_without_writing() {
         let err = session
             .root()
             .create_dataset("original", |b| {
-                b.with_i32_data(&[1, 2]);
+                b.with_data::<i32>(&[1, 2]);
             })
             .unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
@@ -358,13 +370,13 @@ fn duplicate_name_is_rejected_without_writing() {
         session
             .root()
             .create_dataset("dup", |b| {
-                b.with_i32_data(&[1]);
+                b.with_data::<i32>(&[1]);
             })
             .unwrap();
         let err = session
             .root()
             .create_dataset("dup", |b| {
-                b.with_f64_data(&[2.0, 3.0]).with_shape(&[2]);
+                b.with_data::<f64>(&[2.0, 3.0]).with_shape(&[2]);
             })
             .unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
@@ -382,7 +394,7 @@ fn duplicate_name_is_rejected_without_writing() {
         session
             .root()
             .create_dataset("mixed", |b| {
-                b.with_i32_data(&[1]);
+                b.with_data::<i32>(&[1]);
             })
             .unwrap();
         let err = session.root().create_group("mixed").unwrap_err();
@@ -397,7 +409,7 @@ fn duplicate_name_is_rejected_without_writing() {
         let err = session
             .root()
             .create_dataset("mixed", |b| {
-                b.with_i32_data(&[1]);
+                b.with_data::<i32>(&[1]);
             })
             .unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
@@ -420,13 +432,13 @@ fn refused_duplicate_leaves_the_first_creation_standing() {
     let first = session
         .root()
         .create_dataset("dup", |b| {
-            b.with_i32_data(&[1, 2, 3]);
+            b.with_data::<i32>(&[1, 2, 3]);
         })
         .unwrap();
     let err = session
         .root()
         .create_dataset("dup", |b| {
-            b.with_f64_data(&[4.0, 5.0]).with_shape(&[2]);
+            b.with_data::<f64>(&[4.0, 5.0]).with_shape(&[2]);
         })
         .unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
@@ -441,14 +453,14 @@ fn refused_duplicate_leaves_the_first_creation_standing() {
         Some(NumericKind::I32)
     );
     session.commit().unwrap();
-    assert_eq!(first.read_i32().unwrap(), vec![1, 2, 3]);
+    assert_eq!(first.read::<i32>().unwrap(), vec![1, 2, 3]);
     // Windows refuses a second open while the session still holds its lock.
     drop(first);
     drop(session);
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("dup").unwrap().read_i32().unwrap(),
+        file.dataset("dup").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
 }
@@ -465,14 +477,14 @@ fn withdrawing_a_staged_creation_frees_its_name_again() {
     session
         .root()
         .create_dataset("swap", |b| {
-            b.with_i32_data(&[1, 2, 3]);
+            b.with_data::<i32>(&[1, 2, 3]);
         })
         .unwrap();
     session.root().delete("swap").unwrap();
     let second = session
         .root()
         .create_dataset("swap", |b| {
-            b.with_f64_data(&[4.0, 5.0]).with_shape(&[2]);
+            b.with_data::<f64>(&[4.0, 5.0]).with_shape(&[2]);
         })
         .unwrap();
     assert_eq!(second.shape().unwrap(), vec![2]);
@@ -483,7 +495,7 @@ fn withdrawing_a_staged_creation_frees_its_name_again() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("swap").unwrap().read_f64().unwrap(),
+        file.dataset("swap").unwrap().read::<f64>().unwrap(),
         vec![4.0, 5.0]
     );
 }
@@ -503,7 +515,7 @@ fn restaging_a_group_addresses_the_same_group() {
     again.set_attr("also", AttrValue::I64(2)).unwrap();
     again
         .create_dataset("inner", |b| {
-            b.with_i32_data(&[7]);
+            b.with_data::<i32>(&[7]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -517,7 +529,7 @@ fn restaging_a_group_addresses_the_same_group() {
     assert_eq!(attrs.get("from"), Some(&AttrValue::I64(1)));
     assert_eq!(attrs.get("also"), Some(&AttrValue::I64(2)));
     assert_eq!(
-        file.dataset("g/inner").unwrap().read_i32().unwrap(),
+        file.dataset("g/inner").unwrap().read::<i32>().unwrap(),
         vec![7]
     );
 }
@@ -526,8 +538,8 @@ fn restaging_a_group_addresses_the_same_group() {
 fn delete_dataset_from_root() {
     let path = temp::temp_path("hdf5_pure_edit_del_root.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
-    b.create_dataset("remove").with_i32_data(&[9, 9]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
+    b.create_dataset("remove").with_data::<i32>(&[9, 9]);
     b.write(&path).unwrap();
 
     {
@@ -539,7 +551,7 @@ fn delete_dataset_from_root() {
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     test_util_hdf5::assertion::path_not_found(file.dataset("remove").unwrap_err(), "remove");
@@ -555,13 +567,13 @@ fn delete_nested_group_subtree() {
         session
             .root()
             .create_dataset("grp/inner", |b| {
-                b.with_i32_data(&[5, 6]);
+                b.with_data::<i32>(&[5, 6]);
             })
             .unwrap();
         session
             .root()
             .create_dataset("sibling", |b| {
-                b.with_i32_data(&[7]);
+                b.with_data::<i32>(&[7]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -579,11 +591,11 @@ fn delete_nested_group_subtree() {
     test_util_hdf5::assertion::path_not_found(file.dataset("grp/inner").unwrap_err(), "grp");
     // Siblings and original survive.
     assert_eq!(
-        file.dataset("sibling").unwrap().read_i32().unwrap(),
+        file.dataset("sibling").unwrap().read::<i32>().unwrap(),
         vec![7]
     );
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     let mut roots = file.root().datasets().unwrap();
@@ -602,13 +614,13 @@ fn delete_one_of_nested_then_keep_group() {
         session
             .root()
             .create_dataset("g/a", |b| {
-                b.with_i32_data(&[1]);
+                b.with_data::<i32>(&[1]);
             })
             .unwrap();
         session
             .root()
             .create_dataset("g/b", |b| {
-                b.with_i32_data(&[2]);
+                b.with_data::<i32>(&[2]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -621,7 +633,7 @@ fn delete_one_of_nested_then_keep_group() {
 
     let file = File::open(&path).unwrap();
     test_util_hdf5::assertion::path_not_found(file.dataset("g/a").unwrap_err(), "g/a");
-    assert_eq!(file.dataset("g/b").unwrap().read_i32().unwrap(), vec![2]);
+    assert_eq!(file.dataset("g/b").unwrap().read::<i32>().unwrap(), vec![2]);
     assert_eq!(
         file.group("g").unwrap().datasets().unwrap(),
         vec!["b".to_string()]
@@ -632,7 +644,7 @@ fn delete_one_of_nested_then_keep_group() {
 fn add_and_delete_in_one_commit() {
     let path = temp::temp_path("hdf5_pure_edit_add_del.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("old").with_i32_data(&[1]);
+    b.create_dataset("old").with_data::<i32>(&[1]);
     b.write(&path).unwrap();
 
     {
@@ -640,7 +652,7 @@ fn add_and_delete_in_one_commit() {
         session
             .root()
             .create_dataset("new", |b| {
-                b.with_i32_data(&[2]);
+                b.with_data::<i32>(&[2]);
             })
             .unwrap();
         session.root().delete("old").unwrap();
@@ -649,7 +661,7 @@ fn add_and_delete_in_one_commit() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), vec!["new".to_string()]);
-    assert_eq!(file.dataset("new").unwrap().read_i32().unwrap(), vec![2]);
+    assert_eq!(file.dataset("new").unwrap().read::<i32>().unwrap(), vec![2]);
     test_util_hdf5::assertion::path_not_found(file.dataset("old").unwrap_err(), "old");
 }
 
@@ -684,7 +696,7 @@ fn delete_missing_or_overlapping_is_rejected() {
         session
             .root()
             .create_dataset("g/x", |b| {
-                b.with_i32_data(&[1]);
+                b.with_data::<i32>(&[1]);
             })
             .unwrap();
         let err = session.commit().unwrap_err();
@@ -700,7 +712,7 @@ fn delete_missing_or_overlapping_is_rejected() {
 fn copy_dataset_to_new_name() {
     let path = temp::temp_path("hdf5_pure_edit_copy_ds.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("src").with_f64_data(&[1.5, 2.5, 3.5]);
+    b.create_dataset("src").with_data::<f64>(&[1.5, 2.5, 3.5]);
     b.write(&path).unwrap();
 
     {
@@ -712,11 +724,11 @@ fn copy_dataset_to_new_name() {
     let file = File::open(&path).unwrap();
     // Original and copy both present and identical.
     assert_eq!(
-        file.dataset("src").unwrap().read_f64().unwrap(),
+        file.dataset("src").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5, 3.5]
     );
     assert_eq!(
-        file.dataset("dup").unwrap().read_f64().unwrap(),
+        file.dataset("dup").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5, 3.5]
     );
     assert_eq!(
@@ -740,13 +752,13 @@ fn copy_group_subtree() {
         session
             .root()
             .create_dataset("template/a", |b| {
-                b.with_i32_data(&[1, 2]);
+                b.with_data::<i32>(&[1, 2]);
             })
             .unwrap();
         session
             .root()
             .create_dataset("template/inner/b", |b| {
-                b.with_f64_data(&[9.0]);
+                b.with_data::<f64>(&[9.0]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -762,11 +774,11 @@ fn copy_group_subtree() {
     let file = File::open(&path).unwrap();
     // Deep structure duplicated.
     assert_eq!(
-        file.dataset("run1/a").unwrap().read_i32().unwrap(),
+        file.dataset("run1/a").unwrap().read::<i32>().unwrap(),
         vec![1, 2]
     );
     assert_eq!(
-        file.dataset("run1/inner/b").unwrap().read_f64().unwrap(),
+        file.dataset("run1/inner/b").unwrap().read::<f64>().unwrap(),
         vec![9.0]
     );
     assert_eq!(
@@ -775,7 +787,7 @@ fn copy_group_subtree() {
     );
     // Original subtree untouched.
     assert_eq!(
-        file.dataset("template/a").unwrap().read_i32().unwrap(),
+        file.dataset("template/a").unwrap().read::<i32>().unwrap(),
         vec![1, 2]
     );
 }
@@ -784,7 +796,7 @@ fn copy_group_subtree() {
 fn copy_into_subgroup() {
     let path = temp::temp_path("hdf5_pure_edit_copy_into.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("payload").with_i32_data(&[7, 8, 9]);
+    b.create_dataset("payload").with_data::<i32>(&[7, 8, 9]);
     b.write(&path).unwrap();
     {
         let session = File::open_rw(&path).unwrap();
@@ -797,12 +809,12 @@ fn copy_into_subgroup() {
     assert_eq!(
         file.dataset("dest/payload_copy")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![7, 8, 9]
     );
     assert_eq!(
-        file.dataset("payload").unwrap().read_i32().unwrap(),
+        file.dataset("payload").unwrap().read::<i32>().unwrap(),
         vec![7, 8, 9]
     );
 }
@@ -852,7 +864,7 @@ fn add_dataset_with_attributes() {
         session
             .root()
             .create_dataset("measured", |ds| {
-                ds.with_f64_data(&[1.0, 2.0]);
+                ds.with_data::<f64>(&[1.0, 2.0]);
                 ds.set_attr("count", AttrValue::I64(2));
                 ds.set_attr("unit", AttrValue::String("m/s".into()));
             })
@@ -862,7 +874,7 @@ fn add_dataset_with_attributes() {
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("measured").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0]);
     let attrs = ds.attrs().unwrap();
     assert_eq!(attrs.get("count"), Some(&AttrValue::I64(2)));
     assert_eq!(attrs.get("unit"), Some(&AttrValue::String("m/s".into())));
@@ -892,7 +904,7 @@ fn create_group_with_attributes() {
     );
     assert_eq!(attrs.get("count"), Some(&AttrValue::I64(2)));
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
 }
@@ -904,7 +916,7 @@ fn edit_existing_group_attributes() {
     let mut g = b.create_group("grp");
     g.set_attr("status", AttrValue::String("old".into()));
     g.set_attr("drop", AttrValue::I64(1));
-    g.create_dataset("data").with_i32_data(&[5, 6]);
+    g.create_dataset("data").with_data::<i32>(&[5, 6]);
     b.add_group(g.finish());
     b.write(&path).unwrap();
 
@@ -1034,7 +1046,7 @@ fn add_variable_length_root_attribute_via_edit_session() {
     );
     // The rest of the file is untouched.
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
 }
@@ -1303,7 +1315,7 @@ fn copy_preserves_dataset_attributes() {
     let path = temp::temp_path("hdf5_pure_edit_copy_attrs.h5");
     let mut b = FileBuilder::new();
     let ds = b.create_dataset("src");
-    ds.with_i32_data(&[5, 6, 7]);
+    ds.with_data::<i32>(&[5, 6, 7]);
     ds.set_attr("label", AttrValue::String("alpha".into()));
     ds.set_attr("scale", AttrValue::F64(2.5));
     b.write(&path).unwrap();
@@ -1317,7 +1329,7 @@ fn copy_preserves_dataset_attributes() {
     let file = File::open(&path).unwrap();
     let src_attrs = file.dataset("src").unwrap().attrs().unwrap();
     let dup = file.dataset("dup").unwrap();
-    assert_eq!(dup.read_i32().unwrap(), vec![5, 6, 7]);
+    assert_eq!(dup.read::<i32>().unwrap(), vec![5, 6, 7]);
     // The copy's attributes equal the source's.
     assert_eq!(dup.attrs().unwrap(), src_attrs);
     assert_eq!(
@@ -1335,7 +1347,7 @@ fn copy_unfiltered_chunked_dataset() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("src")
-            .with_i32_data(&data)
+            .with_data::<i32>(&data)
             .with_shape(&[4, 6])
             .with_chunks(&[2, 3]);
         b.write(&path).unwrap();
@@ -1347,10 +1359,10 @@ fn copy_unfiltered_chunked_dataset() {
     }
     let file = File::open(&path).unwrap();
     // Source untouched.
-    assert_eq!(file.dataset("src").unwrap().read_i32().unwrap(), data);
+    assert_eq!(file.dataset("src").unwrap().read::<i32>().unwrap(), data);
     let dup = file.dataset("dup").unwrap();
     assert_eq!(dup.shape().unwrap(), vec![4, 6]);
-    assert_eq!(dup.read_i32().unwrap(), data);
+    assert_eq!(dup.read::<i32>().unwrap(), data);
     assert!(
         dup.chunk_cache_stats().index_loaded(),
         "copied dataset must still be chunked"
@@ -1368,7 +1380,7 @@ fn copy_filtered_chunked_dataset_preserves_pipeline_and_attrs() {
     {
         let mut b = FileBuilder::new();
         let ds = b.create_dataset("src");
-        ds.with_i32_data(&data)
+        ds.with_data::<i32>(&data)
             .with_shape(&[4096])
             .with_chunks(&[512])
             .with_shuffle()
@@ -1383,7 +1395,7 @@ fn copy_filtered_chunked_dataset_preserves_pipeline_and_attrs() {
     }
     let file = File::open(&path).unwrap();
     let dup = file.dataset("dup").unwrap();
-    assert_eq!(dup.read_i32().unwrap(), data);
+    assert_eq!(dup.read::<i32>().unwrap(), data);
     assert!(
         dup.chunk_cache_stats().index_loaded(),
         "copied dataset must still be chunked"
@@ -1414,7 +1426,7 @@ fn copy_extensible_chunked_dataset() {
         session
             .root()
             .create_dataset("src", |b| {
-                b.with_f64_data(&data)
+                b.with_data::<f64>(&data)
                     .with_shape(&[80])
                     .with_chunks(&[16])
                     .with_maxshape(&[MaxExtent::unlimited()]);
@@ -1429,7 +1441,7 @@ fn copy_extensible_chunked_dataset() {
     }
     let file = File::open(&path).unwrap();
     let dup = file.dataset("dup").unwrap();
-    assert_eq!(dup.read_f64().unwrap(), data);
+    assert_eq!(dup.read::<f64>().unwrap(), data);
     assert!(dup.chunk_cache_stats().index_loaded());
 }
 
@@ -1442,7 +1454,7 @@ fn copy_single_chunk_dataset() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("src")
-            .with_i32_data(&data)
+            .with_data::<i32>(&data)
             .with_shape(&[16])
             .with_chunks(&[16]); // one chunk covers the whole dataset
         b.write(&path).unwrap();
@@ -1453,16 +1465,16 @@ fn copy_single_chunk_dataset() {
         session.commit().unwrap();
     }
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("dup").unwrap().read_i32().unwrap(), data);
+    assert_eq!(file.dataset("dup").unwrap().read::<i32>().unwrap(), data);
 }
 
 #[test]
 fn edit_preserves_multiple_root_datasets() {
     let path = temp::temp_path("hdf5_pure_edit_multi_root.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d0").with_i32_data(&[0]);
-    b.create_dataset("d1").with_i32_data(&[1]);
-    b.create_dataset("d2").with_i32_data(&[2]);
+    b.create_dataset("d0").with_data::<i32>(&[0]);
+    b.create_dataset("d1").with_data::<i32>(&[1]);
+    b.create_dataset("d2").with_data::<i32>(&[2]);
     b.write(&path).unwrap();
 
     {
@@ -1476,7 +1488,10 @@ fn edit_preserves_multiple_root_datasets() {
     names.sort();
     assert_eq!(names, vec!["d0", "d1", "d2"]);
     for (i, n) in ["d0", "d1", "d2"].iter().enumerate() {
-        assert_eq!(file.dataset(n).unwrap().read_i32().unwrap(), vec![i as i32]);
+        assert_eq!(
+            file.dataset(n).unwrap().read::<i32>().unwrap(),
+            vec![i as i32]
+        );
     }
     assert_eq!(file.root().groups().unwrap(), vec!["extra".to_string()]);
 }
@@ -1485,9 +1500,10 @@ fn edit_preserves_multiple_root_datasets() {
 fn mixed_add_delete_copy_in_one_commit() {
     let path = temp::temp_path("hdf5_pure_edit_mixed.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_i32_data(&[1, 1]);
-    b.create_dataset("remove").with_i32_data(&[9]);
-    b.create_dataset("source").with_f64_data(&[3.0, 3.0, 3.0]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 1]);
+    b.create_dataset("remove").with_data::<i32>(&[9]);
+    b.create_dataset("source")
+        .with_data::<f64>(&[3.0, 3.0, 3.0]);
     b.write(&path).unwrap();
 
     {
@@ -1495,7 +1511,7 @@ fn mixed_add_delete_copy_in_one_commit() {
         session
             .root()
             .create_dataset("fresh", |b| {
-                b.with_i32_data(&[42]);
+                b.with_data::<i32>(&[42]);
             })
             .unwrap(); // add
         session.root().delete("remove").unwrap(); // delete
@@ -1508,13 +1524,16 @@ fn mixed_add_delete_copy_in_one_commit() {
     names.sort();
     assert_eq!(names, vec!["fresh", "keep", "source", "source_copy"]);
     test_util_hdf5::assertion::path_not_found(file.dataset("remove").unwrap_err(), "remove");
-    assert_eq!(file.dataset("fresh").unwrap().read_i32().unwrap(), vec![42]);
     assert_eq!(
-        file.dataset("source_copy").unwrap().read_f64().unwrap(),
+        file.dataset("fresh").unwrap().read::<i32>().unwrap(),
+        vec![42]
+    );
+    assert_eq!(
+        file.dataset("source_copy").unwrap().read::<f64>().unwrap(),
         vec![3.0, 3.0, 3.0]
     );
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 1]
     );
 }
@@ -1526,7 +1545,8 @@ fn copy_from_file_dataset() {
     let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_ds.h5");
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("payload").with_f64_data(&[1.5, 2.5, 3.5]);
+        b.create_dataset("payload")
+            .with_data::<f64>(&[1.5, 2.5, 3.5]);
         b.write(&src_path).unwrap();
     }
     write_starter(&dst_path);
@@ -1542,7 +1562,7 @@ fn copy_from_file_dataset() {
     // The copy landed in the destination, byte-equal to the source data.
     let file = File::open(&dst_path).unwrap();
     assert_eq!(
-        file.dataset("imported").unwrap().read_f64().unwrap(),
+        file.dataset("imported").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5, 3.5]
     );
     assert_eq!(
@@ -1555,7 +1575,7 @@ fn copy_from_file_dataset() {
     );
     // The destination's pre-existing dataset is untouched.
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     // The source file was not modified at all.
@@ -1576,12 +1596,12 @@ fn copy_from_file_group_subtree() {
         s.root().create_group("template/inner").unwrap();
         s.root()
             .create_dataset("template/a", |b| {
-                b.with_i32_data(&[1, 2]);
+                b.with_data::<i32>(&[1, 2]);
             })
             .unwrap();
         s.root()
             .create_dataset("template/inner/b", |b| {
-                b.with_f64_data(&[9.0]);
+                b.with_data::<f64>(&[9.0]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -1597,11 +1617,11 @@ fn copy_from_file_group_subtree() {
 
     let file = File::open(&dst_path).unwrap();
     assert_eq!(
-        file.dataset("run1/a").unwrap().read_i32().unwrap(),
+        file.dataset("run1/a").unwrap().read::<i32>().unwrap(),
         vec![1, 2]
     );
     assert_eq!(
-        file.dataset("run1/inner/b").unwrap().read_f64().unwrap(),
+        file.dataset("run1/inner/b").unwrap().read::<f64>().unwrap(),
         vec![9.0]
     );
     assert_eq!(
@@ -1617,7 +1637,7 @@ fn copy_from_file_into_subgroup_created_same_session() {
     let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_into.h5");
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("payload").with_i32_data(&[7, 8, 9]);
+        b.create_dataset("payload").with_data::<i32>(&[7, 8, 9]);
         b.write(&src_path).unwrap();
     }
     write_starter(&dst_path);
@@ -1636,7 +1656,7 @@ fn copy_from_file_into_subgroup_created_same_session() {
     assert_eq!(
         file.dataset("dest/payload_copy")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![7, 8, 9]
     );
@@ -1650,7 +1670,7 @@ fn copy_from_file_preserves_attributes() {
     {
         let mut b = FileBuilder::new();
         let ds = b.create_dataset("src");
-        ds.with_i32_data(&[5, 6, 7]);
+        ds.with_data::<i32>(&[5, 6, 7]);
         ds.set_attr("label", AttrValue::String("alpha".into()));
         ds.set_attr("scale", AttrValue::F64(2.5));
         b.write(&src_path).unwrap();
@@ -1668,7 +1688,7 @@ fn copy_from_file_preserves_attributes() {
 
     let file = File::open(&dst_path).unwrap();
     let dup = file.dataset("dup").unwrap();
-    assert_eq!(dup.read_i32().unwrap(), vec![5, 6, 7]);
+    assert_eq!(dup.read::<i32>().unwrap(), vec![5, 6, 7]);
     assert_eq!(dup.attrs().unwrap(), src_attrs);
 }
 
@@ -1681,7 +1701,7 @@ fn copy_from_file_rejects_variable_length() {
     {
         let mut b = FileBuilder::new();
         let ds = b.create_dataset("src");
-        ds.with_i32_data(&[1, 2, 3]);
+        ds.with_data::<i32>(&[1, 2, 3]);
         ds.set_attr(
             "tags",
             AttrValue::VarLenAsciiCharArray(vec!["one".into(), "two".into()]),
@@ -1718,7 +1738,7 @@ fn copy_from_file_rejects_reference_dataset() {
     let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_ref.h5");
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("target").with_i32_data(&[1, 2, 3]);
+        b.create_dataset("target").with_data::<i32>(&[1, 2, 3]);
         b.create_dataset("refs").with_path_references(&["target"]);
         b.write(&src_path).unwrap();
     }
@@ -1743,7 +1763,7 @@ fn copy_from_file_rejects_missing_source() {
     let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_missing.h5");
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("present").with_i32_data(&[1]);
+        b.create_dataset("present").with_data::<i32>(&[1]);
         b.write(&src_path).unwrap();
     }
     write_starter(&dst_path);
@@ -1765,7 +1785,7 @@ fn copy_from_file_rejects_destination_collision() {
     let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_collide.h5");
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("payload").with_i32_data(&[1]);
+        b.create_dataset("payload").with_data::<i32>(&[1]);
         b.write(&src_path).unwrap();
     }
     write_starter(&dst_path); // contains "original"
@@ -1795,18 +1815,18 @@ fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: Positi
     {
         let mut builder = FileBuilder::new();
         let payload = builder.create_dataset("payload");
-        payload.with_f64_data(&[1.5, 2.5, 3.5]);
+        payload.with_data::<f64>(&[1.5, 2.5, 3.5]);
         payload.set_attr("label", AttrValue::String("alpha".into()));
         payload.set_attr("scale", AttrValue::F64(2.5));
         builder
             .create_dataset("chunked")
-            .with_i32_data(&[10, 20, 30, 40])
+            .with_data::<i32>(&[10, 20, 30, 40])
             .with_chunks(&[2]);
         let mut template = builder.create_group("template");
         template.set_attr("kind", AttrValue::String("run".into()));
-        template.create_dataset("a").with_i32_data(&[1, 2]);
+        template.create_dataset("a").with_data::<i32>(&[1, 2]);
         let mut inner = template.create_group("inner");
-        inner.create_dataset("b").with_f64_data(&[9.0]);
+        inner.create_dataset("b").with_data::<f64>(&[9.0]);
         template.add_group(inner.finish());
         builder.add_group(template.finish());
         builder.write(&src_path).unwrap();
@@ -1853,26 +1873,30 @@ fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: Positi
     let positioned = File::open(&positioned_dst_path).unwrap();
     let buffered = File::open(&buffered_dst_path).unwrap();
     assert_eq!(
-        positioned.dataset("original").unwrap().read_f64().unwrap(),
+        positioned
+            .dataset("original")
+            .unwrap()
+            .read::<f64>()
+            .unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     assert_eq!(
         positioned
             .dataset("payload_copy")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         buffered
             .dataset("payload_copy")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap()
     );
     assert_eq!(
         positioned
             .dataset("payload_copy")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         vec![1.5, 2.5, 3.5]
     );
@@ -1884,19 +1908,19 @@ fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: Positi
         positioned
             .dataset("chunked_copy")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         buffered
             .dataset("chunked_copy")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap()
     );
     assert_eq!(
         positioned
             .dataset("chunked_copy")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         vec![10, 20, 30, 40]
     );
@@ -1912,24 +1936,24 @@ fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: Positi
         positioned
             .dataset("template_copy/a")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap(),
         buffered
             .dataset("template_copy/a")
             .unwrap()
-            .read_i32()
+            .read::<i32>()
             .unwrap()
     );
     assert_eq!(
         positioned
             .dataset("template_copy/inner/b")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         buffered
             .dataset("template_copy/inner/b")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap()
     );
     positioned.close().unwrap();
@@ -2001,29 +2025,37 @@ fn copy_from_positioned_source_rejects_unsupported_sources_and_paths(
         match case {
             UnsupportedPositionedCopyCase::Userblock => {
                 builder.with_userblock(UserblockSize::MIN);
-                builder.create_dataset("payload").with_i32_data(&[1, 2, 3]);
+                builder
+                    .create_dataset("payload")
+                    .with_data::<i32>(&[1, 2, 3]);
             }
             UnsupportedPositionedCopyCase::MismatchedWidths => {
                 builder
                     .with_offset_width(OffsetWidth::Four)
                     .with_length_width(LengthWidth::Four);
-                builder.create_dataset("payload").with_i32_data(&[1, 2, 3]);
+                builder
+                    .create_dataset("payload")
+                    .with_data::<i32>(&[1, 2, 3]);
             }
             UnsupportedPositionedCopyCase::EmptySourcePath
             | UnsupportedPositionedCopyCase::RootSourcePath
             | UnsupportedPositionedCopyCase::EmptyDestinationPath => {
-                builder.create_dataset("payload").with_i32_data(&[1, 2, 3]);
+                builder
+                    .create_dataset("payload")
+                    .with_data::<i32>(&[1, 2, 3]);
             }
             UnsupportedPositionedCopyCase::VariableLengthAttribute => {
                 let dataset = builder.create_dataset("payload");
-                dataset.with_i32_data(&[1, 2, 3]);
+                dataset.with_data::<i32>(&[1, 2, 3]);
                 dataset.set_attr(
                     "tags",
                     AttrValue::VarLenAsciiCharArray(vec!["one".into(), "two".into()]),
                 );
             }
             UnsupportedPositionedCopyCase::ReferenceDataset => {
-                builder.create_dataset("target").with_i32_data(&[1, 2, 3]);
+                builder
+                    .create_dataset("target")
+                    .with_data::<i32>(&[1, 2, 3]);
                 builder
                     .create_dataset("refs")
                     .with_path_references(&["target"]);
@@ -2032,7 +2064,7 @@ fn copy_from_positioned_source_rejects_unsupported_sources_and_paths(
                 builder.commit_datatype("integer_type", Datatype::i32());
                 builder
                     .create_dataset("shared")
-                    .with_i32_data(&[1, 2, 3])
+                    .with_data::<i32>(&[1, 2, 3])
                     .with_committed_datatype("integer_type");
             }
         }
@@ -2074,7 +2106,7 @@ fn copy_from_positioned_source_rejects_missing_path(#[case] source_kind: Positio
     let dst_path = dir.path().join("destination.h5");
     {
         let mut builder = FileBuilder::new();
-        builder.create_dataset("present").with_i32_data(&[1]);
+        builder.create_dataset("present").with_data::<i32>(&[1]);
         builder.write(&src_path).unwrap();
     }
     write_starter(&dst_path);
@@ -2103,7 +2135,7 @@ fn copy_from_positioned_source_rejects_destination_collision(
     let dst_path = dir.path().join("destination.h5");
     {
         let mut builder = FileBuilder::new();
-        builder.create_dataset("payload").with_i32_data(&[1]);
+        builder.create_dataset("payload").with_data::<i32>(&[1]);
         builder.write(&src_path).unwrap();
     }
     write_starter(&dst_path);
@@ -2158,18 +2190,22 @@ fn copy_from_same_read_write_file_and_clone_copies_dataset() {
 
     let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reopened.dataset("original").unwrap().read_f64().unwrap(),
+        reopened.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     assert_eq!(
-        reopened.dataset("copied_self").unwrap().read_f64().unwrap(),
+        reopened
+            .dataset("copied_self")
+            .unwrap()
+            .read::<f64>()
+            .unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     assert_eq!(
         reopened
             .dataset("copied_clone")
             .unwrap()
-            .read_f64()
+            .read::<f64>()
             .unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
@@ -2188,7 +2224,7 @@ fn copy_from_distinct_read_write_source_copies_committed_dataset() {
     source
         .root()
         .create_dataset("added", |builder| {
-            builder.with_i32_data(&[42, 43, 44]);
+            builder.with_data::<i32>(&[42, 43, 44]);
             builder.set_attr("origin", AttrValue::String("rw".into()));
         })
         .unwrap();
@@ -2202,13 +2238,13 @@ fn copy_from_distinct_read_write_source_copies_committed_dataset() {
 
     let reopened = File::open(&dst_path).unwrap();
     let imported = reopened.dataset("imported").unwrap();
-    assert_eq!(imported.read_i32().unwrap(), vec![42, 43, 44]);
+    assert_eq!(imported.read::<i32>().unwrap(), vec![42, 43, 44]);
     assert_eq!(
         imported.attrs().unwrap().get("origin"),
         Some(&AttrValue::String("rw".into()))
     );
     assert_eq!(
-        reopened.dataset("original").unwrap().read_f64().unwrap(),
+        reopened.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     drop(imported);
@@ -2224,7 +2260,7 @@ fn copy_same_file_still_allows_variable_length_attribute() {
     {
         let mut b = FileBuilder::new();
         let ds = b.create_dataset("src");
-        ds.with_i32_data(&[1, 2, 3]);
+        ds.with_data::<i32>(&[1, 2, 3]);
         ds.set_attr(
             "tags",
             AttrValue::VarLenAsciiCharArray(vec!["one".into(), "two".into()]),
@@ -2242,7 +2278,7 @@ fn copy_same_file_still_allows_variable_length_attribute() {
     let src_attrs = file.dataset("src").unwrap().attrs().unwrap();
     assert_eq!(file.dataset("dup").unwrap().attrs().unwrap(), src_attrs);
     assert_eq!(
-        file.dataset("dup").unwrap().read_i32().unwrap(),
+        file.dataset("dup").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
 }
@@ -2256,7 +2292,7 @@ fn superblock_eof_matches_file_size_after_edit() {
         session
             .root()
             .create_dataset("more", |b| {
-                b.with_f64_data(&[1.0, 2.0, 3.0]);
+                b.with_data::<f64>(&[1.0, 2.0, 3.0]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -2282,7 +2318,7 @@ fn add_chunked_dataset() {
         session
             .root()
             .create_dataset("chunky", |b| {
-                b.with_f64_data(&data).with_chunks(&[25]);
+                b.with_data::<f64>(&data).with_chunks(&[25]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -2291,10 +2327,10 @@ fn add_chunked_dataset() {
     let file = File::open(&path).unwrap();
     let chunky = file.dataset("chunky").unwrap();
     assert_eq!(chunky.shape().unwrap(), vec![100]);
-    assert_eq!(chunky.read_f64().unwrap(), data);
+    assert_eq!(chunky.read::<f64>().unwrap(), data);
     // Original dataset untouched.
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     // The superblock's end-of-file matches the physical size after appending the
@@ -2315,7 +2351,7 @@ fn add_filtered_datasets() {
         session
             .root()
             .create_dataset("deflated", |b| {
-                b.with_f64_data(&data)
+                b.with_data::<f64>(&data)
                     .with_chunks(&[50])
                     .with_deflate(DeflateLevel::Six);
             })
@@ -2323,7 +2359,7 @@ fn add_filtered_datasets() {
         session
             .root()
             .create_dataset("shuffled", |b| {
-                b.with_f64_data(&data)
+                b.with_data::<f64>(&data)
                     .with_chunks(&[50])
                     .with_shuffle()
                     .with_deflate(DeflateLevel::Four);
@@ -2332,7 +2368,9 @@ fn add_filtered_datasets() {
         session
             .root()
             .create_dataset("checked", |b| {
-                b.with_f64_data(&data).with_chunks(&[64]).with_fletcher32();
+                b.with_data::<f64>(&data)
+                    .with_chunks(&[64])
+                    .with_fletcher32();
             })
             .unwrap();
         session.commit().unwrap();
@@ -2341,7 +2379,7 @@ fn add_filtered_datasets() {
     let file = File::open(&path).unwrap();
     for name in ["deflated", "shuffled", "checked"] {
         assert_eq!(
-            file.dataset(name).unwrap().read_f64().unwrap(),
+            file.dataset(name).unwrap().read::<f64>().unwrap(),
             data,
             "dataset {name} did not round-trip"
         );
@@ -2361,7 +2399,7 @@ fn add_scale_offset_dataset() {
         session
             .root()
             .create_dataset("counts", |b| {
-                b.with_i32_data(&data)
+                b.with_data::<i32>(&data)
                     .with_chunks(&[40])
                     .with_scale_offset(ScaleOffset::Integer(0));
             })
@@ -2370,7 +2408,7 @@ fn add_scale_offset_dataset() {
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("counts").unwrap().read_i32().unwrap(), data);
+    assert_eq!(file.dataset("counts").unwrap().read::<i32>().unwrap(), data);
 }
 
 /// A 2-D chunked dataset whose chunks don't evenly divide the shape round-trips
@@ -2386,7 +2424,7 @@ fn add_2d_chunked_dataset() {
         session
             .root()
             .create_dataset("grid", |b| {
-                b.with_i32_data(&data)
+                b.with_data::<i32>(&data)
                     .with_shape(&[7, 5])
                     .with_chunks(&[3, 2]);
             })
@@ -2397,7 +2435,7 @@ fn add_2d_chunked_dataset() {
     let file = File::open(&path).unwrap();
     let grid = file.dataset("grid").unwrap();
     assert_eq!(grid.shape().unwrap(), vec![7, 5]);
-    assert_eq!(grid.read_i32().unwrap(), data);
+    assert_eq!(grid.read::<i32>().unwrap(), data);
 }
 
 /// An extensible (unlimited-dimension) dataset can be added in place; its data
@@ -2414,7 +2452,7 @@ fn add_extensible_dataset() {
         session
             .root()
             .create_dataset("stream", |b| {
-                b.with_i32_data(&data)
+                b.with_data::<i32>(&data)
                     .with_shape(&[64])
                     .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[16]);
@@ -2426,7 +2464,7 @@ fn add_extensible_dataset() {
     let file = File::open(&path).unwrap();
     let stream = file.dataset("stream").unwrap();
     assert_eq!(stream.shape().unwrap(), vec![64]);
-    assert_eq!(stream.read_i32().unwrap(), data);
+    assert_eq!(stream.read::<i32>().unwrap(), data);
     assert_eq!(file.file_size(), std::fs::metadata(&path).unwrap().len());
 }
 
@@ -2444,13 +2482,13 @@ fn add_mixed_contiguous_and_chunked_in_group() {
         session
             .root()
             .create_dataset("run/scalarish", |b| {
-                b.with_i32_data(&[1, 2, 3]);
+                b.with_data::<i32>(&[1, 2, 3]);
             })
             .unwrap();
         session
             .root()
             .create_dataset("run/wave", |b| {
-                b.with_f64_data(&wave)
+                b.with_data::<f64>(&wave)
                     .with_chunks(&[128])
                     .with_shuffle()
                     .with_deflate(DeflateLevel::Six);
@@ -2461,12 +2499,18 @@ fn add_mixed_contiguous_and_chunked_in_group() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("run/scalarish").unwrap().read_i32().unwrap(),
+        file.dataset("run/scalarish")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         vec![1, 2, 3]
     );
-    assert_eq!(file.dataset("run/wave").unwrap().read_f64().unwrap(), wave);
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("run/wave").unwrap().read::<f64>().unwrap(),
+        wave
+    );
+    assert_eq!(
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     assert_eq!(file.file_size(), std::fs::metadata(&path).unwrap().len());
@@ -2483,7 +2527,7 @@ fn added_chunked_dataset_reports_dtype() {
         session
             .root()
             .create_dataset("c", |b| {
-                b.with_f64_data(&(0..50).map(f64::from).collect::<Vec<_>>())
+                b.with_data::<f64>(&(0..50).map(f64::from).collect::<Vec<_>>())
                     .with_chunks(&[10])
                     .with_deflate(DeflateLevel::Three);
             })
@@ -2515,7 +2559,7 @@ fn add_zfp_dataset() {
         session
             .root()
             .create_dataset("zfp", |b| {
-                b.with_f64_data(&data)
+                b.with_data::<f64>(&data)
                     .with_chunks(&[64])
                     .with_zfp(ZfpRate::try_from(32.0).unwrap());
             })
@@ -2524,7 +2568,7 @@ fn add_zfp_dataset() {
     }
 
     let file = File::open(&path).unwrap();
-    let back = file.dataset("zfp").unwrap().read_f64().unwrap();
+    let back = file.dataset("zfp").unwrap().read::<f64>().unwrap();
     assert_eq!(back.len(), data.len());
     let max_err = data
         .iter()
@@ -2575,7 +2619,7 @@ fn write_dataset_same_size_overwrites_in_place() {
             .dataset("original")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&[9.0, 8.0, 7.0, 6.0]);
+                b.with_data::<f64>(&[9.0, 8.0, 7.0, 6.0]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -2594,7 +2638,7 @@ fn write_dataset_same_size_overwrites_in_place() {
         ds.datatype().unwrap().numeric_kind(),
         Some(NumericKind::F64)
     );
-    assert_eq!(ds.read_f64().unwrap(), vec![9.0, 8.0, 7.0, 6.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![9.0, 8.0, 7.0, 6.0]);
 }
 
 #[test]
@@ -2613,7 +2657,7 @@ fn write_dataset_resize_keeping_shape_is_a_reshape_and_refused() {
             .dataset("original")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&[42.0]);
+                b.with_data::<f64>(&[42.0]);
             })
             .unwrap();
         let err = session.commit().unwrap_err();
@@ -2635,7 +2679,7 @@ fn write_dataset_in_a_nested_group() {
     {
         let mut b = FileBuilder::new();
         let mut g = b.create_group("grp");
-        g.create_dataset("inner").with_i32_data(&[1, 2, 3]);
+        g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
         b.add_group(g.finish());
         b.write(&path).unwrap();
     }
@@ -2646,14 +2690,14 @@ fn write_dataset_in_a_nested_group() {
             .dataset("grp/inner")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&[10, 20, 30]);
+                b.with_data::<i32>(&[10, 20, 30]);
             })
             .unwrap();
         session.commit().unwrap();
     }
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("grp/inner").unwrap().read_i32().unwrap(),
+        file.dataset("grp/inner").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30]
     );
 }
@@ -2670,7 +2714,7 @@ fn write_dataset_rejects_datatype_mismatch() {
             .dataset("original")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&[1, 2, 3, 4]);
+                b.with_data::<i32>(&[1, 2, 3, 4]);
             })
             .unwrap();
         let err = session.commit().unwrap_err();
@@ -2694,7 +2738,7 @@ fn write_dataset_rejects_shape_mismatch() {
         // A 2-D dataset, so a 1-D replacement of the same element count is a
         // reshape (different dataspace bytes), which is refused.
         b.create_dataset("m")
-            .with_i32_data(&[1, 2, 3, 4, 5, 6])
+            .with_data::<i32>(&[1, 2, 3, 4, 5, 6])
             .with_shape(&[2, 3]);
         b.write(&path).unwrap();
     }
@@ -2705,7 +2749,7 @@ fn write_dataset_rejects_shape_mismatch() {
             .dataset("m")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&[1, 2, 3, 4, 5, 6]).with_shape(&[6]);
+                b.with_data::<i32>(&[1, 2, 3, 4, 5, 6]).with_shape(&[6]);
             })
             .unwrap();
         let err = session.commit().unwrap_err();
@@ -2747,7 +2791,7 @@ fn write_dataset_overwrites_unfiltered_chunked_in_place() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("c")
-            .with_i32_data(&[1, 2, 3, 4, 5, 6, 7, 8])
+            .with_data::<i32>(&[1, 2, 3, 4, 5, 6, 7, 8])
             .with_shape(&[8])
             .with_chunks(&[4]);
         b.write(&path).unwrap();
@@ -2759,7 +2803,8 @@ fn write_dataset_overwrites_unfiltered_chunked_in_place() {
             .dataset("c")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&[8, 7, 6, 5, 4, 3, 2, 1]).with_shape(&[8]);
+                b.with_data::<i32>(&[8, 7, 6, 5, 4, 3, 2, 1])
+                    .with_shape(&[8]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -2774,7 +2819,7 @@ fn write_dataset_overwrites_unfiltered_chunked_in_place() {
     let file = File::open(&path).unwrap();
     let c = file.dataset("c").unwrap();
     assert_eq!(c.shape().unwrap(), vec![8]);
-    assert_eq!(c.read_i32().unwrap(), vec![8, 7, 6, 5, 4, 3, 2, 1]);
+    assert_eq!(c.read::<i32>().unwrap(), vec![8, 7, 6, 5, 4, 3, 2, 1]);
     assert!(
         c.chunk_cache_stats().index_loaded(),
         "dataset must still be chunked"
@@ -2790,7 +2835,7 @@ fn write_dataset_overwrites_2d_edge_chunked_in_place() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("g")
-            .with_i32_data(&orig)
+            .with_data::<i32>(&orig)
             .with_shape(&[7, 5])
             .with_chunks(&[3, 2]);
         b.write(&path).unwrap();
@@ -2803,7 +2848,7 @@ fn write_dataset_overwrites_2d_edge_chunked_in_place() {
             .dataset("g")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&updated).with_shape(&[7, 5]);
+                b.with_data::<i32>(&updated).with_shape(&[7, 5]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -2812,7 +2857,7 @@ fn write_dataset_overwrites_2d_edge_chunked_in_place() {
     let file = File::open(&path).unwrap();
     let g = file.dataset("g").unwrap();
     assert_eq!(g.shape().unwrap(), vec![7, 5]);
-    assert_eq!(g.read_i32().unwrap(), updated);
+    assert_eq!(g.read::<i32>().unwrap(), updated);
 }
 
 /// An extensible (unlimited-dimension, Extensible-Array index) chunked dataset is
@@ -2827,7 +2872,7 @@ fn write_dataset_overwrites_extensible_chunked_in_place() {
         session
             .root()
             .create_dataset("ext", |b| {
-                b.with_f64_data(&orig)
+                b.with_data::<f64>(&orig)
                     .with_shape(&[60])
                     .with_chunks(&[16])
                     .with_maxshape(&[MaxExtent::unlimited()]);
@@ -2842,13 +2887,13 @@ fn write_dataset_overwrites_extensible_chunked_in_place() {
             .dataset("ext")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&updated).with_shape(&[60]);
+                b.with_data::<f64>(&updated).with_shape(&[60]);
             })
             .unwrap();
         session.commit().unwrap();
     }
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("ext").unwrap().read_f64().unwrap(), updated);
+    assert_eq!(file.dataset("ext").unwrap().read::<f64>().unwrap(), updated);
 }
 
 /// A size-preserving filter (Fletcher32 always appends a 4-byte checksum, so the
@@ -2864,7 +2909,7 @@ fn write_dataset_overwrites_fletcher32_chunked_in_place() {
         session
             .root()
             .create_dataset("ck", |b| {
-                b.with_f64_data(&orig)
+                b.with_data::<f64>(&orig)
                     .with_shape(&[128])
                     .with_chunks(&[64])
                     .with_fletcher32();
@@ -2880,7 +2925,7 @@ fn write_dataset_overwrites_fletcher32_chunked_in_place() {
             .dataset("ck")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&updated).with_shape(&[128]);
+                b.with_data::<f64>(&updated).with_shape(&[128]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -2892,7 +2937,7 @@ fn write_dataset_overwrites_fletcher32_chunked_in_place() {
     );
     let file = File::open(&path).unwrap();
     let ck = file.dataset("ck").unwrap();
-    assert_eq!(ck.read_f64().unwrap(), updated);
+    assert_eq!(ck.read::<f64>().unwrap(), updated);
     assert!(ck.chunk_cache_stats().index_loaded());
 }
 
@@ -2905,7 +2950,7 @@ fn write_dataset_overwrites_deflate_chunked_equal_size_in_place() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_f64_data(&data)
+            .with_data::<f64>(&data)
             .with_shape(&[200])
             .with_chunks(&[50])
             .with_deflate(DeflateLevel::Six);
@@ -2918,7 +2963,7 @@ fn write_dataset_overwrites_deflate_chunked_equal_size_in_place() {
             .dataset("d")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&data).with_shape(&[200]);
+                b.with_data::<f64>(&data).with_shape(&[200]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -2929,7 +2974,7 @@ fn write_dataset_overwrites_deflate_chunked_equal_size_in_place() {
         "re-encoding identical values is byte-identical, so the overwrite stays in place"
     );
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_f64().unwrap(), data);
+    assert_eq!(file.dataset("d").unwrap().read::<f64>().unwrap(), data);
 }
 
 /// A deflate dataset overwritten with values of different compressibility
@@ -2943,7 +2988,7 @@ fn write_dataset_overwrites_deflate_chunked_relocates_on_size_change() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&orig)
+            .with_data::<i32>(&orig)
             .with_shape(&[4096])
             .with_chunks(&[512])
             .with_deflate(DeflateLevel::Six);
@@ -2958,14 +3003,14 @@ fn write_dataset_overwrites_deflate_chunked_relocates_on_size_change() {
             .dataset("d")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&updated).with_shape(&[4096]);
+                b.with_data::<i32>(&updated).with_shape(&[4096]);
             })
             .unwrap();
         session.commit().unwrap();
     }
     let file = File::open(&path).unwrap();
     let d = file.dataset("d").unwrap();
-    assert_eq!(d.read_i32().unwrap(), updated);
+    assert_eq!(d.read::<i32>().unwrap(), updated);
     assert!(
         d.chunk_cache_stats().index_loaded(),
         "relocated dataset must still be chunked"
@@ -2984,7 +3029,7 @@ fn write_dataset_chunked_relocate_then_reuse_stays_valid() {
         let mut b = FileBuilder::new();
         // Highly compressible start => tiny chunk slots.
         b.create_dataset("d")
-            .with_i32_data(&vec![0i32; 4096])
+            .with_data::<i32>(&vec![0i32; 4096])
             .with_shape(&[4096])
             .with_chunks(&[512])
             .with_deflate(DeflateLevel::Six);
@@ -3002,7 +3047,7 @@ fn write_dataset_chunked_relocate_then_reuse_stays_valid() {
             .dataset("d")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&updated).with_shape(&[4096]);
+                b.with_data::<i32>(&updated).with_shape(&[4096]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -3011,15 +3056,18 @@ fn write_dataset_chunked_relocate_then_reuse_stays_valid() {
         session
             .root()
             .create_dataset("filler", |b| {
-                b.with_f64_data(&filler);
+                b.with_data::<f64>(&filler);
             })
             .unwrap();
         session.commit().unwrap();
     } // drop the editor (release its file lock) before reading back
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), updated);
-    assert_eq!(file.dataset("filler").unwrap().read_f64().unwrap(), filler);
+    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), updated);
+    assert_eq!(
+        file.dataset("filler").unwrap().read::<f64>().unwrap(),
+        filler
+    );
 }
 
 /// A filtered (deflate, Fixed-Array index) overwrite whose re-encoded chunks are
@@ -3037,7 +3085,7 @@ fn write_dataset_overwrites_filtered_chunked_fits_with_slack_in_place() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
-            .with_i32_data(&orig)
+            .with_data::<i32>(&orig)
             .with_shape(&[2048])
             .with_chunks(&[512])
             .with_deflate(DeflateLevel::Six);
@@ -3052,7 +3100,7 @@ fn write_dataset_overwrites_filtered_chunked_fits_with_slack_in_place() {
             .dataset("d")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&updated).with_shape(&[2048]);
+                b.with_data::<i32>(&updated).with_shape(&[2048]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -3065,7 +3113,7 @@ fn write_dataset_overwrites_filtered_chunked_fits_with_slack_in_place() {
     );
     let file = File::open(&path).unwrap();
     let d = file.dataset("d").unwrap();
-    assert_eq!(d.read_i32().unwrap(), updated);
+    assert_eq!(d.read::<i32>().unwrap(), updated);
     assert!(d.chunk_cache_stats().index_loaded(), "still chunked");
 }
 
@@ -3085,7 +3133,7 @@ fn write_dataset_overwrites_filtered_extensible_fits_with_slack() {
         session
             .root()
             .create_dataset("d", |b| {
-                b.with_i32_data(&orig)
+                b.with_data::<i32>(&orig)
                     .with_shape(&[2048])
                     .with_chunks(&[512])
                     .with_maxshape(&[MaxExtent::unlimited()]) // unlimited => Extensible Array index
@@ -3102,7 +3150,7 @@ fn write_dataset_overwrites_filtered_extensible_fits_with_slack() {
             .dataset("d")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&updated).with_shape(&[2048]);
+                b.with_data::<i32>(&updated).with_shape(&[2048]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -3115,7 +3163,7 @@ fn write_dataset_overwrites_filtered_extensible_fits_with_slack() {
     );
     let file = File::open(&path).unwrap();
     let d = file.dataset("d").unwrap();
-    assert_eq!(d.read_i32().unwrap(), updated);
+    assert_eq!(d.read::<i32>().unwrap(), updated);
     assert!(d.chunk_cache_stats().index_loaded(), "still chunked");
 }
 
@@ -3132,7 +3180,7 @@ fn write_dataset_rejects_filtered_request() {
             .dataset("original")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&[1.0, 2.0, 3.0, 4.0])
+                b.with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
                     .with_shape(&[4])
                     .with_chunks(&[2]);
             })
@@ -3161,7 +3209,7 @@ fn write_dataset_rejects_staged_attributes() {
             .dataset("original")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&[5.0, 6.0, 7.0, 8.0]) // same size, valid overwrite
+                b.with_data::<f64>(&[5.0, 6.0, 7.0, 8.0]) // same size, valid overwrite
                     .set_attr("units", AttrValue::String("m/s".into()));
             })
             .unwrap_err();
@@ -3187,8 +3235,8 @@ fn write_dataset_alongside_other_edits() {
     let path = temp::temp_path("hdf5_pure_write_mixed.h5");
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("keep").with_f64_data(&[1.0, 2.0]);
-        b.create_dataset("doomed").with_i32_data(&[9]);
+        b.create_dataset("keep").with_data::<f64>(&[1.0, 2.0]);
+        b.create_dataset("doomed").with_data::<i32>(&[9]);
         b.write(&path).unwrap();
     }
     {
@@ -3197,13 +3245,13 @@ fn write_dataset_alongside_other_edits() {
             .dataset("keep")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&[5.0, 6.0]);
+                b.with_data::<f64>(&[5.0, 6.0]);
             })
             .unwrap(); // same size
         session
             .root()
             .create_dataset("added", |b| {
-                b.with_i32_data(&[3, 4]);
+                b.with_data::<i32>(&[3, 4]);
             })
             .unwrap();
         session.root().delete("doomed").unwrap();
@@ -3211,11 +3259,11 @@ fn write_dataset_alongside_other_edits() {
     }
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("keep").unwrap().read_f64().unwrap(),
+        file.dataset("keep").unwrap().read::<f64>().unwrap(),
         vec![5.0, 6.0]
     );
     assert_eq!(
-        file.dataset("added").unwrap().read_i32().unwrap(),
+        file.dataset("added").unwrap().read::<i32>().unwrap(),
         vec![3, 4]
     );
     test_util_hdf5::assertion::path_not_found(file.dataset("doomed").unwrap_err(), "doomed");
@@ -3234,7 +3282,7 @@ fn write_dataset_with_no_other_edits_takes_inplace_fast_path() {
             .dataset("original")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&[1.0, 2.0, 3.0, 4.0]);
+                b.with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
             })
             .unwrap(); // identical bytes
         session.commit().unwrap();
@@ -3261,13 +3309,13 @@ fn add_empty_dataset_via_edit_session() {
         session
             .root()
             .create_dataset("empty", |b| {
-                b.with_f64_data(&[]).with_shape(&[0, 3]);
+                b.with_data::<f64>(&[]).with_shape(&[0, 3]);
             })
             .unwrap();
         session
             .root()
             .create_dataset("added", |b| {
-                b.with_i32_data(&[7, 8]);
+                b.with_data::<i32>(&[7, 8]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -3280,14 +3328,14 @@ fn add_empty_dataset_via_edit_session() {
         empty.datatype().unwrap().numeric_kind(),
         Some(NumericKind::F64)
     );
-    assert_eq!(empty.read_f64().unwrap(), Vec::<f64>::new());
+    assert_eq!(empty.read::<f64>().unwrap(), Vec::<f64>::new());
     assert_eq!(
-        file.dataset("added").unwrap().read_i32().unwrap(),
+        file.dataset("added").unwrap().read::<i32>().unwrap(),
         vec![7, 8]
     );
     // The original, pre-existing dataset is untouched.
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
 }
@@ -3307,7 +3355,7 @@ fn add_empty_dataset_with_mismatched_data_is_rejected_without_writing() {
         let err = session
             .root()
             .create_dataset("bogus", |b| {
-                b.with_f64_data(&[9.0, 9.0, 9.0]).with_shape(&[0, 3]);
+                b.with_data::<f64>(&[9.0, 9.0, 9.0]).with_shape(&[0, 3]);
             })
             .unwrap_err();
         let Error::Format(actual) = err else {
@@ -3344,7 +3392,7 @@ fn add_provenance_dataset_via_edit_session() {
         session
             .root()
             .create_dataset("sensor", |b| {
-                b.with_f64_data(&[1.0, 2.0, 3.0]).with_provenance(
+                b.with_data::<f64>(&[1.0, 2.0, 3.0]).with_provenance(
                     "test-suite",
                     "2026-02-19T12:00:00Z",
                     Some("bench"),
@@ -3356,7 +3404,7 @@ fn add_provenance_dataset_via_edit_session() {
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("sensor").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0]);
     assert_eq!(ds.verify_provenance().unwrap(), VerifyResult::Ok);
     let attrs = ds.attrs().unwrap();
     assert_eq!(
@@ -3391,7 +3439,7 @@ fn appending_to_a_staged_provenance_dataset_keeps_its_hash_true() {
         let mut col = session
             .root()
             .create_dataset("col", |b| {
-                b.with_f64_data(&[1.0, 2.0])
+                b.with_data::<f64>(&[1.0, 2.0])
                     .with_shape(&[2])
                     .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[4])
@@ -3399,7 +3447,7 @@ fn appending_to_a_staged_provenance_dataset_keeps_its_hash_true() {
             })
             .unwrap();
         col.append_staged(|a| {
-            a.append_f64(&[3.0, 4.0]);
+            a.append::<f64>(&[3.0, 4.0]);
         })
         .unwrap();
         assert_eq!(col.shape().unwrap(), vec![4]);
@@ -3408,7 +3456,7 @@ fn appending_to_a_staged_provenance_dataset_keeps_its_hash_true() {
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("col").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
     assert_eq!(
         ds.verify_provenance().unwrap(),
         VerifyResult::Ok,
@@ -3451,7 +3499,7 @@ fn add_provenance_chunked_dataset_via_edit_session() {
         session
             .root()
             .create_dataset("sensor_chunked", |b| {
-                b.with_f64_data(&[1.0, 2.0, 3.0, 4.0])
+                b.with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
                     .with_shape(&[4])
                     .with_chunks(&[2])
                     .with_deflate(DeflateLevel::Six)
@@ -3463,7 +3511,7 @@ fn add_provenance_chunked_dataset_via_edit_session() {
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("sensor_chunked").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
     assert_eq!(ds.verify_provenance().unwrap(), VerifyResult::Ok);
     let attrs = ds.attrs().unwrap();
     assert_eq!(
@@ -3492,7 +3540,7 @@ fn add_provenance_dataset_at_attr_budget_boundary_via_edit_session() {
         session
             .root()
             .create_dataset("sensor_at_budget", |ds| {
-                ds.with_f64_data(&[1.0, 2.0]);
+                ds.with_data::<f64>(&[1.0, 2.0]);
                 // 4 plain attributes + 4 provenance attributes (source included) = 8.
                 for i in 0..4i64 {
                     ds.set_attr(&format!("plain_{i}"), AttrValue::I64(i));
@@ -3505,7 +3553,7 @@ fn add_provenance_dataset_at_attr_budget_boundary_via_edit_session() {
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("sensor_at_budget").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0]);
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0]);
     let attrs = ds.attrs().unwrap();
     for i in 0..4i64 {
         assert_eq!(
@@ -3538,7 +3586,7 @@ fn add_provenance_dataset_over_attr_budget_uses_a_heap() {
         session
             .root()
             .create_dataset("sensor_over_budget", |ds| {
-                ds.with_f64_data(&[1.0, 2.0]);
+                ds.with_data::<f64>(&[1.0, 2.0]);
                 // 5 plain attributes + 4 provenance attributes (source included) = 9.
                 for i in 0..5 {
                     ds.set_attr(&format!("plain_{i}"), AttrValue::I32(i));
@@ -3578,7 +3626,7 @@ fn add_dataset_with_variable_length_attribute_via_edit_session() {
         session
             .root()
             .create_dataset("labeled", |ds| {
-                ds.with_i32_data(&[1, 2, 3]);
+                ds.with_data::<i32>(&[1, 2, 3]);
                 ds.set_attr(
                     "tags",
                     AttrValue::VarLenAsciiCharArray(vec![
@@ -3595,7 +3643,7 @@ fn add_dataset_with_variable_length_attribute_via_edit_session() {
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("labeled").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), vec![1, 2, 3]);
+    assert_eq!(ds.read::<i32>().unwrap(), vec![1, 2, 3]);
     let attrs = ds.attrs().unwrap();
     assert_eq!(
         attrs.get("tags"),
@@ -3608,7 +3656,7 @@ fn add_dataset_with_variable_length_attribute_via_edit_session() {
     assert_eq!(attrs.get("scale"), Some(&AttrValue::F64(2.5)));
     // The original, pre-existing dataset is untouched.
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
 }
@@ -3628,7 +3676,7 @@ fn add_chunked_dataset_with_variable_length_attribute_via_edit_session() {
         session
             .root()
             .create_dataset("chunky_labeled", |b| {
-                b.with_f64_data(&data).with_chunks(&[25]).set_attr(
+                b.with_data::<f64>(&data).with_chunks(&[25]).set_attr(
                     "tags",
                     AttrValue::VarLenAsciiCharArray(vec!["one".into(), "two".into()]),
                 );
@@ -3639,7 +3687,7 @@ fn add_chunked_dataset_with_variable_length_attribute_via_edit_session() {
 
     let file = File::open(&path).unwrap();
     let ds = file.dataset("chunky_labeled").unwrap();
-    assert_eq!(ds.read_f64().unwrap(), data);
+    assert_eq!(ds.read::<f64>().unwrap(), data);
     assert_eq!(
         ds.attrs().unwrap().get("tags"),
         Some(&AttrValue::VarLenAsciiCharArray(vec![
@@ -3672,7 +3720,7 @@ fn add_dataset_with_oversized_variable_length_attribute_uses_a_heap() {
         session
             .root()
             .create_dataset("oversized", |b| {
-                b.with_i32_data(&[1])
+                b.with_data::<i32>(&[1])
                     .set_attr("tags", AttrValue::VarLenAsciiCharArray(strings.clone()));
             })
             .unwrap();
@@ -3724,7 +3772,7 @@ fn add_vlen_string_dataset_via_edit_session() {
     );
     // The original, pre-existing dataset is untouched.
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
 }
@@ -3777,7 +3825,7 @@ fn add_reference_dataset_targeting_preexisting_object_via_edit_session() {
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]),
+        Object::Dataset(ds) => assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
 }
@@ -3804,7 +3852,7 @@ fn add_reference_dataset_targeting_sibling_added_in_same_commit() {
         session
             .root()
             .create_dataset("target", |b| {
-                b.with_i32_data(&[7, 8, 9]);
+                b.with_data::<i32>(&[7, 8, 9]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -3814,7 +3862,7 @@ fn add_reference_dataset_targeting_sibling_added_in_same_commit() {
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read_i32().unwrap(), vec![7, 8, 9]),
+        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![7, 8, 9]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
 }
@@ -3955,7 +4003,7 @@ fn add_reference_dataset_with_multiple_elements_via_edit_session() {
         session
             .root()
             .create_dataset("second", |b| {
-                b.with_i32_data(&[42]);
+                b.with_data::<i32>(&[42]);
             })
             .unwrap();
         session
@@ -3971,15 +4019,15 @@ fn add_reference_dataset_with_multiple_elements_via_edit_session() {
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 3);
     match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]),
+        Object::Dataset(ds) => assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
     match &targets[1] {
-        Object::Dataset(ds) => assert_eq!(ds.read_i32().unwrap(), vec![42]),
+        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![42]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
     match &targets[2] {
-        Object::Dataset(ds) => assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]),
+        Object::Dataset(ds) => assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
 }
@@ -3992,9 +4040,9 @@ fn add_reference_dataset_targeting_a_group_via_edit_session() {
     let path = temp::temp_path("hdf5_pure_edit_add_ref_group.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("original")
-        .with_f64_data(&[1.0, 2.0, 3.0, 4.0]);
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
     let mut g = b.create_group("grp");
-    g.create_dataset("inner").with_i32_data(&[5, 6]);
+    g.create_dataset("inner").with_data::<i32>(&[5, 6]);
     g.set_attr("tag", AttrValue::I64(7));
     b.add_group(g.finish());
     b.write(&path).unwrap();
@@ -4015,7 +4063,10 @@ fn add_reference_dataset_targeting_a_group_via_edit_session() {
     assert_eq!(targets.len(), 1);
     match &targets[0] {
         Object::Group(g) => {
-            assert_eq!(g.dataset("inner").unwrap().read_i32().unwrap(), vec![5, 6]);
+            assert_eq!(
+                g.dataset("inner").unwrap().read::<i32>().unwrap(),
+                vec![5, 6]
+            );
             assert_eq!(g.attrs().unwrap().get("tag"), Some(&AttrValue::I64(7)));
         }
         other => panic!("expected a group reference, got {other:?}"),
@@ -4068,7 +4119,7 @@ fn add_reference_dataset_targeting_same_commit_delete_is_rejected_without_writin
         session
             .root()
             .create_dataset("grp/inner", |b| {
-                b.with_i32_data(&[1, 2, 3]);
+                b.with_data::<i32>(&[1, 2, 3]);
             })
             .unwrap();
         session.root().delete("original").unwrap();
@@ -4111,9 +4162,9 @@ fn add_reference_dataset_targeting_a_child_of_a_same_commit_delete_is_rejected(
     let path = temp::temp_path("hdf5_pure_edit_add_ref_deleted_child.h5");
     let mut b = FileBuilder::new();
     let mut doomed = b.create_group("doomed");
-    doomed.create_dataset("inner").with_i32_data(&[7, 7, 7]);
+    doomed.create_dataset("inner").with_data::<i32>(&[7, 7, 7]);
     let mut sub = doomed.create_group("sub");
-    sub.create_dataset("deep").with_i32_data(&[8]);
+    sub.create_dataset("deep").with_data::<i32>(&[8]);
     doomed.add_group(sub.finish());
     b.add_group(doomed.finish());
     b.write(&path).unwrap();
@@ -4156,10 +4207,10 @@ fn a_delete_elsewhere_does_not_block_an_unrelated_reference() {
     let path = temp::temp_path("hdf5_pure_edit_add_ref_delete_elsewhere.h5");
     let mut b = FileBuilder::new();
     let mut doomed = b.create_group("doomed");
-    doomed.create_dataset("inner").with_i32_data(&[7]);
+    doomed.create_dataset("inner").with_data::<i32>(&[7]);
     b.add_group(doomed.finish());
     let mut keep = b.create_group("keep");
-    keep.create_dataset("survivor").with_i32_data(&[4, 5, 6]);
+    keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
     b.add_group(keep.finish());
     b.write(&path).unwrap();
 
@@ -4179,7 +4230,7 @@ fn a_delete_elsewhere_does_not_block_an_unrelated_reference() {
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read_i32().unwrap(), vec![4, 5, 6]),
+        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![4, 5, 6]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
     drop(file);
@@ -4201,7 +4252,7 @@ fn a_reference_to_a_replaced_paths_new_child_resolves_to_the_replacement() {
     let path = temp::temp_path("hdf5_pure_edit_add_ref_replaced_child.h5");
     let mut b = FileBuilder::new();
     let mut g = b.create_group("g");
-    g.create_dataset("inner").with_i32_data(&[7, 7, 7]);
+    g.create_dataset("inner").with_data::<i32>(&[7, 7, 7]);
     b.add_group(g.finish());
     b.write(&path).unwrap();
 
@@ -4212,7 +4263,7 @@ fn a_reference_to_a_replaced_paths_new_child_resolves_to_the_replacement() {
         session
             .root()
             .create_dataset("g/inner", |b| {
-                b.with_i32_data(&[9, 9]);
+                b.with_data::<i32>(&[9, 9]);
             })
             .unwrap();
         session
@@ -4229,7 +4280,7 @@ fn a_reference_to_a_replaced_paths_new_child_resolves_to_the_replacement() {
     assert_eq!(targets.len(), 1);
     match &targets[0] {
         // The replacement, not the [7, 7, 7] the commit removed.
-        Object::Dataset(ds) => assert_eq!(ds.read_i32().unwrap(), vec![9, 9]),
+        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![9, 9]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
     drop(file);
@@ -4258,10 +4309,10 @@ fn a_reference_to_an_unplaced_replacement_reports_the_ordering_not_the_delete() 
     let path = temp::temp_path("hdf5_pure_edit_add_ref_unplaced_replacement.h5");
     let mut b = FileBuilder::new();
     let mut a = b.create_group("a");
-    a.create_dataset("seed").with_i32_data(&[0]);
+    a.create_dataset("seed").with_data::<i32>(&[0]);
     b.add_group(a.finish());
     let mut later = b.create_group("b");
-    later.create_dataset("inner").with_i32_data(&[7]);
+    later.create_dataset("inner").with_data::<i32>(&[7]);
     b.add_group(later.finish());
     b.write(&path).unwrap();
 
@@ -4271,7 +4322,7 @@ fn a_reference_to_an_unplaced_replacement_reports_the_ordering_not_the_delete() 
     session
         .root()
         .create_dataset("b/inner", |b| {
-            b.with_i32_data(&[9]);
+            b.with_data::<i32>(&[9]);
         })
         .unwrap();
     session
@@ -4304,7 +4355,7 @@ fn add_reference_dataset_targeting_copy_destination_is_rejected_without_writing(
         session
             .root()
             .create_dataset("grp/inner", |b| {
-                b.with_i32_data(&[1, 2, 3]);
+                b.with_data::<i32>(&[1, 2, 3]);
             })
             .unwrap();
         session.copy("original", "dup").unwrap();
@@ -4340,14 +4391,14 @@ fn add_reference_dataset_targeting_write_overwrite_target_is_rejected_without_wr
         session
             .root()
             .create_dataset("grp/inner", |b| {
-                b.with_i32_data(&[1, 2, 3]);
+                b.with_data::<i32>(&[1, 2, 3]);
             })
             .unwrap();
         session
             .dataset("original")
             .unwrap()
             .write_staged(|b| {
-                b.with_f64_data(&[9.0, 9.0, 9.0, 9.0]);
+                b.with_data::<f64>(&[9.0, 9.0, 9.0, 9.0]);
             })
             .unwrap();
         session
@@ -4378,7 +4429,7 @@ fn write_reference_fixture(path: &std::path::Path) -> u64 {
     let mut b = FileBuilder::new();
     let mut g = b.create_group("g");
     g.create_dataset("inner")
-        .with_i32_data(&(0..512).collect::<Vec<i32>>());
+        .with_data::<i32>(&(0..512).collect::<Vec<i32>>());
     b.add_group(g.finish());
     b.create_dataset("refs").with_path_references(&["g/inner"]);
     b.write(path).unwrap();
@@ -4465,10 +4516,10 @@ fn a_reference_address_to_a_surviving_object_is_accepted_beside_a_delete() {
     let path = temp::temp_path("hdf5_pure_edit_ref_addr_survivor.h5");
     let mut b = FileBuilder::new();
     let mut doomed = b.create_group("doomed");
-    doomed.create_dataset("inner").with_i32_data(&[7]);
+    doomed.create_dataset("inner").with_data::<i32>(&[7]);
     b.add_group(doomed.finish());
     let mut keep = b.create_group("keep");
-    keep.create_dataset("survivor").with_i32_data(&[4, 5, 6]);
+    keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
     b.add_group(keep.finish());
     b.create_dataset("refs")
         .with_path_references(&["keep/survivor"]);
@@ -4496,7 +4547,7 @@ fn a_reference_address_to_a_surviving_object_is_accepted_beside_a_delete() {
     let targets = file.dataset("added").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read_i32().unwrap(), vec![4, 5, 6]),
+        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![4, 5, 6]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
     drop(file);
@@ -4551,7 +4602,7 @@ fn a_copy_of_a_reference_dataset_without_a_delete_still_works() {
         assert_eq!(targets.len(), 1, "{name}");
         match &targets[0] {
             Object::Dataset(ds) => {
-                assert_eq!(ds.read_i32().unwrap().len(), 512, "{name}");
+                assert_eq!(ds.read::<i32>().unwrap().len(), 512, "{name}");
             }
             other => panic!("{name}: expected a dataset reference, got {other:?}"),
         }
@@ -4574,7 +4625,7 @@ fn a_copy_of_a_reference_dataset_is_allowed_beside_an_unrelated_delete() {
     let path = temp::temp_path("hdf5_pure_edit_ref_copy_unrelated.h5");
     let mut b = FileBuilder::new();
     let mut g = b.create_group("g");
-    g.create_dataset("inner").with_i32_data(&[1, 2, 3]);
+    g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
     b.add_group(g.finish());
     b.create_dataset("refs").with_path_references(&["g/inner"]);
     b.write(&path).unwrap();
@@ -4591,7 +4642,7 @@ fn a_copy_of_a_reference_dataset_is_allowed_beside_an_unrelated_delete() {
     let file = File::open(&path).unwrap();
     let targets = file.dataset("refs_copy").unwrap().dereference().unwrap();
     match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read_i32().unwrap(), vec![1, 2, 3]),
+        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![1, 2, 3]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
     drop(file);
@@ -4612,7 +4663,7 @@ fn a_reference_address_to_a_group_this_commit_rewrites_is_refused() {
     let path = temp::temp_path("hdf5_pure_edit_ref_addr_moved_group.h5");
     let mut b = FileBuilder::new();
     let mut g = b.create_group("g");
-    g.create_dataset("inner").with_i32_data(&[1, 2, 3]);
+    g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
     b.add_group(g.finish());
     b.create_dataset("refs").with_path_references(&["g"]);
     b.write(&path).unwrap();
@@ -4635,7 +4686,7 @@ fn a_reference_address_to_a_group_this_commit_rewrites_is_refused() {
         session
             .root()
             .create_dataset("g/newthing", |b| {
-                b.with_i32_data(&[9]);
+                b.with_data::<i32>(&[9]);
             })
             .unwrap();
         let err = session.commit().unwrap_err();
@@ -4659,7 +4710,7 @@ fn a_reference_address_to_a_group_this_commit_rewrites_is_refused() {
         session
             .root()
             .create_dataset("g/newthing", |b| {
-                b.with_i32_data(&[9]);
+                b.with_data::<i32>(&[9]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -4687,7 +4738,7 @@ fn a_reference_address_to_a_group_this_commit_rewrites_is_refused() {
 fn a_reference_address_to_a_relocated_dataset_is_refused() {
     let path = temp::temp_path("hdf5_pure_edit_ref_addr_moved_dataset.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[11, 22, 33]);
+    b.create_dataset("d").with_data::<i32>(&[11, 22, 33]);
     b.create_dataset("refs").with_path_references(&["d"]);
     b.write(&path).unwrap();
 
@@ -4864,7 +4915,7 @@ fn a_dataset_region_reference_is_refused_beside_a_delete() {
         .dataset("d")
         .unwrap()
         .write_staged(|b| {
-            b.with_i32_data(&incompressible);
+            b.with_data::<i32>(&incompressible);
         })
         .unwrap();
 })]
@@ -4873,7 +4924,7 @@ fn a_dataset_region_reference_is_refused_beside_a_delete() {
         .dataset("d")
         .unwrap()
         .append_staged(|a| {
-            a.append_i32(&[9]);
+            a.append::<i32>(&[9]);
         })
         .unwrap();
 })]
@@ -4926,7 +4977,7 @@ fn a_reference_address_to_a_dataset_a_write_relocates_is_refused(#[case] relocat
 fn a_reference_address_to_an_object_this_commit_leaves_alone_is_accepted() {
     let path = temp::temp_path("hdf5_pure_edit_ref_addr_untouched.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[11, 22, 33]);
+    b.create_dataset("d").with_data::<i32>(&[11, 22, 33]);
     b.create_dataset("refs").with_path_references(&["d"]);
     b.write(&path).unwrap();
 
@@ -4949,7 +5000,7 @@ fn a_reference_address_to_an_object_this_commit_leaves_alone_is_accepted() {
 
     let file = File::open(&path).unwrap();
     match &file.dataset("added").unwrap().dereference().unwrap()[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read_i32().unwrap(), vec![11, 22, 33]),
+        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![11, 22, 33]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
     drop(file);
@@ -4962,10 +5013,10 @@ fn a_hazardous_reference_past_the_first_element_is_found() {
     let path = temp::temp_path("hdf5_pure_edit_ref_addr_second_element.h5");
     let mut b = FileBuilder::new();
     let mut g = b.create_group("g");
-    g.create_dataset("inner").with_i32_data(&[1, 2, 3]);
+    g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
     b.add_group(g.finish());
     let mut keep = b.create_group("keep");
-    keep.create_dataset("survivor").with_i32_data(&[4, 5, 6]);
+    keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
     b.add_group(keep.finish());
     b.create_dataset("probe")
         .with_path_references(&["keep/survivor", "g/inner"]);
@@ -5007,7 +5058,7 @@ fn a_copied_groups_subtree_is_screened() {
     let path = temp::temp_path("hdf5_pure_edit_ref_copy_subtree.h5");
     let mut b = FileBuilder::new();
     let mut g = b.create_group("g");
-    g.create_dataset("inner").with_i32_data(&[1, 2, 3]);
+    g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
     b.add_group(g.finish());
     let mut holder = b.create_group("holder");
     holder
@@ -5043,10 +5094,10 @@ fn a_copied_groups_subtree_is_screened() {
 fn write_chunked_reference_file(path: &std::path::Path, stored: u64) -> u64 {
     let mut b = FileBuilder::new();
     let mut g = b.create_group("g");
-    g.create_dataset("inner").with_i32_data(&[1, 2, 3]);
+    g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
     b.add_group(g.finish());
     let mut keep = b.create_group("keep");
-    keep.create_dataset("survivor").with_i32_data(&[4, 5, 6]);
+    keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
     b.add_group(keep.finish());
     b.create_dataset("probe")
         .with_path_references(&["keep/survivor"]);
@@ -5117,7 +5168,7 @@ fn a_chunked_reference_copy_without_a_delete_still_works() {
         let targets = file.dataset(name).unwrap().dereference().unwrap();
         assert_eq!(targets.len(), 2, "{name}");
         match &targets[0] {
-            Object::Dataset(ds) => assert_eq!(ds.read_i32().unwrap(), vec![4, 5, 6], "{name}"),
+            Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![4, 5, 6], "{name}"),
             other => panic!("{name}: expected a dataset reference, got {other:?}"),
         }
     }
@@ -5140,7 +5191,7 @@ fn write_committed_reference_file(path: &std::path::Path, stored: u64) -> u64 {
         )),
     );
     let mut g = b.create_group("g");
-    g.create_dataset("inner").with_i32_data(&[1, 2, 3]);
+    g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
     b.add_group(g.finish());
     b.create_dataset("probe").with_path_references(&["g/inner"]);
     b.create_dataset("crefs")
@@ -5203,10 +5254,10 @@ fn a_copy_of_a_committed_ordinary_datatype_still_commits_beside_a_delete() {
     b.commit_datatype("mytype", Datatype::f64());
     b.commit_datatype("counttype", Datatype::i32());
     let mut g = b.create_group("g");
-    g.create_dataset("inner").with_i32_data(&[1, 2, 3]);
+    g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
     b.add_group(g.finish());
     let ds = b.create_dataset("src");
-    ds.with_f64_data(&[1.5, 2.5])
+    ds.with_data::<f64>(&[1.5, 2.5])
         .with_committed_datatype("mytype");
     ds.set_attr_committed("count", AttrValue::I32(7), "counttype");
     b.write(&path).unwrap();
@@ -5219,7 +5270,10 @@ fn a_copy_of_a_committed_ordinary_datatype_still_commits_beside_a_delete() {
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("dup").unwrap().read_f64().unwrap(), [1.5, 2.5]);
+    assert_eq!(
+        file.dataset("dup").unwrap().read::<f64>().unwrap(),
+        [1.5, 2.5]
+    );
     // Compared against the source's rather than against a literal: what
     // matters here is that the copy carried the attribute across, not how the
     // reader widens an `i32`.
@@ -5355,8 +5409,8 @@ fn overwriting_a_vlen_string_dataset_leaves_no_placeholder_address() {
 fn write_dataset_rejects_object_references_without_writing() {
     let path = temp::temp_path("hdf5_pure_edit_write_object_ref_rejected.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("a").with_i32_data(&[1]);
-    b.create_dataset("bb").with_i32_data(&[2]);
+    b.create_dataset("a").with_data::<i32>(&[1]);
+    b.create_dataset("bb").with_data::<i32>(&[2]);
     b.create_dataset("refs").with_path_references(&["a"]);
     b.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
@@ -5391,7 +5445,7 @@ fn write_dataset_rejects_object_references_without_writing() {
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read_i32().unwrap(), vec![1]),
+        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![1]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
     drop(file);
@@ -5414,8 +5468,8 @@ fn write_dataset_rejects_object_references_without_writing() {
 fn write_dataset_accepts_resolved_reference_addresses() {
     let path = temp::temp_path("hdf5_pure_edit_write_resolved_refs.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("a").with_i32_data(&[1]);
-    b.create_dataset("bb").with_i32_data(&[2]);
+    b.create_dataset("a").with_data::<i32>(&[1]);
+    b.create_dataset("bb").with_data::<i32>(&[2]);
     b.create_dataset("refs").with_path_references(&["a"]);
     // A second reference dataset is how the test learns `bb`'s address without
     // reaching into the file format itself.
@@ -5444,7 +5498,7 @@ fn write_dataset_accepts_resolved_reference_addresses() {
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read_i32().unwrap(), vec![2]),
+        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![2]),
         other => panic!("expected a dataset reference, got {other:?}"),
     }
     drop(file);
@@ -5526,7 +5580,7 @@ fn same_size_raw_overwrites_keep_the_root_and_contiguous_storage(#[case] vlen: b
         let [Object::Group(root)] = targets.as_slice() else {
             panic!("expected a reference to the root, got {targets:?}");
         };
-        assert_eq!(root.dataset("keep").unwrap().read_i32().unwrap(), [42]);
+        assert_eq!(root.dataset("keep").unwrap().read::<i32>().unwrap(), [42]);
     }
 }
 
@@ -5548,7 +5602,7 @@ fn add_empty_extensible_chunked_dataset_and_grow_it() {
         session
             .root()
             .create_dataset("col", |b| {
-                b.with_i64_data(&[])
+                b.with_data::<i64>(&[])
                     .with_shape(&[0])
                     .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[2]);
@@ -5561,7 +5615,7 @@ fn add_empty_extensible_chunked_dataset_and_grow_it() {
         let file = File::open(&path).unwrap();
         let ds = file.dataset("col").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![0]);
-        assert_eq!(ds.read_i64().unwrap(), Vec::<i64>::new());
+        assert_eq!(ds.read::<i64>().unwrap(), Vec::<i64>::new());
         // Chunked storage with the growable index, not a contiguous fallback.
         assert!(
             matches!(
@@ -5586,7 +5640,7 @@ fn add_empty_extensible_chunked_dataset_and_grow_it() {
             .dataset("col")
             .unwrap()
             .append_staged(|a| {
-                a.append_i64(batch);
+                a.append::<i64>(batch);
             })
             .unwrap();
         session.commit().unwrap();
@@ -5595,13 +5649,13 @@ fn add_empty_extensible_chunked_dataset_and_grow_it() {
     let file = File::open(&path).unwrap();
     let ds = file.dataset("col").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![8]);
-    assert_eq!(ds.read_i64().unwrap(), vec![1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(ds.read::<i64>().unwrap(), vec![1, 2, 3, 4, 5, 6, 7, 8]);
     // Four chunks of two, so the index really did grow past what it was built
     // holding.
     assert_eq!(ds.chunks().unwrap().len(), 4);
     // The file the edits were appended into is untouched.
     assert_eq!(
-        file.dataset("original").unwrap().read_f64().unwrap(),
+        file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     drop(file);
@@ -5620,11 +5674,11 @@ fn add_empty_chunked_datasets_of_every_flavor() {
         let session = File::open_rw(&path).unwrap();
         let root = session.root();
         root.create_dataset("fixed", |b| {
-            b.with_i32_data(&[]).with_shape(&[0]).with_chunks(&[8]);
+            b.with_data::<i32>(&[]).with_shape(&[0]).with_chunks(&[8]);
         })
         .unwrap();
         root.create_dataset("two_d", |b| {
-            b.with_f64_data(&[])
+            b.with_data::<f64>(&[])
                 .with_shape(&[0, 3])
                 .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()])
                 .with_chunks(&[4, 3]);
@@ -5641,7 +5695,7 @@ fn add_empty_chunked_datasets_of_every_flavor() {
         })
         .unwrap();
         root.create_dataset("filtered", |b| {
-            b.with_i32_data(&[])
+            b.with_data::<i32>(&[])
                 .with_shape(&[0])
                 .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[16])
@@ -5667,22 +5721,22 @@ fn add_empty_chunked_datasets_of_every_flavor() {
     let file = File::open(&path).unwrap();
     assert_eq!(file.dataset("fixed").unwrap().shape().unwrap(), vec![0]);
     assert_eq!(
-        file.dataset("fixed").unwrap().read_i32().unwrap(),
+        file.dataset("fixed").unwrap().read::<i32>().unwrap(),
         Vec::<i32>::new()
     );
     assert_eq!(file.dataset("two_d").unwrap().shape().unwrap(), vec![0, 3]);
     assert_eq!(
-        file.dataset("two_d").unwrap().read_f64().unwrap(),
+        file.dataset("two_d").unwrap().read::<f64>().unwrap(),
         Vec::<f64>::new()
     );
     assert_eq!(file.dataset("declared").unwrap().shape().unwrap(), vec![0]);
     assert_eq!(
-        file.dataset("declared").unwrap().read_u64().unwrap(),
+        file.dataset("declared").unwrap().read::<u64>().unwrap(),
         Vec::<u64>::new()
     );
     assert_eq!(file.dataset("filtered").unwrap().shape().unwrap(), vec![0]);
     assert_eq!(
-        file.dataset("filtered").unwrap().read_i32().unwrap(),
+        file.dataset("filtered").unwrap().read::<i32>().unwrap(),
         Vec::<i32>::new()
     );
     // The filter pipeline is recorded even though no chunk was ever encoded, so
@@ -5705,14 +5759,14 @@ fn add_empty_chunked_datasets_of_every_flavor() {
             .dataset("filtered")
             .unwrap()
             .append_staged(|a| {
-                a.append_i32(&(0..40).collect::<Vec<_>>());
+                a.append::<i32>(&(0..40).collect::<Vec<_>>());
             })
             .unwrap();
         session.commit().unwrap();
     }
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("filtered").unwrap().read_i32().unwrap(),
+        file.dataset("filtered").unwrap().read::<i32>().unwrap(),
         (0..40).collect::<Vec<i32>>()
     );
     drop(file);
@@ -5726,8 +5780,8 @@ fn add_empty_chunked_datasets_of_every_flavor() {
 /// replacement tests below to rotate.
 fn write_rotation_starter(path: &std::path::Path) {
     let mut b = FileBuilder::new();
-    b.create_dataset("slot").with_f64_data(&[1.0, 2.0, 3.0]);
-    b.create_dataset("bystander").with_i32_data(&[42]);
+    b.create_dataset("slot").with_data::<f64>(&[1.0, 2.0, 3.0]);
+    b.create_dataset("bystander").with_data::<i32>(&[42]);
     b.write(path).unwrap();
 
     let session = File::open_rw(path).unwrap();
@@ -5736,7 +5790,7 @@ fn write_rotation_starter(path: &std::path::Path) {
     session
         .root()
         .create_dataset("g/inner", |b| {
-            b.with_i32_data(&[7, 8]);
+            b.with_data::<i32>(&[7, 8]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -5753,7 +5807,7 @@ fn a_dataset_is_replaced_at_its_own_path_in_one_commit() {
         session
             .root()
             .create_dataset("slot", |b| {
-                b.with_i32_data(&[9, 8, 7, 6]);
+                b.with_data::<i32>(&[9, 8, 7, 6]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -5765,7 +5819,7 @@ fn a_dataset_is_replaced_at_its_own_path_in_one_commit() {
     // the wrong shape rather than as plausible data.
     let slot = file.dataset("slot").unwrap();
     assert_eq!(slot.shape().unwrap(), vec![4]);
-    assert_eq!(slot.read_i32().unwrap(), vec![9, 8, 7, 6]);
+    assert_eq!(slot.read::<i32>().unwrap(), vec![9, 8, 7, 6]);
     // Exactly one link named `slot` — a replacement removes the original's link
     // rather than adding a second one beside it.
     assert_eq!(
@@ -5777,11 +5831,11 @@ fn a_dataset_is_replaced_at_its_own_path_in_one_commit() {
         1
     );
     assert_eq!(
-        file.dataset("bystander").unwrap().read_i32().unwrap(),
+        file.dataset("bystander").unwrap().read::<i32>().unwrap(),
         vec![42]
     );
     assert_eq!(
-        file.dataset("g/inner").unwrap().read_i32().unwrap(),
+        file.dataset("g/inner").unwrap().read::<i32>().unwrap(),
         vec![7, 8]
     );
     drop(file);
@@ -5800,7 +5854,7 @@ fn replacing_a_group_replaces_its_whole_subtree() {
             .create_group_with("g", |g| {
                 g.set_attr("generation", AttrValue::I64(2));
                 g.create_dataset("fresh", |b| {
-                    b.with_i32_data(&[1, 2, 3]);
+                    b.with_data::<i32>(&[1, 2, 3]);
                 });
             })
             .unwrap();
@@ -5812,7 +5866,7 @@ fn replacing_a_group_replaces_its_whole_subtree() {
     // original's child is gone rather than inherited.
     test_util_hdf5::assertion::path_not_found(file.dataset("g/inner").unwrap_err(), "g/inner");
     assert_eq!(
-        file.dataset("g/fresh").unwrap().read_i32().unwrap(),
+        file.dataset("g/fresh").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
     );
     assert_eq!(
@@ -5841,7 +5895,7 @@ fn a_dataset_is_replaced_below_the_root_too() {
         session
             .root()
             .create_dataset("g/inner", |b| {
-                b.with_i32_data(&[5, 5, 5]);
+                b.with_data::<i32>(&[5, 5, 5]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -5849,7 +5903,7 @@ fn a_dataset_is_replaced_below_the_root_too() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("g/inner").unwrap().read_i32().unwrap(),
+        file.dataset("g/inner").unwrap().read::<i32>().unwrap(),
         vec![5, 5, 5]
     );
     drop(file);
@@ -5868,7 +5922,7 @@ fn rotating_one_path_in_a_session_stops_growing_the_file() {
             session
                 .root()
                 .create_dataset("slot", |b| {
-                    b.with_i32_data(&vec![round as i32; 256]);
+                    b.with_data::<i32>(&vec![round as i32; 256]);
                 })
                 .unwrap();
             session.commit().unwrap();
@@ -5885,7 +5939,7 @@ fn rotating_one_path_in_a_session_stops_growing_the_file() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("slot").unwrap().read_i32().unwrap(),
+        file.dataset("slot").unwrap().read::<i32>().unwrap(),
         vec![11i32; 256]
     );
     drop(file);
@@ -5904,14 +5958,14 @@ fn an_addition_below_a_path_needs_that_path_replaced_too() {
         session
             .root()
             .create_dataset("g/added", |b| {
-                b.with_i32_data(&[1, 2]);
+                b.with_data::<i32>(&[1, 2]);
             })
             .unwrap();
         session.commit().unwrap();
     }
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("g/added").unwrap().read_i32().unwrap(),
+        file.dataset("g/added").unwrap().read::<i32>().unwrap(),
         vec![1, 2]
     );
     test_util_hdf5::assertion::path_not_found(file.dataset("g/inner").unwrap_err(), "g/inner");
@@ -5927,7 +5981,7 @@ fn an_addition_below_a_path_needs_that_path_replaced_too() {
     session
         .root()
         .create_dataset("g/added", |b| {
-            b.with_i32_data(&[1]);
+            b.with_data::<i32>(&[1]);
         })
         .unwrap();
     let err = session.commit().unwrap_err();
@@ -5952,7 +6006,7 @@ fn a_group_and_a_dataset_replace_each_other() {
         session
             .root()
             .create_dataset("g", |b| {
-                b.with_i32_data(&[4, 5, 6]);
+                b.with_data::<i32>(&[4, 5, 6]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -5960,7 +6014,7 @@ fn a_group_and_a_dataset_replace_each_other() {
     {
         let file = File::open(&path).unwrap();
         assert_eq!(
-            file.dataset("g").unwrap().read_i32().unwrap(),
+            file.dataset("g").unwrap().read::<i32>().unwrap(),
             vec![4, 5, 6]
         );
         // `g` names a dataset now, so opening it as a group is refused at the
@@ -5990,7 +6044,7 @@ fn a_group_and_a_dataset_replace_each_other() {
             .root()
             .create_group_with("g", |g| {
                 g.create_dataset("back", |b| {
-                    b.with_i32_data(&[7]);
+                    b.with_data::<i32>(&[7]);
                 });
             })
             .unwrap();
@@ -6003,7 +6057,10 @@ fn a_group_and_a_dataset_replace_each_other() {
         matches!(file.dataset("g"), Err(Error::NotADataset(p)) if p == "g"),
         "`g` still resolves as a dataset"
     );
-    assert_eq!(file.dataset("g/back").unwrap().read_i32().unwrap(), vec![7]);
+    assert_eq!(
+        file.dataset("g/back").unwrap().read::<i32>().unwrap(),
+        vec![7]
+    );
     drop(file);
 }
 
@@ -6024,7 +6081,7 @@ fn a_staged_edit_to_a_replaced_object_is_refused() {
     session
         .root()
         .create_dataset("g", |b| {
-            b.with_i32_data(&[1]);
+            b.with_data::<i32>(&[1]);
         })
         .unwrap();
     assert!(
@@ -6044,7 +6101,7 @@ fn a_staged_edit_to_a_replaced_object_is_refused() {
     drop(session);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("g/inner").unwrap().read_i32().unwrap(),
+        file.dataset("g/inner").unwrap().read::<i32>().unwrap(),
         vec![7, 8]
     );
     drop(file);
@@ -6088,13 +6145,13 @@ fn a_copy_replaces_an_object_at_its_own_path() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("slot").unwrap().read_i32().unwrap(),
+        file.dataset("slot").unwrap().read::<i32>().unwrap(),
         vec![7, 8]
     );
     // The copy's source is untouched, and the replaced original is gone rather
     // than shadowed: it held f64, so a surviving link reads as the wrong type.
     assert_eq!(
-        file.dataset("g/inner").unwrap().read_i32().unwrap(),
+        file.dataset("g/inner").unwrap().read::<i32>().unwrap(),
         vec![7, 8]
     );
     assert_eq!(file.dataset("slot").unwrap().shape().unwrap(), vec![2]);
@@ -6117,7 +6174,7 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
         session
             .root()
             .create_dataset("slot", |b| {
-                b.with_i32_data(&[9, 9, 9, 9]);
+                b.with_data::<i32>(&[9, 9, 9, 9]);
             })
             .unwrap();
         session.copy("slot", "backup").unwrap();
@@ -6138,7 +6195,7 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
             .root()
             .create_group_with("g", |g| {
                 g.create_dataset("inner", |b| {
-                    b.with_i32_data(&[7, 7, 7, 7, 7]);
+                    b.with_data::<i32>(&[7, 7, 7, 7, 7]);
                 });
             })
             .unwrap();
@@ -6162,7 +6219,7 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
     }
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("moved").unwrap().read_f64().unwrap(),
+        file.dataset("moved").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0]
     );
     test_util_hdf5::assertion::path_not_found(file.dataset("slot").unwrap_err(), "slot");
@@ -6181,7 +6238,7 @@ fn a_rejected_commit_discards_its_other_staged_edits() {
     {
         let mut b = FileBuilder::new();
         let mut g = b.create_group("g");
-        g.create_dataset("inner").with_i32_data(&[1, 2, 3]);
+        g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
         b.add_group(g.finish());
         b.write(&path).unwrap();
     }
@@ -6191,7 +6248,7 @@ fn a_rejected_commit_discards_its_other_staged_edits() {
     session
         .root()
         .create_dataset("added_a", |b| {
-            b.with_i32_data(&[10]);
+            b.with_data::<i32>(&[10]);
         })
         .unwrap();
     session.root().create_group("newgrp").unwrap();
@@ -6204,7 +6261,7 @@ fn a_rejected_commit_discards_its_other_staged_edits() {
     session
         .root()
         .create_dataset("g/x", |b| {
-            b.with_i32_data(&[1]);
+            b.with_data::<i32>(&[1]);
         })
         .unwrap();
 
@@ -6238,7 +6295,7 @@ fn a_commit_after_a_rejection_leaves_the_file_unchanged() {
     let path = temp::temp_path("hdf5_pure_refused_no_partial_apply.h5");
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("keep").with_i32_data(&[1, 2, 3]);
+        b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
         b.write(&path).unwrap();
     }
     let before = std::fs::read(&path).unwrap();
@@ -6247,7 +6304,7 @@ fn a_commit_after_a_rejection_leaves_the_file_unchanged() {
     session
         .root()
         .create_dataset("added_a", |b| {
-            b.with_i32_data(&[10]);
+            b.with_data::<i32>(&[10]);
         })
         .unwrap();
     // Refused at commit: a value overwrite is not a reshape.
@@ -6255,7 +6312,7 @@ fn a_commit_after_a_rejection_leaves_the_file_unchanged() {
         .dataset("keep")
         .unwrap()
         .write_staged(|b| {
-            b.with_i32_data(&[1, 2, 3, 4, 5]);
+            b.with_data::<i32>(&[1, 2, 3, 4, 5]);
         })
         .unwrap();
 
@@ -6286,7 +6343,7 @@ fn a_commit_after_a_rejection_leaves_the_file_unchanged() {
 #[case::dataset_addition("dataset addition", |s: &File, _: &File| {
             s.root()
                 .create_dataset("g/added", |b| {
-                    b.with_i32_data(&[1]);
+                    b.with_data::<i32>(&[1]);
                 })
                 .unwrap();
         }, "a deletion overlaps an addition in the same commit; replace the path instead, or use separate commits")]
@@ -6309,7 +6366,7 @@ fn a_commit_after_a_rejection_leaves_the_file_unchanged() {
             s.dataset("g/inner")
                 .unwrap()
                 .write_staged(|b| {
-                    b.with_i32_data(&[9, 9, 9, 9]);
+                    b.with_data::<i32>(&[9, 9, 9, 9]);
                 })
                 .unwrap();
         }, "a deletion overlaps a staged edit to a dataset in the same commit; use separate commits")]
@@ -6323,7 +6380,7 @@ fn a_commit_after_a_rejection_leaves_the_file_unchanged() {
             s.dataset("g/inner")
                 .unwrap()
                 .append_staged(|b| {
-                    b.append_i32(&[5, 6]);
+                    b.append::<i32>(&[5, 6]);
                 })
                 .unwrap();
         }, "a deletion overlaps a staged edit to a dataset in the same commit; use separate commits")]
@@ -6338,17 +6395,17 @@ fn a_rejected_commit_discards_every_kind_of_staged_edit(
     let donor_path = temp::temp_path("hdf5_pure_restore_kinds_donor.h5");
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("donor").with_i32_data(&[7]);
+        b.create_dataset("donor").with_data::<i32>(&[7]);
         b.write(&donor_path).unwrap();
     }
 
     let path = temp::temp_path(&format!("hdf5_pure_restore_{}.h5", what.replace(' ', "_")));
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("original").with_i32_data(&[0]);
+        b.create_dataset("original").with_data::<i32>(&[0]);
         let mut g = b.create_group("g");
         g.create_dataset("inner")
-            .with_i32_data(&[1, 2, 3, 4])
+            .with_data::<i32>(&[1, 2, 3, 4])
             .with_chunks(&[2])
             .with_maxshape(&[MaxExtent::unlimited()]);
         b.add_group(g.finish());
@@ -6393,7 +6450,7 @@ fn a_refused_staging_call_stages_none_of_its_batch() {
         session
             .root()
             .create_dataset("kept", |b| {
-                b.with_i32_data(&[1]);
+                b.with_data::<i32>(&[1]);
             })
             .unwrap();
 
@@ -6402,11 +6459,11 @@ fn a_refused_staging_call_stages_none_of_its_batch() {
             .create_group_with("batch", |g| {
                 g.set_attr("tag", AttrValue::I32(1));
                 g.create_dataset("good", |b| {
-                    b.with_i32_data(&[1, 2]);
+                    b.with_data::<i32>(&[1, 2]);
                 });
                 // Data that does not match the shape: refused as it is staged.
                 g.create_dataset("bad", |b| {
-                    b.with_f64_data(&[9.0, 9.0, 9.0]).with_shape(&[7]);
+                    b.with_data::<f64>(&[9.0, 9.0, 9.0]).with_shape(&[7]);
                 });
             })
             .unwrap_err();
@@ -6427,7 +6484,10 @@ fn a_refused_staging_call_stages_none_of_its_batch() {
 
     // Only the edit staged before the refused call reached the file.
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("kept").unwrap().read_i32().unwrap(), vec![1]);
+    assert_eq!(
+        file.dataset("kept").unwrap().read::<i32>().unwrap(),
+        vec![1]
+    );
     test_util_hdf5::assertion::path_not_found(file.group("batch").unwrap_err(), "batch");
     test_util_hdf5::assertion::path_not_found(file.dataset("batch/good").unwrap_err(), "batch");
     drop(file);
@@ -6474,7 +6534,7 @@ fn a_reference_datasets_placement_order_is_the_order_the_preflight_proved() {
             assert_eq!(via_first.len(), 1);
             match &via_first[0] {
                 Object::Dataset(d) => {
-                    assert_eq!(d.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+                    assert_eq!(d.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
                 }
                 other => panic!("expected a dataset reference, got {other:?}"),
             }
@@ -6498,12 +6558,12 @@ fn a_group_gains_its_new_links_in_placement_order() {
     let path = temp::temp_path("hdf5_pure_link_order.h5");
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("donated").with_i32_data(&[3]);
+        b.create_dataset("donated").with_data::<i32>(&[3]);
         b.write(&donor_path).unwrap();
     }
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("source").with_i32_data(&[1]);
+        b.create_dataset("source").with_data::<i32>(&[1]);
         b.write(&path).unwrap();
     }
 
@@ -6514,7 +6574,7 @@ fn a_group_gains_its_new_links_in_placement_order() {
         session
             .root()
             .create_dataset("g/z_added", |b| {
-                b.with_i32_data(&[2]);
+                b.with_data::<i32>(&[2]);
             })
             .unwrap();
         session.copy("source", "g/m_copied").unwrap();
@@ -6551,9 +6611,9 @@ fn a_zero_element_dataset_copies_as_the_storage_it_never_had() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("empty")
-            .with_i32_data(&[])
+            .with_data::<i32>(&[])
             .with_shape(&[0]);
-        b.create_dataset("full").with_i32_data(&[1, 2, 3]);
+        b.create_dataset("full").with_data::<i32>(&[1, 2, 3]);
         b.write(&path).unwrap();
     }
     // The fixture's premise: no data block, which is what the copy has to carry.
@@ -6594,9 +6654,9 @@ fn a_zero_element_dataset_copies_as_the_storage_it_never_had() {
         copied.layout().unwrap()
     );
     assert_eq!(copied.shape().unwrap(), vec![0], "shape carried across");
-    assert_eq!(copied.read_i32().unwrap(), Vec::<i32>::new());
+    assert_eq!(copied.read::<i32>().unwrap(), Vec::<i32>::new());
     assert_eq!(
-        f.dataset("full_copy").unwrap().read_i32().unwrap(),
+        f.dataset("full_copy").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3],
         "the dataset that does store data copied it"
     );
@@ -6694,7 +6754,7 @@ fn a_rejected_commit_places_no_collection_for_a_staged_vlen_overwrite() {
     let path = temp::temp_path("hdf5_pure_edit_refused_vlen_overwrite.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("labels").with_vlen_strings(&["a", "b"]);
-    b.create_dataset("nums").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("nums").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
 
@@ -6712,7 +6772,7 @@ fn a_rejected_commit_places_no_collection_for_a_staged_vlen_overwrite() {
             .dataset("nums")
             .unwrap()
             .write_staged(|b| {
-                b.with_i32_data(&[1, 2, 3, 4, 5]);
+                b.with_data::<i32>(&[1, 2, 3, 4, 5]);
             })
             .unwrap();
 
@@ -7125,15 +7185,15 @@ fn replacing_staged_data_with_fewer_bytes_does_not_panic() {
 fn replacing_a_builders_data_drops_the_reference_targets_that_described_it() {
     let path = temp::temp_path("hdf5_pure_edit_raw_data_drops_reference_targets.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("target").with_i32_data(&[7]);
+    b.create_dataset("target").with_data::<i32>(&[7]);
     b.create_dataset("d")
         .with_path_references(&["target", "target"])
-        .with_u64_data(&[0xAAAA_AAAA, 0xBBBB_BBBB]);
+        .with_data::<u64>(&[0xAAAA_AAAA, 0xBBBB_BBBB]);
     b.write(&path).unwrap();
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_u64().unwrap(),
+        file.dataset("d").unwrap().read::<u64>().unwrap(),
         vec![0xAAAA_AAAAu64, 0xBBBB_BBBB],
         "the dropped reference targets were patched over the staged values"
     );
@@ -7221,7 +7281,7 @@ fn a_staged_subtree_is_addressable_before_the_commit() {
         .root()
         .create_group_with("epoch", |g| {
             g.create_dataset("sys_time", |b| {
-                b.with_u64_data(&[])
+                b.with_data::<u64>(&[])
                     .with_shape(&[0])
                     .with_maxshape(&[MaxExtent::unlimited()])
                     .with_chunks(&[4]);
@@ -7258,7 +7318,7 @@ fn a_staged_subtree_is_addressable_before_the_commit() {
     // An append onto a dataset that is not written yet folds into the pending
     // creation, and the shape follows.
     col.append_staged(|a| {
-        a.append_u64(&[1, 2, 3]);
+        a.append::<u64>(&[1, 2, 3]);
     })
     .unwrap();
     assert_eq!(col.shape().unwrap(), vec![3]);
@@ -7266,7 +7326,7 @@ fn a_staged_subtree_is_addressable_before_the_commit() {
     session.commit().unwrap();
 
     // The same handles now read the objects in the file.
-    assert_eq!(col.read_u64().unwrap(), vec![1, 2, 3]);
+    assert_eq!(col.read::<u64>().unwrap(), vec![1, 2, 3]);
     assert_eq!(epoch.datasets().unwrap(), vec!["sys_time".to_string()]);
     // The handles keep the session's exclusive lock alive; drop them before
     // reopening, since that lock is mandatory on Windows.
@@ -7276,7 +7336,10 @@ fn a_staged_subtree_is_addressable_before_the_commit() {
 
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("epoch/sys_time").unwrap().read_u64().unwrap(),
+        file.dataset("epoch/sys_time")
+            .unwrap()
+            .read::<u64>()
+            .unwrap(),
         vec![1, 2, 3]
     );
 }
@@ -7299,7 +7362,7 @@ fn a_staged_dataset_handle_is_an_ordinary_dataset_handle() {
     let grp = session.root().create_group("run").unwrap();
     let ds = grp
         .create_dataset("col", |b| {
-            b.with_i32_data(&[1, 2, 3, 4]);
+            b.with_data::<i32>(&[1, 2, 3, 4]);
         })
         .unwrap();
     assert_eq!(width(&ds), 4);
@@ -7318,7 +7381,7 @@ fn reading_a_staged_object_reports_that_it_is_not_committed() {
     let grp = session.root().create_group("run").unwrap();
     let mut col = grp
         .create_dataset("col", |b| {
-            b.with_i32_data(&[7, 8])
+            b.with_data::<i32>(&[7, 8])
                 .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[2]);
         })
@@ -7327,7 +7390,7 @@ fn reading_a_staged_object_reports_that_it_is_not_committed() {
     // A whole-dataset read must not answer fill values for elements that are
     // only staged.
     assert!(
-        matches!(col.read_i32(), Err(Error::NotCommitted(p)) if p == "run/col"),
+        matches!(col.read::<i32>(), Err(Error::NotCommitted(p)) if p == "run/col"),
         "a staged dataset must not read as fill values"
     );
     assert!(matches!(col.read_raw(), Err(Error::NotCommitted(p)) if p == "run/col"));
@@ -7349,7 +7412,7 @@ fn reading_a_staged_object_reports_that_it_is_not_committed() {
     assert!(matches!(col.write(&[1i32, 2]), Err(Error::NotCommitted(p)) if p == "run/col"));
     assert!(matches!(
         col.write_staged(|b| {
-            b.with_i32_data(&[1, 2]);
+            b.with_data::<i32>(&[1, 2]);
         }),
         Err(Error::NotCommitted(p)) if p == "run/col"
     ));
@@ -7362,7 +7425,7 @@ fn reading_a_staged_object_reports_that_it_is_not_committed() {
     // closure was the only way to do.
     grp.set_attr("kind", AttrValue::I64(3)).unwrap();
     session.commit().unwrap();
-    assert_eq!(col.read_i32().unwrap(), vec![7, 8]);
+    assert_eq!(col.read::<i32>().unwrap(), vec![7, 8]);
     assert_eq!(grp.attrs().unwrap()["kind"], AttrValue::I64(3));
 }
 
@@ -7376,7 +7439,7 @@ fn a_replaced_path_resolves_to_the_object_replacing_it() {
     session
         .root()
         .create_dataset("original", |b| {
-            b.with_i32_data(&[5, 6]);
+            b.with_data::<i32>(&[5, 6]);
         })
         .unwrap();
 
@@ -7390,7 +7453,7 @@ fn a_replaced_path_resolves_to_the_object_replacing_it() {
     );
     assert_eq!(replacement.shape().unwrap(), vec![2]);
     assert!(matches!(
-        replacement.read_i32(),
+        replacement.read::<i32>(),
         Err(Error::NotCommitted(p)) if p == "original"
     ));
     // Listed once, not twice.
@@ -7400,35 +7463,35 @@ fn a_replaced_path_resolves_to_the_object_replacing_it() {
     );
 
     session.commit().unwrap();
-    assert_eq!(replacement.read_i32().unwrap(), vec![5, 6]);
+    assert_eq!(replacement.read::<i32>().unwrap(), vec![5, 6]);
 }
 
 #[test]
 fn listings_merge_staged_children_without_duplicating_them() {
     let path = temp::temp_path("hdf5_pure_staged_visible_listings.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("kept").with_i32_data(&[1]);
+    b.create_dataset("kept").with_data::<i32>(&[1]);
     let mut shed = b.create_group("shed");
-    shed.create_dataset("x").with_i32_data(&[2]);
+    shed.create_dataset("x").with_data::<i32>(&[2]);
     b.add_group(shed.finish());
     b.write(&path).unwrap();
 
     let session = File::open_rw(&path).unwrap();
     let root = session.root();
     root.create_dataset("added", |b| {
-        b.with_i32_data(&[3]);
+        b.with_data::<i32>(&[3]);
     })
     .unwrap();
     root.create_group_with("nested", |g| {
         g.create_dataset("leaf", |b| {
-            b.with_i32_data(&[4]);
+            b.with_data::<i32>(&[4]);
         });
     })
     .unwrap();
     // A replacement: the name is on disk and staged at once.
     root.delete("kept").unwrap();
     root.create_dataset("kept", |b| {
-        b.with_i32_data(&[5]);
+        b.with_data::<i32>(&[5]);
     })
     .unwrap();
 
@@ -7457,7 +7520,7 @@ fn listings_merge_staged_children_without_duplicating_them() {
     after.sort();
     assert_eq!(after, datasets);
     assert_eq!(
-        session.dataset("kept").unwrap().read_i32().unwrap(),
+        session.dataset("kept").unwrap().read::<i32>().unwrap(),
         vec![5]
     );
 }
@@ -7471,12 +7534,12 @@ fn a_rejected_commit_withdraws_the_staged_handle() {
     let ds = session
         .root()
         .create_dataset("added", |b| {
-            b.with_i32_data(&[1, 2]);
+            b.with_data::<i32>(&[1, 2]);
         })
         .unwrap();
     session.root().delete("no_such_object").unwrap();
     test_util_hdf5::assertion::path_not_found(session.commit().unwrap_err(), "no_such_object");
-    let error = ds.read_i32().unwrap_err();
+    let error = ds.read::<i32>().unwrap_err();
     assert!(
         matches!(&error, Error::StagingWithdrawn(p) if p == "added"),
         "{error:?}"
@@ -7488,7 +7551,7 @@ fn a_rejected_commit_withdraws_the_staged_handle() {
     );
 
     drop(session);
-    let error = ds.read_i32().unwrap_err();
+    let error = ds.read::<i32>().unwrap_err();
     assert!(
         matches!(&error, Error::StagingWithdrawn(p) if p == "added"),
         "{error:?}"
@@ -7511,7 +7574,7 @@ fn a_lookup_of_a_staged_object_of_the_other_kind_is_refused() {
     session
         .root()
         .create_dataset("set", |b| {
-            b.with_i32_data(&[1]);
+            b.with_data::<i32>(&[1]);
         })
         .unwrap();
 
@@ -7536,12 +7599,12 @@ fn appending_to_a_staged_dataset_of_the_wrong_type_is_refused() {
     let mut col = session
         .root()
         .create_dataset("col", |b| {
-            b.with_i32_data(&[1, 2]);
+            b.with_data::<i32>(&[1, 2]);
         })
         .unwrap();
     let err = col
         .append_staged(|a| {
-            a.append_f64(&[1.0]);
+            a.append::<f64>(&[1.0]);
         })
         .unwrap_err();
     let Error::AppendUnsupported(actual) = err else {
@@ -7557,11 +7620,11 @@ fn appending_to_a_staged_dataset_of_the_wrong_type_is_refused() {
     // A contiguous staged dataset grows all the same — this is the builder's
     // data being extended, not a dataset in the file being appended to.
     col.append_staged(|a| {
-        a.append_i32(&[3]);
+        a.append::<i32>(&[3]);
     })
     .unwrap();
     session.commit().unwrap();
-    assert_eq!(col.read_i32().unwrap(), vec![1, 2, 3]);
+    assert_eq!(col.read::<i32>().unwrap(), vec![1, 2, 3]);
 }
 
 #[test]
@@ -7569,7 +7632,7 @@ fn appending_through_a_handle_onto_a_replaced_dataset_is_refused() {
     let path = temp::temp_path("hdf5_pure_staged_visible_replace_append.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("x")
-        .with_i32_data(&[1, 2, 3])
+        .with_data::<i32>(&[1, 2, 3])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     b.write(&path).unwrap();
@@ -7581,7 +7644,7 @@ fn appending_through_a_handle_onto_a_replaced_dataset_is_refused() {
     session
         .root()
         .create_dataset("x", |b| {
-            b.with_i32_data(&[100])
+            b.with_data::<i32>(&[100])
                 .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[4]);
         })
@@ -7592,7 +7655,7 @@ fn appending_through_a_handle_onto_a_replaced_dataset_is_refused() {
     // another object without saying so.
     let err = doomed
         .append_staged(|a| {
-            a.append_i32(&[200]);
+            a.append::<i32>(&[200]);
         })
         .unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
@@ -7606,7 +7669,7 @@ fn appending_through_a_handle_onto_a_replaced_dataset_is_refused() {
     drop(doomed);
     drop(session);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("x").unwrap().read_i32().unwrap(), vec![100]);
+    assert_eq!(file.dataset("x").unwrap().read::<i32>().unwrap(), vec![100]);
 }
 
 #[test]
@@ -7623,7 +7686,7 @@ fn a_creation_colliding_with_a_surviving_link_is_refused_at_the_call() {
     let err = session
         .root()
         .create_dataset("original", |b| {
-            b.with_i32_data(&[9]);
+            b.with_data::<i32>(&[9]);
         })
         .unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
@@ -7641,7 +7704,7 @@ fn a_creation_colliding_with_a_surviving_link_is_refused_at_the_call() {
     // Nothing was staged, so `original` still means the object in the file and
     // there is nothing left for the commit to refuse.
     assert_eq!(
-        session.dataset("original").unwrap().read_f64().unwrap(),
+        session.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     assert_eq!(
@@ -7652,7 +7715,7 @@ fn a_creation_colliding_with_a_surviving_link_is_refused_at_the_call() {
     assert!(!session.has_staged_edits());
     session.commit().unwrap();
     assert_eq!(
-        session.dataset("original").unwrap().read_f64().unwrap(),
+        session.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
 }
@@ -7667,7 +7730,7 @@ fn a_creation_under_a_deleted_group_does_not_hide_the_files_own_child() {
     {
         let mut b = FileBuilder::new();
         let mut g = b.create_group("g");
-        g.create_dataset("inner").with_i32_data(&[1, 2]);
+        g.create_dataset("inner").with_data::<i32>(&[1, 2]);
         b.add_group(g.finish());
         b.write(&path).unwrap();
     }
@@ -7680,7 +7743,7 @@ fn a_creation_under_a_deleted_group_does_not_hide_the_files_own_child() {
     let err = session
         .root()
         .create_dataset("g/inner", |b| {
-            b.with_i32_data(&[9]);
+            b.with_data::<i32>(&[9]);
         })
         .unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
@@ -7690,13 +7753,13 @@ fn a_creation_under_a_deleted_group_does_not_hide_the_files_own_child() {
     session
         .root()
         .create_dataset("g/other", |b| {
-            b.with_i32_data(&[9]);
+            b.with_data::<i32>(&[9]);
         })
         .unwrap();
 
     let g = session.group("g").unwrap();
     assert_eq!(
-        g.dataset("inner").unwrap().read_i32().unwrap(),
+        g.dataset("inner").unwrap().read::<i32>().unwrap(),
         vec![1, 2],
         "a live, readable dataset must not be reported as staged"
     );
@@ -7734,11 +7797,11 @@ fn the_root_group_cannot_be_deleted() {
     session
         .root()
         .create_dataset("added", |b| {
-            b.with_i32_data(&[1]);
+            b.with_data::<i32>(&[1]);
         })
         .unwrap();
     assert_eq!(
-        session.dataset("original").unwrap().read_f64().unwrap(),
+        session.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     session.commit().unwrap();
@@ -7754,13 +7817,13 @@ fn deleting_a_staged_object_withdraws_it() {
     let root = session.root();
     let ds = root
         .create_dataset("added", |b| {
-            b.with_i32_data(&[1, 2]);
+            b.with_data::<i32>(&[1, 2]);
         })
         .unwrap();
     let grp = root
         .create_group_with("nested", |g| {
             g.create_dataset("leaf", |b| {
-                b.with_i32_data(&[3]);
+                b.with_data::<i32>(&[3]);
             });
         })
         .unwrap();
@@ -7773,13 +7836,13 @@ fn deleting_a_staged_object_withdraws_it() {
     // The handles name creations the session has dropped, and say exactly that
     // rather than reporting the path as merely absent: a handle born onto a
     // staged creation is never quietly retargeted at what the path means now.
-    assert!(matches!(ds.read_i32(), Err(Error::StagingWithdrawn(p)) if p == "added"));
+    assert!(matches!(ds.read::<i32>(), Err(Error::StagingWithdrawn(p)) if p == "added"));
     assert!(matches!(grp.attrs(), Err(Error::StagingWithdrawn(p)) if p == "nested"));
     // Nor may one go on *staging* through the withdrawn path, which is how an
     // edit would end up landing under whatever the file holds there.
     assert!(matches!(
         grp.create_dataset("late", |b| {
-            b.with_i32_data(&[1]);
+            b.with_data::<i32>(&[1]);
         }),
         Err(Error::StagingWithdrawn(p)) if p == "nested"
     ));
@@ -7828,7 +7891,7 @@ fn deleting_a_staged_replacement_leaves_the_deletion_it_replaced() {
     root.delete("original").unwrap();
     let mut replacement = root
         .create_dataset("original", |b| {
-            b.with_i32_data(&[9]);
+            b.with_data::<i32>(&[9]);
         })
         .unwrap();
     assert_eq!(replacement.shape().unwrap(), vec![1], "the replacement's");
@@ -7845,12 +7908,12 @@ fn deleting_a_staged_replacement_leaves_the_deletion_it_replaced() {
         replacement.shape()
     );
     assert!(matches!(
-        replacement.read_f64(),
+        replacement.read::<f64>(),
         Err(Error::StagingWithdrawn(p)) if p == "original"
     ));
     assert!(matches!(
         replacement.append_staged(|a| {
-            a.append_i32(&[1]);
+            a.append::<i32>(&[1]);
         }),
         Err(Error::StagingWithdrawn(p)) if p == "original"
     ));
@@ -7866,7 +7929,7 @@ fn deleting_a_staged_replacement_leaves_the_deletion_it_replaced() {
     // in the file until the commit removes it — the answer it gave before the
     // replacement was staged.
     assert_eq!(
-        session.dataset("original").unwrap().read_f64().unwrap(),
+        session.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
     session.commit().unwrap();

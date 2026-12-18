@@ -101,7 +101,7 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
             assert!(root.attrs().unwrap().is_empty());
             assert!(root.attr_datatypes().unwrap().is_empty());
             assert_eq!(dataset.datatype().unwrap(), f64_datatype(byte_order));
-            assert_eq!(dataset.read_f64().unwrap(), [1.0, 2.0, 3.0]);
+            assert_eq!(dataset.read::<f64>().unwrap(), [1.0, 2.0, 3.0]);
             (dataset.attrs().unwrap(), dataset.attr_datatypes().unwrap())
         }
         Fixture::Root => {
@@ -111,7 +111,7 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
                 dataset.datatype().unwrap(),
                 Datatype::FixedPoint(FixedPointType::new(4, byte_order, true, 0, 32).unwrap())
             );
-            assert_eq!(dataset.read_i32().unwrap(), [10, 20, 30]);
+            assert_eq!(dataset.read::<i32>().unwrap(), [10, 20, 30]);
             (root.attrs().unwrap(), root.attr_datatypes().unwrap())
         }
     };

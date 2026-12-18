@@ -55,7 +55,7 @@ fn serialize_top_level_struct_produces_three_variables() {
     // trial: uint32 scalar
     let trial = file.dataset("trial").unwrap();
     assert_eq!(trial.shape().unwrap(), vec![1, 1]);
-    assert_eq!(trial.read_u32().unwrap(), vec![7]);
+    assert_eq!(trial.read::<u32>().unwrap(), vec![7]);
     let trial_attrs = trial.attrs().unwrap();
     assert_eq!(
         trial_attrs.get("MATLAB_class").and_then(AttrValue::as_str),
@@ -65,7 +65,7 @@ fn serialize_top_level_struct_produces_three_variables() {
     // temperature: double scalar
     let temp = file.dataset("temperature").unwrap();
     assert_eq!(temp.shape().unwrap(), vec![1, 1]);
-    assert_eq!(temp.read_f64().unwrap(), vec![300.0]);
+    assert_eq!(temp.read::<f64>().unwrap(), vec![300.0]);
     assert_eq!(
         temp.attrs()
             .unwrap()
@@ -84,7 +84,7 @@ fn serialize_top_level_struct_produces_three_variables() {
             .and_then(AttrValue::as_str),
         Some("char")
     );
-    let units = name.read_u16().unwrap();
+    let units = name.read::<u16>().unwrap();
     let s = String::from_utf16(&units).unwrap();
     assert_eq!(s, "beta");
 }
@@ -113,15 +113,15 @@ fn vec_fields_produce_row_vectors() {
 
     let xs = file.dataset("xs").unwrap();
     assert_eq!(xs.shape().unwrap(), vec![1, 4]);
-    assert_eq!(xs.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(xs.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
 
     let ns = file.dataset("ns").unwrap();
     assert_eq!(ns.shape().unwrap(), vec![1, 3]);
-    assert_eq!(ns.read_i32().unwrap(), vec![-1, 0, 1]);
+    assert_eq!(ns.read::<i32>().unwrap(), vec![-1, 0, 1]);
 
     let bytes = file.dataset("bytes").unwrap();
     assert_eq!(bytes.shape().unwrap(), vec![1, 4]);
-    assert_eq!(bytes.read_u8().unwrap(), vec![0xDE, 0xAD, 0xBE, 0xEF]);
+    assert_eq!(bytes.read::<u8>().unwrap(), vec![0xDE, 0xAD, 0xBE, 0xEF]);
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -142,7 +142,7 @@ fn matrix_field_has_transposed_shape() {
     // HDF5 shape is [cols, rows] so MATLAB sees [rows, cols].
     assert_eq!(m.shape().unwrap(), vec![3, 2]);
     // Stored column-major: col0=[1,4], col1=[2,5], col2=[3,6]
-    assert_eq!(m.read_f64().unwrap(), vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0]);
+    assert_eq!(m.read::<f64>().unwrap(), vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0]);
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -169,7 +169,7 @@ fn nested_struct_becomes_group() {
     let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
 
     // Outer fields
-    assert_eq!(file.dataset("x").unwrap().read_f64().unwrap(), vec![1.5]);
+    assert_eq!(file.dataset("x").unwrap().read::<f64>().unwrap(), vec![1.5]);
 
     // Nested group + MATLAB_class + MATLAB_fields
     let inner = file.group("inner").unwrap();
@@ -188,10 +188,10 @@ fn nested_struct_becomes_group() {
 
     // Nested datasets exist
     let y = file.dataset("inner/y").unwrap();
-    assert_eq!(y.read_i32().unwrap(), vec![42]);
+    assert_eq!(y.read::<i32>().unwrap(), vec![42]);
     let z = file.dataset("inner/z").unwrap();
     assert_eq!(z.shape().unwrap(), vec![1, 2]);
-    assert_eq!(z.read_f64().unwrap(), vec![10.0, 20.0]);
+    assert_eq!(z.read::<f64>().unwrap(), vec![10.0, 20.0]);
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -232,7 +232,7 @@ fn assert_empty_struct_array(file: &File, name: &str) {
         "`{name}` holds a two-element dimension vector",
     );
     assert_eq!(
-        ds.read_u64().unwrap(),
+        ds.read::<u64>().unwrap(),
         vec![0, 0],
         "`{name}`'s payload must be the dims [0, 0]",
     );
@@ -248,7 +248,7 @@ fn option_none_becomes_an_empty_struct_array() {
     };
     let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
     assert_eq!(
-        file.dataset("required").unwrap().read_f64().unwrap(),
+        file.dataset("required").unwrap().read::<f64>().unwrap(),
         vec![1.0]
     );
     assert_empty_struct_array(&file, "maybe");
@@ -271,7 +271,7 @@ fn option_none_agrees_across_both_emitters() {
 
     let file = File::from_bytes(with_options).unwrap();
     assert_eq!(
-        file.dataset("required").unwrap().read_f64().unwrap(),
+        file.dataset("required").unwrap().read::<f64>().unwrap(),
         vec![1.0]
     );
     assert_empty_struct_array(&file, "maybe");
@@ -288,7 +288,7 @@ fn option_none_is_omitted_under_the_omit_policy() {
     let file =
         File::from_bytes(hdf5_pure_mat::to_bytes_with_options(&v, &options).unwrap()).unwrap();
     assert_eq!(
-        file.dataset("required").unwrap().read_f64().unwrap(),
+        file.dataset("required").unwrap().read::<f64>().unwrap(),
         vec![1.0]
     );
     test_util_hdf5::assertion::path_not_found(file.dataset("maybe").unwrap_err(), "maybe");
@@ -618,7 +618,7 @@ fn null_field_lowers_like_none() {
     // `UnsupportedType("() / unit")`.
     let bytes = hdf5_pure_mat::to_bytes(&v).expect("Null field must not abort the encode");
     let file = File::from_bytes(bytes.clone()).unwrap();
-    assert_eq!(file.dataset("id").unwrap().read_u32().unwrap(), vec![7]);
+    assert_eq!(file.dataset("id").unwrap().read::<u32>().unwrap(), vec![7]);
     assert_empty_struct_array(&file, "meta");
     // `struct([])` reads back as a unit, so `Value::Null` survives the trip.
     let back: WithNullMeta = hdf5_pure_mat::from_bytes(&bytes).unwrap();
@@ -675,7 +675,7 @@ fn some_null_lowers_like_none() {
         meta: Some(serde_json::Value::Null),
     };
     let file = File::from_bytes(hdf5_pure_mat::to_bytes(&v).unwrap()).unwrap();
-    assert_eq!(file.dataset("id").unwrap().read_u32().unwrap(), vec![3]);
+    assert_eq!(file.dataset("id").unwrap().read::<u32>().unwrap(), vec![3]);
     assert_empty_struct_array(&file, "meta");
 }
 
@@ -696,7 +696,7 @@ fn unit_struct_field_lowers_like_none() {
         .unwrap(),
     )
     .unwrap();
-    assert_eq!(file.dataset("id").unwrap().read_u32().unwrap(), vec![5]);
+    assert_eq!(file.dataset("id").unwrap().read::<u32>().unwrap(), vec![5]);
     assert_empty_struct_array(&file, "marker");
 }
 
@@ -810,7 +810,7 @@ fn unit_variant_defaults_to_its_name() {
             .and_then(AttrValue::as_str),
         Some("char")
     );
-    let s = String::from_utf16(&ds.read_u16().unwrap()).unwrap();
+    let s = String::from_utf16(&ds.read::<u16>().unwrap()).unwrap();
     assert_eq!(s, "complex_f32");
 }
 
@@ -837,7 +837,7 @@ fn unit_variant_can_be_written_as_its_index() {
             .and_then(AttrValue::as_str),
         Some("uint32")
     );
-    assert_eq!(ds.read_u32().unwrap(), vec![1]);
+    assert_eq!(ds.read::<u32>().unwrap(), vec![1]);
 }
 
 #[test]
@@ -1013,7 +1013,7 @@ fn unit_enum_variant_becomes_char_string() {
     let ds = file.dataset("state").unwrap();
     // MATLAB row-vector string: HDF5 shape [N, 1].
     assert_eq!(ds.shape().unwrap(), vec![2, 1]);
-    let units = ds.read_u16().unwrap();
+    let units = ds.read::<u16>().unwrap();
     assert_eq!(String::from_utf16(&units).unwrap(), "On");
 }
 
@@ -1040,11 +1040,11 @@ fn bool_fields_are_logical_uint8() {
             .and_then(AttrValue::as_str),
         Some("logical")
     );
-    assert_eq!(f.read_u8().unwrap(), vec![1]);
+    assert_eq!(f.read::<u8>().unwrap(), vec![1]);
 
     let fs = file.dataset("flags").unwrap();
     assert_eq!(fs.shape().unwrap(), vec![1, 3]);
-    assert_eq!(fs.read_u8().unwrap(), vec![1, 0, 1]);
+    assert_eq!(fs.read::<u8>().unwrap(), vec![1, 0, 1]);
 }
 
 // ---------------------------------------------------------------------------
@@ -1741,7 +1741,7 @@ fn renamed_enum_variant_uses_serde_name() {
     // The on-disk char string is the serde-renamed identifier, not "Red".
     let file = File::from_bytes(bytes.clone()).unwrap();
     let ds = file.dataset("c").unwrap();
-    let units = ds.read_u16().unwrap();
+    let units = ds.read::<u16>().unwrap();
     assert_eq!(String::from_utf16(&units).unwrap(), "rouge");
     // And it round-trips back to the original variant by that name.
     let back: Palette = hdf5_pure_mat::from_bytes(&bytes).unwrap();

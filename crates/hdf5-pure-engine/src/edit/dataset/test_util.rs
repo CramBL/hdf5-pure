@@ -33,7 +33,7 @@ impl Creation {
                 .with_unallocated_storage(Datatype::i32(), &[8])
                 .with_fill_value(-7_i32);
         } else {
-            builder.with_i32_data(&self.initial());
+            builder.with_data::<i32>(&self.initial());
         }
         match self {
             Self::Extensible(_) | Self::Pending | Self::Unallocated => {

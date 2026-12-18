@@ -46,7 +46,7 @@ fn filtered_creation_matches_c_written_chunks_and_streaming_output(
             .with_create_properties(
                 DatasetCreateProperties::new().with_partial_edge_filtering(edges),
             )
-            .with_i32_data(&values)
+            .with_data::<i32>(&values)
             .with_shape(shape)
             .with_chunks(chunk_shape)
             .with_fill_value(fill)
@@ -130,7 +130,7 @@ fn filtered_creation_matches_c_written_chunks_and_streaming_output(
     }
     let pure_file = File::from_bytes(buffered.clone()).unwrap();
     let dataset = pure_file.dataset("d").unwrap();
-    assert_eq!(dataset.read_i32().unwrap(), values);
+    assert_eq!(dataset.read::<i32>().unwrap(), values);
     let count = shape
         .iter()
         .zip(chunk_shape)
@@ -155,7 +155,7 @@ fn filtered_creation_matches_c_written_chunks_and_streaming_output(
     assert_eq!(records.len(), usize::try_from(count).unwrap());
     let c_file = File::open(&c_path).unwrap();
     let c_dataset = c_file.dataset("d").unwrap();
-    assert_eq!(c_dataset.read_i32().unwrap(), values);
+    assert_eq!(c_dataset.read::<i32>().unwrap(), values);
     assert_eq!(c_dataset.layout().unwrap(), dataset.layout().unwrap());
     let c_records = c_dataset.chunks().unwrap();
     assert_eq!(records.len(), c_records.len());

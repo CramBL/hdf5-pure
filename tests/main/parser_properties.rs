@@ -19,9 +19,9 @@ fn exercise(file: &File) {
             if let Ok(ds) = root.dataset(name) {
                 ds.shape().ok();
                 ds.datatype().ok();
-                ds.read_f64().ok();
-                ds.read_i64().ok();
-                ds.read_u8().ok();
+                ds.read::<f64>().ok();
+                ds.read::<i64>().ok();
+                ds.read::<u8>().ok();
                 ds.read_string().ok();
             }
         }
@@ -38,11 +38,11 @@ fn valid_sample_file() -> Vec<u8> {
     let mut b = FileBuilder::new();
     b.set_attr("version", hdf5_pure::AttrValue::I64(2));
     b.create_dataset("contig")
-        .with_f64_data(&[1.0, 2.0, 3.0, 4.0])
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
         .with_shape(&[2, 2]);
     let mut grp = b.create_group("g");
     grp.create_dataset("chunked")
-        .with_i32_data(&[1, 2, 3, 4, 5, 6])
+        .with_data::<i32>(&[1, 2, 3, 4, 5, 6])
         .with_shape(&[6])
         .with_chunks(&[3])
         .with_deflate(DeflateLevel::Four);

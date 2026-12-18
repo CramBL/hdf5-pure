@@ -230,9 +230,9 @@ pub fn write_limit_fixture(path: &Path, link_name: &str, producer: Producer) {
             for index in 0..MAX_COMPACT_LINKS {
                 builder
                     .create_dataset(&format!("data_{index}"))
-                    .with_i32_data(&[i32::try_from(index).unwrap()]);
+                    .with_data::<i32>(&[i32::try_from(index).unwrap()]);
             }
-            builder.create_dataset(link_name).with_i32_data(&[42]);
+            builder.create_dataset(link_name).with_data::<i32>(&[42]);
             builder.write(path).unwrap();
         }
     }

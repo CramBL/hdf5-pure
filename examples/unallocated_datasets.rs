@@ -18,7 +18,7 @@ fn main() -> Result<(), Error> {
     println!("Allocated chunks: {}", dataset.chunks()?.len());
     println!(
         "First three values: {:?}",
-        dataset.read_f64_region(&[0, 0], &[1, 3])?
+        dataset.read_region::<f64>([0..1, 0..3])?
     );
     Ok(())
 }

@@ -182,7 +182,7 @@ fn aggregate_tail_release_preserves_committed_data() {
     )
     .unwrap();
     let mut dataset = DatasetBuilder::new("");
-    dataset.with_i32_data(&[11; 16]);
+    dataset.with_data::<i32>(&[11; 16]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("/values"), dataset)
         .unwrap();
@@ -218,7 +218,7 @@ fn aggregate_tail_release_preserves_committed_data() {
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("values").unwrap().read_i32().unwrap(),
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
         [11; 16]
     );
     assert_eq!(file.persisted_free_sections().unwrap(), None);
@@ -253,14 +253,14 @@ fn immediate_growth_keeps_previous_reserves_disjoint() {
     builder.with_file_space_settings(FileSpaceSettings::aggr());
     builder
         .create_dataset("append")
-        .with_i32_data(&[1, 2, 3, 4])
+        .with_data::<i32>(&[1, 2, 3, 4])
         .with_shape(&[4])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let mut staged = DatasetBuilder::new("");
-    staged.with_i32_data(&[41; 16]);
+    staged.with_data::<i32>(&[41; 16]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("/first"), staged)
         .unwrap();
@@ -289,7 +289,7 @@ fn immediate_growth_keeps_previous_reserves_disjoint() {
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("append").unwrap().read_i32().unwrap(),
+        file.dataset("append").unwrap().read::<i32>().unwrap(),
         (1..=8).collect::<Vec<_>>()
     );
     assert_eq!(file.root().groups().unwrap(), ["second"]);

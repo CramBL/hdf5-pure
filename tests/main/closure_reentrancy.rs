@@ -42,7 +42,7 @@ fn without_deadlocking(what: &str, body: impl FnOnce() + Send + 'static) {
 
 fn seed(path: &std::path::Path) {
     let mut b = FileBuilder::new();
-    b.create_dataset("existing").with_i32_data(&[1, 2, 3, 4]);
+    b.create_dataset("existing").with_data::<i32>(&[1, 2, 3, 4]);
     let grp = b.create_group("grp").finish();
     b.add_group(grp);
     b.write(path).unwrap();
@@ -65,13 +65,13 @@ fn create_dataset_closure_may_read_the_same_file() {
                 // used to block on the lock the closure was running under.
                 let root = file.root();
                 let existing = file.dataset("existing").unwrap();
-                let values = existing.read_i32().unwrap();
+                let values = existing.read::<i32>().unwrap();
                 assert_eq!(values, vec![1, 2, 3, 4]);
                 assert_eq!(root.datasets().unwrap(), vec!["existing"]);
                 // The staged dataset's contents genuinely depend on the read —
                 // the case the issue calls out as natural to write.
                 let doubled: Vec<i32> = values.iter().map(|v| v * 2).collect();
-                b.with_i32_data(&doubled);
+                b.with_data::<i32>(&doubled);
             })
             .unwrap();
         file.commit().unwrap();
@@ -79,7 +79,7 @@ fn create_dataset_closure_may_read_the_same_file() {
 
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("derived").unwrap().read_i32().unwrap(),
+        f.dataset("derived").unwrap().read::<i32>().unwrap(),
         vec![2, 4, 6, 8]
     );
 }
@@ -97,7 +97,12 @@ fn create_group_with_closure_may_read_the_same_file() {
         let file = File::open_rw(&p).unwrap();
         file.root()
             .create_group_with("run2", |g| {
-                let n = file.dataset("existing").unwrap().read_i32().unwrap().len();
+                let n = file
+                    .dataset("existing")
+                    .unwrap()
+                    .read::<i32>()
+                    .unwrap()
+                    .len();
                 g.set_attr("source_len", AttrValue::I64(n as i64));
                 g.create_group_with("nested", |inner| {
                     assert_eq!(
@@ -106,7 +111,7 @@ fn create_group_with_closure_may_read_the_same_file() {
                     );
                     inner.set_attr("depth", AttrValue::I64(2));
                     inner.create_dataset("leaf", |b| {
-                        b.with_i32_data(&[9, 9]);
+                        b.with_data::<i32>(&[9, 9]);
                     });
                 });
             })
@@ -128,7 +133,10 @@ fn create_group_with_closure_may_read_the_same_file() {
         Some(&AttrValue::I64(2))
     );
     assert_eq!(
-        f.dataset("run2/nested/leaf").unwrap().read_i32().unwrap(),
+        f.dataset("run2/nested/leaf")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         vec![9, 9]
     );
 }
@@ -141,9 +149,9 @@ fn dataset_closures_may_read_the_same_file() {
     let path = dir.path().join("reentrant_dataset.h5");
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("fixed").with_i32_data(&[1, 2, 3, 4]);
+        b.create_dataset("fixed").with_data::<i32>(&[1, 2, 3, 4]);
         b.create_dataset("growable")
-            .with_i32_data(&[10, 20])
+            .with_data::<i32>(&[10, 20])
             .with_chunks(&[2])
             .with_maxshape(&[MaxExtent::unlimited()]);
         b.write(&path).unwrap();
@@ -156,16 +164,16 @@ fn dataset_closures_may_read_the_same_file() {
         let mut fixed = file.dataset("fixed").unwrap();
         fixed
             .write_staged(|b| {
-                let seen = file.dataset("growable").unwrap().read_i32().unwrap();
+                let seen = file.dataset("growable").unwrap().read::<i32>().unwrap();
                 assert_eq!(seen, vec![10, 20]);
-                b.with_i32_data(&[5, 6, 7, 8]);
+                b.with_data::<i32>(&[5, 6, 7, 8]);
             })
             .unwrap();
 
         let mut growable = file.dataset("growable").unwrap();
         growable
             .append_staged(|b| {
-                let seen = file.dataset("fixed").unwrap().read_i32().unwrap();
+                let seen = file.dataset("fixed").unwrap().read::<i32>().unwrap();
                 // The staged overwrite above is not committed yet, so the read
                 // sees the on-disk values — staged edits stay invisible until
                 // `commit`, exactly as they do outside a closure.
@@ -179,11 +187,11 @@ fn dataset_closures_may_read_the_same_file() {
 
     let f = File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("fixed").unwrap().read_i32().unwrap(),
+        f.dataset("fixed").unwrap().read::<i32>().unwrap(),
         vec![5, 6, 7, 8]
     );
     assert_eq!(
-        f.dataset("growable").unwrap().read_i32().unwrap(),
+        f.dataset("growable").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30, 40]
     );
 }
@@ -202,7 +210,7 @@ fn a_read_only_file_is_refused_without_running_the_closure() {
         .root()
         .create_dataset("nope", |b| {
             ran = true;
-            b.with_i32_data(&[1]);
+            b.with_data::<i32>(&[1]);
         })
         .unwrap_err();
     assert!(matches!(err, hdf5_pure::Error::ReadOnly), "got {err:?}");
@@ -219,7 +227,7 @@ fn a_pathless_dataset_handle_is_refused_without_running_the_closure() {
     let path = dir.path().join("refs.h5");
     {
         let mut b = FileBuilder::new();
-        b.create_dataset("target").with_i32_data(&[1, 2, 3]);
+        b.create_dataset("target").with_data::<i32>(&[1, 2, 3]);
         b.create_dataset("refs").with_path_references(&["target"]);
         b.write(&path).unwrap();
     }
@@ -235,7 +243,7 @@ fn a_pathless_dataset_handle_is_refused_without_running_the_closure() {
     let err = reached
         .write_staged(|b| {
             ran = true;
-            b.with_i32_data(&[9, 9, 9]);
+            b.with_data::<i32>(&[9, 9, 9]);
         })
         .unwrap_err();
     assert!(matches!(err, hdf5_pure::Error::ReadOnly), "got {err:?}");

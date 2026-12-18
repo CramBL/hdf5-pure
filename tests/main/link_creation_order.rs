@@ -45,7 +45,7 @@ fn root_creation_order_is_const_and_replacing_properties_restores_untracked() {
     let mut builder = FileBuilder::new();
     builder.with_create_properties(PROPERTIES);
     builder.with_create_properties(FileCreateProperties::new());
-    builder.create_dataset("z_ds").with_i32_data(&[1]);
+    builder.create_dataset("z_ds").with_data::<i32>(&[1]);
     let bytes = builder.finish().unwrap();
 
     let storage = inspect_group(&bytes, "/");
@@ -79,9 +79,9 @@ fn interleaved_call_order_is_preserved_across_all_link_kinds(
                 .with_root_group_link_phase_change(phase_change),
         );
         let detached = builder.create_group("b_detached");
-        builder.create_dataset("z_ds").with_i32_data(&[10]);
+        builder.create_dataset("z_ds").with_data::<i32>(&[10]);
         let mut a_grp = builder.create_group("a_grp");
-        a_grp.create_dataset("leaf").with_i32_data(&[11]);
+        a_grp.create_dataset("leaf").with_data::<i32>(&[11]);
         builder.add_group(a_grp.finish());
         builder.commit_datatype("y_ct", Datatype::i32());
         let invalid = builder
@@ -100,10 +100,10 @@ fn interleaved_call_order_is_preserved_across_all_link_kinds(
             matches!(callback_err, Error::Format(FormatError::InvalidLinkName(ref s)) if s == "aborted"),
             "{callback_err:?}"
         );
-        builder.create_dataset("m_ds").with_i32_data(&[12]);
+        builder.create_dataset("m_ds").with_data::<i32>(&[12]);
         builder
             .create_group_with("c_callback", |child| {
-                child.create_dataset("inner").with_i32_data(&[13]);
+                child.create_dataset("inner").with_data::<i32>(&[13]);
                 Ok(())
             })
             .unwrap();
@@ -116,9 +116,9 @@ fn interleaved_call_order_is_preserved_across_all_link_kinds(
                     .with_link_creation_order(order)
                     .with_link_phase_change(phase_change);
                 let detached = group.create_group("b_detached");
-                group.create_dataset("z_ds").with_i32_data(&[10]);
+                group.create_dataset("z_ds").with_data::<i32>(&[10]);
                 let mut a_grp = group.create_group("a_grp");
-                a_grp.create_dataset("leaf").with_i32_data(&[11]);
+                a_grp.create_dataset("leaf").with_data::<i32>(&[11]);
                 group.add_group(a_grp.finish());
                 group.commit_datatype("y_ct", Datatype::i32());
                 let invalid = group.create_group_with("bad/name", |_| Ok(())).unwrap_err();
@@ -129,9 +129,9 @@ fn interleaved_call_order_is_preserved_across_all_link_kinds(
                     })
                     .unwrap_err();
                 assert_eq!(callback_err, FormatError::InvalidLinkName("aborted".into()));
-                group.create_dataset("m_ds").with_i32_data(&[12]);
+                group.create_dataset("m_ds").with_data::<i32>(&[12]);
                 group.create_group_with("c_callback", |child| {
-                    child.create_dataset("inner").with_i32_data(&[13]);
+                    child.create_dataset("inner").with_data::<i32>(&[13]);
                     Ok(())
                 })?;
                 group.add_group(detached.finish());
@@ -201,7 +201,7 @@ fn configuring_creation_order_after_interleaved_attachments_preserves_attachment
     let mut builder = FileBuilder::new();
     if !nested {
         builder.create_group_with("g_first", |_| Ok(())).unwrap();
-        builder.create_dataset("d_second").with_i32_data(&[1]);
+        builder.create_dataset("d_second").with_data::<i32>(&[1]);
         builder.commit_datatype("c_third", Datatype::i32());
         builder.with_create_properties(
             FileCreateProperties::new().with_root_group_link_creation_order(order),
@@ -210,7 +210,7 @@ fn configuring_creation_order_after_interleaved_attachments_preserves_attachment
         builder
             .create_group_with("target", |group| {
                 group.create_group_with("g_first", |_| Ok(()))?;
-                group.create_dataset("d_second").with_i32_data(&[1]);
+                group.create_dataset("d_second").with_data::<i32>(&[1]);
                 group.commit_datatype("c_third", Datatype::i32());
                 group.with_link_creation_order(order);
                 Ok(())
@@ -248,7 +248,7 @@ fn resetting_creation_order_to_untracked_after_interleaved_attachments_restores_
         );
         builder.create_group_with("g_first", |_| Ok(())).unwrap();
         builder.commit_datatype("c_second", Datatype::i32());
-        builder.create_dataset("d_third").with_i32_data(&[1]);
+        builder.create_dataset("d_third").with_data::<i32>(&[1]);
         builder.with_create_properties(FileCreateProperties::new());
     } else {
         builder
@@ -256,7 +256,7 @@ fn resetting_creation_order_to_untracked_after_interleaved_attachments_restores_
                 group.with_link_creation_order(CreationOrder::Indexed);
                 group.create_group_with("g_first", |_| Ok(()))?;
                 group.commit_datatype("c_second", Datatype::i32());
-                group.create_dataset("d_third").with_i32_data(&[1]);
+                group.create_dataset("d_third").with_data::<i32>(&[1]);
                 group.with_link_creation_order(CreationOrder::Untracked);
                 Ok(())
             })
@@ -297,17 +297,17 @@ fn nested_groups_keep_independent_creation_order_policies(
     builder.with_create_properties(
         FileCreateProperties::new().with_root_group_link_creation_order(root_order),
     );
-    builder.create_dataset("z_root").with_i32_data(&[1]);
+    builder.create_dataset("z_root").with_data::<i32>(&[1]);
     let mut parent = builder.create_group("parent");
     parent
         .with_link_creation_order(CreationOrder::Indexed)
         .with_link_creation_order(parent_order);
-    parent.create_dataset("z_parent").with_i32_data(&[2]);
+    parent.create_dataset("z_parent").with_data::<i32>(&[2]);
     parent
         .create_group_with("child", |child| {
             child.with_link_creation_order(child_order);
-            child.create_dataset("z_child").with_i32_data(&[3]);
-            child.create_dataset("a_child").with_i32_data(&[4]);
+            child.create_dataset("z_child").with_data::<i32>(&[3]);
+            child.create_dataset("a_child").with_data::<i32>(&[4]);
             Ok(())
         })
         .unwrap();
@@ -370,7 +370,7 @@ fn buffered_streaming_and_file_outputs_are_identical_across_file_space_strategie
         }
         let mut builder = FileBuilder::new();
         builder.with_create_properties(properties);
-        builder.create_dataset("z_root").with_i32_data(&[1, 2]);
+        builder.create_dataset("z_root").with_data::<i32>(&[1, 2]);
         builder.commit_datatype("m_type", Datatype::i32());
         builder
             .create_group_with("a_nested", |group| {
@@ -378,7 +378,7 @@ fn buffered_streaming_and_file_outputs_are_identical_across_file_space_strategie
                 if dense {
                     group.with_link_phase_change(LinkPhaseChange::AlwaysDense);
                 }
-                group.create_dataset("z_child").with_i32_data(&[3]);
+                group.create_dataset("z_child").with_data::<i32>(&[3]);
                 group.commit_datatype("a_type", Datatype::f64());
                 Ok(())
             })
@@ -428,15 +428,15 @@ fn creation_order_writes_and_reads_across_offset_and_length_widths(
     }
     let mut builder = FileBuilder::new();
     builder.with_create_properties(properties);
-    builder.create_dataset("z_one").with_i32_data(&[1]);
+    builder.create_dataset("z_one").with_data::<i32>(&[1]);
     builder
         .create_group_with("a_two", |group| {
             group.with_link_creation_order(order);
             if dense {
                 group.with_link_phase_change(LinkPhaseChange::AlwaysDense);
             }
-            group.create_dataset("b_inner").with_i32_data(&[2]);
-            group.create_dataset("a_inner").with_i32_data(&[3]);
+            group.create_dataset("b_inner").with_data::<i32>(&[2]);
+            group.create_dataset("a_inner").with_data::<i32>(&[3]);
             Ok(())
         })
         .unwrap();
@@ -445,13 +445,19 @@ fn creation_order_writes_and_reads_across_offset_and_length_widths(
     let file = File::from_bytes(bytes.clone()).unwrap();
     assert_eq!(file.superblock().offset_size(), offsets);
     assert_eq!(file.superblock().length_size(), lengths);
-    assert_eq!(file.dataset("z_one").unwrap().read_i32().unwrap(), [1]);
+    assert_eq!(file.dataset("z_one").unwrap().read::<i32>().unwrap(), [1]);
     assert_eq!(
-        file.dataset("a_two/b_inner").unwrap().read_i32().unwrap(),
+        file.dataset("a_two/b_inner")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         [2]
     );
     assert_eq!(
-        file.dataset("a_two/a_inner").unwrap().read_i32().unwrap(),
+        file.dataset("a_two/a_inner")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         [3]
     );
 
@@ -501,7 +507,7 @@ fn creation_order_honors_libver_bounds(
     }
     let mut builder = FileBuilder::new();
     builder.with_create_properties(properties);
-    builder.create_dataset("z_ds").with_i32_data(&[7]);
+    builder.create_dataset("z_ds").with_data::<i32>(&[7]);
     builder.commit_datatype("a_ct", Datatype::i32());
     let bytes = builder.finish().unwrap();
 
@@ -537,7 +543,7 @@ fn duplicate_link_names_are_rejected_under_tracked_and_indexed_policies(
     builder.with_create_properties(
         FileCreateProperties::new().with_root_group_link_creation_order(order),
     );
-    builder.create_dataset("dup").with_i32_data(&[1]);
+    builder.create_dataset("dup").with_data::<i32>(&[1]);
     builder.commit_datatype("dup", Datatype::i32());
     let error = builder.finish().unwrap_err();
     let Error::Format(actual) = error else {
@@ -563,16 +569,16 @@ fn in_place_editing_continues_creation_order_across_additions_deletions_and_tran
                 .with_root_group_link_creation_order(order)
                 .with_root_group_link_phase_change(COMPACT_LIMIT_TWO),
         );
-        builder.create_dataset("z_zero").with_i32_data(&[0]);
-        builder.create_dataset("a_one").with_i32_data(&[1]);
+        builder.create_dataset("z_zero").with_data::<i32>(&[0]);
+        builder.create_dataset("a_one").with_data::<i32>(&[1]);
     } else {
         builder
             .create_group_with("target", |group| {
                 group
                     .with_link_creation_order(order)
                     .with_link_phase_change(COMPACT_LIMIT_TWO);
-                group.create_dataset("z_zero").with_i32_data(&[0]);
-                group.create_dataset("a_one").with_i32_data(&[1]);
+                group.create_dataset("z_zero").with_data::<i32>(&[0]);
+                group.create_dataset("a_one").with_data::<i32>(&[1]);
                 Ok(())
             })
             .unwrap();
@@ -584,7 +590,7 @@ fn in_place_editing_continues_creation_order_across_additions_deletions_and_tran
     let group = file.group(group_path).unwrap();
     group
         .create_dataset("m_two", |dataset| {
-            dataset.with_i32_data(&[2]);
+            dataset.with_data::<i32>(&[2]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -623,7 +629,7 @@ fn in_place_editing_continues_creation_order_across_additions_deletions_and_tran
     group.delete("a_one").unwrap();
     group
         .create_dataset("b_three", |dataset| {
-            dataset.with_i32_data(&[3]);
+            dataset.with_data::<i32>(&[3]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -693,7 +699,7 @@ fn owned_file_creation_keeps_root_creation_order_after_commit(#[case] order: Cre
     .unwrap();
     file.root()
         .create_dataset("z_first", |dataset| {
-            dataset.with_i32_data(&[1]);
+            dataset.with_data::<i32>(&[1]);
         })
         .unwrap();
     let child = file.root().create_group("a_second").unwrap();

@@ -403,7 +403,7 @@ fn replacing_a_native_root_attribute_preserves_the_aliased_root_and_its_heap() {
         file.group("root_alias").unwrap().attrs().unwrap()["label"],
         AttrValue::VarLenString(original.into())
     );
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [42]);
+    assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [42]);
     storage::assert_unavailable(&file, &retained);
     file.close().unwrap();
 
@@ -498,7 +498,10 @@ fn deleting_a_native_root_self_link_preserves_live_values_and_heap_bytes(
     }
     let file = File::open(&path).unwrap();
     assert!(file.root().groups().unwrap().is_empty());
-    assert_eq!(file.dataset("data").unwrap().read_i32().unwrap(), [17, 31]);
+    assert_eq!(
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
+        [17, 31]
+    );
     match content {
         RootContent::Numeric => {}
         RootContent::RootString => assert_eq!(
@@ -701,11 +704,11 @@ fn created_page_tail_survives_reference_library_mutation(
     let bytes = std::fs::read(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_u8().unwrap(),
+        file.dataset("d").unwrap().read::<u8>().unwrap(),
         vec![11; raw_len]
     );
     assert_eq!(
-        file.dataset("from_c").unwrap().read_u8().unwrap(),
+        file.dataset("from_c").unwrap().read::<u8>().unwrap(),
         vec![17; 32]
     );
     assert_eq!(
@@ -715,22 +718,22 @@ fn created_page_tail_survives_reference_library_mutation(
     storage::assert_unavailable(&file, &storage::file_metadata_extents(&file, &bytes));
     file.root()
         .create_dataset("from_rust", |builder| {
-            builder.with_u8_data(&[19; 32]);
+            builder.with_data::<u8>(&[19; 32]);
         })
         .unwrap();
     file.commit().unwrap();
     file.close().unwrap();
     let file = File::open(&path).unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_u8().unwrap(),
+        file.dataset("d").unwrap().read::<u8>().unwrap(),
         vec![11; raw_len]
     );
     assert_eq!(
-        file.dataset("from_c").unwrap().read_u8().unwrap(),
+        file.dataset("from_c").unwrap().read::<u8>().unwrap(),
         vec![17; 32]
     );
     assert_eq!(
-        file.dataset("from_rust").unwrap().read_u8().unwrap(),
+        file.dataset("from_rust").unwrap().read::<u8>().unwrap(),
         vec![19; 32]
     );
     userblock.assert_unchanged(&path);
@@ -886,9 +889,9 @@ fn paged_manager_capacity_survives_reference_library_mutation(
                     .with_page_size(FileSpacePageSize::try_from(page).unwrap()),
             )
             .with_userblock(UserblockSize::try_from(base).unwrap());
-        builder.create_dataset("keep").with_u8_data(&[7; 100]);
-        builder.create_dataset("victim").with_u8_data(&raw);
-        builder.create_dataset("ceiling").with_u8_data(&[5; 100]);
+        builder.create_dataset("keep").with_data::<u8>(&[7; 100]);
+        builder.create_dataset("victim").with_data::<u8>(&raw);
+        builder.create_dataset("ceiling").with_data::<u8>(&[5; 100]);
         builder.write(&path).unwrap();
     }
     let userblock = Userblock::read(&path, usize::try_from(base).unwrap());
@@ -896,7 +899,7 @@ fn paged_manager_capacity_survives_reference_library_mutation(
     file.root().delete("victim").unwrap();
     file.root()
         .create_dataset("added", |builder| {
-            builder.with_u8_data(&[9; 100]);
+            builder.with_data::<u8>(&[9; 100]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -964,14 +967,20 @@ fn paged_manager_capacity_survives_reference_library_mutation(
     file.close().unwrap();
     userblock.assert_unchanged(&path);
     let file = File::open_rw(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [11; 100]);
-    assert_eq!(file.dataset("added").unwrap().read_u8().unwrap(), [9; 100]);
     assert_eq!(
-        file.dataset("ceiling").unwrap().read_u8().unwrap(),
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        [11; 100]
+    );
+    assert_eq!(
+        file.dataset("added").unwrap().read::<u8>().unwrap(),
+        [9; 100]
+    );
+    assert_eq!(
+        file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
         [5; 100]
     );
     assert_eq!(
-        file.dataset("c_added").unwrap().read_u8().unwrap(),
+        file.dataset("c_added").unwrap().read::<u8>().unwrap(),
         [13; 100]
     );
     assert_eq!(
@@ -1121,7 +1130,7 @@ fn reclaimed_page_header_continuations_remain_compatible_with_c_mutation(
             .dataset("target")
             .unwrap()
             .write_staged(|builder| {
-                builder.with_u8_data(&[17; HEADER_TARGET_ELEMENTS]);
+                builder.with_data::<u8>(&[17; HEADER_TARGET_ELEMENTS]);
             })
             .unwrap(),
     }
@@ -1137,7 +1146,7 @@ fn reclaimed_page_header_continuations_remain_compatible_with_c_mutation(
             0
         );
         assert_eq!(
-            file.dataset("alias").unwrap().read_u8().unwrap(),
+            file.dataset("alias").unwrap().read::<u8>().unwrap(),
             vec![3; HEADER_TARGET_ELEMENTS]
         );
     }
@@ -1165,9 +1174,12 @@ fn reclaimed_page_header_continuations_remain_compatible_with_c_mutation(
         .unwrap();
     file.close().unwrap();
     let file = File::open_rw(&path).unwrap();
-    assert_eq!(file.dataset("keep").unwrap().read_i32().unwrap(), [11; 64]);
     assert_eq!(
-        file.dataset("from_c").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [11; 64]
+    );
+    assert_eq!(
+        file.dataset("from_c").unwrap().read::<i32>().unwrap(),
         [23; 64]
     );
     assert_rust_header_survivors(&file, action, 11);
@@ -1289,7 +1301,7 @@ fn assert_header_reclamation_state(
         "{free:?}"
     );
     assert_eq!(
-        file.dataset("anchor").unwrap().read_i32().unwrap(),
+        file.dataset("anchor").unwrap().read::<i32>().unwrap(),
         vec![
             31;
             usize::try_from(
@@ -1326,11 +1338,14 @@ fn assert_rust_header_survivors(file: &File, action: HeaderReclamation, keep: i3
         .unwrap()
         .get();
     assert_eq!(
-        file.dataset("keep").unwrap().read_i32().unwrap(),
+        file.dataset("keep").unwrap().read::<i32>().unwrap(),
         [keep; 64]
     );
     assert_eq!(
-        file.dataset("survivor/nested").unwrap().read_i32().unwrap(),
+        file.dataset("survivor/nested")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         [29; 4]
     );
     assert_eq!(
@@ -1338,14 +1353,14 @@ fn assert_rust_header_survivors(file: &File, action: HeaderReclamation, keep: i3
         AttrValue::I32(19)
     );
     assert_eq!(
-        file.dataset("anchor").unwrap().read_i32().unwrap(),
+        file.dataset("anchor").unwrap().read::<i32>().unwrap(),
         vec![31; usize::try_from(page / 4 + 1).unwrap()]
     );
     let attribute = AttrValue::I64Array(vec![7; usize::try_from((page / 4).max(512)).unwrap()]);
     match action {
         HeaderReclamation::UnlinkDataset => {
             let dataset = file.dataset("alias").unwrap();
-            assert_eq!(dataset.read_u8().unwrap(), [3; HEADER_TARGET_ELEMENTS]);
+            assert_eq!(dataset.read::<u8>().unwrap(), [3; HEADER_TARGET_ELEMENTS]);
             assert_eq!(dataset.attrs().unwrap()["big_attr"], attribute);
         }
         HeaderReclamation::ReplaceDataset | HeaderReclamation::EditDatasetAttribute => {
@@ -1355,7 +1370,10 @@ fn assert_rust_header_survivors(file: &File, action: HeaderReclamation, keep: i3
             } else {
                 3
             };
-            assert_eq!(dataset.read_u8().unwrap(), [value; HEADER_TARGET_ELEMENTS]);
+            assert_eq!(
+                dataset.read::<u8>().unwrap(),
+                [value; HEADER_TARGET_ELEMENTS]
+            );
             assert_eq!(dataset.attrs().unwrap()["big_attr"], attribute);
             if matches!(action, HeaderReclamation::EditDatasetAttribute) {
                 assert_eq!(dataset.attrs().unwrap()["changed"], AttrValue::I32(17));
@@ -1371,7 +1389,7 @@ fn assert_rust_header_survivors(file: &File, action: HeaderReclamation, keep: i3
                 AttrValue::I32(17)
             );
             assert_eq!(
-                file.dataset("group/child0").unwrap().read_i32().unwrap(),
+                file.dataset("group/child0").unwrap().read::<i32>().unwrap(),
                 [0; 4]
             );
         }
@@ -1501,8 +1519,14 @@ fn nonpersistent_page_staged_edits_alternate_with_c_edits(
     let file = File::open(&path).unwrap();
     let old_eoa = file.superblock().eof_address().get();
     let old_raw = file_space::raw_extents(&file, "keep");
-    assert_eq!(file.dataset("from_c").unwrap().read_u8().unwrap(), [13; 64]);
-    assert_eq!(file.dataset("alias").unwrap().read_u8().unwrap(), [7; 64]);
+    assert_eq!(
+        file.dataset("from_c").unwrap().read::<u8>().unwrap(),
+        [13; 64]
+    );
+    assert_eq!(
+        file.dataset("alias").unwrap().read::<u8>().unwrap(),
+        [7; 64]
+    );
     drop(file);
     replace_and_delete_page_datasets(&path);
     assert_pure_page_edit(
@@ -1524,7 +1548,7 @@ fn write_nonpersistent_page_origin(path: &Path, page_size: u64, userblock: u64, 
             )
             .with_userblock(UserblockSize::try_from(userblock).unwrap());
         for (name, value) in [("keep", 7), ("replace", 3), ("remove", 5)] {
-            builder.create_dataset(name).with_u8_data(&[value; 64]);
+            builder.create_dataset(name).with_data::<u8>(&[value; 64]);
         }
         let mut group = builder.create_group("group");
         group.set_attr("attribute", AttrValue::I32(9));
@@ -1543,7 +1567,7 @@ fn add_pure_page_dataset(path: &Path) {
     let file = File::open_rw(path).unwrap();
     file.root()
         .create_dataset("added", |dataset| {
-            dataset.with_u8_data(&[9; 64]);
+            dataset.with_data::<u8>(&[9; 64]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -1581,12 +1605,12 @@ fn replace_and_delete_page_datasets(path: &Path) {
     file.dataset("replace")
         .unwrap()
         .write_staged(|dataset| {
-            dataset.with_u8_data(&[17; 64]);
+            dataset.with_data::<u8>(&[17; 64]);
         })
         .unwrap();
     file.root()
         .create_dataset("second", |dataset| {
-            dataset.with_u8_data(&[19; 64]);
+            dataset.with_data::<u8>(&[19; 64]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -1616,14 +1640,23 @@ fn assert_pure_page_edit(
     assert!(!info.persist());
     assert!(info.manager_addrs().is_empty());
     assert_eq!(file.persisted_free_sections().unwrap(), None);
-    assert_eq!(file.dataset("keep").unwrap().read_u8().unwrap(), [7; 64]);
-    assert_eq!(file.dataset("alias").unwrap().read_u8().unwrap(), [7; 64]);
-    assert_eq!(file.dataset("from_c").unwrap().read_u8().unwrap(), [13; 64]);
+    assert_eq!(file.dataset("keep").unwrap().read::<u8>().unwrap(), [7; 64]);
     assert_eq!(
-        file.dataset("replace").unwrap().read_u8().unwrap(),
+        file.dataset("alias").unwrap().read::<u8>().unwrap(),
+        [7; 64]
+    );
+    assert_eq!(
+        file.dataset("from_c").unwrap().read::<u8>().unwrap(),
+        [13; 64]
+    );
+    assert_eq!(
+        file.dataset("replace").unwrap().read::<u8>().unwrap(),
         [17; 64]
     );
-    assert_eq!(file.dataset("second").unwrap().read_u8().unwrap(), [19; 64]);
+    assert_eq!(
+        file.dataset("second").unwrap().read::<u8>().unwrap(),
+        [19; 64]
+    );
     assert_eq!(
         file.group("group")
             .unwrap()
@@ -1773,7 +1806,7 @@ fn recorded_settings_are_equivalent_for_rust_and_libhdf5_files(
             builder.with_file_space_settings(expected);
         }
         builder.with_userblock(UserblockSize::try_from(8192).unwrap());
-        builder.create_dataset("data").with_i32_data(&[1, 2, 3]);
+        builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
         builder.write(&path).unwrap();
         let file = libhdf5::File::open(&path).unwrap();
         let properties = file.create_plist().unwrap();
@@ -1818,7 +1851,10 @@ fn recorded_settings_are_equivalent_for_rust_and_libhdf5_files(
             Some(expected.page_size())
         )
     );
-    assert_eq!(file.dataset("data").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    assert_eq!(
+        file.dataset("data").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3]
+    );
 }
 
 #[test]
@@ -1850,7 +1886,7 @@ fn c_library_reads_our_strategy() {
     {
         let path = dir.path().join(format!("ours_{i}.h5"));
         let mut b = FileBuilder::new();
-        b.create_dataset("d").with_i32_data(&[10, 20, 30]);
+        b.create_dataset("d").with_data::<i32>(&[10, 20, 30]);
         b.with_file_space_settings(
             file_space::build_settings(ours, |managed| managed)
                 .with_page_size(FileSpacePageSize::DEFAULT),
@@ -1887,7 +1923,7 @@ fn libhdf5_reads_the_requested_page_size(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bound.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[10, 20, 30]);
+    b.create_dataset("d").with_data::<i32>(&[10, 20, 30]);
     b.with_file_space_settings(
         file_space::build_settings(strategy, |managed| managed).with_page_size(page_size),
     );
@@ -2008,8 +2044,8 @@ fn we_read_c_library_persisted_free_space() {
     );
 
     // Surviving datasets still read correctly alongside the persisted managers.
-    assert_eq!(f.dataset("a").unwrap().read_i32().unwrap(), vec![1; 100]);
-    assert_eq!(f.dataset("c").unwrap().read_i32().unwrap(), vec![3; 100]);
+    assert_eq!(f.dataset("a").unwrap().read::<i32>().unwrap(), vec![1; 100]);
+    assert_eq!(f.dataset("c").unwrap().read::<i32>().unwrap(), vec![3; 100]);
 }
 
 #[test]
@@ -2155,7 +2191,7 @@ fn c_library_accepts_reclaimed_v2_btree_chunk_storage_and_allocates_afterward() 
         assert_eq!(missing, name);
     }
     assert_eq!(
-        ours.dataset("keep").unwrap().read_i32().unwrap(),
+        ours.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3, 4]
     );
     let free_after_delete = ours.persisted_free_sections().unwrap().unwrap();
@@ -2201,7 +2237,7 @@ fn c_library_accepts_reclaimed_v2_btree_chunk_storage_and_allocates_afterward() 
     let after_reuse = File::open(&path).unwrap();
     let reused_dataset = after_reuse.dataset("reused").unwrap();
     assert_eq!(reused_dataset.chunks().unwrap().len(), 100);
-    assert_eq!(reused_dataset.read_i32().unwrap(), reused);
+    assert_eq!(reused_dataset.read::<i32>().unwrap(), reused);
 }
 
 #[test]
@@ -2215,11 +2251,11 @@ fn c_library_reads_managers_we_placed_mid_file() {
     let path = dir.path().join("ours_persisted_mid_file.h5");
 
     let mut b = FileBuilder::new();
-    b.create_dataset("a").with_i32_data(&[1; 100]);
+    b.create_dataset("a").with_data::<i32>(&[1; 100]);
     // Freed below, and large enough that every tail these commits write fits in
     // what it leaves however the free list fragments.
-    b.create_dataset("big").with_i32_data(&[7; 4000]);
-    b.create_dataset("c").with_i32_data(&[3; 100]);
+    b.create_dataset("big").with_data::<i32>(&[7; 4000]);
+    b.create_dataset("c").with_data::<i32>(&[3; 100]);
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
     let mut sizes = Vec::new();
@@ -2237,7 +2273,7 @@ fn c_library_reads_managers_we_placed_mid_file() {
         // with live data above them whichever hole they land in.
         s.root()
             .create_dataset("above", |b| {
-                b.with_i32_data(&vec![5; 8000]);
+                b.with_data::<i32>(&vec![5; 8000]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -2331,9 +2367,12 @@ fn c_library_reads_managers_we_placed_mid_file() {
     drop(f);
     // Our own reader survives the C library's rewrite of the same file.
     let ours = File::open(&path).unwrap();
-    assert_eq!(ours.dataset("c").unwrap().read_i32().unwrap(), vec![3; 100]);
     assert_eq!(
-        ours.dataset("above").unwrap().read_i32().unwrap(),
+        ours.dataset("c").unwrap().read::<i32>().unwrap(),
+        vec![3; 100]
+    );
+    assert_eq!(
+        ours.dataset("above").unwrap().read::<i32>().unwrap(),
         vec![5; 8000]
     );
 }
@@ -2346,14 +2385,14 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
     let path = dir.path().join("reused_manager_spare_allocation.h5");
     let seed = (0..100 + FILLER as i32).collect::<Vec<i32>>();
     let mut builder = FileBuilder::new();
-    builder.create_dataset("seed").with_i32_data(&seed);
+    builder.create_dataset("seed").with_data::<i32>(&seed);
     for (index, len) in [256usize, 37, 91].into_iter().enumerate() {
         builder
             .create_dataset(&format!("scratch{index}"))
-            .with_i32_data(&vec![7; len + FILLER]);
+            .with_data::<i32>(&vec![7; len + FILLER]);
         builder
             .create_dataset(&format!("keep{index}"))
-            .with_i32_data(&[9; 4]);
+            .with_data::<i32>(&[9; 4]);
     }
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.write(&path).unwrap();
@@ -2429,12 +2468,15 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
 
     let reader = File::open(&path).unwrap();
     let native = libhdf5::File::open(&path).unwrap();
-    assert_eq!(reader.dataset("seed").unwrap().read_i32().unwrap(), seed);
+    assert_eq!(reader.dataset("seed").unwrap().read::<i32>().unwrap(), seed);
     assert_eq!(
         native.dataset("seed").unwrap().read_raw::<i32>().unwrap(),
         seed
     );
-    assert_eq!(reader.dataset("added").unwrap().read_i32().unwrap(), added);
+    assert_eq!(
+        reader.dataset("added").unwrap().read::<i32>().unwrap(),
+        added
+    );
     assert_eq!(
         native.dataset("added").unwrap().read_raw::<i32>().unwrap(),
         added
@@ -2444,7 +2486,7 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
             reader
                 .dataset(&format!("keep{index}"))
                 .unwrap()
-                .read_i32()
+                .read::<i32>()
                 .unwrap(),
             vec![9; 4]
         );
@@ -2706,7 +2748,7 @@ fn strict_persisted_open_recovers_libhdf5_managers(
     strict
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[9; 300]);
+            builder.with_data::<i32>(&[9; 300]);
         })
         .unwrap();
     strict.commit().unwrap();
@@ -3314,7 +3356,7 @@ fn an_editor_never_frees_the_live_bytes_a_libhdf5_header_points_to_as_its_sectio
         session
             .root()
             .create_dataset(&format!("added{round}"), |b| {
-                b.with_i32_data(&[round; 16]);
+                b.with_data::<i32>(&[round; 16]);
             })
             .unwrap();
         session.commit().unwrap();
@@ -3373,7 +3415,7 @@ fn a_libhdf5_section_list_of_another_header_is_reported_and_neither_seeded_nor_r
     session
         .root()
         .create_dataset("added", |b| {
-            b.with_i32_data(&[7; 16]);
+            b.with_data::<i32>(&[7; 16]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -3541,7 +3583,10 @@ fn we_read_c_library_strategy() {
         f.file_space_info().unwrap(),
         Some(unmanaged_file_space_info(FileSpaceStrategy::None))
     );
-    assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), vec![1, 2, 3]);
+    assert_eq!(
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3]
+    );
 
     let p_aggr = dir.path().join("c_aggr.h5");
     write_c(&p_aggr, CStrategy::PageAggregation);
@@ -3574,7 +3619,10 @@ fn we_read_c_library_strategy() {
         "a persisted file carries free-space-manager addresses"
     );
     // The data still reads correctly.
-    assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), vec![1, 2, 3]);
+    assert_eq!(
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3]
+    );
 }
 
 /// The settings of a file whose `strategy` has no free-space managers: no persistence, the default
@@ -3673,7 +3721,10 @@ fn a_version_0_strategy_reads_as_libhdf5_maps_it(
         f.file_space_settings().unwrap(),
         Some(file_space::build_settings(strategy, |managed| managed.with_threshold(threshold)))
     );
-    assert_eq!(f.dataset("d").unwrap().read_i32().unwrap(), vec![1, 2, 3]);
+    assert_eq!(
+        f.dataset("d").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3]
+    );
 }
 
 #[rstest]
@@ -3777,7 +3828,7 @@ fn libhdf5_reads_a_version_0_file_after_an_edit_reuses_its_persisted_free_space(
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("d", |b| {
-                b.with_i32_data(&[9; 300]);
+                b.with_data::<i32>(&[9; 300]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -3854,7 +3905,7 @@ fn libhdf5_reads_a_non_persisting_version_0_file_after_an_edit() {
         let s = File::open_rw(&path).unwrap();
         s.root()
             .create_dataset("extra", |b| {
-                b.with_i32_data(&[10, 20, 30]);
+                b.with_data::<i32>(&[10, 20, 30]);
             })
             .unwrap();
         s.commit().unwrap();
@@ -3919,7 +3970,7 @@ fn libhdf5_reads_its_file_after_an_edit_reuses_the_free_space_it_persisted(
     session
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[9; 300]);
+            builder.with_data::<i32>(&[9; 300]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -3967,9 +4018,9 @@ fn libhdf5_reads_relocated_persisted_free_space_and_writes_to_the_file(
         builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
         builder.with_userblock_content(b"relocated managers");
     }
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
-    builder.create_dataset("b").with_i32_data(&[2; 400]);
-    builder.create_dataset("c").with_i32_data(&[3; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
+    builder.create_dataset("b").with_data::<i32>(&[2; 400]);
+    builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.write(&path).unwrap();
     let stamped = Userblock::read(&path, usize::try_from(userblock).unwrap());
@@ -3982,7 +4033,7 @@ fn libhdf5_reads_relocated_persisted_free_space_and_writes_to_the_file(
     second
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[9; 300]);
+            builder.with_data::<i32>(&[9; 300]);
         })
         .unwrap();
     second.commit().unwrap();
@@ -4030,11 +4081,11 @@ fn libhdf5_reads_relocated_persisted_free_space_and_writes_to_the_file(
 
     let reader = File::open(&path).unwrap();
     assert_eq!(
-        reader.dataset("e").unwrap().read_i32().unwrap(),
+        reader.dataset("e").unwrap().read::<i32>().unwrap(),
         vec![5; 50]
     );
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![9; 300]
     );
     stamped.assert_unchanged(&path);
@@ -4090,7 +4141,7 @@ fn libhdf5_reads_its_paged_file_after_an_edit_reuses_the_free_space_it_persisted
     session
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[9; 300]);
+            builder.with_data::<i32>(&[9; 300]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -4137,11 +4188,11 @@ fn libhdf5_reads_its_paged_file_after_an_edit_reuses_the_free_space_it_persisted
     f.close().unwrap();
     let reader = File::open(&path).unwrap();
     assert_eq!(
-        reader.dataset("e").unwrap().read_i32().unwrap(),
+        reader.dataset("e").unwrap().read::<i32>().unwrap(),
         vec![5; 50]
     );
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![9; 300]
     );
     stamped.assert_unchanged(&path);
@@ -4156,9 +4207,9 @@ fn libhdf5_reads_and_writes_our_edited_paged_file(#[values(0, PAGE_SIZE)] userbl
         builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
         builder.with_userblock_content(b"paged managers");
     }
-    builder.create_dataset("a").with_i32_data(&[1; 100]);
-    builder.create_dataset("b").with_i32_data(&[2; 400]);
-    builder.create_dataset("c").with_i32_data(&[3; 100]);
+    builder.create_dataset("a").with_data::<i32>(&[1; 100]);
+    builder.create_dataset("b").with_data::<i32>(&[2; 400]);
+    builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     builder.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -4175,7 +4226,7 @@ fn libhdf5_reads_and_writes_our_edited_paged_file(#[values(0, PAGE_SIZE)] userbl
     second
         .root()
         .create_dataset("d", |builder| {
-            builder.with_i32_data(&[9; 300]);
+            builder.with_data::<i32>(&[9; 300]);
         })
         .unwrap();
     second.commit().unwrap();
@@ -4221,11 +4272,11 @@ fn libhdf5_reads_and_writes_our_edited_paged_file(#[values(0, PAGE_SIZE)] userbl
 
     let reader = File::open(&path).unwrap();
     assert_eq!(
-        reader.dataset("e").unwrap().read_i32().unwrap(),
+        reader.dataset("e").unwrap().read::<i32>().unwrap(),
         vec![5; 50]
     );
     assert_eq!(
-        reader.dataset("d").unwrap().read_i32().unwrap(),
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![9; 300]
     );
     stamped.assert_unchanged(&path);
@@ -4314,7 +4365,7 @@ fn c_library_reads_our_fresh_persisting_file(#[case] threshold: u64, #[case] has
     let path = dir.path().join("ours_fresh_persist.h5");
 
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_i32_data(&[1, 2, 3]);
+    b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     b.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
@@ -4509,7 +4560,7 @@ fn c_library_reads_our_bounded_mutated_paged_file() {
     // hdf5-pure's own view of the tracked free space after the mutation.
     let want: Vec<i32> = (0..5000).collect();
     let ours = File::open(&path).unwrap();
-    assert_eq!(ours.dataset("d").unwrap().read_i32().unwrap(), want);
+    assert_eq!(ours.dataset("d").unwrap().read::<i32>().unwrap(), want);
     let total_ours: u64 = ours
         .persisted_free_sections()
         .unwrap()
@@ -4575,12 +4626,12 @@ fn c_library_reads_our_staged_mutated_paged_file() {
         // allocates both page types and has to switch between them.
         let mut ds = file.dataset("d").unwrap();
         ds.append_staged(|b| {
-            b.append_i32(&(64..2000).collect::<Vec<i32>>());
+            b.append::<i32>(&(64..2000).collect::<Vec<i32>>());
         })
         .unwrap();
         file.root()
             .create_dataset("added", |b| {
-                b.with_f64_data(&vec![2.5f64; 512]);
+                b.with_data::<f64>(&vec![2.5f64; 512]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -4588,9 +4639,9 @@ fn c_library_reads_our_staged_mutated_paged_file() {
 
     let want: Vec<i32> = (0..2000).collect();
     let ours = File::open(&path).unwrap();
-    assert_eq!(ours.dataset("d").unwrap().read_i32().unwrap(), want);
+    assert_eq!(ours.dataset("d").unwrap().read::<i32>().unwrap(), want);
     assert_eq!(
-        ours.dataset("added").unwrap().read_f64().unwrap(),
+        ours.dataset("added").unwrap().read::<f64>().unwrap(),
         vec![2.5f64; 512]
     );
     let total_ours: u64 = ours
@@ -4659,9 +4710,9 @@ fn c_library_reads_our_paged_file_after_free_space_reuse() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("victim")
-            .with_f64_data(&vec![1.0; 8192])
+            .with_data::<f64>(&vec![1.0; 8192])
             .with_chunks(&[1024]);
-        b.create_dataset("ceiling").with_f64_data(&kept);
+        b.create_dataset("ceiling").with_data::<f64>(&kept);
         b.with_file_space_settings(
             FileSpaceSettings::page()
                 .with_persistence(true)
@@ -4679,7 +4730,7 @@ fn c_library_reads_our_paged_file_after_free_space_reuse() {
         file.commit().unwrap();
         file.root()
             .create_dataset("replacement", |b| {
-                b.with_f64_data(&replacement).with_chunks(&[1024]);
+                b.with_data::<f64>(&replacement).with_chunks(&[1024]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -4694,7 +4745,7 @@ fn c_library_reads_our_paged_file_after_free_space_reuse() {
 
     let ours = File::open(&path).unwrap();
     assert_eq!(
-        ours.dataset("replacement").unwrap().read_f64().unwrap(),
+        ours.dataset("replacement").unwrap().read::<f64>().unwrap(),
         replacement
     );
     let total_ours: u64 = ours
@@ -4743,11 +4794,11 @@ fn c_library_reads_our_paged_file_after_free_space_reuse() {
     }
     let ours = File::open(&path).unwrap();
     assert_eq!(
-        ours.dataset("c_added").unwrap().read_i32().unwrap(),
+        ours.dataset("c_added").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3, 4]
     );
     assert_eq!(
-        ours.dataset("replacement").unwrap().read_f64().unwrap(),
+        ours.dataset("replacement").unwrap().read::<f64>().unwrap(),
         replacement
     );
 }
@@ -4773,9 +4824,9 @@ fn c_library_reads_our_paged_file_after_a_cross_page_type_claim() {
     {
         let mut b = FileBuilder::new();
         b.create_dataset("victim")
-            .with_f64_data(&vec![1.0; 8192])
+            .with_data::<f64>(&vec![1.0; 8192])
             .with_chunks(&[1024]);
-        b.create_dataset("ceiling").with_f64_data(&kept);
+        b.create_dataset("ceiling").with_data::<f64>(&kept);
         b.with_file_space_settings(
             FileSpaceSettings::page()
                 .with_persistence(true)
@@ -4801,7 +4852,10 @@ fn c_library_reads_our_paged_file_after_a_cross_page_type_claim() {
     }
 
     let ours = File::open(&path).unwrap();
-    assert_eq!(ours.dataset("ceiling").unwrap().read_f64().unwrap(), kept);
+    assert_eq!(
+        ours.dataset("ceiling").unwrap().read::<f64>().unwrap(),
+        kept
+    );
     let total_ours: u64 = ours
         .persisted_free_sections()
         .unwrap()
@@ -4860,10 +4914,13 @@ fn c_library_reads_our_paged_file_after_a_cross_page_type_claim() {
     }
     let ours = File::open(&path).unwrap();
     assert_eq!(
-        ours.dataset("c_added").unwrap().read_i32().unwrap(),
+        ours.dataset("c_added").unwrap().read::<i32>().unwrap(),
         vec![5, 6, 7, 8]
     );
-    assert_eq!(ours.dataset("ceiling").unwrap().read_f64().unwrap(), kept);
+    assert_eq!(
+        ours.dataset("ceiling").unwrap().read::<f64>().unwrap(),
+        kept
+    );
 }
 
 #[test]
@@ -4910,7 +4967,7 @@ fn pure_bounded_mutates_c_created_paged_file() {
     let want: Vec<i32> = (0..4000).collect();
     // hdf5-pure reads its own mutation back.
     let ours = File::open(&path).unwrap();
-    assert_eq!(ours.dataset("d").unwrap().read_i32().unwrap(), want);
+    assert_eq!(ours.dataset("d").unwrap().read::<i32>().unwrap(), want);
     let total_ours: u64 = ours
         .persisted_free_sections()
         .unwrap()
@@ -4957,7 +5014,7 @@ fn c_library_reads_our_paged_file_after_group_churn() {
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(16384).unwrap()),
     );
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3, 4]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3, 4]);
     b.write(&path).unwrap();
 
     {
@@ -4972,7 +5029,7 @@ fn c_library_reads_our_paged_file_after_group_churn() {
                 .create_group_with(&name, |g| {
                     for i in 0..3 {
                         g.create_dataset(&format!("log{i}"), |b| {
-                            b.with_i32_data(&[])
+                            b.with_data::<i32>(&[])
                                 .with_shape(&[0])
                                 .with_chunks(&[64])
                                 .with_maxshape(&[MaxExtent::unlimited()]);
@@ -4989,7 +5046,7 @@ fn c_library_reads_our_paged_file_after_group_churn() {
         file.root()
             .create_group_with("live", |g| {
                 g.create_dataset("log", |b| {
-                    b.with_i32_data(&[7i32, 8, 9])
+                    b.with_data::<i32>(&[7i32, 8, 9])
                         .with_shape(&[3])
                         .with_chunks(&[2])
                         .with_maxshape(&[MaxExtent::unlimited()]);
@@ -5091,7 +5148,7 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
         } else {
             settings
         });
-        b.create_dataset("keep").with_i32_data(&[1, 2, 3, 4]);
+        b.create_dataset("keep").with_data::<i32>(&[1, 2, 3, 4]);
         b.write(&path).unwrap();
 
         let peak = {
@@ -5104,7 +5161,7 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
                 .create_group_with("scratch", |g| {
                     for c in 0..2 {
                         g.create_dataset(&format!("c{c}"), |b| {
-                            b.with_i32_data(&payload)
+                            b.with_data::<i32>(&payload)
                                 .with_shape(&[ROWS as u64])
                                 .with_chunks(&[512])
                                 .with_maxshape(&[MaxExtent::unlimited()]);
@@ -5170,12 +5227,12 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
         }
         let ours = File::open(&path).unwrap();
         assert_eq!(
-            ours.dataset("extra").unwrap().read_f64().unwrap(),
+            ours.dataset("extra").unwrap().read::<f64>().unwrap(),
             vec![1.0, 2.0, 3.0, 4.0],
             "{label}: hdf5-pure reads what the C library added"
         );
         assert_eq!(
-            ours.dataset("keep").unwrap().read_i32().unwrap(),
+            ours.dataset("keep").unwrap().read::<i32>().unwrap(),
             vec![1, 2, 3, 4]
         );
     }
@@ -5202,13 +5259,13 @@ fn c_library_reads_our_file_after_an_append_reused_free_space(#[case] paged: boo
     } else {
         settings
     });
-    b.create_dataset("keep").with_i32_data(&[1, 2, 3, 4]);
+    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3, 4]);
     b.write(&path).unwrap();
 
     let make_log = |file: &File, name: &str| {
         file.root()
             .create_dataset(name, |b| {
-                b.with_i32_data(&[])
+                b.with_data::<i32>(&[])
                     .with_shape(&[0])
                     .with_chunks(&[16384])
                     .with_maxshape(&[MaxExtent::unlimited()]);
@@ -5229,7 +5286,7 @@ fn c_library_reads_our_file_after_an_append_reused_free_space(#[case] paged: boo
         // The deleted dataset's storage is below a live dataset.
         file.root()
             .create_dataset("ceiling", |b| {
-                b.with_i32_data(&[9, 9, 9]);
+                b.with_data::<i32>(&[9, 9, 9]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -5287,7 +5344,10 @@ fn c_library_reads_our_file_after_an_append_reused_free_space(#[case] paged: boo
         );
     }
     oracle_test_util::checkpoint(&path, &format!("append-reuse-{label}"), "rust-close");
-    assert_eq!(ours.dataset("log2").unwrap().read_i32().unwrap(), payload);
+    assert_eq!(
+        ours.dataset("log2").unwrap().read::<i32>().unwrap(),
+        payload
+    );
     let total_ours: u64 = ours
         .persisted_free_sections()
         .unwrap()
@@ -5338,20 +5398,20 @@ fn c_library_reads_our_file_after_an_append_reused_free_space(#[case] paged: boo
     }
     let ours = File::open(&path).unwrap();
     assert_eq!(
-        ours.dataset("log2").unwrap().read_i32().unwrap(),
+        ours.dataset("log2").unwrap().read::<i32>().unwrap(),
         payload,
         "{label}: the C library's own allocation must not have landed on live chunks"
     );
     assert_eq!(
-        ours.dataset("c_added").unwrap().read_f64().unwrap(),
+        ours.dataset("c_added").unwrap().read::<f64>().unwrap(),
         vec![2.5f64; 4096]
     );
     assert_eq!(
-        ours.dataset("keep").unwrap().read_i32().unwrap(),
+        ours.dataset("keep").unwrap().read::<i32>().unwrap(),
         [1, 2, 3, 4]
     );
     assert_eq!(
-        ours.dataset("ceiling").unwrap().read_i32().unwrap(),
+        ours.dataset("ceiling").unwrap().read::<i32>().unwrap(),
         [9, 9, 9]
     );
     ours.close().unwrap();
@@ -5466,7 +5526,7 @@ fn a_replacement_reuses_a_deleted_extent_where_libhdf5_does(
         file.commit().unwrap();
         file.root()
             .create_dataset("d", |b| {
-                b.with_i32_data(&[4; 300]);
+                b.with_data::<i32>(&[4; 300]);
             })
             .unwrap();
         file.commit().unwrap();
@@ -5557,7 +5617,7 @@ fn a_sub_threshold_extent_is_tracked_only_beside_a_tracked_extent_as_libhdf5_tra
                 continue;
             }
             let expected = vec![value; len];
-            assert_eq!(file.dataset(path).unwrap().read_i32().unwrap(), expected);
+            assert_eq!(file.dataset(path).unwrap().read::<i32>().unwrap(), expected);
             assert_eq!(
                 reference.dataset(path).unwrap().read_raw::<i32>().unwrap(),
                 expected
@@ -5604,8 +5664,8 @@ fn a_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocation_for
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ours.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("a").with_i32_data(&[1; 100]);
-    b.create_dataset("c").with_i32_data(&[3; 100]);
+    b.create_dataset("a").with_data::<i32>(&[1; 100]);
+    b.create_dataset("c").with_data::<i32>(&[3; 100]);
     Unlimited::new("u", &[4; 64], 64).add_to(&mut b);
     b.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
@@ -5660,7 +5720,7 @@ fn create_d(path: &Path) {
     let file = File::open_rw(path).unwrap();
     file.root()
         .create_dataset("d", |b| {
-            b.with_i32_data(&[5; 100]);
+            b.with_data::<i32>(&[5; 100]);
         })
         .unwrap();
     file.commit().unwrap();
@@ -5731,8 +5791,10 @@ fn a_dropped_extent_of_whole_pages_that_ends_the_file_is_given_back_for_libhdf5(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ours.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("a").with_i32_data(&[1; EXTENT_ELEMENTS]);
-    b.create_dataset("l").with_i32_data(&[2; 2 * PAGE_ELEMENTS]);
+    b.create_dataset("a")
+        .with_data::<i32>(&[1; EXTENT_ELEMENTS]);
+    b.create_dataset("l")
+        .with_data::<i32>(&[2; 2 * PAGE_ELEMENTS]);
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -5769,9 +5831,10 @@ fn a_dropped_extent_of_whole_pages_below_an_appended_tail_stays_tracked_for_libh
     let path = dir.path().join("ours.h5");
     let page_size = FileSpacePageSize::MIN.get();
     let mut b = FileBuilder::new();
-    b.create_dataset("a").with_i32_data(&[1; EXTENT_ELEMENTS]);
+    b.create_dataset("a")
+        .with_data::<i32>(&[1; EXTENT_ELEMENTS]);
     b.create_dataset("l")
-        .with_i32_data(&vec![2; 2 * page_size as usize / size_of::<i32>()]);
+        .with_data::<i32>(&vec![2; 2 * page_size as usize / size_of::<i32>()]);
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -5918,7 +5981,7 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     let base = dir.path().join("base.h5");
     let path = dir.path().join("ours.h5");
     let mut b = FileBuilder::new();
-    b.create_dataset("a").with_i32_data(&[1; PAGE_ELEMENTS]);
+    b.create_dataset("a").with_data::<i32>(&[1; PAGE_ELEMENTS]);
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -6137,7 +6200,7 @@ fn unlink_k(file: &libhdf5::File) {
 fn create_n(file: &File) {
     file.root()
         .create_dataset("n", |b| {
-            b.with_i32_data(&[9; TAIL_ELEMENTS]);
+            b.with_data::<i32>(&[9; TAIL_ELEMENTS]);
         })
         .unwrap();
 }

@@ -28,7 +28,7 @@ The [`groups_and_attributes`](https://github.com/CramBL/hdf5-pure/blob/main/exam
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("live.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("temperature").with_f64_data(&[22.5, 23.1, 21.8]);
+# builder.create_dataset("temperature").with_data(&[22.5, 23.1, 21.8]);
 # builder.write(&path)?;
 use hdf5_pure::{File, FileAccessProperties, WriteMarkPolicy};
 
@@ -46,7 +46,7 @@ clears its status flags without guaranteeing data integrity. See the
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("temperature").with_f64_data(&[22.5, 23.1, 21.8]);
+# builder.create_dataset("temperature").with_data(&[22.5, 23.1, 21.8]);
 # builder.write(&path)?;
 use hdf5_pure::File;
 
@@ -54,7 +54,7 @@ let file = File::open(&path)?;
 let ds = file.dataset("temperature")?;
 
 println!("shape: {:?}", ds.shape()?);    // [3]
-println!("data:  {:?}", ds.read_f64()?);  // [22.5, 23.1, 21.8]
+println!("data:  {:?}", ds.read::<f64>()?);  // [22.5, 23.1, 21.8]
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -64,11 +64,11 @@ To read from bytes that were never written to disk, for example the output of [`
 use hdf5_pure::{File, FileBuilder};
 
 let mut builder = FileBuilder::new();
-builder.create_dataset("x").with_f64_data(&[1.0, 2.0]);
+builder.create_dataset("x").with_data(&[1.0, 2.0]);
 let bytes = builder.finish()?;
 
 let file = File::from_bytes(bytes)?;
-let x = file.dataset("x")?.read_f64()?;
+let x = file.dataset("x")?.read::<f64>()?;
 # assert_eq!(x, vec![1.0, 2.0]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
@@ -85,7 +85,7 @@ let x = file.dataset("x")?.read_f64()?;
 # let mut builder = hdf5_pure::FileBuilder::new();
 # let mut sensors = builder.create_group("sensors");
 # let mut imu = sensors.create_group("imu");
-# imu.create_dataset("accel").with_f64_data(&[0.0, 0.0, 9.81]);
+# imu.create_dataset("accel").with_data(&[0.0, 0.0, 9.81]);
 # sensors.add_group(imu.finish());
 # builder.add_group(sensors.finish());
 # builder.write(&path)?;
@@ -93,7 +93,7 @@ use hdf5_pure::File;
 
 let file = File::open(&path)?;
 let accel = file.dataset("sensors/imu/accel")?;
-# assert_eq!(accel.read_f64()?, vec![0.0, 0.0, 9.81]);
+# assert_eq!(accel.read::<f64>()?, vec![0.0, 0.0, 9.81]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -107,7 +107,7 @@ A dataset can also be opened by a path relative to its parent group via [`Group:
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("temperature").with_f64_data(&[22.5, 23.1, 21.8]);
+# builder.create_dataset("temperature").with_data(&[22.5, 23.1, 21.8]);
 # builder.write(&path)?;
 use hdf5_pure::{File, NumericKind};
 
@@ -215,7 +215,7 @@ through [`DatasetBuilder`](crate::DatasetBuilder).
 # let path = dir.path().join("log.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("samples")
-#     .with_i32_data(&[1, 2, 3])
+#     .with_data(&[1, 2, 3])
 #     .with_maxshape(&[MaxExtent::unlimited()])
 #     .with_chunks(&[512]);
 # builder.write(&path)?;
@@ -244,7 +244,7 @@ unfiltered bypasses every filter even when its recorded mask is zero.
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("chunks.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("samples").with_i32_data(&[1, 2, 3, 4])
+# builder.create_dataset("samples").with_data(&[1, 2, 3, 4])
 #     .with_chunks(&[2]).with_shuffle().with_fletcher32();
 # builder.write(&path)?;
 use hdf5_pure::{File, FilterDisposition};
@@ -295,12 +295,12 @@ The `read_*` family delivers a dataset's elements as a flat `Vec<T>` of the type
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("temperature").with_f64_data(&[22.5, 23.1, 21.8]);
+# builder.create_dataset("temperature").with_data(&[22.5, 23.1, 21.8]);
 # builder.write(&path)?;
 use hdf5_pure::File;
 
 let file = File::open(&path)?;
-let values = file.dataset("temperature")?.read_f64()?;
+let values = file.dataset("temperature")?.read::<f64>()?;
 # assert_eq!(values, vec![22.5, 23.1, 21.8]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
@@ -349,7 +349,7 @@ The [generic I/O](crate::_guide::generic_io) guide has the writing side. [`read_
 # let path = dir.path().join("matrix.h5");
 # let values: Vec<f64> = (0..20).map(f64::from).collect();
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("matrix").with_f64_data(&values).with_shape(&[4, 5]);
+# builder.create_dataset("matrix").with_data(&values).with_shape(&[4, 5]);
 # builder.write(&path)?;
 use hdf5_pure::{File, Hyperslab};
 
@@ -385,7 +385,7 @@ The whole-dataset methods above deliver every element. A **row window**, a conti
 # let path = dir.path().join("frames.h5");
 # let rows: Vec<f64> = (0..200).map(f64::from).collect();
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("frames").with_f64_data(&rows);
+# builder.create_dataset("frames").with_data(&rows);
 # builder.write(&path)?;
 use hdf5_pure::File;
 
@@ -411,8 +411,8 @@ HDF5 allocates a dataset's storage lazily, so a dataset can exist with a shape a
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("schema.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("pending").with_f64_data(&[1.0, 2.0]).with_fill_value(-1.0_f64);
-# builder.create_dataset("plain").with_f64_data(&[1.0, 2.0]);
+# builder.create_dataset("pending").with_data(&[1.0, 2.0]).with_fill_value(-1.0_f64);
+# builder.create_dataset("plain").with_data(&[1.0, 2.0]);
 # builder.write(&path)?;
 use hdf5_pure::File;
 
@@ -433,7 +433,7 @@ assert_eq!(file.dataset("plain")?.fill_value::<f64>()?, None);
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # let mut sensors = builder.create_group("sensors");
-# sensors.create_dataset("pressure").with_f32_data(&[101.3, 101.5]);
+# sensors.create_dataset("pressure").with_data(&[101.3_f32, 101.5]);
 # builder.add_group(sensors.finish());
 # builder.write(&path)?;
 use hdf5_pure::File;
@@ -445,7 +445,7 @@ println!("child groups: {:?}", sensors.groups()?);
 println!("datasets:     {:?}", sensors.datasets()?);
 
 let pressure = sensors.dataset("pressure")?;
-# assert_eq!(pressure.read_f32()?, vec![101.3, 101.5]);
+# assert_eq!(pressure.read::<f32>()?, vec![101.3, 101.5]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
@@ -456,7 +456,7 @@ Attributes are read with [`attrs()`](crate::Group::attrs), available on both [`G
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("temperature")
-#     .with_f64_data(&[22.5])
+#     .with_data(&[22.5])
 #     .set_attr("unit", AttrValue::AsciiString("degC".into()));
 # builder.set_attr("version", AttrValue::I64(2));
 # builder.write(&path)?;
@@ -483,7 +483,7 @@ Two free functions check whether bytes or a path look like an HDF5 file without 
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("temperature").with_f64_data(&[22.5]);
+# builder.create_dataset("temperature").with_data(&[22.5]);
 # builder.write(&path)?;
 # let bytes = std::fs::read(&path)?;
 use hdf5_pure::{is_hdf5, is_hdf5_bytes};
@@ -527,7 +527,7 @@ An open [`File`](crate::File) reports its size and the format version it require
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# builder.create_dataset("temperature").with_f64_data(&[22.5]);
+# builder.create_dataset("temperature").with_data(&[22.5]);
 # builder.write(&path)?;
 use hdf5_pure::{File, LibVer};
 
