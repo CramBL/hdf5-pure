@@ -6,6 +6,7 @@ use core::error::Error;
 use core::fmt;
 use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
+use core::ops::Bound;
 use core::str::Utf8Error;
 
 use crate::{
@@ -1222,6 +1223,15 @@ pub enum FormatError {
     },
     /// Invalid reference type.
     InvalidReferenceType(u8),
+    /// A dataset region or row selection has an inverted or overflowing range.
+    InvalidRegionRange {
+        /// Zero-based index of the dimension.
+        dimension: usize,
+        /// Lower bound supplied by the caller.
+        start: Bound<u64>,
+        /// Upper bound supplied by the caller.
+        end: Bound<u64>,
+    },
     /// A scale-offset byte-order code is neither little endian nor big endian.
     InvalidScaleOffsetByteOrder {
         /// The encoded byte-order code.
@@ -2186,6 +2196,14 @@ impl fmt::Display for FormatError {
             }
             Self::InvalidReferenceType(r) => {
                 write!(f, "invalid reference type: {r}")
+            }
+            Self::InvalidRegionRange {
+                dimension,
+                start,
+                end,
+            } => {
+                write!(f, "region dimension {dimension} has invalid range ")?;
+                write_region_range(f, *start, *end)
             }
             Self::InvalidFileSpaceStrategy(s) => {
                 write!(f, "invalid file-space strategy code: {s}")
@@ -3801,6 +3819,7 @@ impl Error for FormatError {
             | Self::InvalidOpaqueTagLength { .. }
             | Self::InvalidOpaqueTagPadding { .. }
             | Self::InvalidReferenceType(..)
+            | Self::InvalidRegionRange { .. }
             | Self::InvalidScaleOffsetByteOrder { .. }
             | Self::InvalidScaleOffsetElementCount { .. }
             | Self::InvalidScaleOffsetElementSize { .. }
@@ -3949,5 +3968,22 @@ impl fmt::Display for AttributeInfoField {
             Self::NameIndexAddress => "name index address",
             Self::CreationOrderIndexAddress => "creation-order index address",
         })
+    }
+}
+
+fn write_region_range(
+    formatter: &mut fmt::Formatter<'_>,
+    start: Bound<u64>,
+    end: Bound<u64>,
+) -> fmt::Result {
+    match start {
+        Bound::Unbounded => {}
+        Bound::Included(value) => write!(formatter, "{value}")?,
+        Bound::Excluded(value) => write!(formatter, "({value})")?,
+    }
+    match end {
+        Bound::Unbounded => formatter.write_str(".."),
+        Bound::Excluded(value) => write!(formatter, "..{value}"),
+        Bound::Included(value) => write!(formatter, "..={value}"),
     }
 }

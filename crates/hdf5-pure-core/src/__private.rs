@@ -28,6 +28,9 @@ pub use crate::file_space_info::{
 pub use crate::filter_mask::FILTER_COUNT_MAX;
 pub use crate::filter_mask::PipelineFilterMask;
 pub use crate::fixed_ascii::FixedAsciiWidth;
+pub use crate::hyperslab::{
+    HyperslabExt, MAX_HYPERSLAB_RANK, ResolvedAxis, ResolvedHyperslab, resolve_range_against_extent,
+};
 pub use crate::metadata_bytes::MetadataBytes;
 pub use crate::metadata_bytes::MetadataBytesExt;
 pub use crate::metadata_bytes::MetadataFrame;

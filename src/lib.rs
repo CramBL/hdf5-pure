@@ -613,6 +613,8 @@ pub use hdf5_pure_core::SuperblockStatusFlags;
 #[doc(inline)]
 pub use hdf5_pure_core::SuperblockVersion;
 
+#[doc(inline)]
+pub use hdf5_pure_core::Hyperslab;
 #[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_engine::is_hdf5;

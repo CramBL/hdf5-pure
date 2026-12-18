@@ -1,6 +1,7 @@
 use core::num::NonZeroU32;
 use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
+use core::ops::Bound;
 use std::collections::BTreeMap;
 
 use hdf5_pure::AttrValue;
@@ -29,6 +30,7 @@ use hdf5_pure::FixedPointType;
 use hdf5_pure::FormatError;
 use hdf5_pure::Group;
 use hdf5_pure::H5Element;
+use hdf5_pure::Hyperslab;
 use hdf5_pure::Layout;
 use hdf5_pure::LengthWidth;
 use hdf5_pure::MaxExtent;
@@ -144,6 +146,8 @@ fn core_types_keep_their_original_paths() {
     let _: Option<ContiguousStorage> = None::<hdf5_pure_engine::ContiguousStorage>;
     let _: Option<Attribute> = None::<hdf5_pure_engine::Attribute>;
     let _: Option<CreationOrder> = None::<hdf5_pure_engine::CreationOrder>;
+    let _: Option<Hyperslab> = None::<hdf5_pure_core::Hyperslab>;
+    let _: Option<Hyperslab> = None::<hdf5_pure_engine::Hyperslab>;
     let _: Option<hdf5_pure::PartialEdgeFiltering> = None::<hdf5_pure_engine::PartialEdgeFiltering>;
     fn require_core_source<T: hdf5_pure_core::Source + ?Sized>() {}
     fn require_facade_source<T: hdf5_pure::Source + ?Sized>() {
@@ -389,6 +393,18 @@ fn existing_error_signatures_and_shapes_compile() {
             available: 4
         }
     ));
+    let slab = Hyperslab::new([0..3, 1..4]);
+    let copied: Hyperslab = slab;
+    assert_eq!(slab, copied);
+    let invalid = FormatError::InvalidRegionRange {
+        dimension: 0,
+        start: Bound::Included(5),
+        end: Bound::Excluded(3),
+    };
+    assert_eq!(
+        invalid.to_string(),
+        "region dimension 0 has invalid range 5..3"
+    );
 }
 
 #[rstest::rstest]
