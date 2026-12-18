@@ -952,18 +952,16 @@ pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: Rela
 ///
 /// # Element types
 ///
-/// `DatasetBuilder` exposes a typed method per supported element type. Each sets both the dataset's
-/// data and its HDF5 datatype, and defaults the shape to the 1-D `[len]` unless
-/// [`with_shape`](Self::with_shape) has already set one. All integer and float types are written
-/// little-endian.
+/// [`with_data`](Self::with_data) writes any [`H5Element`](crate::H5Element) slice, covering
+/// numeric scalars, fixed byte arrays, and [`FixedAscii`](hdf5_pure_core::FixedAscii) strings,
+/// while dedicated setters cover strings, compound, enumeration, array, complex, and reference
+/// types. Each setter sets both the dataset's data and its HDF5 datatype, and defaults the shape
+/// to the 1-D `[len]` unless [`with_shape`](Self::with_shape) has already set one. All integer
+/// and float types are written little-endian.
 ///
 /// | Method | HDF5 type |
 /// |---|---|
-/// | `with_data` (generic over `H5Element`) | Inferred from the element type |
-/// | [`with_f64_data`](Self::with_f64_data) | IEEE 64-bit float |
-/// | [`with_f32_data`](Self::with_f32_data) | IEEE 32-bit float |
-/// | [`with_i8_data`](Self::with_i8_data) / [`with_i16_data`](Self::with_i16_data) / [`with_i32_data`](Self::with_i32_data) / [`with_i64_data`](Self::with_i64_data) | Signed integers |
-/// | [`with_u8_data`](Self::with_u8_data) / [`with_u16_data`](Self::with_u16_data) / [`with_u32_data`](Self::with_u32_data) / [`with_u64_data`](Self::with_u64_data) | Unsigned integers |
+/// | [`with_data`](Self::with_data) (`f32`, `f64`, signed and unsigned 8/16/32/64-bit integers, `[u8; N]`, [`FixedAscii`](hdf5_pure_core::FixedAscii)) | Inferred from the element type |
 /// | [`with_ascii_strings`](Self::with_ascii_strings) / [`with_strings`](Self::with_strings) (and their `_sized` forms) | Fixed-width strings, null-padded, ASCII or UTF-8 |
 /// | [`with_vlen_strings`](Self::with_vlen_strings) | Variable-length UTF-8 strings (global heap) |
 /// | [`with_complex32_data`](Self::with_complex32_data) | Compound `{real: f32, imag: f32}` |
@@ -975,9 +973,6 @@ pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: Rela
 /// | [`with_path_references`](Self::with_path_references) | Object references (resolved by path) |
 /// | `with_data_producer` | Fixed-size, self-contained types (produced on demand by block) |
 /// | [`with_dtype`](Self::with_dtype) + [`with_shape`](Self::with_shape) | Empty / zero-dimension datasets |
-///
-/// The generic `with_data(&[T])` is the counterpart of the typed family, and it
-/// dispatches to the matching `with_*_data` method on `T`.
 ///
 /// ```rust
 /// use hdf5_pure_engine::FileBuilder;
@@ -1064,7 +1059,8 @@ impl DatasetBuilder {
     /// datatype at `path`.
     ///
     /// The dataset still declares its element type the usual way (through
-    /// `with_*_data` or [`with_dtype`](Self::with_dtype)). This sets where that
+    /// [`with_data`](Self::with_data), a specialized setter, or
+    /// [`with_dtype`](Self::with_dtype)). This sets where that
     /// type is *stored*. The two must agree. A dataset referencing a committed
     /// type it does not match is rejected when the file is written, because every
     /// reader would believe the committed one and read the element bytes wrong.
@@ -1118,6 +1114,10 @@ impl DatasetBuilder {
         self
     }
 
+    /// Sets the dataset's datatype to [`Datatype::f64`] and copies `data` in row-major order.
+    ///
+    /// Equivalent to [`with_data::<f64>`](Self::with_data).
+    #[deprecated(note = "use `DatasetBuilder::with_data` instead")]
     pub fn with_f64_data(&mut self, data: &[f64]) -> &mut Self {
         self.datatype = Some(Datatype::f64());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
@@ -1129,6 +1129,10 @@ impl DatasetBuilder {
         self
     }
 
+    /// Sets the dataset's datatype to [`Datatype::f32`] and copies `data` in row-major order.
+    ///
+    /// Equivalent to [`with_data::<f32>`](Self::with_data).
+    #[deprecated(note = "use `DatasetBuilder::with_data` instead")]
     pub fn with_f32_data(&mut self, data: &[f32]) -> &mut Self {
         self.datatype = Some(Datatype::f32());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
@@ -1140,6 +1144,10 @@ impl DatasetBuilder {
         self
     }
 
+    /// Sets the dataset's datatype to [`Datatype::i32`] and copies `data` in row-major order.
+    ///
+    /// Equivalent to [`with_data::<i32>`](Self::with_data).
+    #[deprecated(note = "use `DatasetBuilder::with_data` instead")]
     pub fn with_i32_data(&mut self, data: &[i32]) -> &mut Self {
         self.datatype = Some(Datatype::i32());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
@@ -1151,6 +1159,10 @@ impl DatasetBuilder {
         self
     }
 
+    /// Sets the dataset's datatype to [`Datatype::i64`] and copies `data` in row-major order.
+    ///
+    /// Equivalent to [`with_data::<i64>`](Self::with_data).
+    #[deprecated(note = "use `DatasetBuilder::with_data` instead")]
     pub fn with_i64_data(&mut self, data: &[i64]) -> &mut Self {
         self.datatype = Some(Datatype::i64());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
@@ -1162,6 +1174,10 @@ impl DatasetBuilder {
         self
     }
 
+    /// Sets the dataset's datatype to [`Datatype::u8`] and copies `data` in row-major order.
+    ///
+    /// Equivalent to [`with_data::<u8>`](Self::with_data).
+    #[deprecated(note = "use `DatasetBuilder::with_data` instead")]
     pub fn with_u8_data(&mut self, data: &[u8]) -> &mut Self {
         self.datatype = Some(Datatype::u8());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
@@ -1173,6 +1189,10 @@ impl DatasetBuilder {
         self
     }
 
+    /// Sets the dataset's datatype to [`Datatype::i8`] and copies `data` in row-major order.
+    ///
+    /// Equivalent to [`with_data::<i8>`](Self::with_data).
+    #[deprecated(note = "use `DatasetBuilder::with_data` instead")]
     pub fn with_i8_data(&mut self, data: &[i8]) -> &mut Self {
         self.datatype = Some(Datatype::i8());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
@@ -1184,6 +1204,10 @@ impl DatasetBuilder {
         self
     }
 
+    /// Sets the dataset's datatype to [`Datatype::i16`] and copies `data` in row-major order.
+    ///
+    /// Equivalent to [`with_data::<i16>`](Self::with_data).
+    #[deprecated(note = "use `DatasetBuilder::with_data` instead")]
     pub fn with_i16_data(&mut self, data: &[i16]) -> &mut Self {
         self.datatype = Some(Datatype::i16());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
@@ -1195,6 +1219,10 @@ impl DatasetBuilder {
         self
     }
 
+    /// Sets the dataset's datatype to [`Datatype::u16`] and copies `data` in row-major order.
+    ///
+    /// Equivalent to [`with_data::<u16>`](Self::with_data).
+    #[deprecated(note = "use `DatasetBuilder::with_data` instead")]
     pub fn with_u16_data(&mut self, data: &[u16]) -> &mut Self {
         self.datatype = Some(Datatype::u16());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
@@ -1206,6 +1234,10 @@ impl DatasetBuilder {
         self
     }
 
+    /// Sets the dataset's datatype to [`Datatype::u32`] and copies `data` in row-major order.
+    ///
+    /// Equivalent to [`with_data::<u32>`](Self::with_data).
+    #[deprecated(note = "use `DatasetBuilder::with_data` instead")]
     pub fn with_u32_data(&mut self, data: &[u32]) -> &mut Self {
         self.datatype = Some(Datatype::u32());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
@@ -1217,6 +1249,10 @@ impl DatasetBuilder {
         self
     }
 
+    /// Sets the dataset's datatype to [`Datatype::u64`] and copies `data` in row-major order.
+    ///
+    /// Equivalent to [`with_data::<u64>`](Self::with_data).
+    #[deprecated(note = "use `DatasetBuilder::with_data` instead")]
     pub fn with_u64_data(&mut self, data: &[u64]) -> &mut Self {
         self.datatype = Some(Datatype::u64());
         let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));

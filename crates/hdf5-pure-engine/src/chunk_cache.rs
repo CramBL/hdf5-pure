@@ -182,7 +182,9 @@ impl Default for ChunkCacheConfig {
 ///   read never evicts chunks it inserted or reused in the current pass, so
 ///   from an empty cache or on repeated whole reads it rejects without
 ///   evicting, though it evicts unused chunks left by earlier reads. A row
-///   window (`Dataset::read_raw_rows` and the typed `read_*_rows`) evicts by
+///   window ([`Dataset::read_rows`](crate::Dataset::read_rows),
+///   [`Dataset::read_raw_rows`](crate::Dataset::read_raw_rows), and
+///   [`Dataset::read_string_rows`](crate::Dataset::read_string_rows)) evicts by
 ///   plain LRU, so it evicts and never rejects. Either
 ///   one climbing while [`hit_rate`](Self::hit_rate) stays low is the same
 ///   finding.

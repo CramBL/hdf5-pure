@@ -98,11 +98,11 @@ Positioned and custom-source opens resolve both group forms (v2 and v1 symbol-ta
 
 ## Reading a region
 
-[`Dataset::read_region`](crate::Dataset::read_region), [`Dataset::read_raw_region`](crate::Dataset::read_raw_region), and [`Dataset::read_string_region`](crate::Dataset::read_string_region) read a region along every dataset dimension, with optional per-dimension strides through [`Hyperslab::with_stride`](crate::Hyperslab::with_stride). The monomorphic numeric region methods read unit-stride regions from start and count slices. Contiguous reads fetch the selected byte runs, and chunked reads decode only chunks intersecting the selected coordinates. Pass a [`Hyperslab`](crate::Hyperslab) (such as a range array or tuple) to the generic, raw, or string region methods, or start and count slices to the monomorphic numeric helpers, with every axis inside the current shape. See [Reading a region](crate::_guide::reading#reading-a-region) for the selection rules.
+[`Dataset::read_region`](crate::Dataset::read_region), [`Dataset::read_raw_region`](crate::Dataset::read_raw_region), and [`Dataset::read_string_region`](crate::Dataset::read_string_region) read a region along every dataset dimension, with optional per-dimension strides through [`Hyperslab::with_stride`](crate::Hyperslab::with_stride). Contiguous reads fetch the selected byte runs, and chunked reads decode only chunks intersecting the selected coordinates. Pass a [`Hyperslab`](crate::Hyperslab) (such as a range array or tuple) with every axis inside the current shape. See [Reading a region](crate::_guide::reading#reading-a-region) for the selection rules.
 
 ## Reading a large dataset a window at a time
 
-The whole-dataset reads above materialize one dataset in full. When a single dataset is too large to hold decompressed, read it in **row windows**: [`read_rows::<T>`](crate::Dataset::read_rows), [`read_raw_rows`](crate::Dataset::read_raw_rows), and [`read_string_rows`](crate::Dataset::read_string_rows) accept a `RangeBounds<u64>` row range, and the monomorphic numeric helpers ([`read_f64_rows`](crate::Dataset::read_f64_rows) through [`read_u64_rows`](crate::Dataset::read_u64_rows)) accept `(start_row, num_rows)`. Each decodes only the selected leading-dimension rows, touching only the chunks that window overlaps, so peak memory tracks the window (plus one chunk).
+The whole-dataset reads above materialize one dataset in full. When a single dataset is too large to hold decompressed, read it in **row windows**: [`read_rows::<T>`](crate::Dataset::read_rows), [`read_raw_rows`](crate::Dataset::read_raw_rows), and [`read_string_rows`](crate::Dataset::read_string_rows) accept any `RangeBounds<u64>` row range. Each decodes only the selected leading-dimension rows, touching only the chunks that window overlaps, so peak memory tracks the window (plus one chunk).
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -128,7 +128,7 @@ assert_eq!(total, rows);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-[`read_rows`](crate::Dataset::read_rows), [`read_raw_rows`](crate::Dataset::read_raw_rows), and [`read_string_rows`](crate::Dataset::read_string_rows) check bounds strictly without clamping, so bound the final window to `rows` as shown above. The monomorphic numeric `read_*_rows(start, count)` helpers clamp to the leading dimension. See [Reading a row window](crate::_guide::reading#reading-a-row-window) for the full method list.
+[`read_rows`](crate::Dataset::read_rows), [`read_raw_rows`](crate::Dataset::read_raw_rows), and [`read_string_rows`](crate::Dataset::read_string_rows) check bounds strictly without clamping, so bound the final window to `rows` as shown above. The deprecated typed numeric row helpers clamp to the leading dimension. See [Reading a row window](crate::_guide::reading#reading-a-row-window) for the full method list.
 
 ## Tuning retained memory
 
@@ -217,8 +217,8 @@ assert!(stats.cached_chunks() > 0);
 
 | read | budget signal | stays zero |
 |---|---|---|
-| whole ([`read_f64`](crate::Dataset::read_f64) and friends) | [`rejections()`](crate::ChunkCacheStats::rejections) | [`evictions()`](crate::ChunkCacheStats::evictions) |
-| partial selections (`read_*_region` or `read_*_rows`) | [`evictions()`](crate::ChunkCacheStats::evictions) | [`rejections()`](crate::ChunkCacheStats::rejections) |
+| whole ([`read`](crate::Dataset::read), [`read_raw`](crate::Dataset::read_raw), [`read_string`](crate::Dataset::read_string)) | [`rejections()`](crate::ChunkCacheStats::rejections) | [`evictions()`](crate::ChunkCacheStats::evictions) |
+| partial selections ([`read_region`](crate::Dataset::read_region), [`read_rows`](crate::Dataset::read_rows), and their raw and string counterparts) | [`evictions()`](crate::ChunkCacheStats::evictions) | [`rejections()`](crate::ChunkCacheStats::rejections) |
 
 A whole read visits each of its chunks exactly once, so a full cache rejects the chunks that follow and keeps the ones it has already placed, which no later chunk of that read would have been served from anyway. Whole reads protect chunks inserted or reused during the current pass, but can evict other cached chunks. From an initially empty cache sized to retain exactly one eighth of equally sized chunks, the read rejects the other seven eighths without evictions. Repeating the whole-dataset read reuses retained chunks and rejects the remaining chunks. The retained set stays unchanged, avoiding further insertions and evictions for that access pattern. Memory and lookup work remain. A partial region or row-window read uses the LRU rule, retaining recently accessed chunks for later reads. Either counter climbing while [`hit_rate()`](crate::ChunkCacheStats::hit_rate) stays low is the same finding.
 
@@ -338,7 +338,7 @@ The rest of the region stays zero-filled, and content longer than the userblock 
 
 ### Datasets that never become resident
 
-[`finish_to`](crate::FileBuilder::finish_to) removes the assembled file from peak memory, but not the data: [`with_f64_data(&values)`](crate::DatasetBuilder::with_f64_data) still copies the slice into the builder. Two paths avoid that too.
+[`finish_to`](crate::FileBuilder::finish_to) removes the assembled file from peak memory, while [`with_data(&values)`](crate::DatasetBuilder::with_data) copies the slice into the builder. Two paths avoid that too.
 
 **Repacking** an existing file streams each chunk from the source to the destination, verbatim and one at a time, without decoding or re-encoding it. [`repack`](crate::repack()) is the entry point, and the [repack](crate::_guide::repack) guide walks a repack end to end.
 

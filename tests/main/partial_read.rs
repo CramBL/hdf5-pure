@@ -1946,6 +1946,10 @@ fn read_region_and_read_rows_read_scalar_null_and_rank_32_and_reject_rank_33() {
 }
 
 #[test]
+#[expect(
+    deprecated,
+    reason = "verifies deprecated typed row readers preserve clamping"
+)]
 fn monomorphic_typed_row_readers_preserve_clamping() {
     let mut builder = FileBuilder::new();
     builder

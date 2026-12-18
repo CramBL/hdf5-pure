@@ -294,6 +294,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Deprecated
 
+- `Dataset::read_f64` and the matching typed numeric whole-dataset, region, and row-window readers
+  are deprecated in favor of `Dataset::read` and its generic region and row-window counterparts
+  ([#1601](https://github.com/CramBL/hdf5-pure/pull/1601)).
+- `DatasetBuilder::with_f64_data` and the matching typed numeric dataset setters are deprecated in
+  favor of `DatasetBuilder::with_data` ([#1601](https://github.com/CramBL/hdf5-pure/pull/1601)).
+- `AppendBuilder::append_f64` and the matching typed numeric append methods are deprecated in favor
+  of `AppendBuilder::append` ([#1601](https://github.com/CramBL/hdf5-pure/pull/1601)).
 - `FormatError::UnsupportedDataspacePermutation` is deprecated
   ([#1591](https://github.com/CramBL/hdf5-pure/pull/1591)).
 - `DType` and `Dataset::dtype` are deprecated in favor of `Datatype` and `Datatype::numeric_kind`

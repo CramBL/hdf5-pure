@@ -33,7 +33,7 @@ builder.write(&path)?;
 
 ## Typed data setters and shape
 
-Each scalar type has a dedicated setter. Calling one sets both the element datatype and the data. The shape defaults to `[len]`, the one-dimensional shape matching the slice length, so [`with_shape`](crate::DatasetBuilder::with_shape) is optional for flat 1-D data and only needed when you want a different rank:
+[`DatasetBuilder::with_data`](crate::DatasetBuilder::with_data) sets both the element datatype and the data for any [`H5Element`](crate::H5Element) slice. The shape defaults to `[len]`, the one-dimensional shape matching the slice length, so [`with_shape`](crate::DatasetBuilder::with_shape) is optional for flat 1-D data and only needed when you want a different rank:
 
 ```rust
 use hdf5_pure::FileBuilder;
@@ -54,14 +54,14 @@ builder
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-The element type of a dataset comes from the setter you call:
+The element type of a dataset comes from the setter and element type you pass:
 
 | Method | HDF5 type |
 |---|---|
-| [`with_f64_data`](crate::DatasetBuilder::with_f64_data) | IEEE 64-bit float |
-| [`with_f32_data`](crate::DatasetBuilder::with_f32_data) | IEEE 32-bit float |
-| [`with_i8_data`](crate::DatasetBuilder::with_i8_data) / [`with_i16_data`](crate::DatasetBuilder::with_i16_data) / [`with_i32_data`](crate::DatasetBuilder::with_i32_data) / [`with_i64_data`](crate::DatasetBuilder::with_i64_data) | Signed integers (8/16/32/64-bit) |
-| [`with_u8_data`](crate::DatasetBuilder::with_u8_data) / [`with_u16_data`](crate::DatasetBuilder::with_u16_data) / [`with_u32_data`](crate::DatasetBuilder::with_u32_data) / [`with_u64_data`](crate::DatasetBuilder::with_u64_data) | Unsigned integers (8/16/32/64-bit) |
+| [`with_data`](crate::DatasetBuilder::with_data) (`f64`, `f32`) | IEEE 64-bit or 32-bit float |
+| [`with_data`](crate::DatasetBuilder::with_data) (`i8`, `i16`, `i32`, `i64`) | Signed integers (8/16/32/64-bit) |
+| [`with_data`](crate::DatasetBuilder::with_data) (`u8`, `u16`, `u32`, `u64`) | Unsigned integers (8/16/32/64-bit) |
+| [`with_data`](crate::DatasetBuilder::with_data) (`[u8; N]`, [`FixedAscii`](crate::FixedAscii)) | Fixed byte arrays or null-padded ASCII strings |
 | [`with_ascii_strings`](crate::DatasetBuilder::with_ascii_strings) / [`with_strings`](crate::DatasetBuilder::with_strings) | Fixed-width strings, ASCII or UTF-8 |
 
 This is the common subset. Compound, enumeration, array, complex, and object-reference datatypes have their own setters, one class at a time, in the [compound and complex types](crate::_guide::compound_types) guide.

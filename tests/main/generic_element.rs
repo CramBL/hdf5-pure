@@ -45,6 +45,10 @@ fn round_trips_every_supported_scalar() {
 }
 
 #[test]
+#[expect(
+    deprecated,
+    reason = "verifies DatasetBuilder::with_data matches deprecated with_i64_data"
+)]
 fn generic_write_matches_type_specific_method() {
     // `with_data` must produce a byte-identical dataset to the hand-written
     // `with_i64_data`, since the generic path is meant to be a drop-in.
@@ -93,6 +97,10 @@ fn with_data_preserves_an_explicit_multidimensional_shape() {
 }
 
 #[test]
+#[expect(
+    deprecated,
+    reason = "verifies Dataset::read matches deprecated read_f64"
+)]
 fn read_coerces_across_types_like_the_typed_methods() {
     // `read::<T>` requests delivery as `T`; it does not assert the stored type.
     // An i32 dataset read as f64 widens exactly as `read_f64` would.

@@ -277,21 +277,17 @@ subset. The [compatibility matrix](docs/guide/compatibility.md) records the supp
 
 ### Datasets
 
-| Method                                                               | HDF5 type                            |
-| -------------------------------------------------------------------- | ------------------------------------ |
-| `with_data` (numeric scalars, fixed byte arrays, and ASCII strings) | Inferred from the element type       |
-| `with_f64_data`                                                      | IEEE 64-bit float                    |
-| `with_f32_data`                                                      | IEEE 32-bit float                    |
-| `with_i8_data` / `with_i16_data` / `with_i32_data` / `with_i64_data` | Signed integers                      |
-| `with_u8_data` / `with_u16_data` / `with_u32_data` / `with_u64_data` | Unsigned integers                    |
-| `with_complex32_data`                                                | Compound `{real: f32, imag: f32}`    |
-| `with_complex64_data`                                                | Compound `{real: f64, imag: f64}`    |
-| `with_compound_data`                                                 | Arbitrary compound types             |
-| `with_compound_values`                                               | Safely encoded compound values and tuples |
-| `with_enum_i32_data` / `with_enum_u8_data`                           | Enumeration types                    |
-| `with_array_data`                                                    | Fixed-size array types               |
-| `with_path_references`                                               | Object references (resolved by path) |
-| `with_dtype` + `with_shape`                                          | Empty/zero-dimension datasets        |
+| Method                                                                                                  | HDF5 type                                 |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `with_data` (`f32`, `f64`, signed and unsigned 8/16/32/64-bit integers, `[u8; N]`, and `FixedAscii<N>`) | Inferred from the element type            |
+| `with_complex32_data`                                                                                   | Compound `{real: f32, imag: f32}`         |
+| `with_complex64_data`                                                                                   | Compound `{real: f64, imag: f64}`         |
+| `with_compound_data`                                                                                    | Arbitrary compound types                  |
+| `with_compound_values`                                                                                  | Safely encoded compound values and tuples |
+| `with_enum_i32_data` / `with_enum_u8_data`                                                              | Enumeration types                         |
+| `with_array_data`                                                                                       | Fixed-size array types                    |
+| `with_path_references`                                                                                  | Object references (resolved by path)      |
+| `with_dtype` + `with_shape`                                                                             | Empty/zero-dimension datasets             |
 
 ### Compound types
 
