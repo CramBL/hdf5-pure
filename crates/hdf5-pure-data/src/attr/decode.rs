@@ -14,7 +14,7 @@ use hdf5_pure_format::__private::{Narrow, VariableLengthDescriptor};
 
 use crate::decode;
 use crate::fixed_string;
-use crate::numeric;
+use crate::numeric::{self, SupportedFloatWidth};
 use crate::vl_data::{self, CheckedVlDescriptors};
 
 /// Result of decoding one stored attribute into an [`AttrValue`].
@@ -28,17 +28,17 @@ pub enum DecodedAttrValue {
 
 /// Decodes raw attribute bytes into an [`AttrValue`].
 ///
-/// Returns [`DecodedAttrValue::Unsupported`] for datatypes outside the
-/// [`AttrValue`] variants, including numeric types wider than 8 bytes.
-/// For variable-length string attributes, parses the descriptors with
-/// `offset_width` and passes non-empty descriptor slices to
+/// Returns [`DecodedAttrValue::Unsupported`] for datatypes outside the [`AttrValue`] variants,
+/// including fixed-point types wider than 8 bytes and floating-point layouts other than 4-byte
+/// IEEE 754 binary32 and 8-byte IEEE 754 binary64. For variable-length string attributes, parses
+/// the descriptors with `offset_width` and passes non-empty descriptor slices to
 /// `resolve_vlen_payloads`.
 ///
 /// # Errors
 ///
-/// Returns a [`FormatError`] if `raw_data` does not match `datatype` or
-/// `dataspace`, if variable-length descriptor parsing fails, or if
-/// `resolve_vlen_payloads` returns an error.
+/// Returns a [`FormatError`] if `raw_data` does not match `datatype` or `dataspace`, if a
+/// supported numeric layout uses VAX byte order, if variable-length descriptor parsing fails, or
+/// if `resolve_vlen_payloads` returns an error.
 pub fn decode_stored_attr_value(
     datatype: &Datatype,
     dataspace: &Dataspace,
@@ -60,25 +60,25 @@ pub fn decode_stored_attr_value(
             Datatype::FixedPoint(numeric) if numeric.size().get() > 8 => {
                 return Ok(DecodedAttrValue::Unsupported);
             }
-            Datatype::FloatingPoint(numeric) if numeric.size().get() > 8 => {
-                return Ok(DecodedAttrValue::Unsupported);
-            }
-            Datatype::FloatingPoint(numeric) if numeric.size().get() == 4 => {
-                let vals = decode::read_as_f64(raw_data, datatype)?;
-                if scalar {
-                    AttrValue::F32(narrow_f32(numeric_scalar(&vals, numeric.size().get())?))
-                } else {
-                    AttrValue::F32Array(vals.into_iter().map(narrow_f32).collect())
+            Datatype::FloatingPoint(numeric) => match numeric::supported_float_width(numeric) {
+                Some(SupportedFloatWidth::Binary32) => {
+                    let vals = decode::read_as_f32(raw_data, datatype)?;
+                    if scalar {
+                        AttrValue::F32(numeric_scalar(&vals, 4)?)
+                    } else {
+                        AttrValue::F32Array(vals)
+                    }
                 }
-            }
-            Datatype::FloatingPoint(numeric) => {
-                let vals = decode::read_as_f64(raw_data, datatype)?;
-                if scalar {
-                    AttrValue::F64(numeric_scalar(&vals, numeric.size().get())?)
-                } else {
-                    AttrValue::F64Array(vals)
+                Some(SupportedFloatWidth::Binary64) => {
+                    let vals = decode::read_as_f64(raw_data, datatype)?;
+                    if scalar {
+                        AttrValue::F64(numeric_scalar(&vals, 8)?)
+                    } else {
+                        AttrValue::F64Array(vals)
+                    }
                 }
-            }
+                None => return Ok(DecodedAttrValue::Unsupported),
+            },
             Datatype::FixedPoint(numeric) if numeric.layout().signed() => signed_attr_value(
                 decode::read_as_i64(raw_data, datatype)?,
                 scalar,
@@ -177,14 +177,6 @@ fn numeric_scalar<T: Copy>(values: &[T], width: u32) -> Result<T, FormatError> {
             expected: width.to_usize()?,
             actual: 0,
         })
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "narrows a value the reader widened from the 4 bytes the file holds, which is exact for the IEEE layout"
-)]
-fn narrow_f32(value: f64) -> f32 {
-    value as f32
 }
 
 /// Selects a signed [`AttrValue`] variant for `width`, falling back to 64-bit.
