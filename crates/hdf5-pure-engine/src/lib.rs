@@ -103,6 +103,7 @@ pub use free_sections::FreeSpaceManagerRole;
 pub use free_sections::FreeSpaceManagerSections;
 pub use free_sections::PersistedFreeSections;
 pub use free_sections::ReusableSpaceStats;
+pub use hdf5_pure_core::Hyperslab;
 pub use layout_info::Chunk;
 pub use layout_info::ChunkFilterView;
 pub use layout_info::ChunkIndex;
