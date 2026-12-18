@@ -17,6 +17,7 @@ mod bounded_append;
 mod buffered_append;
 mod c_1_8_read_compat;
 mod chunk_cache_stats;
+mod chunk_decoding;
 mod chunked_edge_roundtrip;
 mod chunked_references;
 mod classic_aggregation;

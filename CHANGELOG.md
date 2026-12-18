@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Dataset::chunk_reads` lists allocated chunks for reading in caller-selected order.
+  `ChunkRead::read` returns a `StoredChunk` that another thread can decode without file access
+  ([#1587](https://github.com/CramBL/hdf5-pure/pull/1587)).
 - `Group::attr` and the matching dataset method open a single attribute by name as an
   `Attribute` handle that exposes its stored dataspace, datatype, and decoded value without
   decoding sibling attributes. Value decoding returns `Error::AttributeDatatypeUnsupported` for

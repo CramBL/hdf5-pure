@@ -9,6 +9,7 @@ use rstest::rstest;
 use test_util_hdf5::chunk_filter;
 use test_util_hdf5::dataset;
 use test_util_hdf5::file;
+use test_util_hdf5::numeric::ByteOrder;
 
 #[rstest]
 #[case::second_skipped(0b10, 0)]
@@ -24,6 +25,7 @@ fn c_written_masks_keep_their_pipeline_positions_and_uninterpreted_bits(
     chunk_filter::write_masked_chunks(&path, mask, &chunks);
     assert_eq!(dataset::read_libhdf5::<i32>(&path, "d"), values);
     assert_masks(&path, mask, uninterpreted);
+    assert_decoded_chunks(&path);
 
     dataset::pure_append_staged(&path, "d", &[9, 10, 11, 12]);
     assert_masks(&path, mask, uninterpreted);
@@ -45,7 +47,8 @@ fn a_c_written_partial_edge_chunk_reports_a_bypassed_pipeline_with_a_zero_mask()
     {
         let file = file::libhdf5_create_v110(&path);
         let dataset = file
-            .new_dataset::<i32>()
+            .new_dataset_builder()
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
             .shape([6])
             .chunk([4])
             .set_filters(&[CFilter::Shuffle, CFilter::Deflate(6)])
@@ -54,6 +57,7 @@ fn a_c_written_partial_edge_chunk_reports_a_bypassed_pipeline_with_a_zero_mask()
             .unwrap();
         dataset.write_raw(&values).unwrap();
     }
+    assert_decoded_chunks(&path);
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("d").unwrap();
     let mut chunks = dataset.chunks().unwrap();
@@ -80,6 +84,24 @@ fn a_c_written_partial_edge_chunk_reports_a_bypassed_pipeline_with_a_zero_mask()
         [FilterDisposition::PipelineBypassed; 2]
     );
     assert_eq!(dataset.read_i32().unwrap(), values);
+}
+
+fn assert_decoded_chunks(path: &Path) {
+    let values = dataset::read_libhdf5::<i32>(path, "d");
+    let file = File::open(path).unwrap();
+    let dataset = file.dataset("d").unwrap();
+    let reads = dataset.chunk_reads().unwrap();
+    assert_eq!(reads.len(), 2);
+    for read in reads {
+        let first = usize::try_from(read.chunk().offset()[0]).unwrap();
+        let decoded = read.read().unwrap().decode().unwrap();
+        assert_eq!(decoded.len(), 4 * size_of::<i32>());
+        let expected: Vec<u8> = values[first..values.len().min(first + 4)]
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect();
+        assert_eq!(decoded[..expected.len()], expected);
+    }
 }
 
 fn assert_masks(path: &Path, mask: u32, uninterpreted: u32) {

@@ -118,6 +118,7 @@ pub use link_phase_change::LinkThresholdsBuilder;
 #[cfg(feature = "provenance")]
 pub use provenance::VerifyResult;
 pub use reader::Attribute;
+pub use reader::ChunkRead;
 pub use reader::Dataset;
 pub use reader::DatasetAccessProperties;
 pub use reader::File;
@@ -125,6 +126,7 @@ pub use reader::FileAccessProperties;
 pub use reader::Group;
 pub use reader::Object;
 pub use reader::StagedGroup;
+pub use reader::StoredChunk;
 #[cfg(feature = "fs")]
 pub use reader::is_hdf5;
 pub use reader::is_hdf5_bytes;

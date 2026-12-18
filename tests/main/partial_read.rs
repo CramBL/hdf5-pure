@@ -752,6 +752,48 @@ fn empty_row_file(shape: &[u64], layout: &str) -> Vec<u8> {
     image.build()
 }
 
+#[test]
+fn only_the_selected_chunk_read_fetches_payload_bytes() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("d")
+        .with_data(&[1_i32, 2, 3, 4])
+        .with_chunks(&[2])
+        .with_deflate(DeflateLevel::Four);
+    let reads = Arc::new(Mutex::new(Vec::new()));
+    let file = File::from_source(RecordingRowSource {
+        inner: ReadSeekSource::new(Cursor::new(builder.finish().unwrap())).unwrap(),
+        reads: Arc::clone(&reads),
+    })
+    .unwrap();
+    let dataset = file.dataset("d").unwrap();
+    let chunks = dataset.chunks().unwrap();
+    reads.lock().unwrap().clear();
+    let request = dataset
+        .chunk_reads()
+        .unwrap()
+        .find(|read| read.chunk().offset() == [2])
+        .unwrap();
+    for chunk in chunks {
+        let start = chunk.address().get();
+        let end = start + chunk.storage_size();
+        assert!(
+            reads.lock().unwrap().iter().all(
+                |&(offset, len)| offset >= end || offset + u64::try_from(len).unwrap() <= start
+            )
+        );
+    }
+    reads.lock().unwrap().clear();
+    let stored = request.read().unwrap();
+    let address = stored.chunk().address().get();
+    let len = usize::try_from(stored.chunk().storage_size()).unwrap();
+    assert_eq!(*reads.lock().unwrap(), [(address, len)]);
+    reads.lock().unwrap().clear();
+    let expected: Vec<_> = [3_i32, 4].into_iter().flat_map(i32::to_le_bytes).collect();
+    assert_eq!(stored.decode().unwrap(), expected);
+    assert!(reads.lock().unwrap().is_empty());
+}
+
 struct RecordingRowSource {
     inner: ReadSeekSource<Cursor<Vec<u8>>>,
     reads: Arc<Mutex<Vec<(u64, usize)>>>,
