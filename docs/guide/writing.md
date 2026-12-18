@@ -156,6 +156,28 @@ builder.add_group(grp.finish());
 
 [`GroupBuilder::finish()`](crate::GroupBuilder::finish) produces a [`FinishedGroup`](crate::FinishedGroup), which [`add_group`](crate::FileBuilder::add_group) inserts into the file. Nested hierarchies and group attributes are the subject of the [groups and attributes](crate::_guide::groups_attributes) guide.
 
+Link creation order is untracked by default. Set [`CreationOrder::Tracked`](crate::CreationOrder::Tracked) or [`CreationOrder::Indexed`](crate::CreationOrder::Indexed) for the root group with [`FileCreateProperties::with_root_group_link_creation_order`](crate::FileCreateProperties::with_root_group_link_creation_order) and for a nested group with [`GroupBuilder::with_link_creation_order`](crate::GroupBuilder::with_link_creation_order). When tracking is enabled, the writer assigns zero-based creation-order values in the order datasets, committed datatypes, and groups are attached to that group:
+
+```rust
+use hdf5_pure::{CreationOrder, File, FileBuilder, FileCreateProperties};
+
+let mut builder = FileBuilder::new();
+builder.with_create_properties(
+    FileCreateProperties::new()
+        .with_root_group_link_creation_order(CreationOrder::Indexed),
+);
+builder.create_dataset("second").with_i32_data(&[2]);
+builder.create_group_with("sensors", |group| {
+    group.with_link_creation_order(CreationOrder::Tracked);
+    group.create_dataset("pressure").with_f32_data(&[101.3, 101.5]);
+    Ok(())
+})?;
+
+let file = File::from_bytes(builder.finish()?)?;
+assert_eq!(file.dataset("sensors/pressure")?.read_f32()?, vec![101.3, 101.5]);
+# Ok::<(), hdf5_pure::Error>(())
+```
+
 ## Committed (named) datatypes
 
 [`commit_datatype`](crate::FileBuilder::commit_datatype) writes a datatype as an object of its own, as `H5Tcommit` does. Datasets and attributes then *name* it, so one encoding of the type serves them all:

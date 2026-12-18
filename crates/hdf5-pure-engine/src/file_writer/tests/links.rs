@@ -3,8 +3,9 @@ use hdf5_pure_core::{
     MessageType, OffsetWidth, RelativeAddress, UserblockSize,
 };
 use hdf5_pure_format::__private::{
-    AccessMode, BTreeV2Header, FormatWidths, FractalHeapHeader, GroupInfo, LinkInfoMessage,
-    LinkMessage, LinkTarget, Narrow,
+    AccessMode, BTREE_V2_LINK_CREATION_ORDER, BTreeV2Header, FormatWidths, FractalHeapHeader,
+    GroupInfo, LinkCreationOrderIndex, LinkInfoMessage, LinkMessage, LinkMessageView, LinkTarget,
+    Narrow,
 };
 use hdf5_pure_metadata::__private::{AddressMap, PhysicalBytes, group, object_header, superblock};
 use rstest::rstest;
@@ -192,6 +193,162 @@ fn dense_link_addresses_exceed_four_gibibytes(#[case] nested: bool) {
             .filter(|(position, _)| *position >= 1u64 << 32)
             .all(|(position, bytes)| position + bytes.len().to_u64() <= output.position)
     );
+}
+
+#[rstest]
+#[case::empty(0)]
+#[case::compact(3)]
+#[case::dense(MAX_COMPACT_LINKS + 1)]
+#[case::multi_block_dense(100)]
+fn link_creation_order_writes_link_info_and_indexes_for_compact_and_dense_groups(
+    #[case] count: usize,
+    #[values(
+        CreationOrder::Untracked,
+        CreationOrder::Tracked,
+        CreationOrder::Indexed
+    )]
+    order: CreationOrder,
+    #[values(false, true)] nested: bool,
+) {
+    let mut writer = FileWriter::new();
+    if !nested {
+        writer.apply_create_properties(
+            &FileCreateProperties::new().with_root_group_link_creation_order(order),
+        );
+    }
+    let mut group = writer.create_group("group");
+    if nested {
+        group.with_link_creation_order(order);
+    }
+    for index in 0..count {
+        let link_name = format!("entry_{:04}", count - index);
+        let data = [i32::try_from(index).unwrap()];
+        if nested {
+            group.create_dataset(&link_name).with_i32_data(&data);
+        } else {
+            writer.create_dataset(&link_name).with_i32_data(&data);
+        }
+    }
+    if nested {
+        writer.add_group(group.finish());
+    }
+    let bytes = writer.finish().unwrap();
+    let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
+    assert_eq!(sb.eof_address().get(), bytes.len().to_u64());
+    let path = if nested { "group" } else { "/" };
+    let address = group::v2::resolve_path_any_from_bytes(
+        PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address())),
+        AccessMode::ReadOnly,
+        &sb,
+        WIDTHS,
+        &ObjectPath::parse(path),
+    )
+    .unwrap();
+    let header = object_header::parse(
+        &bytes,
+        AccessMode::ReadOnly,
+        address.to_usize().unwrap(),
+        WIDTHS,
+    )
+    .unwrap();
+    let info = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
+        .unwrap()
+        .1
+        .decode::<LinkInfoMessage>(OFFSET_WIDTH)
+        .unwrap()
+        .into_value();
+    let dense = count > MAX_COMPACT_LINKS;
+    assert_eq!(info.fractal_heap_address().is_some(), dense);
+    assert_eq!(info.btree_name_index_address().is_some(), dense);
+    let expected_max = match order {
+        CreationOrder::Untracked => None,
+        CreationOrder::Tracked | CreationOrder::Indexed => Some(count.to_u64()),
+    };
+    assert_eq!(info.max_creation_order(), expected_max);
+    assert_eq!(
+        info.indexes_creation_order(),
+        order == CreationOrder::Indexed
+    );
+    match (order, dense) {
+        (CreationOrder::Untracked | CreationOrder::Tracked, _) => {
+            assert_eq!(info.creation_order_index(), LinkCreationOrderIndex::Absent);
+        }
+        (CreationOrder::Indexed, false) => {
+            assert_eq!(
+                info.creation_order_index(),
+                LinkCreationOrderIndex::Undefined
+            );
+        }
+        (CreationOrder::Indexed, true) => {
+            let index_address = info.creation_order_index().defined_address().unwrap();
+            let btree =
+                BTreeV2Header::parse_at(&bytes, index_address.get().to_usize().unwrap(), WIDTHS)
+                    .unwrap();
+            assert_eq!(btree.tree_type, BTREE_V2_LINK_CREATION_ORDER);
+            assert_eq!(btree.total_records, count.to_u64());
+        }
+    }
+    let inline_links: Vec<LinkMessageView<'_>> = header
+        .message_bodies()
+        .filter(|(message, _)| message.msg_type == MessageType::LINK)
+        .map(|(_, body)| {
+            body.decode::<LinkMessageView<'_>>(OFFSET_WIDTH)
+                .unwrap()
+                .into_value()
+        })
+        .collect();
+    if dense {
+        assert!(inline_links.is_empty());
+    } else {
+        assert_eq!(inline_links.len(), count);
+        for (index, link) in inline_links.iter().enumerate() {
+            assert_eq!(
+                link.name_bytes(),
+                format!("entry_{:04}", count - index).as_bytes()
+            );
+            let expected_order = match order {
+                CreationOrder::Untracked => None,
+                CreationOrder::Tracked | CreationOrder::Indexed => Some(index.to_u64()),
+            };
+            assert_eq!(link.creation_order(), expected_order);
+        }
+    }
+}
+
+#[rstest]
+#[case::compact(3)]
+#[case::dense(MAX_COMPACT_LINKS + 2)]
+fn default_untracked_policy_matches_explicit_untracked_bytes(#[case] count: usize) {
+    let build = |explicit: bool| {
+        let mut writer = FileWriter::new();
+        if explicit {
+            writer.apply_create_properties(
+                &FileCreateProperties::new()
+                    .with_root_group_link_creation_order(CreationOrder::Untracked),
+            );
+        }
+        writer.commit_datatype("z_type", Datatype::i32());
+        let mut nested = writer.create_group("a_group");
+        if explicit {
+            nested.with_link_creation_order(CreationOrder::Untracked);
+        }
+        nested.commit_datatype("nested_type", Datatype::f64());
+        for index in 0..count {
+            nested
+                .create_dataset(&format!("child_{index}"))
+                .with_i32_data(&[i32::try_from(index).unwrap()]);
+        }
+        writer.add_group(nested.finish());
+        for index in 0..count {
+            writer
+                .create_dataset(&format!("root_{index}"))
+                .with_i32_data(&[i32::try_from(index).unwrap()]);
+        }
+        writer.finish().unwrap()
+    };
+    assert_eq!(build(false), build(true));
 }
 
 fn link_writer(

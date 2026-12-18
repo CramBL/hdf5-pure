@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `CreationOrder` configures link creation-order tracking and indexing for new root and nested
+  groups, numbering links in attachment order and leaving creation order untracked by default
+  ([#1594](https://github.com/CramBL/hdf5-pure/pull/1594)).
 - `Group::attr` and the matching dataset method open a single attribute by name as an
   `Attribute` handle that exposes its stored dataspace, datatype, and decoded value without
   decoding sibling attributes. Value decoding returns `Error::AttributeDatatypeUnsupported` for

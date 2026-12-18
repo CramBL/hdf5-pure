@@ -44,6 +44,7 @@ use hdf5_pure_format::__private::VariableLengthDescriptor;
 
 use crate::LinkPhaseChange;
 use crate::chunked_write::{ChunkMeta, ChunkOptions, ChunkProvider, FilterKind, StorageAllocation};
+use crate::creation_order::CreationOrder;
 use crate::dataset_request::StagedFill;
 use crate::error::FormatError;
 use crate::filter_pipeline::RetainedFilterPipeline;
@@ -2290,10 +2291,12 @@ pub struct GroupBuilder {
     /// The parsed link name, or the error to return when writing a detached group.
     name: Result<LinkNameBuf, FormatError>,
     link_phase_change: LinkPhaseChange,
-    pub(crate) datasets: Vec<DatasetBuilder>,
-    pub(crate) sub_groups: Vec<FinishedGroup>,
-    pub(crate) attrs: AttributeSpecs,
-    pub(crate) committed: Vec<CommittedDatatype>,
+    link_creation_order: CreationOrder,
+    datasets: Vec<DatasetBuilder>,
+    sub_groups: Vec<FinishedGroup>,
+    attrs: AttributeSpecs,
+    committed: Vec<CommittedDatatype>,
+    link_order: Vec<ChildLink>,
 }
 
 impl GroupBuilder {
@@ -2302,10 +2305,12 @@ impl GroupBuilder {
         Self {
             name,
             link_phase_change: LinkPhaseChange::default(),
+            link_creation_order: CreationOrder::Untracked,
             datasets: Vec::new(),
             sub_groups: Vec::new(),
             attrs: AttributeSpecs::default(),
             committed: Vec::new(),
+            link_order: Vec::new(),
         }
     }
 
@@ -2340,6 +2345,40 @@ impl GroupBuilder {
         self
     }
 
+    /// Sets this group's link creation-order tracking and indexing policy.
+    ///
+    /// The default is [`CreationOrder::Untracked`]. Each new group has the default policy until
+    /// configured independently.
+    ///
+    /// When tracking is enabled, the writer assigns zero-based creation-order values in the order
+    /// links are attached to this group across [`Self::create_dataset`], [`Self::commit_datatype`],
+    /// [`Self::add_group`], and [`Self::create_group_with`]. The writer assigns the creation-order
+    /// value of a [`Self::create_group`] child when [`Self::add_group`] attaches it. When
+    /// [`Self::create_group_with`] returns an error, the writer leaves the creation-order counter
+    /// unchanged.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_engine::{CreationOrder, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.create_group_with("records", |group| {
+    ///     group.with_link_creation_order(CreationOrder::Indexed);
+    ///     group.create_dataset("second").with_i32_data(&[2]);
+    ///     group.create_dataset("first").with_i32_data(&[1]);
+    ///     Ok(())
+    /// })?;
+    /// let bytes = builder.finish()?;
+    /// assert_eq!(&bytes[..4], b"\x89HDF");
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    #[doc(alias = "H5Pset_link_creation_order")]
+    pub fn with_link_creation_order(&mut self, order: CreationOrder) -> &mut Self {
+        self.link_creation_order = order;
+        self
+    }
+
     /// Creates a dataset in this group under `name`, and returns the builder that configures
     /// its data, shape, and attributes.
     ///
@@ -2347,7 +2386,9 @@ impl GroupBuilder {
     /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
     /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
     pub fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {
+        let index = self.datasets.len();
         self.datasets.push(DatasetBuilder::new(name));
+        self.link_order.push(ChildLink::Dataset(index));
         self.datasets.last_mut().unwrap()
     }
 
@@ -2401,7 +2442,10 @@ impl GroupBuilder {
         name: &str,
         configure: impl FnOnce(&mut GroupBuilder) -> Result<(), FormatError>,
     ) -> Result<(), FormatError> {
-        self.sub_groups.push(Self::build_with(name, configure)?);
+        let group = Self::build_with(name, configure)?;
+        let index = self.sub_groups.len();
+        self.sub_groups.push(group);
+        self.link_order.push(ChildLink::Group(index));
         Ok(())
     }
 
@@ -2410,7 +2454,9 @@ impl GroupBuilder {
     /// When producing output, the writer returns [`FormatError::DuplicateLinkName`] if another
     /// child in this group has the same name.
     pub fn add_group(&mut self, group: FinishedGroup) {
+        let index = self.sub_groups.len();
         self.sub_groups.push(group);
+        self.link_order.push(ChildLink::Group(index));
     }
 
     /// Stages an attribute for this group.
@@ -2440,10 +2486,12 @@ impl GroupBuilder {
     /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
     /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
     pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
+        let index = self.committed.len();
         self.committed.push(CommittedDatatype {
             name: name.to_string(),
             datatype,
         });
+        self.link_order.push(ChildLink::Committed(index));
     }
 
     /// Consumes this builder and returns a [`FinishedGroup`] to attach to a parent group or
@@ -2452,18 +2500,22 @@ impl GroupBuilder {
         let Self {
             name,
             link_phase_change,
+            link_creation_order,
             datasets,
             sub_groups,
             attrs,
             committed,
+            link_order,
         } = self;
         FinishedGroup {
             name,
             link_phase_change,
+            link_creation_order,
             datasets,
             sub_groups,
             attrs,
             committed,
+            link_order,
         }
     }
 
@@ -2575,10 +2627,12 @@ pub struct FinishedGroup {
     /// The parsed link name, or the error to return when writing a detached group.
     pub(crate) name: Result<LinkNameBuf, FormatError>,
     pub(crate) link_phase_change: LinkPhaseChange,
+    pub(crate) link_creation_order: CreationOrder,
     pub(crate) datasets: Vec<DatasetBuilder>,
     pub(crate) sub_groups: Vec<FinishedGroup>,
     pub(crate) attrs: AttributeSpecs,
     pub(crate) committed: Vec<CommittedDatatype>,
+    pub(crate) link_order: Vec<ChildLink>,
 }
 
 /// The owned fields extracted from a [`FinishedGroup`] through [`FinishedGroupExt::into_parts`].
@@ -2586,10 +2640,20 @@ pub struct FinishedGroupParts {
     /// The parsed link name, or the error to return when writing a detached group.
     pub name: Result<LinkNameBuf, FormatError>,
     pub link_phase_change: LinkPhaseChange,
+    pub link_creation_order: CreationOrder,
     pub datasets: Vec<DatasetBuilder>,
     pub sub_groups: Vec<FinishedGroup>,
     pub attrs: AttributeSpecs,
     pub committed: Vec<CommittedDatatype>,
+    pub(crate) link_order: Vec<ChildLink>,
+}
+
+/// Identifies one staged child link in its attachment order within a group.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ChildLink {
+    Committed(usize),
+    Dataset(usize),
+    Group(usize),
 }
 
 /// Crate-internal inspection and destructuring operations for [`FinishedGroup`].
@@ -2610,18 +2674,22 @@ impl FinishedGroupExt for FinishedGroup {
         let Self {
             name,
             link_phase_change,
+            link_creation_order,
             datasets,
             sub_groups,
             attrs,
             committed,
+            link_order,
         } = self;
         FinishedGroupParts {
             name,
             link_phase_change,
+            link_creation_order,
             datasets,
             sub_groups,
             attrs,
             committed,
+            link_order,
         }
     }
 }

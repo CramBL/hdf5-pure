@@ -1,0 +1,97 @@
+//! Creation-order tracking and indexing policies for group links.
+
+use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_format::__private::LinkInfoMessage;
+use hdf5_pure_format::__private::Narrow;
+
+/// The creation-order tracking and indexing policy for links in a new group.
+///
+/// The writer stores this policy in the flags of the group's version 0 Link Info message, defined
+/// in "The Link Info Message" of the [format specification, version 4.0][link-info]. When tracking
+/// is enabled, the writer assigns each link a zero-based creation-order value in the order links
+/// are attached to the group and stores that value in its version 1 Link message, defined in "The
+/// Link Message" of the [format specification, version 4.0][link].
+///
+/// Configure the root group with
+/// [`FileCreateProperties::with_root_group_link_creation_order`][root] and each nested group with
+/// [`GroupBuilder::with_link_creation_order`][nested]. libhdf5 configures this property with
+/// `H5Pset_link_creation_order`.
+///
+/// # Examples
+///
+/// ```
+/// use hdf5_pure_engine::{CreationOrder, FileBuilder, FileCreateProperties};
+///
+/// let properties = FileCreateProperties::new()
+///     .with_root_group_link_creation_order(CreationOrder::Indexed);
+/// let mut builder = FileBuilder::new();
+/// builder.with_create_properties(properties);
+/// builder.create_dataset("second").with_i32_data(&[2]);
+/// builder.create_group_with("nested", |group| {
+///     group.with_link_creation_order(CreationOrder::Tracked);
+///     group.create_dataset("first").with_i32_data(&[1]);
+///     Ok(())
+/// })?;
+/// let bytes = builder.finish()?;
+/// assert_eq!(&bytes[..4], b"\x89HDF");
+/// # Ok::<(), hdf5_pure_engine::Error>(())
+/// ```
+///
+/// [link-info]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_linkinfo
+/// [link]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_link
+/// [root]: crate::FileCreateProperties::with_root_group_link_creation_order
+/// [nested]: crate::GroupBuilder::with_link_creation_order
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum CreationOrder {
+    /// Tracks link creation order and enables creation-order indexing.
+    ///
+    /// The writer stores a creation-order value in each Link message, stores the next
+    /// creation-order value in the Link Info message, and writes a version 2 B-tree
+    /// creation-order index when the group uses dense link storage. libhdf5 configures this
+    /// policy with `H5P_CRT_ORDER_TRACKED | H5P_CRT_ORDER_INDEXED`.
+    Indexed,
+    /// Tracks link creation order without a creation-order index.
+    ///
+    /// The writer stores a creation-order value in each Link message and stores the next
+    /// creation-order value in the Link Info message without writing a creation-order index.
+    /// libhdf5 configures this policy with `H5P_CRT_ORDER_TRACKED`.
+    Tracked,
+    /// Omits link creation-order tracking and indexing.
+    ///
+    /// This is the default policy. libhdf5 uses it when the caller passes zero flags to
+    /// `H5Pset_link_creation_order`.
+    #[default]
+    Untracked,
+}
+
+impl CreationOrder {
+    /// Returns `dense_info` if present, or a compact [`LinkInfoMessage`] for this policy.
+    pub(crate) fn group_link_info(
+        self,
+        offset_width: OffsetWidth,
+        link_count: usize,
+        dense_info: Option<&LinkInfoMessage>,
+    ) -> LinkInfoMessage {
+        dense_info
+            .copied()
+            .unwrap_or_else(|| self.compact_link_info(offset_width, link_count))
+    }
+
+    /// Constructs a compact [`LinkInfoMessage`] with this policy's tracking counter and indexing
+    /// flag.
+    pub(crate) fn compact_link_info(
+        self,
+        offset_width: OffsetWidth,
+        link_count: usize,
+    ) -> LinkInfoMessage {
+        match self {
+            Self::Untracked => LinkInfoMessage::compact(offset_width, None, false),
+            Self::Tracked => {
+                LinkInfoMessage::compact(offset_width, Some(link_count.to_u64()), false)
+            }
+            Self::Indexed => {
+                LinkInfoMessage::compact(offset_width, Some(link_count.to_u64()), true)
+            }
+        }
+    }
+}

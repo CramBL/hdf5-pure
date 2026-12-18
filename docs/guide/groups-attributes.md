@@ -45,7 +45,7 @@ The pattern is uniform at every level: build, finish, attach. A child must be fi
 
 See [Writing files](crate::_guide::writing) for the full dataset builder API used inside groups.
 
-There is no group creation property list. Whole-file writes use timestamp-free groups with dense links above eight links. During editing, root and nested groups transition according to their recorded phase-change thresholds, which default to eight links for compact storage and six for dense storage.
+There is no group creation property list. Whole-file writes create timestamp-free groups with default phase-change thresholds of eight links for compact storage and six for dense storage, and untracked link creation order. Configure link thresholds and link creation order for the root group on [`FileCreateProperties`](crate::FileCreateProperties) with [`with_root_group_link_phase_change`](crate::FileCreateProperties::with_root_group_link_phase_change) and [`with_root_group_link_creation_order`](crate::FileCreateProperties::with_root_group_link_creation_order), and for each nested group on [`GroupBuilder`](crate::GroupBuilder) with [`with_link_phase_change`](crate::GroupBuilder::with_link_phase_change) and [`with_link_creation_order`](crate::GroupBuilder::with_link_creation_order). During editing, root and nested groups follow their recorded thresholds and creation-order policy.
 
 ## Attributes
 
