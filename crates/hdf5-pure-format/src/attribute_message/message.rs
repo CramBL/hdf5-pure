@@ -67,6 +67,23 @@ impl AttributeMessage {
         ))
     }
 
+    /// Returns the raw name bytes of the attribute message in `data` up to the first null byte,
+    /// without decoding its datatype or dataspace.
+    ///
+    /// Borrows the stored bytes verbatim without UTF-8 replacement. [`Self::parse_name`] decodes
+    /// the same slice with lossy UTF-8 conversion and returns the inspected byte length.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidAttributeVersion`] if the version is not 1, 2, or 3, and
+    /// [`FormatError::UnexpectedEof`] if `data` ends before the end of the name field.
+    pub fn name_bytes(data: &[u8]) -> Result<&[u8], FormatError> {
+        let mut cursor = ByteCursor::new(data);
+        let header = Header::acquire(&mut cursor)?;
+        let name = Field::take(&mut cursor, header.name_size)?;
+        Ok(trim_name_bytes(name.bytes))
+    }
+
     /// Returns `true` if the flags byte of the attribute message in `data` marks its datatype or
     /// dataspace as shared.
     ///
@@ -800,8 +817,12 @@ fn require_zero_padding(padding: &[u8], start_offset: usize) -> Result<(), Forma
 
 /// Returns the name in `bytes` up to its first null byte, with invalid UTF-8 replaced.
 pub(super) fn extract_name(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(trim_name_bytes(bytes)).into_owned()
+}
+
+fn trim_name_bytes(bytes: &[u8]) -> &[u8] {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    String::from_utf8_lossy(&bytes[..end]).into_owned()
+    &bytes[..end]
 }
 
 // The "Name Character Set Encoding" values of "The Attribute Message", format specification

@@ -324,7 +324,7 @@ enum DenseAttributeIndexKind {
     CreationOrder,
 }
 
-/// The common fields of a dense attribute name or creation-order record.
+/// The fields of a dense attribute name or creation-order record.
 ///
 /// The record borrows the heap ID bytes. Call [`target`](Self::target) to select the
 /// private or shared-message heap using the message flags.
@@ -371,13 +371,14 @@ pub struct DenseAttributeRecord<'a> {
     heap_id: &'a [u8],
     flags: MessageFlags,
     creation_order: u32,
+    name_hash: Option<u32>,
 }
 
 impl<'a> DenseAttributeRecord<'a> {
     /// Reads a type 8 or type 9 record with the owner's `heap_id_length`.
     ///
-    /// A type 8 record includes a trailing name hash, which is checked for completeness and
-    /// omitted from the parsed fields.
+    /// A type 8 record stores a trailing four-byte name hash, returned by
+    /// [`name_hash`](Self::name_hash). A type 9 record has no name hash.
     ///
     /// # Errors
     ///
@@ -398,6 +399,12 @@ impl<'a> DenseAttributeRecord<'a> {
     /// Returns the attribute creation order stored in the record.
     pub const fn creation_order(self) -> u32 {
         self.creation_order
+    }
+
+    /// Returns the four-byte attribute name hash for a type 8 record, or `None` for a type 9
+    /// record.
+    pub const fn name_hash(self) -> Option<u32> {
+        self.name_hash
     }
 
     /// Returns the attribute target for the heap selected by the message flags.
@@ -438,7 +445,7 @@ impl<'input> DecodePrefix<'input> for DenseAttributeRecord<'input> {
     /// Decodes a type 8 or type 9 dense attribute record at the start of `input`.
     ///
     /// Reads `context.record_size()` bytes, including the four-byte trailing name hash for a type
-    /// 8 record, omits the name hash from the returned value, and ignores trailing bytes.
+    /// 8 record, and ignores bytes past the record.
     ///
     /// # Errors
     ///
@@ -457,14 +464,16 @@ impl<'input> DecodePrefix<'input> for DenseAttributeRecord<'input> {
         let heap_id = cursor.take(usize::from(context.heap_id_length()))?;
         let flags = MessageFlags::new(cursor.u8()?);
         let creation_order = cursor.u32()?;
-        if context.kind == DenseAttributeIndexKind::Name {
-            let _name_hash = cursor.u32()?;
-        }
+        let name_hash = match context.kind {
+            DenseAttributeIndexKind::Name => Some(cursor.u32()?),
+            DenseAttributeIndexKind::CreationOrder => None,
+        };
         Ok(Parsed::from_cursor(
             Self {
                 heap_id,
                 flags,
                 creation_order,
+                name_hash,
             },
             &cursor,
         ))

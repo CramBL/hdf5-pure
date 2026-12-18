@@ -531,6 +531,252 @@ fn attribute_collection_inspection_reports_typed_creation_order_errors() {
     );
 }
 
+#[rstest]
+fn find_attribute_skips_malformed_compact_siblings(#[values(false, true)] streaming: bool) {
+    let broken = test_util::attribute::Attribute::new("broken", &[0xFF; 8], &[], &[])
+        .flags(test_util::attribute::Flags::NONE)
+        .build();
+    let healthy = test_util::attribute::Attribute::new(
+        "healthy",
+        &datatype::f64_le(),
+        &dataspace::scalar(),
+        &42.5f64.to_le_bytes(),
+    )
+    .flags(test_util::attribute::Flags::NONE)
+    .build();
+    let header_bytes = test_util::object_header::v2::Header::new()
+        .message(test_util::object_header::Message::new(
+            test_util::object_header::MessageType::ATTRIBUTE,
+            &broken,
+        ))
+        .message(test_util::object_header::Message::new(
+            test_util::object_header::MessageType::ATTRIBUTE,
+            &healthy,
+        ))
+        .build();
+    let widths = FormatWidths::EIGHT;
+    let header = object_header::parse(&header_bytes, AccessMode::ReadOnly, 0, widths).unwrap();
+    let lookup = |name: &str| {
+        if streaming {
+            find_attribute(
+                PhysicalView::with_format(
+                    header_bytes.as_slice(),
+                    ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
+                ),
+                AccessMode::ReadOnly,
+                &header,
+                None,
+                name,
+            )
+        } else {
+            find_attribute_from_bytes(
+                zero_base_bytes(&header_bytes),
+                AccessMode::ReadOnly,
+                &header,
+                widths,
+                None,
+                name,
+            )
+        }
+    };
+
+    let found = lookup("healthy").unwrap().unwrap();
+    assert_eq!(found.name, "healthy");
+    assert_eq!(found.raw_data, 42.5f64.to_le_bytes());
+    assert_eq!(lookup("missing").unwrap(), None);
+    assert_eq!(
+        lookup("broken").unwrap_err(),
+        FormatError::InvalidDatatypeMessageVersion(15)
+    );
+}
+
+#[rstest]
+fn find_attribute_searches_dense_name_index_and_skips_unrelated_records(
+    #[values(false, true)] streaming: bool,
+) {
+    let widths = FormatWidths::EIGHT;
+    let target_msg = test_util::attribute::Attribute::new(
+        "target",
+        &datatype::f64_le(),
+        &dataspace::scalar(),
+        &99.0f64.to_le_bytes(),
+    )
+    .flags(test_util::attribute::Flags::NONE)
+    .build();
+    let target_hash = hdf5_pure_format::__private::jenkins_lookup3(b"target");
+    let before_hash = target_hash.wrapping_sub(1);
+    let after_hash = target_hash.wrapping_add(1);
+    assert!(before_hash < target_hash && target_hash < after_hash);
+
+    let fh = heap_fixture::Header::new(0x400).heap_id_length(8);
+    let fh_header = fh.build(WIDTHS);
+    let obj_offset = u16::try_from(fh.direct_block_prefix_len(WIDTHS)).unwrap();
+    let mut dblock = fh.direct_block(0x100, &target_msg, WIDTHS);
+    dblock.resize(128, 0);
+    let target_id = fh.managed_id(obj_offset, u8::try_from(target_msg.len()).unwrap());
+
+    let broken_id = [0x30u8; 8];
+    let records = [
+        btree_v2::attribute_name_record(&broken_id, 0, 0, before_hash),
+        btree_v2::attribute_name_record(&target_id, 0, 1, target_hash),
+        btree_v2::attribute_name_record(&broken_id, 0, 2, after_hash),
+    ];
+    let index_hdr =
+        btree_v2::Header::new(BTREE_V2_ATTRIBUTE_NAME, NAME_RECORD_SIZE, 0x300, 3).build(WIDTHS);
+    let leaf = btree_v2::leaf(BTREE_V2_ATTRIBUTE_NAME, &records);
+
+    let mut image = vec![0u8; 0x800];
+    image[0x100..0x100 + fh_header.len()].copy_from_slice(&fh_header);
+    image[0x200..0x200 + index_hdr.len()].copy_from_slice(&index_hdr);
+    image[0x300..0x300 + leaf.len()].copy_from_slice(&leaf);
+    image[0x400..0x400 + dblock.len()].copy_from_slice(&dblock);
+
+    let info_bytes = test_util::attribute::info(Some(0x100), Some(0x200), WIDTHS);
+    let header_bytes = test_util::object_header::v2::Header::new()
+        .message(test_util::object_header::Message::new(
+            test_util::object_header::MessageType::ATTRIBUTE_INFO,
+            &info_bytes,
+        ))
+        .build();
+    let header = object_header::parse(&header_bytes, AccessMode::ReadOnly, 0, widths).unwrap();
+
+    let lookup = |name: &str| {
+        if streaming {
+            find_attribute(
+                PhysicalView::with_format(
+                    image.as_slice(),
+                    ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
+                ),
+                AccessMode::ReadOnly,
+                &header,
+                None,
+                name,
+            )
+        } else {
+            find_attribute_from_bytes(
+                zero_base_bytes(&image),
+                AccessMode::ReadOnly,
+                &header,
+                widths,
+                None,
+                name,
+            )
+        }
+    };
+
+    let found = lookup("target").unwrap().unwrap();
+    assert_eq!(found.name, "target");
+    assert_eq!(found.raw_data, 99.0f64.to_le_bytes());
+    assert_eq!(lookup("absent").unwrap(), None);
+}
+
+#[rstest]
+fn find_attribute_resolves_dense_hash_collisions(#[values(false, true)] streaming: bool) {
+    let widths = FormatWidths::EIGHT;
+    let left_name = "k155448";
+    let middle_name = "k3";
+    let right_name = "k69209";
+    let shared_hash = hdf5_pure_format::__private::jenkins_lookup3(left_name.as_bytes());
+    assert_eq!(
+        shared_hash,
+        hdf5_pure_format::__private::jenkins_lookup3(right_name.as_bytes())
+    );
+    assert!(left_name < middle_name && middle_name < right_name);
+
+    let entries = [(left_name, b'L'), (middle_name, b'M'), (right_name, b'R')];
+    let messages: Vec<Vec<u8>> = entries
+        .iter()
+        .map(|(name, value)| {
+            test_util::attribute::Attribute::new(
+                name,
+                &datatype::fixed_string(1),
+                &dataspace::scalar(),
+                &[*value],
+            )
+            .flags(test_util::attribute::Flags::NONE)
+            .build()
+        })
+        .collect();
+
+    let fh = heap_fixture::Header::new(0x400).heap_id_length(8);
+    let fh_header = fh.build(WIDTHS);
+    let mut offset = fh.direct_block_prefix_len(WIDTHS);
+    let mut objects = Vec::new();
+    let mut records = Vec::new();
+    for (index, message) in messages.iter().enumerate() {
+        let id = fh.managed_id(
+            u16::try_from(offset).unwrap(),
+            u8::try_from(message.len()).unwrap(),
+        );
+        records.push(btree_v2::attribute_name_record(
+            &id,
+            0,
+            u32::try_from(index).unwrap(),
+            shared_hash,
+        ));
+        objects.extend_from_slice(message);
+        offset += message.len();
+    }
+    let mut dblock = fh.direct_block(0x100, &objects, WIDTHS);
+    dblock.resize(128, 0);
+
+    let index_hdr = btree_v2::Header::new(
+        BTREE_V2_ATTRIBUTE_NAME,
+        NAME_RECORD_SIZE,
+        0x300,
+        u16::try_from(records.len()).unwrap(),
+    )
+    .build(WIDTHS);
+    let leaf = btree_v2::leaf(BTREE_V2_ATTRIBUTE_NAME, &records);
+
+    let mut image = vec![0u8; 0x800];
+    image[0x100..0x100 + fh_header.len()].copy_from_slice(&fh_header);
+    image[0x200..0x200 + index_hdr.len()].copy_from_slice(&index_hdr);
+    image[0x300..0x300 + leaf.len()].copy_from_slice(&leaf);
+    image[0x400..0x400 + dblock.len()].copy_from_slice(&dblock);
+
+    let info_bytes = test_util::attribute::info(Some(0x100), Some(0x200), WIDTHS);
+    let header_bytes = test_util::object_header::v2::Header::new()
+        .message(test_util::object_header::Message::new(
+            test_util::object_header::MessageType::ATTRIBUTE_INFO,
+            &info_bytes,
+        ))
+        .build();
+    let header = object_header::parse(&header_bytes, AccessMode::ReadOnly, 0, widths).unwrap();
+
+    let lookup = |name| {
+        if streaming {
+            find_attribute(
+                PhysicalView::with_format(
+                    image.as_slice(),
+                    ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
+                ),
+                AccessMode::ReadOnly,
+                &header,
+                None,
+                name,
+            )
+        } else {
+            find_attribute_from_bytes(
+                zero_base_bytes(&image),
+                AccessMode::ReadOnly,
+                &header,
+                widths,
+                None,
+                name,
+            )
+        }
+    };
+
+    let found_left = lookup(left_name).unwrap().unwrap();
+    assert_eq!(found_left.name, left_name);
+    assert_eq!(found_left.raw_data, b"L");
+
+    let found_right = lookup(right_name).unwrap().unwrap();
+    assert_eq!(found_right.name, right_name);
+    assert_eq!(found_right.raw_data, b"R");
+}
+
 fn parse(data: &[u8]) -> Result<AttributeMessage, FormatError> {
     decode_attribute(
         BorrowedBody::exact_object(data),
