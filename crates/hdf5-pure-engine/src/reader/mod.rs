@@ -52,6 +52,7 @@ use hdf5_pure_data::__private::RegionReadPlan;
 use hdf5_pure_data::__private::RegionRequest;
 use hdf5_pure_data::__private::{self as data, CheckedVlDescriptors, ElementDecoder};
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DataLayoutBody;
@@ -2192,6 +2193,45 @@ impl FileInner {
         })
     }
 
+    fn attr_value_of(&self, attr: &AttributeMessage) -> Result<AttrValue, Error> {
+        let (widths, base) = (self.widths, self.address_map());
+        match &self.backend {
+            Backend::Edit(m) => {
+                Self::with_engine(m, |s| types::attr_to_value(attr, s, widths, base))
+            }
+            _ => self
+                .retry_swmr_checksum(|| types::attr_to_value(attr, &self.source(), widths, base)),
+        }
+    }
+
+    fn attr_message_of(
+        &self,
+        hdr: &ObjectHeader,
+        name: &str,
+    ) -> Result<Option<AttributeMessage>, Error> {
+        self.try_with_opened_source(|source| {
+            let physical = source.physical_view();
+            match physical.resident() {
+                Some(bytes) => attribute::find_attribute_from_bytes(
+                    bytes.stored()?,
+                    self.access_mode(),
+                    hdr,
+                    self.widths,
+                    self.sohm_table.as_deref(),
+                    name,
+                ),
+                None => attribute::find_attribute(
+                    physical,
+                    self.access_mode(),
+                    hdr,
+                    self.sohm_table.as_deref(),
+                    name,
+                ),
+            }
+        })
+        .map_err(Error::Format)
+    }
+
     /// Reads supported attribute values through the object's storage backend.
     ///
     /// # Errors
@@ -3885,6 +3925,88 @@ impl fmt::Debug for Object {
     }
 }
 
+/// An opened HDF5 attribute on a [`Group`] or [`Dataset`].
+///
+/// Returned by [`Group::attr`] and [`Dataset::attr`]. Holds the attribute's parsed [`Dataspace`],
+/// its resolved [`Datatype`], its stored element bytes, and a handle to the open [`File`] for
+/// reading variable-length string payloads from the global heap during [`value`](Self::value).
+///
+/// [`dataspace`](Self::dataspace) and [`datatype`](Self::datatype) inspect the metadata read when
+/// the attribute was opened, including for datatypes that have no [`AttrValue`] representation.
+/// [`value`](Self::value) decodes the stored element bytes on demand.
+///
+/// # Examples
+///
+/// ```
+/// use hdf5_pure_core::{AttrValue, Dataspace, Datatype};
+/// use hdf5_pure_engine::{File, FileBuilder};
+///
+/// let mut builder = FileBuilder::new();
+/// builder.set_attr("calibration", AttrValue::F64Array(vec![0.1, 0.2, 0.3]));
+/// let file = File::from_bytes(builder.finish()?)?;
+///
+/// let attr = file.root().attr("calibration")?.unwrap();
+/// assert_eq!(attr.dataspace(), &Dataspace::simple(vec![3], None)?);
+/// assert_eq!(attr.datatype(), &Datatype::f64());
+/// assert_eq!(attr.value()?, AttrValue::F64Array(vec![0.1, 0.2, 0.3]));
+/// # Ok::<(), hdf5_pure_engine::Error>(())
+/// ```
+#[derive(Clone)]
+pub struct Attribute {
+    file: Shared<FileInner>,
+    message: AttributeMessage,
+}
+
+impl Attribute {
+    fn new(file: Shared<FileInner>, message: AttributeMessage) -> Self {
+        Self { file, message }
+    }
+
+    /// Returns the attribute's stored [`Dataspace`].
+    ///
+    /// Preserves the on-disk dataspace kind (scalar, simple, or null), exact dimensions of
+    /// multi-dimensional simple dataspaces, and optional maximum extents.
+    pub fn dataspace(&self) -> &Dataspace {
+        &self.message.dataspace
+    }
+
+    /// Returns the attribute's stored [`Datatype`].
+    ///
+    /// Committed datatype references are resolved to the referenced datatype when the attribute is
+    /// opened.
+    pub fn datatype(&self) -> &Datatype {
+        &self.message.datatype
+    }
+
+    /// Decodes the attribute's stored bytes into an [`AttrValue`].
+    ///
+    /// Resolves variable-length string payloads from the file's global heap when needed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::AttributeDatatypeUnsupported`] if the attribute's datatype has no
+    /// [`AttrValue`] representation, such as a compound, an opaque type, a fixed-point type wider
+    /// than 8 bytes, or a floating-point layout other than 4-byte IEEE 754 binary32 or 8-byte
+    /// IEEE 754 binary64.
+    ///
+    /// Returns [`Error::AttributeDecode`] if decoding a supported datatype fails or reading a
+    /// referenced global-heap payload fails. The error identifies the attribute and retains the
+    /// original [`FormatError`], also available through [`core::error::Error::source`].
+    pub fn value(&self) -> Result<AttrValue, Error> {
+        self.file.attr_value_of(&self.message)
+    }
+}
+
+impl fmt::Debug for Attribute {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Attribute")
+            .field("name", &self.message.name)
+            .field("datatype", &self.message.datatype)
+            .field("dataspace", &self.message.dataspace)
+            .finish()
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Group handle
 // ---------------------------------------------------------------------------
@@ -4492,8 +4614,11 @@ impl Group {
     /// and float widths and string character sets. One-element arrays remain arrays.
     /// Use the [`AttrValue`] accessors when the exact representation is unimportant.
     ///
-    /// Attributes whose datatypes have no [`AttrValue`] representation are omitted.
-    /// Their metadata is available through [`attr_datatypes`](Self::attr_datatypes).
+    /// Attributes whose datatypes have no [`AttrValue`] representation are omitted, including
+    /// fixed-point types wider than 8 bytes and floating-point layouts other than 4-byte IEEE 754
+    /// binary32 and 8-byte IEEE 754 binary64. Their datatypes are available through
+    /// [`attr_datatypes`](Self::attr_datatypes), and individual attributes with their dataspaces
+    /// through [`attr`](Self::attr).
     ///
     /// # Errors
     ///
@@ -4506,6 +4631,27 @@ impl Group {
         self.file.attrs_of(&hdr)
     }
 
+    /// Opens the attribute named `name` on this group, or returns `None` if absent.
+    ///
+    /// Searches compact and dense attribute storage for `name` without decoding unrelated
+    /// attributes. Returns an [`Attribute`] handle whose [`Attribute::dataspace`],
+    /// [`Attribute::datatype`], and [`Attribute::value`] methods inspect the attribute, including
+    /// when its datatype has no [`AttrValue`] representation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if this handle refers to a staged group that has not been
+    /// committed, or [`Error::StagingWithdrawn`] if its staged creation was discarded. Propagates
+    /// [`Error::Format`] and handle-resolution errors from resolving the group, reading its
+    /// metadata, searching attribute storage, or parsing the matched attribute message.
+    pub fn attr(&self, name: &str) -> Result<Option<Attribute>, Error> {
+        let hdr = self.file.parse_header(self.header_address()?)?;
+        Ok(self
+            .file
+            .attr_message_of(&hdr, name)?
+            .map(|message| Attribute::new(Shared::clone(&self.file), message)))
+    }
+
     /// The exact on-disk [`Datatype`] of every attribute on this group, keyed by
     /// name — including compound field offsets, integer widths and enumeration
     /// members.
@@ -4514,8 +4660,9 @@ impl Group {
     /// [`attrs`](Self::attrs) returns decoded values. An [`AttrValue`] is a simplified
     /// representation of the value, so an attribute's byte order, bit precision, string
     /// padding, string width, and enumeration members are recoverable from the stored
-    /// datatype. The original rank of multi-dimensional attribute dataspaces is not
-    /// preserved by `attrs`, which returns decoded values as flat sequences.
+    /// datatype. [`attrs`](Self::attrs) returns multi-dimensional values as flat sequences. Call
+    /// [`attr`](Self::attr) and [`Attribute::dataspace`] to inspect an attribute's stored
+    /// [`Dataspace`].
     ///
     /// **Every attribute message is reported, including the ones `attrs` omits**
     /// because no `AttrValue` can carry them, so a name missing from that map can
@@ -7190,8 +7337,9 @@ the same commit to replace it",
     /// Returns the supported attribute values, keyed by name.
     ///
     /// See [`Group::attrs`] for value representations. Attributes whose datatypes have no
-    /// [`AttrValue`] representation are omitted. Their metadata is available through
-    /// [`attr_datatypes`](Self::attr_datatypes).
+    /// [`AttrValue`] representation are omitted. Their datatypes are available through
+    /// [`attr_datatypes`](Self::attr_datatypes), and individual attributes with their dataspaces
+    /// through [`attr`](Self::attr).
     ///
     /// # Errors
     ///
@@ -7203,6 +7351,26 @@ the same commit to replace it",
         self.file.attrs_of(&self.resolved()?.header)
     }
 
+    /// Opens the attribute named `name` on this dataset, or returns `None` if absent.
+    ///
+    /// Searches compact and dense attribute storage for `name` without decoding unrelated
+    /// attributes. Returns an [`Attribute`] handle whose [`Attribute::dataspace`],
+    /// [`Attribute::datatype`], and [`Attribute::value`] methods inspect the attribute, including
+    /// when its datatype has no [`AttrValue`] representation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if this handle refers to a staged dataset that has not been
+    /// committed, or [`Error::StagingWithdrawn`] if its staged creation was discarded. Propagates
+    /// [`Error::Format`] and handle-resolution errors from resolving the dataset, reading its
+    /// metadata, searching attribute storage, or parsing the matched attribute message.
+    pub fn attr(&self, name: &str) -> Result<Option<Attribute>, Error> {
+        Ok(self
+            .file
+            .attr_message_of(&self.resolved()?.header, name)?
+            .map(|message| Attribute::new(Shared::clone(&self.file), message)))
+    }
+
     /// The exact on-disk [`Datatype`] of every attribute on this dataset, keyed
     /// by name.
     ///
@@ -7210,6 +7378,9 @@ the same commit to replace it",
     /// [`attrs`](Self::attrs) cannot, including how a boolean attribute is
     /// recognized. Note that this describes the *attributes*, not the dataset's
     /// own element type — that is [`datatype`](Self::datatype).
+    ///
+    /// Call [`attr`](Self::attr) and [`Attribute::dataspace`] to inspect an attribute's stored
+    /// [`Dataspace`].
     ///
     /// # Errors
     ///

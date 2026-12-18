@@ -301,7 +301,7 @@ mod tests {
     use alloc::boxed::Box;
     use alloc::string::String;
 
-    use hdf5_pure_core::{MessageType, RelativeAddress};
+    use hdf5_pure_core::{Datatype, MessageType, RelativeAddress};
     use rstest::rstest;
 
     use super::ChecksumMismatchError;
@@ -351,6 +351,13 @@ mod tests {
             section_list_address: None,
             section: None,
             source: Box::new(Error::Format(FormatError::InvalidBTreeSignature)),
+        },
+        false
+    )]
+    #[case::unsupported_attribute_datatype(
+        Error::AttributeDatatypeUnsupported {
+            name: String::from("a"),
+            datatype: Datatype::i32(),
         },
         false
     )]

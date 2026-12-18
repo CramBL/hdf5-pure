@@ -229,9 +229,9 @@
 //! enabled, `std` also adds `std::io` and filesystem entry points to [`mat`].
 //!
 //! With `std` disabled, the crate compiles as `#![no_std]` with `alloc` and keeps the portable
-//! reader and writer API: [`File`], [`Group`], [`Dataset`], [`FileBuilder`], [`DatasetBuilder`],
-//! [`DatasetDataProducer`], [`Source`], [`H5Element`], [`is_hdf5_bytes`], [`File::from_bytes`],
-//! [`File::from_source`], and [`FileBuilder::finish`]. `std` is available on
+//! reader and writer API: [`File`], [`Group`], [`Dataset`], [`Attribute`], [`FileBuilder`],
+//! [`DatasetBuilder`], [`DatasetDataProducer`], [`Source`], [`H5Element`], [`is_hdf5_bytes`],
+//! [`File::from_bytes`], [`File::from_source`], and [`FileBuilder::finish`]. `std` is available on
 //! `wasm32-unknown-unknown`, as [Platform support](#platform-support) covers.
 //!
 //! ## `deflate`
@@ -618,8 +618,8 @@ pub use hdf5_pure_core::SuperblockVersion;
 pub use hdf5_pure_engine::is_hdf5;
 #[doc(inline)]
 pub use hdf5_pure_engine::{
-    Dataset, DatasetAccessProperties, File, FileAccessProperties, Group, Object, StagedGroup,
-    is_hdf5_bytes,
+    Attribute, Dataset, DatasetAccessProperties, File, FileAccessProperties, Group, Object,
+    StagedGroup, is_hdf5_bytes,
 };
 
 #[doc(inline)]
