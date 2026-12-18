@@ -67,6 +67,8 @@ pub enum GroupLinkInspectionError {
     /// The object header mixes a Symbol Table message with Link, Link Info, or Group Info
     /// messages.
     MixedSymbolTableAndModern,
+    /// A decoded compact link cannot be converted into an [`OwnedLink`].
+    Projection(LinkProjectionError),
     /// The object header contains more than one Link Info message.
     RepeatedLinkInfo,
     /// A Link Info or link-collection invariant error.
@@ -82,6 +84,12 @@ impl From<DenseLinkInspectionError> for GroupLinkInspectionError {
 impl From<FormatError> for GroupLinkInspectionError {
     fn from(error: FormatError) -> Self {
         Self::Format(error)
+    }
+}
+
+impl From<LinkProjectionError> for GroupLinkInspectionError {
+    fn from(error: LinkProjectionError) -> Self {
+        Self::Projection(error)
     }
 }
 
@@ -157,7 +165,8 @@ impl From<LinkWireError> for DenseLinkInspectionError {
 /// Table message with modern link messages, [`GroupLinkInspectionError::RepeatedLinkInfo`] if
 /// Link Info appears more than once, [`GroupLinkInspectionError::MixedCompactAndDense`] if a
 /// dense Link Info message appears alongside inline Link messages,
-/// [`GroupLinkInspectionError::Dense`] for dense storage errors,
+/// [`GroupLinkInspectionError::Projection`] if a compact link cannot be converted into an
+/// [`OwnedLink`], [`GroupLinkInspectionError::Dense`] for dense storage errors,
 /// [`GroupLinkInspectionError::Storage`] for link-storage invariant errors, or
 /// [`GroupLinkInspectionError::Format`] for parsing and source-read errors.
 pub fn inspect_group_links<'a>(
@@ -228,12 +237,15 @@ pub fn inspect_group_links<'a>(
             MessageType::LINK => {
                 let body = resolve_message_body(&resolver, widths, entry)?;
                 let bytes = body.as_body().bytes();
-                let link = if header.version == ObjectHeaderVersion::One {
-                    OwnedLink::decode_prefix(bytes, widths.offsets).map(Parsed::into_value)
+                let wire = if header.version == ObjectHeaderVersion::One {
+                    LinkMessageView::decode_prefix(bytes, widths.offsets)
+                        .map(Parsed::into_value)
+                        .map_err(LinkWireError::from)
                 } else {
-                    OwnedLink::decode_frame(bytes, widths.offsets)
-                }?;
-                links.push(link);
+                    LinkMessageView::decode_frame(bytes, widths.offsets)
+                }
+                .map_err(LinkStorageError::from)?;
+                links.push(OwnedLink::try_from(&wire)?);
             }
             _ => {}
         }

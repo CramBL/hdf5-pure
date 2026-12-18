@@ -25,8 +25,8 @@ use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::HeaderMessage;
 use hdf5_pure_format::__private::LinkInfoMessage;
-use hdf5_pure_format::__private::LinkMessage;
-use hdf5_pure_format::__private::LinkTarget;
+use hdf5_pure_format::__private::LinkMessageView;
+use hdf5_pure_format::__private::LinkTargetView;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::write;
@@ -1155,10 +1155,11 @@ impl WriteEngine {
                 }
                 MessageType::LINK => {
                     if let Some(child) = &mut child {
-                        let link = LinkMessage::parse(data, self.widths().offsets)?;
-                        if let LinkTarget::Hard {
+                        let link = LinkMessageView::parse_prefix(data, self.widths().offsets)?;
+                        if let LinkTargetView::Hard {
                             object_header_address,
-                        } = link.link_target
+                            ..
+                        } = link.target()
                         {
                             child(ObjectId::resolve(
                                 self.context.address_map(),

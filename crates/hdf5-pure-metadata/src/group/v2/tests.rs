@@ -129,9 +129,7 @@ fn indexed_hash_collisions_compare_names_before_link_targets(#[case] present: bo
     .unwrap();
     assert_eq!(
         target,
-        present.then_some(LinkTarget::Hard {
-            object_header_address: RelativeAddress::new(42)
-        })
+        present.then_some(resolve::NamedLinkTarget::Hard(RelativeAddress::new(42)))
     );
     assert_eq!(reads, if present { vec![1, 0] } else { vec![1] });
 }
@@ -477,14 +475,12 @@ fn scanning_compact_links_distinguishes_hard_soft_and_absent_names() {
     assert_eq!(
         resolve::scan_compact_links(&header, OffsetWidth::Eight, LinkName::new("data").unwrap())
             .unwrap(),
-        Some(LinkTarget::Hard {
-            object_header_address: RelativeAddress::new(0x4000)
-        })
+        Some(resolve::NamedLinkTarget::Hard(RelativeAddress::new(0x4000)))
     );
     assert_eq!(
         resolve::scan_compact_links(&header, OffsetWidth::Eight, LinkName::new("soft").unwrap())
             .unwrap(),
-        Some(LinkTarget::soft(String::from("/abc")))
+        Some(resolve::NamedLinkTarget::Soft(String::from("/abc")))
     );
     assert_eq!(
         resolve::scan_compact_links(
@@ -595,13 +591,13 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
     .unwrap();
     assert_eq!(
         target,
-        Some(LinkTarget::Hard {
-            object_header_address: entries
+        Some(resolve::NamedLinkTarget::Hard(
+            entries
                 .iter()
                 .find(|entry| entry.name == name)
                 .unwrap()
                 .object_header_address,
-        })
+        ))
     );
     let stored = view.stored();
     let heap = HeapSource::new(&stored);

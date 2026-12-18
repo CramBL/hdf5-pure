@@ -23,10 +23,11 @@ use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::LinkInfoMessage;
+use hdf5_pure_format::__private::LinkMessageView;
+use hdf5_pure_format::__private::LinkProjectionError;
+use hdf5_pure_format::__private::LinkTargetView;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::Narrow;
-use hdf5_pure_format::__private::OwnedLink;
-use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::SharedResolver;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{AttributeContext, DecodeFrame, DecodePrefix};
@@ -266,19 +267,28 @@ impl WriteEngine {
                 }
                 MessageType::LINK => {
                     has_links = true;
-                    let link = OwnedLink::decode_frame(&region[body..body_end], widths.offsets)
-                        .map_err(group_links::storage_error)?;
-                    if let OwnedLinkTarget::Hard {
-                        object_header_address,
-                    } = *link.target()
-                    {
-                        // `OwnedLink::decode_frame` rejects trailing bytes, so the address ends
-                        // the body.
-                        let address = body_end - usize::from(widths.offsets.get());
-                        links.push(CopyLink {
-                            addr_off: kept.len() + (address - p),
-                            target: object_header_address,
-                        });
+                    let wire =
+                        LinkMessageView::decode_frame(&region[body..body_end], widths.offsets)
+                            .map_err(group_links::storage_error)?;
+                    match wire.target() {
+                        LinkTargetView::Hard {
+                            object_header_address,
+                            ..
+                        } => {
+                            // `LinkMessageView::decode_frame` rejects trailing bytes, so the
+                            // address ends the body.
+                            let address = body_end - usize::from(widths.offsets.get());
+                            links.push(CopyLink {
+                                addr_off: kept.len() + (address - p),
+                                target: object_header_address,
+                            });
+                        }
+                        LinkTargetView::Soft { .. } | LinkTargetView::External { .. } => {}
+                        LinkTargetView::UserDefined { kind, .. } => {
+                            return Err(group_links::storage_error(
+                                LinkProjectionError::UnsupportedKind(kind),
+                            ));
+                        }
                     }
                 }
                 MessageType::DATA_LAYOUT => {

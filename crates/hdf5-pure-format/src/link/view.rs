@@ -416,7 +416,7 @@ impl<'a> LinkPrefix<'a> {
                 let address = self.read_hard_address(&mut cursor, width, name_policy)?;
                 Ok(Some((address, self.target_start()..cursor.position())))
             }
-            SOFT_LINK | EXTERNAL_LINK => {
+            SOFT_LINK | EXTERNAL_LINK | USER_LINK_MIN..=u8::MAX => {
                 self.check_name(name_policy)?;
                 Ok(None)
             }

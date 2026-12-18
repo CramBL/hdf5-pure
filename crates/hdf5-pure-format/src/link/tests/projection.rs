@@ -198,23 +198,57 @@ fn a_name_that_is_not_utf8_matches_the_spelling_a_reader_gets() {
 }
 
 #[test]
-fn hard_address_lookup_reports_a_user_defined_kind_only_for_a_matching_name() {
+fn hard_address_lookup_reports_a_reserved_kind_only_for_a_matching_name() {
     let mut data = Vec::new();
-    data.push(1); // version
-    data.push(0x08); // flags: link type present, 1-byte name length
-    data.push(99); // user-defined link kind
-    data.push(1); // name length
+    data.push(1);
+    data.push(0x08);
+    data.push(63);
+    data.push(1);
     data.push(b'x');
 
     assert_eq!(
         LinkMessage::hard_link_address_if_named(&data, OffsetWidth::Eight, "x").unwrap_err(),
-        FormatError::InvalidLinkType(99)
+        FormatError::InvalidLinkType(63)
     );
     assert_eq!(
         LinkMessage::hard_link_address_if_named(&data, OffsetWidth::Eight, "y").unwrap(),
         None
     );
     assert!(!link_is_named(&data, "y"));
+}
+
+#[rstest]
+#[case::minimum(65)]
+#[case::middle(187)]
+#[case::maximum(255)]
+fn hard_link_inspectors_skip_and_view_lookup_returns_user_defined_links(#[case] kind: u8) {
+    let data = link_message::UserDefinedLink::new(b"x", kind, b"\x00\xff")
+        .unwrap()
+        .build();
+
+    assert_eq!(
+        LinkMessage::discover_hard_link(&data, OffsetWidth::Eight).unwrap(),
+        None
+    );
+    assert_eq!(
+        LinkMessage::hard_link_address_if_named(&data, OffsetWidth::Eight, "x").unwrap(),
+        None
+    );
+    assert_eq!(
+        LinkMessage::hard_link_address_range(&data, OffsetWidth::Eight).unwrap(),
+        None
+    );
+    assert_eq!(
+        LinkMessageView::target_if_named(&data, OffsetWidth::Eight, "y").unwrap(),
+        None
+    );
+    assert_eq!(
+        LinkMessageView::target_if_named(&data, OffsetWidth::Eight, "x").unwrap(),
+        Some(LinkTargetView::UserDefined {
+            kind: UserLinkKind::new(kind).unwrap(),
+            value: b"\x00\xff",
+        })
+    );
 }
 
 #[test]
