@@ -1,7 +1,7 @@
 //! Checked unit-stride dataset selections and their byte geometry.
 
 use core::num::NonZeroUsize;
-use core::ops::RangeBounds;
+use core::ops::{Bound, RangeBounds};
 
 use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::__private::{HyperslabExt, MAX_HYPERSLAB_RANK, ResolvedAxis};
@@ -14,12 +14,24 @@ use hdf5_pure_format::__private::Narrow;
 use crate::data_geometry;
 use crate::read_spec::RawReadSpec;
 
-/// A caller's region bounds or clamped leading-dimension row request.
+/// A caller's region bounds or leading-dimension row request.
 pub enum RegionRequest<'a> {
-    /// Explicit start coordinates and element counts for each dimension.
-    Bounds { start: &'a [u64], count: &'a [u64] },
-    /// A leading-dimension row range, clamped to the dataset's first dimension.
-    Rows { start: u64, count: u64 },
+    /// A leading-dimension row window clamped to the dataset's first dimension.
+    ClampedRows {
+        /// Zero-based starting row index.
+        start: u64,
+        /// Number of rows requested before clamping.
+        count: u64,
+    },
+    /// A [`Hyperslab`] selection along every dataset dimension.
+    Hyperslab(&'a Hyperslab),
+    /// A strict leading-dimension row range checked against the first dimension.
+    Rows {
+        /// Lower row bound.
+        start: Bound<u64>,
+        /// Upper row bound.
+        end: Bound<u64>,
+    },
 }
 
 impl RegionRequest<'_> {
@@ -27,11 +39,13 @@ impl RegionRequest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`ReadRegion::parse`] or [`ReadRegion::rows`].
+    /// Returns the errors of [`ReadRegion::parse_hyperslab`], [`ReadRegion::parse_rows`], or
+    /// [`ReadRegion::rows`].
     pub fn parse<'a>(self, spec: RawReadSpec<'a>) -> Result<ReadRegion<'a>, FormatError> {
         match self {
-            Self::Bounds { start, count } => ReadRegion::parse(spec, start, count),
-            Self::Rows { start, count } => ReadRegion::rows(spec, start, count),
+            Self::ClampedRows { start, count } => ReadRegion::rows(spec, start, count),
+            Self::Hyperslab(hyperslab) => ReadRegion::parse_hyperslab(spec, hyperslab),
+            Self::Rows { start, end } => ReadRegion::parse_rows(spec, (start, end)),
         }
     }
 }
@@ -255,6 +269,12 @@ impl<'a> ReadRegion<'a> {
             Selection::Rows(rows) => Some(rows),
             Selection::Empty | Selection::Elements { .. } => None,
         }
+    }
+
+    /// Returns the inclusive start and exclusive end row indices when this selection covers
+    /// complete rows.
+    pub fn row_span(&self) -> Option<(u64, u64)> {
+        self.row_band().map(|rows| (rows.start, rows.end))
     }
 
     /// Returns `true` if this selection contains zero elements.

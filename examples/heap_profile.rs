@@ -139,7 +139,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let strings = {
         let _region = heapscope::region("read vlen window");
-        labels_ds.read_string_rows(LABELS as u64 / 2, 256)?
+        let start = LABELS as u64 / 2;
+        labels_ds.read_string_rows(start..start + 256)?
     };
     assert_eq!(strings.len(), 256, "string window returned wrong length");
     assert_eq!(

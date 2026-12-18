@@ -9,7 +9,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 use core::num::{NonZeroU64, NonZeroUsize};
-use core::ops::Range;
+use core::ops::{Range, RangeBounds};
 
 use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::__private::ElementCount;
@@ -30,6 +30,7 @@ use hdf5_pure_core::FilterId;
 #[cfg(test)]
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::H5Compound;
+use hdf5_pure_core::Hyperslab;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::MetadataBytes;
@@ -7038,7 +7039,55 @@ the same commit to replace it",
         }
 
         let values = ds.element_count()?.to_usize()?;
+        self.read_row_band_decoded::<T, D>(spec, &dt, 0, n0, rows, values)
+    }
 
+    pub(crate) fn read_selection_decoded<T, D: ElementDecoder<T>>(
+        &self,
+        request: RegionRequest<'_>,
+    ) -> Result<Vec<T>, Error> {
+        let dt = self.datatype()?;
+        let ds = self.dataspace()?;
+        let dl = self.read_layout()?;
+        let pipeline = self.filter_pipeline_parsed()?;
+        let elem_size =
+            hdf5_pure_format::__private::stored_element_size_usize(&dt, self.file.widths.offsets)?;
+        let fill_msg = self.fill_value_message();
+        let fill = FillPattern::from_message_result(&fill_msg, elem_size);
+        let spec = RawReadSpec::parse_with_offset_width(
+            &dl,
+            &ds,
+            &dt,
+            pipeline.as_ref(),
+            fill,
+            self.file.widths.offsets,
+        )?;
+        let region = request.parse(spec)?;
+        let decoded_width = D::decoded_width(&dt);
+        if let Some((start_row, end_row)) = region.row_span() {
+            let row_count = end_row - start_row;
+            let rows = typed_window_rows(&dl, &ds, elem_size)?.get();
+            if row_count > rows && decoded_width == spec.element_size()?.get() {
+                let values = region.byte_len() / elem_size;
+                return self
+                    .read_row_band_decoded::<T, D>(spec, &dt, start_row, end_row, rows, values);
+            }
+        }
+        let raw = self
+            .file
+            .read_dataset_region(&region, &self.chunk_cache, CachePass::LRU)?;
+        Ok(D::parse_decoder(&dt)?.decode_values(&raw)?)
+    }
+
+    fn read_row_band_decoded<T, D: ElementDecoder<T>>(
+        &self,
+        spec: RawReadSpec<'_>,
+        dt: &Datatype,
+        start_row: u64,
+        end_row: u64,
+        rows: u64,
+        values: usize,
+    ) -> Result<Vec<T>, Error> {
         // One pass for the whole sweep, not one per window: the sweep visits each
         // chunk exactly once, so a window that offered its chunks to a cache
         // already full would copy and evict with no later reader for either. The
@@ -7058,20 +7107,33 @@ the same commit to replace it",
                     read_region_framed(&indexes, &region, self.file.widths, &self.chunk_cache, pass)
                 }
             };
+            let first_window = match spec.storage() {
+                RawReadStorage::Chunked {
+                    chunk_dimensions, ..
+                } => match chunk_dimensions.first().copied().filter(|&band| band > 0) {
+                    Some(band) => rows - start_row % band,
+                    None => rows,
+                },
+                RawReadStorage::Compact { .. }
+                | RawReadStorage::Contiguous { .. }
+                | RawReadStorage::ContiguousUnallocated
+                | RawReadStorage::Virtual => rows,
+            };
+            let first_count = first_window.min(end_row - start_row);
             let decoder = {
-                let raw = read_rows(0, rows)?;
+                let raw = read_rows(start_row, first_count)?;
                 // The reader returns errors from reading the first window before reserving output from
                 // file dimensions. It uses `try_reserve` to return allocation errors if that capacity
                 // is unavailable.
                 out.try_reserve(values)
                     .map_err(|source| FormatError::AllocationFailed { values, source })?;
-                let decoder = D::parse_decoder(&dt)?;
+                let decoder = D::parse_decoder(dt)?;
                 decoder.append_values(&raw, &mut out)?;
                 decoder
             };
-            let mut start = rows;
-            while start < n0 {
-                let count = rows.min(n0 - start);
+            let mut start = start_row + first_count;
+            while start < end_row {
+                let count = rows.min(end_row - start);
                 let raw = read_rows(start, count)?;
                 decoder.append_values(&raw, &mut out)?;
                 start += count;
@@ -7671,9 +7733,10 @@ the same commit to replace it",
 
     /// Reads the unfiltered element bytes of complete leading-dimension rows.
     ///
-    /// Clamps `start_row` and `num_rows` to the current leading dimension. Each row includes
-    /// every element of the inner dimensions, and a scalar counts as one row. A request with
-    /// zero rows or a zero inner dimension returns an empty vector.
+    /// `rows` must stay within the leading dimension's current extent and is never clamped. Each
+    /// row includes every element of the inner dimensions. A scalar dataspace has an extent of 1
+    /// row, and a null dataspace has an extent of 0 rows. The reader returns an empty vector for
+    /// an empty in-bounds range or a dataset with a zero inner dimension.
     ///
     /// Reads a contiguous byte range for compact or contiguous storage and decodes intersecting
     /// chunks for chunked storage. For a selection covering the whole dataset, reads through
@@ -7682,22 +7745,49 @@ the same commit to replace it",
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if the selection exceeds the platform's buffer limit, byte
-    /// arithmetic overflows, or dataset metadata or storage cannot be read. Dataset layout
+    /// Returns [`FormatError::InvalidRegionRange`] if `rows` is inverted or overflows [`u64`],
+    /// and [`FormatError::RegionOutOfBounds`] if `rows` extends past the leading dimension.
+    /// Returns [`FormatError::OffsetOverflow`] if byte arithmetic overflows, and
+    /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's buffer
+    /// limit. These format errors are returned as [`Error::Format`].
+    ///
+    /// Returns errors from reading dataset metadata, storage, or filters. Dataset layout
     /// consistency checks apply to empty selections.
-    pub fn read_raw_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<u8>, Error> {
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("pixels.h5");
+    /// # let mut builder = hdf5_pure_engine::FileBuilder::new();
+    /// # builder.create_dataset("pixels")
+    /// #     .with_u16_data(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    /// #     .with_shape(&[3, 4]);
+    /// # builder.write(&path)?;
+    /// use hdf5_pure_engine::File;
+    ///
+    /// let file = File::open(&path)?;
+    /// let dataset = file.dataset("pixels")?;
+    /// let bytes = dataset.read_raw_rows(1..2)?;
+    /// assert_eq!(bytes, [4, 0, 5, 0, 6, 0, 7, 0]);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn read_raw_rows(&self, rows: impl RangeBounds<u64>) -> Result<Vec<u8>, Error> {
         self.read_raw_selection(RegionRequest::Rows {
-            start: start_row,
-            count: num_rows,
+            start: rows.start_bound().cloned(),
+            end: rows.end_bound().cloned(),
         })
     }
 
     /// Reads unfiltered element bytes from a unit-stride region in row-major order.
     ///
-    /// `start` and `count` contain one coordinate and element count per dataset dimension.
-    /// Every range must fit the current shape. Returns an empty vector for a zero count in any
-    /// dimension after checking every range. For a scalar dataspace, pass empty slices to read
-    /// its single element. A null dataspace has an empty selection.
+    /// `region` converts into a [`Hyperslab`] with one axis selection per dataset dimension, such
+    /// as a range array, a tuple of heterogeneous ranges, `()` for a rank-zero dataspace, or
+    /// [`Hyperslab::starting_at`] paired with [`Hyperslab::with_count`]. Every axis must be valid
+    /// and fit the current shape. The reader returns an empty vector for a zero count in any
+    /// dimension after checking every axis. For a scalar dataspace, pass `()` or an empty range
+    /// slice to read its single element. For a null dataspace, pass `()` or an empty range slice
+    /// to get an empty vector.
     ///
     /// The result is packed with the last dimension varying fastest. Contiguous reads fetch the
     /// selected byte runs, and chunked reads decode intersecting chunks. For a region covering the
@@ -7708,10 +7798,12 @@ the same commit to replace it",
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::RegionRankMismatch`] if either slice length differs from the
-    /// dataset rank, and [`FormatError::RegionOutOfBounds`] if a range exceeds a dimension's
-    /// current extent. Returns [`FormatError::OffsetOverflow`] if byte arithmetic overflows,
-    /// and [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's
+    /// Returns [`FormatError::RegionRankMismatch`] if the selection's axis count differs from the
+    /// dataset rank, [`FormatError::DatasetRankUnsupported`] if the dataset rank exceeds 32,
+    /// [`FormatError::InvalidRegionRange`] if an axis range is inverted or overflows [`u64`], and
+    /// [`FormatError::RegionOutOfBounds`] if an axis exceeds its current extent. Returns
+    /// [`FormatError::OffsetOverflow`] if byte arithmetic overflows, and
+    /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's
     /// buffer limit. These format errors are returned as [`Error::Format`].
     ///
     /// Returns errors from reading dataset metadata, storage, or filters. Dataset layout
@@ -7731,12 +7823,13 @@ the same commit to replace it",
     ///
     /// let file = File::open(&path)?;
     /// let dataset = file.dataset("pixels")?;
-    /// let bytes = dataset.read_raw_region(&[1, 1], &[2, 2])?;
+    /// let bytes = dataset.read_raw_region([1..3, 1..3])?;
     /// assert_eq!(bytes, [5, 0, 6, 0, 9, 0, 10, 0]);
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
-    pub fn read_raw_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<u8>, Error> {
-        self.read_raw_selection(RegionRequest::Bounds { start, count })
+    pub fn read_raw_region(&self, region: impl Into<Hyperslab>) -> Result<Vec<u8>, Error> {
+        let hyperslab = region.into();
+        self.read_raw_selection(RegionRequest::Hyperslab(&hyperslab))
     }
 
     /// Reads a unit-stride region as row-major [`f64`] values.
@@ -7770,8 +7863,10 @@ the same commit to replace it",
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn read_f64_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<f64>, Error> {
-        let raw = self.read_raw_region(start, count)?;
-        Ok(data_read::read_as_f64(&raw, &self.datatype()?)?)
+        let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
+            &Hyperslab::starting_at(start).with_count(count),
+        ))?;
+        Ok(data_read::read_as_f64(&raw, &datatype)?)
     }
 
     /// Reads a unit-stride region as row-major [`f32`] values.
@@ -7786,8 +7881,10 @@ the same commit to replace it",
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
     pub fn read_f32_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<f32>, Error> {
-        let raw = self.read_raw_region(start, count)?;
-        Ok(data_read::read_as_f32(&raw, &self.datatype()?)?)
+        let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
+            &Hyperslab::starting_at(start).with_count(count),
+        ))?;
+        Ok(data_read::read_as_f32(&raw, &datatype)?)
     }
 
     /// Reads a unit-stride region as row-major [`i8`] values.
@@ -7802,8 +7899,10 @@ the same commit to replace it",
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
     pub fn read_i8_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<i8>, Error> {
-        let raw = self.read_raw_region(start, count)?;
-        Ok(data_read::read_as_i8(&raw, &self.datatype()?)?)
+        let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
+            &Hyperslab::starting_at(start).with_count(count),
+        ))?;
+        Ok(data_read::read_as_i8(&raw, &datatype)?)
     }
 
     /// Reads a unit-stride region as row-major [`i16`] values.
@@ -7818,8 +7917,10 @@ the same commit to replace it",
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
     pub fn read_i16_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<i16>, Error> {
-        let raw = self.read_raw_region(start, count)?;
-        Ok(data_read::read_as_i16(&raw, &self.datatype()?)?)
+        let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
+            &Hyperslab::starting_at(start).with_count(count),
+        ))?;
+        Ok(data_read::read_as_i16(&raw, &datatype)?)
     }
 
     /// Reads a unit-stride region as row-major [`i32`] values.
@@ -7834,8 +7935,10 @@ the same commit to replace it",
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
     pub fn read_i32_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<i32>, Error> {
-        let raw = self.read_raw_region(start, count)?;
-        Ok(data_read::read_as_i32(&raw, &self.datatype()?)?)
+        let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
+            &Hyperslab::starting_at(start).with_count(count),
+        ))?;
+        Ok(data_read::read_as_i32(&raw, &datatype)?)
     }
 
     /// Reads a unit-stride region as row-major [`i64`] values.
@@ -7850,8 +7953,10 @@ the same commit to replace it",
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
     pub fn read_i64_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<i64>, Error> {
-        let raw = self.read_raw_region(start, count)?;
-        Ok(data_read::read_as_i64(&raw, &self.datatype()?)?)
+        let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
+            &Hyperslab::starting_at(start).with_count(count),
+        ))?;
+        Ok(data_read::read_as_i64(&raw, &datatype)?)
     }
 
     /// Reads a unit-stride region as row-major [`u8`] values.
@@ -7866,8 +7971,10 @@ the same commit to replace it",
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
     pub fn read_u8_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<u8>, Error> {
-        let raw = self.read_raw_region(start, count)?;
-        Ok(data_read::read_as_u8(&raw, &self.datatype()?)?)
+        let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
+            &Hyperslab::starting_at(start).with_count(count),
+        ))?;
+        Ok(data_read::read_as_u8(&raw, &datatype)?)
     }
 
     /// Reads a unit-stride region as row-major [`u16`] values.
@@ -7882,8 +7989,10 @@ the same commit to replace it",
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
     pub fn read_u16_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<u16>, Error> {
-        let raw = self.read_raw_region(start, count)?;
-        Ok(data_read::read_as_u16(&raw, &self.datatype()?)?)
+        let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
+            &Hyperslab::starting_at(start).with_count(count),
+        ))?;
+        Ok(data_read::read_as_u16(&raw, &datatype)?)
     }
 
     /// Reads a unit-stride region as row-major [`u32`] values.
@@ -7898,8 +8007,10 @@ the same commit to replace it",
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
     pub fn read_u32_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<u32>, Error> {
-        let raw = self.read_raw_region(start, count)?;
-        Ok(data_read::read_as_u32(&raw, &self.datatype()?)?)
+        let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
+            &Hyperslab::starting_at(start).with_count(count),
+        ))?;
+        Ok(data_read::read_as_u32(&raw, &datatype)?)
     }
 
     /// Reads a unit-stride region as row-major [`u64`] values.
@@ -7914,79 +8025,151 @@ the same commit to replace it",
     /// as numeric values. See [`read_raw_region`](Self::read_raw_region) for selection and
     /// storage errors.
     pub fn read_u64_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<u64>, Error> {
-        let raw = self.read_raw_region(start, count)?;
-        Ok(data_read::read_as_u64(&raw, &self.datatype()?)?)
+        let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(
+            &Hyperslab::starting_at(start).with_count(count),
+        ))?;
+        Ok(data_read::read_as_u64(&raw, &datatype)?)
     }
 
     /// Windowed [`read_f64`](Self::read_f64) — decodes only the row window.
     pub fn read_f64_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<f64>, Error> {
-        let raw = self.read_raw_rows(start_row, num_rows)?;
-        Ok(data_read::read_as_f64(&raw, &self.datatype()?)?)
+        let (raw, datatype) =
+            self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
+                start: start_row,
+                count: num_rows,
+            })?;
+        Ok(data_read::read_as_f64(&raw, &datatype)?)
     }
 
     /// Windowed [`read_f32`](Self::read_f32) — decodes only the row window.
     pub fn read_f32_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<f32>, Error> {
-        let raw = self.read_raw_rows(start_row, num_rows)?;
-        Ok(data_read::read_as_f32(&raw, &self.datatype()?)?)
+        let (raw, datatype) =
+            self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
+                start: start_row,
+                count: num_rows,
+            })?;
+        Ok(data_read::read_as_f32(&raw, &datatype)?)
     }
 
     /// Windowed [`read_i8`](Self::read_i8) — decodes only the row window.
     pub fn read_i8_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<i8>, Error> {
-        let raw = self.read_raw_rows(start_row, num_rows)?;
-        Ok(data_read::read_as_i8(&raw, &self.datatype()?)?)
+        let (raw, datatype) =
+            self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
+                start: start_row,
+                count: num_rows,
+            })?;
+        Ok(data_read::read_as_i8(&raw, &datatype)?)
     }
 
     /// Windowed [`read_i16`](Self::read_i16) — decodes only the row window.
     pub fn read_i16_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<i16>, Error> {
-        let raw = self.read_raw_rows(start_row, num_rows)?;
-        Ok(data_read::read_as_i16(&raw, &self.datatype()?)?)
+        let (raw, datatype) =
+            self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
+                start: start_row,
+                count: num_rows,
+            })?;
+        Ok(data_read::read_as_i16(&raw, &datatype)?)
     }
 
     /// Windowed [`read_i32`](Self::read_i32) — decodes only the row window.
     pub fn read_i32_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<i32>, Error> {
-        let raw = self.read_raw_rows(start_row, num_rows)?;
-        Ok(data_read::read_as_i32(&raw, &self.datatype()?)?)
+        let (raw, datatype) =
+            self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
+                start: start_row,
+                count: num_rows,
+            })?;
+        Ok(data_read::read_as_i32(&raw, &datatype)?)
     }
 
     /// Windowed [`read_i64`](Self::read_i64) — decodes only the row window.
     pub fn read_i64_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<i64>, Error> {
-        let raw = self.read_raw_rows(start_row, num_rows)?;
-        Ok(data_read::read_as_i64(&raw, &self.datatype()?)?)
+        let (raw, datatype) =
+            self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
+                start: start_row,
+                count: num_rows,
+            })?;
+        Ok(data_read::read_as_i64(&raw, &datatype)?)
     }
 
     /// Windowed [`read_u8`](Self::read_u8) — reads only the row window.
     pub fn read_u8_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<u8>, Error> {
-        let raw = self.read_raw_rows(start_row, num_rows)?;
-        Ok(data_read::read_as_u8(&raw, &self.datatype()?)?)
+        let (raw, datatype) =
+            self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
+                start: start_row,
+                count: num_rows,
+            })?;
+        Ok(data_read::read_as_u8(&raw, &datatype)?)
     }
 
     /// Windowed [`read_u16`](Self::read_u16) — decodes only the row window.
     pub fn read_u16_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<u16>, Error> {
-        let raw = self.read_raw_rows(start_row, num_rows)?;
-        Ok(data_read::read_as_u16(&raw, &self.datatype()?)?)
+        let (raw, datatype) =
+            self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
+                start: start_row,
+                count: num_rows,
+            })?;
+        Ok(data_read::read_as_u16(&raw, &datatype)?)
     }
 
     /// Windowed [`read_u32`](Self::read_u32) — decodes only the row window.
     pub fn read_u32_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<u32>, Error> {
-        let raw = self.read_raw_rows(start_row, num_rows)?;
-        Ok(data_read::read_as_u32(&raw, &self.datatype()?)?)
+        let (raw, datatype) =
+            self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
+                start: start_row,
+                count: num_rows,
+            })?;
+        Ok(data_read::read_as_u32(&raw, &datatype)?)
     }
 
     /// Windowed [`read_u64`](Self::read_u64) — decodes only the row window.
     pub fn read_u64_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<u64>, Error> {
-        let raw = self.read_raw_rows(start_row, num_rows)?;
-        Ok(data_read::read_as_u64(&raw, &self.datatype()?)?)
+        let (raw, datatype) =
+            self.read_raw_selection_with_datatype(RegionRequest::ClampedRows {
+                start: start_row,
+                count: num_rows,
+            })?;
+        Ok(data_read::read_as_u64(&raw, &datatype)?)
     }
 
-    /// Windowed [`read_string`](Self::read_string).
+    /// Reads fixed-length or variable-length strings from complete leading-dimension rows in
+    /// row-major order.
     ///
-    /// Fixed-length strings decode straight from the window. Variable-length
-    /// strings resolve only the window's heap references, so the window memory
-    /// bound holds for them too: peak allocation is the window's references,
-    /// its text, and the metadata of the heap collections it touches.
-    pub fn read_string_rows(&self, start_row: u64, num_rows: u64) -> Result<Vec<String>, Error> {
-        let raw = self.read_raw_rows(start_row, num_rows)?;
-        self.read_strings_from_raw(&raw, &self.datatype()?)
+    /// Uses the row-selection rules of [`read_raw_rows`](Self::read_raw_rows), checking `rows`
+    /// strictly against the leading dimension without clamping. For fixed-length strings, the
+    /// reader decodes from the selected row bytes. For variable-length strings, it resolves only
+    /// the selected rows' heap references, so peak allocation is those references, their text, and
+    /// the metadata of the heap collections they touch.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::TypeMismatch`] through [`Error::Format`] if the dataset's datatype
+    /// is not a string type. Returns errors from [`read_raw_rows`](Self::read_raw_rows), decoding
+    /// strings, or reading global heap objects.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("labels.h5");
+    /// # let mut builder = hdf5_pure_engine::FileBuilder::new();
+    /// # builder.create_dataset("labels")
+    /// #     .with_vlen_strings(&["north", "south", "east", "west", "up", "down"])
+    /// #     .with_shape(&[2, 3]);
+    /// # builder.write(&path)?;
+    /// use hdf5_pure_engine::File;
+    ///
+    /// let file = File::open(&path)?;
+    /// let dataset = file.dataset("labels")?;
+    /// let labels = dataset.read_string_rows(1..2)?;
+    /// assert_eq!(labels, ["west", "up", "down"]);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn read_string_rows(&self, rows: impl RangeBounds<u64>) -> Result<Vec<String>, Error> {
+        let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Rows {
+            start: rows.start_bound().cloned(),
+            end: rows.end_bound().cloned(),
+        })?;
+        self.read_strings_from_raw(&raw, &datatype)
     }
 
     /// Reads a unit-stride region of fixed-length or variable-length strings in row-major order.
@@ -8014,13 +8197,15 @@ the same commit to replace it",
     ///
     /// let file = File::open(&path)?;
     /// let dataset = file.dataset("labels")?;
-    /// let labels = dataset.read_string_region(&[0, 1], &[2, 2])?;
+    /// let labels = dataset.read_string_region([0..2, 1..3])?;
     /// assert_eq!(labels, ["south", "east", "up", "down"]);
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
-    pub fn read_string_region(&self, start: &[u64], count: &[u64]) -> Result<Vec<String>, Error> {
-        let raw = self.read_raw_region(start, count)?;
-        self.read_strings_from_raw(&raw, &self.datatype()?)
+    pub fn read_string_region(&self, region: impl Into<Hyperslab>) -> Result<Vec<String>, Error> {
+        let hyperslab = region.into();
+        let (raw, datatype) =
+            self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(&hyperslab))?;
+        self.read_strings_from_raw(&raw, &datatype)
     }
 
     /// Interpret this dataset as an array of HDF5 object references
@@ -8135,6 +8320,14 @@ the same commit to replace it",
     }
 
     fn read_raw_selection(&self, request: RegionRequest<'_>) -> Result<Vec<u8>, Error> {
+        let (raw, _datatype) = self.read_raw_selection_with_datatype(request)?;
+        Ok(raw)
+    }
+
+    fn read_raw_selection_with_datatype(
+        &self,
+        request: RegionRequest<'_>,
+    ) -> Result<(Vec<u8>, Datatype), Error> {
         let datatype = self.datatype()?;
         let dataspace = self.dataspace()?;
         let layout = self.read_layout()?;
@@ -8154,9 +8347,10 @@ the same commit to replace it",
             self.file.widths.offsets,
         )?;
         let region = request.parse(spec)?;
-        Ok(self
+        let raw = self
             .file
-            .read_dataset_region(&region, &self.chunk_cache, CachePass::LRU)?)
+            .read_dataset_region(&region, &self.chunk_cache, CachePass::LRU)?;
+        Ok((raw, datatype))
     }
 
     fn read_strings_from_raw(&self, raw: &[u8], datatype: &Datatype) -> Result<Vec<String>, Error> {

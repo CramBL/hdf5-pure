@@ -200,8 +200,8 @@ fn damaged_datatype_size_field_in_chunked_fixture_is_rejected(
         let expected_chunk_bytes = usize::try_from(chunk_elements * damaged_element_size).unwrap();
         for result in [
             dataset.read_raw(),
-            dataset.read_raw_region(&[0], &[region_count]),
-            dataset.read_raw_rows(0, region_count),
+            dataset.read_raw_region((0..region_count,)),
+            dataset.read_raw_rows(0..region_count),
         ] {
             let Err(Error::Format(FormatError::DataSizeMismatch { expected, actual })) = result
             else {
@@ -231,8 +231,8 @@ fn damaged_datatype_size_field_in_chunked_fixture_is_rejected(
             "isize"
         };
         for result in [
-            dataset.read_raw_region(&[0], &[region_count]),
-            dataset.read_raw_rows(0, region_count),
+            dataset.read_raw_region((0..region_count,)),
+            dataset.read_raw_rows(0..region_count),
         ] {
             let Err(Error::Format(FormatError::ValueTooLargeForPlatform { value, target })) =
                 result

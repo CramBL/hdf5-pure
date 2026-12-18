@@ -120,7 +120,7 @@ fn every_read_path_refuses_external_data_storage() {
     let d = f.dataset("d").unwrap();
     refusal("read_raw", d.read_raw().unwrap_err());
     refusal("read_i32", d.read_i32().unwrap_err());
-    refusal("read_raw_rows", d.read_raw_rows(0, 4).unwrap_err());
+    refusal("read_raw_rows", d.read_raw_rows(0..4).unwrap_err());
     drop(f);
 
     // The streaming reader uses a different backend.

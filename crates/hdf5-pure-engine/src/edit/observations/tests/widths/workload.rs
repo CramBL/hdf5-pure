@@ -176,7 +176,7 @@ pub(super) fn run(
         let eoa = file.file_size();
         assert!(eoa.saturating_sub(before_eoa) <= write_bytes);
 
-        let control = file.dataset("d").unwrap().read_raw_rows(0, 16).unwrap();
+        let control = file.dataset("d").unwrap().read_raw_rows(0..16).unwrap();
         assert_eq!(control, [0; 64]);
         assert!(reads.load(Ordering::Relaxed) - read_bytes >= 64);
 

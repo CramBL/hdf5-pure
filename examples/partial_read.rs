@@ -1,12 +1,18 @@
-//! Reading a leading-dimension **row window** of a dataset instead of the whole
-//! thing — [`Dataset::read_raw_rows`] and the typed `read_*_rows` helpers.
+//! Reading a leading-dimension row window of a dataset with the clamping
+//! `Dataset::read_f64_rows` helper.
 //!
-//! A window `[start, start + count)` reads only the storage it overlaps: a single
-//! bounded sub-read for compact/contiguous layouts, and just the chunks whose
-//! first-dimension span overlaps the window for chunked layouts. Peak memory
-//! scales with the window (plus one chunk), not the dataset — so a large dataset
-//! can be streamed a fixed number of rows at a time. A window is byte-for-byte
-//! the whole-dataset read sliced to that row range.
+//! A windowed read fetches only the storage the window overlaps: a single
+//! bounded sub-read for compact or contiguous layouts, and only the chunks
+//! whose first-dimension span overlaps the window for chunked layouts. Peak memory scales with the
+//! window (plus one chunk), so a large dataset can be streamed a fixed number
+//! of rows at a time. A window matches the whole-dataset read sliced to the
+//! same rows.
+//!
+//! The monomorphic numeric `read_*_rows(start, count)` helpers clamp
+//! `[start, start + count)` to the leading dimension. The range-based
+//! `Dataset::read_rows`, `Dataset::read_raw_rows`, and
+//! `Dataset::read_string_rows` methods accept any `RangeBounds<u64>` and check
+//! bounds strictly without clamping.
 //!
 //! Run with:
 //!
@@ -43,8 +49,10 @@ fn main() {
 
     // ---- Stream the whole dataset a window at a time ---------------------
     // Only the chunks each window overlaps are decoded, so peak memory stays at
-    // one window plus a chunk regardless of how large the dataset is. The final
-    // window is clamped to the dataset, so it needs no special-casing.
+    // one window plus a chunk regardless of how large the dataset is.
+    // `read_f64_rows` clamps the final window to the leading dimension, whereas
+    // `read_rows`, `read_raw_rows`, and `read_string_rows` require in-bounds
+    // ranges.
     let n0 = ds.shape().unwrap()[0];
     let step = 128u64;
     let mut total = 0usize;

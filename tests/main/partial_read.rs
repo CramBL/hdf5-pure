@@ -1,6 +1,7 @@
 //! Dataset region and row-window reads across layouts and reader backends.
 
 use core::num::NonZeroU32;
+use core::ops::{Bound, Range, RangeFull};
 use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -8,15 +9,21 @@ use std::sync::Mutex;
 use hdf5_pure::CharacterSet;
 use hdf5_pure::Datatype;
 use hdf5_pure::DeflateLevel;
+use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
+use hdf5_pure::FixedAscii;
 use hdf5_pure::FormatError;
+use hdf5_pure::H5Element;
+use hdf5_pure::Hyperslab;
 use hdf5_pure::OffsetWidth;
 use hdf5_pure::ReadSeekSource;
 use hdf5_pure::Source;
 use hdf5_pure::StringPadding;
 use hdf5_pure::StringType;
 use hdf5_pure::UserblockSize;
+use hdf5_pure::VariableLengthStringType;
+use hdf5_pure::VariableLengthType;
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
 use test_util::data_layout;
@@ -26,7 +33,7 @@ use test_util::image::Image;
 use test_util::link_message::HardLink;
 use test_util::object_header::Message;
 use test_util::object_header::MessageType;
-use test_util::object_header::v2::Header;
+use test_util::object_header::v2::{Header, HeaderFlags};
 use test_util::superblock::v2::Superblock;
 use test_util::widths::Widths;
 
@@ -267,9 +274,21 @@ fn fixed_length_strings_window() {
     for file in [&buffered, &streaming] {
         let ds = file.dataset("fixed").unwrap();
         let full = ds.read_string().unwrap();
-        assert_eq!(ds.read_string_rows(0, 4).unwrap(), full);
-        assert_eq!(ds.read_string_rows(1, 2).unwrap(), &full[1..3]);
-        assert_eq!(ds.read_string_rows(3, 5).unwrap(), &full[3..4]);
+        assert_eq!(ds.read_string_rows(0..4).unwrap(), full);
+        assert_eq!(ds.read_string_rows(1..3).unwrap(), &full[1..3]);
+        assert_eq!(ds.read_string_rows(3..).unwrap(), &full[3..4]);
+        let Err(Error::Format(error)) = ds.read_string_rows(3..8) else {
+            panic!("expected out-of-bounds format error");
+        };
+        assert_eq!(
+            error,
+            FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 3,
+                count: 5,
+                extent: 4,
+            }
+        );
     }
 }
 
@@ -285,10 +304,22 @@ fn vlen_strings_window() {
     for file in [&buffered, &streaming] {
         let ds = file.dataset("labels").unwrap();
         let full = ds.read_string().unwrap();
-        assert_eq!(ds.read_string_rows(0, 5).unwrap(), full);
-        assert_eq!(ds.read_string_rows(1, 2).unwrap(), &full[1..3]);
-        assert_eq!(ds.read_string_rows(4, 10).unwrap(), &full[4..5]);
-        assert_eq!(ds.read_string_rows(5, 3).unwrap(), Vec::<String>::new());
+        assert_eq!(ds.read_string_rows(0..5).unwrap(), full);
+        assert_eq!(ds.read_string_rows(1..3).unwrap(), &full[1..3]);
+        assert_eq!(ds.read_string_rows(4..).unwrap(), &full[4..5]);
+        assert_eq!(ds.read_string_rows(5..5).unwrap(), Vec::<String>::new());
+        let Err(Error::Format(error)) = ds.read_string_rows(5..8) else {
+            panic!("expected out-of-bounds format error");
+        };
+        assert_eq!(
+            error,
+            FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 5,
+                count: 3,
+                extent: 5,
+            }
+        );
     }
 }
 
@@ -308,19 +339,17 @@ fn vlen_strings_multidim_window_slices_by_row() {
         assert_eq!(all.len(), 6);
 
         // Each row is the pair of inner-dimension elements, not a single string.
-        assert_eq!(ds.read_string_rows(0, 1).unwrap(), vec!["a", "bb"]);
-        assert_eq!(ds.read_string_rows(1, 1).unwrap(), vec!["ccc", "dddd"]);
-        assert_eq!(ds.read_string_rows(2, 1).unwrap(), vec!["e", "ff"]);
+        assert_eq!(ds.read_string_rows(0..1).unwrap(), vec!["a", "bb"]);
+        assert_eq!(ds.read_string_rows(1..2).unwrap(), vec!["ccc", "dddd"]);
+        assert_eq!(ds.read_string_rows(2..3).unwrap(), vec!["e", "ff"]);
         assert_eq!(
-            ds.read_string_rows(1, 2).unwrap(),
+            ds.read_string_rows(1..3).unwrap(),
             vec!["ccc", "dddd", "e", "ff"]
         );
 
-        // Full-range and over-long windows return every element.
-        assert_eq!(ds.read_string_rows(0, 3).unwrap(), all);
-        assert_eq!(ds.read_string_rows(0, 99).unwrap(), all);
-        // A window starting past the last row is empty.
-        assert!(ds.read_string_rows(3, 1).unwrap().is_empty());
+        assert_eq!(ds.read_string_rows(0..3).unwrap(), all);
+        assert_eq!(ds.read_string_rows(..).unwrap(), all);
+        assert!(ds.read_string_rows(3..3).unwrap().is_empty());
 
         // Lockstep with the raw path: the string count of a window equals the
         // number of elements `read_raw_rows` reads for the same window.
@@ -331,8 +360,8 @@ fn vlen_strings_multidim_window_slices_by_row() {
             .unwrap()
             .get() as usize;
         for (start, count) in [(0u64, 1u64), (1, 1), (2, 1), (0, 2), (1, 2), (0, 3)] {
-            let n_strings = ds.read_string_rows(start, count).unwrap().len();
-            let n_raw_elems = ds.read_raw_rows(start, count).unwrap().len() / elem;
+            let n_strings = ds.read_string_rows(start..start + count).unwrap().len();
+            let n_raw_elems = ds.read_raw_rows(start..start + count).unwrap().len() / elem;
             assert_eq!(n_strings, n_raw_elems, "window ({start}, {count})");
         }
     }
@@ -386,11 +415,12 @@ fn read_raw_rows_matches_read_raw() {
         let ds = file.dataset("r").unwrap();
         let full = ds.read_raw().unwrap();
         let elem = 8; // f64
-        for (start, count) in [(0u64, 500u64), (150, 200), (99, 3), (450, 100)] {
+        for (start, end) in [(0u64, 500u64), (150, 350), (99, 102), (450, 500)] {
             let s = start as usize * elem;
-            let e = (start + count).min(500) as usize * elem;
-            assert_eq!(ds.read_raw_rows(start, count).unwrap(), &full[s..e]);
+            let e = end as usize * elem;
+            assert_eq!(ds.read_raw_rows(start..end).unwrap(), &full[s..e]);
         }
+        assert_eq!(ds.read_raw_rows(450..).unwrap(), &full[450 * elem..]);
     }
 }
 
@@ -413,14 +443,15 @@ fn full_range_window_delegates_to_whole_read() {
     for file in [&buffered, &streaming] {
         let ds = file.dataset("t").unwrap();
         let full = ds.read_raw().unwrap();
-        assert_eq!(ds.read_raw_rows(0, 20).unwrap(), full); // exact full range
-        assert_eq!(ds.read_raw_rows(0, 21).unwrap(), full); // over-long clamps to full range
+        assert_eq!(ds.read_raw_rows(0..20).unwrap(), full);
+        assert_eq!(ds.read_raw_rows(..).unwrap(), full);
         assert_eq!(ds.read_f64_rows(0, 20).unwrap(), data);
+        assert_eq!(ds.read_f64_rows(0, 21).unwrap(), data);
 
         let ds = file.dataset("labels").unwrap();
         let full = ds.read_string().unwrap();
-        assert_eq!(ds.read_string_rows(0, 5).unwrap(), full);
-        assert_eq!(ds.read_string_rows(0, 99).unwrap(), full);
+        assert_eq!(ds.read_string_rows(0..5).unwrap(), full);
+        assert_eq!(ds.read_string_rows(..).unwrap(), full);
     }
 }
 
@@ -653,7 +684,7 @@ fn empty_row_windows_accept_large_extents(
     let dataset = file.dataset("d").unwrap();
     assert_eq!(dataset.shape().unwrap(), shape);
     assert_eq!(
-        dataset.read_raw_rows(start, count).unwrap(),
+        dataset.read_raw_rows(start..start + count).unwrap(),
         Vec::<u8>::new()
     );
     if shape.contains(&0) {
@@ -675,7 +706,7 @@ fn zero_row_windows_return_empty_vectors_for_large_rows(#[values(false, true)] s
     }
     .unwrap();
     assert_eq!(
-        file.dataset("d").unwrap().read_raw_rows(1, 0).unwrap(),
+        file.dataset("d").unwrap().read_raw_rows(1..1).unwrap(),
         Vec::<u8>::new(),
     );
 }
@@ -696,7 +727,7 @@ fn nonempty_row_windows_report_the_materialized_byte_length(
         File::from_bytes(std::fs::read(&path).unwrap())
     }
     .unwrap();
-    let err = file.dataset("d").unwrap().read_raw_rows(1, 1).unwrap_err();
+    let err = file.dataset("d").unwrap().read_raw_rows(1..2).unwrap_err();
     let hdf5_pure::Error::Format(err) = err else {
         panic!("expected format error, got {err:?}");
     };
@@ -725,8 +756,12 @@ fn empty_row_file(shape: &[u64], layout: &str) -> Vec<u8> {
         shape,
         None,
     );
+    let mut header = Header::new();
+    if shape.len() > 24 {
+        header = header.flags(TWO_BYTE_CHUNK_SIZE);
+    }
     let dataset = image.append(
-        &Header::new()
+        &header
             .messages([
                 Message::new(MessageType::DATASPACE, &shape),
                 Message::new(MessageType::DATATYPE, &datatype::f64_le()),
@@ -829,7 +864,9 @@ fn numeric_region_methods_read_selected_columns(
         [7, 8, 9, 13, 14, 15]
     );
     assert_eq!(
-        dataset.read_raw_region(start, count).unwrap(),
+        dataset
+            .read_raw_region(Hyperslab::starting_at(start).with_count(count))
+            .unwrap(),
         [7i32, 8, 9, 13, 14, 15]
             .into_iter()
             .flat_map(i32::to_le_bytes)
@@ -865,7 +902,7 @@ fn string_regions_read_selected_columns(
     assert_eq!(
         file.dataset("labels")
             .unwrap()
-            .read_string_region(&[0, 1], &[2, 2])
+            .read_string_region([0..2, 1..3])
             .unwrap(),
         ["one", "two", "four", "five"]
     );
@@ -891,7 +928,9 @@ fn region_requests_return_exact_rank_and_bounds_errors(
         .unwrap()
         .dataset("matrix")
         .unwrap();
-    let error = dataset.read_raw_region(start, count).unwrap_err();
+    let error = dataset
+        .read_raw_region(Hyperslab::starting_at(start).with_count(count))
+        .unwrap_err();
     let hdf5_pure::Error::Format(error) = error else {
         panic!("expected format error, got {error:?}")
     };
@@ -922,7 +961,9 @@ fn empty_regions_read_no_payload(
     let dataset = file.dataset("matrix").unwrap();
     reads.lock().unwrap().clear();
     assert_eq!(
-        dataset.read_raw_region(start, count).unwrap(),
+        dataset
+            .read_raw_region(Hyperslab::starting_at(start).with_count(count))
+            .unwrap(),
         Vec::<u8>::new()
     );
     assert!(reads.lock().unwrap().is_empty());
@@ -1035,7 +1076,7 @@ fn empty_regions_preserve_file_width_coordinates(
     assert_eq!(
         file.dataset("d")
             .unwrap()
-            .read_raw_region(start, count)
+            .read_raw_region(Hyperslab::starting_at(start).with_count(count))
             .unwrap(),
         Vec::<u8>::new()
     );
@@ -1061,7 +1102,7 @@ fn zero_count_regions_preserve_large_nonempty_extents() {
     assert_eq!(
         file.dataset("d")
             .unwrap()
-            .read_raw_region(&[1, 4_294_967_295], &[0, 1])
+            .read_raw_region(Hyperslab::starting_at(&[1, 4_294_967_295]).with_count(&[0, 1]))
             .unwrap(),
         Vec::<u8>::new()
     );
@@ -1077,7 +1118,7 @@ fn oversized_region_buffers_return_a_platform_error(#[case] rows: u64) {
     let error = file
         .dataset("d")
         .unwrap()
-        .read_raw_region(&[0, 0], &[rows, columns])
+        .read_raw_region([0..rows, 0..columns])
         .unwrap_err();
     let hdf5_pure::Error::Format(error) = error else {
         panic!("expected format error, got {error:?}")
@@ -1091,5 +1132,913 @@ fn oversized_region_buffers_return_a_platform_error(#[case] rows: u64) {
     );
 }
 
+#[rstest]
+#[case::compact(LayoutKind::Compact)]
+#[case::contiguous(LayoutKind::Contiguous)]
+#[case::chunked(LayoutKind::Chunked)]
+#[case::unallocated_fill(LayoutKind::UnallocatedFill)]
+fn generic_read_region_and_read_rows_cover_numeric_byte_array_and_fixed_ascii_layouts(
+    #[case] layout: LayoutKind,
+    #[values(false, true)] streaming: bool,
+) {
+    let numeric: Vec<i32> = (0..12).collect();
+    let bytes: Vec<[u8; 3]> = (0..12u8).map(|i| [i, i + 10, i + 20]).collect();
+    let ascii: Vec<FixedAscii<4>> = (0..12u8)
+        .map(|i| FixedAscii::new(format!("k{i:02}")).unwrap())
+        .collect();
+    let strings = [
+        "s00", "s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11",
+    ];
+    let fill_i32 = 42i32;
+    let fill_bytes = [9u8, 8, 7];
+    let fill_ascii = FixedAscii::<4>::new("nil").unwrap();
+
+    let (file, _dir) = match layout {
+        LayoutKind::Compact => {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("compact.h5");
+            let num_raw: Vec<u8> = numeric.iter().flat_map(|v| v.to_le_bytes()).collect();
+            let bin_raw: Vec<u8> = bytes.iter().flat_map(|v| *v).collect();
+            let asc_raw: Vec<u8> = ascii.iter().flat_map(|v| *v.as_bytes()).collect();
+            let str_raw: Vec<u8> = strings
+                .iter()
+                .flat_map(|s| {
+                    let mut slot = [0u8; 4];
+                    slot[..s.len()].copy_from_slice(s.as_bytes());
+                    slot
+                })
+                .collect();
+            let compact_bytes = compact_datasets_file(&[
+                ("num", Datatype::i32(), &[3, 4], &num_raw),
+                (
+                    "bin",
+                    <[u8; 3] as H5Element>::datatype().unwrap(),
+                    &[3, 4],
+                    &bin_raw,
+                ),
+                (
+                    "asc",
+                    <FixedAscii<4> as H5Element>::datatype().unwrap(),
+                    &[3, 4],
+                    &asc_raw,
+                ),
+                (
+                    "fixed_str",
+                    Datatype::String(StringType::new(
+                        const { NonZeroU32::new(4).unwrap() },
+                        StringPadding::NullPad,
+                        CharacterSet::Utf8,
+                    )),
+                    &[3, 4],
+                    &str_raw,
+                ),
+            ]);
+            std::fs::write(&path, &compact_bytes).unwrap();
+            let file = if streaming {
+                File::open(&path).unwrap()
+            } else {
+                File::from_bytes(compact_bytes).unwrap()
+            };
+            (file, dir)
+        }
+        LayoutKind::Contiguous => {
+            let (buffered, streamed, dir) = on_both_backends(|builder| {
+                builder
+                    .create_dataset("num")
+                    .with_data(&numeric)
+                    .with_shape(&[3, 4]);
+                builder
+                    .create_dataset("bin")
+                    .with_data(&bytes)
+                    .with_shape(&[3, 4]);
+                builder
+                    .create_dataset("asc")
+                    .with_data(&ascii)
+                    .with_shape(&[3, 4]);
+                builder
+                    .create_dataset("fixed_str")
+                    .with_strings(&strings)
+                    .unwrap()
+                    .with_shape(&[3, 4]);
+                builder
+                    .create_dataset("vlen_str")
+                    .with_vlen_strings(&strings)
+                    .with_shape(&[3, 4]);
+            });
+            (if streaming { streamed } else { buffered }, dir)
+        }
+        LayoutKind::Chunked => {
+            let (buffered, streamed, dir) = on_both_backends(|builder| {
+                builder
+                    .create_dataset("num")
+                    .with_data(&numeric)
+                    .with_shape(&[3, 4])
+                    .with_chunks(&[2, 2])
+                    .with_deflate(DeflateLevel::Four);
+                builder
+                    .create_dataset("bin")
+                    .with_data(&bytes)
+                    .with_shape(&[3, 4])
+                    .with_chunks(&[2, 2]);
+                builder
+                    .create_dataset("asc")
+                    .with_data(&ascii)
+                    .with_shape(&[3, 4])
+                    .with_chunks(&[2, 2]);
+                builder
+                    .create_dataset("fixed_str")
+                    .with_strings(&strings)
+                    .unwrap()
+                    .with_shape(&[3, 4])
+                    .with_chunks(&[2, 2]);
+                builder
+                    .create_dataset("vlen_str")
+                    .with_vlen_strings(&strings)
+                    .with_shape(&[3, 4])
+                    .with_chunks(&[2, 2]);
+            });
+            (if streaming { streamed } else { buffered }, dir)
+        }
+        LayoutKind::UnallocatedFill => {
+            let (buffered, streamed, dir) = on_both_backends(|builder| {
+                builder
+                    .create_dataset("num")
+                    .with_unallocated_storage_for::<i32>(&[3, 4])
+                    .with_fill_value(fill_i32);
+                builder
+                    .create_dataset("bin")
+                    .with_unallocated_storage_for::<[u8; 3]>(&[3, 4])
+                    .with_fill_value(fill_bytes);
+                builder
+                    .create_dataset("asc")
+                    .with_unallocated_storage_for::<FixedAscii<4>>(&[3, 4])
+                    .with_fill_value(fill_ascii);
+                builder
+                    .create_dataset("fixed_str")
+                    .with_unallocated_storage_for::<FixedAscii<4>>(&[3, 4])
+                    .with_fill_value(FixedAscii::<4>::new("zzz").unwrap());
+                builder.create_dataset("vlen_str").with_unallocated_storage(
+                    Datatype::VariableLength(VariableLengthType::String(
+                        VariableLengthStringType::new(
+                            StringPadding::NullTerminate,
+                            CharacterSet::Utf8,
+                        ),
+                    )),
+                    &[3, 4],
+                );
+            });
+            (if streaming { streamed } else { buffered }, dir)
+        }
+    };
+    let expected_num_sub = if layout == LayoutKind::UnallocatedFill {
+        vec![fill_i32; 4]
+    } else {
+        vec![5, 6, 9, 10]
+    };
+    let expected_num_rows = if layout == LayoutKind::UnallocatedFill {
+        vec![fill_i32; 8]
+    } else {
+        vec![4, 5, 6, 7, 8, 9, 10, 11]
+    };
+    let expected_bin_sub = if layout == LayoutKind::UnallocatedFill {
+        vec![fill_bytes; 4]
+    } else {
+        vec![bytes[5], bytes[6], bytes[9], bytes[10]]
+    };
+    let expected_asc_sub = if layout == LayoutKind::UnallocatedFill {
+        vec![fill_ascii; 4]
+    } else {
+        vec![ascii[5], ascii[6], ascii[9], ascii[10]]
+    };
+    let expected_fixed_str_sub: Vec<String> = if layout == LayoutKind::UnallocatedFill {
+        vec!["zzz".into(); 4]
+    } else {
+        [strings[5], strings[6], strings[9], strings[10]]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    };
+    let expected_vlen_str_sub: Vec<String> = if layout == LayoutKind::UnallocatedFill {
+        vec![String::new(); 4]
+    } else {
+        [strings[5], strings[6], strings[9], strings[10]]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    };
+
+    let num = file.dataset("num").unwrap();
+    let slab = Hyperslab::new([1..3, 1..3]);
+    assert_eq!(num.read_region::<i32>(slab).unwrap(), expected_num_sub);
+    assert_eq!(
+        num.read_region::<f64>(slab).unwrap(),
+        expected_num_sub
+            .iter()
+            .map(|&v| f64::from(v))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        num.read_region::<f32>((1..=2, 1..3)).unwrap(),
+        expected_num_sub
+            .iter()
+            .map(|&v| v as f32)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        num.read_region::<i8>((1.., 1..=2)).unwrap(),
+        expected_num_sub
+            .iter()
+            .map(|&v| v as i8)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        num.read_region::<i16>([1..=2, 1..=2]).unwrap(),
+        expected_num_sub
+            .iter()
+            .map(|&v| v as i16)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        num.read_region::<i64>(Hyperslab::starting_at(&[1, 1]).with_count(&[2, 2]))
+            .unwrap(),
+        expected_num_sub
+            .iter()
+            .map(|&v| i64::from(v))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        num.read_region::<u8>([1..3, 1..3]).unwrap(),
+        expected_num_sub
+            .iter()
+            .map(|&v| v as u8)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        num.read_region::<u16>([1..3, 1..3]).unwrap(),
+        expected_num_sub
+            .iter()
+            .map(|&v| v as u16)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        num.read_region::<u32>([1..3, 1..3]).unwrap(),
+        expected_num_sub
+            .iter()
+            .map(|&v| v as u32)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        num.read_region::<u64>([1..3, 1..3]).unwrap(),
+        expected_num_sub
+            .iter()
+            .map(|&v| v as u64)
+            .collect::<Vec<_>>()
+    );
+
+    assert_eq!(
+        num.read_region::<i32>((1.., ..)).unwrap(),
+        expected_num_rows
+    );
+    assert_eq!(
+        num.read_region::<i32>(Hyperslab::starting_at(&[1, 0]))
+            .unwrap(),
+        expected_num_rows
+    );
+    assert_eq!(num.read_rows::<i32>(1..).unwrap(), expected_num_rows);
+    assert_eq!(num.read_rows::<i32>(1..3).unwrap(), expected_num_rows);
+    assert_eq!(num.read_rows::<i32>(1..=2).unwrap(), expected_num_rows);
+    assert_eq!(
+        num.read_rows::<i32>(..).unwrap(),
+        num.read::<i32>().unwrap()
+    );
+    assert_eq!(
+        num.read_rows::<i32>(..2).unwrap(),
+        num.read::<i32>().unwrap()[..8]
+    );
+    assert_eq!(
+        num.read_rows::<i32>(..=1).unwrap(),
+        num.read::<i32>().unwrap()[..8]
+    );
+    assert_eq!(
+        num.read_region::<i32>([.., ..]).unwrap(),
+        num.read::<i32>().unwrap()
+    );
+    assert_eq!(
+        num.read_raw_region(slab).unwrap(),
+        expected_num_sub
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        num.read_raw_rows(1..).unwrap(),
+        expected_num_rows
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>()
+    );
+
+    let bin = file.dataset("bin").unwrap();
+    assert_eq!(bin.read_region::<[u8; 3]>(slab).unwrap(), expected_bin_sub);
+    assert_eq!(
+        bin.read_rows::<[u8; 3]>(1..=2).unwrap(),
+        bin.read::<[u8; 3]>().unwrap()[4..12]
+    );
+
+    let asc = file.dataset("asc").unwrap();
+    assert_eq!(
+        asc.read_region::<FixedAscii<4>>(slab).unwrap(),
+        expected_asc_sub
+    );
+    assert_eq!(
+        asc.read_rows::<FixedAscii<4>>(1..).unwrap(),
+        asc.read::<FixedAscii<4>>().unwrap()[4..12]
+    );
+
+    let fixed_str = file.dataset("fixed_str").unwrap();
+    assert_eq!(
+        fixed_str.read_string_region(slab).unwrap(),
+        expected_fixed_str_sub
+    );
+    assert_eq!(
+        fixed_str.read_string_rows(1..3).unwrap(),
+        fixed_str.read_string().unwrap()[4..12]
+    );
+
+    if layout != LayoutKind::Compact {
+        let vlen_str = file.dataset("vlen_str").unwrap();
+        assert_eq!(
+            vlen_str.read_string_region(slab).unwrap(),
+            expected_vlen_str_sub
+        );
+        assert_eq!(
+            vlen_str.read_string_rows(1..3).unwrap(),
+            vlen_str.read_string().unwrap()[4..12]
+        );
+    }
+}
+
+#[test]
+fn empty_generic_region_and_row_reads_check_datatype_compatibility() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("ints")
+        .with_data(&[1i32, 2, 3, 4])
+        .with_shape(&[2, 2]);
+    builder
+        .create_dataset("bytes")
+        .with_data(&[[1u8, 2, 3], [4, 5, 6]])
+        .with_shape(&[2, 1]);
+    builder
+        .create_dataset("ascii")
+        .with_data(&[
+            FixedAscii::<4>::new("ab").unwrap(),
+            FixedAscii::<4>::new("cd").unwrap(),
+        ])
+        .with_shape(&[2, 1]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+
+    let ints = file.dataset("ints").unwrap();
+    assert_eq!(
+        ints.read_region::<i32>([0..0, 0..2]).unwrap(),
+        Vec::<i32>::new()
+    );
+    assert_eq!(ints.read_rows::<f64>(2..2).unwrap(), Vec::<f64>::new());
+    let Error::Format(ints_as_bytes) = ints.read_region::<[u8; 4]>([0..0, 0..2]).unwrap_err()
+    else {
+        panic!("expected TypeMismatch for reading i32 as [u8; 4]");
+    };
+    assert_eq!(
+        ints_as_bytes,
+        FormatError::TypeMismatch {
+            expected: "one-dimensional array of full-width unsigned bytes with matching width",
+            actual: "FixedPoint",
+        }
+    );
+    let Error::Format(ints_as_ascii) = ints.read_rows::<FixedAscii<4>>(0..0).unwrap_err() else {
+        panic!("expected TypeMismatch for reading i32 as FixedAscii<4>");
+    };
+    assert_eq!(
+        ints_as_ascii,
+        FormatError::TypeMismatch {
+            expected: "null-padded ASCII string with matching width",
+            actual: "FixedPoint",
+        }
+    );
+
+    let bytes = file.dataset("bytes").unwrap();
+    assert_eq!(
+        bytes.read_region::<[u8; 3]>([0..0, 0..1]).unwrap(),
+        Vec::<[u8; 3]>::new()
+    );
+    let Error::Format(bytes_wrong_width) = bytes.read_region::<[u8; 4]>([0..0, 0..1]).unwrap_err()
+    else {
+        panic!("expected TypeMismatch for reading [u8; 3] as [u8; 4]");
+    };
+    assert_eq!(
+        bytes_wrong_width,
+        FormatError::TypeMismatch {
+            expected: "one-dimensional array of full-width unsigned bytes with matching width",
+            actual: "Array",
+        }
+    );
+    let Error::Format(bytes_as_u8) = bytes.read_rows::<u8>(0..0).unwrap_err() else {
+        panic!("expected TypeMismatch for reading [u8; 3] as u8");
+    };
+    assert_eq!(
+        bytes_as_u8,
+        FormatError::TypeMismatch {
+            expected: "numeric",
+            actual: "Array",
+        }
+    );
+
+    let ascii = file.dataset("ascii").unwrap();
+    assert_eq!(
+        ascii.read_rows::<FixedAscii<4>>(0..0).unwrap(),
+        Vec::<FixedAscii<4>>::new()
+    );
+    let Error::Format(ascii_wrong_width) = ascii
+        .read_region::<FixedAscii<5>>([0..0, 0..1])
+        .unwrap_err()
+    else {
+        panic!("expected TypeMismatch for reading FixedAscii<4> as FixedAscii<5>");
+    };
+    assert_eq!(
+        ascii_wrong_width,
+        FormatError::TypeMismatch {
+            expected: "null-padded ASCII string with matching width",
+            actual: "String",
+        }
+    );
+    let Error::Format(ascii_as_i32) = ascii.read_rows::<i32>(0..0).unwrap_err() else {
+        panic!("expected TypeMismatch for reading FixedAscii<4> as i32");
+    };
+    assert_eq!(
+        ascii_as_i32,
+        FormatError::TypeMismatch {
+            expected: "numeric",
+            actual: "String",
+        }
+    );
+}
+
+#[expect(
+    clippy::reversed_empty_ranges,
+    reason = "constructs inverted ranges to verify rejection"
+)]
+#[test]
+fn read_region_and_read_rows_reject_invalid_ranges_without_clamping() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("matrix")
+        .with_data(&(0..30i32).collect::<Vec<_>>())
+        .with_shape(&[5, 6]);
+    builder
+        .create_dataset("labels")
+        .with_vlen_strings(&vec!["x"; 30])
+        .with_shape(&[5, 6]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let matrix = file.dataset("matrix").unwrap();
+    let labels = file.dataset("labels").unwrap();
+
+    let region_cases: Vec<(Hyperslab, FormatError)> = vec![
+        (
+            Hyperslab::new((0..1,)),
+            FormatError::RegionRankMismatch {
+                rank: 2,
+                start: 1,
+                count: 1,
+            },
+        ),
+        (
+            Hyperslab::starting_at(&[0]).with_count(&[1, 1]),
+            FormatError::RegionRankMismatch {
+                rank: 2,
+                start: 1,
+                count: 2,
+            },
+        ),
+        (
+            Hyperslab::starting_at(&[0; 33]),
+            FormatError::RegionRankMismatch {
+                rank: 2,
+                start: 33,
+                count: 33,
+            },
+        ),
+        (
+            Hyperslab::from(core::array::from_fn::<_, 33, _>(|_| 0..1)),
+            FormatError::RegionRankMismatch {
+                rank: 2,
+                start: 33,
+                count: 33,
+            },
+        ),
+        (
+            Hyperslab::new([6..6, 0..1]),
+            FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 6,
+                count: 0,
+                extent: 5,
+            },
+        ),
+        (
+            Hyperslab::new((0..5, 0..=6)),
+            FormatError::RegionOutOfBounds {
+                dimension: 1,
+                start: 0,
+                count: 7,
+                extent: 6,
+            },
+        ),
+        (
+            Hyperslab::new((6.., ..)),
+            FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 6,
+                count: 0,
+                extent: 5,
+            },
+        ),
+        (
+            Hyperslab::new((u64::MAX.., ..)),
+            FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: u64::MAX,
+                count: 0,
+                extent: 5,
+            },
+        ),
+        (
+            Hyperslab::new([5..3, 0..1]),
+            FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Included(5),
+                end: Bound::Excluded(3),
+            },
+        ),
+        (
+            Hyperslab::new((0..2, 5..=4)),
+            FormatError::InvalidRegionRange {
+                dimension: 1,
+                start: Bound::Included(5),
+                end: Bound::Included(4),
+            },
+        ),
+        (
+            Hyperslab::new((..=u64::MAX, ..)),
+            FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Unbounded,
+                end: Bound::Included(u64::MAX),
+            },
+        ),
+        (
+            Hyperslab::new((u64::MAX..=u64::MAX, ..)),
+            FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Included(u64::MAX),
+                end: Bound::Included(u64::MAX),
+            },
+        ),
+    ];
+
+    for (slab, expected) in region_cases {
+        let Error::Format(actual) = matrix.read_region::<i32>(slab).unwrap_err() else {
+            panic!("expected format error for read_region({slab:?})");
+        };
+        assert_eq!(actual, expected, "read_region({slab:?})");
+        let Error::Format(actual_raw) = matrix.read_raw_region(slab).unwrap_err() else {
+            panic!("expected format error for read_raw_region({slab:?})");
+        };
+        assert_eq!(actual_raw, expected, "read_raw_region({slab:?})");
+        let Error::Format(actual_str) = labels.read_string_region(slab).unwrap_err() else {
+            panic!("expected format error for read_string_region({slab:?})");
+        };
+        assert_eq!(actual_str, expected, "read_string_region({slab:?})");
+    }
+
+    let row_cases = [
+        (
+            (Bound::Included(0), Bound::Excluded(6)),
+            FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 0,
+                count: 6,
+                extent: 5,
+            },
+        ),
+        (
+            (Bound::Included(0), Bound::Included(5)),
+            FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 0,
+                count: 6,
+                extent: 5,
+            },
+        ),
+        (
+            (Bound::Included(6), Bound::Excluded(6)),
+            FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 6,
+                count: 0,
+                extent: 5,
+            },
+        ),
+        (
+            (Bound::Included(6), Bound::Unbounded),
+            FormatError::RegionOutOfBounds {
+                dimension: 0,
+                start: 6,
+                count: 0,
+                extent: 5,
+            },
+        ),
+        (
+            (Bound::Included(5), Bound::Excluded(3)),
+            FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Included(5),
+                end: Bound::Excluded(3),
+            },
+        ),
+        (
+            (Bound::Included(5), Bound::Included(4)),
+            FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Included(5),
+                end: Bound::Included(4),
+            },
+        ),
+        (
+            (Bound::Unbounded, Bound::Included(u64::MAX)),
+            FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Unbounded,
+                end: Bound::Included(u64::MAX),
+            },
+        ),
+        (
+            (Bound::Included(u64::MAX), Bound::Included(u64::MAX)),
+            FormatError::InvalidRegionRange {
+                dimension: 0,
+                start: Bound::Included(u64::MAX),
+                end: Bound::Included(u64::MAX),
+            },
+        ),
+    ];
+
+    for (range, expected) in row_cases {
+        let Error::Format(actual) = matrix.read_rows::<i32>(range).unwrap_err() else {
+            panic!("expected format error for read_rows({range:?})");
+        };
+        assert_eq!(actual, expected, "read_rows({range:?})");
+        let Error::Format(actual_raw) = matrix.read_raw_rows(range).unwrap_err() else {
+            panic!("expected format error for read_raw_rows({range:?})");
+        };
+        assert_eq!(actual_raw, expected, "read_raw_rows({range:?})");
+        let Error::Format(actual_str) = labels.read_string_rows(range).unwrap_err() else {
+            panic!("expected format error for read_string_rows({range:?})");
+        };
+        assert_eq!(actual_str, expected, "read_string_rows({range:?})");
+    }
+}
+
+#[test]
+fn read_region_and_read_rows_read_scalar_null_and_rank_32_and_reject_rank_33() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("scalar")
+        .with_data(&[42.5f64])
+        .with_shape(&[]);
+    let mut shape_32 = [1u64; 32];
+    shape_32[0] = 2;
+    shape_32[31] = 2;
+    builder
+        .create_dataset("rank32")
+        .with_data(&[10i32, 20, 30, 40])
+        .with_shape(&shape_32);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+
+    let scalar = file.dataset("scalar").unwrap();
+    let empty_ranges: [RangeFull; 0] = [];
+    assert_eq!(scalar.read_region::<f64>(empty_ranges).unwrap(), [42.5]);
+    assert_eq!(scalar.read_region::<f64>(()).unwrap(), [42.5]);
+    assert_eq!(
+        scalar
+            .read_region::<f64>(Hyperslab::starting_at(&[]))
+            .unwrap(),
+        [42.5]
+    );
+    assert_eq!(scalar.read_rows::<f64>(..).unwrap(), [42.5]);
+    assert_eq!(scalar.read_rows::<f64>(0..1).unwrap(), [42.5]);
+    assert_eq!(scalar.read_rows::<f64>(0..=0).unwrap(), [42.5]);
+    assert_eq!(scalar.read_rows::<f64>(1..1).unwrap(), Vec::<f64>::new());
+    let Error::Format(scalar_rank_err) = scalar.read_region::<f64>((0..1,)).unwrap_err() else {
+        panic!("expected format error");
+    };
+    assert_eq!(
+        scalar_rank_err,
+        FormatError::RegionRankMismatch {
+            rank: 0,
+            start: 1,
+            count: 1,
+        }
+    );
+    let Error::Format(scalar_row_err) = scalar.read_rows::<f64>(0..2).unwrap_err() else {
+        panic!("expected format error");
+    };
+    assert_eq!(
+        scalar_row_err,
+        FormatError::RegionOutOfBounds {
+            dimension: 0,
+            start: 0,
+            count: 2,
+            extent: 1,
+        }
+    );
+
+    let rank32 = file.dataset("rank32").unwrap();
+    let ranges_32: [Range<u64>; 32] = core::array::from_fn(|dimension| match dimension {
+        0 => 1..2,
+        31 => 1..2,
+        _ => 0..1,
+    });
+    assert_eq!(rank32.read_region::<i32>(ranges_32).unwrap(), [40]);
+    let mut start_32 = [0u64; 32];
+    start_32[0] = 1;
+    let mut count_32 = [1u64; 32];
+    count_32[31] = 2;
+    assert_eq!(
+        rank32
+            .read_region::<i32>(Hyperslab::starting_at(&start_32).with_count(&count_32))
+            .unwrap(),
+        [30, 40]
+    );
+
+    let null_file = File::from_bytes(null_dataspace_file()).unwrap();
+    let null_ds = null_file.dataset("d").unwrap();
+    assert_eq!(
+        null_ds.read_region::<f64>(empty_ranges).unwrap(),
+        Vec::<f64>::new()
+    );
+    assert_eq!(null_ds.read_region::<f64>(()).unwrap(), Vec::<f64>::new());
+    assert_eq!(null_ds.read_rows::<f64>(..).unwrap(), Vec::<f64>::new());
+    assert_eq!(null_ds.read_rows::<f64>(0..0).unwrap(), Vec::<f64>::new());
+    let Error::Format(null_row_err) = null_ds.read_rows::<f64>(0..1).unwrap_err() else {
+        panic!("expected format error");
+    };
+    assert_eq!(
+        null_row_err,
+        FormatError::RegionOutOfBounds {
+            dimension: 0,
+            start: 0,
+            count: 1,
+            extent: 0,
+        }
+    );
+
+    let rank33_file = File::from_bytes(empty_row_file(&[1u64; 33], "unallocated")).unwrap();
+    let rank33_ds = rank33_file.dataset("d").unwrap();
+    let Error::Format(rank33_err) = rank33_ds
+        .read_region::<f64>(Hyperslab::starting_at(&[0; 33]))
+        .unwrap_err()
+    else {
+        panic!("expected format error");
+    };
+    assert_eq!(
+        rank33_err,
+        FormatError::DatasetRankUnsupported {
+            rank: 33,
+            maximum: 32,
+        }
+    );
+}
+
+#[test]
+fn monomorphic_typed_row_readers_preserve_clamping() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_i32_data(&[1, 2, 3, 4, 5]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let ds = file.dataset("values").unwrap();
+
+    assert_eq!(ds.read_f64_rows(3, 10).unwrap(), [4.0, 5.0]);
+    assert_eq!(ds.read_f32_rows(3, 10).unwrap(), [4.0, 5.0]);
+    assert_eq!(ds.read_i8_rows(3, 10).unwrap(), [4, 5]);
+    assert_eq!(ds.read_i16_rows(3, 10).unwrap(), [4, 5]);
+    assert_eq!(ds.read_i32_rows(3, 10).unwrap(), [4, 5]);
+    assert_eq!(ds.read_i64_rows(3, 10).unwrap(), [4, 5]);
+    assert_eq!(ds.read_u8_rows(3, 10).unwrap(), [4, 5]);
+    assert_eq!(ds.read_u16_rows(3, 10).unwrap(), [4, 5]);
+    assert_eq!(ds.read_u32_rows(3, 10).unwrap(), [4, 5]);
+    assert_eq!(ds.read_u64_rows(3, 10).unwrap(), [4, 5]);
+    assert_eq!(ds.read_i32_rows(10, 5).unwrap(), Vec::<i32>::new());
+    assert_eq!(ds.read_i32_rows(0, u64::MAX).unwrap(), [1, 2, 3, 4, 5]);
+
+    let Error::Format(strict_err) = ds.read_rows::<i32>(3..13).unwrap_err() else {
+        panic!("expected format error");
+    };
+    assert_eq!(
+        strict_err,
+        FormatError::RegionOutOfBounds {
+            dimension: 0,
+            start: 3,
+            count: 10,
+            extent: 5,
+        }
+    );
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum LayoutKind {
+    Chunked,
+    Compact,
+    Contiguous,
+    UnallocatedFill,
+}
+
+fn compact_datasets_file(datasets: &[(&str, Datatype, &[u64], &[u8])]) -> Vec<u8> {
+    let mut image = Image::starting_with(&[0; 64]);
+    let mut links = Vec::with_capacity(datasets.len());
+    for &(name, ref datatype, shape, raw) in datasets {
+        let encoded_type = hdf5_pure_format::__private::serialize_datatype(datatype).unwrap();
+        let header = image.append(
+            &Header::new()
+                .messages([
+                    Message::new(
+                        MessageType::DATASPACE,
+                        &dataspace::v2(
+                            u8::try_from(shape.len()).unwrap(),
+                            dataspace::Flags::NONE,
+                            dataspace::Kind::SIMPLE,
+                            shape,
+                            None,
+                        ),
+                    ),
+                    Message::new(MessageType::DATATYPE, &encoded_type),
+                    Message::new(MessageType::DATA_LAYOUT, &data_layout::compact(raw)),
+                ])
+                .build(),
+        );
+        links.push(HardLink::new(name, header as u64).build(Widths::EIGHT));
+    }
+    let mut root_header = Header::new();
+    for link in &links {
+        root_header = root_header.message(Message::new(MessageType::LINK, link));
+    }
+    let root = image.append(&root_header.build());
+    image.place(
+        0,
+        &Superblock::new(Widths::EIGHT)
+            .root_header_address(root as u64)
+            .eof_address(image.as_bytes().len() as u64)
+            .build(),
+    );
+    image.build()
+}
+
+fn null_dataspace_file() -> Vec<u8> {
+    let mut image = Image::starting_with(&[0; 64]);
+    let dataset = image.append(
+        &Header::new()
+            .messages([
+                Message::new(
+                    MessageType::DATASPACE,
+                    &dataspace::v2(0, dataspace::Flags::NONE, dataspace::Kind::NULL, &[], None),
+                ),
+                Message::new(MessageType::DATATYPE, &datatype::f64_le()),
+                Message::new(
+                    MessageType::DATA_LAYOUT,
+                    &data_layout::contiguous(u64::MAX, 0),
+                ),
+            ])
+            .build(),
+    );
+    let root = image.append(
+        &Header::new()
+            .message(Message::new(
+                MessageType::LINK,
+                &HardLink::new("d", dataset as u64).build(Widths::EIGHT),
+            ))
+            .build(),
+    );
+    image.place(
+        0,
+        &Superblock::new(Widths::EIGHT)
+            .root_header_address(root as u64)
+            .eof_address(image.as_bytes().len() as u64)
+            .build(),
+    );
+    image.build()
+}
+
+// Version 2 object header flag bits 0-1 = 0x01 encode a 2-byte chunk-0 size field
+// ("Version 2 Data Object Header Prefix" of the format specification, version 4.0).
+const TWO_BYTE_CHUNK_SIZE: HeaderFlags = HeaderFlags(0x01);
 const HIGH_ROW: u64 = 4_294_967_360;
 const PAYLOAD_START: u64 = 4096;

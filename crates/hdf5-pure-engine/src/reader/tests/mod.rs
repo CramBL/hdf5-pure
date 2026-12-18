@@ -1711,7 +1711,7 @@ fn read_everything(file: &File) -> Vec<String> {
                 out.push(format!("{path}: attrs {:?}", format_attrs(ds.attrs())));
                 out.push(format!("{path}: all {:?}", ds.read_i32()));
                 out.push(format!("{path}: rows {:?}", ds.read_i32_rows(1, 2)));
-                out.push(format!("{path}: raw rows {:?}", ds.read_raw_rows(0, 1)));
+                out.push(format!("{path}: raw rows {:?}", ds.read_raw_rows(0..1)));
             }
             Err(e) => out.push(format!("{path}: error {e}")),
         }
@@ -2099,18 +2099,15 @@ fn a_layout_size_disagreeing_with_the_dataspace_is_refused_at_every_dataset_size
         let ds = file.dataset("t").unwrap();
         for (what, err) in [
             ("read_raw", ds.read_raw().unwrap_err()),
-            ("read_raw_rows", ds.read_raw_rows(0, 1).unwrap_err()),
-            (
-                "read_raw_region",
-                ds.read_raw_region(&[0], &[1]).unwrap_err(),
-            ),
+            ("read_raw_rows", ds.read_raw_rows(0..1).unwrap_err()),
+            ("read_raw_region", ds.read_raw_region((0..1,)).unwrap_err()),
             (
                 "empty read_raw_region",
-                ds.read_raw_region(&[n as u64], &[0]).unwrap_err(),
+                ds.read_raw_region((n as u64..n as u64,)).unwrap_err(),
             ),
             (
                 "empty read_raw_rows",
-                ds.read_raw_rows(n as u64, 0).unwrap_err(),
+                ds.read_raw_rows(n as u64..n as u64).unwrap_err(),
             ),
             ("read_f64", ds.read_f64().unwrap_err()),
             ("read_f64_rows", ds.read_f64_rows(0, 1).unwrap_err()),

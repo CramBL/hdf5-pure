@@ -5,6 +5,7 @@ use std::path::Path;
 use hdf5_pure::ChunkCacheConfig;
 use hdf5_pure::ChunkIndex;
 use hdf5_pure::DatasetAccessProperties;
+use hdf5_pure::Hyperslab;
 use hdf5_pure::{AttrValue, File, FileAccessProperties, MetadataCacheConfig, ReadSeekSource};
 use libhdf5::Extent;
 use libhdf5::dataset::AllocTime;
@@ -61,7 +62,9 @@ fn reads_with_and_without_a_retained_index_match_libhdf5(
         assert_eq!(dataset.read_raw().unwrap(), whole_bytes);
         assert_eq!(dataset.read_u32().unwrap(), whole);
         assert_eq!(
-            dataset.read_raw_region(&start, &count).unwrap(),
+            dataset
+                .read_raw_region(Hyperslab::starting_at(&start).with_count(&count))
+                .unwrap(),
             window_bytes
         );
         assert_eq!(dataset.read_u32_region(&start, &count).unwrap(), window);

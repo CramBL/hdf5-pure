@@ -51,7 +51,7 @@ fn fixed_width_strings_round_trip_through_a_file() {
         );
         // The windowed reader decodes straight from the raw window, a separate
         // path from the whole-dataset one.
-        assert_eq!(ds.read_string_rows(1, 2).unwrap(), ["s", ""], "{name}");
+        assert_eq!(ds.read_string_rows(1..3).unwrap(), ["s", ""], "{name}");
     }
 }
 
