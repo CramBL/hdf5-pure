@@ -322,6 +322,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `Dataset::read_raw` and related dataset read methods allocating output buffers before
+  checking chunk sizes and storage bounds, or aborting when reserving an output buffer fails
+  ([#1597](https://github.com/CramBL/hdf5-pure/pull/1597)).
 - Fixed `FileBuilder::finish` and related file-writing methods emitting duplicate link names in
   compact groups ([#1593](https://github.com/CramBL/hdf5-pure/pull/1593)).
 - Fixed `StagedGroup::create_group` and related staged-group creation methods accepting relative

@@ -128,6 +128,123 @@ fn complete_edge_chunks_and_absent_chunks_retain_their_values(
     }
 }
 
+#[rstest]
+#[case::lzf_buffered(
+    "h5py/lzf/i64_multichunk.h5",
+    863,
+    "v",
+    16_777_224,
+    128,
+    1_024,
+    300,
+    200,
+    false
+)]
+#[case::lzf_streaming(
+    "h5py/lzf/i64_multichunk.h5",
+    863,
+    "v",
+    16_777_224,
+    128,
+    1_024,
+    300,
+    200,
+    true
+)]
+#[case::deflate_buffered(
+    "c/1.8/v1_superblock.h5",
+    4_259,
+    "chunked",
+    16_777_220,
+    100,
+    400,
+    1_000,
+    500,
+    false
+)]
+#[case::deflate_streaming(
+    "c/1.8/v1_superblock.h5",
+    4_259,
+    "chunked",
+    16_777_220,
+    100,
+    400,
+    1_000,
+    500,
+    true
+)]
+fn damaged_datatype_size_field_in_chunked_fixture_is_rejected(
+    #[case] fixture: &str,
+    #[case] damage_offset: usize,
+    #[case] dataset_name: &str,
+    #[case] damaged_element_size: u64,
+    #[case] chunk_elements: u64,
+    #[case] actual_chunk_bytes: usize,
+    #[case] total_elements: u64,
+    #[case] region_count: u64,
+    #[case] streaming: bool,
+) {
+    let mut bytes = std::fs::read(test_util::data(fixture)).unwrap();
+    // Flip bit 0 of byte 3 of the 32-bit little-endian datatype size field (+16,777,216 bytes).
+    bytes[damage_offset] ^= 1;
+    let file = if streaming {
+        File::from_source(ReadSeekSource::new(Cursor::new(bytes)).unwrap()).unwrap()
+    } else {
+        File::from_bytes(bytes).unwrap()
+    };
+    let dataset = file.dataset(dataset_name).unwrap();
+
+    #[cfg(target_pointer_width = "64")]
+    {
+        let _ = total_elements;
+        let expected_chunk_bytes = usize::try_from(chunk_elements * damaged_element_size).unwrap();
+        for result in [
+            dataset.read_raw(),
+            dataset.read_raw_region(&[0], &[region_count]),
+            dataset.read_raw_rows(0, region_count),
+        ] {
+            let Err(Error::Format(FormatError::DataSizeMismatch { expected, actual })) = result
+            else {
+                panic!("expected DataSizeMismatch, got {result:?}");
+            };
+            assert_eq!(expected, expected_chunk_bytes);
+            assert_eq!(actual, actual_chunk_bytes);
+        }
+    }
+
+    #[cfg(target_pointer_width = "32")]
+    {
+        let _ = (chunk_elements, actual_chunk_bytes);
+        let declared_total_bytes = total_elements * damaged_element_size;
+        let whole = dataset.read_raw();
+        let Err(Error::Format(FormatError::ValueTooLargeForPlatform { value, target })) = whole
+        else {
+            panic!("expected ValueTooLargeForPlatform on 32-bit whole read, got {whole:?}");
+        };
+        assert_eq!(value, declared_total_bytes);
+        assert_eq!(target, "usize");
+
+        let declared_region_bytes = region_count * damaged_element_size;
+        let expected_region_target = if declared_region_bytes > u64::from(u32::MAX) {
+            "usize"
+        } else {
+            "isize"
+        };
+        for result in [
+            dataset.read_raw_region(&[0], &[region_count]),
+            dataset.read_raw_rows(0, region_count),
+        ] {
+            let Err(Error::Format(FormatError::ValueTooLargeForPlatform { value, target })) =
+                result
+            else {
+                panic!("expected ValueTooLargeForPlatform on 32-bit region read, got {result:?}");
+            };
+            assert_eq!(value, declared_region_bytes);
+            assert_eq!(target, expected_region_target);
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Backend {
     Cursor,

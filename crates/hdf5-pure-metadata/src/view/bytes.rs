@@ -1,6 +1,5 @@
 //! Stored-coordinate reads from a borrowed file image.
 
-use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{
@@ -92,14 +91,15 @@ impl ReadAt<RelativeAddress> for StoredBytes<'_> {
     }
     fn read_bytes(&self, address: RelativeAddress, len: usize) -> Result<Vec<u8>, FormatError> {
         let range = AddressRange::new(address, len.to_u64())?;
-        if range.end().get() > self.len() {
-            return Err(FormatError::UnexpectedSourceEof {
-                expected: range.end().get(),
-                available: self.len(),
-            });
-        }
-        let mut bytes = vec![0; len];
-        self.read_into(address, &mut bytes)?;
+        let slice = self.borrow_range(range)?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(slice.len())
+            .map_err(|source| FormatError::AllocationFailed {
+                values: slice.len(),
+                source,
+            })?;
+        bytes.extend_from_slice(slice);
         Ok(bytes)
     }
     fn read_metadata(
