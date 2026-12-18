@@ -1,15 +1,31 @@
 use std::collections::BTreeMap;
 use std::error::Error as StdError;
 use std::io::Cursor;
+use std::num::NonZeroU32;
 
-use hdf5_pure::{AttrValue, Error, File, FileBuilder, FixedPointType, FormatError};
 use hdf5_pure::{
-    CharacterSet, Datatype, DatatypeByteOrder, FloatingPointType, OpaqueType, StringPadding,
+    AttrValue, Attribute, Dataspace, DataspaceType, Error, File, FileBuilder, FixedPointType,
+    FormatError,
+};
+use hdf5_pure::{
+    CharacterSet, Datatype, DatatypeByteOrder, FloatingPointType, MantissaNormalization,
+    OpaqueType, StringPadding,
 };
 use hdf5_pure::{ReadSeekSource, Source};
 use hdf5_pure::{VariableLengthStringType, VariableLengthType};
+use hdf5_pure_format::__private as format_private;
 use rstest::rstest;
+use test_util::attribute::Attribute as RawAttribute;
 use test_util::attribute_values::{self, Damage, Value};
+use test_util::data_layout;
+use test_util::dataspace as raw_dataspace;
+use test_util::datatype as raw_datatype;
+use test_util::image::Image;
+use test_util::link_message::HardLink;
+use test_util::object_header::v2::Header as V2Header;
+use test_util::object_header::{Message as RawMessage, MessageType as RawMessageType};
+use test_util::superblock::v2::Superblock as V2Superblock;
+use test_util::widths::Widths;
 use test_util_hdf5::reader::ReadBackend;
 
 #[rstest]
@@ -199,6 +215,569 @@ fn attrs_and_attr_datatypes_iterate_in_sorted_key_order(
         datatypes.into_iter().collect::<Vec<_>>(),
         expected_datatypes
     );
+}
+
+#[rstest]
+#[case::compact(false)]
+#[case::dense(true)]
+fn attr_opens_present_and_absent_attributes_across_compact_and_dense_storage(
+    #[case] dense: bool,
+    #[values(
+        ReadBackend::Buffered,
+        ReadBackend::Bytes,
+        ReadBackend::Source,
+        ReadBackend::Streaming
+    )]
+    backend: ReadBackend,
+    #[values(false, true)] dataset: bool,
+) {
+    let count = if dense { 12 } else { 3 };
+    let mut builder = FileBuilder::new();
+    let mut group = builder.create_group("group");
+    for index in 0..count {
+        group.set_attr(&format!("a{index:02}"), AttrValue::I64(index));
+    }
+    builder.add_group(group.finish());
+    let ds = builder.create_dataset("data").with_i32_data(&[1]);
+    for index in 0..count {
+        ds.set_attr(&format!("a{index:02}"), AttrValue::I64(index));
+    }
+
+    let bytes = builder.finish().unwrap();
+    assert_eq!(bytes.windows(4).any(|window| window == b"FRHP"), dense);
+    let file = backend.open_image(bytes).unwrap();
+    for index in 0..count {
+        let name = format!("a{index:02}");
+        let attr = open_group_or_dataset_attr(&file, dataset, &name)
+            .unwrap()
+            .unwrap();
+        assert_eq!(attr.dataspace(), &Dataspace::scalar());
+        assert_eq!(attr.datatype(), &Datatype::i64());
+        assert_eq!(attr.value().unwrap(), AttrValue::I64(index));
+    }
+    assert!(
+        open_group_or_dataset_attr(&file, dataset, "absent")
+            .unwrap()
+            .is_none()
+    );
+    file.close().unwrap();
+}
+
+#[rstest]
+fn attr_preserves_scalar_1d_multidimensional_and_null_dataspaces(
+    #[values(ReadBackend::Bytes, ReadBackend::Source)] backend: ReadBackend,
+    #[values(false, true)] dataset: bool,
+) {
+    let i32_bytes = encode_datatype(&Datatype::i32());
+    let u32_bytes = encode_datatype(&Datatype::u32());
+    let raw_attrs = vec![
+        RawAttribute::new(
+            "scalar",
+            &i32_bytes,
+            &raw_dataspace::scalar(),
+            &7i32.to_le_bytes(),
+        )
+        .flags(test_util::attribute::Flags::NONE)
+        .build(),
+        RawAttribute::new(
+            "vec_1d",
+            &i32_bytes,
+            &raw_dataspace::VersionTwo::simple(Widths::EIGHT, &[3], None).build(),
+            &[1i32, 2, 3].map(i32::to_le_bytes).concat(),
+        )
+        .flags(test_util::attribute::Flags::NONE)
+        .build(),
+        RawAttribute::new(
+            "matrix_2x2",
+            &i32_bytes,
+            &raw_dataspace::VersionTwo::simple(Widths::EIGHT, &[2, 2], None).build(),
+            &[10i32, 20, 30, 40].map(i32::to_le_bytes).concat(),
+        )
+        .flags(test_util::attribute::Flags::NONE)
+        .build(),
+        RawAttribute::new(
+            "null_space",
+            &u32_bytes,
+            &raw_dataspace::VersionTwo::null().build(),
+            &[],
+        )
+        .flags(test_util::attribute::Flags::NONE)
+        .build(),
+    ];
+    let file = backend
+        .open_image(image_with_raw_attributes(&raw_attrs))
+        .unwrap();
+
+    let scalar = open_root_or_dataset_attr(&file, dataset, "scalar")
+        .unwrap()
+        .unwrap();
+    assert_eq!(scalar.dataspace(), &Dataspace::scalar());
+    assert_eq!(scalar.datatype(), &Datatype::i32());
+    assert_eq!(scalar.value().unwrap(), AttrValue::I32(7));
+
+    let vec_1d = open_root_or_dataset_attr(&file, dataset, "vec_1d")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        vec_1d.dataspace(),
+        &Dataspace::simple(vec![3], None).unwrap()
+    );
+    assert_eq!(vec_1d.value().unwrap(), AttrValue::I32Array(vec![1, 2, 3]));
+
+    let matrix = open_root_or_dataset_attr(&file, dataset, "matrix_2x2")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        matrix.dataspace(),
+        &Dataspace::simple(vec![2, 2], None).unwrap()
+    );
+    assert_eq!(matrix.dataspace().rank(), 2);
+    assert_eq!(matrix.dataspace().dimensions(), [2, 2]);
+    assert_eq!(
+        matrix.value().unwrap(),
+        AttrValue::I32Array(vec![10, 20, 30, 40])
+    );
+
+    let null_attr = open_root_or_dataset_attr(&file, dataset, "null_space")
+        .unwrap()
+        .unwrap();
+    assert_eq!(null_attr.dataspace().space_type(), DataspaceType::Null);
+    assert_eq!(null_attr.datatype(), &Datatype::u32());
+    assert_eq!(null_attr.value().unwrap(), AttrValue::U32Array(Vec::new()));
+    assert_eq!(
+        attrs(&file, dataset).unwrap().get("null_space"),
+        Some(&AttrValue::U32Array(Vec::new()))
+    );
+
+    file.close().unwrap();
+}
+
+#[rstest]
+fn attr_and_attrs_read_version_one_padded_inline_null_dataspace(
+    #[values(ReadBackend::Bytes, ReadBackend::Source)] backend: ReadBackend,
+    #[values(false, true)] dataset: bool,
+) {
+    let u32_bytes = encode_datatype(&Datatype::u32());
+    let mut padded_null_ds = raw_dataspace::VersionTwo::null().build();
+    padded_null_ds.resize(8, 0);
+    let raw_attrs = vec![
+        RawAttribute::new("null_v1", &u32_bytes, &padded_null_ds, &[]).build(),
+        RawAttribute::new(
+            "sibling",
+            &u32_bytes,
+            &raw_dataspace::scalar(),
+            &11u32.to_le_bytes(),
+        )
+        .build(),
+    ];
+    let file = backend
+        .open_image(image_with_raw_attributes(&raw_attrs))
+        .unwrap();
+
+    let values = attrs(&file, dataset).unwrap();
+    assert_eq!(
+        values,
+        BTreeMap::from([
+            ("null_v1".into(), AttrValue::U32Array(Vec::new())),
+            ("sibling".into(), AttrValue::U32(11)),
+        ])
+    );
+    let datatypes = attr_datatypes(&file, dataset).unwrap();
+    assert_eq!(
+        datatypes,
+        BTreeMap::from([
+            ("null_v1".into(), Datatype::u32()),
+            ("sibling".into(), Datatype::u32()),
+        ])
+    );
+    let null_attr = open_root_or_dataset_attr(&file, dataset, "null_v1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(null_attr.dataspace().space_type(), DataspaceType::Null);
+    assert_eq!(null_attr.datatype(), &Datatype::u32());
+    assert_eq!(null_attr.value().unwrap(), AttrValue::U32Array(Vec::new()));
+
+    file.close().unwrap();
+}
+
+#[rstest]
+fn unsupported_float_attributes_are_omitted_by_attrs_and_inspectable_via_attr(
+    #[values(ReadBackend::Bytes, ReadBackend::Source)] backend: ReadBackend,
+    #[values(false, true)] dataset: bool,
+) {
+    let unsupported_floats = [
+        (
+            "f16",
+            custom_float(2, 16, 15, 10, 5, 0, 10, 15),
+            vec![0u8; 2],
+        ),
+        (
+            "bf16",
+            custom_float(2, 16, 15, 7, 8, 0, 7, 127),
+            vec![0u8; 2],
+        ),
+        (
+            "f8_e4m3",
+            custom_float(1, 8, 7, 3, 4, 0, 3, 7),
+            vec![0u8; 1],
+        ),
+        (
+            "f8_e5m2",
+            custom_float(1, 8, 7, 2, 5, 0, 2, 15),
+            vec![0u8; 1],
+        ),
+        (
+            "f6_e2m3",
+            custom_float(1, 6, 5, 3, 2, 0, 3, 1),
+            vec![0u8; 1],
+        ),
+        (
+            "f4_e2m1",
+            custom_float(1, 4, 3, 1, 2, 0, 1, 1),
+            vec![0u8; 1],
+        ),
+    ];
+    let mut raw_attrs = vec![
+        RawAttribute::new(
+            "ok",
+            &raw_datatype::f64_le(),
+            &raw_dataspace::scalar(),
+            &3.5f64.to_le_bytes(),
+        )
+        .flags(test_util::attribute::Flags::NONE)
+        .build(),
+    ];
+    for (name, datatype, payload) in &unsupported_floats {
+        raw_attrs.push(
+            RawAttribute::new(
+                name,
+                &encode_datatype(datatype),
+                &raw_dataspace::scalar(),
+                payload,
+            )
+            .flags(test_util::attribute::Flags::NONE)
+            .build(),
+        );
+    }
+
+    let file = backend
+        .open_image(image_with_raw_attributes(&raw_attrs))
+        .unwrap();
+    assert_eq!(
+        attrs(&file, dataset).unwrap(),
+        BTreeMap::from([("ok".into(), AttrValue::F64(3.5))])
+    );
+    let datatypes = attr_datatypes(&file, dataset).unwrap();
+    assert_eq!(datatypes.len(), unsupported_floats.len() + 1);
+
+    for (name, expected_datatype, _) in &unsupported_floats {
+        assert_eq!(datatypes.get(*name), Some(expected_datatype));
+        let attr = open_root_or_dataset_attr(&file, dataset, name)
+            .unwrap()
+            .unwrap();
+        assert_eq!(attr.dataspace(), &Dataspace::scalar());
+        assert_eq!(attr.datatype(), expected_datatype);
+        assert_unsupported_datatype_error(attr.value().unwrap_err(), name, expected_datatype);
+    }
+    let ok_attr = open_root_or_dataset_attr(&file, dataset, "ok")
+        .unwrap()
+        .unwrap();
+    assert_eq!(ok_attr.value().unwrap(), AttrValue::F64(3.5));
+
+    file.close().unwrap();
+}
+
+#[rstest]
+fn attr_isolates_healthy_siblings_from_corrupt_vax_and_opaque_attributes(
+    #[values(ReadBackend::Bytes, ReadBackend::Source)] backend: ReadBackend,
+    #[values(false, true)] dataset: bool,
+) {
+    let vax_file = backend
+        .open_image(attribute_values::file(Value::VaxFloat))
+        .unwrap();
+    assert_eq!(
+        open_root_or_dataset_attr(&vax_file, dataset, "before")
+            .unwrap()
+            .unwrap()
+            .value()
+            .unwrap(),
+        AttrValue::F64(7.0)
+    );
+    assert_eq!(
+        open_root_or_dataset_attr(&vax_file, dataset, "after")
+            .unwrap()
+            .unwrap()
+            .value()
+            .unwrap(),
+        AttrValue::F64(9.0)
+    );
+    let vax_attr = open_root_or_dataset_attr(&vax_file, dataset, attribute_values::ATTRIBUTE_NAME)
+        .unwrap()
+        .unwrap();
+    assert_eq!(vax_attr.dataspace(), &Dataspace::scalar());
+    assert_eq!(
+        vax_attr.datatype(),
+        &Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(DatatypeByteOrder::Vax))
+    );
+    assert_decode_error(
+        vax_attr.value().unwrap_err(),
+        &FormatError::UnsupportedVaxByteOrder,
+    );
+    vax_file.close().unwrap();
+
+    let damaged_file = backend
+        .open_image(attribute_values::damaged_file(Damage::PayloadExtent))
+        .unwrap();
+    assert_eq!(
+        open_root_or_dataset_attr(&damaged_file, dataset, "before")
+            .unwrap()
+            .unwrap()
+            .value()
+            .unwrap(),
+        AttrValue::F64(7.0)
+    );
+    assert_eq!(
+        open_root_or_dataset_attr(&damaged_file, dataset, "after")
+            .unwrap()
+            .unwrap()
+            .value()
+            .unwrap(),
+        AttrValue::F64(9.0)
+    );
+    let damaged_attr =
+        open_root_or_dataset_attr(&damaged_file, dataset, attribute_values::ATTRIBUTE_NAME)
+            .unwrap()
+            .unwrap();
+    assert_decode_error(
+        damaged_attr.value().unwrap_err(),
+        &heap_error(Damage::PayloadExtent, 0),
+    );
+    drop(damaged_attr);
+    damaged_file.close().unwrap();
+
+    let opaque_file = backend
+        .open_image(attribute_values::file(Value::Opaque))
+        .unwrap();
+    let opaque_attr =
+        open_root_or_dataset_attr(&opaque_file, dataset, attribute_values::ATTRIBUTE_NAME)
+            .unwrap()
+            .unwrap();
+    let expected_opaque =
+        Datatype::Opaque(OpaqueType::untagged(const { NonZeroU32::new(1).unwrap() }));
+    assert_eq!(opaque_attr.dataspace(), &Dataspace::scalar());
+    assert_eq!(opaque_attr.datatype(), &expected_opaque);
+    assert_unsupported_datatype_error(
+        opaque_attr.value().unwrap_err(),
+        attribute_values::ATTRIBUTE_NAME,
+        &expected_opaque,
+    );
+    drop(opaque_attr);
+    opaque_file.close().unwrap();
+}
+
+#[test]
+fn attr_reads_committed_attributes_and_rejects_uncommitted_and_withdrawn_handles() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("staged_attr.h5");
+    std::fs::write(&path, attribute_values::file(Value::ImpliedTail)).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    let committed_root_attr = file
+        .root()
+        .attr(attribute_values::ATTRIBUTE_NAME)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        committed_root_attr.value().unwrap(),
+        AttrValue::VarLenString("x".repeat(attribute_values::PAYLOAD_LEN))
+    );
+    drop(committed_root_attr);
+
+    let staged_group = file.root().create_group("pending_group").unwrap();
+    let staged_dataset = file
+        .root()
+        .create_dataset("pending_dataset", |builder| {
+            builder.with_i32_data(&[1, 2]);
+            builder.set_attr("k", AttrValue::I32(5));
+        })
+        .unwrap();
+
+    let group_err = staged_group.attr("k").unwrap_err();
+    let Error::NotCommitted(group_path) = group_err else {
+        panic!("expected Error::NotCommitted for staged group, got {group_err:?}");
+    };
+    assert_eq!(group_path, "pending_group");
+    let dataset_err = staged_dataset.attr("k").unwrap_err();
+    let Error::NotCommitted(dataset_path) = dataset_err else {
+        panic!("expected Error::NotCommitted for staged dataset, got {dataset_err:?}");
+    };
+    assert_eq!(dataset_path, "pending_dataset");
+
+    file.discard_staged_edits().unwrap();
+    let group_err = staged_group.attr("k").unwrap_err();
+    let Error::StagingWithdrawn(group_path) = group_err else {
+        panic!("expected Error::StagingWithdrawn for withdrawn group, got {group_err:?}");
+    };
+    assert_eq!(group_path, "pending_group");
+    let dataset_err = staged_dataset.attr("k").unwrap_err();
+    let Error::StagingWithdrawn(dataset_path) = dataset_err else {
+        panic!("expected Error::StagingWithdrawn for withdrawn dataset, got {dataset_err:?}");
+    };
+    assert_eq!(dataset_path, "pending_dataset");
+
+    drop(staged_group);
+    drop(staged_dataset);
+    file.close().unwrap();
+    dir.close().unwrap();
+}
+
+#[test]
+fn attr_resolves_shared_committed_datatype_attributes() {
+    let mut builder = FileBuilder::new();
+    builder.commit_datatype("shared_i32", Datatype::i32());
+    let mut group = builder.create_group("g");
+    group.set_attr_committed("shared", AttrValue::I32(42), "shared_i32");
+    builder.add_group(group.finish());
+    builder
+        .create_dataset("d")
+        .with_i32_data(&[1])
+        .set_attr_committed("shared", AttrValue::I32(99), "shared_i32");
+
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let group_attr = file.group("g").unwrap().attr("shared").unwrap().unwrap();
+    assert_eq!(group_attr.dataspace(), &Dataspace::scalar());
+    assert_eq!(group_attr.datatype(), &Datatype::i32());
+    assert_eq!(group_attr.value().unwrap(), AttrValue::I32(42));
+
+    let ds_attr = file.dataset("d").unwrap().attr("shared").unwrap().unwrap();
+    assert_eq!(ds_attr.dataspace(), &Dataspace::scalar());
+    assert_eq!(ds_attr.datatype(), &Datatype::i32());
+    assert_eq!(ds_attr.value().unwrap(), AttrValue::I32(99));
+}
+
+fn attr_datatypes(file: &File, dataset: bool) -> Result<BTreeMap<String, Datatype>, Error> {
+    if dataset {
+        file.dataset("data").unwrap().attr_datatypes()
+    } else {
+        file.root().attr_datatypes()
+    }
+}
+
+fn open_root_or_dataset_attr(
+    file: &File,
+    dataset: bool,
+    name: &str,
+) -> Result<Option<Attribute>, Error> {
+    if dataset {
+        file.dataset("data").unwrap().attr(name)
+    } else {
+        file.root().attr(name)
+    }
+}
+
+fn open_group_or_dataset_attr(
+    file: &File,
+    dataset: bool,
+    name: &str,
+) -> Result<Option<Attribute>, Error> {
+    if dataset {
+        file.dataset("data").unwrap().attr(name)
+    } else {
+        file.group("group").unwrap().attr(name)
+    }
+}
+
+fn encode_datatype(datatype: &Datatype) -> Vec<u8> {
+    format_private::serialize_datatype(datatype).unwrap()
+}
+
+fn custom_float(
+    size: u32,
+    bit_precision: u16,
+    sign_location: u8,
+    exponent_location: u8,
+    exponent_size: u8,
+    mantissa_location: u8,
+    mantissa_size: u8,
+    exponent_bias: u32,
+) -> Datatype {
+    Datatype::FloatingPoint(
+        FloatingPointType::builder()
+            .size(size)
+            .byte_order(DatatypeByteOrder::LittleEndian)
+            .mantissa_normalization(MantissaNormalization::ImpliedLeadingOne)
+            .sign_location(sign_location)
+            .bit_offset(0)
+            .bit_precision(bit_precision)
+            .exponent_location(exponent_location)
+            .exponent_size(exponent_size)
+            .mantissa_location(mantissa_location)
+            .mantissa_size(mantissa_size)
+            .exponent_bias(exponent_bias)
+            .build()
+            .unwrap(),
+    )
+}
+
+fn image_with_raw_attributes(raw_attrs: &[Vec<u8>]) -> Vec<u8> {
+    let mut image = Image::starting_with(&[0; 64]);
+    let scalar = raw_dataspace::scalar();
+    let messages = || {
+        raw_attrs
+            .iter()
+            .map(|body| RawMessage::new(RawMessageType::ATTRIBUTE, body))
+    };
+    let dataset = image.append(
+        &V2Header::new()
+            .flags(test_util::object_header::v2::HeaderFlags(1))
+            .messages([
+                RawMessage::new(RawMessageType::DATATYPE, &raw_datatype::f64_le()),
+                RawMessage::new(RawMessageType::DATASPACE, &scalar),
+                RawMessage::new(
+                    RawMessageType::DATA_LAYOUT,
+                    &data_layout::compact(&1_f64.to_le_bytes()),
+                ),
+            ])
+            .messages(messages())
+            .build(),
+    );
+    let root = image.append(
+        &V2Header::new()
+            .flags(test_util::object_header::v2::HeaderFlags(1))
+            .message(RawMessage::new(
+                RawMessageType::LINK,
+                &HardLink::new("data", dataset as u64).build(Widths::EIGHT),
+            ))
+            .messages(messages())
+            .build(),
+    );
+    image.place(
+        0,
+        &V2Superblock::new(Widths::EIGHT)
+            .root_header_address(root as u64)
+            .eof_address(image.as_bytes().len() as u64)
+            .build(),
+    );
+    image.build()
+}
+
+fn assert_unsupported_datatype_error(
+    error: Error,
+    expected_name: &str,
+    expected_datatype: &Datatype,
+) {
+    let Error::AttributeDatatypeUnsupported { name, datatype } = &error else {
+        panic!("expected AttributeDatatypeUnsupported, got {error:?}");
+    };
+    assert_eq!(name, expected_name);
+    assert_eq!(datatype, expected_datatype);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "attribute {expected_name:?} has datatype {expected_datatype}, which has no AttrValue representation"
+        )
+    );
+    assert!(error.source().is_none());
 }
 
 fn attrs(file: &File, dataset: bool) -> Result<BTreeMap<String, AttrValue>, Error> {

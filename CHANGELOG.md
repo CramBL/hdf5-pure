@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Group::attr` and the matching dataset method open a single attribute by name as an
+  `Attribute` handle that exposes its stored dataspace, datatype, and decoded value without
+  decoding sibling attributes. Value decoding returns `Error::AttributeDatatypeUnsupported` for
+  datatypes without an `AttrValue` representation
+  ([#1592](https://github.com/CramBL/hdf5-pure/pull/1592)).
 - `LibVer::V200` names HDF5 2.0 and is the new `LibVer::LATEST`, and an upper bound of `V200`
   allows native complex datatypes ([#1588](https://github.com/CramBL/hdf5-pure/pull/1588)).
 - `File::discard_staged_edits` discards the staged edits without committing and leaves immediate
@@ -357,8 +362,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fixed `Dataset::shape` and related reads accepting a rank inconsistent with the dataspace
   kind, an unlimited current dimension, or a maximum smaller than its current dimension ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432)).
 - Fixed `Dataset::shape` and related reads accepting truncated version 1 dataspace permutation
-  index lists. Attribute reads also reject trailing bytes in an inline dataspace field
-  ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432), [#1591](https://github.com/CramBL/hdf5-pure/pull/1591)).
+  index lists. Attribute reads also reject trailing bytes in an inline dataspace field beyond
+  8-byte zero alignment padding in version 1 messages
+  ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432),
+  [#1591](https://github.com/CramBL/hdf5-pure/pull/1591),
+  [#1592](https://github.com/CramBL/hdf5-pure/pull/1592)).
 - Fixed `Group::attrs` and related attribute reads accepting trailing bytes in an inline
   datatype field ([#1431](https://github.com/CramBL/hdf5-pure/pull/1431)).
 - Fixed `Dataset::fill_time` reporting field errors for truncated version 1 fill value

@@ -96,8 +96,9 @@ Open the file and start from [`File::root()`](crate::File::root), which returns 
 - [`groups()`](crate::Group::groups) returns the names of child groups (`Vec<String>`).
 - [`datasets()`](crate::Group::datasets) returns the names of child datasets (`Vec<String>`).
 - [`iter_groups()`](crate::Group::iter_groups) and [`iter_datasets()`](crate::Group::iter_datasets) return those same children as opened handles paired with their names, walking the group once where opening each name separately re-walks it per member. Use them when the members themselves are what you want, and the name lists when a listing is.
-- [`attrs()`](crate::Group::attrs) returns the attributes as a `BTreeMap<String, AttrValue>`.
-- [`attr_datatypes()`](crate::Group::attr_datatypes) returns their on-disk datatypes as a `BTreeMap<String, Datatype>`.
+- [`attr(name)`](crate::Group::attr) opens a single attribute by name as an [`Attribute`](crate::Attribute), providing [`dataspace()`](crate::Attribute::dataspace), [`datatype()`](crate::Attribute::datatype), and [`value()`](crate::Attribute::value) without decoding sibling attributes.
+- [`attrs()`](crate::Group::attrs) returns the supported attribute values as a `BTreeMap<String, AttrValue>`.
+- [`attr_datatypes()`](crate::Group::attr_datatypes) returns every attribute's on-disk datatype as a `BTreeMap<String, Datatype>`.
 
 ```rust
 # use hdf5_pure::{AttrValue, File, FileBuilder};
@@ -163,26 +164,37 @@ let fields: Option<&[String]> = attrs.get("MATLAB_fields").and_then(AttrValue::a
 
 What a read cannot recover, because [`AttrValue`](crate::AttrValue) has no way to express it. Each of these reads correctly, and each would come back differently if it were *rewritten from the value*, which is why [`repack`](crate::repack()) copies an attribute's encoding:
 
-- **Byte order and precision.** Every numeric variant writes back little-endian at its full width, so a big-endian attribute, one storing fewer bits than its bytes hold, or a float laid out other than the way IEEE 754 lays it out, reads correctly but would be re-encoded in this crate's own layout.
+- **Byte order and precision.** Every numeric variant writes back little-endian at its full width, so a big-endian attribute, an integer storing fewer bits than its bytes hold, or an IEEE 754 binary32 or binary64 float with padding bits reads back with its values preserved and would be re-encoded in this crate's standard layout.
 - **Integer widths without a Rust counterpart.** A number keeps its width at 1, 2, 4 and 8 bytes. A width with no Rust integer of its own, such as 3 bytes, widens to 64-bit.
 - **A scalar in MATLAB's sequence-of-one-byte-strings shape.** Its array form reads as [`VarLenAsciiCharArray`](crate::AttrValue::VarLenAsciiCharArray), the form MATLAB writes. A scalar in that shape has no variant and reads as [`AsciiString`](crate::AttrValue::AsciiString), which writes a fixed-width slot. A standard variable-length string keeps its datatype at either arity.
-- **Rank.** Every array variant is one-dimensional, so a rank-2 attribute reads as its elements flattened.
+- **Rank.** Every [`AttrValue`](crate::AttrValue) array variant is one-dimensional, so [`attrs()`](crate::Group::attrs) and [`Attribute::value()`](crate::Attribute::value) return a multi-dimensional attribute as a flat sequence. Call [`attr(name)`](crate::Group::attr) and [`Attribute::dataspace()`](crate::Attribute::dataspace) to read its stored shape.
 - **String padding.** A fixed-width string reports its content and the `STRSIZE` it was stored at, but not which padding rule filled the bytes past the content: every variant writes back `NULLPAD`.
 - **Enumeration member names.** An enum attribute decodes through its base datatype. Datatype inspection returns its member names.
 
 The variant may become **more specific** in a future release as [`AttrValue`](crate::AttrValue) grows further variants, as the numeric widths did, so match with a `_` arm, which the `#[non_exhaustive]` enum requires anyway, or read through the accessors, which are unaffected by such a change.
 
-One case drops the value outright: a number **wider than 8 bytes** has no [`AttrValue`](crate::AttrValue) at all. The typed numeric readers model an element as a 64-bit word taken from its leading eight bytes, so a 9-byte integer holding 2^64 would read back as `0`, the same as one holding zero, and big-endian it would read back as 2^56, since those leading bytes are the *most* significant ones. [`attrs()`](crate::Group::attrs) omits such an attribute. [`attr_datatypes()`](crate::Group::attr_datatypes) still reports its full width, which separates it from a missing attribute.
+Some numeric datatypes have no [`AttrValue`](crate::AttrValue) representation: integers **wider than 8 bytes** and floating-point layouts **other than 4-byte IEEE 754 binary32 and 8-byte IEEE 754 binary64** (such as float16, bfloat16, float8, or custom float layouts). [`attrs()`](crate::Group::attrs) omits those attributes along with compounds, opaques, and references. Both [`attr_datatypes()`](crate::Group::attr_datatypes) and [`attr(name)`](crate::Group::attr) report their full stored [`Datatype`](crate::Datatype), and [`Attribute::value()`](crate::Attribute::value) returns [`Error::AttributeDatatypeUnsupported`](crate::Error::AttributeDatatypeUnsupported) for them.
 
-### Reading an attribute's datatype
+### Reading an attribute's datatype and dataspace
 
-[`attr_datatypes()`](crate::Group::attr_datatypes) returns each attribute's stored datatype, keyed by name. It includes byte order, precision, string padding, declared width, and enumeration members. [`attrs()`](crate::Group::attrs) returns decoded values. Datasets expose datatype metadata and decoded values through [`datatype()`](crate::Dataset::datatype) and the `read_*` methods.
+[`Group::attr(name)`](crate::Group::attr) and [`Dataset::attr(name)`](crate::Dataset::attr) open a single attribute as an [`Attribute`](crate::Attribute) handle without decoding sibling attributes. [`Attribute::dataspace()`](crate::Attribute::dataspace) returns its stored [`Dataspace`](crate::Dataspace) (scalar, simple with exact multi-dimensional extents, or null), [`Attribute::datatype()`](crate::Attribute::datatype) returns its stored [`Datatype`](crate::Datatype), and [`Attribute::value()`](crate::Attribute::value) decodes its value on demand.
 
-Neither [`attrs()`](crate::Group::attrs) nor [`attr_datatypes()`](crate::Group::attr_datatypes) returns the attribute dataspace. An attribute's rank lives in its dataspace, so [`attrs()`](crate::Group::attrs) delivers a rank-2 attribute flattened, and neither accessor recovers its shape.
+```rust
+# use hdf5_pure::{AttrValue, Dataspace, Datatype, File, FileBuilder};
+# let mut builder = FileBuilder::new();
+# builder.set_attr("calibration", AttrValue::F64Array(vec![0.1, 0.2, 0.3]));
+# let file = File::from_bytes(builder.finish()?)?;
+let attr = file.root().attr("calibration")?.unwrap();
+assert_eq!(attr.dataspace(), &Dataspace::simple(vec![3], None)?);
+assert_eq!(attr.datatype(), &Datatype::f64());
+assert_eq!(attr.value()?, AttrValue::F64Array(vec![0.1, 0.2, 0.3]));
+assert!(file.root().attr("missing")?.is_none());
+# Ok::<(), hdf5_pure::Error>(())
+```
 
-It reports **every** attribute message, including the ones [`attrs()`](crate::Group::attrs) omits because no [`AttrValue`](crate::AttrValue) can carry them, so a name that appears here and not in that map belongs to an attribute whose value has no variant.
+[`attr_datatypes()`](crate::Group::attr_datatypes) returns every attribute's stored datatype, keyed by name, including byte order, precision, string padding, declared width, and enumeration members. [`attrs()`](crate::Group::attrs) returns decoded values for supported datatypes, omitting attributes whose datatypes have no [`AttrValue`](crate::AttrValue) variant. Both [`attr_datatypes()`](crate::Group::attr_datatypes) and [`attr(name)`](crate::Group::attr) report every attribute message, including attributes that [`attrs()`](crate::Group::attrs) omits. Datasets expose their own element datatype and values through [`datatype()`](crate::Dataset::datatype) and the `read_*` methods.
 
-A **committed** (shared) type, created with `H5Tcommit`, is stored on the attribute as a reference to the type's own object header, and both this and [`Dataset::datatype()`](crate::Dataset::datatype) follow that reference and report the type stored there. netCDF-4 user-defined types and h5py's `f["t"] = np.dtype(...)` reach a file this way. Neither accessor reports the committed datatype name: two attributes sharing `/mytype` give the same [`Datatype`](crate::Datatype) as one that spells it out inline.
+A **committed** (shared) type, created with `H5Tcommit`, is stored on the attribute as a reference to the type's own object header, and [`attr()`](crate::Group::attr), [`attr_datatypes()`](crate::Group::attr_datatypes), and [`Dataset::datatype()`](crate::Dataset::datatype) follow that reference and report the type stored there. netCDF-4 user-defined types and h5py's `f["t"] = np.dtype(...)` reach a file this way. Those accessors report the resolved [`Datatype`](crate::Datatype) without its committed path, matching an inline definition of the same type.
 
 A boolean attribute requires both [`attrs()`](crate::Group::attrs) and [`attr_datatypes()`](crate::Group::attr_datatypes). By default, h5py stores boolean attributes as an 8-bit enumeration with `FALSE` and `TRUE` members (`_c_bool` in `h5t.pyx`, h5py 3.14.0). The value arrives as `0` or `1`, the same as an `i8`, and only the stored datatype records that it was an enumeration. No [`AttrValue`](crate::AttrValue) variant writes an enumeration, so the example below writes an `i8`, which the datatype check separates from a boolean:
 

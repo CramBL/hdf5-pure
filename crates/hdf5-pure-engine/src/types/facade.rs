@@ -1,4 +1,4 @@
-//! High-level attribute map decoding over [`Source`] and the global heap.
+//! High-level attribute decoding over [`Source`] and the global heap.
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -45,6 +45,33 @@ pub fn attrs_to_map(
         }
     }
     Ok(map)
+}
+
+/// Decodes one [`AttributeMessage`] into an [`AttrValue`].
+///
+/// # Errors
+///
+/// Returns [`Error::AttributeDatatypeUnsupported`] if the attribute's datatype has no
+/// [`AttrValue`] representation, or [`Error::AttributeDecode`] with the attribute's name if
+/// decoding a supported attribute fails.
+pub fn attr_to_value(
+    attr: &AttributeMessage,
+    source: &(impl Source + ?Sized),
+    widths: FormatWidths,
+    addresses: AddressMap,
+) -> Result<AttrValue, Error> {
+    match decode_attr_value(attr, source, widths, addresses).map_err(|source| {
+        Error::AttributeDecode {
+            name: attr.name.clone(),
+            source,
+        }
+    })? {
+        DecodedAttrValue::Value(value) => Ok(value),
+        DecodedAttrValue::Unsupported => Err(Error::AttributeDatatypeUnsupported {
+            name: attr.name.clone(),
+            datatype: attr.datatype.clone(),
+        }),
+    }
 }
 
 /// Decodes one [`AttributeMessage`], resolving variable-length string payloads

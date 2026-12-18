@@ -117,6 +117,7 @@ pub use link_phase_change::LinkThresholds;
 pub use link_phase_change::LinkThresholdsBuilder;
 #[cfg(feature = "provenance")]
 pub use provenance::VerifyResult;
+pub use reader::Attribute;
 pub use reader::Dataset;
 pub use reader::DatasetAccessProperties;
 pub use reader::File;

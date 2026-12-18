@@ -4,6 +4,7 @@ use core::num::NonZeroUsize;
 use std::collections::BTreeMap;
 
 use hdf5_pure::AttrValue;
+use hdf5_pure::Attribute;
 use hdf5_pure::CompoundMember;
 use hdf5_pure::ContiguousStorage;
 use hdf5_pure::Dataset;
@@ -139,6 +140,7 @@ fn core_types_keep_their_original_paths() {
     let _: Option<hdf5_pure::MetadataCacheConfig> = None::<hdf5_pure_core::MetadataCacheConfig>;
     let _: Option<hdf5_pure::MetadataCacheStats> = None::<hdf5_pure_core::MetadataCacheStats>;
     let _: Option<ContiguousStorage> = None::<hdf5_pure_engine::ContiguousStorage>;
+    let _: Option<Attribute> = None::<hdf5_pure_engine::Attribute>;
     let _: Option<hdf5_pure::PartialEdgeFiltering> = None::<hdf5_pure_engine::PartialEdgeFiltering>;
     fn require_core_source<T: hdf5_pure_core::Source + ?Sized>() {}
     fn require_facade_source<T: hdf5_pure::Source + ?Sized>() {
@@ -632,6 +634,11 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
         let root: Group = file.root();
         let root_attrs: BTreeMap<String, AttrValue> = root.attrs().unwrap();
         assert_eq!(root_attrs.get("version"), Some(&AttrValue::I64(2)));
+        let version_attr: Attribute = root.attr("version").unwrap().unwrap();
+        assert_eq!(version_attr.dataspace(), &Dataspace::scalar());
+        assert_eq!(version_attr.datatype(), &Datatype::i64());
+        assert_eq!(version_attr.value().unwrap(), AttrValue::I64(2));
+        assert!(root.attr("missing").unwrap().is_none());
         assert_eq!(root.groups().unwrap(), vec!["produced"]);
         assert_eq!(root.datasets().unwrap(), vec!["speeds"]);
 
@@ -654,6 +661,10 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
             dataset_attrs.get("unit"),
             Some(&AttrValue::String("m/s".into()))
         );
+        let unit_attr: Attribute = speeds.attr("unit").unwrap().unwrap();
+        assert_eq!(unit_attr.dataspace(), &Dataspace::scalar());
+        assert_eq!(unit_attr.value().unwrap(), AttrValue::String("m/s".into()));
+        assert!(speeds.attr("missing").unwrap().is_none());
 
         let group_object = Object::Group(file.group("produced").unwrap());
         let produced_group = match group_object {

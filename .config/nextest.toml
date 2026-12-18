@@ -120,6 +120,7 @@ package(hdf5-pure-crosscheck) & (
     test(/^attr_count::/) |
     test(/^attr_message_size::/) |
     test(/^attr_width::/) |
+    test(/^attribute_access::/) |
     test(/^dense_attr_limits::/) |
     test(/^enum_attr::/) |
     test(/^null_attr_padding::/) |

@@ -8,6 +8,7 @@ use core::error::Error as CoreError;
 use core::fmt;
 
 pub(crate) use hdf5_pure_core::__private::OBJECT_HEADER_MESSAGE_MAX;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::EditStorageConflict;
 pub use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
@@ -54,6 +55,17 @@ pub enum Error {
     /// filters, incompatible element datatypes, sparse chunk grids, and shared hard links can
     /// also cause this error. The payload is a human-readable reason.
     AppendUnsupported(&'static str),
+    /// The attribute's datatype has no [`AttrValue`](hdf5_pure_core::AttrValue) representation.
+    ///
+    /// Returned by [`Attribute::value`](crate::Attribute::value) for datatypes such as compounds,
+    /// opaques, fixed-point types wider than 8 bytes, and floating-point layouts other than
+    /// 4-byte IEEE 754 binary32 and 8-byte IEEE 754 binary64.
+    AttributeDatatypeUnsupported {
+        /// The name of the attribute whose datatype is unsupported for value decoding.
+        name: String,
+        /// The stored datatype of the attribute.
+        datatype: Datatype,
+    },
     /// A supported attribute value could not be decoded.
     ///
     /// The original error is available through [`source`](core::error::Error::source).
@@ -327,6 +339,12 @@ impl fmt::Display for Error {
                 f,
                 "allocation publication is unconfirmed; close and reopen the file before editing"
             ),
+            Error::AttributeDatatypeUnsupported { name, datatype } => {
+                write!(
+                    f,
+                    "attribute {name:?} has datatype {datatype}, which has no AttrValue representation"
+                )
+            }
             Error::AttributeDecode { name, source } => {
                 write!(f, "cannot decode attribute {name:?}: {source}")
             }
