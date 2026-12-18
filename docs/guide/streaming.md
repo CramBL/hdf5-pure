@@ -98,11 +98,11 @@ Positioned and custom-source opens resolve both group forms (v2 and v1 symbol-ta
 
 ## Reading a region
 
-[`Dataset::read_raw_region`](crate::Dataset::read_raw_region) and the related typed methods select a unit-stride region along every dataset dimension. Contiguous reads fetch the selected byte runs, and chunked reads decode only intersecting chunks. Pass one start and count per dimension, with each range inside the current shape. See [Reading a region](crate::_guide::reading#reading-a-region) for the selection rules.
+[`Dataset::read_region`](crate::Dataset::read_region), [`Dataset::read_raw_region`](crate::Dataset::read_raw_region), [`Dataset::read_string_region`](crate::Dataset::read_string_region), and the monomorphic numeric region methods select a unit-stride region along every dataset dimension. Contiguous reads fetch the selected byte runs, and chunked reads decode only intersecting chunks. Pass a [`Hyperslab`](crate::Hyperslab) (such as a range array or tuple) to the range-based methods, or start and count slices to the monomorphic numeric helpers, with every axis inside the current shape. See [Reading a region](crate::_guide::reading#reading-a-region) for the selection rules.
 
 ## Reading a large dataset a window at a time
 
-The whole-dataset reads above materialize one dataset in full. When a single dataset is itself too large to hold decompressed, read it in **row windows**: [`read_raw_rows(start, count)`](crate::Dataset::read_raw_rows) and the typed [`read_f64_rows`](crate::Dataset::read_f64_rows) / … / [`read_string_rows`](crate::Dataset::read_string_rows) decode only the leading-dimension rows `[start, start + count)`, touching only the chunks that window overlaps. Peak memory then tracks the window (plus one chunk), not the dataset.
+The whole-dataset reads above materialize one dataset in full. When a single dataset is too large to hold decompressed, read it in **row windows**: [`read_rows::<T>`](crate::Dataset::read_rows), [`read_raw_rows`](crate::Dataset::read_raw_rows), and [`read_string_rows`](crate::Dataset::read_string_rows) accept a `RangeBounds<u64>` row range, and the monomorphic numeric helpers ([`read_f64_rows`](crate::Dataset::read_f64_rows) through [`read_u64_rows`](crate::Dataset::read_u64_rows)) accept `(start_row, num_rows)`. Each decodes only the selected leading-dimension rows, touching only the chunks that window overlaps, so peak memory tracks the window (plus one chunk).
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -118,15 +118,17 @@ let ds = file.dataset("signal")?;
 let rows = ds.shape()?[0];
 
 // Process a million rows at a time, never holding the whole dataset.
+let mut total = 0u64;
 for start in (0..rows).step_by(1_000_000) {
-    let window = ds.read_f64_rows(start, 1_000_000)?;
-    // ... process `window` ...
-    let _ = window;
+    let end = (start + 1_000_000).min(rows);
+    let window = ds.read_rows::<f64>(start..end)?;
+    total += window.len() as u64;
 }
+assert_eq!(total, rows);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-The window is clamped to the dataset, so the final short window needs no special-casing. See [Reading a row window](crate::_guide::reading#reading-a-row-window) for the full method list.
+[`read_rows`](crate::Dataset::read_rows), [`read_raw_rows`](crate::Dataset::read_raw_rows), and [`read_string_rows`](crate::Dataset::read_string_rows) check bounds strictly without clamping, so bound the final window to `rows` as shown above. The monomorphic numeric `read_*_rows(start, count)` helpers clamp to the leading dimension. See [Reading a row window](crate::_guide::reading#reading-a-row-window) for the full method list.
 
 ## Tuning retained memory
 

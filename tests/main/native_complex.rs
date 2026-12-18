@@ -226,12 +226,12 @@ fn native_complex_public_inspection_preserves_type_and_extent(
     );
     assert_eq!(dataset.read_raw().unwrap(), component.values());
     assert_eq!(
-        dataset.read_raw_rows(0, 1).unwrap(),
+        dataset.read_raw_rows(0..1).unwrap(),
         component.values()[..usize::try_from(expected.fixed_size().unwrap().get()).unwrap()]
     );
     assert_eq!(
-        dataset.read_raw_region(&[0], &[1]).unwrap(),
-        dataset.read_raw_rows(0, 1).unwrap()
+        dataset.read_raw_region((0..1,)).unwrap(),
+        dataset.read_raw_rows(0..1).unwrap()
     );
     assert_eq!(
         dataset.attr_datatypes().unwrap(),

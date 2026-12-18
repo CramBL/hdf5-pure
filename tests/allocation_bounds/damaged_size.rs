@@ -112,8 +112,8 @@ fn damaged_datatype_size_on_filtered_chunked_fixtures_fails_before_output_alloca
     let (result, measured) =
         allocation::measure("damaged_filtered_chunked_read", || match read_kind {
             ChunkedReadKind::Whole => dataset.read_raw().map(|_| ()),
-            ChunkedReadKind::Region => dataset.read_raw_region(&[0], &[region_count]).map(|_| ()),
-            ChunkedReadKind::Rows => dataset.read_raw_rows(0, region_count).map(|_| ()),
+            ChunkedReadKind::Region => dataset.read_raw_region((0..region_count,)).map(|_| ()),
+            ChunkedReadKind::Rows => dataset.read_raw_rows(0..region_count).map(|_| ()),
             ChunkedReadKind::Typed if is_i64 => dataset.read_i64().map(|_| ()),
             ChunkedReadKind::Typed => dataset.read_i32().map(|_| ()),
         });
@@ -160,8 +160,8 @@ fn damaged_datatype_size_on_unfiltered_dense_and_sparse_chunked_fails_before_out
     let (result, measured) =
         allocation::measure("damaged_unfiltered_chunked_read", || match read_kind {
             ChunkedReadKind::Whole => dataset.read_raw().map(|_| ()),
-            ChunkedReadKind::Region => dataset.read_raw_region(&[0], &[200]).map(|_| ()),
-            ChunkedReadKind::Rows => dataset.read_raw_rows(0, 200).map(|_| ()),
+            ChunkedReadKind::Region => dataset.read_raw_region((0..200,)).map(|_| ()),
+            ChunkedReadKind::Rows => dataset.read_raw_rows(0..200).map(|_| ()),
             ChunkedReadKind::Typed => dataset.read_i32().map(|_| ()),
         });
 
@@ -195,7 +195,7 @@ fn damaged_oversized_contiguous_and_compact_reads_fail_before_output_allocation(
     let dataset = file.dataset("d").unwrap();
     let ((compact_whole, compact_region), measured) =
         allocation::measure("damaged_compact_read", || {
-            (dataset.read_raw(), dataset.read_raw_region(&[0], &[2]))
+            (dataset.read_raw(), dataset.read_raw_region((0..2,)))
         });
     for call in [compact_whole, compact_region] {
         let Err(Error::Format(FormatError::LogicalDataSizeMismatch { expected, actual })) = call
@@ -218,7 +218,7 @@ fn damaged_oversized_contiguous_and_compact_reads_fail_before_output_allocation(
     let file = open_bytes(mismatched_contiguous, mode, &directory);
     let dataset = file.dataset("d").unwrap();
     let (result, measured) = allocation::measure("damaged_contiguous_mismatch", || {
-        (dataset.read_raw(), dataset.read_raw_region(&[0], &[500]))
+        (dataset.read_raw(), dataset.read_raw_region((0..500,)))
     });
     for call in [result.0, result.1] {
         let Err(Error::Format(FormatError::LogicalDataSizeMismatch { expected, actual })) = call
@@ -261,7 +261,7 @@ fn damaged_oversized_contiguous_and_compact_reads_fail_before_output_allocation(
 
     let (region_result, region_measured) =
         allocation::measure("damaged_contiguous_eof_region", || {
-            dataset.read_raw_region(&[0], &[500])
+            dataset.read_raw_region((0..500,))
         });
     let Err(Error::Format(FormatError::UnexpectedSourceEof {
         expected,
@@ -326,7 +326,7 @@ fn unallocatable_unbacked_and_sparse_datasets_return_allocation_failed(
     );
 
     let (region_result, region_measured) = allocation::measure("huge_unbacked_region", || {
-        dataset.read_raw_region(&[0], &[region_elements])
+        dataset.read_raw_region((0..region_elements,))
     });
     let Err(Error::Format(FormatError::AllocationFailed { values, .. })) = region_result else {
         panic!("expected AllocationFailed, got {region_result:?}");

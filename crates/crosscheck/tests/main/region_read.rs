@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use hdf5_pure::Hyperslab;
 use libhdf5::dataset::Layout;
 use ndarray::IxDyn;
 use rstest::rstest;
@@ -37,12 +38,23 @@ fn numeric_regions_match_reference_selections(
     let dataset = backend.open(&path).unwrap().dataset("data").unwrap();
     let start: Vec<_> = start.iter().map(|&coordinate| coordinate as u64).collect();
     let count: Vec<_> = count.iter().map(|&length| length as u64).collect();
+    let hyperslab = Hyperslab::starting_at(&start).with_count(&count);
+    assert_eq!(dataset.read_raw_region(hyperslab).unwrap(), expected_bytes);
+    assert_eq!(dataset.read_region::<f64>(hyperslab).unwrap(), expected);
+    assert_eq!(dataset.read_f64_region(&start, &count).unwrap(), expected);
+    let row_end = start[0] + count[0];
+    let reference_rows = reference_dataset
+        .read_slice::<f64, _, IxDyn>(region::selection(
+            &[start[0] as usize, 0, 0][..shape.len()],
+            &[count[0] as usize, shape[1], *shape.get(2).unwrap_or(&1)][..shape.len()],
+        ))
+        .unwrap()
+        .into_raw_vec_and_offset()
+        .0;
     assert_eq!(
-        dataset.read_raw_region(&start, &count).unwrap(),
-        expected_bytes
+        dataset.read_rows::<f64>(start[0]..row_end).unwrap(),
+        reference_rows
     );
-    assert_eq!(dataset.read_f64_region(&start, &count).unwrap(), expected);
-    assert_eq!(dataset.read_f64_region(&start, &count).unwrap(), expected);
 }
 
 #[rstest]
@@ -70,15 +82,10 @@ fn string_regions_match_reference_selections(
     assert_eq!(reference, expected);
     let start: Vec<_> = start.iter().map(|&coordinate| coordinate as u64).collect();
     let count: Vec<_> = count.iter().map(|&length| length as u64).collect();
+    let hyperslab = Hyperslab::starting_at(&start).with_count(&count);
     let dataset = backend.open(&path).unwrap().dataset("data").unwrap();
-    assert_eq!(
-        dataset.read_string_region(&start, &count).unwrap(),
-        expected
-    );
-    assert_eq!(
-        dataset.read_string_region(&start, &count).unwrap(),
-        expected
-    );
+    assert_eq!(dataset.read_string_region(hyperslab).unwrap(), expected);
+    assert_eq!(dataset.read_string_region(hyperslab).unwrap(), expected);
 }
 
 #[rstest]
@@ -124,14 +131,13 @@ fn regions_read_fill_and_allocated_intersections(
         .into_raw_vec_and_offset()
         .0;
     assert_eq!(reference, expected);
+    let dataset = backend.open(&path).unwrap().dataset("data").unwrap();
     assert_eq!(
-        backend
-            .open(&path)
-            .unwrap()
-            .dataset("data")
-            .unwrap()
-            .read_i32_region(&[1, 1, 2], &[2, 3, 3])
-            .unwrap(),
+        dataset.read_region::<i32>((1..3, 1..=3, 2..5)).unwrap(),
+        expected
+    );
+    assert_eq!(
+        dataset.read_i32_region(&[1, 1, 2], &[2, 3, 3]).unwrap(),
         expected
     );
 }

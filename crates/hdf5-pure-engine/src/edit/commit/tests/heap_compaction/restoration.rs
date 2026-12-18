@@ -21,7 +21,7 @@ fn unwritten_heap_restoration_quarantines_the_session_and_leaves_a_duplicate_mem
     let error = reopened
         .dataset("keep")
         .unwrap()
-        .read_string_region(&[0], &[1])
+        .read_string_region((0..1,))
         .unwrap_err();
     let Error::Format(error) = error else {
         panic!("expected duplicate heap member, got {error:?}");
@@ -281,7 +281,7 @@ fn assert_untouched_labels(file: &File) {
     assert_eq!(
         file.dataset("keep")
             .unwrap()
-            .read_string_region(&[1], &[2])
+            .read_string_region((1..3,))
             .unwrap(),
         ["retained"; 2]
     );

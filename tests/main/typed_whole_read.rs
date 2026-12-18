@@ -21,6 +21,8 @@
 //! chunk it declares, so only libhdf5 can produce that file
 //! (issue #293), and a test of it has to link the library.
 
+use hdf5_pure::ChunkCacheConfig;
+use hdf5_pure::DatasetAccessProperties;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{Error, File, FileBuilder, FormatError};
@@ -67,6 +69,30 @@ fn a_swept_read_of_a_chunked_dataset_matches_a_whole_one() {
         assert_eq!(values.len(), N);
         assert_eq!(values, data, "the swept read returned the wrong values");
         sweep_matches_whole(&ds, N as u64);
+
+        let sub_start = 37usize;
+        let sub_end = N - 19;
+        let range = sub_start as u64..sub_end as u64;
+        assert_eq!(
+            ds.read_rows::<f64>(range.clone()).unwrap(),
+            data[sub_start..sub_end]
+        );
+        assert_eq!(
+            ds.read_region::<f64>((range.clone(),)).unwrap(),
+            data[sub_start..sub_end]
+        );
+
+        let uncached = file
+            .dataset_with_options(
+                "t",
+                DatasetAccessProperties::new().with_chunk_cache(ChunkCacheConfig::disabled()),
+            )
+            .unwrap();
+        assert_eq!(
+            uncached.read_rows::<f64>(range).unwrap(),
+            data[sub_start..sub_end]
+        );
+        assert_eq!(uncached.chunk_cache_stats().misses(), 300);
     }
 }
 
@@ -113,6 +139,18 @@ fn a_swept_read_of_a_contiguous_dataset_matches_a_whole_one() {
     assert_eq!(ds.read_i16().unwrap(), data);
     assert_eq!(ds.read_f64().unwrap().len(), N);
     sweep_matches_whole(&ds, N as u64);
+
+    let sub_start = 37usize;
+    let sub_end = N - 19;
+    let range = sub_start as u64..sub_end as u64;
+    assert_eq!(
+        ds.read_rows::<i16>(range.clone()).unwrap(),
+        data[sub_start..sub_end]
+    );
+    assert_eq!(
+        ds.read_region::<i16>((range,)).unwrap(),
+        data[sub_start..sub_end]
+    );
 }
 
 #[test]
@@ -137,6 +175,18 @@ fn a_swept_read_of_an_inner_split_chunk_grid_matches_a_whole_one() {
     let ds = file.dataset("t").unwrap();
     assert_eq!(ds.read_f64().unwrap(), data);
     sweep_matches_whole(&ds, N0 as u64);
+
+    let sub_start = 37usize;
+    let sub_end = N0 - 19;
+    let range = sub_start as u64..sub_end as u64;
+    assert_eq!(
+        ds.read_rows::<f64>(range.clone()).unwrap(),
+        data[sub_start * ROW..sub_end * ROW]
+    );
+    assert_eq!(
+        ds.read_region::<f64>((range, .., ..)).unwrap(),
+        data[sub_start * ROW..sub_end * ROW]
+    );
 }
 
 /// A dataset with no elements at all still reports a datatype it cannot decode.
@@ -246,4 +296,16 @@ fn a_swept_read_of_a_two_dimensional_contiguous_dataset_matches_a_whole_one() {
     let ds = file.dataset("t").unwrap();
     assert_eq!(ds.read_f64().unwrap(), data);
     sweep_matches_whole(&ds, N0 as u64);
+
+    let sub_start = 37usize;
+    let sub_end = N0 - 19;
+    let range = sub_start as u64..sub_end as u64;
+    assert_eq!(
+        ds.read_rows::<f64>(range.clone()).unwrap(),
+        data[sub_start * ROW..sub_end * ROW]
+    );
+    assert_eq!(
+        ds.read_region::<f64>((range, ..)).unwrap(),
+        data[sub_start * ROW..sub_end * ROW]
+    );
 }

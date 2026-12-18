@@ -37,6 +37,7 @@ use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FixedAscii;
 use hdf5_pure::H5Element;
+use hdf5_pure::Hyperslab;
 use hdf5_pure::MessageType as ParsedMessageType;
 use hdf5_pure::OffsetWidth;
 use hdf5_pure::RelativeAddress;
@@ -50,6 +51,7 @@ use hdf5_pure::{
 use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::__private::SuperblockStatus;
 use hdf5_pure_core::{BaseAddress, EofAddress, PhysicalAddress};
+use hdf5_pure_data::__private::{FillPattern, RawReadSpec, ReadRegion};
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkIndexLayout;
@@ -642,20 +644,20 @@ fn reusable_space_stats_poll_without_allocating(
 }
 
 #[rstest]
-#[case::compact_whole(true, 0, u64::MAX, "compact_whole_baseline", "compact_whole_rows")]
-#[case::compact_partial(true, 2, 2, "compact_partial_baseline", "compact_partial_rows")]
-#[case::contiguous_whole(
+#[case::compact_whole(true, 0, None, "compact_whole_baseline", "compact_whole_rows")]
+#[case::compact_partial(true, 2, Some(2), "compact_partial_baseline", "compact_partial_rows")]
+#[case::contiguous_whole(false, 0, None, "contiguous_whole_baseline", "contiguous_whole_rows")]
+#[case::contiguous_partial(
     false,
-    0,
-    u64::MAX,
-    "contiguous_whole_baseline",
-    "contiguous_whole_rows"
+    2,
+    Some(2),
+    "contiguous_partial_baseline",
+    "contiguous_partial_rows"
 )]
-#[case::contiguous_partial(false, 2, 2, "contiguous_partial_baseline", "contiguous_partial_rows")]
 fn row_windows_preserve_the_whole_reads_allocation_count(
     #[case] compact: bool,
     #[case] start: u64,
-    #[case] count: u64,
+    #[case] count: Option<u64>,
     #[case] baseline_region: &'static str,
     #[case] rows_region: &'static str,
 ) {
@@ -708,21 +710,81 @@ fn row_windows_preserve_the_whole_reads_allocation_count(
     let dataset = file.dataset("data").unwrap();
     assert_eq!(dataset.read_raw().unwrap(), bytes);
     let (whole, baseline) = allocation::measure(baseline_region, || dataset.read_raw().unwrap());
-    let (window, measured) =
-        allocation::measure(rows_region, || dataset.read_raw_rows(start, count).unwrap());
-    let start = usize::try_from(start).unwrap() * 2 * 8;
-    let end = if count == u64::MAX {
-        whole.len()
-    } else {
-        start + usize::try_from(count).unwrap() * 2 * 8
+    let (window, measured) = allocation::measure(rows_region, || match count {
+        Some(count) => dataset.read_raw_rows(start..start + count).unwrap(),
+        None => dataset.read_raw_rows(start..).unwrap(),
+    });
+    let start_bytes = usize::try_from(start).unwrap() * 2 * 8;
+    let end_bytes = match count {
+        Some(count) => start_bytes + usize::try_from(count).unwrap() * 2 * 8,
+        None => whole.len(),
     };
     assert_eq!(whole, bytes);
-    assert_eq!(window, whole[start..end]);
+    assert_eq!(window, whole[start_bytes..end_bytes]);
     assert!(measured.live_bytes >= window.len() as u64, "{measured}");
     assert!(
         measured.blocks <= baseline.blocks,
         "rows: {measured}; whole: {baseline}"
     );
+}
+
+#[test]
+fn hyperslab_and_multidimensional_read_region_allocate_nothing() {
+    let (control, positive) =
+        allocation::measure("hyperslab_and_read_region_control", || vec![0_u8; 1_024]);
+    assert!(positive.blocks > 0, "{positive}");
+    assert!(positive.bytes >= 1_024, "{positive}");
+    drop(control);
+
+    let layout = DataLayout::Contiguous {
+        address: None,
+        size: 0,
+    };
+    let dataspace_3d = hdf5_pure::Dataspace::simple(vec![8, 9, 10], None).unwrap();
+    let dataspace_32d = hdf5_pure::Dataspace::simple(vec![2; 32], None).unwrap();
+    let datatype = Datatype::u8();
+    let spec_3d =
+        RawReadSpec::parse(&layout, &dataspace_3d, &datatype, None, FillPattern::ZERO).unwrap();
+    let spec_32d =
+        RawReadSpec::parse(&layout, &dataspace_32d, &datatype, None, FillPattern::ZERO).unwrap();
+    let start_32 = [0u64; 32];
+    let mut count_32 = [1u64; 32];
+    count_32[0] = 2;
+    count_32[31] = 1;
+
+    let ((runs_3d, byte_len_32d), measured) =
+        allocation::measure("hyperslab_and_read_region_inline", || {
+            let from_array = Hyperslab::new([1..4, 2..6, 3..8]);
+            let from_tuple: Hyperslab = (1..4, 2..=5, 3..).into();
+            let from_list = Hyperslab::starting_at(&[1, 2, 3]).with_count(&[3, 4, 5]);
+            let region_3d = ReadRegion::parse_hyperslab(spec_3d, &from_array).unwrap();
+            let _ = ReadRegion::parse_hyperslab(spec_3d, &from_tuple).unwrap();
+            let _ = ReadRegion::parse_hyperslab(spec_3d, &from_list).unwrap();
+            let mut runs = 0usize;
+            region_3d
+                .visit_runs(|_offset, _length| {
+                    runs += 1;
+                    Ok(())
+                })
+                .unwrap();
+
+            let slab_32 = Hyperslab::starting_at(&start_32).with_count(&count_32);
+            let region_32 = ReadRegion::parse_hyperslab(spec_32d, &slab_32).unwrap();
+            let mut runs_32 = 0usize;
+            region_32
+                .visit_runs(|_offset, _length| {
+                    runs_32 += 1;
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(runs_32, 2);
+            (runs, region_32.byte_len())
+        });
+
+    assert_eq!(runs_3d, 12);
+    assert_eq!(byte_len_32d, 2);
+    assert_eq!(measured.blocks, 0, "{measured}");
+    assert_eq!(measured.bytes, 0, "{measured}");
 }
 
 #[test]
@@ -743,7 +805,7 @@ fn full_inner_chunk_bands_preserve_the_whole_reads_allocation_count() {
     let (whole, baseline) =
         allocation::measure("chunk_bands_whole", || dataset.read_raw().unwrap());
     let (rows, measured) = allocation::measure("chunk_bands_rows", || {
-        dataset.read_raw_rows(1, 126).unwrap()
+        dataset.read_raw_rows(1..127).unwrap()
     });
     assert_f64_bytes(&whole, values.iter().copied());
     assert_eq!(rows, whole[128..whole.len() - 128]);
@@ -1040,7 +1102,7 @@ fn windowed_vlen_string_read_allocates_on_the_order_of_the_window() {
     // 256 mid-file rows — ~32 KiB of text plus ~4 KiB of references, resolved
     // against a window-filtered slice of the collection's directory.
     let (window, measured) = allocation::measure("windowed_vlen_read", || {
-        ds.read_string_rows(15_000, 256).unwrap()
+        ds.read_string_rows(15_000..15_256).unwrap()
     });
 
     // Window references + text + touched heap-collection directories land far
@@ -1325,7 +1387,7 @@ fn warm_chunk_scatter_uses_bounded_allocations(
     let (whole, whole_allocations) =
         allocation::measure(&whole_region, || dataset.read_raw().unwrap());
     let (rows, rows_allocations) = allocation::measure(&rows_region, || {
-        dataset.read_raw_rows(1, shape[0] - 2).unwrap()
+        dataset.read_raw_rows(1..shape[0] - 1).unwrap()
     });
     let row_bytes = usize::try_from(shape[1..].iter().product::<u64>()).unwrap() * 8;
     assert_eq!(whole, expected);

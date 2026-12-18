@@ -111,7 +111,7 @@ fn reads_native_variable_length_references_with_independent_widths(
     assert_eq!(array.element_size().unwrap(), 2 * element_size);
     assert_eq!(array.read_raw().unwrap().len() as u64, 4 * element_size);
     assert_eq!(
-        array.read_raw_region(&[1], &[1]).unwrap().len() as u64,
+        array.read_raw_region((1..2,)).unwrap().len() as u64,
         2 * element_size
     );
     let sequence = file.dataset("sequences").unwrap();
@@ -128,12 +128,9 @@ fn reads_native_variable_length_references_with_independent_widths(
     assert_eq!(dataset.element_size().unwrap(), element_size);
     assert_eq!(dataset.read_raw().unwrap().len() as u64, 4 * element_size);
     assert_eq!(dataset.read_string().unwrap(), expected);
+    assert_eq!(dataset.read_string_region((1..3,)).unwrap(), expected[1..3]);
     assert_eq!(
-        dataset.read_string_region(&[1], &[2]).unwrap(),
-        expected[1..3]
-    );
-    assert_eq!(
-        dataset.read_raw_region(&[1], &[2]).unwrap().len() as u64,
+        dataset.read_raw_region((1..3,)).unwrap().len() as u64,
         2 * element_size
     );
     drop(dataset);

@@ -342,15 +342,39 @@ The [generic I/O](crate::_guide::generic_io) guide has the writing side. [`read_
 
 ### Reading a region
 
-[`Dataset::read_raw_region`](crate::Dataset::read_raw_region) reads a unit-stride region along every dimension. Pass one starting coordinate and element count per dimension. For a dataset with shape `[4, 5]`, a start of `[1, 1]` and a count of `[2, 3]` select two rows and three columns. The result is packed in row-major order, with the last dimension varying fastest. The numeric and string region methods decode the selected elements in the same way as their whole-dataset counterparts.
+[`Dataset::read_region::<T>`](crate::Dataset::read_region), [`Dataset::read_raw_region`](crate::Dataset::read_raw_region), and [`Dataset::read_string_region`](crate::Dataset::read_string_region) read a unit-stride region along every dimension. Each accepts any value that converts into [`Hyperslab`](crate::Hyperslab), storing up to 32 dimensions inline without heap allocation: a uniform range array (`[1..3, 1..4]`), a slice of ranges, a tuple of heterogeneous ranges (`(1..3, ..)`), `()` for a rank-zero dataspace, or [`Hyperslab::starting_at`](crate::Hyperslab::starting_at) paired with [`Hyperslab::with_count`](crate::Hyperslab::with_count) for runtime slices. The monomorphic numeric region methods ([`read_f64_region`](crate::Dataset::read_f64_region) through [`read_u64_region`](crate::Dataset::read_u64_region)) take explicit `start` and `count` slices.
 
-Both slices must match the dataset rank, and every selected range must fit its current extent. A request with any zero count is empty, and every coordinate and count is checked. For a scalar dataspace, pass empty slices to read its single element. A null dataspace has an empty selection. Out-of-bounds region requests return errors.
+```rust
+# let dir = tempfile::tempdir()?;
+# let path = dir.path().join("matrix.h5");
+# let values: Vec<f64> = (0..20).map(f64::from).collect();
+# let mut builder = hdf5_pure::FileBuilder::new();
+# builder.create_dataset("matrix").with_f64_data(&values).with_shape(&[4, 5]);
+# builder.write(&path)?;
+use hdf5_pure::{File, Hyperslab};
 
-Contiguous reads fetch the selected byte runs, and chunked reads decode only intersecting chunks. A region covering the whole dataset uses the whole-dataset read path. These methods support both buffered and streaming opens. See [`Dataset::read_raw_region`](crate::Dataset::read_raw_region) for an example and the error conditions.
+let file = File::open(&path)?;
+let ds = file.dataset("matrix")?;
+
+// For shape [4, 5], rows 1..3 and columns 1..4 select two rows and three columns.
+let sub = ds.read_region::<f64>([1..3, 1..4])?;
+assert_eq!(sub, [6.0, 7.0, 8.0, 11.0, 12.0, 13.0]);
+
+// The same selection from dynamic start and count slices:
+let same = ds.read_region::<f64>(Hyperslab::starting_at(&[1, 1]).with_count(&[2, 3]))?;
+assert_eq!(same, sub);
+# Ok::<(), hdf5_pure::Error>(())
+```
+
+The result is packed in row-major order, with the last dimension varying fastest. The typed and string region methods decode selected elements under the same rules as their whole-dataset counterparts.
+
+The selection's axis count must match the dataset rank (up to 32 dimensions), every range must be valid, and every axis must fit its current extent. For a zero count in any dimension, the reader returns an empty vector after checking every axis, layout consistency, and datatype compatibility. For a scalar dataspace, pass `()` (or empty slices) to read its single element. For a null dataspace, pass `()` (or empty slices) to get an empty vector. The reader rejects out-of-bounds, inverted, or overflowing ranges.
+
+Contiguous reads fetch the selected byte runs, and chunked reads decode only intersecting chunks. [`Dataset::read_region`](crate::Dataset::read_region) streams selections covering complete leading-dimension rows in bounded row windows when stored and decoded element widths match, and raw region reads covering the whole dataset use the whole-dataset read path. These methods support both buffered and streaming opens. See [`Dataset::read_region`](crate::Dataset::read_region) and [`Dataset::read_raw_region`](crate::Dataset::read_raw_region) for the full error conditions.
 
 ### Reading a row window
 
-The `read_*` methods above deliver a whole dataset. A **row window**, the leading-dimension rows `[start, start + count)`, is read without materializing the rest through [`read_raw_rows(start, count)`](crate::Dataset::read_raw_rows) and the typed [`read_f64_rows`](crate::Dataset::read_f64_rows) / [`read_f32_rows`](crate::Dataset::read_f32_rows) / [`read_i8_rows`](crate::Dataset::read_i8_rows) … [`read_u64_rows`](crate::Dataset::read_u64_rows) / [`read_string_rows`](crate::Dataset::read_string_rows) counterparts. Each decodes exactly like its whole-dataset form, so a window is that whole read sliced to that row range.
+The whole-dataset methods above deliver every element. A **row window**, a contiguous span of leading-dimension rows, is read without materializing the rest through [`Dataset::read_rows::<T>`](crate::Dataset::read_rows), [`Dataset::read_raw_rows`](crate::Dataset::read_raw_rows), and [`Dataset::read_string_rows`](crate::Dataset::read_string_rows), each taking any `RangeBounds<u64>` such as `100..150` or `100..`. The monomorphic numeric helpers ([`read_f64_rows`](crate::Dataset::read_f64_rows) through [`read_u64_rows`](crate::Dataset::read_u64_rows)) take `(start_row, num_rows)` arguments. Each method decodes under the same rules as its whole-dataset form, so a window matches that whole read sliced to the same rows.
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -363,13 +387,13 @@ use hdf5_pure::File;
 
 let file = File::open(&path)?;
 let ds = file.dataset("frames")?;
-let window = ds.read_f64_rows(100, 50)?; // rows 100..150 only
-# assert_eq!(window.len(), 50);
-# assert_eq!(window[0], 100.0);
+let window = ds.read_rows::<f64>(100..150)?;
+assert_eq!(window.len(), 50);
+assert_eq!(window[0], 100.0);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-Only the storage the window touches is read: a single bounded sub-read for compact and contiguous layouts, and just the chunks whose first-dimension span overlaps the window for chunked layouts, so peak memory scales with the window (plus one chunk) and not with the dataset. The window is clamped to the leading dimension, so a read past the end returns only the rows that exist and a zero-row request returns an empty `Vec`. Variable-length strings keep the bound too: [`read_string_rows`](crate::Dataset::read_string_rows) resolves only the window's heap references, and [`read_raw_rows`](crate::Dataset::read_raw_rows) streams those fixed-size references like any other element.
+Only the storage the window touches is read: a single bounded sub-read for compact and contiguous layouts, and only the chunks whose first-dimension span overlaps the window for chunked layouts, so peak memory scales with the window (plus one chunk) and is independent of the full dataset size. [`read_rows`](crate::Dataset::read_rows), [`read_raw_rows`](crate::Dataset::read_raw_rows), and [`read_string_rows`](crate::Dataset::read_string_rows) enforce strict bounds against the leading dimension without clamping, returning [`FormatError::RegionOutOfBounds`](crate::FormatError::RegionOutOfBounds) or [`FormatError::InvalidRegionRange`](crate::FormatError::InvalidRegionRange) through [`Error::Format`](crate::Error::Format) for out-of-bounds, inverted, or overflowing ranges. The monomorphic numeric helpers (`read_f64_rows` through `read_u64_rows`) clamp the window to the leading dimension. Variable-length strings keep the memory bound too: [`read_string_rows`](crate::Dataset::read_string_rows) resolves only the window's heap references, and [`read_raw_rows`](crate::Dataset::read_raw_rows) reads those fixed-size references like any other element.
 
 Combined with a [streaming open](crate::_guide::streaming#reading-a-large-dataset-a-window-at-a-time), this reads a dataset too large to hold in memory a fixed number of rows at a time.
 
