@@ -10,4 +10,5 @@ mod stored;
 pub(crate) mod write;
 
 pub use self::record::DataspaceRecord;
+pub(crate) use self::stored::StoredDataspace;
 pub use self::stored::{DataspaceFormatExt, stored_max_dimensions, stored_max_extent};
