@@ -133,6 +133,8 @@ fn superblock_preparation_and_stack_encoding_allocate_nothing() {
 mod commit;
 #[path = "allocation_bounds/copy.rs"]
 mod copy;
+#[path = "allocation_bounds/damaged_size.rs"]
+mod damaged_size;
 #[path = "allocation_bounds/datatype_metadata.rs"]
 mod datatype_metadata;
 #[path = "allocation_bounds/extensible_array.rs"]

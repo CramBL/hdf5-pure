@@ -2403,10 +2403,11 @@ impl FileInner {
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::UnsupportedVirtualLayout`] for virtual storage, and
-/// [`FormatError::UnexpectedSourceEof`] if a contiguous selection extends past the source's end.
-/// Returns errors from reading or placing the selected bytes, applying filters, or reading fill
-/// values for unallocated storage.
+/// Returns [`FormatError::UnsupportedVirtualLayout`] for virtual storage,
+/// [`FormatError::UnexpectedSourceEof`] if a contiguous selection extends past the source's end,
+/// and [`FormatError::AllocationFailed`] if reserving the output buffer fails. Returns errors from
+/// reading or placing the selected bytes, applying filters, or reading fill values for unallocated
+/// storage.
 fn read_region_framed(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
     region: &ReadRegion<'_>,
@@ -2426,10 +2427,15 @@ fn read_region_framed(
             plan.visit_runs(|offset, length| {
                 if output.is_empty() {
                     output = source.read_bytes(offset, length)?;
-                    output.reserve_exact(total - length);
+                    output.try_reserve_exact(total - length).map_err(|source| {
+                        FormatError::AllocationFailed {
+                            values: total,
+                            source,
+                        }
+                    })?;
                 } else {
                     let start = output.len();
-                    output.resize(start + length, 0);
+                    crate::bytes::resize_buffer(&mut output, start + length)?;
                     source.read_into(offset, &mut output[start..])?;
                 }
                 Ok(())

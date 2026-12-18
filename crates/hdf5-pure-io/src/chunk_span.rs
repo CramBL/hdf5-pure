@@ -12,6 +12,7 @@
 
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::AddressRangeExt;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AddressRange;
@@ -102,12 +103,15 @@ impl ChunkSpanReader {
     /// Returns a chunk's bytes, reading its containing span if it is not buffered.
     ///
     /// The caller supplies a stored-coordinate view of the opened image used to plan the chunks.
+    /// Checks that the span fits within `source` before reserving buffer space.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the chunk's exclusive end exceeds [`u64::MAX`],
-    /// or [`FormatError::ValueTooLargeForPlatform`] if a span's length exceeds [`usize::MAX`].
-    /// Propagates source read errors.
+    /// [`FormatError::UnexpectedSourceEof`] if the span extends past the length of `source`,
+    /// [`FormatError::ValueTooLargeForPlatform`] if a span's length exceeds [`usize::MAX`], and
+    /// [`FormatError::AllocationFailed`] if reserving the span buffer fails. Propagates source
+    /// read errors.
     pub fn chunk_bytes<S: ReadAt<RelativeAddress> + ?Sized>(
         &mut self,
         source: &S,
@@ -129,8 +133,15 @@ impl ChunkSpanReader {
                 // `held` before reading so a failed read cannot leave stale bytes
                 // marked as valid.
                 self.held = None;
+                span.require_within(source.len())?;
+                let span_len = ByteLength::new(span.length()).to_usize()?;
                 self.buf
-                    .resize(ByteLength::new(span.length()).to_usize()?, 0);
+                    .try_reserve(span_len.saturating_sub(self.buf.len()))
+                    .map_err(|source| FormatError::AllocationFailed {
+                        values: span_len,
+                        source,
+                    })?;
+                self.buf.resize(span_len, 0);
                 source.read_into(span.start(), &mut self.buf)?;
                 self.held = Some(span);
                 span
@@ -445,6 +456,26 @@ mod tests {
                 length: 1
             }
         );
+        assert_eq!(source.reads.get(), 0);
+    }
+
+    #[test]
+    fn chunk_reads_reject_out_of_bounds_span_before_allocating() {
+        let huge = usize::try_from(u32::MAX).unwrap();
+        let mut chunks = run(0, 8, 2);
+        chunks.push((RelativeAddress::new(64), u32::MAX));
+        let mut reader = ChunkSpanReader::new(chunks).unwrap();
+        let source = CountingSource::new(128);
+        assert_eq!(
+            reader
+                .chunk_bytes(&source, RelativeAddress::new(64), huge)
+                .unwrap_err(),
+            FormatError::UnexpectedSourceEof {
+                expected: 64 + u64::from(u32::MAX),
+                available: 128,
+            }
+        );
+        assert_eq!(reader.buf.capacity(), 0);
         assert_eq!(source.reads.get(), 0);
     }
 }

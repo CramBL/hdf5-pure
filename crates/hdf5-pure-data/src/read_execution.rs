@@ -55,8 +55,9 @@ pub enum WholeReadPlan {
 /// # Errors
 ///
 /// Returns [`FormatError::UnsupportedVirtualLayout`] for a nonempty dataset with virtual storage,
-/// [`FormatError::OffsetOverflow`] if the contiguous address range overflows [`u64`], and errors
-/// from [`RawReadSpec::byte_len`] or [`FillPattern::buffer`].
+/// [`FormatError::OffsetOverflow`] if the contiguous address range overflows [`u64`],
+/// [`FormatError::AllocationFailed`] if reserving a compact output buffer fails, and errors from
+/// [`RawReadSpec::byte_len`] or [`FillPattern::buffer`].
 pub fn plan_whole_read(spec: RawReadSpec<'_>) -> Result<WholeReadPlan, FormatError> {
     let expected_size = spec.byte_len()?;
 
@@ -65,7 +66,7 @@ pub fn plan_whole_read(spec: RawReadSpec<'_>) -> Result<WholeReadPlan, FormatErr
     }
 
     Ok(match spec.storage() {
-        RawReadStorage::Compact { data } => WholeReadPlan::Ready(data.to_vec()),
+        RawReadStorage::Compact { data } => WholeReadPlan::Ready(copy_bytes(data)?),
         RawReadStorage::Contiguous { address } => WholeReadPlan::Contiguous {
             range: AddressRange::new(address, spec.byte_len_u64())?,
             byte_len: expected_size,
@@ -101,8 +102,9 @@ pub enum RegionReadPlan<'a, 'spec> {
 /// Returns [`FormatError::UnsupportedVirtualLayout`] for virtual storage,
 /// [`FormatError::DataSizeMismatch`] if a compact payload is shorter than the selected range,
 /// [`FormatError::OffsetOverflow`] if a run or end offset overflows [`u64`],
-/// [`FormatError::ValueTooLargeForPlatform`] if a compact slice bound exceeds [`usize::MAX`], and
-/// errors from [`FillPattern::buffer`].
+/// [`FormatError::ValueTooLargeForPlatform`] if a compact slice bound exceeds [`usize::MAX`],
+/// [`FormatError::AllocationFailed`] if reserving a compact output buffer fails, and errors from
+/// [`FillPattern::buffer`].
 pub fn plan_region_read<'a, 'spec>(
     region: &'a ReadRegion<'spec>,
 ) -> Result<RegionReadPlan<'a, 'spec>, FormatError> {
@@ -181,9 +183,50 @@ impl<'a, 'spec> ContiguousRegionPlan<'a, 'spec> {
     }
 }
 
+fn copy_bytes(bytes: &[u8]) -> Result<Vec<u8>, FormatError> {
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(bytes.len())
+        .map_err(|source| FormatError::AllocationFailed {
+            values: bytes.len(),
+            source,
+        })?;
+    output.extend_from_slice(bytes);
+    Ok(output)
+}
+
 fn slice_compact_region(data: &[u8], region: &ReadRegion<'_>) -> Result<Vec<u8>, FormatError> {
     let total = region.byte_len();
+    let end_offset = region.end_offset()?;
+    if end_offset > data.len().to_u64() {
+        // Report the first short run before reserving the output buffer.
+        region.visit_runs(|offset, length| {
+            let end = offset
+                .checked_add(length.to_u64())
+                .ok_or(FormatError::OffsetOverflow {
+                    offset,
+                    length: length.to_u64(),
+                })?
+                .to_usize()?;
+            data.get(offset.to_usize()?..end)
+                .ok_or(FormatError::DataSizeMismatch {
+                    expected: end,
+                    actual: data.len(),
+                })?;
+            Ok(())
+        })?;
+        return Err(FormatError::DataSizeMismatch {
+            expected: end_offset.to_usize()?,
+            actual: data.len(),
+        });
+    }
     let mut output = Vec::new();
+    output
+        .try_reserve_exact(total)
+        .map_err(|source| FormatError::AllocationFailed {
+            values: total,
+            source,
+        })?;
     region.visit_runs(|offset, length| {
         let end = offset
             .checked_add(length.to_u64())
@@ -198,9 +241,6 @@ fn slice_compact_region(data: &[u8], region: &ReadRegion<'_>) -> Result<Vec<u8>,
                 expected: end,
                 actual: data.len(),
             })?;
-        if output.is_empty() {
-            output.reserve_exact(total);
-        }
         output.extend_from_slice(bytes);
         Ok(())
     })?;
@@ -371,30 +411,34 @@ pub fn plan_chunked_region<'a>(
     Ok(ChunkedRegionPlan::Chunked(geometry))
 }
 
-/// Output for a chunk selection, completed in descriptor order.
+/// Output assembly for a chunk selection, completed in descriptor order.
 ///
-/// Dense storage remains at length zero until every selected contribution is initialized.
-/// The region, chunk geometry, and coverage are borrowed from the selection for allocation and
-/// placement.
+/// [`Self::new`] builds placement geometry without allocating the output buffer and checks the
+/// fill pattern only when complete coverage is unproven. [`Self::place_decoded`] allocates the
+/// output buffer on the first chunk whose length matches the logical chunk size, and
+/// [`Self::finish`] allocates a fill-initialized buffer when no chunks intersect a nonempty
+/// selection. Dense storage stays at length zero until every selected contribution is initialized.
 pub struct SelectedAssembly<'a, 'spec> {
     selection: ChunkSelection<'a, 'spec>,
     placed: usize,
-    output: AssemblyBuffer,
+    output: AssemblyBuffer<'spec>,
     geometry: RegionCopy<'a>,
     element_size: NonZeroUsize,
     chunk_bytes: usize,
 }
 
 impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
-    /// Allocates output and placement geometry for the bound selection.
+    /// Prepares placement geometry and output state for `selection` without allocating the output
+    /// buffer.
     ///
-    /// Consults fill only for `SelectionCoverage::PotentiallyUncovered`.
+    /// Checks the fill pattern only when complete coverage is unproven.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnreadableFillValue`] if complete coverage is unproven and fill is
-    /// unreadable, [`FormatError::ValueTooLargeForPlatform`] if a dimension exceeds [`usize::MAX`],
-    /// and [`FormatError::OffsetOverflow`] if stride or buffer-size arithmetic overflows.
+    /// Returns [`FormatError::UnreadableFillValue`] if complete coverage is unproven and the fill
+    /// pattern is unreadable, [`FormatError::ValueTooLargeForPlatform`] if a dimension exceeds
+    /// [`usize::MAX`], and [`FormatError::OffsetOverflow`] if stride or buffer-size arithmetic
+    /// overflows.
     pub fn new(
         selection: ChunkSelection<'a, 'spec>,
         chunk_bytes: usize,
@@ -405,12 +449,12 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
         let length = region.byte_len();
         let required = selection.chunks().len();
         let output = match selection.coverage() {
-            SelectionCoverage::Empty => AssemblyBuffer::fill(Vec::new(), 0),
+            SelectionCoverage::Empty => AssemblyBuffer::empty(),
             SelectionCoverage::Complete(proof) => {
                 AssemblyBuffer::dense_selection(length, proof, required)
             }
             SelectionCoverage::PotentiallyUncovered => {
-                AssemblyBuffer::fill(region.spec().fill().buffer(length)?, required)
+                AssemblyBuffer::fill(region.spec().fill(), length, required)?
             }
         };
         let geometry = match region.row_band() {
@@ -442,13 +486,15 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
 
     /// Writes the next selected descriptor's complete clipped contribution from `bytes`.
     ///
-    /// Advances the completed descriptor count only after successful placement.
+    /// Allocates the output buffer on the first placement after checking the length of `bytes`,
+    /// and advances the completed descriptor count only after placement succeeds.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::DataSizeMismatch`] if the length of `bytes` differs from the full
-    /// logical chunk size, and [`FormatError::Internal`] if every selected descriptor has been
-    /// placed or a contribution exceeds its buffer. Returns [`FormatError::OffsetOverflow`] or
+    /// logical chunk size, [`FormatError::AllocationFailed`] if reserving the output buffer fails,
+    /// and [`FormatError::Internal`] if every selected descriptor has been placed or a
+    /// contribution exceeds its buffer. Returns [`FormatError::OffsetOverflow`] or
     /// [`FormatError::ValueTooLargeForPlatform`] if a byte offset exceeds its range.
     pub fn place_decoded(&mut self, bytes: &[u8]) -> Result<(), FormatError> {
         let Self {
@@ -515,9 +561,13 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
 
     /// Returns initialized output after every selected descriptor has been placed.
     ///
+    /// Allocates and initializes a fill buffer when no chunks intersect a nonempty selection.
+    ///
     /// # Errors
     ///
-    /// Returns [`FormatError::Internal`] if any selected contribution remains unplaced.
+    /// Returns [`FormatError::Internal`] if any selected contribution remains unplaced or dense
+    /// output was not allocated, and [`FormatError::AllocationFailed`] if reserving a deferred
+    /// fill buffer fails.
     pub fn finish(self) -> Result<Vec<u8>, FormatError> {
         let Self {
             selection,
@@ -759,38 +809,43 @@ fn materialized_dims(dims: &[u64]) -> Result<Vec<usize>, FormatError> {
 
 /// Assembles complete decoded chunks in the parsed index's descriptor order.
 ///
-/// Dense output is allocated only with the index's coverage proof for the supplied geometry.
-/// Each successful placement writes the descriptor's complete in-extent contribution before
-/// advancing to the next descriptor. Finalization requires every descriptor to be placed.
-/// An incomplete dense buffer has length zero and can be dropped safely.
+/// [`Self::new`] selects dense output only with the index's coverage proof for the supplied
+/// geometry and defers output allocation until the first length-checked placement, or until
+/// [`Self::finish`] when the index contains no descriptors. Each placement writes the descriptor's
+/// complete in-extent contribution before advancing to the next descriptor. Finalization requires
+/// every descriptor to be placed. An incomplete dense buffer has length zero and can be dropped
+/// safely.
 pub struct WholeAssembly<'a> {
     index: &'a ParsedChunkIndex,
     placed: usize,
-    output: AssemblyBuffer,
+    output: AssemblyBuffer<'a>,
     geometry: WholeScatter,
     chunk_bytes: usize,
 }
 
 impl<'a> WholeAssembly<'a> {
-    /// Selects dense or fill-initialized output for the index and geometry.
+    /// Selects dense or fill-initialized output for `index` and `geometry` without allocating the
+    /// output buffer.
+    ///
+    /// Checks `fill` only when dense coverage is unproven.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::ValueTooLargeForPlatform`] if a dimension or the dataset byte length
     /// exceeds [`usize::MAX`], [`FormatError::OffsetOverflow`] if stride arithmetic overflows, and
-    /// [`FormatError::UnreadableFillValue`] if density is unproven and the fill pattern is
+    /// [`FormatError::UnreadableFillValue`] if dense coverage is unproven and `fill` is
     /// unreadable.
     pub fn new(
         index: &'a ParsedChunkIndex,
         geometry: ChunkedExtentGeometry<'_>,
-        fill: FillPattern<'_>,
+        fill: FillPattern<'a>,
     ) -> Result<Self, FormatError> {
         let length = geometry.dataset_byte_len().to_usize()?;
         let scatter = WholeScatter::new(geometry)?;
         let required = index.descriptors().len();
         let output = match index.dense_coverage(geometry.chunk_dims(), geometry.ds_dims()) {
             Some(coverage) => AssemblyBuffer::dense_whole(length, coverage, required),
-            None => AssemblyBuffer::fill(fill.buffer(length)?, required),
+            None => AssemblyBuffer::fill(fill, length, required)?,
         };
         Ok(Self {
             index,
@@ -803,11 +858,14 @@ impl<'a> WholeAssembly<'a> {
 
     /// Writes the next descriptor's complete clipped contribution from `bytes`.
     ///
+    /// Allocates the output buffer on the first placement after checking the length of `bytes`.
+    ///
     /// # Errors
     ///
     /// Returns [`FormatError::DataSizeMismatch`] if the length of `bytes` differs from the full
-    /// logical chunk size, [`FormatError::Internal`] if every descriptor has already been placed,
-    /// and the errors of `WholeScatter::place`.
+    /// logical chunk size, [`FormatError::AllocationFailed`] if reserving the output buffer fails,
+    /// [`FormatError::Internal`] if every descriptor has already been placed, and the errors of
+    /// `WholeScatter::place`.
     pub fn place_decoded(&mut self, bytes: &[u8]) -> Result<(), FormatError> {
         let Self {
             index,
@@ -867,9 +925,14 @@ impl<'a> WholeAssembly<'a> {
 
     /// Returns the initialized output after every descriptor has been placed.
     ///
+    /// Allocates and initializes a fill buffer when the index contains no descriptors for a
+    /// nonempty dataset.
+    ///
     /// # Errors
     ///
-    /// Returns [`FormatError::Internal`] if any descriptor remains unplaced.
+    /// Returns [`FormatError::Internal`] if any descriptor remains unplaced or dense output was
+    /// not allocated, and [`FormatError::AllocationFailed`] if reserving a deferred fill buffer
+    /// fails.
     pub fn finish(self) -> Result<Vec<u8>, FormatError> {
         let Self {
             index,
@@ -895,16 +958,26 @@ impl<'a> WholeAssembly<'a> {
 
 /// Output storage and remaining-chunk counter shared by [`WholeAssembly`] and
 /// [`SelectedAssembly`].
-struct AssemblyBuffer {
-    storage: AssemblyStorage,
+struct AssemblyBuffer<'a> {
+    storage: AssemblyStorage<'a>,
     remaining: usize,
 }
 
-impl AssemblyBuffer {
+impl<'a> AssemblyBuffer<'a> {
+    fn empty() -> Self {
+        Self {
+            storage: AssemblyStorage::Fill {
+                bytes: Vec::new(),
+                pending: None,
+            },
+            remaining: 0,
+        }
+    }
+
     fn dense_whole(length: usize, _coverage: &DenseCoverage, required_chunks: usize) -> Self {
         Self {
             storage: AssemblyStorage::Dense {
-                bytes: Vec::with_capacity(length),
+                bytes: Vec::new(),
                 length,
             },
             remaining: required_chunks,
@@ -918,18 +991,26 @@ impl AssemblyBuffer {
     ) -> Self {
         Self {
             storage: AssemblyStorage::Dense {
-                bytes: Vec::with_capacity(length),
+                bytes: Vec::new(),
                 length,
             },
             remaining: required_chunks,
         }
     }
 
-    fn fill(bytes: Vec<u8>, required_chunks: usize) -> Self {
-        Self {
-            storage: AssemblyStorage::Fill(bytes),
+    fn fill(
+        fill: FillPattern<'a>,
+        length: usize,
+        required_chunks: usize,
+    ) -> Result<Self, FormatError> {
+        let _ = fill.element()?;
+        Ok(Self {
+            storage: AssemblyStorage::Fill {
+                bytes: Vec::new(),
+                pending: (length != 0).then_some((fill, length)),
+            },
             remaining: required_chunks,
-        }
+        })
     }
 
     fn write_contribution(
@@ -943,9 +1024,23 @@ impl AssemblyBuffer {
         }
         let destination = match &mut self.storage {
             AssemblyStorage::Dense { bytes, length } => {
+                if bytes.capacity() < *length {
+                    bytes.try_reserve_exact(*length).map_err(|source| {
+                        FormatError::AllocationFailed {
+                            values: *length,
+                            source,
+                        }
+                    })?;
+                }
                 ScatterDestination::Spare(&mut bytes.spare_capacity_mut()[..*length])
             }
-            AssemblyStorage::Fill(bytes) => ScatterDestination::Initialized(bytes),
+            AssemblyStorage::Fill { bytes, pending } => {
+                if let Some((fill, length)) = *pending {
+                    *bytes = fill.buffer(length)?;
+                    *pending = None;
+                }
+                ScatterDestination::Initialized(bytes)
+            }
         };
         write(destination)?;
         self.remaining -= 1;
@@ -959,27 +1054,45 @@ impl AssemblyBuffer {
                 "output assembly has chunks remaining".into(),
             ));
         }
-        Ok(match storage {
+        match storage {
             AssemblyStorage::Dense { mut bytes, length } => {
+                if length == 0 {
+                    return Ok(bytes);
+                }
+                if bytes.capacity() < length {
+                    return Err(FormatError::Internal(
+                        "dense output buffer was not allocated".into(),
+                    ));
+                }
                 // SAFETY: Dense storage is constructed only with a coverage proof that the bound
-                // descriptors partition all `length` bytes of the output. Each `write_contribution`
-                // initializes one descriptor's complete clipped contribution into
-                // `bytes.spare_capacity_mut()[..length]` and decrements `remaining` only on
-                // success, so `remaining == 0` establishes that every byte in `0..length` is
-                // initialized.
+                // descriptors partition all `length` bytes of the output. The first
+                // `write_contribution` reserves at least `length` bytes of capacity, and each
+                // `write_contribution` initializes one descriptor's complete clipped contribution
+                // into `bytes.spare_capacity_mut()[..length]` and decrements `remaining` only on
+                // success, so `remaining == 0` with `bytes.capacity() >= length` establishes that
+                // every byte in `0..length` is initialized.
                 unsafe {
                     bytes.set_len(length);
                 }
-                bytes
+                Ok(bytes)
             }
-            AssemblyStorage::Fill(bytes) => bytes,
-        })
+            AssemblyStorage::Fill { bytes, pending } => match pending {
+                Some((fill, length)) => fill.buffer(length),
+                None => Ok(bytes),
+            },
+        }
     }
 }
 
-enum AssemblyStorage {
-    Dense { bytes: Vec<u8>, length: usize },
-    Fill(Vec<u8>),
+enum AssemblyStorage<'a> {
+    Dense {
+        bytes: Vec<u8>,
+        length: usize,
+    },
+    Fill {
+        bytes: Vec<u8>,
+        pending: Option<(FillPattern<'a>, usize)>,
+    },
 }
 
 /// Initialized or spare output bytes for the shared scatter calculations.
@@ -2479,5 +2592,247 @@ mod tests {
             plan_region_read(&region).unwrap(),
             RegionReadPlan::Chunked
         ));
+    }
+
+    #[test]
+    fn dense_assembly_whole_defers_output_allocation_on_size_mismatch() {
+        let element_size = 16_777_220usize;
+        let chunk_dims = &[100u64];
+        #[cfg(target_pointer_width = "64")]
+        let ds_dims = &[300u64];
+        #[cfg(target_pointer_width = "32")]
+        let ds_dims = &[200u64];
+        let index = assembly_index(chunk_dims, ds_dims);
+        let geometry =
+            ChunkedExtentGeometry::for_test(chunk_dims, ds_dims, nz(element_size)).unwrap();
+        let mut assembly = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
+        let AssemblyStorage::Dense { bytes, length } = &assembly.output.storage else {
+            panic!("expected dense assembly");
+        };
+        assert_eq!(bytes.capacity(), 0);
+        assert_eq!(*length, usize::try_from(ds_dims[0]).unwrap() * element_size);
+        let expected_chunk_bytes = 100 * element_size;
+        assert_eq!(
+            assembly.place_decoded(&[0; 400]).unwrap_err(),
+            FormatError::DataSizeMismatch {
+                expected: expected_chunk_bytes,
+                actual: 400,
+            }
+        );
+        let mut scratch = FilterScratch::new();
+        let ctx = basic_chunk_context(chunk_dims, u32::try_from(element_size).unwrap());
+        assert_eq!(
+            assembly
+                .decode_and_place(
+                    &mut scratch,
+                    Cow::Borrowed(&[0; 400]),
+                    None,
+                    ctx,
+                    ChunkFiltering::Unfiltered,
+                )
+                .unwrap_err(),
+            FormatError::DataSizeMismatch {
+                expected: expected_chunk_bytes,
+                actual: 400,
+            }
+        );
+        let AssemblyStorage::Dense { bytes, .. } = &assembly.output.storage else {
+            panic!("expected dense assembly");
+        };
+        assert_eq!(bytes.capacity(), 0);
+    }
+
+    #[test]
+    fn dense_assembly_selected_defers_output_allocation_on_size_mismatch() {
+        let element_size = 16_777_220usize;
+        let chunk_dims = &[100u64];
+        #[cfg(target_pointer_width = "64")]
+        let ds_dims = &[300u64];
+        #[cfg(target_pointer_width = "32")]
+        let ds_dims = &[100u64];
+        let index = assembly_index(chunk_dims, ds_dims);
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let dataspace = Dataspace::simple(ds_dims.to_vec(), None).unwrap();
+        let datatype = Datatype::FixedPoint(
+            FixedPointType::new(
+                u32::try_from(element_size).unwrap(),
+                DatatypeByteOrder::LittleEndian,
+                true,
+                0,
+                32,
+            )
+            .unwrap(),
+        );
+        let spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
+        let region = ReadRegion::rows(spec, 0, ds_dims[0]).unwrap();
+        let expected_chunk_bytes = 100 * element_size;
+        let mut assembly =
+            SelectedAssembly::new(index.select(&region).unwrap(), expected_chunk_bytes).unwrap();
+        let AssemblyStorage::Dense { bytes, length } = &assembly.output.storage else {
+            panic!("expected dense assembly");
+        };
+        assert_eq!(bytes.capacity(), 0);
+        assert_eq!(*length, region.byte_len());
+        assert_eq!(
+            assembly.place_decoded(&[0; 400]).unwrap_err(),
+            FormatError::DataSizeMismatch {
+                expected: expected_chunk_bytes,
+                actual: 400,
+            }
+        );
+        let AssemblyStorage::Dense { bytes, .. } = &assembly.output.storage else {
+            panic!("expected dense assembly");
+        };
+        assert_eq!(bytes.capacity(), 0);
+    }
+
+    #[test]
+    fn dense_assembly_returns_allocation_failed_for_unallocatable_capacity() {
+        let index = assembly_index(&[2], &[2]);
+        let coverage = index.dense_coverage(&[2], &[2]).unwrap();
+        let unallocatable = isize::MAX as usize + 1;
+        let mut buffer = AssemblyBuffer::dense_whole(unallocatable, coverage, 1);
+        let err = buffer
+            .write_contribution(|_| panic!("write callback must not run after failed reservation"))
+            .unwrap_err();
+        let FormatError::AllocationFailed { values, .. } = err else {
+            panic!("expected AllocationFailed, got {err:?}");
+        };
+        assert_eq!(values, unallocatable);
+        assert_eq!(buffer.remaining, 1);
+        let AssemblyStorage::Dense { bytes, .. } = &buffer.storage else {
+            panic!("expected dense assembly");
+        };
+        assert_eq!(bytes.capacity(), 0);
+    }
+
+    #[test]
+    fn sparse_assembly_checks_fill_and_defers_allocation_on_size_mismatch() {
+        let element_size = 16_777_220usize;
+        let chunk_dims = &[50u64];
+        #[cfg(target_pointer_width = "64")]
+        let ds_dims = &[300u64];
+        #[cfg(target_pointer_width = "32")]
+        let ds_dims = &[100u64];
+        let index = ParsedChunkIndex::new(
+            vec![ChunkInfo {
+                offsets: vec![0],
+                chunk_size: StoredChunkSize::v4(200),
+                filter_mask: 0,
+                address: RelativeAddress::new(0x1000),
+            }],
+            chunk_dims,
+            ds_dims,
+        )
+        .unwrap();
+        let geometry =
+            ChunkedExtentGeometry::for_test(chunk_dims, ds_dims, nz(element_size)).unwrap();
+        let expected_chunk_bytes = 50 * element_size;
+        let expected_total_bytes = usize::try_from(ds_dims[0]).unwrap() * element_size;
+
+        assert_eq!(
+            WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).err(),
+            Some(FormatError::UnreadableFillValue)
+        );
+        let mut whole = WholeAssembly::new(&index, geometry, FillPattern::ZERO).unwrap();
+        let AssemblyStorage::Fill { bytes, pending } = &whole.output.storage else {
+            panic!("expected fill assembly");
+        };
+        assert_eq!(bytes.capacity(), 0);
+        assert_eq!(*pending, Some((FillPattern::ZERO, expected_total_bytes)));
+        assert_eq!(
+            whole.place_decoded(&[0; 200]).unwrap_err(),
+            FormatError::DataSizeMismatch {
+                expected: expected_chunk_bytes,
+                actual: 200,
+            }
+        );
+        let AssemblyStorage::Fill { bytes, pending } = &whole.output.storage else {
+            panic!("expected fill assembly");
+        };
+        assert_eq!(bytes.capacity(), 0);
+        assert!(pending.is_some());
+
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let dataspace = Dataspace::simple(ds_dims.to_vec(), None).unwrap();
+        let datatype = Datatype::FixedPoint(
+            FixedPointType::new(
+                u32::try_from(element_size).unwrap(),
+                DatatypeByteOrder::LittleEndian,
+                true,
+                0,
+                32,
+            )
+            .unwrap(),
+        );
+        let spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
+        let region = ReadRegion::rows(spec, 0, ds_dims[0]).unwrap();
+        let mut selected =
+            SelectedAssembly::new(index.select(&region).unwrap(), expected_chunk_bytes).unwrap();
+        let AssemblyStorage::Fill { bytes, pending } = &selected.output.storage else {
+            panic!("expected fill assembly");
+        };
+        assert_eq!(bytes.capacity(), 0);
+        assert_eq!(*pending, Some((FillPattern::ZERO, region.byte_len())));
+        assert_eq!(
+            selected.place_decoded(&[0; 200]).unwrap_err(),
+            FormatError::DataSizeMismatch {
+                expected: expected_chunk_bytes,
+                actual: 200,
+            }
+        );
+        let AssemblyStorage::Fill { bytes, pending } = &selected.output.storage else {
+            panic!("expected fill assembly");
+        };
+        assert_eq!(bytes.capacity(), 0);
+        assert!(pending.is_some());
+    }
+
+    #[test]
+    fn sparse_assembly_with_zero_chunks_materializes_fill_or_reports_allocation_failure_on_finish()
+    {
+        let fill_bytes = 42i32.to_le_bytes();
+        let fill = FillPattern::new(FillTime::IfSet, Some(&fill_bytes), nz(4));
+        let empty_index = ParsedChunkIndex::new(Vec::new(), &[2], &[4]).unwrap();
+        let geometry = ChunkedExtentGeometry::for_test(&[2], &[4], nz(4)).unwrap();
+        let whole = WholeAssembly::new(&empty_index, geometry, fill).unwrap();
+        let AssemblyStorage::Fill { bytes, pending } = &whole.output.storage else {
+            panic!("expected fill assembly");
+        };
+        assert_eq!(bytes.capacity(), 0);
+        assert_eq!(*pending, Some((fill, 16)));
+        assert_eq!(whole.finish().unwrap(), fill_bytes.repeat(4));
+
+        let unallocatable = isize::MAX as usize + 1;
+        let buffer = AssemblyBuffer::fill(FillPattern::ZERO, unallocatable, 0).unwrap();
+        let err = buffer.finish().unwrap_err();
+        let FormatError::AllocationFailed { values, .. } = err else {
+            panic!("expected AllocationFailed, got {err:?}");
+        };
+        assert_eq!(values, unallocatable);
+    }
+
+    #[test]
+    fn plan_region_read_rejects_multi_run_short_compact_payload() {
+        let layout = DataLayout::Compact { data: vec![0; 4] };
+        let dataspace = Dataspace::simple(vec![100_000, 4], None).unwrap();
+        let datatype = make_i32_type();
+        let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
+        let region = ReadRegion::parse(spec, &[0, 0], &[100_000, 1]).unwrap();
+        assert_eq!(
+            plan_region_read(&region).err(),
+            Some(FormatError::DataSizeMismatch {
+                expected: 20,
+                actual: 4,
+            })
+        );
     }
 }

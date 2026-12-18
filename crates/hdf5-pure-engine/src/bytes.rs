@@ -1,4 +1,4 @@
-//! Fallible byte-buffer resizing.
+//! Fallible byte-buffer resizing and copying.
 
 use alloc::vec::Vec;
 
@@ -19,4 +19,21 @@ pub fn resize_buffer(buffer: &mut Vec<u8>, len: usize) -> Result<(), FormatError
         })?;
     buffer.resize(len, 0);
     Ok(())
+}
+
+/// Copies `slice` into a new vector with exact capacity.
+///
+/// # Errors
+///
+/// Returns [`FormatError::AllocationFailed`] if reserving `slice.len()` bytes fails.
+pub fn copy_slice(slice: &[u8]) -> Result<Vec<u8>, FormatError> {
+    let mut buffer = Vec::new();
+    buffer
+        .try_reserve_exact(slice.len())
+        .map_err(|source| FormatError::AllocationFailed {
+            values: slice.len(),
+            source,
+        })?;
+    buffer.extend_from_slice(slice);
+    Ok(buffer)
 }

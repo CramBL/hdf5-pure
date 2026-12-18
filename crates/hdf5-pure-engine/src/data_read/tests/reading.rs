@@ -577,3 +577,109 @@ fn fast_path_all_widths_roundtrip_f32() {
         assert_eq!(data_read::read_as_f32(raw, &dt).unwrap(), vec![-3.0f32]);
     }
 }
+
+#[test]
+fn oversized_compact_contiguous_and_unallocated_reads_return_size_and_allocation_errors() {
+    let huge_type = Datatype::FixedPoint(
+        FixedPointType::new(16_777_220, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),
+    );
+    let dataspace = make_simple_dataspace(&[1000]);
+
+    let compact = DataLayout::Compact { data: vec![0; 16] };
+    assert_eq!(
+        RawReadSpec::parse(&compact, &dataspace, &huge_type, None, FillPattern::ZERO).err(),
+        Some(FormatError::LogicalDataSizeMismatch {
+            expected: 16_777_220_000,
+            actual: 16,
+        })
+    );
+
+    let mismatched_contiguous = DataLayout::Contiguous {
+        address: Some(RelativeAddress::new(64)),
+        size: 4_000,
+    };
+    assert_eq!(
+        RawReadSpec::parse(
+            &mismatched_contiguous,
+            &dataspace,
+            &huge_type,
+            None,
+            FillPattern::ZERO,
+        )
+        .err(),
+        Some(FormatError::LogicalDataSizeMismatch {
+            expected: 16_777_220_000,
+            actual: 4_000,
+        })
+    );
+
+    let eof_contiguous = DataLayout::Contiguous {
+        address: Some(RelativeAddress::new(64)),
+        size: 16_777_220_000,
+    };
+    let spec = RawReadSpec::parse(
+        &eof_contiguous,
+        &dataspace,
+        &huge_type,
+        None,
+        FillPattern::ZERO,
+    )
+    .unwrap();
+    let image = [0u8; 128];
+    let stored = source::zero_base_bytes(&image);
+    #[cfg(target_pointer_width = "64")]
+    {
+        let expected_eof = FormatError::UnexpectedSourceEof {
+            expected: 64 + 16_777_220_000,
+            available: 128,
+        };
+        assert_eq!(
+            data_read::read_raw_data_full(stored, spec, TEST_WIDTHS),
+            Err(expected_eof.clone())
+        );
+        assert_eq!(
+            data_read::read_raw_data_full_from_source(&stored, spec, TEST_WIDTHS),
+            Err(expected_eof)
+        );
+    }
+    #[cfg(target_pointer_width = "32")]
+    {
+        let expected_narrow = FormatError::ValueTooLargeForPlatform {
+            value: 16_777_220_000,
+            target: "usize",
+        };
+        assert_eq!(
+            data_read::read_raw_data_full(stored, spec, TEST_WIDTHS),
+            Err(expected_narrow.clone())
+        );
+        assert_eq!(
+            data_read::read_raw_data_full_from_source(&stored, spec, TEST_WIDTHS),
+            Err(expected_narrow)
+        );
+    }
+
+    let unallocatable = isize::MAX as usize + 1;
+    let unallocated_ds = make_simple_dataspace(&[unallocatable as u64]);
+    let u8_type = make_int(1, false, false);
+    let unallocated = DataLayout::Contiguous {
+        address: None,
+        size: 0,
+    };
+    let unallocated_spec = RawReadSpec::parse(
+        &unallocated,
+        &unallocated_ds,
+        &u8_type,
+        None,
+        FillPattern::ZERO,
+    )
+    .unwrap();
+    for result in [
+        data_read::read_raw_data_full(stored, unallocated_spec, TEST_WIDTHS),
+        data_read::read_raw_data_full_from_source(&stored, unallocated_spec, TEST_WIDTHS),
+    ] {
+        let Err(FormatError::AllocationFailed { values, .. }) = result else {
+            panic!("expected AllocationFailed, got {result:?}");
+        };
+        assert_eq!(values, unallocatable);
+    }
+}
