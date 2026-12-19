@@ -18,3 +18,6 @@ FULL_PUBLIC_FEATURES := "fast-deflate,mat,ndarray,num-complex,provenance,serde,z
 FEATURE_TEST_CONFIGURATIONS := "default," + replace(FULL_PUBLIC_FEATURES, ",", " default,")
 # The same features on the facade, as cargo arguments for a run over several packages.
 FULL_PUBLIC := "--features " + replace_regex(FULL_PUBLIC_FEATURES, '[^,]+', 'hdf5-pure/$0')
+# Every workspace crate but the crosschecks with those features, as one argument.
+WORKSPACE_FULL := f"{{ WORKSPACE }} {{ FULL_PUBLIC }}"
+PUBLISHED_FULL := f"{{ PUBLISHED }} {{ FULL_PUBLIC }}"

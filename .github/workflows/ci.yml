@@ -63,6 +63,7 @@ jobs:
               - justfile
               - scripts/nightly.txt
               - scripts/constants.just
+              - scripts/ci.just
               - scripts/soundness.just
               - scripts/ci/**
               - .github/actions/install-tools/**
@@ -147,7 +148,7 @@ jobs:
         env:
           TEST_RECIPE: ${{ matrix.test-recipe }}
           CARGO_PROFILE: ${{ matrix.cargo-profile }}
-        run: just "$TEST_RECIPE" --cargo-profile "$CARGO_PROFILE" --profile ci
+        run: just "$TEST_RECIPE" "$CARGO_PROFILE"
 
       - name: Upload test results to Codecov
         if: ${{ !cancelled() && matrix.upload-codecov }}
@@ -159,9 +160,9 @@ jobs:
 
       - name: Extended tests
         env:
-          TEST_RECIPE: ${{ matrix.test-recipe }}
+          EXTENDED_RECIPE: ${{ matrix.extended-recipe }}
           CARGO_PROFILE: ${{ matrix.cargo-profile }}
-        run: just "$TEST_RECIPE" --cargo-profile "$CARGO_PROFILE" --profile extended
+        run: just "$EXTENDED_RECIPE" "$CARGO_PROFILE"
 
       - name: Upload extended test results to Codecov
         if: ${{ !cancelled() && matrix.upload-codecov }}
@@ -183,7 +184,7 @@ jobs:
         env:
           DOCTEST_RECIPE: ${{ matrix.doctest-recipe }}
           CARGO_PROFILE: ${{ matrix.cargo-profile }}
-        run: just "$DOCTEST_RECIPE" --profile "$CARGO_PROFILE"
+        run: just "$DOCTEST_RECIPE" "$CARGO_PROFILE"
 
   # Tests each full-public feature beside the defaults.
   feature-tests:
@@ -284,18 +285,18 @@ jobs:
           tools: just
 
       - name: Formatting
-        run: just fmt-check
+        run: just ci-fmt-check
 
       - name: Clippy
-        run: just clippy-full
+        run: just ci-clippy
 
       # A debug build hides two things: `debug_assert!` still type-checks its
       # argument in release (issue #288), and `--release`-only lints never fire.
       - name: Check (release)
-        run: just check-release
+        run: just ci-check-release
 
       - name: Rustdoc
-        run: just doc
+        run: just ci-doc
 
       - name: Cargo.lock is current
         run: cargo update --workspace --locked
@@ -307,7 +308,7 @@ jobs:
       # Each example ends in assertions, so running them tests the public API.
       # Clippy above built them with the same features.
       - name: Run every example
-        run: just examples
+        run: just ci-examples
 
   feature-topology:
     name: feature topology / ubuntu-latest
@@ -342,10 +343,10 @@ jobs:
           tools: cargo-hack just
 
       - name: Clippy, public feature pairs
-        run: just clippy-feature-powerset
+        run: just ci-clippy-feature-powerset
 
       - name: Clippy, no_std feature powerset
-        run: just clippy-no-std-feature-powerset
+        run: just ci-clippy-no-std-feature-powerset
 
   # The published documentation as docs.rs builds it.
   docs-rs:
@@ -379,10 +380,10 @@ jobs:
           tools: just
 
       - name: Install the pinned nightly
-        run: just nightly
+        run: just ci-nightly
 
       - name: Rustdoc
-        run: just docs-rs
+        run: just ci-docs-rs
 
   ci-ci-guard:
     name: ci-ci-guard

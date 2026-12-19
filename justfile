@@ -1,6 +1,7 @@
 set lazy
 
 import "scripts/constants.just"
+import "scripts/ci.just"
 
 # Test on 32-bit natively and on big-endian via QEMU
 mod portability "scripts/portability.just"
@@ -25,26 +26,18 @@ mod prose "scripts/prose.just"
 _default:
     @{{ quote(just_executable()) }} --list
 
-CI_TEST_PROFILE := "test-optimized"
+# Nextest over every workspace crate but the crosschecks, or over `ARGS`.
+test *ARGS=WORKSPACE:
+    cargo nextest run --locked {{ ARGS }}
 
-ci-essentials: fmt-check clippy-full doc (test-full "--cargo-profile" CI_TEST_PROFILE) (doctest-full "--profile" CI_TEST_PROFILE)
+# The same with the facade's full-public features.
+test-full *ARGS=WORKSPACE_FULL: (test ARGS)
 
-# Broad local validation gate. GitHub Actions additionally runs CI-specific matrix and cross-target checks.
-ci-local: nightly ci-essentials clippy-feature-powerset clippy-no-std-feature-powerset docs-rs check-release examples portability::default hygiene::default python::default prose::default api::default soundness::default (interop::default CI_TEST_PROFILE) (test "--cargo-profile" CI_TEST_PROFILE) (doctest "--profile" CI_TEST_PROFILE)
+# The extended profile over every workspace crate but the crosschecks, or over the packages `ARGS` selects.
+test-extended *ARGS=WORKSPACE:
+    cargo nextest run --locked {{ ARGS }} --profile extended
 
-# Nextest over every workspace crate but the crosschecks, with `ARGS`.
-test *ARGS:
-    cargo nextest run --locked {{ WORKSPACE }} {{ ARGS }}
-
-# The same with the facade's full-public features and `ARGS`.
-test-full *ARGS:
-    cargo nextest run --locked {{ WORKSPACE }} {{ FULL_PUBLIC }} {{ ARGS }}
-
-test-extended *ARGS:
-    cargo nextest run --locked {{ WORKSPACE }} --profile extended {{ ARGS }}
-
-test-extended-full *ARGS:
-    cargo nextest run --locked {{ WORKSPACE }} {{ FULL_PUBLIC }} --profile extended {{ ARGS }}
+test-extended-full *ARGS=WORKSPACE_FULL: (test-extended ARGS)
 
 # The facade's tests with each full-public feature beside the defaults.
 test-each-feature *ARGS:
@@ -55,12 +48,11 @@ test-each-feature *ARGS:
     done
 
 # The doctests of every workspace crate but the crosschecks, with `ARGS`.
-doctest *ARGS:
-    cargo test --locked --doc {{ WORKSPACE }} {{ ARGS }}
+doctest *ARGS=WORKSPACE:
+    cargo test --locked --doc {{ ARGS }}
 
 # The same with the facade's full-public features and `ARGS`.
-doctest-full *ARGS:
-    cargo test --locked --doc {{ WORKSPACE }} {{ FULL_PUBLIC }} {{ ARGS }}
+doctest-full *ARGS=WORKSPACE_FULL: (doctest ARGS)
 
 # The facade's doctests with each full-public feature beside the defaults.
 doctest-each-feature *ARGS:
@@ -70,20 +62,19 @@ doctest-each-feature *ARGS:
         cargo hack -p hdf5-pure --features "$features" test --locked --doc --no-default-features {{ ARGS }}
     done
 
-fmt:
-    cargo fmt --all
+# Format every crate, or the packages `ARGS` selects.
+fmt *ARGS="--all":
+    cargo fmt {{ ARGS }}
 
-# Check Rust formatting
-fmt-check:
-    cargo fmt --all -- --check
+# Check Rust formatting of every crate, or of the packages `ARGS` selects.
+fmt-check *ARGS="--all":
+    cargo fmt {{ ARGS }} -- --check
 
-# Clippy over every workspace crate but the crosschecks, with the default features.
-clippy *ARGS:
-    cargo clippy --locked {{ WORKSPACE }} --all-targets {{ ARGS }} -- -D warnings
+# Clippy over every workspace crate but the crosschecks, or over the packages `ARGS` selects.
+clippy *ARGS=WORKSPACE:
+    cargo clippy --locked {{ ARGS }} --all-targets -- -D warnings
 
-# The same with the facade's full-public features, as CI and the agent gates run it.
-clippy-full *ARGS:
-    cargo clippy --locked {{ WORKSPACE }} {{ FULL_PUBLIC }} --all-targets {{ ARGS }} -- -D warnings
+clippy-full *ARGS=WORKSPACE_FULL: (clippy ARGS)
 
 # Pairwise Clippy over the facade's public features with defaults and dev-dependencies disabled.
 clippy-feature-powerset *ARGS:
@@ -94,22 +85,21 @@ clippy-no-std-feature-powerset *ARGS:
     cargo hack clippy -p hdf5-pure --target thumbv7em-none-eabi --feature-powerset --include-features {{ NO_STD_PUBLIC_FEATURES }} --exclude-features default --no-dev-deps --lib {{ ARGS }} -- -D warnings
 
 # The published crates' documentation, then the same with the private items contributors read.
-doc *ARGS:
-    RUSTDOCFLAGS="-D warnings" cargo doc --locked {{ PUBLISHED }} --no-deps {{ FULL_PUBLIC }} {{ ARGS }}
-    RUSTDOCFLAGS="-D warnings" cargo doc --locked {{ PUBLISHED }} --no-deps --document-private-items {{ FULL_PUBLIC }} {{ ARGS }}
+doc *ARGS=PUBLISHED_FULL:
+    RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps {{ ARGS }}
+    RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --document-private-items {{ ARGS }}
 
 # The facade's documentation with its `[package.metadata.docs.rs]` settings, then the other published crates' with their defaults.
 docs-rs *ARGS:
     RUSTDOCFLAGS="--cfg docsrs -D warnings" cargo +{{ NIGHTLY }} doc --locked -p hdf5-pure --no-deps --features provenance,zfp,ndarray,mat,serde,num-complex {{ ARGS }}
     RUSTDOCFLAGS="-D warnings" cargo +{{ NIGHTLY }} doc --locked -p hdf5-pure-core -p hdf5-pure-data -p hdf5-pure-engine -p hdf5-pure-filter -p hdf5-pure-format -p hdf5-pure-fs -p hdf5-pure-io -p hdf5-pure-mat -p hdf5-pure-metadata -p hdf5-pure-space --no-deps {{ ARGS }}
 
-# Cargo check over every workspace crate but the crosschecks, with the default features.
-check *ARGS:
-    cargo check --locked {{ WORKSPACE }} --all-targets {{ ARGS }}
+# Cargo check over every workspace crate but the crosschecks, or over the packages `ARGS` selects.
+check *ARGS=WORKSPACE:
+    cargo check --locked {{ ARGS }} --all-targets
 
-# The same in release mode with the facade's full-public features, as CI runs it.
-check-release *ARGS:
-    cargo check --locked {{ WORKSPACE }} --release --all-targets {{ FULL_PUBLIC }} {{ ARGS }}
+check-release *ARGS=WORKSPACE_FULL:
+    cargo check --locked {{ ARGS }} --release --all-targets
 
 # Every example of every workspace package, each with the features it requires.
 examples:
@@ -136,5 +126,3 @@ alias t := test
 alias tf := test-full
 alias e := examples
 alias d := doc
-alias cie := ci-essentials
-alias cil := ci-local
