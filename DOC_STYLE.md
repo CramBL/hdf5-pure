@@ -125,7 +125,7 @@ Link the types a doc comment mentions, with intra-doc links (``[`Source`]``), an
 
 Write the link as a reference link whose definition sits at the end of the doc comment, with the section's anchor in the definition. Rendered documentation then shows the section title alone.
 
-The level number shifts between releases of the documentation, and the anchor stays: `subsubsec_fmt4_dataobject_hdr_msg_simple` is "IV.A.2.b. The Dataspace Message" in the source pinned at `hdf5_2.1.0`, and "IV.A.3.b." on the page today.
+The level number shifts between releases of the documentation, so a citation identifies the section by its title and its document version and links the anchor the pinned source gives that section: `subsubsec_fmt4_dataobject_hdr_msg_simple` is the Dataspace Message of version 4.0.
 
 ```rust
 /// The size in bytes of the prefix of a version 1 B-tree node that does not depend on the
@@ -200,13 +200,13 @@ Each document version has its own page in the HDF Group's documentation tree and
 | [1.1][fmt11] | Superblock version 1 with its Indexed Storage Internal Node K field, and the Data Storage - Fill Value message beside Data Storage - Fill Value (Old) | [`H5.format.1.1.dox`][dox11] |
 | [2.0][fmt2] | Superblock version 2, the Superblock Extension, version 2 B-trees, the Fractal Heap, the Shared Object Header Message Table, and the version 2 data object header prefix | [`H5.format.2.0.dox`][dox2] |
 | [3.0][fmt3] | Its change list for HDF5 1.10: superblock version 3, version 2 B-tree types 10 and 11, the Global Heap Block for Virtual Datasets, data layout message version 4, the File Space Info message, and Appendix C with five indexing types | [`H5.format.3.0.dox`][dox3] |
-| [4.0][fmt4] | Its change list for HDF5 2.0: datatype message version 5 and the Complex class (11) | [`H5.format.4.0.dox`][dox4] |
+| [4.0][fmt4] | Its change list for HDF5 2.0: datatype message version 5 and the Complex class (11). It also defines the Metadata Cache Image Block, the Metadata Cache Image header message (0x0018), the header message catalog and Datatype Encoding | [`H5.format.4.0.dox`][dox4] |
 
-Versions 1.0, 1.1 and 2.0 have no change list of their own, and the cells above are read from their sections. Version 1.0 gives Release 1.4.4 (July 2002) as current and version 1.1 Release 1.6 (July 2003). Version 2.0 says the HDF5 1.10 format was not finalized as of October 2015. Versions 3.0 and 4.0 include the same three change lists, for HDF5 1.10, HDF5 1.12 and HDF5 2.0, and the cells above use one list each. `FileFormatDisc.dox` at the same tag describes version 4.0 as the current HDF5 file format.
+Versions 1.0, 1.1 and 2.0 have no change list of their own, and their cells summarize the sections of the document. Versions 3.0 and 4.0 each carry change lists for HDF5 1.10, 1.12 and 2.0, and the cells above quote one list each: the 1.10 list for version 3.0 and the 2.0 list for version 4.0. Version 1.0 dates itself to July 2002 and Release 1.4.4, version 1.1 to July 2003 and Release 1.6, and version 2.0 says that as of October 2015 the file format changes for HDF5 1.10 were not yet finalized. `FileFormatDisc.dox` at the same tag describes version 4.0 as the current HDF5 file format.
 
 A document version describes every on-disk version of the structures it still covers, so version 4.0 defines superblock versions 0 to 3 and both object header versions. A structure that a later version dropped stays in the older document alone: version 1.0 is the only one that describes the Data Storage - Compact message.
 
-Each section anchor id contains the document version, as in `subsec_fmt4_boot_super` for the superblock section of version 4.0, and the source files above define the anchors. The sources are pinned to the `hdf5_2.1.0` tag, where all five documents sit under `doxygen/dox/`.
+Each section anchor id contains the document version, as in `subsec_fmt4_boot_super` for the superblock section of version 4.0, and the source files above define the anchors. The sources are pinned to the `2.3.0` tag, where all five documents sit under `docs/doxygen/dox/`.
 
 The crosschecks under `crates/crosscheck/` link the libhdf5 that `hdf5-metno` bundles, release 2.2.0, under the `__libhdf5-bundled` feature that `just interop::test-bundled` passes, and its source is at [tag `2.2.0`][libhdf5]. `just interop::hdf5-bundled-version` prints that release. `just interop::default` links 1.8.23, 1.10.11, 1.12.3, 1.14.6 and 2.2.0 in turn, which `scripts/interop.just` lists, and `just interop::test-external-hdf5` links the installation under `HDF5_DIR`.
 
@@ -216,9 +216,9 @@ The crosschecks under `crates/crosscheck/` link the libhdf5 that `hdf5-metno` bu
 [fmt2]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t2.html
 [fmt3]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html
 [fmt4]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html
-[dox1]: https://github.com/HDFGroup/hdf5/blob/hdf5_2.1.0/doxygen/dox/H5.format.1.0.dox
-[dox11]: https://github.com/HDFGroup/hdf5/blob/hdf5_2.1.0/doxygen/dox/H5.format.1.1.dox
-[dox2]: https://github.com/HDFGroup/hdf5/blob/hdf5_2.1.0/doxygen/dox/H5.format.2.0.dox
-[dox3]: https://github.com/HDFGroup/hdf5/blob/hdf5_2.1.0/doxygen/dox/H5.format.3.0.dox
-[dox4]: https://github.com/HDFGroup/hdf5/blob/hdf5_2.1.0/doxygen/dox/H5.format.4.0.dox
+[dox1]: https://github.com/HDFGroup/hdf5/blob/2.3.0/docs/doxygen/dox/H5.format.1.0.dox
+[dox11]: https://github.com/HDFGroup/hdf5/blob/2.3.0/docs/doxygen/dox/H5.format.1.1.dox
+[dox2]: https://github.com/HDFGroup/hdf5/blob/2.3.0/docs/doxygen/dox/H5.format.2.0.dox
+[dox3]: https://github.com/HDFGroup/hdf5/blob/2.3.0/docs/doxygen/dox/H5.format.3.0.dox
+[dox4]: https://github.com/HDFGroup/hdf5/blob/2.3.0/docs/doxygen/dox/H5.format.4.0.dox
 [libhdf5]: https://github.com/HDFGroup/hdf5/tree/2.2.0
