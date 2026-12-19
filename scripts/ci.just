@@ -30,27 +30,27 @@ ci-nightly: nightly
 ci-docs-rs: docs-rs
 
 # The `default` matrix entries' tests, over every workspace crate but the crosschecks.
-ci-test CARGO_PROFILE: (test WORKSPACE "--cargo-profile" CARGO_PROFILE "--profile" "ci")
+ci-test CARGO_PROFILE: (test "--cargo-profile" CARGO_PROFILE "--profile" "ci")
 
 # The `full` matrix entries' tests, over the same crates with the facade's full-public features.
-ci-test-full CARGO_PROFILE: (test WORKSPACE_FULL "--cargo-profile" CARGO_PROFILE "--profile" "ci")
+ci-test-full CARGO_PROFILE: (test-full "--cargo-profile" CARGO_PROFILE "--profile" "ci")
 
 # The `default` matrix entries' tests under the extended nextest profile.
-ci-test-extended CARGO_PROFILE: (test WORKSPACE "--cargo-profile" CARGO_PROFILE "--profile" "extended")
+ci-test-extended CARGO_PROFILE: (test-extended "--cargo-profile" CARGO_PROFILE)
 
 # The `full` matrix entries' tests under the extended nextest profile.
-ci-test-extended-full CARGO_PROFILE: (test WORKSPACE_FULL "--cargo-profile" CARGO_PROFILE "--profile" "extended")
+ci-test-extended-full CARGO_PROFILE: (test-extended-full "--cargo-profile" CARGO_PROFILE)
 
 # The `default` matrix entries' doctests.
-ci-doctest CARGO_PROFILE: (doctest WORKSPACE "--profile" CARGO_PROFILE)
+ci-doctest CARGO_PROFILE: (doctest "--profile" CARGO_PROFILE)
 
 # The `full` matrix entries' doctests.
-ci-doctest-full CARGO_PROFILE: (doctest-full WORKSPACE_FULL "--profile" CARGO_PROFILE)
+ci-doctest-full CARGO_PROFILE: (doctest-full "--profile" CARGO_PROFILE)
 
-ci-essentials: fmt-check clippy-full doc (test-full WORKSPACE_FULL "--cargo-profile" CI_TEST_PROFILE) (doctest-full WORKSPACE_FULL "--profile" CI_TEST_PROFILE)
+ci-essentials: fmt-check clippy-full doc (test-full "--cargo-profile" CI_TEST_PROFILE) (doctest-full "--profile" CI_TEST_PROFILE)
 
 # Broad local validation gate. GitHub Actions additionally runs CI-specific matrix and cross-target checks.
-ci-local: nightly ci-essentials clippy-feature-powerset clippy-no-std-feature-powerset docs-rs check-release examples portability::default hygiene::default python::default prose::default api::default soundness::default (interop::default CI_TEST_PROFILE) (test WORKSPACE "--cargo-profile" CI_TEST_PROFILE) (doctest WORKSPACE "--profile" CI_TEST_PROFILE)
+ci-local: nightly ci-essentials clippy-feature-powerset clippy-no-std-feature-powerset docs-rs check-release examples portability::default hygiene::default python::default prose::default api::default soundness::default (interop::default CI_TEST_PROFILE) (test "--cargo-profile" CI_TEST_PROFILE) (doctest "--profile" CI_TEST_PROFILE)
 
 alias cie := ci-essentials
 alias cil := ci-local

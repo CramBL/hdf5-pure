@@ -26,18 +26,16 @@ mod prose "scripts/prose.just"
 _default:
     @{{ quote(just_executable()) }} --list
 
-# Nextest over every workspace crate but the crosschecks, or over `ARGS`.
-test *ARGS=WORKSPACE:
-    cargo nextest run --locked {{ ARGS }}
+# Nextest over every workspace crate but the crosschecks, or over the packages `ARGS` selects.
+test *ARGS: (run "cargo nextest run --locked" WORKSPACE ARGS)
 
 # The same with the facade's full-public features.
-test-full *ARGS=WORKSPACE_FULL: (test ARGS)
+test-full *ARGS: (run "cargo nextest run --locked" WORKSPACE_FULL ARGS)
 
 # The extended profile over every workspace crate but the crosschecks, or over the packages `ARGS` selects.
-test-extended *ARGS=WORKSPACE:
-    cargo nextest run --locked {{ ARGS }} --profile extended
+test-extended *ARGS: (run "cargo nextest run --locked --profile extended" WORKSPACE ARGS)
 
-test-extended-full *ARGS=WORKSPACE_FULL: (test-extended ARGS)
+test-extended-full *ARGS: (run "cargo nextest run --locked --profile extended" WORKSPACE_FULL ARGS)
 
 # The facade's tests with each full-public feature beside the defaults.
 test-each-feature *ARGS:
@@ -48,11 +46,10 @@ test-each-feature *ARGS:
     done
 
 # The doctests of every workspace crate but the crosschecks, with `ARGS`.
-doctest *ARGS=WORKSPACE:
-    cargo test --locked --doc {{ ARGS }}
+doctest *ARGS: (run "cargo test --locked --doc" WORKSPACE ARGS)
 
 # The same with the facade's full-public features and `ARGS`.
-doctest-full *ARGS=WORKSPACE_FULL: (doctest ARGS)
+doctest-full *ARGS: (run "cargo test --locked --doc" WORKSPACE_FULL ARGS)
 
 # The facade's doctests with each full-public feature beside the defaults.
 doctest-each-feature *ARGS:
@@ -63,18 +60,15 @@ doctest-each-feature *ARGS:
     done
 
 # Format every crate, or the packages `ARGS` selects.
-fmt *ARGS="--all":
-    cargo fmt {{ ARGS }}
+fmt *ARGS: (run "cargo fmt" "--all" ARGS)
 
 # Check Rust formatting of every crate, or of the packages `ARGS` selects.
-fmt-check *ARGS="--all":
-    cargo fmt {{ ARGS }} -- --check
+fmt-check *ARGS: (run "cargo fmt" "--all" ARGS "-- --check")
 
 # Clippy over every workspace crate but the crosschecks, or over the packages `ARGS` selects.
-clippy *ARGS=WORKSPACE:
-    cargo clippy --locked {{ ARGS }} --all-targets -- -D warnings
+clippy *ARGS: (run "cargo clippy --locked --all-targets" WORKSPACE ARGS "-- -D warnings")
 
-clippy-full *ARGS=WORKSPACE_FULL: (clippy ARGS)
+clippy-full *ARGS: (run "cargo clippy --locked --all-targets" WORKSPACE_FULL ARGS "-- -D warnings")
 
 # Pairwise Clippy over the facade's public features with defaults and dev-dependencies disabled.
 clippy-feature-powerset *ARGS:
@@ -85,9 +79,7 @@ clippy-no-std-feature-powerset *ARGS:
     cargo hack clippy -p hdf5-pure --target thumbv7em-none-eabi --feature-powerset --include-features {{ NO_STD_PUBLIC_FEATURES }} --exclude-features default --no-dev-deps --lib {{ ARGS }} -- -D warnings
 
 # The published crates' documentation, then the same with the private items contributors read.
-doc *ARGS=PUBLISHED_FULL:
-    RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps {{ ARGS }}
-    RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --document-private-items {{ ARGS }}
+doc *ARGS: (run 'RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps' PUBLISHED_FULL ARGS) (run 'RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --document-private-items' PUBLISHED_FULL ARGS)
 
 # The facade's documentation with its `[package.metadata.docs.rs]` settings, then the other published crates' with their defaults.
 docs-rs *ARGS:
@@ -95,11 +87,9 @@ docs-rs *ARGS:
     RUSTDOCFLAGS="-D warnings" cargo +{{ NIGHTLY }} doc --locked -p hdf5-pure-core -p hdf5-pure-data -p hdf5-pure-engine -p hdf5-pure-filter -p hdf5-pure-format -p hdf5-pure-fs -p hdf5-pure-io -p hdf5-pure-mat -p hdf5-pure-metadata -p hdf5-pure-space --no-deps {{ ARGS }}
 
 # Cargo check over every workspace crate but the crosschecks, or over the packages `ARGS` selects.
-check *ARGS=WORKSPACE:
-    cargo check --locked {{ ARGS }} --all-targets
+check *ARGS: (run "cargo check --locked --all-targets" WORKSPACE ARGS)
 
-check-release *ARGS=WORKSPACE_FULL:
-    cargo check --locked {{ ARGS }} --release --all-targets
+check-release *ARGS: (run "cargo check --locked --release --all-targets" WORKSPACE_FULL ARGS)
 
 # Every example of every workspace package, each with the features it requires.
 examples:
