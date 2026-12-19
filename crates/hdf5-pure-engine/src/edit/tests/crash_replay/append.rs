@@ -1,14 +1,34 @@
+use core::num::NonZeroUsize;
 use std::path::Path;
 
+use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CompoundTypeBuilder;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
-use hdf5_pure_format::__private::{ExtensibleArrayHeader, FormatWidths};
+use hdf5_pure_core::MessageType;
+use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::ChunkIndexFields;
+use hdf5_pure_format::__private::ChunkIndexLayout;
+use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::ExtensibleArrayHeader;
+use hdf5_pure_format::__private::FixedArrayDataBlockRef;
+use hdf5_pure_format::__private::FixedArrayHeaderLocator;
+use hdf5_pure_format::__private::FormatWidths;
 use rstest::rstest;
+use test_util::object_header::MessageType as FixtureMessage;
+use test_util::object_header::v2;
+use test_util::widths::Widths;
 
 use super::support::{self, Recording, Verdict};
+use crate::edit::{AppendBuilder, AppendTarget, WriteEngine};
+use crate::file_lock::FileLocking;
+use crate::image::WriteBuffering;
+use crate::object_path::ObjectPathBuf;
 use crate::{ChunkIndex, Error, File, FileAccessProperties, FileBuilder, SyncPolicy};
 
 #[rstest]
@@ -207,6 +227,280 @@ fn interrupted_append_can_be_reopened_with_different_values() {
         retried_after_index_growth.get(),
         "no prefix with the grown index and original extent admitted a retry"
     );
+}
+
+#[rstest]
+#[case::paged_crossing_gather_page(600, 1, 2_000, 1)]
+#[case::paged_over_gather_page(400, 1, 2_000, 1)]
+#[case::unpaged_over_gather_page(400, 1, 1_000, 1)]
+fn fixed_array_wide_entry_append_keeps_valid_checksum_at_each_write(
+    #[case] initial: i32,
+    #[case] chunk: u64,
+    #[case] maximum: u64,
+    #[case] extra: i32,
+    #[values(false, true)] gathered: bool,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("fixed_wide_entry.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("d")
+        .with_maxshape(&[MaxExtent::fixed(maximum).unwrap()])
+        .with_chunks(&[chunk])
+        .with_data::<i32>(&(0..initial).collect::<Vec<_>>());
+    builder.write(&path).unwrap();
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("d").unwrap().chunk_index().unwrap(),
+        Some(ChunkIndex::FixedArray)
+    );
+    file.close().unwrap();
+
+    let end = initial + extra;
+    let recording = record_fixed_append(
+        "fixed-wide-entry",
+        &path,
+        gathered,
+        &(initial..end).collect::<Vec<_>>(),
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let block = fixed_array_data_block(&bytes);
+    let slot = u64::try_from(initial).unwrap() / chunk;
+    let suffix = if let Some(page) = block.page_for_slot(slot).unwrap() {
+        let window = page.window(slot, NonZeroUsize::MIN).unwrap().unwrap();
+        let checksum = page.checksum_range().unwrap();
+        FileRange::new(
+            window.parse_range().start(),
+            checksum.end().get() - window.parse_range().start().get(),
+        )
+        .unwrap()
+    } else {
+        let prefix = block.prefix_range().unwrap();
+        let window = block
+            .parse_unpaged_prefix(FileRegion::new(prefix, prefix.slice(&bytes).unwrap()).unwrap())
+            .unwrap()
+            .window(slot, NonZeroUsize::MIN)
+            .unwrap()
+            .unwrap();
+        let checksum = block.checksum_range().unwrap();
+        FileRange::new(
+            window.parse_range().start(),
+            checksum.end().get() - window.parse_range().start().get(),
+        )
+        .unwrap()
+    };
+    assert_ne!(
+        suffix.start().get() / support::GATHER_PAGE,
+        (suffix.end().get() - 1) / support::GATHER_PAGE,
+        "expected {suffix:?} to cross a {}-byte gather page",
+        support::GATHER_PAGE
+    );
+    recording.assert_single_write_covering(suffix);
+    replay_fixed_append(directory.path(), &recording, initial, end);
+}
+
+#[rstest]
+fn fixed_array_wide_bitmap_initialization_keeps_valid_checksum_at_each_write(
+    #[values(false, true)] gathered: bool,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("fixed_wide_bitmap.h5");
+    build_wide_bitmap_fixed_array(&path, 33_000);
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("d").unwrap().chunk_index().unwrap(),
+        Some(ChunkIndex::FixedArray)
+    );
+    assert_eq!(
+        file.dataset("d").unwrap().read::<i32>().unwrap(),
+        [0_i32; 0]
+    );
+    file.close().unwrap();
+
+    {
+        let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
+        engine.set_sync_policy(SyncPolicy::OnClose);
+        let mut append = AppendBuilder::new();
+        append.append::<i32>(&[0]);
+        engine
+            .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &append)
+            .unwrap();
+        drop(engine);
+    }
+
+    let recording = record_fixed_append("fixed-wide-bitmap", &path, gathered, &[1, 2]);
+    let bytes = std::fs::read(&path).unwrap();
+    let block = fixed_array_data_block(&bytes);
+    let (bitmap_byte, _) = block.page_bitmap_byte(1).unwrap().unwrap();
+    let checksum = block.checksum_range().unwrap();
+    let suffix = FileRange::new(
+        bitmap_byte.start(),
+        checksum.end().get() - bitmap_byte.start().get(),
+    )
+    .unwrap();
+    assert!(
+        suffix.length() > support::GATHER_PAGE,
+        "expected bitmap suffix {suffix:?} to exceed {} bytes",
+        support::GATHER_PAGE
+    );
+    assert_ne!(
+        suffix.start().get() / support::GATHER_PAGE,
+        (suffix.end().get() - 1) / support::GATHER_PAGE
+    );
+    recording.assert_single_write_covering(suffix);
+    replay_fixed_append(directory.path(), &recording, 1, 3);
+}
+
+fn record_fixed_append(label: &str, path: &Path, gathered: bool, values: &[i32]) -> Recording {
+    Recording::of(label, path, |path| {
+        let mut engine = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
+        engine.set_sync_policy(SyncPolicy::Always);
+        if !gathered {
+            engine
+                .set_write_buffering(WriteBuffering::Unbuffered)
+                .unwrap();
+        }
+        let mut append = AppendBuilder::new();
+        append.append::<i32>(values);
+        engine
+            .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &append)
+            .unwrap();
+        drop(engine);
+    })
+}
+
+fn replay_fixed_append(directory: &Path, recording: &Recording, initial: i32, end: i32) {
+    let before = Payload::Unfiltered.encode(0..initial);
+    let after = Payload::Unfiltered.encode(0..end);
+    let saw_extent_change = std::cell::Cell::new(false);
+    recording.replay_every_prefix(
+        directory,
+        |path| {
+            if let Err(reason) = support::recorded_eof_covers_the_file(path) {
+                return Verdict::Silent(reason);
+            }
+            Verdict::of(read(path), |(extent, values)| {
+                if !saw_extent_change.get() && extent == [initial as u64] && values == before {
+                    return Ok(());
+                }
+                if extent == [end as u64] && values == after {
+                    saw_extent_change.set(true);
+                    return Ok(());
+                }
+                Err(format!("unexpected extent or values at {extent:?}"))
+            })
+        },
+        |path| {
+            let (extent, values) = read(path).map_err(|error| format!("{error:?}"))?;
+            if extent == [end as u64] && values == after {
+                Ok(())
+            } else {
+                Err(format!("append did not publish {end} values"))
+            }
+        },
+    );
+    assert!(saw_extent_change.get());
+}
+
+fn fixed_array_data_block(bytes: &[u8]) -> FixedArrayDataBlockRef {
+    let file = File::from_bytes(bytes.to_vec()).unwrap();
+    let DataLayout::Chunked {
+        index: ChunkIndexLayout::FixedArray {
+            address: Some(address),
+        },
+        ..
+    } = file.dataset("d").unwrap().data_layout().unwrap()
+    else {
+        panic!("expected an allocated Fixed Array layout")
+    };
+    let widths = hdf5_pure_metadata::__private::superblock::read(bytes)
+        .unwrap()
+        .widths;
+    let locator = FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, address);
+    let range = locator.parse_range().unwrap();
+    locator
+        .parse(FileRegion::new(range, range.slice(bytes).unwrap()).unwrap())
+        .unwrap()
+        .data_block()
+        .unwrap()
+}
+
+fn build_wide_bitmap_fixed_array(path: &Path, entries: usize) {
+    let widths = Widths::EIGHT;
+    let client = test_util::fixed_array::Client::Unfiltered;
+    let page_bits = 0;
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("d")
+        .with_unallocated_storage(Datatype::i32(), &[0])
+        .with_maxshape(&[MaxExtent::fixed(entries as u64).unwrap()])
+        .with_chunks(&[1]);
+    builder.write(path).unwrap();
+    let mut bytes = std::fs::read(path).unwrap();
+    let (header_offset, mut layout) = test_util::bytes::signature_offsets(&bytes, v2::SIGNATURE)
+        .into_iter()
+        .find_map(|at| {
+            hdf5_pure_metadata::__private::object_header::parse(
+                &bytes,
+                AccessMode::ReadOnly,
+                at,
+                crate::file_writer::WIDTHS,
+            )
+            .unwrap()
+            .messages
+            .into_iter()
+            .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
+            .map(|message| (at, message.data))
+        })
+        .unwrap();
+    let fa_header_address = bytes.len() as u64;
+    let fa_header_len =
+        test_util::fixed_array::header(widths, client, page_bits, entries as u64, None).len()
+            as u64;
+    let fa_block_address = fa_header_address + fa_header_len;
+    let fa_header = test_util::fixed_array::header(
+        widths,
+        client,
+        page_bits,
+        entries as u64,
+        Some(fa_block_address),
+    );
+    let fa_block = test_util::fixed_array::empty_data_block(
+        widths,
+        client,
+        page_bits,
+        entries,
+        fa_header_address,
+    );
+    bytes.extend_from_slice(&fa_header);
+    bytes.extend_from_slice(&fa_block);
+    let (_, fields) = DataLayout::decode_prefix(&layout, crate::file_writer::WIDTHS)
+        .unwrap()
+        .into_value()
+        .into_parts();
+    let Some(ChunkIndexFields::FixedArray {
+        page_bits: _,
+        address: field,
+    }) = fields
+    else {
+        panic!("expected a Fixed Array layout field");
+    };
+    let pointer = field.range();
+    layout[pointer.start - 1] = page_bits;
+    layout[pointer].copy_from_slice(&fa_header_address.to_le_bytes());
+    v2::replace_message(
+        &mut bytes,
+        header_offset,
+        FixtureMessage::DATA_LAYOUT,
+        &layout,
+    );
+    let located = hdf5_pure_metadata::__private::superblock::read(bytes.as_slice()).unwrap();
+    let superblock = test_util::superblock::v2::Superblock::new(widths)
+        .root_header_address(located.superblock.root_group_address().get())
+        .eof_address(bytes.len() as u64)
+        .build();
+    bytes[..superblock.len()].copy_from_slice(&superblock);
+    std::fs::write(path, bytes).unwrap();
 }
 
 enum Index {

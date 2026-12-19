@@ -19,6 +19,7 @@ use super::super::FiniteGeometry;
 use super::super::RetiredChunk;
 use super::super::Store;
 use super::super::metadata;
+use crate::bytes;
 use crate::edit::retirement::ChunkAllocation;
 use crate::error::Error;
 use crate::error::FormatError;
@@ -33,14 +34,7 @@ pub(super) struct EntryPatch {
 }
 
 impl EntryPatch {
-    /// Publishes new page bits after one shared content barrier, followed by a reference barrier.
-    ///
-    /// Computes original and replacement bitmap checksums in one bounded pass, then writes the
-    /// affected bitmap bytes and one checksum. The caller emits all page bodies first.
-    ///
-    /// # Errors
-    ///
-    /// Propagates stale-bitmap, checksum, range, publication, and synchronization errors.
+    /// Syncs emitted page bodies, writes their initialization bits and checksum, and syncs.
     pub(super) fn publish_initializations(
         file: &mut impl Store,
         patches: &[Self],
@@ -377,16 +371,7 @@ impl ChecksumTarget {
         Ok(())
     }
 
-    /// Checks and updates ordered page bits with one checksum pass and bounded write windows.
-    ///
-    /// Verifies the original checksum before changing bytes. Bits may share a bitmap byte.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidFixedArrayGeometry`] for incompatible or unordered bitmap
-    /// locations, [`Error::AppendUnsupported`] for stale state, or
-    /// [`FormatError::ChecksumMismatch`] for corrupted source bytes. Propagates I/O and range
-    /// errors.
+    /// Verifies the checksum, sets ordered page bits, and writes through the trailing checksum.
     fn patch_bits(
         &self,
         file: &mut impl Store,
@@ -408,58 +393,16 @@ impl ChecksumTarget {
             first.get_or_insert(bitmap.field.start());
             last = Some(bitmap.field.start());
         }
-        let (Some(first), Some(last)) = (first, last) else {
+        let Some(first) = first else {
             return Ok(());
         };
-        self.require_current(file)?;
-        let mut original = JenkinsLookup3::new(self.body.length());
-        let mut replacement = JenkinsLookup3::new(self.body.length());
-        let mut scratch = [0; IO_WINDOW_BYTES];
-        let mut position = self.body.start();
-        let mut pending = bitmaps.clone().peekable();
-        while position < self.body.end() {
-            let length = (self.body.end().get() - position.get())
-                .min(scratch.len().to_u64())
-                .to_usize()?;
-            file.read_into(position, &mut scratch[..length])?;
-            original.update(&scratch[..length])?;
-            PageBitmap::apply(&mut pending, position, &mut scratch[..length])?;
-            replacement.update(&scratch[..length])?;
-            position = position.checked_add(length.to_u64())?;
-        }
-        let computed = original.finish()?;
-        if computed != self.expected {
-            return Err(FormatError::ChecksumMismatch {
-                expected: self.expected,
-                computed,
-            }
-            .into());
-        }
-        let checksum = replacement.finish()?;
-        let end = last.checked_add(1)?;
-        let mut position = first;
         let mut pending = bitmaps.peekable();
-        while position < end {
-            let length = (end.get() - position.get())
-                .min(scratch.len().to_u64())
-                .to_usize()?;
-            file.read_into(position, &mut scratch[..length])?;
-            PageBitmap::apply(&mut pending, position, &mut scratch[..length])?;
-            file.write_at(position.get(), &scratch[..length])?;
-            position = position.checked_add(length.to_u64())?;
-        }
-        file.write_at(self.checksum.start().get(), &checksum.to_le_bytes())
+        self.patch_suffix(file, first, |position, window| {
+            PageBitmap::apply(&mut pending, position, window)
+        })
     }
 
-    /// Checks the original body and publishes replacement field bytes and their checksum.
-    ///
-    /// Uses bounded read windows, including when the checksummed body exceeds the field range.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::AppendUnsupported`] for an invalid field range or changed checksum, or
-    /// [`FormatError::ChecksumMismatch`] for corrupted source bytes. Propagates I/O and range
-    /// errors.
+    /// Verifies the checksum, replaces `field` with `bytes`, and writes through the trailing checksum.
     fn patch(&self, file: &mut impl Store, field: FileRange, bytes: &[u8]) -> Result<(), Error> {
         if field.start() < self.body.start()
             || field.end() > self.body.end()
@@ -469,26 +412,14 @@ impl ChecksumTarget {
                 "a fixed-array field lies outside its checksummed body",
             ));
         }
-        self.require_current(file)?;
-        let mut original = JenkinsLookup3::new(self.body.length());
-        let mut replacement = JenkinsLookup3::new(self.body.length());
-        let mut scratch = [0; IO_WINDOW_BYTES];
-        let mut position = self.body.start();
-        while position < self.body.end() {
-            let length = (self.body.end().get() - position.get())
-                .min(scratch.len().to_u64())
-                .to_usize()?;
-            let end = position.checked_add(length.to_u64())?;
-            file.read_into(position, &mut scratch[..length])?;
-            original.update(&scratch[..length])?;
-            let start = position.max(field.start());
+        self.patch_suffix(file, field.start(), |position, window| {
+            let end = position.checked_add(window.len().to_u64())?;
             let stop = end.min(field.end());
-            if start < stop {
-                let from = (start.get() - position.get()).to_usize()?;
-                let source = (start.get() - field.start().get()).to_usize()?;
-                let count = (stop.get() - start.get()).to_usize()?;
-                scratch
-                    .get_mut(from..from + count)
+            if position < stop {
+                let source = (position.get() - field.start().get()).to_usize()?;
+                let count = (stop.get() - position.get()).to_usize()?;
+                window
+                    .get_mut(..count)
                     .ok_or(FormatError::InvalidFixedArrayGeometry)?
                     .copy_from_slice(
                         bytes
@@ -496,8 +427,54 @@ impl ChecksumTarget {
                             .ok_or(FormatError::InvalidFixedArrayGeometry)?,
                     );
             }
-            replacement.update(&scratch[..length])?;
-            position = end;
+            Ok(())
+        })
+    }
+
+    /// Reads the body in bounded windows, verifies the checksum, and writes the suffix in one call.
+    fn patch_suffix(
+        &self,
+        file: &mut impl Store,
+        first: PhysicalAddress,
+        mut patch_window: impl FnMut(PhysicalAddress, &mut [u8]) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        if first < self.body.start() || first > self.body.end() {
+            return Err(FormatError::InvalidFixedArrayGeometry.into());
+        }
+        self.require_current(file)?;
+        let mut original = JenkinsLookup3::new(self.body.length());
+        let mut replacement = JenkinsLookup3::new(self.body.length());
+        let mut position = self.body.start();
+        if position < first {
+            let mut scratch = [0; IO_WINDOW_BYTES];
+            while position < first {
+                let length = (first.get() - position.get())
+                    .min(scratch.len().to_u64())
+                    .to_usize()?;
+                file.read_into(position, &mut scratch[..length])?;
+                original.update(&scratch[..length])?;
+                replacement.update(&scratch[..length])?;
+                position = position.checked_add(length.to_u64())?;
+            }
+        }
+        let body_tail = (self.body.end().get() - first.get()).to_usize()?;
+        let total = (self.checksum.end().get() - first.get()).to_usize()?;
+        let mut suffix = Vec::new();
+        bytes::resize_buffer(&mut suffix, total)?;
+        let mut offset = 0;
+        while position < self.body.end() {
+            let length = (self.body.end().get() - position.get())
+                .min(IO_WINDOW_BYTES.to_u64())
+                .to_usize()?;
+            let window = suffix
+                .get_mut(offset..offset + length)
+                .ok_or(FormatError::InvalidFixedArrayGeometry)?;
+            file.read_into(position, window)?;
+            original.update(window)?;
+            patch_window(position, window)?;
+            replacement.update(window)?;
+            position = position.checked_add(length.to_u64())?;
+            offset += length;
         }
         let computed = original.finish()?;
         if computed != self.expected {
@@ -508,9 +485,421 @@ impl ChecksumTarget {
             .into());
         }
         let checksum = replacement.finish()?;
-        file.write_at(field.start().get(), bytes)?;
-        file.write_at(self.checksum.start().get(), &checksum.to_le_bytes())
+        suffix
+            .get_mut(body_tail..)
+            .filter(|slice| slice.len() == core::mem::size_of::<u32>())
+            .ok_or(FormatError::InvalidFixedArrayGeometry)?
+            .copy_from_slice(&checksum.to_le_bytes());
+        file.write_at(first.get(), &suffix)
     }
 }
 
 const IO_WINDOW_BYTES: usize = 4_096;
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+    use alloc::vec::Vec;
+    use core::cell::Cell;
+    use core::num::NonZeroU8;
+
+    use hdf5_pure_core::__private::FileRange;
+    use hdf5_pure_core::__private::NonZeroByteLength;
+    use hdf5_pure_core::__private::ReadAt;
+    use hdf5_pure_core::BaseAddress;
+    use hdf5_pure_core::LengthWidth;
+    use hdf5_pure_core::OffsetWidth;
+    use hdf5_pure_core::PhysicalAddress;
+    use hdf5_pure_format::__private as format;
+    use hdf5_pure_format::__private::FormatWidths;
+    use hdf5_pure_metadata::__private::AddressMap;
+    use hdf5_pure_metadata::__private::ObjectId;
+    use hdf5_pure_space::__private::AllocationClass;
+    use rstest::rstest;
+
+    use super::ChecksumTarget;
+    use super::IO_WINDOW_BYTES;
+    use super::PageBitmap;
+    use super::RetiredChunk;
+    use super::Store;
+    use crate::edit::allocation::AllocationPublication;
+    use crate::edit::allocation::ConfirmedPublication;
+    use crate::edit::allocation::ProvisionalAllocation;
+    use crate::error::Error;
+    use crate::error::FormatError;
+
+    struct PatchStore {
+        bytes: Vec<u8>,
+        publication: AllocationPublication,
+        max_read: Cell<usize>,
+        writes: Vec<(u64, usize)>,
+    }
+
+    impl PatchStore {
+        fn with_checksummed_body(body_offset: usize, body_len: usize) -> (Self, ChecksumTarget) {
+            let mut bytes = vec![0u8; body_offset + body_len + 4];
+            for (index, byte) in bytes[body_offset..body_offset + body_len]
+                .iter_mut()
+                .enumerate()
+            {
+                *byte = u8::try_from(index % 251).unwrap();
+            }
+            let expected = format::jenkins_lookup3(&bytes[body_offset..body_offset + body_len]);
+            bytes[body_offset + body_len..].copy_from_slice(&expected.to_le_bytes());
+            let store = Self {
+                bytes,
+                publication: AllocationPublication::new(),
+                max_read: Cell::new(0),
+                writes: Vec::new(),
+            };
+            let body =
+                FileRange::new(PhysicalAddress::new(body_offset as u64), body_len as u64).unwrap();
+            let checksum =
+                FileRange::new(PhysicalAddress::new((body_offset + body_len) as u64), 4).unwrap();
+            let target = ChecksumTarget::read(&store, body, checksum).unwrap();
+            store.max_read.set(0);
+            (store, target)
+        }
+
+        fn with_zero_bitmap_body(body_len: usize) -> (Self, ChecksumTarget) {
+            let mut bytes = vec![0u8; body_len + 4];
+            bytes[..14].copy_from_slice(b"FADB0012345678");
+            let expected = format::jenkins_lookup3(&bytes[..body_len]);
+            bytes[body_len..].copy_from_slice(&expected.to_le_bytes());
+            let store = Self {
+                bytes,
+                publication: AllocationPublication::new(),
+                max_read: Cell::new(0),
+                writes: Vec::new(),
+            };
+            let body = FileRange::new(PhysicalAddress::ZERO, body_len as u64).unwrap();
+            let checksum = FileRange::new(PhysicalAddress::new(body_len as u64), 4).unwrap();
+            let target = ChecksumTarget::read(&store, body, checksum).unwrap();
+            store.max_read.set(0);
+            (store, target)
+        }
+
+        fn verify_checksum(&self, body_offset: usize, body_len: usize) {
+            let checksum_offset = body_offset + body_len;
+            let stored = u32::from_le_bytes(
+                self.bytes[checksum_offset..checksum_offset + 4]
+                    .try_into()
+                    .unwrap(),
+            );
+            let computed = format::jenkins_lookup3(&self.bytes[body_offset..checksum_offset]);
+            assert_eq!(stored, computed);
+        }
+    }
+
+    impl ReadAt<PhysicalAddress> for PatchStore {
+        fn len(&self) -> u64 {
+            self.bytes.len() as u64
+        }
+
+        fn read_into(&self, offset: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+            self.max_read.set(self.max_read.get().max(buf.len()));
+            let start = usize::try_from(offset.get()).unwrap();
+            let end = start + buf.len();
+            let slice = self
+                .bytes
+                .get(start..end)
+                .ok_or(FormatError::UnexpectedSourceEof {
+                    expected: end as u64,
+                    available: self.bytes.len() as u64,
+                })?;
+            buf.copy_from_slice(slice);
+            Ok(())
+        }
+    }
+
+    impl Store for PatchStore {
+        fn widths(&self) -> FormatWidths {
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            }
+        }
+
+        fn address_map(&self) -> AddressMap {
+            AddressMap::from_effective_base(BaseAddress::ZERO)
+        }
+
+        fn logical_end(&self) -> u64 {
+            self.bytes.len() as u64
+        }
+
+        fn require_exclusive_chunk_storage(&mut self, _header: ObjectId) -> Result<(), Error> {
+            Ok(())
+        }
+
+        fn retire(&mut self, _retirement: RetiredChunk) {}
+
+        fn allocation_publication(&self) -> &AllocationPublication {
+            &self.publication
+        }
+
+        fn publish_allocations(&mut self) -> Result<ConfirmedPublication, Error> {
+            Err(FormatError::Internal("patch test store does not allocate".into()).into())
+        }
+
+        fn allocate(
+            &mut self,
+            _bytes: &[u8],
+            _class: AllocationClass,
+        ) -> Result<ProvisionalAllocation, Error> {
+            Err(FormatError::Internal("patch test store does not allocate".into()).into())
+        }
+
+        fn allocate_encoded<B: AsRef<[u8]>>(
+            &mut self,
+            _length: u64,
+            _class: AllocationClass,
+            _prepare: impl FnOnce(PhysicalAddress) -> Result<B, Error>,
+        ) -> Result<ProvisionalAllocation, Error> {
+            Err(FormatError::Internal("patch test store does not allocate".into()).into())
+        }
+
+        fn allocate_emitted(
+            &mut self,
+            _length: NonZeroByteLength,
+            _class: AllocationClass,
+            _emit: impl FnOnce(
+                PhysicalAddress,
+                &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+            ) -> Result<(), Error>,
+        ) -> Result<ProvisionalAllocation, Error> {
+            Err(FormatError::Internal("patch test store does not allocate".into()).into())
+        }
+
+        fn make_allocation_uncertain(&mut self) {}
+
+        fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
+            let start = usize::try_from(offset).unwrap();
+            let end = start + bytes.len();
+            self.bytes[start..end].copy_from_slice(bytes);
+            self.writes.push((offset, bytes.len()));
+            Ok(())
+        }
+
+        fn sync(&mut self) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+
+    #[rstest]
+    #[case::narrow_field(100, 16)]
+    #[case::multi_window_field(500, 5_000)]
+    fn patch_writes_field_through_checksum_in_one_call_across_windows(
+        #[case] field_offset: usize,
+        #[case] field_len: usize,
+    ) {
+        let body_len = 9_000;
+        let (mut store, target) = PatchStore::with_checksummed_body(0, body_len);
+        let original = store.bytes.clone();
+        let field =
+            FileRange::new(PhysicalAddress::new(field_offset as u64), field_len as u64).unwrap();
+        let replacement = vec![0x5Au8; field_len];
+        target.patch(&mut store, field, &replacement).unwrap();
+        assert_eq!(
+            store.writes,
+            [(field_offset as u64, body_len - field_offset + 4)]
+        );
+        assert!(store.max_read.get() <= IO_WINDOW_BYTES);
+        assert_eq!(&store.bytes[..field_offset], &original[..field_offset]);
+        assert_eq!(
+            &store.bytes[field_offset..field_offset + field_len],
+            replacement.as_slice()
+        );
+        assert_eq!(
+            &store.bytes[field_offset + field_len..body_len],
+            &original[field_offset + field_len..body_len]
+        );
+        store.verify_checksum(0, body_len);
+    }
+
+    #[rstest]
+    #[case::before_start(60, 8, 8)]
+    #[case::past_end(5_060, 8, 8)]
+    #[case::length_mismatch(80, 8, 4)]
+    fn patch_rejects_out_of_bounds_or_length_mismatched_field_without_writing(
+        #[case] field_offset: u64,
+        #[case] field_len: u64,
+        #[case] slice_len: usize,
+    ) {
+        let (mut store, target) = PatchStore::with_checksummed_body(64, 5_000);
+        let field = FileRange::new(PhysicalAddress::new(field_offset), field_len).unwrap();
+        let bytes = vec![1u8; slice_len];
+        let error = target.patch(&mut store, field, &bytes).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::AppendUnsupported("a fixed-array field lies outside its checksummed body")
+            ),
+            "{error:?}"
+        );
+        assert!(store.writes.is_empty());
+    }
+
+    #[test]
+    fn patch_rejects_changed_checksum_without_writing() {
+        let body_len = 5_000;
+        let (mut store, target) = PatchStore::with_checksummed_body(0, body_len);
+        store.bytes[body_len] ^= 0xFF;
+        let field = FileRange::new(PhysicalAddress::new(16), 8).unwrap();
+        let error = target.patch(&mut store, field, &[1; 8]).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::AppendUnsupported("fixed-array checksum changed after append planning")
+            ),
+            "{error:?}"
+        );
+        assert!(store.writes.is_empty());
+    }
+
+    #[test]
+    fn patch_rejects_corrupted_body_without_writing() {
+        let body_len = 5_000;
+        let (mut store, target) = PatchStore::with_checksummed_body(0, body_len);
+        store.bytes[2_500] ^= 0x01;
+        let computed = format::jenkins_lookup3(&store.bytes[..body_len]);
+        let field = FileRange::new(PhysicalAddress::new(16), 8).unwrap();
+        let error = target.patch(&mut store, field, &[1; 8]).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::Format(FormatError::ChecksumMismatch {
+                    expected,
+                    computed: actual,
+                }) if expected == target.expected && actual == computed
+            ),
+            "{error:?}"
+        );
+        assert!(store.writes.is_empty());
+    }
+
+    #[test]
+    fn patch_bits_writes_bitmap_through_checksum_in_one_call_across_windows() {
+        let body_len = 5_000;
+        let (mut store, target) = PatchStore::with_zero_bitmap_body(body_len);
+        let bitmaps = [
+            PageBitmap {
+                prefix: target,
+                field: FileRange::new(PhysicalAddress::new(14), 1).unwrap(),
+                mask: NonZeroU8::new(0x80).unwrap(),
+            },
+            PageBitmap {
+                prefix: target,
+                field: FileRange::new(PhysicalAddress::new(14), 1).unwrap(),
+                mask: NonZeroU8::new(0x40).unwrap(),
+            },
+            PageBitmap {
+                prefix: target,
+                field: FileRange::new(PhysicalAddress::new(4_500), 1).unwrap(),
+                mask: NonZeroU8::new(0x01).unwrap(),
+            },
+        ];
+        target.patch_bits(&mut store, bitmaps.into_iter()).unwrap();
+        assert_eq!(store.writes, [(14, body_len - 14 + 4)]);
+        assert!(store.max_read.get() <= IO_WINDOW_BYTES);
+        assert_eq!(store.bytes[14], 0xC0);
+        assert_eq!(store.bytes[4_500], 0x01);
+        assert!(store.bytes[15..4_500].iter().all(|&byte| byte == 0));
+        assert!(store.bytes[4_501..body_len].iter().all(|&byte| byte == 0));
+        store.verify_checksum(0, body_len);
+    }
+
+    #[rstest]
+    #[case::unordered(&[30, 25])]
+    #[case::outside_body(&[5_000])]
+    fn patch_bits_rejects_invalid_geometry_without_writing(#[case] offsets: &[u64]) {
+        let (mut store, target) = PatchStore::with_zero_bitmap_body(5_000);
+        let bitmaps = offsets.iter().map(|&offset| PageBitmap {
+            prefix: target,
+            field: FileRange::new(PhysicalAddress::new(offset), 1).unwrap(),
+            mask: NonZeroU8::new(0x80).unwrap(),
+        });
+        let error = target.patch_bits(&mut store, bitmaps).unwrap_err();
+        assert!(
+            matches!(error, Error::Format(FormatError::InvalidFixedArrayGeometry)),
+            "{error:?}"
+        );
+        assert!(store.writes.is_empty());
+    }
+
+    #[test]
+    fn patch_bits_rejects_initialized_page_without_writing() {
+        let body_len = 5_000;
+        let (mut store, target) = PatchStore::with_zero_bitmap_body(body_len);
+        store.bytes[20] = 0x80;
+        let expected = format::jenkins_lookup3(&store.bytes[..body_len]);
+        store.bytes[body_len..].copy_from_slice(&expected.to_le_bytes());
+        let target = ChecksumTarget::read(&store, target.body, target.checksum).unwrap();
+        let bitmaps = [PageBitmap {
+            prefix: target,
+            field: FileRange::new(PhysicalAddress::new(20), 1).unwrap(),
+            mask: NonZeroU8::new(0x80).unwrap(),
+        }];
+        let error = target
+            .patch_bits(&mut store, bitmaps.into_iter())
+            .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::AppendUnsupported("fixed-array page was initialized before its publication")
+            ),
+            "{error:?}"
+        );
+        assert!(store.writes.is_empty());
+    }
+
+    #[test]
+    fn patch_bits_rejects_changed_checksum_without_writing() {
+        let body_len = 5_000;
+        let (mut store, target) = PatchStore::with_zero_bitmap_body(body_len);
+        store.bytes[body_len] ^= 0xFF;
+        let bitmaps = [PageBitmap {
+            prefix: target,
+            field: FileRange::new(PhysicalAddress::new(21), 1).unwrap(),
+            mask: NonZeroU8::new(0x80).unwrap(),
+        }];
+        let error = target
+            .patch_bits(&mut store, bitmaps.into_iter())
+            .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::AppendUnsupported("fixed-array checksum changed after append planning")
+            ),
+            "{error:?}"
+        );
+        assert!(store.writes.is_empty());
+    }
+
+    #[test]
+    fn patch_bits_rejects_corrupted_body_without_writing() {
+        let body_len = 5_000;
+        let (mut store, target) = PatchStore::with_zero_bitmap_body(body_len);
+        store.bytes[4_500] ^= 0x01;
+        let computed = format::jenkins_lookup3(&store.bytes[..body_len]);
+        let bitmaps = [PageBitmap {
+            prefix: target,
+            field: FileRange::new(PhysicalAddress::new(21), 1).unwrap(),
+            mask: NonZeroU8::new(0x80).unwrap(),
+        }];
+        let error = target
+            .patch_bits(&mut store, bitmaps.into_iter())
+            .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::Format(FormatError::ChecksumMismatch {
+                    expected: actual_expected,
+                    computed: actual_computed,
+                }) if actual_expected == target.expected && actual_computed == computed
+            ),
+            "{error:?}"
+        );
+        assert!(store.writes.is_empty());
+    }
+}

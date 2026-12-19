@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
@@ -144,6 +145,26 @@ impl Recording {
              reaches past it, so the header this sweep publishes into fits in one page \
              and every publish is atomic whatever the engine does. The fixture needs a \
              wider object header.",
+            self.label
+        );
+    }
+
+    pub(super) fn assert_single_write_covering(&self, range: FileRange) {
+        let mut overlapping = 0usize;
+        let mut covers = false;
+        for op in &self.ops {
+            let DiskOp::Write { offset, bytes } = op else {
+                continue;
+            };
+            let end = offset + bytes.len() as u64;
+            if *offset < range.end().get() && end > range.start().get() {
+                overlapping += 1;
+                covers |= *offset <= range.start().get() && end >= range.end().get();
+            }
+        }
+        assert!(
+            overlapping == 1 && covers,
+            "{}: expected one write covering {range:?}, found {overlapping} overlapping writes",
             self.label
         );
     }
