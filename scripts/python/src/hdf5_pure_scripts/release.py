@@ -9,7 +9,7 @@
 tag: no pull request touches the version. It checks the version against the
 tags and the manifest, rejects a patch version when the cycle's changelog
 marks a breaking change, reports the cycle's public-API delta, sets the
-version in Cargo.toml and Cargo.lock, for a final release promotes the changelog's
+version in Cargo.toml, Cargo.lock and fuzz/Cargo.lock, for a final release promotes the changelog's
 [Unreleased] section into a dated one, opened by a summary paragraph when one
 is given, and packages with `cargo publish --dry-run`. It commits nothing. A
 candidate does not change the changelog: [Unreleased] stays open until the
@@ -45,7 +45,7 @@ from hdf5_pure_scripts import REPRODUCIBLE_DIFF, repo_root
 from hdf5_pure_scripts.semver import check_all
 
 CRATE = "hdf5-pure"
-RELEASE_FILES = {"Cargo.toml", "Cargo.lock", "CHANGELOG.md"}
+RELEASE_FILES = {"Cargo.toml", "Cargo.lock", "fuzz/Cargo.lock", "CHANGELOG.md"}
 
 
 def fail(message):
@@ -178,6 +178,14 @@ def set_version(manifest_text, version, package=CRATE):
             lines[i] = f'version = "{version}"\n'
             return "".join(lines)
     raise ValueError(f"no version line for {package}")
+
+
+def set_lock_versions(lock_text, version, packages):
+    """A Cargo.lock with the version of each of `packages` it records set to `version`."""
+    for package in packages:
+        if f'name = "{package}"\n' in lock_text:
+            lock_text = set_version(lock_text, version, package)
+    return lock_text
 
 
 def set_workspace_version(manifest_text, version, packages):
@@ -413,11 +421,8 @@ def prepare(args):
     names = [package["name"] for package in published_packages()]
     root = Path("Cargo.toml")
     root.write_text(set_workspace_version(root.read_text(), version, names))
-    lock = Path("Cargo.lock")
-    updated_lock = lock.read_text()
-    for name in names:
-        updated_lock = set_version(updated_lock, version, name)
-    lock.write_text(updated_lock)
+    for lock in (Path("Cargo.lock"), Path("fuzz/Cargo.lock")):
+        lock.write_text(set_lock_versions(lock.read_text(), version, names))
 
     if version.is_rc:
         if summary:
@@ -432,6 +437,7 @@ def prepare(args):
 
     note("Checking and packaging the published workspace packages")
     run("cargo", "check", "--locked", "--all-features", "-p", CRATE)
+    run("cargo", "fetch", "--locked", "--manifest-path", "fuzz/Cargo.toml")
     run("cargo", "publish", "--dry-run", "--allow-dirty", "--workspace")
 
     note(f"Prepared {tag} in the working tree. Next: `just release::pr {version}`")
