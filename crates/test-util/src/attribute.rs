@@ -151,7 +151,7 @@ enum DatatypeField<'a> {
 }
 
 // The shared reference version and location type precede the address in
-// "Data Object Header Messages" in version 4.0.
+// "Data Object Header Shared Message Encoding" in version 4.0.
 const COMMITTED_REFERENCE_PREFIX_SIZE: usize = 2;
 
 /// The body of an Attribute message.

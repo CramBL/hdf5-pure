@@ -4,7 +4,7 @@
 //! in its registry. Object header message types are defined in "Data Object Header Messages"
 //! of the [format specification, version 4.0][spec].
 //!
-//! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg
+//! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg_catalog
 
 use core::fmt;
 
@@ -20,7 +20,7 @@ use core::fmt;
 /// The format specification calls the on-disk value the "Header Message Type" and defines its
 /// values in "Data Object Header Messages" of the [format specification, version 4.0][spec].
 ///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg_catalog
 #[repr(transparent)]
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub struct MessageType(u16);
