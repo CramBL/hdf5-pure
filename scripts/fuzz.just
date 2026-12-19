@@ -6,16 +6,23 @@ set working-directory := ".."
 # A short run of every target.
 default: fuzz-all
 
+# Fail when fuzz/Cargo.lock no longer matches the manifests.
+locked:
+    cargo +{{ NIGHTLY }} fetch --locked --manifest-path fuzz/Cargo.toml
+
+# Every target, against the locked dependencies.
+build: locked
+    cargo +{{ NIGHTLY }} fuzz build --target x86_64-unknown-linux-gnu
+
 # One target for DURATION seconds, from its corpus or from the INPUTS given, such as a crash file.
-fuzz TARGET DURATION="30" *INPUTS:
+fuzz TARGET DURATION="30" *INPUTS: locked
     cargo +{{ NIGHTLY }} fuzz run {{ TARGET }} {{ INPUTS }} --target x86_64-unknown-linux-gnu -- -max_total_time={{ DURATION }} -rss_limit_mb=4096
 
 # DURATION seconds of every target `cargo fuzz list` names, streaming-differential from the parse-file corpus.
-fuzz-all DURATION="30":
+fuzz-all DURATION="30": build
     #!/usr/bin/env bash
     set -euo pipefail
     targets=$(cargo +{{ NIGHTLY }} fuzz list)
-    cargo +{{ NIGHTLY }} fuzz build --target x86_64-unknown-linux-gnu
     pids=()
     cleanup() {
         result=$?
