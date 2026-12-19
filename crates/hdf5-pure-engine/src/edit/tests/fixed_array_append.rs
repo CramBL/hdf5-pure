@@ -110,11 +110,12 @@ fn measure(entries: u64, chunks: u32) -> Measured {
             _ => None,
         })
         .collect::<Vec<_>>();
+    let remaining_entries = 1_024 - u64::from(chunks);
     assert_eq!(
         metadata,
         [
-            u64::from(chunks) * u64::from(engine.context.widths().offsets.get()),
-            u64::try_from(checksum::CHECKSUM).unwrap()
+            remaining_entries * u64::from(engine.context.widths().offsets.get())
+                + u64::try_from(checksum::CHECKSUM).unwrap()
         ]
     );
     assert!(

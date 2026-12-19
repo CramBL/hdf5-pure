@@ -344,6 +344,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `Dataset::append` and related Fixed Array updates writing modified entry or
+  page-initialization bitmap bytes separately from their trailing checksum, which left a
+  checksum mismatch after an interrupted write
+  ([#1603](https://github.com/CramBL/hdf5-pure/pull/1603)).
 - Fixed `Dataset::read_raw` and related dataset read methods allocating output buffers before
   checking chunk sizes and storage bounds, or aborting when reserving an output buffer fails
   ([#1597](https://github.com/CramBL/hdf5-pure/pull/1597)).

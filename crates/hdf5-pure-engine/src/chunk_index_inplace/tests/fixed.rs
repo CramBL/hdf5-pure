@@ -124,13 +124,10 @@ fn fixed_array_initializes_page_bits_in_one_bounded_batch(#[case] pages: usize) 
         .collect::<Vec<_>>();
     assert_eq!(
         bitmap_writes,
-        [
-            (
-                bitmap_body.end().get() - pages.div_ceil(8).to_u64(),
-                pages.div_ceil(8)
-            ),
-            (bitmap_checksum.start().get(), checksum::CHECKSUM)
-        ]
+        [(
+            bitmap_body.end().get() - pages.div_ceil(8).to_u64(),
+            pages.div_ceil(8) + checksum::CHECKSUM
+        )]
     );
     store.reset_counters();
     let mut scratch = [0; 4_096];
