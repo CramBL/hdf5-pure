@@ -21,3 +21,10 @@ FULL_PUBLIC := "--features " + replace_regex(FULL_PUBLIC_FEATURES, '[^,]+', 'hdf
 # Every workspace crate but the crosschecks with those features, as one argument.
 WORKSPACE_FULL := f"{{ WORKSPACE }} {{ FULL_PUBLIC }}"
 PUBLISHED_FULL := f"{{ PUBLISHED }} {{ FULL_PUBLIC }}"
+# Arguments that select packages themselves, in place of a recipe's default selection.
+SELECTS := '(^|\s)(-p|--package|--workspace)(\s|=|$)'
+
+# `COMMAND` with `ARGS`, over `DEFAULT` unless `ARGS` select packages.
+[private]
+run COMMAND DEFAULT *ARGS:
+    {{ COMMAND }} {{ if ARGS =~ SELECTS { "" } else { DEFAULT } }} {{ ARGS }}

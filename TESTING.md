@@ -130,6 +130,9 @@ Run from the repository root. Verify that focused selections execute the intende
 
 The `-full` recipes enable the full public feature profile. Use
 `just --list <module>` for recipes in the specialized suites.
+A recipe adds its arguments, such as a test-name filter, to its default
+selection. `-p <package>` or `--workspace` replaces the selection, along with
+the features a `-full` recipe adds.
 
 [architecture]: ARCHITECTURE.md#test-helpers
 [profiles]: scripts/api-profiles.toml
