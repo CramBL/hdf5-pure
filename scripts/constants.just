@@ -2,6 +2,8 @@
 NIGHTLY := trim(read(source_directory() / "nightly.txt"))
 # The external interoperability test package.
 CROSSCHECK := "hdf5-pure-crosscheck"
+# The crosschecks and the crates whose native crosschecks link libhdf5.
+INTEROP := "-p " + CROSSCHECK + " -p hdf5-pure -p hdf5-pure-engine"
 # Every workspace crate but the crosschecks, for the workspace-wide recipes.
 WORKSPACE := "--workspace --exclude " + CROSSCHECK
 # The crates that build without `std`, which the portability recipes check on every target.

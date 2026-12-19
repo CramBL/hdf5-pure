@@ -5,6 +5,8 @@ set working-directory := ".."
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 uv := "uv run --project scripts/python --locked"
+# The crosscheck features the libhdf5 recipes enable by default.
+HDF5_FEATURES := "serde,ndarray,provenance"
 
 # The whole matrix: every release, built under tmp/hdf5 on first use.
 default PROFILE="test": (test-hdf5-all "serde,ndarray" PROFILE) (test-matio "--cargo-profile" PROFILE)
@@ -27,7 +29,7 @@ hdf5-versions *ARGS:
     @{{ uv }} hdf5-build --list {{ ARGS }}
 
 # Tests every release with `FEATURES` and checks the bundled free-space snapshots.
-test-hdf5-all FEATURES="serde,ndarray,provenance" PROFILE="test":
+test-hdf5-all FEATURES=HDF5_FEATURES PROFILE="test":
     #!/usr/bin/env bash
     set -euo pipefail
     for version in $({{ uv }} hdf5-build --list); do
@@ -39,49 +41,36 @@ test-hdf5-all FEATURES="serde,ndarray,provenance" PROFILE="test":
     INSTA_UPDATE=no {{ quote(just_executable()) }} interop::test-bundled \
         --cargo-profile {{ quote(PROFILE) }} file_space reader::native_crosschecks fractal_heap_storage::native_crosschecks
 
-# Run cross tests on libhdf5 `VERSION` with `FEATURES` and `ARGS`. Built under tmp/hdf5 on first use.
-test-hdf5 VERSION FEATURES="serde,ndarray,provenance" *ARGS: (hdf5-build VERSION)
-    release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})" && \
-    hdf5_env="$({{ quote(just_executable()) }} interop::hdf5-env {{ VERSION }})" && \
-    eval "$hdf5_env" && \
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --profile interop --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" {{ ARGS }}
+# Cargo `COMMAND` with `FEATURES` and `ARGS`, linking libhdf5 `VERSION` and its release series.
+[private]
+cargo-hdf5 VERSION FEATURES COMMAND *ARGS: (hdf5-build VERSION)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})"
+    eval "$({{ quote(just_executable()) }} interop::hdf5-env {{ VERSION }})"
+    if [ -z "$release_feature" ]; then export NEXTEST_NO_TESTS=pass; fi
+    cargo {{ COMMAND }} --locked --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" {{ if ARGS =~ SELECTS { "" } else { INTEROP } }} {{ ARGS }}
+
+# Run cross tests on libhdf5 `VERSION` with `FEATURES` over the crates that link it, or over `ARGS`. Built under tmp/hdf5 on first use.
+test-hdf5 VERSION FEATURES=HDF5_FEATURES *ARGS: (cargo-hdf5 VERSION FEATURES "nextest run --profile interop" ARGS)
 
 # Run one configured nextest group against libhdf5 `VERSION`.
-test-hdf5-group VERSION GROUP FEATURES="serde,ndarray,provenance" *ARGS: (hdf5-build VERSION)
-    release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})" && \
-    hdf5_env="$({{ quote(just_executable()) }} interop::hdf5-env {{ VERSION }})" && \
-    eval "$hdf5_env" && \
-    if [ -z "$release_feature" ]; then export NEXTEST_NO_TESTS=pass; fi && \
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --profile interop --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" -E 'group({{ GROUP }})' {{ ARGS }}
+test-hdf5-group VERSION GROUP FEATURES=HDF5_FEATURES *ARGS: (test-hdf5 VERSION FEATURES "-E 'group(" + GROUP + ")'" ARGS)
 
-test-extended-hdf5 VERSION FEATURES="serde,ndarray,provenance" *ARGS: (hdf5-build VERSION)
-    release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})" && \
-    hdf5_env="$({{ quote(just_executable()) }} interop::hdf5-env {{ VERSION }})" && \
-    eval "$hdf5_env" && \
-    if [ -z "$release_feature" ]; then export NEXTEST_NO_TESTS=pass; fi && \
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine \
-        --profile extended-interop \
-        --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" {{ ARGS }}
+test-extended-hdf5 VERSION FEATURES=HDF5_FEATURES *ARGS: (cargo-hdf5 VERSION FEATURES "nextest run --profile extended-interop" ARGS)
 
 # Clippy over the crosschecks, linking libhdf5 VERSION.
-lint-hdf5 VERSION FEATURES="serde,ndarray,provenance":
-    release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})" && \
-    hdf5_env="$({{ quote(just_executable()) }} interop::hdf5-env {{ VERSION }})" && \
-    eval "$hdf5_env" && \
-    cargo clippy --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --all-targets --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" -- -D warnings
+lint-hdf5 VERSION FEATURES=HDF5_FEATURES *ARGS: (cargo-hdf5 VERSION FEATURES "clippy" ARGS "--all-targets -- -D warnings")
 
 # The crosschecks linking the libhdf5 `hdf5-metno` bundles, built from source
 # on first use. Needs no HDF5 on the host.
-test-bundled *ARGS:
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --profile interop --features __libhdf5-bundled,serde,ndarray {{ ARGS }}
+test-bundled *ARGS: (run "cargo nextest run --locked --profile interop --features __libhdf5-bundled,serde,ndarray" INTEROP ARGS)
 
-test-extended-bundled *ARGS:
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --profile extended-interop --features __libhdf5-bundled,serde,ndarray {{ ARGS }}
+test-extended-bundled *ARGS: (run "cargo nextest run --locked --profile extended-interop --features __libhdf5-bundled,serde,ndarray" INTEROP ARGS)
 
 # The crosschecks linking the HDF5 installed under HDF5_DIR. Pass the feature
 # for its release series, as in `--features __libhdf5-1.14`.
-test-external-hdf5 *ARGS:
-    cargo nextest run --locked -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --profile interop --features libhdf5,serde,ndarray {{ ARGS }}
+test-external-hdf5 *ARGS: (run "cargo nextest run --locked --profile interop --features libhdf5,serde,ndarray" INTEROP ARGS)
 
 test-matio *ARGS:
     cargo nextest run --locked -p {{ CROSSCHECK }} --features serde,__matio {{ ARGS }}

@@ -91,13 +91,13 @@ check *ARGS: (run "cargo check --locked --all-targets" WORKSPACE ARGS)
 
 check-release *ARGS: (run "cargo check --locked --release --all-targets" WORKSPACE_FULL ARGS)
 
-# Every example of every workspace package, each with the features it requires.
-examples:
+# Every example of every workspace package, or of the `PACKAGES` named, each with the features it requires.
+examples *PACKAGES:
     #!/usr/bin/env bash
     set -euo pipefail
     command -v jq >/dev/null || { echo "requires 'jq'" >&2; exit 1; }
     cargo metadata --locked --no-deps --format-version 1 \
-        | jq -r '.packages[] | .name as $package | .targets[] | select(.kind[] == "example") | [$package, .name, ((."required-features" // []) | join(","))] | @tsv' \
+        | jq -r --args '.packages[] | select($ARGS.positional == [] or IN(.name; $ARGS.positional[])) | .name as $package | .targets[] | select(.kind[] == "example") | [$package, .name, ((."required-features" // []) | join(","))] | @tsv' {{ PACKAGES }} \
         | while IFS=$'\t' read -r package example features; do
             cargo run --locked -p "$package" --example "$example" ${features:+--features "$features"} </dev/null
         done

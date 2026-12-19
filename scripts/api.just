@@ -23,6 +23,5 @@ release-type BASE="origin/main":
 semver-release-type BASE="origin/main":
     {{ uv }} release release-type --base {{ BASE }} --for-semver-checks
 
-# Every published crate builds on the `rust-version` Cargo.toml declares, with every feature.
-msrv:
-    cargo msrv verify -- cargo check --locked {{ PUBLISHED }} --lib --all-features
+# Every published crate, or the packages `ARGS` selects, builds on the `rust-version` Cargo.toml declares, with every feature.
+msrv *ARGS: (run "cargo msrv verify -- cargo check --locked --lib --all-features" PUBLISHED ARGS)
