@@ -105,7 +105,7 @@ impl Message {
 /// Message types are defined in "Data Object Header Messages" of the [format specification,
 /// version 4.0][spec].
 ///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg_catalog
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct MessageType(pub u16);
 

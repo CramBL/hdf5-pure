@@ -20,8 +20,8 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// - [`object_header`](Self::object_header): version 2, with the object header address
 /// - [`heap`](Self::heap): version 3, with an 8-byte ID in the shared-message heap
 ///
-/// [`HeaderMessage::shared`][record] places a reference in an object header
-/// record with the shared flag. The reference is defined in "Data Object Header Messages" of the
+/// [`HeaderMessage::shared`][record] places a reference in an object header record with the
+/// shared flag. The reference is defined in "Data Object Header Shared Message Encoding" of the
 /// [format specification, version 4.0][spec].
 ///
 /// # Examples
@@ -167,7 +167,8 @@ fn write_low_bytes(field: &mut [u8], value: u64) {
     field.copy_from_slice(&value.to_le_bytes()[..len]);
 }
 
-// "Data Object Header Messages" in version 4.0 defines a version byte and a type byte at the
-// start of every reference, and type 0 for a version 1 reference to another object header.
+// "Data Object Header Shared Message Encoding" in version 4.0 defines a version byte and a type
+// byte at the start of every reference, and type 0 for a version 1 reference to another object
+// header.
 const HEADER_LEN: usize = 2;
 const VERSION_1_REF_TYPE: u8 = 0;

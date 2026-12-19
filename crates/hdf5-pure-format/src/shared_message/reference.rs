@@ -44,8 +44,9 @@ pub enum SharedLocation {
 /// - version 2 or 3 with another type: the object header address
 ///
 /// An object header address has the file's offset width, and a local heap address its length
-/// width. The reference is defined in "Data Object Header Messages" of the [format specification,
-/// version 4.0][spec], which shows the version 1 address directly after the reserved bytes.
+/// width. The reference is defined in "Data Object Header Shared Message Encoding" of the
+/// [format specification, version 4.0][spec], which shows the version 1 address directly after
+/// the reserved bytes.
 /// libhdf5 skips a local heap address between them (`H5O__shared_decode` in `H5Oshared.c`,
 /// HDF5 2.2.0).
 ///

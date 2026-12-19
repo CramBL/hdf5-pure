@@ -1,8 +1,8 @@
 //! Shared message references, the bodies a message record with the shared flag holds, for
 //! independent byte fixtures.
 //!
-//! The reference is defined in "Data Object Header Messages" of the [format specification,
-//! version 4.0][spec].
+//! The reference is defined in "Data Object Header Shared Message Encoding" of the [format
+//! specification, version 4.0][spec].
 //!
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg
 
