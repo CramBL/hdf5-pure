@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpaceSettings;
@@ -8,15 +10,19 @@ use hdf5_pure_metadata::__private::superblock::{self, LocatedSuperblock};
 use rstest::rstest;
 use test_util::disk_log;
 use test_util::disk_log::DiskOp;
+use test_util::disk_log::Synchronization;
 use test_util::power_loss::PowerLossConfig;
 use test_util::power_loss::PowerLossTrace;
 
 use crate::ChunkIndex;
+use crate::ContiguousStorage;
 use crate::File;
 use crate::FileAccessProperties;
 use crate::FileBuilder;
+use crate::Layout;
 use crate::SyncPolicy;
 use crate::WriteMarkPolicy;
+use crate::edit::{DEFERRED_FREE_SYNC_LIMIT, WriteEngine};
 use crate::error::Error;
 use crate::error::FormatError;
 
@@ -427,6 +433,771 @@ fn on_close_tail_truncation_waits_for_sync_under_power_loss() {
 enum AppendIndex {
     Extensible,
     Fixed,
+}
+
+#[rstest]
+#[case::fsm_aggr(false)]
+#[case::page(true)]
+fn on_close_persisted_freed_and_manager_blocks_survive_power_loss(#[case] paged: bool) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("on_close_persisted.h5");
+    let keep: Vec<i32> = (0..256).collect();
+    let seed_hole: Vec<i32> = (1_000..1_512).collect();
+    let doomed: Vec<i32> = (10_000..14_096).collect();
+    let ceiling: Vec<i32> = (90_000..90_064).collect();
+    let replacement: Vec<i32> = (50_000..54_096).collect();
+
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(if paged {
+        FileSpaceSettings::page().with_persistence(true)
+    } else {
+        FileSpaceSettings::fsm_aggr().with_persistence(true)
+    });
+    builder.create_dataset("keep").with_data::<i32>(&keep);
+    builder
+        .create_dataset("seed_hole")
+        .with_data::<i32>(&seed_hole);
+    builder.create_dataset("doomed").with_data::<i32>(&doomed);
+    builder.create_dataset("ceiling").with_data::<i32>(&ceiling);
+    builder.write(&path).unwrap();
+
+    let setup = File::open_rw(&path).unwrap();
+    setup.root().delete("seed_hole").unwrap();
+    setup.commit().unwrap();
+    setup.close().unwrap();
+
+    let base = std::fs::read(&path).unwrap();
+    let base_header = base[..SUPERBLOCK_V2_SIZE].to_vec();
+    let base_len = base.len();
+    assert!(
+        File::from_bytes(base.clone())
+            .unwrap()
+            .persisted_free_sections()
+            .unwrap()
+            .is_some_and(|report| !report.is_empty())
+    );
+
+    disk_log::start();
+    let file = File::open_rw_with_options(
+        &path,
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
+    )
+    .unwrap();
+    file.root().delete("doomed").unwrap();
+    file.commit().unwrap();
+    file.root()
+        .create_dataset("replacement", |dataset| {
+            dataset.with_data::<i32>(&replacement);
+        })
+        .unwrap();
+    file.commit().unwrap();
+    file.root()
+        .set_attr("generation", AttrValue::I64(2))
+        .unwrap();
+    file.commit().unwrap();
+    let recording = disk_log::finish();
+    file.close().unwrap();
+
+    assert!(
+        !recording
+            .operations
+            .iter()
+            .any(|op| matches!(op, DiskOp::SetLen(length) if *length < base_len as u64)),
+        "OnClose persisted commits truncated below base_len {base_len} before sync"
+    );
+
+    let trace = PowerLossTrace::parse(base, &recording).unwrap();
+    assert_eq!(trace.epochs().len(), 1);
+    assert_eq!(trace.epochs()[0].barrier(), None);
+
+    let mut checked = 0usize;
+    let report = trace.check_states(&PowerLossConfig::default(), |state| {
+        if state.bytes().get(..SUPERBLOCK_V2_SIZE) != Some(base_header.as_slice()) {
+            return Ok(());
+        }
+        checked += 1;
+        if state.bytes().len() < base_len {
+            return Err(format!(
+                "pre-session file truncated from {base_len} to {}",
+                state.bytes().len()
+            ));
+        }
+        require_eof_within_image(state.bytes())?;
+        let file =
+            File::from_bytes(state.bytes().to_vec()).map_err(|error| format!("{error:?}"))?;
+        let managers = file
+            .persisted_free_sections()
+            .map_err(|error| format!("persisted_free_sections: {error:?}"))?
+            .ok_or_else(|| "pre-session persisted free sections missing".to_string())?;
+        if managers.is_empty() {
+            return Err("pre-session persisted free sections became empty".to_string());
+        }
+        require_dataset_i32(&file, "keep", &keep)?;
+        require_dataset_i32(&file, "doomed", &doomed)?;
+        require_dataset_i32(&file, "ceiling", &ceiling)?;
+        Ok(())
+    });
+
+    assert!(checked > 0);
+    report.assert_clean(if paged {
+        "on-close-persisted-page"
+    } else {
+        "on-close-persisted-fsm-aggr"
+    });
+
+    let final_file = File::open(&path).unwrap();
+    assert!(final_file.persisted_free_sections().unwrap().is_some());
+    assert_eq!(
+        final_file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        keep
+    );
+    assert_eq!(
+        final_file
+            .dataset("ceiling")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        ceiling
+    );
+    assert_eq!(
+        final_file
+            .dataset("replacement")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        replacement
+    );
+    assert_path_absent(&final_file, "doomed");
+}
+
+#[rstest]
+#[case::fsm_aggr(false)]
+#[case::page(true)]
+fn on_close_explicit_sync_drains_deferred_frees_for_reuse_under_power_loss(#[case] paged: bool) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("on_close_sync_reuse.h5");
+    let keep: Vec<i32> = (0..256).collect();
+    let doomed: Vec<i32> = (10_000..14_096).collect();
+    let ceiling: Vec<i32> = (90_000..90_064).collect();
+    let replacement: Vec<i32> = (50_000..54_096).collect();
+
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(if paged {
+        FileSpaceSettings::page().with_persistence(true)
+    } else {
+        FileSpaceSettings::fsm_aggr().with_persistence(true)
+    });
+    builder.create_dataset("keep").with_data::<i32>(&keep);
+    builder.create_dataset("doomed").with_data::<i32>(&doomed);
+    builder.create_dataset("ceiling").with_data::<i32>(&ceiling);
+    builder.write(&path).unwrap();
+
+    let base = std::fs::read(&path).unwrap();
+    let doomed_range = contiguous_range(&File::open(&path).unwrap(), "doomed");
+
+    disk_log::start();
+    {
+        let file = File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
+        )
+        .unwrap();
+        file.root().delete("doomed").unwrap();
+        file.commit().unwrap();
+        assert!(
+            !reusable_covers(&file, &doomed_range),
+            "freed extent must stay excluded from reuse before File::sync()"
+        );
+        file.sync().unwrap();
+        assert!(
+            reusable_covers(&file, &doomed_range),
+            "File::sync() must drain deferred frees into reusable space"
+        );
+        file.root()
+            .create_dataset("replacement", |dataset| {
+                dataset.with_data::<i32>(&replacement);
+            })
+            .unwrap();
+        file.commit().unwrap();
+        let replacement_range = contiguous_range(&file, "replacement");
+        assert!(
+            replacement_range.start < doomed_range.end
+                && doomed_range.start < replacement_range.end,
+            "replacement {replacement_range:?} should reuse synced freed range {doomed_range:?}"
+        );
+        file.close().unwrap();
+    }
+    let recording = disk_log::finish();
+
+    let trace = PowerLossTrace::parse(base, &recording).unwrap();
+    assert!(
+        trace.epochs().len() >= 2,
+        "expected explicit File::sync() to start a new epoch, got {}",
+        trace.epochs().len()
+    );
+    assert_eq!(trace.epochs()[0].barrier(), Some(Synchronization::All));
+
+    let epoch0_base = trace.epoch_durable_base(0).unwrap();
+    let epoch0_header = epoch0_base[..SUPERBLOCK_V2_SIZE].to_vec();
+    let epoch0_len = epoch0_base.len();
+    let epoch1_base = trace.epoch_durable_base(1).unwrap();
+    let epoch1_header = epoch1_base[..SUPERBLOCK_V2_SIZE].to_vec();
+    let epoch1_len = epoch1_base.len();
+
+    let mut checked_epoch0 = 0usize;
+    let mut checked_epoch1 = 0usize;
+    let mut checked_teardown = 0usize;
+    let report = trace.check_states(&PowerLossConfig::default(), |state| {
+        match state.epoch().index() {
+            0 => {
+                if state.bytes().get(..SUPERBLOCK_V2_SIZE) != Some(epoch0_header.as_slice()) {
+                    return Ok(());
+                }
+                checked_epoch0 += 1;
+                if state.bytes().len() < epoch0_len {
+                    return Err(format!(
+                        "epoch 0 truncated below durable length {epoch0_len}: {}",
+                        state.bytes().len()
+                    ));
+                }
+                require_eof_within_image(state.bytes())?;
+                let file = File::from_bytes(state.bytes().to_vec())
+                    .map_err(|error| format!("{error:?}"))?;
+                file.persisted_free_sections()
+                    .map_err(|error| format!("epoch 0 managers: {error:?}"))?;
+                require_dataset_i32(&file, "keep", &keep)?;
+                require_dataset_i32(&file, "doomed", &doomed)?;
+                require_dataset_i32(&file, "ceiling", &ceiling)?;
+            }
+            1 => {
+                if state.bytes().get(..SUPERBLOCK_V2_SIZE) != Some(epoch1_header.as_slice()) {
+                    return Ok(());
+                }
+                checked_epoch1 += 1;
+                if state.bytes().len() < epoch1_len {
+                    return Err(format!(
+                        "epoch 1 truncated below durable length {epoch1_len}: {}",
+                        state.bytes().len()
+                    ));
+                }
+                require_eof_within_image(state.bytes())?;
+                let file = File::from_bytes(state.bytes().to_vec())
+                    .map_err(|error| format!("{error:?}"))?;
+                file.persisted_free_sections()
+                    .map_err(|error| format!("epoch 1 managers: {error:?}"))?;
+                require_dataset_i32(&file, "keep", &keep)?;
+                require_dataset_i32(&file, "ceiling", &ceiling)?;
+                require_dataset_absent(&file, "doomed")?;
+            }
+            _ => {
+                checked_teardown += 1;
+                require_eof_within_image(state.bytes())?;
+                let file = File::from_bytes(state.bytes().to_vec())
+                    .map_err(|error| format!("{error:?}"))?;
+                file.persisted_free_sections()
+                    .map_err(|error| format!("teardown managers: {error:?}"))?;
+                require_dataset_i32(&file, "keep", &keep)?;
+                require_dataset_i32(&file, "ceiling", &ceiling)?;
+                require_dataset_i32(&file, "replacement", &replacement)?;
+                require_dataset_absent(&file, "doomed")?;
+            }
+        }
+        Ok(())
+    });
+
+    assert!(checked_epoch0 > 0);
+    assert!(checked_epoch1 > 0);
+    assert!(checked_teardown > 0);
+    report.assert_clean(if paged {
+        "on-close-sync-reuse-page"
+    } else {
+        "on-close-sync-reuse-fsm-aggr"
+    });
+}
+
+#[test]
+fn on_close_auto_sync_threshold_drains_deferred_frees_across_power_loss() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("on_close_auto_sync.h5");
+    let keep: Vec<i32> = (0..256).collect();
+    let giant_len = usize::try_from(DEFERRED_FREE_SYNC_LIMIT.get() / 4).unwrap();
+    let mut giant = vec![0i32; giant_len];
+    giant[0] = 0x1122_3344;
+    giant[giant_len / 2] = 0x2233_4455;
+    giant[giant_len - 1] = 0x3344_5566;
+    let ceiling: Vec<i32> = (90_000..90_064).collect();
+    let replacement: Vec<i32> = (50_000..54_096).collect();
+
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
+    builder.create_dataset("keep").with_data::<i32>(&keep);
+    builder.create_dataset("giant").with_data::<i32>(&giant);
+    builder.create_dataset("ceiling").with_data::<i32>(&ceiling);
+    builder.write(&path).unwrap();
+    drop(giant);
+
+    let base = std::fs::read(&path).unwrap();
+    let giant_range = contiguous_range(&File::open(&path).unwrap(), "giant");
+
+    disk_log::start();
+    {
+        let file = File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
+        )
+        .unwrap();
+        file.root().delete("giant").unwrap();
+        file.commit().unwrap();
+        assert!(
+            reusable_covers(&file, &giant_range),
+            "crossing DEFERRED_FREE_SYNC_LIMIT must auto-sync and drain deferred frees"
+        );
+        file.root()
+            .create_dataset("replacement", |dataset| {
+                dataset.with_data::<i32>(&replacement);
+            })
+            .unwrap();
+        file.commit().unwrap();
+        let replacement_range = contiguous_range(&file, "replacement");
+        assert!(
+            replacement_range.start >= giant_range.start
+                && replacement_range.end <= giant_range.end,
+            "replacement {replacement_range:?} should reuse auto-synced freed range {giant_range:?}"
+        );
+        file.close().unwrap();
+    }
+    let recording = disk_log::finish();
+
+    let trace = PowerLossTrace::parse(base, &recording).unwrap();
+    assert!(
+        trace.epochs().len() >= 2,
+        "expected auto-sync threshold to split sync epochs, got {}",
+        trace.epochs().len()
+    );
+    assert_eq!(trace.epochs()[0].barrier(), Some(Synchronization::All));
+
+    let epoch0_base = trace.epoch_durable_base(0).unwrap();
+    let epoch0_header = epoch0_base[..SUPERBLOCK_V2_SIZE].to_vec();
+    let epoch0_len = epoch0_base.len();
+    let epoch1_base = trace.epoch_durable_base(1).unwrap();
+    let epoch1_header = epoch1_base[..SUPERBLOCK_V2_SIZE].to_vec();
+    let epoch1_len = epoch1_base.len();
+
+    let config = PowerLossConfig::default()
+        .with_exhaustive_unit_limit(4)
+        .with_sampled_subsets(8)
+        .with_max_pairwise(8);
+    let mut checked_epoch0 = 0usize;
+    let mut checked_epoch1 = 0usize;
+    let mut checked_teardown = 0usize;
+    let report = trace.check_states(&config, |state| {
+        match state.epoch().index() {
+            0 => {
+                if state.bytes().get(..SUPERBLOCK_V2_SIZE) != Some(epoch0_header.as_slice()) {
+                    return Ok(());
+                }
+                checked_epoch0 += 1;
+                if state.bytes().len() < epoch0_len {
+                    return Err(format!(
+                        "epoch 0 truncated below {epoch0_len}: {}",
+                        state.bytes().len()
+                    ));
+                }
+                require_eof_within_image(state.bytes())?;
+                let file = File::from_bytes(state.bytes().to_vec())
+                    .map_err(|error| format!("{error:?}"))?;
+                file.persisted_free_sections()
+                    .map_err(|error| format!("epoch 0 managers: {error:?}"))?;
+                require_dataset_i32(&file, "keep", &keep)?;
+                require_dataset_i32(&file, "ceiling", &ceiling)?;
+                let giant_ds = file
+                    .dataset("giant")
+                    .map_err(|error| format!("giant open: {error:?}"))?;
+                let head = giant_ds
+                    .read_raw_rows(0..1)
+                    .map_err(|error| format!("giant head: {error:?}"))?;
+                let mid = giant_ds
+                    .read_raw_rows(giant_len as u64 / 2..giant_len as u64 / 2 + 1)
+                    .map_err(|error| format!("giant mid: {error:?}"))?;
+                let tail = giant_ds
+                    .read_raw_rows(giant_len as u64 - 1..giant_len as u64)
+                    .map_err(|error| format!("giant tail: {error:?}"))?;
+                if head != 0x1122_3344i32.to_le_bytes()
+                    || mid != 0x2233_4455i32.to_le_bytes()
+                    || tail != 0x3344_5566i32.to_le_bytes()
+                {
+                    return Err("pre-session `giant` bytes were overwritten".to_string());
+                }
+            }
+            1 => {
+                if state.bytes().get(..SUPERBLOCK_V2_SIZE) != Some(epoch1_header.as_slice()) {
+                    return Ok(());
+                }
+                checked_epoch1 += 1;
+                if state.bytes().len() < epoch1_len {
+                    return Err(format!(
+                        "epoch 1 truncated below {epoch1_len}: {}",
+                        state.bytes().len()
+                    ));
+                }
+                require_eof_within_image(state.bytes())?;
+                let file = File::from_bytes(state.bytes().to_vec())
+                    .map_err(|error| format!("{error:?}"))?;
+                file.persisted_free_sections()
+                    .map_err(|error| format!("epoch 1 managers: {error:?}"))?;
+                require_dataset_i32(&file, "keep", &keep)?;
+                require_dataset_i32(&file, "ceiling", &ceiling)?;
+                require_dataset_absent(&file, "giant")?;
+            }
+            _ => {
+                checked_teardown += 1;
+                require_eof_within_image(state.bytes())?;
+                let file = File::from_bytes(state.bytes().to_vec())
+                    .map_err(|error| format!("{error:?}"))?;
+                file.persisted_free_sections()
+                    .map_err(|error| format!("teardown managers: {error:?}"))?;
+                require_dataset_i32(&file, "keep", &keep)?;
+                require_dataset_i32(&file, "ceiling", &ceiling)?;
+                require_dataset_i32(&file, "replacement", &replacement)?;
+                require_dataset_absent(&file, "giant")?;
+            }
+        }
+        Ok(())
+    });
+
+    assert!(checked_epoch0 > 0);
+    assert!(checked_epoch1 > 0);
+    assert!(checked_teardown > 0);
+    report.assert_clean("on-close-auto-sync-threshold");
+}
+
+#[rstest]
+fn on_close_teardown_truncates_safely_across_power_loss(
+    #[values(
+        TeardownScenario::PersistedFsmAggrDeferred,
+        TeardownScenario::PersistedPageDeferred,
+        TeardownScenario::AggrEmptyDeferredGrownEof,
+        TeardownScenario::FsmAggrEmptyDeferredGrownEof
+    )]
+    scenario: TeardownScenario,
+    #[values(TeardownKind::Close, TeardownKind::Drop)] teardown: TeardownKind,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("on_close_teardown.h5");
+    let keep: Vec<i32> = (0..256).collect();
+    let tail_data: Vec<i32> = (20_000..36_384).collect();
+    let added: Vec<i32> = (40_000..40_016).collect();
+
+    let (persisted, settings) = match scenario {
+        TeardownScenario::PersistedFsmAggrDeferred => (
+            true,
+            FileSpaceSettings::fsm_aggr().with_persistence(true).build(),
+        ),
+        TeardownScenario::PersistedPageDeferred => (
+            true,
+            FileSpaceSettings::page().with_persistence(true).build(),
+        ),
+        TeardownScenario::AggrEmptyDeferredGrownEof => (false, FileSpaceSettings::aggr()),
+        TeardownScenario::FsmAggrEmptyDeferredGrownEof => {
+            (false, FileSpaceSettings::fsm_aggr().build())
+        }
+    };
+
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(settings);
+    builder.create_dataset("keep").with_data::<i32>(&keep);
+    if persisted {
+        builder
+            .create_dataset("seed_hole")
+            .with_data::<i32>(&(1_000..2_024).collect::<Vec<_>>());
+        builder.create_dataset("tail").with_data::<i32>(&tail_data);
+    }
+    builder.write(&path).unwrap();
+
+    if persisted {
+        let setup = File::open_rw(&path).unwrap();
+        setup.root().delete("seed_hole").unwrap();
+        setup.commit().unwrap();
+        setup.close().unwrap();
+    }
+
+    let base = std::fs::read(&path).unwrap();
+    let base_header = base[..SUPERBLOCK_V2_SIZE].to_vec();
+    let base_len = base.len();
+    let peak_len;
+
+    disk_log::start();
+    {
+        let file = File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
+        )
+        .unwrap();
+        if persisted {
+            file.root().delete("tail").unwrap();
+            file.commit().unwrap();
+            peak_len = std::fs::metadata(&path).unwrap().len() as usize;
+            assert!(
+                peak_len >= base_len,
+                "deferred tail deletion must not truncate before teardown sync"
+            );
+        } else {
+            file.root()
+                .create_dataset("added", |dataset| {
+                    dataset.with_data::<i32>(&added);
+                })
+                .unwrap();
+            file.commit().unwrap();
+            peak_len = std::fs::metadata(&path).unwrap().len() as usize;
+            assert!(
+                peak_len > base_len,
+                "aggregate commit should grow EOF before teardown truncation"
+            );
+        }
+        match teardown {
+            TeardownKind::Close => file.close().unwrap(),
+            TeardownKind::Drop => drop(file),
+        }
+    }
+    let recording = disk_log::finish();
+
+    let final_len = std::fs::metadata(&path).unwrap().len() as usize;
+    assert!(
+        final_len < peak_len,
+        "teardown should shrink file below peak {peak_len}, got {final_len}"
+    );
+    if persisted {
+        assert!(
+            final_len < base_len,
+            "persisted teardown should shrink file below base_len {base_len}, got {final_len}"
+        );
+    }
+    assert!(
+        recording
+            .operations
+            .iter()
+            .any(|op| matches!(op, DiskOp::SetLen(length) if *length < peak_len as u64)),
+        "expected teardown to issue SetLen below peak {peak_len}"
+    );
+
+    let trace = PowerLossTrace::parse(base, &recording).unwrap();
+    assert!(
+        trace.epochs().len() >= 2,
+        "expected teardown to synchronize before truncating, got {} epochs",
+        trace.epochs().len()
+    );
+    assert_eq!(trace.epochs()[0].barrier(), Some(Synchronization::All));
+    assert_eq!(
+        trace.final_image(),
+        std::fs::read(&path).unwrap().as_slice()
+    );
+
+    let mut checked_epoch0 = 0usize;
+    let mut checked_teardown = 0usize;
+    let report = trace.check_states(&PowerLossConfig::default(), |state| {
+        if state.epoch().index() == 0 {
+            if state.bytes().get(..SUPERBLOCK_V2_SIZE) != Some(base_header.as_slice()) {
+                return Ok(());
+            }
+            checked_epoch0 += 1;
+            if state.bytes().len() < base_len {
+                return Err(format!(
+                    "epoch 0 truncated below base_len {base_len}: {}",
+                    state.bytes().len()
+                ));
+            }
+            require_eof_within_image(state.bytes())?;
+            let file =
+                File::from_bytes(state.bytes().to_vec()).map_err(|error| format!("{error:?}"))?;
+            require_dataset_i32(&file, "keep", &keep)?;
+            if persisted {
+                require_dataset_i32(&file, "tail", &tail_data)?;
+                file.persisted_free_sections()
+                    .map_err(|error| format!("epoch 0 managers: {error:?}"))?;
+            }
+            return Ok(());
+        }
+        checked_teardown += 1;
+        require_eof_within_image(state.bytes())?;
+        let file =
+            File::from_bytes(state.bytes().to_vec()).map_err(|error| format!("{error:?}"))?;
+        require_dataset_i32(&file, "keep", &keep)?;
+        if persisted {
+            require_dataset_absent(&file, "tail")?;
+            file.persisted_free_sections()
+                .map_err(|error| format!("teardown managers: {error:?}"))?;
+        } else {
+            require_dataset_i32(&file, "added", &added)?;
+        }
+        Ok(())
+    });
+
+    assert!(checked_epoch0 > 0);
+    assert!(checked_teardown > 0);
+    report.assert_clean("on-close-teardown-truncation");
+}
+
+#[derive(Clone, Copy)]
+enum TeardownKind {
+    Close,
+    Drop,
+}
+
+#[derive(Clone, Copy)]
+enum TeardownScenario {
+    AggrEmptyDeferredGrownEof,
+    FsmAggrEmptyDeferredGrownEof,
+    PersistedFsmAggrDeferred,
+    PersistedPageDeferred,
+}
+
+#[rstest]
+#[case::fsm_aggr(false)]
+#[case::page(true)]
+fn on_close_empty_commit_issues_no_sync_with_pending_deferred_frees(#[case] paged: bool) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("on_close_empty_commit.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(if paged {
+        FileSpaceSettings::page().with_persistence(true)
+    } else {
+        FileSpaceSettings::fsm_aggr().with_persistence(true)
+    });
+    builder
+        .create_dataset("d")
+        .with_data::<i32>(&[0, 1])
+        .with_chunks(&[4])
+        .with_maxshape(&[MaxExtent::unlimited()]);
+    builder
+        .create_dataset("doomed")
+        .with_data::<i32>(&(0..512).collect::<Vec<_>>());
+    builder.write(&path).unwrap();
+
+    let syncs = Arc::new(AtomicU64::new(0));
+    let engine =
+        WriteEngine::open_sync_counting(&path, SyncPolicy::OnClose, Arc::clone(&syncs)).unwrap();
+    let file = File::from_test_edit_session(
+        engine,
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
+    )
+    .unwrap();
+
+    file.root().delete("doomed").unwrap();
+    file.commit().unwrap();
+    assert_eq!(syncs.load(Ordering::Relaxed), 0);
+
+    disk_log::start();
+    file.commit().unwrap();
+    let empty_after_delete = disk_log::finish();
+    assert_eq!(syncs.load(Ordering::Relaxed), 0);
+    assert!(empty_after_delete.operations.is_empty());
+
+    file.dataset("d").unwrap().append(&[2]).unwrap();
+    assert_eq!(syncs.load(Ordering::Relaxed), 0);
+
+    disk_log::start();
+    file.commit().unwrap();
+    let empty_after_retire = disk_log::finish();
+    assert_eq!(syncs.load(Ordering::Relaxed), 0);
+    assert!(empty_after_retire.operations.is_empty());
+
+    file.close().unwrap();
+    assert!(syncs.load(Ordering::Relaxed) > 0);
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
+        [0, 1, 2]
+    );
+    assert_path_absent(&reopened, "doomed");
+    assert!(reopened.persisted_free_sections().unwrap().is_some());
+}
+
+#[rstest]
+#[case::persisted_page(FileSpaceSettings::page().with_persistence(true).build())]
+#[case::none(FileSpaceSettings::none())]
+fn always_policy_close_incurs_no_extra_sync(#[case] settings: FileSpaceSettings) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("always_close_syncs.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(settings);
+    builder
+        .create_dataset("keep")
+        .with_data::<i32>(&(0..128).collect::<Vec<_>>());
+    builder
+        .create_dataset("doomed")
+        .with_data::<i32>(&(100..612).collect::<Vec<_>>());
+    builder.write(&path).unwrap();
+
+    let syncs = Arc::new(AtomicU64::new(0));
+    let engine =
+        WriteEngine::open_sync_counting(&path, SyncPolicy::Always, Arc::clone(&syncs)).unwrap();
+    let file = File::from_test_edit_session(
+        engine,
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::Always),
+    )
+    .unwrap();
+
+    file.root().delete("doomed").unwrap();
+    file.commit().unwrap();
+    let before_close = syncs.load(Ordering::Relaxed);
+    assert!(before_close > 0);
+
+    file.close().unwrap();
+    let close_syncs = syncs.load(Ordering::Relaxed) - before_close;
+    assert_eq!(
+        close_syncs, 1,
+        "SyncPolicy::Always close() must run only its single closing force_sync()"
+    );
+}
+
+fn contiguous_range(file: &File, path: &str) -> std::ops::Range<u64> {
+    let layout = file.dataset(path).unwrap().layout().unwrap();
+    let Layout::Contiguous {
+        storage: ContiguousStorage::Allocated(start),
+        size,
+    } = layout
+    else {
+        panic!("expected contiguous allocated dataset at `{path}`, got {layout:?}");
+    };
+    start.get()..start.get() + size
+}
+
+fn reusable_covers(file: &File, target: &std::ops::Range<u64>) -> bool {
+    file.reusable_free_sections()
+        .unwrap()
+        .sections()
+        .iter()
+        .any(|section| {
+            section.address().get() <= target.start && target.end <= section.end_address().get()
+        })
+}
+
+fn require_dataset_i32(file: &File, path: &str, expected: &[i32]) -> Result<(), String> {
+    let observed = file
+        .dataset(path)
+        .and_then(|dataset| dataset.read::<i32>())
+        .map_err(|error| format!("{path}: {error:?}"))?;
+    if observed != expected {
+        return Err(format!("dataset `{path}` values differ from expected"));
+    }
+    Ok(())
+}
+
+fn require_dataset_absent(file: &File, path: &str) -> Result<(), String> {
+    match file.dataset(path) {
+        Ok(_) => Err(format!("deleted dataset `{path}` is still present")),
+        Err(Error::Format(FormatError::PathNotFound(missing))) if missing == path => Ok(()),
+        Err(error) => Err(format!("{path}: {error:?}")),
+    }
+}
+
+fn assert_path_absent(file: &File, path: &str) {
+    let missing = file.dataset(path).unwrap_err();
+    let Error::Format(FormatError::PathNotFound(name)) = missing else {
+        panic!("expected PathNotFound for `{path}`, got {missing:?}");
+    };
+    assert_eq!(name, path);
 }
 
 fn build_commit_baseline(path: &Path, paged: bool) {
