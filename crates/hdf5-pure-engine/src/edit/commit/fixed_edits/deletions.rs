@@ -12,15 +12,15 @@ use crate::edit::object_header::{OhChunk, OhRegion, reference_count};
 use crate::edit::reclaim::DyingV2Object;
 use crate::error::Error;
 
-pub(super) enum DeletionWorklistOutcome {
+pub(in crate::edit::commit) enum DeletionWorklistOutcome {
     FallbackToLegacy,
     Planned(PlannedDeletions),
 }
 
-pub(super) struct PlannedDeletions {
-    pub(super) dying_objects: BTreeSet<PhysicalAddress>,
-    pub(super) dying_spans: Vec<(FileRange, FreeClass)>,
-    pub(super) surviving_decrements: Vec<(PhysicalAddress, u32, Vec<OhChunk>)>,
+pub(in crate::edit::commit) struct PlannedDeletions {
+    pub(in crate::edit::commit) dying_objects: BTreeSet<PhysicalAddress>,
+    pub(in crate::edit::commit) dying_spans: Vec<(FileRange, FreeClass)>,
+    pub(in crate::edit::commit) surviving_decrements: Vec<(PhysicalAddress, u32, Vec<OhChunk>)>,
 }
 
 enum NodeState {
@@ -35,7 +35,7 @@ struct WorklistNode {
     decrements: u32,
 }
 
-pub(super) fn plan_deleted_subtrees<'a>(
+pub(in crate::edit::commit) fn plan_deleted_subtrees<'a>(
     engine: &WriteEngine,
     root_addr: PhysicalAddress,
     initial_targets: &[PhysicalAddress],

@@ -257,14 +257,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
-- `File::commit` updates version 2 object headers at their existing addresses when committing
-  attribute edits, dataset overwrites, and staged dataset appends, including on objects with
-  multiple hard links and across compact and dense attribute transitions. Version 1 group
-  headers, undersized headers, and commits combining those edits with creations, deletions, or
-  copies fall back to relocating headers and rebuilding ancestors, and version 1 dataset headers
-  return `Error::EditUnsupported`
+- `File::commit` updates anchor-sized version 2 object headers at their existing addresses across
+  attribute edits, dataset overwrites, staged dataset appends, group and dataset creations,
+  object replacements, and hard-link deletions, including on objects with multiple hard links and
+  across compact and dense storage transitions, relocating only undersized single-link version 2
+  headers and their parent links. Commits with copies, version 1 headers, version 2 symbol-table
+  groups, or creations, deletions, or undersized headers under non-persistent paged allocation fall
+  back to relocating headers and rebuilding ancestors, and version 1 dataset headers return
+  `Error::EditUnsupported`
   ([#1608](https://github.com/CramBL/hdf5-pure/pull/1608),
-  [#1609](https://github.com/CramBL/hdf5-pure/pull/1609)).
+  [#1609](https://github.com/CramBL/hdf5-pure/pull/1609),
+  [#1610](https://github.com/CramBL/hdf5-pure/pull/1610)).
 - `FileBuilder::with_libver_bounds` writes the format of the lower bound, where it wrote the
   newest one the bounds allow. Newer content such as a chunked dataset uses its own format while
   the upper bound allows it, and the other writers follow the same rule
