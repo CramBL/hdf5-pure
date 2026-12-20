@@ -205,4 +205,11 @@ impl ChunkPadding {
             Self::Gap(size)
         })
     }
+
+    pub(super) const fn encoded_len(self, layout: MessageRecordLayout) -> usize {
+        match self {
+            Self::Gap(len) => len as usize,
+            Self::Nil(body) => layout.prefix_len() + body as usize,
+        }
+    }
 }

@@ -5,6 +5,8 @@
 pub mod read;
 pub mod write;
 
+pub use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
+
 pub use crate::access_mode::AccessMode;
 pub use crate::attribute_info::{
     AttributeCreationOrderIndex, AttributeInfoMessage, AttributeInfoOutputTooSmall,
@@ -374,6 +376,7 @@ pub use crate::object_header::ObjectClass;
 pub use crate::object_header::ObjectHeader;
 pub use crate::object_header::ObjectHeaderAllocation;
 pub use crate::object_header::ObjectHeaderAllocationGeometry;
+pub use crate::object_header::ObjectHeaderAnchor;
 pub use crate::object_header::ObjectHeaderChunkEncoding;
 pub use crate::object_header::ObjectHeaderChunkFrame;
 pub use crate::object_header::ObjectHeaderContinuation;

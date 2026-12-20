@@ -283,6 +283,14 @@ impl<'a> ObjectHeaderChunkFrame<'a> {
     pub fn layout(&self) -> MessageRecordLayout {
         self.layout
     }
+
+    pub(super) fn covered(&self) -> &'a [u8] {
+        self.covered
+    }
+
+    pub(super) fn chunk_len(&self) -> usize {
+        self.covered.len() + CHECKSUM_LEN
+    }
 }
 
 impl<'a> DecodeFrame<'a> for ObjectHeaderChunkFrame<'a> {
