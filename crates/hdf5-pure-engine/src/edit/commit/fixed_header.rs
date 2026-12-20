@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::{ByteLength, FileRange};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_space::__private::{Extent, FreeClass, ReturnedExtents, SessionAppendSnapshot};
 
 use super::{PublicationPurpose, PublicationState};
@@ -75,10 +76,12 @@ pub(in crate::edit) struct FixedHeaderSwitches {
     pub(in crate::edit) scratch_pad_payload_clears: Vec<LiveWrite>,
     pub(in crate::edit) object_and_link_switches: Vec<LiveWrite>,
     pub(in crate::edit) object_and_link_timestamps: Vec<LiveWrite>,
+    pub(in crate::edit) relocated_root: Option<PhysicalAddress>,
     pub(in crate::edit) unlink_switches: Vec<LiveWrite>,
     pub(in crate::edit) unlink_timestamps: Vec<LiveWrite>,
     pub(in crate::edit) reference_count_decrements: Vec<LiveWrite>,
     pub(in crate::edit) reference_count_decrement_timestamps: Vec<LiveWrite>,
+    pub(in crate::edit) relocations: BTreeMap<ObjectId, ObjectId>,
     pub(in crate::edit) freed: Vec<(FileRange, FreeClass)>,
 }
 
@@ -110,6 +113,26 @@ impl FixedHeaderSwitches {
         if let Some(write) = root_timestamp {
             timestamp_slot.push(write);
         }
+    }
+
+    fn pre_root_stages(&self) -> [&[LiveWrite]; 6] {
+        [
+            &self.reference_count_increments,
+            &self.reference_count_increment_timestamps,
+            &self.scratch_pad_cache_type_clears,
+            &self.scratch_pad_payload_clears,
+            &self.object_and_link_switches,
+            &self.object_and_link_timestamps,
+        ]
+    }
+
+    fn post_root_stages(&self) -> [&[LiveWrite]; 4] {
+        [
+            &self.unlink_switches,
+            &self.unlink_timestamps,
+            &self.reference_count_decrements,
+            &self.reference_count_decrement_timestamps,
+        ]
     }
 
     fn stages(&self) -> [&[LiveWrite]; 10] {
@@ -273,24 +296,37 @@ impl WriteEngine {
 
         if eof_grew || (self.persist.is_some() && free_space_used) {
             self.publish_phase_two_eof_and_managers()?;
-        } else if free_space_used || aggregate_used {
+        } else if free_space_used || aggregate_used || switches.relocated_root.is_some() {
             self.barrier()?;
         }
 
-        for stage in switches.stages() {
-            if stage.is_empty() {
-                continue;
-            }
-            if !self.publication.attempted() {
-                self.publication = PublicationState::Uncertain;
-            }
-            for write in stage {
-                self.write_at(write.range().start().get(), write.bytes())?;
-            }
-            self.barrier()?;
+        for stage in switches.pre_root_stages() {
+            self.apply_live_write_stage(stage)?;
+        }
+        if let Some(new_root) = switches.relocated_root {
+            self.publish_root_address_only(new_root)?;
+        }
+        for stage in switches.post_root_stages() {
+            self.apply_live_write_stage(stage)?;
+        }
+        if !switches.relocations.is_empty() {
+            self.repoint_stored_references(&switches.relocations)?;
         }
 
         self.reclaim_phase_five_storage(to_free)
+    }
+
+    fn apply_live_write_stage(&mut self, stage: &[LiveWrite]) -> Result<(), Error> {
+        if stage.is_empty() {
+            return Ok(());
+        }
+        if !self.publication.attempted() {
+            self.publication = PublicationState::Uncertain;
+        }
+        for write in stage {
+            self.write_at(write.range().start().get(), write.bytes())?;
+        }
+        self.barrier()
     }
 
     fn publish_phase_two_eof_and_managers(&mut self) -> Result<(), Error> {
@@ -399,6 +435,17 @@ impl WriteEngine {
                     }
                     .into());
                 }
+            }
+        }
+        if let Some(new_root) = switches.relocated_root {
+            let range = FileRange::new(new_root, 1)?;
+            self.context.require_range(range)?;
+            if range.end().get() > image_len {
+                return Err(FormatError::UnexpectedSourceEof {
+                    expected: range.end().get(),
+                    available: image_len,
+                }
+                .into());
             }
         }
         Ok(())

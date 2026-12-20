@@ -565,7 +565,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns the reference-planning, write, or barrier error.
-    fn repoint_stored_references(
+    pub(in crate::edit::commit) fn repoint_stored_references(
         &mut self,
         relocations: &BTreeMap<ObjectId, ObjectId>,
     ) -> Result<(), Error> {
@@ -1362,6 +1362,57 @@ impl WriteEngine {
         Ok(())
     }
 
+    pub(in crate::edit::commit) fn publish_root_address_only(
+        &mut self,
+        new_root: PhysicalAddress,
+    ) -> Result<(), Error> {
+        let stored_root = self.context.address_map().to_stored(new_root)?;
+        if matches!(
+            self.context.superblock().version(),
+            SuperblockVersion::Two | SuperblockVersion::Three
+        ) {
+            let mut superblock = self.context.superblock().clone();
+            superblock.set_root_group_address(stored_root);
+            superblock.set_consistency_flags(self.held_status_flags)?;
+            return self.publish_superblock(self.context.propose(superblock)?.encode()?);
+        }
+        let mut superblock = self.context.superblock().clone();
+        superblock.set_root_group_address(stored_root);
+        let proposed = self.context.propose(superblock)?;
+        self.publication = PublicationState::Uncertain;
+        self.write_v0v1_root_entry(stored_root)?;
+        self.barrier()?;
+        self.context.adopt(proposed)?;
+        if self.sync_policy == SyncPolicy::Always {
+            self.record_durable_eof();
+        }
+        self.publication = PublicationState::Published;
+        Ok(())
+    }
+
+    fn write_v0v1_root_entry(&mut self, new_root: RelativeAddress) -> Result<(), Error> {
+        let offset_size = self.context.widths().offsets.get();
+        let length_size = self.context.widths().lengths.get();
+        let fixed_prefix_len = match self.context.superblock().version() {
+            SuperblockVersion::Zero => V0_FIXED_PREFIX_LEN,
+            SuperblockVersion::One => V1_FIXED_PREFIX_LEN,
+            version => {
+                return Err(FormatError::Internal(format!(
+                    "v0/v1 root update called for superblock version {version:?}"
+                ))
+                .into());
+            }
+        };
+        let oh_addr_offset = self.context.signature().get()
+            + fixed_prefix_len
+            + V0_V1_ROOT_ENTRY_SLOT_INDEX * u64::from(offset_size)
+            + u64::from(length_size);
+        let offset_len = usize::from(offset_size);
+        let mut entry = [0u8; MAX_OFFSET_LEN + ROOT_ENTRY_TAIL_LEN];
+        entry[..offset_len].copy_from_slice(&new_root.get().to_le_bytes()[..offset_len]);
+        self.write_at(oh_addr_offset, &entry[..offset_len + ROOT_ENTRY_TAIL_LEN])
+    }
+
     /// Publishes `new_eof` in the superblock without updating the root group address.
     pub(in crate::edit::commit) fn publish_eof_only(
         &mut self,
@@ -1602,6 +1653,14 @@ fn flat_tail_capacity(
 const V0_FIXED_PREFIX_LEN: u64 = 24;
 const V1_FIXED_PREFIX_LEN: u64 = 28;
 const V0_V1_EOF_SLOT_INDEX: u64 = 2;
+
+// Section `subsec_fmt4_boot_super` and `subsec_fmt4_infra_symboltableentry`, version 4.0:
+// the root symbol-table entry starts after four offset-width addresses and carries an
+// offset-width object header address (at most 8 bytes) followed by a 24-byte tail (4-byte
+// cache type, 4-byte reserved field, and 16-byte scratch-pad space).
+const V0_V1_ROOT_ENTRY_SLOT_INDEX: u64 = 4;
+const ROOT_ENTRY_TAIL_LEN: usize = 24;
+const MAX_OFFSET_LEN: usize = 8;
 
 #[cfg(test)]
 mod tests {
