@@ -27,5 +27,6 @@ mod list;
 mod paged;
 mod persistence;
 mod reservation;
+mod sector;
 mod session;
 mod snapshot;

@@ -17,7 +17,7 @@ use super::paged::{
     PagedEdit, PagedPostFree, PagedSections, PagedTail,
 };
 use super::persistence::ManagerKind;
-use super::reservation::{ReservationBatch, ReservationRequest};
+use super::reservation::{EofPlacement, ReservationBatch, ReservationRequest};
 use super::snapshot::AdmittedFreeSnapshot;
 use super::snapshot::RetainedExtent;
 
@@ -1006,6 +1006,47 @@ impl SessionSpace {
     pub fn record_page_padding(&mut self, transition: PageTransition) {
         if let Self::Paged(space) = self {
             space.paged.record_page_padding(transition);
+        }
+    }
+
+    /// Plans an end-of-file allocation from `cursor` under the session's PAGE and sector rules.
+    pub fn plan_eof_placement(
+        &self,
+        cursor: RelativeAddress,
+        request: ReservationRequest,
+    ) -> Result<EofPlacement, FormatError> {
+        request.place_at_eof(cursor, self.page_size(), self.paged_tail_type().flatten())
+    }
+
+    /// Records the PAGE transition and alignment gap from an end-of-file placement.
+    pub fn record_eof_placement(&mut self, placement: EofPlacement) {
+        let page_type = placement.request().page_type();
+        if let Some(transition) = placement.transition() {
+            self.record_transition(page_type, transition);
+        }
+        if let Some(gap) = placement.alignment_gap() {
+            self.record_eof_alignment_gap(placement.extent().end(), gap, page_type);
+        }
+    }
+
+    /// Records an alignment gap skipped before an end-of-file allocation.
+    pub fn record_eof_alignment_gap(
+        &mut self,
+        eoa: RelativeAddress,
+        gap: Extent,
+        page_type: PageType,
+    ) {
+        match self {
+            Self::Disabled => {}
+            Self::Flat(_) => {
+                self.record_freed(eoa, gap, FreeClass::Dead);
+            }
+            Self::Paged(_) => {
+                self.record_page_padding(PageTransition::Pad {
+                    extent: gap,
+                    track_as: Some(page_type),
+                });
+            }
         }
     }
 

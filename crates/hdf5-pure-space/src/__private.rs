@@ -39,5 +39,5 @@ pub use crate::snapshot::RetainedExtent;
 pub use crate::snapshot::RetainedKind;
 
 pub use crate::reservation::{
-    ReservationBatch, ReservationPlacement, ReservationRequest, ReusableReservation,
+    EofPlacement, ReservationBatch, ReservationPlacement, ReservationRequest, ReusableReservation,
 };
