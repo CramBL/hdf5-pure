@@ -719,7 +719,48 @@ impl WriteEngine {
         &self,
         addr: ObjectId,
     ) -> Option<Vec<(FileRange, FreeClass)>> {
-        let split = self.chunked_storage_parts(addr)?;
+        let region = Self::gather_oh_messages(
+            &self.image(),
+            addr.header_address(),
+            self.context.address_map(),
+            self.context.widths(),
+        )
+        .ok()?;
+        let mut layout_msg: Option<(usize, usize)> = None;
+        let mut dataspace_msg: Option<(usize, usize)> = None;
+        let mut p = 0;
+        loop {
+            match region.next_message(p) {
+                Ok(Some((msg_type, body, body_end))) => {
+                    match msg_type {
+                        MessageType::DATA_LAYOUT => layout_msg = Some((body, body_end)),
+                        MessageType::DATASPACE => dataspace_msg = Some((body, body_end)),
+                        _ => {}
+                    }
+                    p = body_end;
+                }
+                Ok(None) => break,
+                Err(_) => return None,
+            }
+        }
+        let (lb, le) = layout_msg?;
+        let (db, de) = dataspace_msg?;
+        let layout = DataLayout::decode_prefix(&region[lb..le], self.widths())
+            .ok()?
+            .into_value()
+            .into_layout();
+        let dataspace = Dataspace::from_record(&region[db..de], self.widths().lengths).ok()?;
+        self.chunked_storage_spans_for_layout(&layout, &dataspace)
+    }
+
+    /// Returns the chunk data and chunk index spans for `layout` and `dataspace`, or `None` when
+    /// the storage cannot be enumerated safely.
+    pub(super) fn chunked_storage_spans_for_layout(
+        &self,
+        layout: &DataLayout,
+        dataspace: &Dataspace,
+    ) -> Option<Vec<(FileRange, FreeClass)>> {
+        let split = self.chunked_storage_parts_for_layout(layout, dataspace)?;
         let mut spans: Vec<_> = split
             .data
             .iter()
@@ -858,44 +899,18 @@ impl WriteEngine {
         }
     }
 
-    /// Returns the raw chunk data and metadata index blocks of a chunked dataset separately.
-    fn chunked_storage_parts(&self, addr: ObjectId) -> Option<ChunkedStorageParts> {
-        // Locate the data-layout and dataspace messages in the object header.
-        let region = Self::gather_oh_messages(
-            &self.image(),
-            addr.header_address(),
-            self.context.address_map(),
-            self.context.widths(),
-        )
-        .ok()?;
-        let mut layout_msg: Option<(usize, usize)> = None;
-        let mut dataspace_msg: Option<(usize, usize)> = None;
-        let mut p = 0;
-        loop {
-            match region.next_message(p) {
-                Ok(Some((msg_type, body, body_end))) => {
-                    match msg_type {
-                        MessageType::DATA_LAYOUT => layout_msg = Some((body, body_end)),
-                        MessageType::DATASPACE => dataspace_msg = Some((body, body_end)),
-                        _ => {}
-                    }
-                    p = body_end;
-                }
-                Ok(None) => break,
-                Err(_) => return None,
-            }
-        }
-        let (lb, le) = layout_msg?;
-        let (db, de) = dataspace_msg?;
-
-        let layout = DataLayout::decode_prefix(&region[lb..le], self.widths())
-            .ok()?
-            .into_value()
-            .into_layout();
-        if !matches!(layout, DataLayout::Chunked { .. }) {
+    fn chunked_storage_parts_for_layout(
+        &self,
+        layout: &DataLayout,
+        dataspace: &Dataspace,
+    ) -> Option<ChunkedStorageParts> {
+        let DataLayout::Chunked {
+            index: index_layout,
+            ..
+        } = *layout
+        else {
             return None;
-        }
-        let dataspace = Dataspace::from_record(&region[db..de], self.widths().lengths).ok()?;
+        };
 
         // Delegate the per-index-type enumeration to the chunked reader (the
         // single owner of chunk-storage layout knowledge), then validate: every
@@ -910,8 +925,8 @@ impl WriteEngine {
         let base = self.context.address_map();
         let split = hdf5_pure_metadata::__private::chunk_index::collect_chunked_storage_spans(
             &self.opened_source().physical_view().stored(),
-            &layout,
-            &dataspace,
+            layout,
+            dataspace,
             self.widths(),
         )
         .ok()?;
@@ -934,10 +949,6 @@ impl WriteEngine {
         if !physical_ranges_disjoint_in_bounds(&mut plain, self.image.len()) {
             return None;
         }
-        let index_layout = match layout {
-            DataLayout::Chunked { index, .. } => index,
-            _ => return None,
-        };
         Some(ChunkedStorageParts {
             data,
             index,
