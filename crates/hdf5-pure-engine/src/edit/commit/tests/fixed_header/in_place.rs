@@ -3,130 +3,31 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
-use hdf5_pure_core::MessageType;
+use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::UserblockSize;
-use hdf5_pure_core::{FileSpacePageSize, FileSpaceSettings};
-use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::ObjectHeaderAnchor;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderContinuationChunk;
 use hdf5_pure_format::__private::ObjectHeaderRootChunk;
-use hdf5_pure_format::__private::write;
 use rstest::rstest;
 use test_util::disk_log::{self, IoEvent, Synchronization};
 use test_util::power_loss::{PowerLossConfig, PowerLossTrace};
 
 use super::support::{self, FixtureKind};
-use crate::attribute_request::AttributeName;
-use crate::edit::WriteEngine;
 use crate::edit::commit::fixed_header::FixedHeaderSwitches;
 use crate::edit::object_header::in_place::{
     BatchInPlaceOutcome, InPlaceDecline, InPlaceRewriteBatch,
 };
-use crate::edit::object_header::{self, OhChunk, OhRegion, TimestampUpdate};
+use crate::edit::object_header::{self, TimestampUpdate};
 use crate::image::WriteBuffering;
 use crate::source::{BytesSource, MetadataCacheConfig, Source};
 use crate::{File, FileBuilder, LibVer, SyncPolicy};
 
-fn apply_file_space_settings(builder: &mut FileBuilder, kind: FixtureKind) {
-    match kind {
-        FixtureKind::NonPersistentNone => {
-            builder.with_file_space_settings(FileSpaceSettings::none());
-        }
-        FixtureKind::NonPersistentFsmAggr => {
-            builder.with_file_space_settings(
-                FileSpaceSettings::fsm_aggr()
-                    .with_persistence(false)
-                    .with_threshold(1),
-            );
-        }
-        FixtureKind::NonPersistentPage => {
-            builder.with_file_space_settings(
-                FileSpaceSettings::page()
-                    .with_persistence(false)
-                    .with_page_size(FileSpacePageSize::try_from(512).unwrap())
-                    .with_threshold(1),
-            );
-        }
-        FixtureKind::PersistentFsmAggr => {
-            builder.with_file_space_settings(
-                FileSpaceSettings::fsm_aggr()
-                    .with_persistence(true)
-                    .with_threshold(1),
-            );
-        }
-        FixtureKind::PersistentPage => {
-            builder.with_file_space_settings(
-                FileSpaceSettings::page()
-                    .with_persistence(true)
-                    .with_page_size(FileSpacePageSize::try_from(512).unwrap())
-                    .with_threshold(1),
-            );
-        }
-    }
-}
-
-fn replace_compact_attribute(region: &mut OhRegion, name: &str, value: &AttrValue) {
-    let widths = region.widths();
-    let encoded_message = AttributeName::try_from(name)
-        .unwrap()
-        .build_value(value)
-        .unwrap();
-    let body = write::AttributeBody::new(&encoded_message, widths)
-        .unwrap()
-        .to_bytes()
-        .unwrap();
-    let mut updated = OhRegion::empty(widths, region.props());
-    let mut pos = 0;
-    let mut replaced = false;
-    while let Some(record) = region.next_record(pos).unwrap() {
-        let range = record.range();
-        pos = range.end;
-        if record.msg_type() == MessageType::ATTRIBUTE
-            && AttributeMessage::parse_name(record.body())
-                .unwrap()
-                .into_value()
-                == name
-        {
-            updated
-                .push_raw_record(
-                    MessageType::ATTRIBUTE,
-                    record.flags(),
-                    record.creation_index().unwrap_or(0),
-                    &body,
-                )
-                .unwrap();
-            replaced = true;
-        } else {
-            updated.push_bytes(&region[range]);
-        }
-    }
-    assert!(replaced, "attribute {name:?} not found in region");
-    *region = updated;
-}
-
-fn object_address(path: &Path, name: &str) -> PhysicalAddress {
-    let file = File::open(path).unwrap();
-    let addr = file.dataset(name).unwrap().header_address().unwrap();
-    drop(file);
-    PhysicalAddress::new(addr)
-}
-
-fn read_object_chunks(engine: &WriteEngine, addr: PhysicalAddress) -> Vec<OhChunk> {
-    object_header::read_oh_chunks(
-        &engine.image(),
-        addr,
-        engine.context.address_map(),
-        engine.context.widths(),
-    )
-    .unwrap()
-}
-
 fn build_single_sector_dataset_file(path: &Path, kind: FixtureKind, userblock: u64) {
     let mut builder = FileBuilder::new();
-    apply_file_space_settings(&mut builder, kind);
+    support::configure_file_space_settings(&mut builder, kind);
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
     if userblock > 0 {
         builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
@@ -150,7 +51,7 @@ fn build_split_header_dataset_file(path: &Path) -> (PhysicalAddress, PhysicalAdd
         .set_attr("b", AttrValue::String("old_val!".into()));
     builder.write(path).unwrap();
 
-    let addr = object_address(path, "data");
+    let addr = support::dataset_header_address(path, "data");
     let mut engine = support::open_engine(
         path,
         SyncPolicy::Always,
@@ -158,7 +59,7 @@ fn build_split_header_dataset_file(path: &Path) -> (PhysicalAddress, PhysicalAdd
         MetadataCacheConfig::disabled(),
     );
     let widths = engine.context.widths();
-    let chunks = read_object_chunks(&engine, addr);
+    let chunks = support::read_object_chunks(&engine, addr);
     assert_eq!(chunks.len(), 1);
     let root_span = chunks[0].span;
     let prefix = chunks[0].props();
@@ -251,7 +152,7 @@ fn option_a_single_sector_chunk_zero_rewrite_updates_attribute_with_one_write_ze
     let path = dir.path().join("option_a_root.h5");
     build_single_sector_dataset_file(&path, kind, userblock);
 
-    let addr = object_address(&path, "data");
+    let addr = support::dataset_header_address(&path, "data");
     let mut engine = support::open_engine(
         &path,
         policy,
@@ -262,7 +163,7 @@ fn option_a_single_sector_chunk_zero_rewrite_updates_attribute_with_one_write_ze
     let sb_range = support::superblock_range(&engine);
     let len_before = engine.image.len();
     let reused_before = engine.space.reused_allocations();
-    let chunks = read_object_chunks(&engine, addr);
+    let chunks = support::read_object_chunks(&engine, addr);
     assert_eq!(chunks.len(), 1);
     assert!(chunks[0].span.within_single_physical_sector());
     assert!(chunks[0].span.length() <= 512);
@@ -270,7 +171,7 @@ fn option_a_single_sector_chunk_zero_rewrite_updates_attribute_with_one_write_ze
     let mut batch = InPlaceRewriteBatch::new();
     batch
         .edit_chunk(&chunks[0], widths, |block| {
-            replace_compact_attribute(
+            support::replace_compact_attribute(
                 block.records_mut(),
                 "tag",
                 &AttrValue::String("beta_2".into()),
@@ -361,7 +262,7 @@ fn option_a_ochk_continuation_block_rewrite_updates_body_without_touching_chunk_
     let widths = engine.context.widths();
     let sb_range = support::superblock_range(&engine);
     let len_before = engine.image.len();
-    let chunks = read_object_chunks(&engine, root_addr);
+    let chunks = support::read_object_chunks(&engine, root_addr);
     assert_eq!(chunks.len(), 2);
     assert_eq!(chunks[1].span.start(), body_addr);
     assert!(chunks[1].span.within_single_physical_sector());
@@ -369,7 +270,7 @@ fn option_a_ochk_continuation_block_rewrite_updates_body_without_touching_chunk_
     let mut batch = InPlaceRewriteBatch::new();
     batch
         .edit_chunk(&chunks[1], widths, |block| {
-            replace_compact_attribute(
+            support::replace_compact_attribute(
                 block.records_mut(),
                 "b",
                 &AttrValue::String("updated_ochk_value".into()),
@@ -446,7 +347,7 @@ fn option_a_multiple_edits_to_same_block_merge_into_one_write() {
         .set_attr("b", AttrValue::U32(2));
     builder.write(&path).unwrap();
 
-    let addr = object_address(&path, "data");
+    let addr = support::dataset_header_address(&path, "data");
     let mut engine = support::open_engine(
         &path,
         SyncPolicy::Always,
@@ -455,20 +356,20 @@ fn option_a_multiple_edits_to_same_block_merge_into_one_write() {
     );
     let widths = engine.context.widths();
     let sb_range = support::superblock_range(&engine);
-    let chunks = read_object_chunks(&engine, addr);
+    let chunks = support::read_object_chunks(&engine, addr);
     assert_eq!(chunks.len(), 1);
     assert!(chunks[0].span.within_single_physical_sector());
 
     let mut batch = InPlaceRewriteBatch::new();
     batch
         .edit_chunk(&chunks[0], widths, |block| {
-            replace_compact_attribute(block.records_mut(), "a", &AttrValue::U32(10));
+            support::replace_compact_attribute(block.records_mut(), "a", &AttrValue::U32(10));
             Ok(())
         })
         .unwrap();
     batch
         .edit_chunk(&chunks[0], widths, |block| {
-            replace_compact_attribute(block.records_mut(), "b", &AttrValue::U32(20));
+            support::replace_compact_attribute(block.records_mut(), "b", &AttrValue::U32(20));
             Ok(())
         })
         .unwrap();
@@ -518,7 +419,7 @@ fn declined_straddling_and_overflowing_blocks_leave_file_untouched() {
     build_single_sector_dataset_file(&overflow_path, FixtureKind::PersistentFsmAggr, 0);
     let before_overflow = fs::read(&overflow_path).unwrap();
 
-    let addr = object_address(&overflow_path, "data");
+    let addr = support::dataset_header_address(&overflow_path, "data");
     let engine = support::open_engine(
         &overflow_path,
         SyncPolicy::Always,
@@ -526,13 +427,13 @@ fn declined_straddling_and_overflowing_blocks_leave_file_untouched() {
         MetadataCacheConfig::disabled(),
     );
     let widths = engine.context.widths();
-    let chunks = read_object_chunks(&engine, addr);
+    let chunks = support::read_object_chunks(&engine, addr);
     assert!(chunks[0].span.within_single_physical_sector());
 
     let mut batch = InPlaceRewriteBatch::new();
     batch
         .edit_chunk(&chunks[0], widths, |block| {
-            replace_compact_attribute(
+            support::replace_compact_attribute(
                 block.records_mut(),
                 "tag",
                 &AttrValue::String("a_much_longer_value_that_exceeds_block_length".into()),
@@ -566,20 +467,20 @@ fn declined_straddling_and_overflowing_blocks_leave_file_untouched() {
             .set_attr("tag", AttrValue::String("hello".into()));
         builder.write(&straddle_path).unwrap();
 
-        let addr = object_address(&straddle_path, "target");
+        let addr = support::dataset_header_address(&straddle_path, "target");
         let engine = support::open_engine(
             &straddle_path,
             SyncPolicy::Always,
             Some(WriteBuffering::Unbuffered),
             MetadataCacheConfig::disabled(),
         );
-        let chunks = read_object_chunks(&engine, addr);
+        let chunks = support::read_object_chunks(&engine, addr);
         if !chunks[0].span.within_single_physical_sector() {
             let before_straddle = fs::read(&straddle_path).unwrap();
             let mut batch = InPlaceRewriteBatch::new();
             batch
                 .edit_chunk(&chunks[0], engine.context.widths(), |block| {
-                    replace_compact_attribute(
+                    support::replace_compact_attribute(
                         block.records_mut(),
                         "tag",
                         &AttrValue::String("world".into()),
@@ -613,7 +514,7 @@ fn option_a_single_sector_chunk_zero_rewrite_survives_power_loss_without_tearing
     let path = dir.path().join("power_loss_root.h5");
     build_single_sector_dataset_file(&path, FixtureKind::PersistentFsmAggr, 0);
 
-    let addr = object_address(&path, "data");
+    let addr = support::dataset_header_address(&path, "data");
     let mut engine = support::open_engine(
         &path,
         SyncPolicy::Always,
@@ -622,13 +523,13 @@ fn option_a_single_sector_chunk_zero_rewrite_survives_power_loss_without_tearing
     );
     let widths = engine.context.widths();
     let base_map = engine.context.address_map();
-    let chunks = read_object_chunks(&engine, addr);
+    let chunks = support::read_object_chunks(&engine, addr);
     assert!(chunks[0].span.within_single_physical_sector());
 
     let mut batch = InPlaceRewriteBatch::new();
     batch
         .edit_chunk(&chunks[0], widths, |block| {
-            replace_compact_attribute(
+            support::replace_compact_attribute(
                 block.records_mut(),
                 "tag",
                 &AttrValue::String("gamma_02".into()),
@@ -718,14 +619,14 @@ fn option_a_ochk_continuation_block_rewrite_survives_power_loss_without_tearing(
     );
     let widths = engine.context.widths();
     let base_map = engine.context.address_map();
-    let chunks = read_object_chunks(&engine, root_addr);
+    let chunks = support::read_object_chunks(&engine, root_addr);
     assert_eq!(chunks.len(), 2);
     assert!(chunks[1].span.within_single_physical_sector());
 
     let mut batch = InPlaceRewriteBatch::new();
     batch
         .edit_chunk(&chunks[1], widths, |block| {
-            replace_compact_attribute(
+            support::replace_compact_attribute(
                 block.records_mut(),
                 "b",
                 &AttrValue::String("new_val!".into()),
@@ -830,8 +731,8 @@ fn option_a_multi_block_commit_survives_power_loss_with_per_object_atomicity() {
         .set_attr("tag", AttrValue::String("old2".into()));
     builder.write(&path).unwrap();
 
-    let first_addr = object_address(&path, "first");
-    let second_addr = object_address(&path, "second");
+    let first_addr = support::dataset_header_address(&path, "first");
+    let second_addr = support::dataset_header_address(&path, "second");
     let mut engine = support::open_engine(
         &path,
         SyncPolicy::Always,
@@ -840,15 +741,15 @@ fn option_a_multi_block_commit_survives_power_loss_with_per_object_atomicity() {
     );
     let widths = engine.context.widths();
     let base_map = engine.context.address_map();
-    let first_chunks = read_object_chunks(&engine, first_addr);
-    let second_chunks = read_object_chunks(&engine, second_addr);
+    let first_chunks = support::read_object_chunks(&engine, first_addr);
+    let second_chunks = support::read_object_chunks(&engine, second_addr);
     assert!(first_chunks[0].span.within_single_physical_sector());
     assert!(second_chunks[0].span.within_single_physical_sector());
 
     let mut batch = InPlaceRewriteBatch::new();
     batch
         .edit_chunk(&first_chunks[0], widths, |block| {
-            replace_compact_attribute(
+            support::replace_compact_attribute(
                 block.records_mut(),
                 "tag",
                 &AttrValue::String("new1".into()),
@@ -858,7 +759,7 @@ fn option_a_multi_block_commit_survives_power_loss_with_per_object_atomicity() {
         .unwrap();
     batch
         .edit_chunk(&second_chunks[0], widths, |block| {
-            replace_compact_attribute(
+            support::replace_compact_attribute(
                 block.records_mut(),
                 "tag",
                 &AttrValue::String("new2".into()),

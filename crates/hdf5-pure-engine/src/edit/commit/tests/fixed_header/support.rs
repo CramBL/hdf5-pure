@@ -2,16 +2,24 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::{FileSpacePageSize, FileSpaceSettings, PhysicalAddress, SuperblockVersion};
+use hdf5_pure_core::{
+    AttrValue, FileSpacePageSize, FileSpaceSettings, MessageType, PhysicalAddress,
+    SuperblockVersion,
+};
+use hdf5_pure_format::__private::AttributeMessage;
+use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_metadata::__private::superblock;
 use test_util::disk_log::{IoEvent, Recording, Synchronization};
 use test_util::object_header::v1 as v1_header;
-use test_util::object_header::{Message, MessageType};
+use test_util::object_header::{Message, MessageType as RecordType};
 use test_util::superblock::v0 as v0_superblock;
 use test_util::widths::Widths;
 
+use crate::attribute_request::AttributeName;
 use crate::edit::WriteEngine;
+use crate::edit::object_header::{self, OhChunk, OhRegion};
 use crate::image::WriteBuffering;
 use crate::source::MetadataCacheConfig;
 use crate::{
@@ -28,8 +36,7 @@ pub(super) enum FixtureKind {
     PersistentPage,
 }
 
-pub(super) fn build_fixture(path: &Path, kind: FixtureKind, payload_len: usize) {
-    let mut builder = FileBuilder::new();
+pub(super) fn configure_file_space_settings(builder: &mut FileBuilder, kind: FixtureKind) {
     match kind {
         FixtureKind::NonPersistentNone => {
             builder.with_file_space_settings(FileSpaceSettings::none());
@@ -65,6 +72,11 @@ pub(super) fn build_fixture(path: &Path, kind: FixtureKind, payload_len: usize) 
             );
         }
     }
+}
+
+pub(super) fn build_fixture(path: &Path, kind: FixtureKind, payload_len: usize) {
+    let mut builder = FileBuilder::new();
+    configure_file_space_settings(&mut builder, kind);
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
     builder
         .create_dataset("slot")
@@ -73,6 +85,81 @@ pub(super) fn build_fixture(path: &Path, kind: FixtureKind, payload_len: usize) 
         .create_dataset("tail")
         .with_data::<u8>(&vec![0x22; payload_len]);
     builder.write(path).unwrap();
+}
+
+pub(super) fn dataset_header_address(path: &Path, name: &str) -> PhysicalAddress {
+    let file = File::open(path).unwrap();
+    let addr = file.dataset(name).unwrap().header_address().unwrap();
+    drop(file);
+    PhysicalAddress::new(addr)
+}
+
+pub(super) fn read_object_chunks(engine: &WriteEngine, addr: PhysicalAddress) -> Vec<OhChunk> {
+    object_header::read_oh_chunks(
+        &engine.image(),
+        addr,
+        engine.context.address_map(),
+        engine.context.widths(),
+    )
+    .unwrap()
+}
+
+pub(super) fn replace_compact_attribute(region: &mut OhRegion, name: &str, value: &AttrValue) {
+    let replaced = write_compact_attribute(region, name, value, false);
+    assert!(replaced, "attribute {name:?} not found in region");
+}
+
+pub(super) fn set_compact_attribute(region: &mut OhRegion, name: &str, value: &AttrValue) {
+    let _ = write_compact_attribute(region, name, value, true);
+}
+
+fn write_compact_attribute(
+    region: &mut OhRegion,
+    name: &str,
+    value: &AttrValue,
+    allow_insert: bool,
+) -> bool {
+    let widths = region.widths();
+    let encoded_message = AttributeName::try_from(name)
+        .unwrap()
+        .build_value(value)
+        .unwrap();
+    let body = write::AttributeBody::new(&encoded_message, widths)
+        .unwrap()
+        .to_bytes()
+        .unwrap();
+    let mut updated = OhRegion::empty(widths, region.props());
+    let mut pos = 0;
+    let mut replaced = false;
+    while let Some(record) = region.next_record(pos).unwrap() {
+        let range = record.range();
+        pos = range.end;
+        if record.msg_type() == MessageType::ATTRIBUTE
+            && AttributeMessage::parse_name(record.body())
+                .unwrap()
+                .into_value()
+                == name
+        {
+            updated
+                .push_raw_record(
+                    MessageType::ATTRIBUTE,
+                    record.flags(),
+                    record.creation_index().unwrap_or(0),
+                    &body,
+                )
+                .unwrap();
+            replaced = true;
+        } else {
+            updated.push_bytes(&region[range]);
+        }
+    }
+    if !replaced && allow_insert {
+        updated
+            .push_raw_record(MessageType::ATTRIBUTE, MessageFlags::NONE, 0, &body)
+            .unwrap();
+    }
+    *region = updated;
+    replaced
 }
 
 pub(super) struct V0V1Fixture {
@@ -94,7 +181,7 @@ pub(super) fn build_v0_or_v1_fixture(path: &Path, version: SuperblockVersion) ->
     let symbol_table_body = [0xFFu8; 16];
     let root_header = v1_header::Header::new()
         .reference_count(1)
-        .message(Message::new(MessageType::SYMBOL_TABLE, &symbol_table_body))
+        .message(Message::new(RecordType::SYMBOL_TABLE, &symbol_table_body))
         .build();
     let switch_offset = PhysicalAddress::new(root_addr + root_header.len() as u64);
     let scratch_payload = [0x33u8; 64];
