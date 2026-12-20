@@ -209,7 +209,7 @@ pub struct ObjectTimes {
 
 impl ObjectTimes {
     /// The length in bytes of the four times in a prefix.
-    const LEN: usize = 16;
+    pub(super) const LEN: usize = 16;
 
     fn parse(block: [u8; Self::LEN]) -> Self {
         let [access, modification, change, birth] = [0, 1, 2, 3].map(|field| {
@@ -225,7 +225,7 @@ impl ObjectTimes {
     }
 
     /// Returns the four times as the prefix stores them.
-    fn to_bytes(self) -> [u8; Self::LEN] {
+    pub(super) fn to_bytes(self) -> [u8; Self::LEN] {
         let mut out = [0u8; Self::LEN];
         out[0..4].copy_from_slice(&self.access.to_le_bytes());
         out[4..8].copy_from_slice(&self.modification.to_le_bytes());
@@ -405,7 +405,7 @@ const OBJECT_HEADER_VERSION: u8 = 2;
 
 // "Version 2 Data Object Header Prefix" of the format specification, version 4.0, places the
 // signature, the version and the flags before every optional field.
-const FIXED_LEN: usize = OHDR_SIGNATURE.len() + 2;
+pub(super) const FIXED_LEN: usize = OHDR_SIGNATURE.len() + 2;
 
 #[cfg(test)]
 #[path = "tests/prefix.rs"]
