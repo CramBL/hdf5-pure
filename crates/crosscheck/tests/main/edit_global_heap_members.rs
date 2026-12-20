@@ -58,12 +58,7 @@ fn native_attribute_removal_compacts_the_shared_parent(#[case] tail: Tail) {
     ] {
         assert_eq!(attrs[name], AttrValue::VarLenAsciiString(value.into()));
     }
-    pure.dataset("data")
-        .unwrap()
-        .write_staged(|dataset| {
-            dataset.with_data::<i32>(&NUMBERS);
-        })
-        .unwrap();
+    pure.root().create_group("legacy_trigger").unwrap();
     pure.root().remove_attr("first").unwrap();
     pure.root().remove_attr("second").unwrap();
     pure.commit().unwrap();
@@ -298,12 +293,7 @@ fn native_compaction_preserves_members_without_an_in_file_reference(
             .with_page_buffer_size(buffer_size),
     )
     .unwrap();
-    pure.dataset("data")
-        .unwrap()
-        .write_staged(|dataset| {
-            dataset.with_data::<i32>(&NUMBERS);
-        })
-        .unwrap();
+    pure.root().create_group("legacy_trigger").unwrap();
     pure.root().remove_attr("first").unwrap();
     pure.commit().unwrap();
     parent.assert_protected(&pure);
@@ -352,12 +342,7 @@ fn distinct_heap_members_remain_reclaimable_after_partial_edit_and_reopen(
     .unwrap();
     let open = || File::open_rw(&path).unwrap();
     let pure = open();
-    pure.dataset("data")
-        .unwrap()
-        .write_staged(|dataset| {
-            dataset.with_data::<i32>(&NUMBERS);
-        })
-        .unwrap();
+    pure.root().create_group("legacy_trigger").unwrap();
     match replacement {
         Some(value) => pure
             .root()
@@ -383,12 +368,7 @@ fn distinct_heap_members_remain_reclaimable_after_partial_edit_and_reopen(
     assert_lifecycle_values(&path, &expected, None);
     let pure = open();
     original_parent.assert_protected(&pure);
-    pure.dataset("data")
-        .unwrap()
-        .write_staged(|dataset| {
-            dataset.with_data::<i32>(&NUMBERS);
-        })
-        .unwrap();
+    pure.root().delete("legacy_trigger").unwrap();
     pure.root().remove_attr("second").unwrap();
     pure.commit().unwrap();
     pure.close().unwrap();
