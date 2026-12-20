@@ -3,7 +3,11 @@ use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonEmptyRange;
+use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::{AddressRange, FileSpacePageSize, RelativeAddress};
+
+use super::sector::SectorPhase;
 
 /// A nonempty interval of relative HDF5 addresses.
 ///
@@ -128,6 +132,92 @@ impl Extent {
         })
     }
 
+    /// Returns the longest contiguous part of this extent inside one physical sector at `phase`.
+    pub(crate) fn single_sector_capacity(self, phase: SectorPhase) -> ByteLength {
+        let length = self.len().get();
+        let head = length.min(phase.remaining_at(self.start()));
+        ByteLength::new(head.max((length - head).min(PHYSICAL_SECTOR_SIZE)))
+    }
+
+    /// Returns the longest contiguous part of this extent inside both one page and one physical sector at `phase`.
+    pub(crate) fn paged_single_sector_capacity(
+        self,
+        page_size: FileSpacePageSize,
+        phase: SectorPhase,
+    ) -> ByteLength {
+        let page = page_size.get();
+        let length = self.len().get();
+        let head = length.min(page - self.start().get() % page);
+        let first = Self::new(self.start(), ByteLength::new(head))
+            .expect("the leading page window is nonempty and inside this extent");
+        let mut best = first.single_sector_capacity(phase).get();
+        if best == PHYSICAL_SECTOR_SIZE || head == length {
+            return ByteLength::new(best);
+        }
+        let mut pos = self
+            .start()
+            .checked_add(head)
+            .expect("the next page boundary lies strictly before the extent end");
+        let mut remaining = length - head;
+        let period = SectorPhase::page_period(page_size);
+        let mut pages_checked = 0;
+        while remaining > 0 && pages_checked < period {
+            let window_len = remaining.min(page);
+            let window = Self::new(pos, ByteLength::new(window_len))
+                .expect("a page window inside this extent is nonempty");
+            best = best.max(window.single_sector_capacity(phase).get());
+            if best == PHYSICAL_SECTOR_SIZE {
+                break;
+            }
+            remaining -= window_len;
+            if remaining > 0 {
+                pos = pos
+                    .checked_add(window_len)
+                    .expect("subsequent page boundaries lie strictly before the extent end");
+            }
+            pages_checked += 1;
+        }
+        ByteLength::new(best)
+    }
+
+    /// Returns the earliest `size`-byte range inside this extent contained in both one page and one physical sector.
+    pub(crate) fn place_in_paged_sector(
+        self,
+        size: NonZeroByteLength,
+        page_size: FileSpacePageSize,
+        phase: SectorPhase,
+    ) -> Option<Self> {
+        let size_bytes = size.get();
+        if size_bytes > PHYSICAL_SECTOR_SIZE {
+            return None;
+        }
+        let page = page_size.get();
+        let length = self.len().get();
+        let head = length.min(page - self.start().get() % page);
+        if let Some(start) = phase.place_within_window(self.start(), head, size_bytes) {
+            return Self::new(start, size.length());
+        }
+        if head == length {
+            return None;
+        }
+        let mut pos = self.start().checked_add(head).ok()?;
+        let mut remaining = length - head;
+        let period = SectorPhase::page_period(page_size);
+        let mut pages_checked = 0;
+        while remaining > 0 && pages_checked < period {
+            let window_len = remaining.min(page);
+            if let Some(start) = phase.place_within_window(pos, window_len, size_bytes) {
+                return Self::new(start, size.length());
+            }
+            remaining -= window_len;
+            if remaining > 0 {
+                pos = pos.checked_add(window_len).ok()?;
+            }
+            pages_checked += 1;
+        }
+        None
+    }
+
     /// Returns the whole `align`-sized units inside this extent, or `None` when it contains none.
     ///
     /// This is the part of an extent that is provably in no unit shared with anything live: the
@@ -153,10 +243,13 @@ const _: () = {
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::{AddressRange, RelativeAddress};
+    use hdf5_pure_core::__private::FileRange;
+    use hdf5_pure_core::__private::NonZeroByteLength;
+    use hdf5_pure_core::{AddressRange, BaseAddress, FileSpacePageSize, RelativeAddress};
     use rstest::rstest;
 
     use super::Extent;
+    use super::SectorPhase;
 
     #[test]
     fn extent_rejects_zero_length() {
@@ -223,5 +316,71 @@ mod tests {
                 .unwrap()
                 .adjoins(Extent::new(RelativeAddress::new(151), ByteLength::new(25)).unwrap())
         );
+    }
+
+    #[rstest]
+    #[case::straddling_zero_base(400, 200, 0, 112)]
+    #[case::straddling_unaligned_base(400, 200, 100, 188)]
+    #[case::full_sector_inside(100, 1024, 37, 512)]
+    #[case::within_single_sector(10, 50, 0, 50)]
+    #[case::at_u64_max(u64::MAX - 100, 100, 0, 100)]
+    fn single_sector_capacity_matches_physical_sector_splits(
+        #[case] start: u64,
+        #[case] length: u64,
+        #[case] base: u64,
+        #[case] expected: u64,
+    ) {
+        let extent = Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap();
+        let phase = SectorPhase::from_base(BaseAddress::new(base));
+        assert_eq!(
+            extent.single_sector_capacity(phase),
+            ByteLength::new(expected)
+        );
+    }
+
+    #[rstest]
+    #[case::standard_page_unaligned_base(4096, 4096, 4096, 100, 512)]
+    #[case::min_page_unaligned_base(512, 1024, 512, 100, 412)]
+    #[case::non_multiple_page_single_page_no_full_sector(1000, 1000, 1000, 37, 501)]
+    #[case::non_multiple_page_two_pages_finds_full_sector(1000, 2000, 1000, 37, 512)]
+    #[case::page_600_five_pages_reaches_full_sector(600, 3000, 600, 0, 512)]
+    #[case::page_600_two_pages_capped_by_splits(600, 1200, 600, 0, 424)]
+    fn paged_single_sector_capacity_and_placement_agree(
+        #[case] start: u64,
+        #[case] length: u64,
+        #[case] page: u64,
+        #[case] base: u64,
+        #[case] expected_cap: u64,
+    ) {
+        let extent = Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap();
+        let page_size = FileSpacePageSize::try_from(page).unwrap();
+        let base_addr = BaseAddress::new(base);
+        let phase = SectorPhase::from_base(base_addr);
+        assert_eq!(
+            extent.paged_single_sector_capacity(page_size, phase),
+            ByteLength::new(expected_cap)
+        );
+        let placed = extent
+            .place_in_paged_sector(
+                NonZeroByteLength::new(expected_cap).unwrap(),
+                page_size,
+                phase,
+            )
+            .unwrap();
+        assert!(extent.range().contains(placed.range()));
+        assert_eq!(placed.start().get() / page, (placed.end().get() - 1) / page);
+        let physical =
+            FileRange::from_relative(base_addr, placed.start(), placed.len().get()).unwrap();
+        assert!(physical.within_single_physical_sector());
+        if expected_cap < 512 {
+            assert_eq!(
+                extent.place_in_paged_sector(
+                    NonZeroByteLength::new(expected_cap + 1).unwrap(),
+                    page_size,
+                    phase,
+                ),
+                None
+            );
+        }
     }
 }
