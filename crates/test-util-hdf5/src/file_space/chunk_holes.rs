@@ -101,7 +101,9 @@ pub const METADATA_BYTES: usize = 1_536;
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_engine::{File, FreeSpaceManagerRole};
+    use std::collections::BTreeSet;
+
+    use hdf5_pure_engine::{File, FreeSpaceManagerRole, PersistedFreeSections};
     use test_util::range;
 
     use crate::file_space::chunk_holes;
@@ -113,80 +115,88 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("holes.h5");
         let (file, original_holes) = chunk_holes::prepare(&path, PersistedStrategy::Page);
-        let saved = file
-            .reusable_free_sections()
-            .unwrap()
-            .sections()
-            .iter()
-            .map(|section| (section.address().get(), section.length().get()))
-            .collect::<Vec<_>>();
+        let saved = read_reusable_sections(&file);
         let size = file.file_size();
         file.close().unwrap();
         let snapshot = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
+        let persisted = snapshot.persisted_free_sections().unwrap().unwrap();
+        let persisted_sections = resolve_persisted_sections(&snapshot, &persisted, |_| true);
         let recovered = session::open_rw(&path).unwrap();
         assert_eq!(recovered.file_size(), size);
-        assert_eq!(
-            recovered
-                .reusable_free_sections()
-                .unwrap()
-                .sections()
-                .iter()
-                .map(|section| (section.address().get(), section.length().get()))
-                .collect::<Vec<_>>(),
-            saved
-        );
+        let recovered_sections = read_reusable_sections(&recovered);
         recovered.close().unwrap();
-        let persisted = snapshot.persisted_free_sections().unwrap().unwrap();
+        assert_eq!(recovered_sections, persisted_sections);
+
+        let metadata_sections = resolve_persisted_sections(&snapshot, &persisted, |role| {
+            role == FreeSpaceManagerRole::PageSmallMetadata
+        });
         assert!(
-            persisted
-                .managers()
+            metadata_sections
                 .iter()
-                .filter(|manager| manager.role() == FreeSpaceManagerRole::PageSmallMetadata)
-                .any(|manager| manager
-                    .free_sections()
-                    .sections()
-                    .iter()
-                    .any(|section| section.length().get() >= chunk_holes::METADATA_BYTES as u64))
+                .any(|&(_, length)| length >= chunk_holes::METADATA_BYTES as u64),
+            "{metadata_sections:?}"
         );
+
+        let page_size = snapshot
+            .file_space_info()
+            .unwrap()
+            .unwrap()
+            .page_size()
+            .unwrap()
+            .get();
+        let metadata_pages = persisted
+            .managers()
+            .iter()
+            .map(|manager| snapshot.resolve_address(manager.address()).unwrap().get() / page_size)
+            .chain(
+                metadata_sections
+                    .iter()
+                    .map(|&(start, _)| start / page_size),
+            )
+            .collect::<BTreeSet<_>>();
+        for &(start, length) in &saved {
+            if recovered_sections.contains(&(start, length)) {
+                continue;
+            }
+            let first_page = start / page_size;
+            let last_page = (start + length - 1) / page_size;
+            assert_eq!(first_page, last_page);
+            assert!(
+                metadata_pages.contains(&first_page),
+                "section ({start}, {length}) outside metadata pages changed on close"
+            );
+        }
+        for section in &recovered_sections {
+            if saved.contains(section) {
+                continue;
+            }
+            assert!(
+                metadata_sections.contains(section),
+                "section {section:?} outside PageSmallMetadata appeared on close"
+            );
+        }
+
         let payload = (chunk_holes::CHUNK_ELEMENTS
             * chunk_holes::APPENDED_CHUNKS
             * std::mem::size_of::<i32>()) as u64;
-        let raw_sections = persisted
-            .managers()
-            .iter()
-            .filter(|manager| {
-                matches!(
-                    manager.role(),
-                    FreeSpaceManagerRole::PageSmallRawData | FreeSpaceManagerRole::PageLargeGeneric
-                )
-            })
-            .flat_map(|manager| manager.free_sections().sections())
-            .map(|section| {
-                (
-                    snapshot.resolve_address(section.address()).unwrap().get(),
-                    section.length().get(),
-                )
-            })
-            .collect::<Vec<_>>();
+        let raw_sections = resolve_persisted_sections(&snapshot, &persisted, |role| {
+            matches!(
+                role,
+                FreeSpaceManagerRole::PageSmallRawData | FreeSpaceManagerRole::PageLargeGeneric
+            )
+        });
         assert!(
             raw_sections.iter().all(|&(_, length)| length < payload),
             "{raw_sections:?}"
         );
-        let eligible = saved
-            .iter()
-            .copied()
-            .filter(|&(start, length)| {
-                range::covered_len(&raw_sections, &(start..start + length)) == length
-            })
-            .collect::<Vec<_>>();
         assert!(
-            eligible.iter().map(|&(_, length)| length).sum::<u64>() >= payload,
-            "{eligible:?}"
+            raw_sections.iter().map(|&(_, length)| length).sum::<u64>() >= payload,
+            "{raw_sections:?}"
         );
-        assert!(
-            eligible.iter().all(|&(_, length)| length < payload),
-            "{eligible:?}"
-        );
+        let saved_raw = filter_covered_sections(&saved, &raw_sections);
+        assert_eq!(saved_raw, raw_sections);
+        let recovered_raw = filter_covered_sections(&recovered_sections, &raw_sections);
+        assert_eq!(recovered_raw, raw_sections);
         let selected = saved
             .iter()
             .copied()
@@ -201,10 +211,61 @@ mod tests {
                 range::covered_len(&raw_sections, &(start..start + length)),
                 length
             );
+            assert!(
+                recovered_sections.contains(&(start, length)),
+                "hole section ({start}, {length}) missing from recovered {recovered_sections:?}"
+            );
         }
         for hole in original_holes {
-            assert_eq!(range::covered_len(&eligible, &hole), hole.end - hole.start);
+            assert_eq!(range::covered_len(&saved_raw, &hole), hole.end - hole.start);
+            assert_eq!(
+                range::covered_len(&recovered_raw, &hole),
+                hole.end - hole.start
+            );
         }
         directory.close().unwrap();
+    }
+
+    fn read_reusable_sections(file: &File) -> Vec<(u64, u64)> {
+        file.reusable_free_sections()
+            .unwrap()
+            .sections()
+            .iter()
+            .map(|section| (section.address().get(), section.length().get()))
+            .collect()
+    }
+
+    fn resolve_persisted_sections(
+        snapshot: &File,
+        persisted: &PersistedFreeSections,
+        include_role: impl Fn(FreeSpaceManagerRole) -> bool,
+    ) -> Vec<(u64, u64)> {
+        let mut sections = persisted
+            .managers()
+            .iter()
+            .filter(|manager| include_role(manager.role()))
+            .flat_map(|manager| manager.free_sections().sections())
+            .map(|section| {
+                (
+                    snapshot.resolve_address(section.address()).unwrap().get(),
+                    section.length().get(),
+                )
+            })
+            .collect::<Vec<_>>();
+        sections.sort_unstable();
+        sections
+    }
+
+    fn filter_covered_sections(
+        sections: &[(u64, u64)],
+        covering: &[(u64, u64)],
+    ) -> Vec<(u64, u64)> {
+        sections
+            .iter()
+            .copied()
+            .filter(|&(start, length)| {
+                range::covered_len(covering, &(start..start + length)) == length
+            })
+            .collect()
     }
 }
