@@ -7,7 +7,7 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_metadata::__private::AddressMap;
-use hdf5_pure_space::__private::Extent;
+use hdf5_pure_space::__private::{Extent, ReservationRequest};
 use rstest::rstest;
 use test_util::disk_log;
 
@@ -42,8 +42,10 @@ fn narrow_aggregate_capacity_failure_preserves_state_and_free_space(
                 .reserve_with(
                     offsets,
                     addresses,
-                    NonZeroByteLength::new(2000).unwrap(),
-                    AllocationClass::Metadata,
+                    ReservationRequest::new(
+                        NonZeroByteLength::new(2000).unwrap(),
+                        AllocationClass::Metadata,
+                    ),
                     |_, _| panic!("initial metadata reservation releases no spare"),
                 )
                 .unwrap();
@@ -51,8 +53,10 @@ fn narrow_aggregate_capacity_failure_preserves_state_and_free_space(
                 .reserve_with(
                     offsets,
                     addresses,
-                    NonZeroByteLength::new(64).unwrap(),
-                    AllocationClass::Raw,
+                    ReservationRequest::new(
+                        NonZeroByteLength::new(64).unwrap(),
+                        AllocationClass::Raw,
+                    ),
                     |_, _| panic!("initial raw reservation releases no spare"),
                 )
                 .unwrap();
@@ -74,8 +78,10 @@ fn narrow_aggregate_capacity_failure_preserves_state_and_free_space(
         .reserve_with(
             OffsetWidth::Eight,
             addresses,
-            NonZeroByteLength::new(size).unwrap(),
-            AllocationClass::Metadata,
+            ReservationRequest::new(
+                NonZeroByteLength::new(size).unwrap(),
+                AllocationClass::Metadata,
+            ),
             |eoa, extent| {
                 released.push((eoa, extent));
                 true
@@ -100,8 +106,10 @@ fn narrow_aggregate_capacity_failure_preserves_state_and_free_space(
         .reserve_with(
             offsets,
             addresses,
-            NonZeroByteLength::new(size).unwrap(),
-            AllocationClass::Metadata,
+            ReservationRequest::new(
+                NonZeroByteLength::new(size).unwrap(),
+                AllocationClass::Metadata,
+            ),
             |_, _| {
                 releases += 1;
                 true

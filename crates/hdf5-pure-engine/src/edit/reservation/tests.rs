@@ -101,7 +101,7 @@ fn narrow_append_cursor_checks_complete_capacity_before_advancing(
         tail_type: Some(PageType::Raw),
         fresh_boundary: None,
     };
-    let (range, _, _) = cursor.reserve(request(size, PageType::Raw)).unwrap();
+    let (range, _) = cursor.reserve(request(size, PageType::Raw)).unwrap();
     assert_eq!(range.start().get(), base + start);
     assert_eq!(cursor.cursor.get(), end);
     let before = cursor.cursor;
@@ -407,19 +407,19 @@ fn provisional_geometry_above_32bit_addresses_uses_only_local_lengths(#[values(0
         tail_type: Some(PageType::Raw),
         fresh_boundary: None,
     };
-    let (raw, _, transition) = cursor.reserve(request(32, PageType::Raw)).unwrap();
+    let (raw, eof) = cursor.reserve(request(32, PageType::Raw)).unwrap();
     assert_eq!(
         raw,
         FileRange::new(PhysicalAddress::new(base + start), 32).unwrap()
     );
-    assert_eq!(transition, Some(PageTransition::Unchanged));
-    let (metadata, _, transition) = cursor.reserve(request(64, PageType::Meta)).unwrap();
+    assert_eq!(eof.transition(), Some(PageTransition::Unchanged));
+    let (metadata, eof) = cursor.reserve(request(64, PageType::Meta)).unwrap();
     assert_eq!(
         metadata,
         FileRange::new(PhysicalAddress::new(base + (1u64 << 40) + 4096), 64).unwrap()
     );
     assert_eq!(
-        transition,
+        eof.transition(),
         Some(PageTransition::Pad {
             extent: extent(start + 32, 4048),
             track_as: Some(PageType::Raw)
@@ -1214,4 +1214,116 @@ fn flat(extents: &[(u64, u64)]) -> SessionSpace {
             .map(|&(start, length)| (None, extent(start, length))),
     )
     .unwrap()
+}
+
+#[rstest]
+#[case::none_strategy(FileSpaceStrategy::None, 0)]
+#[case::aggr_strategy(FileSpaceStrategy::Aggr, 0)]
+#[case::fsm_aggr_strategy(FileSpaceStrategy::FsmAggr, 0)]
+#[case::page_strategy(FileSpaceStrategy::Page, 0)]
+#[case::none_with_userblock(FileSpaceStrategy::None, 512)]
+#[case::fsm_aggr_with_userblock(FileSpaceStrategy::FsmAggr, 512)]
+#[case::page_with_userblock(FileSpaceStrategy::Page, 4096)]
+fn single_sector_plan_places_and_writes_blocks_inside_one_physical_sector(
+    #[case] strategy: FileSpaceStrategy,
+    #[case] userblock: u64,
+) {
+    let (_directory, mut engine) = engine(strategy, userblock);
+    let base = engine.context.address_map().effective_base();
+    let sizes = [120u64, 420, 512, 64, 480, 513];
+    let requests: Vec<_> = sizes
+        .iter()
+        .map(|&size| {
+            request(size, PageType::Meta)
+                .for_block()
+                .within_physical_sector(base)
+        })
+        .collect();
+    let mut plan = planned(&mut engine, &requests);
+    let ranges: Vec<_> = plan.reservations().iter().map(|r| r.range()).collect();
+    for (&size, &range) in sizes.iter().zip(&ranges) {
+        assert_eq!(range.length(), size);
+        if size <= 512 {
+            assert!(
+                range.within_single_physical_sector(),
+                "expected single physical sector for strategy {strategy:?}, range {range:?}"
+            );
+        }
+    }
+    for (index, &size) in sizes.iter().enumerate() {
+        let payload = vec![u8::try_from(index + 1).unwrap(); usize::try_from(size).unwrap()];
+        let address = plan.write_next(&payload).unwrap();
+        assert_eq!(address, ranges[index].start());
+    }
+    plan.finish().unwrap();
+    for (index, (&size, &range)) in sizes.iter().zip(&ranges).enumerate() {
+        let expected = vec![u8::try_from(index + 1).unwrap(); usize::try_from(size).unwrap()];
+        assert_eq!(
+            engine
+                .image()
+                .read_exact_at(range.start().get(), usize::try_from(size).unwrap())
+                .unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn single_sector_non_paged_eof_gap_is_zero_filled_and_tracked_in_flat_space() {
+    let (_directory, mut engine) = engine(FileSpaceStrategy::FsmAggr, 0);
+    engine.aggregation = None;
+    let base = engine.context.address_map().effective_base();
+    let before = engine.image.len();
+    assert!(before % 512 != 0);
+    let req = request(512, PageType::Meta)
+        .for_block()
+        .within_physical_sector(base);
+    let mut plan = planned(&mut engine, &[req]);
+    let range = plan.reservations()[0].range();
+    assert!(range.within_single_physical_sector());
+    let expected_start = before.next_multiple_of(512);
+    assert_eq!(range.start().get(), expected_start);
+    let payload = vec![0xAB; 512];
+    plan.write_next(&payload).unwrap();
+    plan.finish().unwrap();
+    let gap_len = usize::try_from(expected_start - before).unwrap();
+    assert_eq!(
+        engine.image().read_exact_at(before, gap_len).unwrap(),
+        vec![0u8; gap_len]
+    );
+    assert_eq!(
+        engine.space.reusable_sections().collect::<Vec<_>>(),
+        [extent(before, expected_start - before)]
+    );
+    assert!(engine.fsm_dirty);
+}
+
+#[test]
+fn single_sector_append_cursor_respects_unaligned_base_and_non_multiple_page_size() {
+    let base = BaseAddress::new(37);
+    let page_size = FileSpacePageSize::try_from(1000).unwrap();
+    let mut cursor = AppendCursor {
+        offsets: OffsetWidth::Eight,
+        addresses: AddressMap::from_effective_base(base),
+        cursor: RelativeAddress::new(500),
+        page_size: Some(page_size),
+        tail_type: Some(PageType::Raw),
+        fresh_boundary: None,
+    };
+    let req = request(512, PageType::Meta)
+        .for_block()
+        .within_physical_sector(base);
+    let (range, eof) = cursor.reserve(req).unwrap();
+    assert!(range.within_single_physical_sector());
+    assert_eq!(range.start(), PhysicalAddress::new(37 + 2011));
+    assert_eq!(
+        eof.transition(),
+        Some(PageTransition::Pad {
+            extent: extent(500, 500),
+            track_as: Some(PageType::Raw),
+        })
+    );
+    assert_eq!(eof.alignment_gap(), Some(extent(1000, 1011)));
+    assert_eq!(cursor.cursor, RelativeAddress::new(2523));
+    assert_eq!(cursor.tail_type, Some(PageType::Meta));
 }

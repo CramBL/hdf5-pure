@@ -1,7 +1,7 @@
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_metadata::__private::AddressMap;
-use hdf5_pure_space::__private::SessionSpace;
+use hdf5_pure_space::__private::{ReservationRequest, SessionSpace};
 
 use super::super::{AggregateSpace, AllocationClass, Placement, WriteEngine};
 use crate::error::Error;
@@ -17,8 +17,7 @@ impl AggregateSpace {
         self.reserve_with(
             OffsetWidth::Eight,
             addresses,
-            size,
-            class,
+            ReservationRequest::new(size, class),
             |eoa, released| {
                 if let Some((post, _)) = space.flat_post_free(eoa, [released]) {
                     space.adopt_flat_post_free(post);
