@@ -24,7 +24,7 @@ fn public_heap_later_failure_allows_fresh_heap_reclamation_in_the_same_editor() 
     assert_eq!(file.disk_bytes().unwrap(), original);
     support::assert_original_values(&file);
     let mut labels = file.dataset("keep").unwrap();
-    let mut numbers = file.dataset("numbers").unwrap();
+    let numbers = file.dataset("numbers").unwrap();
     support::stage(&file);
 
     let event = support::heap_write(&control, restored, HeapWrite::FreeHeader);
@@ -86,12 +86,12 @@ fn public_heap_later_failure_allows_fresh_heap_reclamation_in_the_same_editor() 
             builder.with_raw_data(datatype, replacement.clone(), 3);
         })
         .unwrap();
-    numbers
-        .write_staged(|builder| {
+    file.root().delete("numbers").unwrap();
+    file.root()
+        .create_dataset("numbers", |builder| {
             builder.with_data::<i32>(&[29]);
         })
         .unwrap();
-    numbers.append_staged(|_| {}).unwrap();
     assert!(file.has_staged_edits());
     disk_log::start();
     file.commit().unwrap();

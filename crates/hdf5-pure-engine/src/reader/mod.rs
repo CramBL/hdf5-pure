@@ -2651,14 +2651,20 @@ impl File {
     /// Requires a read-write file (`File::open_rw`). A read-only file returns
     /// [`Error::ReadOnly`].
     ///
-    /// Commits staging only attribute edits and dataset overwrites over version 2 object headers
-    /// with anchor-sized first blocks update each object header at its existing address without
-    /// relocating it or rebuilding ancestor groups, so multi-hard-linked targets remain supported
-    /// and stored object references to those headers remain valid. Chunked dataset overwrites
-    /// allocate new chunks and a new chunk index, update the layout message at the existing header
-    /// address, and reclaim the previous chunks and index. Version 1 headers, undersized version 2
-    /// headers, and commits combining attribute edits or dataset overwrites with creations,
-    /// deletions, appends, or copies relocate edited headers and rebuild ancestors up to the root.
+    /// Commits staging only attribute edits, dataset overwrites, and staged dataset appends over
+    /// version 2 object headers with anchor-sized first blocks update each object header at its
+    /// existing address without relocating it or rebuilding ancestor groups, so multi-hard-linked
+    /// targets remain supported and stored object references to those headers remain valid.
+    /// Chunked dataset overwrites allocate new chunks and a new chunk index, update the layout
+    /// message at the existing header address, and reclaim the previous chunks and index. Staged
+    /// dataset appends encode new and rewritten partial-tail chunks and a rebuilt chunk index,
+    /// update the dataspace and layout messages at the existing header address (retaining an
+    /// extensible chunked dataset's dataspace message in chunk 0 when it fits across an anchor
+    /// switch), and reclaim superseded index blocks and replaced partial tail chunks. Undersized
+    /// version 2 headers and commits combining those edits with creations, deletions, or copies
+    /// relocate edited headers and rebuild ancestors up to the root. Version 1 headers fall back
+    /// to the relocating path, which converts version 1 group headers and returns
+    /// [`Error::EditUnsupported`] for version 1 dataset headers.
     ///
     /// Outstanding [`Dataset`] and [`Group`] handles stay usable: each path-based handle resolves
     /// its object again by path on its next use, so a long-lived handle reads the file the
@@ -2687,11 +2693,11 @@ impl File {
     /// [`close`](Self::close), or an automatic synchronization at 16 MiB of deferred frees.
     ///
     /// **A commit that fails before live publication or mutation begins leaves every dataset
-    /// reading what it read before.** A fixed-header commit (attribute edits and dataset overwrites
-    /// over anchor-sized version 2 object headers) writes new chunks, chunk indexes, contiguous
-    /// allocations, continuation chunks, global heap collections, and dense storage before
-    /// publishing EOF or free-space manager updates or mutating any live object header or live
-    /// contiguous data block. A failure before live publication or mutation begins rolls back
+    /// reading what it read before.** A fixed-header commit (attribute edits, dataset overwrites,
+    /// and staged dataset appends over anchor-sized version 2 object headers) writes new chunks,
+    /// chunk indexes, contiguous allocations, continuation chunks, global heap collections, and
+    /// dense storage before publishing EOF or free-space manager updates or mutating any live
+    /// object header or live contiguous data block. A failure before live publication or mutation begins rolls back
     /// allocator state and truncates file growth. On a relocating commit, almost everything written
     /// lands where nothing reaches it until the commit's linearization point. The exception on
     /// that path is a same-length contiguous [`Dataset::write`], which overwrites the dataset's
@@ -5147,12 +5153,12 @@ impl Group {
     /// Works on both committed and staged groups, including [`File::root`]. Use
     /// [`remove_attr`](Self::remove_attr) to remove an attribute.
     ///
-    /// When a commit stages only attribute edits and dataset overwrites over version 2 object
-    /// headers with anchor-sized first blocks, the editor updates each object header at its
-    /// existing address without relocating headers or rebuilding ancestor groups, supporting groups
-    /// with multiple hard links. Version 1 headers, undersized version 2 headers, and commits
-    /// combining attribute edits with creations, deletions, appends, or copies relocate edited
-    /// headers and ancestors, which requires a single hard link for non-root groups.
+    /// When a commit stages only attribute edits, dataset overwrites, and staged dataset appends
+    /// over version 2 object headers with anchor-sized first blocks, the editor updates each
+    /// object header at its existing address without relocating headers or rebuilding ancestor
+    /// groups, supporting groups with multiple hard links. Version 1 group headers, undersized
+    /// version 2 headers, and commits combining attribute edits with creations, deletions, or copies
+    /// relocate edited headers and ancestors, which requires a single hard link for non-root groups.
     ///
     /// Compact and dense attribute storage follow the group's attribute phase-change thresholds
     /// (defaulting to a maximum of eight compact attributes and a minimum of six dense attributes).
@@ -6367,18 +6373,26 @@ impl Dataset {
     /// unfiltered and can grow. With a lossy pipeline, the writer filters a tail when complete.
     /// Configure the appended elements through `build` on the
     /// [`AppendBuilder`]; repeated calls within the builder concatenate in
-    /// order. A committed dataset must be rank 1, chunked, use a supported index and a
-    /// re-encodable filter pipeline, and have a single hard link. Growth must fit its maximum
-    /// first dimension, which may be finite or unlimited. [`File::commit`] returns
-    /// [`Error::AppendUnsupported`] if these requirements are not met.
+    /// order. A committed dataset must be rank 1, chunked, and use a supported index and a
+    /// re-encodable filter pipeline. Growth must fit its maximum first dimension, which may be
+    /// finite or unlimited. [`File::commit`] returns [`Error::AppendUnsupported`] if these
+    /// requirements are not met.
+    ///
+    /// Over anchor-sized version 2 object headers without creations, deletions, or copies in the
+    /// same commit, [`File::commit`] writes new and rewritten partial-tail chunks and the rebuilt
+    /// chunk index, updates the dataspace and layout messages at the dataset's existing header
+    /// address, and reclaims superseded index blocks and replaced partial tail chunks, supporting
+    /// multiple hard links and keeping stored object references valid. Undersized version 2 headers
+    /// and commits combined with creations, deletions, or copies relocate the header and rebuild
+    /// ancestors, which requires a single hard link and retires the replaced header and tail storage
+    /// through root publication. Version 1 dataset headers fall back to the relocating commit path
+    /// and return [`Error::EditUnsupported`]. Reuse follows the file-space strategy and retention
+    /// threshold.
     ///
     /// The file must have been opened with `File::open_rw`, else
     /// [`Error::ReadOnly`].
     /// The closure configures a standalone builder, not the file, so it may read
     /// the same [`File`]; nothing it stages resolves until [`File::commit`].
-    ///
-    /// The editor retires a replaced tail's complete stored allocation through root publication
-    /// at [`File::commit`]. Reuse follows the file-space strategy and retention threshold.
     ///
     /// # Errors
     ///
@@ -6473,12 +6487,13 @@ impl Dataset {
     /// staging a new dataset. Staged attribute edits are discarded if every handle to the file is
     /// dropped before [`File::commit`].
     ///
-    /// When a commit stages only attribute edits and dataset overwrites over version 2 object
-    /// headers with anchor-sized first blocks, the editor updates each object header at its
-    /// existing address without relocating headers or rebuilding ancestor groups, supporting
-    /// datasets with multiple hard links. Version 1 headers, undersized version 2 headers, and
-    /// commits combining attribute edits with creations, deletions, appends, or copies relocate
-    /// edited headers and ancestors, which requires a single hard link. Compact and dense
+    /// When a commit stages only attribute edits, dataset overwrites, and staged dataset appends
+    /// over version 2 object headers with anchor-sized first blocks, the editor updates each
+    /// object header at its existing address without relocating headers or rebuilding ancestor
+    /// groups, supporting datasets with multiple hard links. Undersized version 2 headers and
+    /// commits combining attribute edits with creations, deletions, or copies relocate edited
+    /// headers and ancestors, which requires a single hard link. Version 1 dataset headers fall back
+    /// to the relocating commit path and return [`Error::EditUnsupported`]. Compact and dense
     /// attribute storage follow the same threshold rules as [`Group::set_attr`].
     ///
     /// # Errors

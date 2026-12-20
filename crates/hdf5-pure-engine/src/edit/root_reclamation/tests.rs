@@ -141,10 +141,13 @@ fn ordinary_root_relocation_remains_available(#[case] threshold: u64, #[case] va
     );
     builder.set_attr("generation", AttrValue::I64(-1));
     builder.create_dataset("keep").with_data::<i32>(&[1]);
+    let marker = builder.create_group("marker").finish();
+    builder.add_group(marker);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let old_root = file.superblock().root_group_address();
-    file.dataset("keep").unwrap().append_staged(|_| {}).unwrap();
+    file.root().delete("marker").unwrap();
+    file.root().create_group("marker").unwrap();
     file.root().set_attr("generation", value.clone()).unwrap();
     file.commit().unwrap();
     assert_eq!(file.root().attrs().unwrap()["generation"], value);
@@ -167,10 +170,13 @@ fn root_reclamation_skips_reference_bearing_files() {
     builder.set_attr("generation", AttrValue::I64(-1));
     builder.create_dataset("keep").with_data::<i32>(&[1]);
     builder.create_dataset("refs").with_path_references(&[""]);
+    let marker = builder.create_group("marker").finish();
+    builder.add_group(marker);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let old_root = file.superblock().root_group_address();
-    file.dataset("keep").unwrap().append_staged(|_| {}).unwrap();
+    file.root().delete("marker").unwrap();
+    file.root().create_group("marker").unwrap();
     file.root()
         .set_attr("generation", AttrValue::I64(7))
         .unwrap();
@@ -212,6 +218,8 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
     );
     builder.set_attr("generation", AttrValue::I64(-1));
     builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
+    let marker = builder.create_group("marker").finish();
+    builder.add_group(marker);
     if references {
         builder
             .create_dataset("refs")
@@ -244,11 +252,9 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
+    engine.delete(&ObjectPathBuf::parse("marker")).unwrap();
     engine
-        .stage_dataset_append_pending(
-            &ObjectPathBuf::parse("keep"),
-            crate::edit::AppendBuilder::new(),
-        )
+        .create_group(&ObjectPathBuf::parse("marker"))
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "generation", AttrValue::I64(7))
@@ -335,6 +341,8 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     builder.set_attr("generation", AttrValue::I64(-1));
     builder.create_dataset("hole").with_data::<u8>(&[9; 8_192]);
     builder.create_dataset("keep").with_data::<u8>(&[7; 8_192]);
+    let marker = builder.create_group("marker").finish();
+    builder.add_group(marker);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     file.root().delete("hole").unwrap();
@@ -379,11 +387,9 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
+    engine.delete(&ObjectPathBuf::parse("marker")).unwrap();
     engine
-        .stage_dataset_append_pending(
-            &ObjectPathBuf::parse("keep"),
-            crate::edit::AppendBuilder::new(),
-        )
+        .create_group(&ObjectPathBuf::parse("marker"))
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "generation", AttrValue::I64(7))

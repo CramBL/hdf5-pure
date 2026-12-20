@@ -134,6 +134,8 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
     let path = temp::temp_path("hdf5_pure_fs_paged_tail_reuse.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("seed").with_data::<i32>(&[0i32; 4]);
+    let marker = b.create_group("marker").finish();
+    b.add_group(marker);
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -155,7 +157,8 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
             (file.reusable_free_sections().unwrap(), capacity)
         };
         let f = File::open_rw(&path).unwrap();
-        f.dataset("seed").unwrap().append_staged(|_| {}).unwrap();
+        f.root().delete("marker").unwrap();
+        f.root().create_group("marker").unwrap();
         f.root().set_attr("n", AttrValue::I64(i)).unwrap();
         f.commit().unwrap();
         drop(f);
@@ -223,6 +226,8 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
     builder
         .create_dataset("seed")
         .with_data::<i32>(&(0..100 + FILLER as i32).collect::<Vec<i32>>());
+    let marker = builder.create_group("marker").finish();
+    builder.add_group(marker);
     for (index, len) in [256usize, 37, 91].into_iter().enumerate() {
         builder
             .create_dataset(&format!("scratch{index}"))
@@ -246,7 +251,8 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
     let mut spare_tail = None;
     for generation in 0..6 {
         let file = open();
-        file.dataset("seed").unwrap().append_staged(|_| {}).unwrap();
+        file.root().delete("marker").unwrap();
+        file.root().create_group("marker").unwrap();
         file.root()
             .set_attr("n", AttrValue::I64(generation))
             .unwrap();

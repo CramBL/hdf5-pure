@@ -2,13 +2,19 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
+use core::num::NonZeroUsize;
+
 use hdf5_pure_core::__private::{DataspaceExt, FileRange};
-use hdf5_pure_core::{DecodedRelativeAddress, MessageType, PhysicalAddress, RelativeAddress};
+use hdf5_pure_core::{
+    DataspaceType, DecodedRelativeAddress, MessageType, PhysicalAddress, RelativeAddress,
+};
 use hdf5_pure_format::__private as datatype;
 use hdf5_pure_format::__private::{
-    AccessMode, AttributeCreationOrderIndex, AttributeInfoMessage, DataLayout,
-    DataLayoutInspection, DataspaceRecord, FormatWidths, LayoutVersion, MessageFlags, write,
+    AccessMode, AttributeCreationOrderIndex, AttributeInfoMessage, ChunkRecord, ChunkedLayoutFlags,
+    DataLayout, DataLayoutInspection, DataspaceRecord, FormatWidths, LayoutVersion, MessageFlags,
+    write,
 };
+use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_space::__private::{AllocationClass, FreeClass, PageType};
 
@@ -16,14 +22,17 @@ use super::fixed_header::{FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite};
 use super::plan::{InvalidatedAddresses, OverwriteId, OverwritePayloads};
 use crate::chunked_write::ChunkedLayout;
 use crate::dataset_request::ValueOverwrite;
-use crate::edit::WriteEngine;
 use crate::edit::attributes::{self, AttrOp, EditedAttrs};
-use crate::edit::dataset::{self, ChunkedOverwrite, OverwriteHeaderInspection, OverwriteLayout};
+use crate::edit::dataset::{
+    self, AppendHeaderInspection, AppendIndex, ChunkedAppendEncoder, ChunkedOverwrite,
+    OverwriteHeaderInspection, OverwriteLayout,
+};
 use crate::edit::object_header::fixed_v2::{
     AnchorRetention, PreparedV2HeaderUpdate, V2HeaderUpdatePlan,
 };
 use crate::edit::object_header::{self, OhChunk, OhRegion, TimestampUpdate};
 use crate::edit::staging::StagedEdits;
+use crate::edit::{AppendBuilder, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::object_path::ObjectPathBuf;
 use crate::source::{OpenedSource, OriginalSource};
@@ -33,7 +42,7 @@ pub(super) enum FixedEditRouting {
     FixedHeader(FixedHeaderEditPlan),
 }
 
-/// Prepared fixed-header attribute and dataset-overwrite updates for one commit.
+/// Prepared fixed-header attribute, overwrite, and staged-append updates for one commit.
 pub(super) struct FixedHeaderEditPlan {
     timestamp_update: TimestampUpdate,
     invalidates_heap_provenance: bool,
@@ -43,7 +52,100 @@ pub(super) struct FixedHeaderEditPlan {
 #[derive(Default)]
 struct StagedObjectOps<'a> {
     attr_ops: Vec<&'a AttrOp>,
-    writes: Vec<(OverwriteId, &'a ObjectPathBuf, &'a ValueOverwrite)>,
+    dataset_ops: Vec<StagedDatasetOp<'a>>,
+}
+
+enum StagedDatasetOp<'a> {
+    Append {
+        id: AppendId,
+        builder: &'a AppendBuilder,
+        order: u64,
+    },
+    Write {
+        id: OverwriteId,
+        path: &'a ObjectPathBuf,
+        values: &'a ValueOverwrite,
+        order: u64,
+    },
+}
+
+impl StagedDatasetOp<'_> {
+    fn order(&self) -> u64 {
+        match *self {
+            Self::Append { order, .. } | Self::Write { order, .. } => order,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct AppendId {
+    index: usize,
+}
+
+impl AppendId {
+    const fn new(index: usize) -> Self {
+        Self { index }
+    }
+}
+
+struct AppendPayloads {
+    appends: Vec<AppendBuilder>,
+}
+
+impl AppendPayloads {
+    fn new(appends: Vec<AppendBuilder>) -> Self {
+        Self { appends }
+    }
+
+    fn take_raw(&mut self, id: AppendId) -> Vec<u8> {
+        let builder = self
+            .appends
+            .get_mut(id.index)
+            .expect("a prepared append belongs to its staged set");
+        core::mem::take(builder.raw_mut())
+    }
+
+    fn take_concatenated(&mut self, ids: &[AppendId]) -> Vec<u8> {
+        let mut iter = ids.iter().copied();
+        let Some(first) = iter.next() else {
+            return Vec::new();
+        };
+        let mut raw = self.take_raw(first);
+        let extra: usize = ids[1..]
+            .iter()
+            .map(|id| self.appends[id.index].raw().len())
+            .sum();
+        raw.reserve(extra);
+        for id in iter {
+            let part = self.take_raw(id);
+            raw.extend_from_slice(&part);
+        }
+        raw
+    }
+}
+
+struct BaseOverwriteSource {
+    source: OverwriteId,
+    deferred: bool,
+    superseded_paths: Vec<ObjectPathBuf>,
+}
+
+struct PlannedChunkedAppend {
+    encoder: ChunkedAppendEncoder,
+    index: AppendIndex,
+    chunk_dims_u32: Vec<u32>,
+    flags: ChunkedLayoutFlags,
+    element_size: NonZeroUsize,
+    raw_size: u64,
+    has_filters: bool,
+    new_dataspace_body: Option<Vec<u8>>,
+    base_write: Option<BaseOverwriteSource>,
+    append_ids: Vec<AppendId>,
+    kept_chunks: Vec<ChunkRecord>,
+    partial_tail: Option<ChunkInfo>,
+    current_dim: u64,
+    new_dim: u64,
+    old_storage_spans: Vec<(FileRange, FreeClass)>,
 }
 
 struct PlannedChunkedWrite {
@@ -92,6 +194,10 @@ enum PlannedDatasetWrite<'a> {
         write: Box<PlannedChunkedWrite>,
         placeholder: Box<ChunkedLayout<'static>>,
     },
+    ChunkedAppend {
+        append: Box<PlannedChunkedAppend>,
+        placeholder: Box<ChunkedLayout<'static>>,
+    },
     CompactDeferred {
         source: OverwriteId,
         dry_run_raw: &'a [u8],
@@ -111,6 +217,7 @@ enum PlannedDatasetWrite<'a> {
 
 enum DeferredHeaderWrite {
     Chunked(Box<PlannedChunkedWrite>),
+    ChunkedAppend(Box<PlannedChunkedAppend>),
     CompactDeferred {
         source: OverwriteId,
         superseded_paths: Vec<ObjectPathBuf>,
@@ -127,6 +234,10 @@ enum DeferredHeaderWrite {
 
 enum DryRunLayout<'a> {
     Chunked(Box<ChunkedLayout<'static>>),
+    ChunkedAppend {
+        new_dataspace_body: Option<Vec<u8>>,
+        placeholder: Box<ChunkedLayout<'static>>,
+    },
     Compact(&'a [u8]),
     Contiguous {
         version: LayoutVersion,
@@ -135,7 +246,7 @@ enum DryRunLayout<'a> {
 }
 
 impl WriteEngine {
-    /// Plans attribute edits and dataset overwrites over fixed-address version 2 object headers.
+    /// Plans attribute edits, overwrites, and staged appends over fixed version 2 object headers.
     pub(super) fn plan_fixed_header_edits(&self) -> Result<FixedEditRouting, Error> {
         let grouped = self.group_staged_ops_by_object()?;
         let widths = self.context.widths();
@@ -143,8 +254,8 @@ impl WriteEngine {
         let opened = self.opened_source();
         let timestamp_update = TimestampUpdate::resolved_now();
         let invalidates_heap_provenance = !self.vl_overwrite_heaps.is_empty()
-            && self.staged.writes().iter().any(|(_, values)| {
-                values.elements_resolved() && datatype::datatype_holds_file_address(&values.dt)
+            && self.staged.writes().iter().any(|entry| {
+                entry.op.elements_resolved() && datatype::datatype_holds_file_address(&entry.op.dt)
             });
 
         let mut planned = Vec::with_capacity(grouped.len());
@@ -165,7 +276,7 @@ impl WriteEngine {
             let retention = anchor_retention_for_region(&original_region, widths);
 
             let planned_write =
-                self.plan_dataset_write_for_object(&chunks, &original_region, ops.writes)?;
+                self.plan_dataset_ops_for_object(&chunks, &original_region, ops.dataset_ops)?;
 
             let (mut base_region, mut edited_attrs, old_dense_spans) = if !ops.attr_ops.is_empty() {
                 let edits = attributes::plan_attr_ops_with_target(
@@ -196,6 +307,7 @@ impl WriteEngine {
                     | PlannedDatasetWrite::CompactDeferred { .. }
                     | PlannedDatasetWrite::ContiguousAllocate { .. }
                     | PlannedDatasetWrite::Chunked { .. }
+                    | PlannedDatasetWrite::ChunkedAppend { .. }
             );
             let needs_header_update = edited_attrs.is_some() || layout_changes || timestamps_change;
 
@@ -252,6 +364,17 @@ impl WriteEngine {
                     dry_run_placeholder = Some(DryRunLayout::Chunked(placeholder));
                     DeferredHeaderWrite::Chunked(write)
                 }
+                PlannedDatasetWrite::ChunkedAppend {
+                    append,
+                    placeholder,
+                } => {
+                    removed.extend(append.old_storage_spans.iter().map(|&(range, _)| range));
+                    dry_run_placeholder = Some(DryRunLayout::ChunkedAppend {
+                        new_dataspace_body: append.new_dataspace_body.clone(),
+                        placeholder,
+                    });
+                    DeferredHeaderWrite::ChunkedAppend(append)
+                }
             };
 
             let has_attr_edits = edited_attrs.is_some();
@@ -302,6 +425,16 @@ impl WriteEngine {
                         dry_run = dry_run.with_bytes(splice.replace_typed_body(layout)?);
                     }
                     Some(DryRunLayout::Chunked(placeholder)) => {
+                        dry_run =
+                            dataset::replace_layout_message(&dry_run, placeholder.as_prepared())?;
+                    }
+                    Some(DryRunLayout::ChunkedAppend {
+                        new_dataspace_body,
+                        placeholder,
+                    }) => {
+                        if let Some(ds_body) = &new_dataspace_body {
+                            dry_run = dataset::replace_dataspace_message(&dry_run, ds_body)?;
+                        }
                         dry_run =
                             dataset::replace_layout_message(&dry_run, placeholder.as_prepared())?;
                     }
@@ -363,8 +496,8 @@ impl WriteEngine {
             moved: Vec::new(),
             base,
         };
-        for (_, values) in self.staged.writes() {
-            crate::edit::screen_resolved_references(&values.dt, values.raw(), &invalidated)?;
+        for entry in self.staged.writes() {
+            crate::edit::screen_resolved_references(&entry.op.dt, entry.op.raw(), &invalidated)?;
         }
         invalidated.moved = edited_addresses;
         self.screen_shared_message_index(&invalidated)?;
@@ -387,7 +520,9 @@ impl WriteEngine {
             invalidates_heap_provenance,
             objects,
         } = plan;
-        let mut overwrites = OverwritePayloads::new(staged.into_writes());
+        let (writes, appends) = staged.into_dataset_payloads();
+        let mut overwrites = OverwritePayloads::new(writes);
+        let mut append_payloads = AppendPayloads::new(appends);
         let pre_phase_one_len = self.image.len();
         self.execute_fixed_header_commit_prepared(|phase_one| {
             if invalidates_heap_provenance {
@@ -525,6 +660,85 @@ impl WriteEngine {
                                 )?;
                                 switches.freed.extend(old_chunk_spans);
                             }
+                            DeferredHeaderWrite::ChunkedAppend(append) => {
+                                let PlannedChunkedAppend {
+                                    encoder,
+                                    index,
+                                    chunk_dims_u32,
+                                    flags,
+                                    element_size,
+                                    raw_size,
+                                    has_filters,
+                                    new_dataspace_body,
+                                    base_write,
+                                    append_ids,
+                                    kept_chunks,
+                                    partial_tail,
+                                    current_dim,
+                                    new_dim,
+                                    old_storage_spans,
+                                } = *append;
+                                let engine = phase_one.engine_mut();
+                                let encoded = match base_write {
+                                    None => {
+                                        let raw = append_payloads.take_concatenated(&append_ids);
+                                        let chunks = encoder.encode_chunks(
+                                            &engine.opened_source(),
+                                            partial_tail.as_ref(),
+                                            current_dim,
+                                            new_dim,
+                                            &raw,
+                                        )?;
+                                        drop(raw);
+                                        chunks
+                                    }
+                                    Some(BaseOverwriteSource {
+                                        source,
+                                        deferred,
+                                        superseded_paths,
+                                    }) => {
+                                        let mut raw = if deferred {
+                                            retire_superseded_vl_paths(engine, &superseded_paths);
+                                            engine
+                                                .resolve_overwrite_bytes(overwrites.take(source))?
+                                        } else {
+                                            overwrites.take(source).into_prepared()?
+                                        };
+                                        if !append_ids.is_empty() {
+                                            let tail =
+                                                append_payloads.take_concatenated(&append_ids);
+                                            raw.extend_from_slice(&tail);
+                                        }
+                                        let chunks = encoder.encode_chunks(
+                                            &engine.opened_source(),
+                                            None,
+                                            0,
+                                            new_dim,
+                                            &raw,
+                                        )?;
+                                        drop(raw);
+                                        chunks
+                                    }
+                                };
+                                let layout = engine.place_appended_chunks_layout(
+                                    flags,
+                                    &chunk_dims_u32,
+                                    element_size,
+                                    raw_size,
+                                    has_filters,
+                                    &index,
+                                    &kept_chunks,
+                                    &encoded,
+                                )?;
+                                if let Some(ds_body) = new_dataspace_body {
+                                    base_region =
+                                        dataset::replace_dataspace_message(&base_region, &ds_body)?;
+                                }
+                                base_region =
+                                    dataset::replace_layout_message(&base_region, layout)?;
+                                drop(encoded);
+                                switches.freed.extend(old_storage_spans);
+                            }
                         }
 
                         if let Some(attrs) = attrs {
@@ -566,6 +780,289 @@ impl WriteEngine {
             }
             crate::edit::retain_disjoint_in_bounds(&mut switches.freed, pre_phase_one_len);
             Ok(switches)
+        })
+    }
+
+    fn plan_dataset_ops_for_object<'a>(
+        &self,
+        chunks: &[OhChunk],
+        original_region: &OhRegion,
+        dataset_ops: Vec<StagedDatasetOp<'a>>,
+    ) -> Result<PlannedDatasetWrite<'a>, Error> {
+        if dataset_ops.is_empty() {
+            return Ok(PlannedDatasetWrite::None);
+        }
+        let has_writes = dataset_ops
+            .iter()
+            .any(|op| matches!(op, StagedDatasetOp::Write { .. }));
+        let has_appends = dataset_ops
+            .iter()
+            .any(|op| matches!(op, StagedDatasetOp::Append { .. }));
+        match (has_writes, has_appends) {
+            (true, false) => {
+                let writes = dataset_ops
+                    .into_iter()
+                    .filter_map(|op| match op {
+                        StagedDatasetOp::Write {
+                            id, path, values, ..
+                        } => Some((id, path, values)),
+                        StagedDatasetOp::Append { .. } => None,
+                    })
+                    .collect();
+                self.plan_dataset_write_for_object(chunks, original_region, writes)
+            }
+            (false, true) => {
+                let appends = dataset_ops
+                    .into_iter()
+                    .filter_map(|op| match op {
+                        StagedDatasetOp::Append { id, builder, .. } => Some((id, builder)),
+                        StagedDatasetOp::Write { .. } => None,
+                    })
+                    .collect();
+                self.plan_chunked_append_for_object(chunks, original_region, appends)
+            }
+            (true, true) => {
+                self.plan_mixed_dataset_ops_for_object(chunks, original_region, dataset_ops)
+            }
+            (false, false) => Ok(PlannedDatasetWrite::None),
+        }
+    }
+
+    fn plan_chunked_append_for_object<'a>(
+        &self,
+        chunks: &[OhChunk],
+        original_region: &OhRegion,
+        appends: Vec<(AppendId, &'a AppendBuilder)>,
+    ) -> Result<PlannedDatasetWrite<'a>, Error> {
+        let widths = self.context.widths();
+        let base = self.context.address_map();
+        let opened = self.opened_source();
+        let inspection = AppendHeaderInspection::parse(original_region, widths)?;
+        let committed_dim0 = inspection.current_dim0();
+        let mut current_dim = committed_dim0;
+        let mut append_ids = Vec::with_capacity(appends.len());
+        let mut first_options = None;
+
+        for (id, builder) in appends {
+            let new_elems = inspection.validate_builder(builder)?;
+            current_dim = inspection.checked_grown_dim(current_dim, new_elems)?;
+            if first_options.is_none() {
+                first_options = Some(builder.options());
+            }
+            append_ids.push(id);
+        }
+
+        let new_dim = current_dim;
+        if let Some(options) = first_options {
+            inspection.require_partial_tail_allowed(committed_dim0, options)?;
+        }
+        inspection.require_consistent_index(&opened, widths)?;
+        let (kept_chunks, partial_tail) = inspection.plan_dense_existing_chunks(&opened, widths)?;
+        if new_dim % inspection.chunk_elems() != 0 && inspection.padding_is_unknown() {
+            return Err(FormatError::UnreadableFillValue.into());
+        }
+
+        let index = inspection.plan_index(widths, new_dim)?;
+        let chunk_dims_u32 = inspection.chunk_dims_u32()?;
+        let new_dataspace_body = inspection.new_dataspace_body(widths, new_dim)?;
+        let placeholder = inspection.placeholder_layout(widths, &index)?;
+
+        let kept_ranges: Vec<FileRange> = kept_chunks
+            .iter()
+            .filter_map(|chunk| {
+                FileRange::new(base.to_physical(chunk.address).ok()?, chunk.stored_size).ok()
+            })
+            .collect();
+        let old_tail_range = partial_tail.as_ref().and_then(|tail| {
+            let range = tail.allocation.range();
+            (range.end().get() <= self.image.len()
+                && !chunks.iter().any(|chunk| chunk.span.overlaps(range))
+                && !kept_ranges.iter().any(|kept| kept.overlaps(range)))
+            .then_some(range)
+        });
+        let mut old_storage_spans = Vec::new();
+        if let Some(index_spans) = self.chunked_index_spans_for_layout(inspection.layout())
+            && index_spans.iter().all(|range| {
+                !chunks.iter().any(|chunk| chunk.span.overlaps(*range))
+                    && !kept_ranges.iter().any(|kept| kept.overlaps(*range))
+                    && old_tail_range.is_none_or(|tail| !tail.overlaps(*range))
+            })
+        {
+            let mut data_ranges = kept_ranges;
+            if let Some(tail) = old_tail_range {
+                data_ranges.push(tail);
+            }
+            self.collect_chunk_index_free_spans(
+                &data_ranges,
+                index_spans,
+                FreeClass::Dead,
+                &mut old_storage_spans,
+            );
+        }
+        if let Some(tail) = old_tail_range {
+            old_storage_spans.push((tail, FreeClass::Page(PageType::Raw)));
+        }
+
+        let flags = inspection.flags();
+        let element_size = inspection.element_size();
+        let raw_size = inspection.raw_size();
+        let has_filters = inspection.has_filters();
+        let encoder = inspection.into_encoder();
+
+        Ok(PlannedDatasetWrite::ChunkedAppend {
+            append: Box::new(PlannedChunkedAppend {
+                encoder,
+                index,
+                chunk_dims_u32,
+                flags,
+                element_size,
+                raw_size,
+                has_filters,
+                new_dataspace_body: Some(new_dataspace_body),
+                base_write: None,
+                append_ids,
+                kept_chunks,
+                partial_tail: partial_tail.map(|tail| tail.chunk),
+                current_dim: committed_dim0,
+                new_dim,
+                old_storage_spans,
+            }),
+            placeholder: Box::new(placeholder),
+        })
+    }
+
+    fn plan_mixed_dataset_ops_for_object<'a>(
+        &self,
+        chunks: &[OhChunk],
+        original_region: &OhRegion,
+        dataset_ops: Vec<StagedDatasetOp<'a>>,
+    ) -> Result<PlannedDatasetWrite<'a>, Error> {
+        let widths = self.context.widths();
+        let opened = self.opened_source();
+        let mut overwrite_inspection: Option<OverwriteHeaderInspection> = None;
+        let mut append_inspection: Option<AppendHeaderInspection<'_>> = None;
+        let mut active_write: Option<(OverwriteId, &'a ObjectPathBuf, &'a ValueOverwrite)> = None;
+        let mut trailing_appends: Vec<AppendId> = Vec::new();
+        let mut superseded_paths: Vec<ObjectPathBuf> = Vec::new();
+        let mut checked_existing_grid = false;
+        let mut grown_dim: Option<u64> = None;
+
+        for op in dataset_ops {
+            match op {
+                StagedDatasetOp::Write {
+                    id, path, values, ..
+                } => {
+                    let insp = match &overwrite_inspection {
+                        Some(insp) => insp,
+                        None => overwrite_inspection
+                            .insert(OverwriteHeaderInspection::parse(original_region, widths)?),
+                    };
+                    if let Some(current) = grown_dim {
+                        insp.require_datatype_compatible(values)?;
+                        if values.ds.space_type() != DataspaceType::Simple
+                            || values.ds.dimensions() != [current]
+                        {
+                            return Err(Error::EditUnsupported(
+                                "write_dataset shape does not match the on-disk dataset \
+                                 (overwrite, not reshape)",
+                            ));
+                        }
+                    } else {
+                        insp.require_compatible(values)?;
+                    }
+                    if let Some((_, prev_path, _)) = active_write.replace((id, path, values))
+                        && prev_path != path
+                    {
+                        superseded_paths.push(prev_path.clone());
+                    }
+                    trailing_appends.clear();
+                }
+                StagedDatasetOp::Append { id, builder, .. } => {
+                    let insp = match &append_inspection {
+                        Some(insp) => insp,
+                        None => {
+                            let parsed = AppendHeaderInspection::parse(original_region, widths)?;
+                            parsed.require_consistent_index(&opened, widths)?;
+                            append_inspection.insert(parsed)
+                        }
+                    };
+                    let current = grown_dim.unwrap_or_else(|| insp.current_dim0());
+                    if active_write.is_none() && !checked_existing_grid {
+                        insp.require_partial_tail_allowed(current, builder.options())?;
+                        let _ = insp.plan_dense_existing_chunks(&opened, widths)?;
+                        checked_existing_grid = true;
+                    }
+                    let new_elems = insp.validate_builder(builder)?;
+                    grown_dim = Some(insp.checked_grown_dim(current, new_elems)?);
+                    trailing_appends.push(id);
+                }
+            }
+        }
+
+        let Some(inspection) = append_inspection else {
+            return Err(FormatError::Internal(
+                "mixed dataset operations contained no append inspection".into(),
+            )
+            .into());
+        };
+        let Some((write_id, write_path, write_values)) = active_write else {
+            return Err(FormatError::Internal(
+                "mixed dataset operations contained no overwrite".into(),
+            )
+            .into());
+        };
+        superseded_paths.retain(|path| path != write_path);
+
+        let committed_dim0 = inspection.current_dim0();
+        let new_dim = grown_dim.unwrap_or(committed_dim0);
+        if new_dim % inspection.chunk_elems() != 0 && inspection.padding_is_unknown() {
+            return Err(FormatError::UnreadableFillValue.into());
+        }
+
+        let index = inspection.plan_index(widths, new_dim)?;
+        let chunk_dims_u32 = inspection.chunk_dims_u32()?;
+        let new_dataspace_body = (new_dim != committed_dim0)
+            .then(|| inspection.new_dataspace_body(widths, new_dim))
+            .transpose()?;
+        let placeholder = inspection.placeholder_layout(widths, &index)?;
+        let old_storage_spans = self
+            .chunked_storage_spans_for_layout(inspection.layout(), inspection.dataspace())
+            .filter(|spans| {
+                spans
+                    .iter()
+                    .all(|(range, _)| !chunks.iter().any(|chunk| chunk.span.overlaps(*range)))
+            })
+            .unwrap_or_default();
+
+        let flags = inspection.flags();
+        let element_size = inspection.element_size();
+        let raw_size = inspection.raw_size();
+        let has_filters = inspection.has_filters();
+        let encoder = inspection.into_encoder();
+
+        Ok(PlannedDatasetWrite::ChunkedAppend {
+            append: Box::new(PlannedChunkedAppend {
+                encoder,
+                index,
+                chunk_dims_u32,
+                flags,
+                element_size,
+                raw_size,
+                has_filters,
+                new_dataspace_body,
+                base_write: Some(BaseOverwriteSource {
+                    source: write_id,
+                    deferred: !write_values.elements_resolved(),
+                    superseded_paths,
+                }),
+                append_ids: trailing_appends,
+                kept_chunks: Vec::new(),
+                partial_tail: None,
+                current_dim: 0,
+                new_dim,
+                old_storage_spans,
+            }),
+            placeholder: Box::new(placeholder),
         })
     }
 
@@ -694,9 +1191,20 @@ impl WriteEngine {
                 ));
             }
         }
-        for (path, _) in self.staged.writes() {
-            if path.split_leaf().is_none() {
+        for entry in self.staged.writes() {
+            if entry.path.split_leaf().is_none() {
                 return Err(Error::EditUnsupported("cannot overwrite the root group"));
+            }
+        }
+        for entry in self.staged.appends() {
+            if entry.path.split_leaf().is_none() {
+                return Err(Error::AppendUnsupported("cannot append to the root group"));
+            }
+            if entry.op.dt_conflict() {
+                return Err(Error::AppendUnsupported(
+                    "append mixes element types in one builder; use one element type per \
+                     append_dataset call",
+                ));
             }
         }
 
@@ -716,13 +1224,52 @@ impl WriteEngine {
             grouped.entry(addr).or_default().attr_ops.push(op);
         }
 
-        for (index, (path, values)) in self.staged.writes().iter().enumerate() {
-            let addr = resolve_cached_path(&mut path_addresses, path, &opened, superblock, widths)?;
+        for (index, entry) in self.staged.writes().iter().enumerate() {
+            let addr = resolve_cached_path(
+                &mut path_addresses,
+                &entry.path,
+                &opened,
+                superblock,
+                widths,
+            )?;
             grouped
                 .entry(addr)
                 .or_default()
-                .writes
-                .push((OverwriteId::new(index), path, values));
+                .dataset_ops
+                .push(StagedDatasetOp::Write {
+                    id: OverwriteId::new(index),
+                    path: &entry.path,
+                    values: &entry.op,
+                    order: entry.order,
+                });
+        }
+
+        for (index, entry) in self.staged.appends().iter().enumerate() {
+            if entry.op.raw().is_empty() {
+                continue;
+            }
+            let addr = resolve_cached_path(
+                &mut path_addresses,
+                &entry.path,
+                &opened,
+                superblock,
+                widths,
+            )?;
+            grouped
+                .entry(addr)
+                .or_default()
+                .dataset_ops
+                .push(StagedDatasetOp::Append {
+                    id: AppendId::new(index),
+                    builder: &entry.op,
+                    order: entry.order,
+                });
+        }
+
+        for ops in grouped.values_mut() {
+            if ops.dataset_ops.len() > 1 {
+                ops.dataset_ops.sort_by_key(StagedDatasetOp::order);
+            }
         }
 
         Ok(grouped)
@@ -812,6 +1359,7 @@ fn gather_region_from_chunks(chunks: &[OhChunk], widths: FormatWidths) -> Result
     Ok(region)
 }
 
+/// Retains the first dataspace message in chunk 0 for extensible chunked datasets.
 fn anchor_retention_for_region(region: &OhRegion, widths: FormatWidths) -> AnchorRetention {
     let mut extensible_dataspace = false;
     let mut chunked_layout = false;

@@ -2878,8 +2878,8 @@ impl WriteEngine {
                     !fd.storage.has_staged_vl_references()
                         && datatype::datatype_holds_file_address(&fd.dt)
                 })
-            || staged.writes().iter().any(|(_, values)| {
-                values.elements_resolved() && datatype::datatype_holds_file_address(&values.dt)
+            || staged.writes().iter().any(|entry| {
+                entry.op.elements_resolved() && datatype::datatype_holds_file_address(&entry.op.dt)
             });
         if aliasing_edit {
             self.vl_overwrite_heaps.clear();

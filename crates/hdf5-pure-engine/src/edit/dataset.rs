@@ -4,6 +4,7 @@
 //! Application consumes the matching replacement buffers and resolves variable-length heap
 //! addresses before writing.
 
+use alloc::borrow::Cow;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -2258,8 +2259,20 @@ impl<'a> AppendHeaderInspection<'a> {
         })
     }
 
+    pub(super) fn dataspace(&self) -> &Dataspace {
+        &self.dataspace
+    }
+
+    pub(super) fn layout(&self) -> &DataLayout {
+        &self.layout
+    }
+
     pub(super) fn current_dim0(&self) -> u64 {
         self.dataspace.dimensions()[0]
+    }
+
+    pub(super) fn chunk_elems(&self) -> u64 {
+        self.spatial[0]
     }
 
     pub(super) fn flags(&self) -> ChunkedLayoutFlags {
@@ -2276,6 +2289,10 @@ impl<'a> AppendHeaderInspection<'a> {
 
     pub(super) fn has_filters(&self) -> bool {
         self.pipeline.is_some()
+    }
+
+    pub(super) fn padding_is_unknown(&self) -> bool {
+        matches!(self.padding, PaddingFill::Unknown)
     }
 
     pub(super) fn validate_builder(&self, ab: &AppendBuilder) -> Result<u64, Error> {
@@ -2453,6 +2470,28 @@ impl<'a> AppendHeaderInspection<'a> {
             slot_of_chunk,
             index_slots,
         })
+    }
+
+    pub(super) fn placeholder_layout(
+        &self,
+        widths: FormatWidths,
+        index: &AppendIndex,
+    ) -> Result<ChunkedLayout<'static>, FormatError> {
+        let dims_u32 = self.chunk_dims_u32()?;
+        let single_chunk = [ChunkRecord {
+            address: RelativeAddress::ZERO,
+            stored_size: 1,
+            filter_mask: 0,
+        }];
+        index.kind.build_layout(
+            widths,
+            self.flags,
+            Cow::Owned(dims_u32),
+            self.element_size,
+            &single_chunk,
+            Some(RelativeAddress::ZERO),
+            self.has_filters(),
+        )
     }
 
     pub(super) fn chunk_dims_u32(&self) -> Result<Vec<u32>, FormatError> {
@@ -2633,16 +2672,24 @@ impl OverwriteHeaderInspection {
     }
 
     pub(super) fn require_compatible(&self, overwrite: &ValueOverwrite) -> Result<(), Error> {
-        if !overwrite_datatypes_match(&self.datatype, &overwrite.dt) {
-            return Err(Error::EditUnsupported(
-                "write_dataset datatype does not match the on-disk dataset (overwrite, not retype)",
-            ));
-        }
+        self.require_datatype_compatible(overwrite)?;
         if self.dataspace.space_type() != overwrite.ds.space_type()
             || self.dataspace.dimensions() != overwrite.ds.dimensions()
         {
             return Err(Error::EditUnsupported(
                 "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn require_datatype_compatible(
+        &self,
+        overwrite: &ValueOverwrite,
+    ) -> Result<(), Error> {
+        if !overwrite_datatypes_match(&self.datatype, &overwrite.dt) {
+            return Err(Error::EditUnsupported(
+                "write_dataset datatype does not match the on-disk dataset (overwrite, not retype)",
             ));
         }
         Ok(())

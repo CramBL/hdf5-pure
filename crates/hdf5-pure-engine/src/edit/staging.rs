@@ -115,8 +115,8 @@ impl WriteEngine {
     /// descendant dataset header or release its storage.
     pub(super) fn append_conflicts_with_pending(&self, target: &ObjectPathBuf) -> bool {
         let hits = |p: &ObjectPathBuf| target.overlaps(p);
-        self.staged.writes.iter().any(|(p, _)| hits(p))
-            || self.staged.appends.iter().any(|(p, _)| hits(p))
+        self.staged.writes.iter().any(|entry| hits(&entry.path))
+            || self.staged.appends.iter().any(|entry| hits(&entry.path))
             || self.staged.deletes.iter().any(&hits)
             || self.staged.copies.iter().any(|(_, dst)| hits(dst))
             || self.staged.cross_copies.iter().any(|(dst, _)| hits(dst))
@@ -325,6 +325,13 @@ impl WriteEngine {
     }
 }
 
+/// A staged operation with its target path and shared dataset sequence number.
+pub(super) struct StagedEntry<T> {
+    pub(super) path: ObjectPathBuf,
+    pub(super) op: T,
+    pub(super) order: u64,
+}
+
 /// Pending operations and indexes derived from their creation paths.
 ///
 /// During commit planning, the engine borrows this set, and application consumes it afterwards.
@@ -334,9 +341,9 @@ pub(super) struct StagedEdits {
     /// Parent group paths and prepared dataset creations.
     datasets: Vec<(ObjectPathBuf, FlatDataset)>,
     /// Full dataset paths and prepared replacement values.
-    writes: Vec<(ObjectPathBuf, ValueOverwrite)>,
+    writes: Vec<StagedEntry<ValueOverwrite>>,
     /// Full dataset paths and elements to append after the committed values.
-    appends: Vec<(ObjectPathBuf, AppendBuilder)>,
+    appends: Vec<StagedEntry<AppendBuilder>>,
     groups: Vec<ObjectPathBuf>,
     group_attrs: Vec<(ObjectPathBuf, AttrOp)>,
     dataset_attrs: Vec<(ObjectPathBuf, AttrOp)>,
@@ -352,6 +359,13 @@ pub(super) struct StagedEdits {
 }
 
 impl StagedEdits {
+    fn next_dataset_order(&self) -> u64 {
+        self.writes
+            .last()
+            .map_or(0, |entry| entry.order + 1)
+            .max(self.appends.last().map_or(0, |entry| entry.order + 1))
+    }
+
     /// Transfers creations, cross-file copies, and replacement values to commit application.
     ///
     /// Value replacements retain their staging order. Other operations have been prepared into
@@ -375,12 +389,26 @@ impl StagedEdits {
                 datasets,
                 cross_copies,
             },
-            writes,
+            writes
+                .into_iter()
+                .map(|entry| (entry.path, entry.op))
+                .collect(),
         )
     }
 
-    pub(super) fn into_writes(self) -> Vec<(ObjectPathBuf, ValueOverwrite)> {
-        self.writes
+    pub(super) fn into_dataset_payloads(
+        self,
+    ) -> (Vec<(ObjectPathBuf, ValueOverwrite)>, Vec<AppendBuilder>) {
+        let Self {
+            writes, appends, ..
+        } = self;
+        (
+            writes
+                .into_iter()
+                .map(|entry| (entry.path, entry.op))
+                .collect(),
+            appends.into_iter().map(|entry| entry.op).collect(),
+        )
     }
 
     /// Returns prepared dataset creations with their parent paths, in staging order.
@@ -389,7 +417,7 @@ impl StagedEdits {
     }
 
     /// Returns prepared value replacements with their full paths, in staging order.
-    pub(super) fn writes(&self) -> &[(ObjectPathBuf, ValueOverwrite)] {
+    pub(super) fn writes(&self) -> &[StagedEntry<ValueOverwrite>] {
         &self.writes
     }
 
@@ -404,14 +432,14 @@ impl StagedEdits {
                 !dataset.storage.has_staged_vl_references()
                     && hdf5_pure_format::__private::datatype_holds_file_address(&dataset.dt)
             })
-            || self.writes.iter().any(|(_, values)| {
-                values.elements_resolved()
-                    && hdf5_pure_format::__private::datatype_holds_file_address(&values.dt)
+            || self.writes.iter().any(|entry| {
+                entry.op.elements_resolved()
+                    && hdf5_pure_format::__private::datatype_holds_file_address(&entry.op.dt)
             })
     }
 
     /// Returns committed-dataset appends with their full paths, in staging order.
-    pub(super) fn appends(&self) -> &[(ObjectPathBuf, AppendBuilder)] {
+    pub(super) fn appends(&self) -> &[StagedEntry<AppendBuilder>] {
         &self.appends
     }
 
@@ -496,12 +524,14 @@ impl StagedEdits {
             group_at: _,
         } = self;
         datasets.is_empty()
-            && appends.is_empty()
             && groups.is_empty()
             && deletes.is_empty()
             && copies.is_empty()
             && cross_copies.is_empty()
-            && (!group_attrs.is_empty() || !dataset_attrs.is_empty() || !writes.is_empty())
+            && (!group_attrs.is_empty()
+                || !dataset_attrs.is_empty()
+                || !writes.is_empty()
+                || !appends.is_empty())
     }
 
     /// Stages a prepared dataset creation and indexes its full path.
@@ -517,7 +547,10 @@ impl StagedEdits {
     /// Records one typed operation and updates any creation index.
     pub(super) fn push(&mut self, operation: StagedOp) {
         match operation {
-            StagedOp::AppendDataset(path, builder) => self.appends.push((path, builder)),
+            StagedOp::AppendDataset(path, op) => {
+                let order = self.next_dataset_order();
+                self.appends.push(StagedEntry { path, op, order });
+            }
             StagedOp::CopyObject(src, dst) => self.copies.push((src, dst)),
             StagedOp::CopyObjectFrom(dst, tree) => self.cross_copies.push((dst, tree)),
             StagedOp::CreateDataset(parent, dataset) => {
@@ -539,7 +572,10 @@ impl StagedEdits {
             StagedOp::EditGroupAttribute(path, operation) => {
                 self.group_attrs.push((path, operation));
             }
-            StagedOp::WriteDataset(path, dataset) => self.writes.push((path, dataset)),
+            StagedOp::WriteDataset(path, op) => {
+                let order = self.next_dataset_order();
+                self.writes.push(StagedEntry { path, op, order });
+            }
         }
     }
 
@@ -614,8 +650,8 @@ impl StagedEdits {
             } = self;
             let before = datasets.len() + groups.len();
             datasets.retain(|(parent, fd)| !path.covers_child(parent, &fd.name));
-            writes.retain(|(p, _)| !p.starts_with(path));
-            appends.retain(|(p, _)| !p.starts_with(path));
+            writes.retain(|entry| !entry.path.starts_with(path));
+            appends.retain(|entry| !entry.path.starts_with(path));
             groups.retain(|p| !p.starts_with(path));
             group_attrs.retain(|(p, _)| !p.starts_with(path));
             dataset_attrs.retain(|(p, _)| !p.starts_with(path));

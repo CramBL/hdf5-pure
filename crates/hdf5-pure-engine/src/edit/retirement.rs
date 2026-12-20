@@ -549,8 +549,19 @@ mod tests {
             disk_log::fail_write_after(0, 0);
         }
         let error = engine.commit().unwrap_err();
-        let Error::Io(error) = error else {
-            panic!("expected the injected write error, got {error:?}");
+        let error = if root {
+            let Error::CommitInterrupted { source } = error else {
+                panic!("expected CommitInterrupted after superblock write failure, got {error:?}");
+            };
+            let Error::Io(error) = *source else {
+                panic!("expected inner Error::Io, got {source:?}");
+            };
+            error
+        } else {
+            let Error::Io(error) = error else {
+                panic!("expected the injected write error, got {error:?}");
+            };
+            error
         };
         assert_eq!(error.kind(), ErrorKind::Other);
         assert_eq!(
@@ -603,11 +614,7 @@ mod tests {
         let file = File::open(&path).unwrap();
         assert_eq!(
             file.dataset("d").unwrap().read::<i32>().unwrap(),
-            if root {
-                vec![0, 1, 2, 3]
-            } else {
-                vec![0, 1, 2]
-            }
+            vec![0, 1, 2]
         );
     }
 

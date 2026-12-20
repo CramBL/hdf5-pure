@@ -49,7 +49,8 @@ impl ReconstructionDispositions {
         }
         let mut parents = BTreeMap::new();
         let mut repeated = BTreeSet::new();
-        for (path, values) in staged.writes() {
+        for entry in staged.writes() {
+            let (path, values) = (&entry.path, &entry.op);
             if values.elements_resolved() {
                 continue;
             }

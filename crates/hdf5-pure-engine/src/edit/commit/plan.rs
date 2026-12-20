@@ -467,7 +467,8 @@ impl WriteEngine {
         edits: &mut DatasetEdits,
         analysis: &mut AnalysisPhase<'_>,
     ) -> Result<(), Error> {
-        for (index, (full, fd)) in staged.writes().iter().enumerate() {
+        for (index, entry) in staged.writes().iter().enumerate() {
+            let (full, fd) = (&entry.path, &entry.op);
             if edits.write_targets.contains(full) {
                 return Err(Error::EditUnsupported(
                     "the same dataset is overwritten twice in one commit; use separate commits",
@@ -525,7 +526,8 @@ impl WriteEngine {
         edits: &mut DatasetEdits,
         analysis: &mut AnalysisPhase<'_>,
     ) -> Result<(), Error> {
-        for (full, ab) in staged.appends() {
+        for entry in staged.appends() {
+            let (full, ab) = (&entry.path, &entry.op);
             let Some((parent, leaf)) = full.split_leaf() else {
                 return Err(Error::AppendUnsupported("cannot append to the root group"));
             };
@@ -1022,8 +1024,8 @@ impl WriteEngine {
         for (_, fd) in staged.datasets() {
             edit::screen_resolved_references(&fd.dt, fd.storage.raw(), &for_supplied)?;
         }
-        for (_, values) in staged.writes() {
-            edit::screen_resolved_references(&values.dt, values.raw(), &for_supplied)?;
+        for entry in staged.writes() {
+            edit::screen_resolved_references(&entry.op.dt, entry.op.raw(), &for_supplied)?;
         }
 
         let invalidates_reference_proof = staged.datasets().iter().any(|(_, fd)| {
@@ -1035,7 +1037,7 @@ impl WriteEngine {
         }) || staged
             .writes()
             .iter()
-            .any(|(_, values)| datatype::datatype_holds_object_address(&values.dt))
+            .any(|entry| datatype::datatype_holds_object_address(&entry.op.dt))
             || !staged.copies().is_empty()
             || !staged.cross_copies().is_empty();
 
@@ -1194,7 +1196,7 @@ impl WriteEngine {
             || staged
                 .writes()
                 .iter()
-                .any(|(_, values)| datatype::datatype_holds_object_address(&values.dt))
+                .any(|entry| datatype::datatype_holds_object_address(&entry.op.dt))
             || staged
                 .cross_copies()
                 .iter()

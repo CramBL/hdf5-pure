@@ -6,7 +6,7 @@
 //! `crates/crosscheck/tests/main/edit.rs`; edits that land in dense (fractal-heap) storage live in
 //! `edit_dense_attr.rs`.
 
-use hdf5_pure::{AttrValue, Error, File, FileBuilder};
+use hdf5_pure::{AttrValue, File, FileBuilder};
 
 use test_util::fractal_heap;
 use test_util_hdf5::dataset::Unlimited;
@@ -160,11 +160,16 @@ fn guard_refuses_append_after_staged_dataset_attr() {
 }
 
 #[test]
-fn attr_edit_plus_append_dataset_same_commit_refused() {
+fn attr_edit_plus_append_dataset_same_commit_merges_at_fixed_header() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("d.h5");
     build_chunked(&p, 8, 4);
 
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &File::open(&p).unwrap(),
+        &std::fs::read(&p).unwrap(),
+        "d",
+    );
     let s = File::open_rw(&p).unwrap();
     s.dataset("d")
         .unwrap()
@@ -176,14 +181,17 @@ fn attr_edit_plus_append_dataset_same_commit_refused() {
             b.append::<i32>(&[8, 9, 10, 11]);
         })
         .unwrap();
-    let err = s.commit().unwrap_err();
-    let Error::EditUnsupported(actual) = err else {
-        panic!("unexpected error: {err:?}");
-    };
+    s.commit().unwrap();
+    s.close().unwrap();
+
+    let reopened = File::open(&p).unwrap();
     assert_eq!(
-        actual,
-        "the same dataset is edited more than once in one commit (an attribute edit plus another edit); use separate commits"
+        test_util_hdf5::storage::root_object_address(&reopened, &std::fs::read(&p).unwrap(), "d"),
+        header_before
     );
+    let ds = reopened.dataset("d").unwrap();
+    assert_eq!(ds.read::<i32>().unwrap(), (0..12).collect::<Vec<_>>());
+    assert_eq!(ds.attrs().unwrap().get("tag"), Some(&AttrValue::I64(1)));
 }
 
 #[test]

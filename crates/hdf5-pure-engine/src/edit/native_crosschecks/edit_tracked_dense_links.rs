@@ -292,10 +292,7 @@ fn tracked_dense_ancestors_preserve_indexes_when_a_dataset_header_moves(
         .unwrap()
         .set_attr("added", AttrValue::I64(99))
         .unwrap();
-    file.dataset("child/link_0000")
-        .unwrap()
-        .append_staged(|_| {})
-        .unwrap();
+    file.root().create_group("reloc_trigger").unwrap();
     file.commit().unwrap();
     drop(file);
     let root = group_inspection::inspect_group_links(&path, "/").unwrap();
@@ -308,7 +305,9 @@ fn tracked_dense_ancestors_preserve_indexes_when_a_dataset_header_moves(
         child.object_header_address,
         before_child.object_header_address
     );
-    assert_eq!(indexes(&root.links), indexes(&before_root.links));
+    let mut root_preserved = indexes(&root.links);
+    root_preserved.retain(|(name, _)| name != "reloc_trigger");
+    assert_eq!(root_preserved, indexes(&before_root.links));
     assert_eq!(indexes(&child.links), indexes(&before_child.links));
     creation_order::assert_link_ancestor_dataset(&path);
     dir.close().unwrap();
