@@ -1207,10 +1207,9 @@ fn pure_fixture_with_threshold(
     assert!(ceiling.get() >= address.get() + size);
     drop(file);
     let mut editor = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
-    editor.set_sync_policy(SyncPolicy::OnClose);
     editor.delete(&ObjectPathBuf::parse("scratch")).unwrap();
     editor.commit().unwrap();
-    editor.finalize_persist().unwrap();
+    editor.close_session(false).unwrap();
     drop(editor);
     let snapshot = Observation::read_with_threshold(&fs::read(path).unwrap(), threshold);
     assert_eq!(snapshot.index_defined, !deferred);

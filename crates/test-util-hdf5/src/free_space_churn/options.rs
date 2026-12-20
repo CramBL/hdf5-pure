@@ -10,7 +10,6 @@ use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileBuilder;
 use hdf5_pure_engine::ReusableSpaceStats;
 
-use crate::session;
 use crate::userblock;
 
 /// The userblock configuration for a churn file.
@@ -62,7 +61,7 @@ impl Base {
     }
 
     pub(super) fn open(self, path: &Path) -> File {
-        let file = session::open_rw(path).unwrap();
+        let file = File::open_rw(path).unwrap();
         assert_eq!(file.superblock().base_address().get(), self.userblock());
         file
     }

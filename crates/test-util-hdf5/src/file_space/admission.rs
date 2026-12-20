@@ -361,7 +361,7 @@ impl Fixture {
     /// Deletes the chunks and seed, times publication, and checks persisted and recovered space.
     ///
     /// Only [`File::commit`] is timed. Opening, staging deletions, closing, and verification are
-    /// excluded. The session uses [`SyncPolicy::OnClose`]. The `path` must name the unchanged
+    /// excluded. The editing session uses [`SyncPolicy::Always`]. The `path` must name the unchanged
     /// file written by [`Self::create`]. All file handles are released before returning.
     ///
     /// Checks that retired allocations become reusable, are reused for metadata, or are
@@ -372,11 +372,7 @@ impl Fixture {
     ///
     /// Panics if a file operation fails or a publication, accounting, or recovery check fails.
     pub fn commit(self, path: &Path) -> Observation {
-        let file = File::open_rw_with_options(
-            path,
-            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
-        )
-        .unwrap();
+        let file = File::open_rw(path).unwrap();
         let before = file.reusable_free_sections().unwrap();
         let before_coverage = Coverage::new(before.sections().iter().map(|section| {
             Interval::new(section.address().get(), section.length().get()).unwrap()

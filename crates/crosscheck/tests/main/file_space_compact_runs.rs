@@ -9,10 +9,8 @@ use std::path::Path;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::File;
-use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FreeSpaceManagerRole;
 use hdf5_pure::PersistedFreeSections;
-use hdf5_pure::SyncPolicy;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{FormatWidths, FreeSpaceManagerHeader};
@@ -36,11 +34,7 @@ fn a_metadata_edit_preserves_native_multi_page_hole_reuse() {
     assert_eq!(large_runs(&before), slice::from_ref(&hole));
     let initial_len = fs::metadata(&template).unwrap().len();
 
-    let file = File::open_rw_with_options(
-        &edited,
-        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
-    )
-    .unwrap();
+    let file = File::open_rw(&edited).unwrap();
     file.root()
         .set_attr("audit_counter", AttrValue::I32(1))
         .unwrap();

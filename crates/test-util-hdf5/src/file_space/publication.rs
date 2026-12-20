@@ -59,7 +59,7 @@ pub fn session(path: &Path) -> File {
         .create_dataset("ceiling")
         .with_data::<u8>(&[9; CEILING]);
     builder.write(path).unwrap();
-    let file = open(path);
+    let file = File::open_rw(path).unwrap();
     let hole = file_space::contiguous_extent(&file, "scratch");
     let ceiling = file_space::contiguous_extent(&file, "ceiling");
     assert_eq!(hole.end - hole.start, 4 * 1024 * 1024);

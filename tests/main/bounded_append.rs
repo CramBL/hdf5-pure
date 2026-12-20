@@ -573,7 +573,7 @@ fn a_commit_truncates_when_the_freed_run_reaches_the_end() {
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
 
     let (grown, shrunk) = {
-        let file = session::open_rw(&p).unwrap();
+        let file = File::open_rw(&p).unwrap();
         file.root()
             .create_dataset("big", |b| {
                 b.with_data::<i32>(&(0..2000).collect::<Vec<i32>>())

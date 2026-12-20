@@ -20,6 +20,7 @@ use hdf5_pure_space::__private::SessionSpace;
 
 use super::FreeClass;
 use super::Placement;
+use super::SyncPolicy;
 use super::WriteEngine;
 use super::free_space;
 use crate::edit::commit::PublicationState;
@@ -269,6 +270,9 @@ impl WriteEngine {
         &mut self,
         to_free: &mut ReturnedExtents,
     ) -> Result<(), Error> {
+        if self.sync_policy == SyncPolicy::OnClose {
+            return Ok(());
+        }
         let Some(aggregation) = self.aggregation else {
             return Ok(());
         };

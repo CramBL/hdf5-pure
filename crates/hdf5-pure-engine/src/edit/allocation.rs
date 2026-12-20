@@ -520,9 +520,11 @@ impl WriteEngine {
             SyncPolicy::OnClose => self.image.flush()?,
         }
         if self.image.len() != self.context.superblock().eof_address().get() {
+            let new_eof = self.image.len();
             let mut superblock = self.context.superblock().clone();
-            superblock.set_eof_address(EofAddress::new(self.image.len()));
+            superblock.set_eof_address(EofAddress::new(new_eof));
             let publication = self.context.propose(superblock)?.encode()?;
+            self.note_superblock_eof(new_eof);
             self.image
                 .write_at(self.context.signature().get(), publication.bytes())?;
             match self.sync_policy {
@@ -530,6 +532,9 @@ impl WriteEngine {
                 SyncPolicy::OnClose => self.image.flush()?,
             }
             self.context.adopt(publication.into_proposed())?;
+            if self.sync_policy == SyncPolicy::Always {
+                self.record_durable_eof();
+            }
         }
         Ok(())
     }

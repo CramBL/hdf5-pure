@@ -220,6 +220,7 @@ fn warmed_base_with_a_persisted_hole(path: &Path) {
     }
     s.delete(&ObjectPathBuf::parse("victim")).unwrap();
     s.commit().unwrap();
+    s.close_session(false).unwrap();
     drop(s);
 }
 

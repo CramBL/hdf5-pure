@@ -1,14 +1,9 @@
-//! `SyncPolicy` — who owns the `fsync` cadence, this crate or the application
-//! (issue #263).
+//! Integration checks for [`SyncPolicy`].
 //!
-//! What the policy governs is invisible from here by construction: a skipped
-//! barrier writes exactly the bytes an issued one writes, and this crate's tests
-//! simulate a crash by copying the file rather than by losing the page cache, so
-//! no test in this suite can observe the difference. That the barriers really are
-//! skipped is asserted in the library tests, through an image that counts them.
-//!
-//! These are the other half — that skipping them costs durability and *nothing
-//! else*: the same file, the same content, the same refusals.
+//! Library tests verify barrier counts and power-loss invariants under deferred
+//! frees. These tests verify through the public API that [`SyncPolicy::OnClose`]
+//! produces the same HDF5 content as [`SyncPolicy::Always`] and honors the same
+//! `sync`, `close`, and default-policy contracts.
 
 use hdf5_pure::{AttrValue, Error, File, FileAccessProperties, SyncPolicy};
 
@@ -21,9 +16,8 @@ fn fixture(path: &std::path::Path) {
     Unlimited::new("d", &(0..8).collect::<Vec<i32>>(), 4).pure_create(path);
 }
 
-/// Drive one read-write session through every write path there is, under
-/// `policy`, and return the file it produced.
-fn write_everything(path: &std::path::Path, policy: SyncPolicy) -> Vec<u8> {
+/// Drives one read-write session across immediate and staged writes under `policy`.
+fn write_everything(path: &std::path::Path, policy: SyncPolicy) {
     fixture(path);
     let file =
         File::open_rw_with_options(path, FileAccessProperties::new().with_sync_policy(policy))
@@ -46,47 +40,34 @@ fn write_everything(path: &std::path::Path, policy: SyncPolicy) -> Vec<u8> {
     file.root().set_attr("tag", AttrValue::I64(7)).unwrap();
     file.commit().unwrap();
 
-    // A mid-session checkpoint under either policy; `close` issues the closing
-    // barrier itself. Either way it writes nothing.
+    // Request a mid-session checkpoint before `close` issues the closing barrier.
     file.sync().unwrap();
     file.close().unwrap();
-    std::fs::read(path).unwrap()
 }
 
-/// The policy changes when bytes are forced to the platter, not which bytes.
-///
-/// Byte identity is the strongest form of that claim available: a barrier that
-/// also, say, settled an allocation would show up here as a difference, where
-/// reading the content back would not.
 #[test]
-fn on_close_writes_the_same_file_as_always() {
+fn on_close_writes_the_same_content_as_always() {
     let dir = tempfile::tempdir().unwrap();
-    let always = write_everything(&dir.path().join("always.h5"), SyncPolicy::Always);
-    let deferred = write_everything(&dir.path().join("on_close.h5"), SyncPolicy::OnClose);
-    assert_eq!(
-        always.len(),
-        deferred.len(),
-        "a file written with no fsync must be the same size as one written with them"
-    );
-    assert!(
-        always == deferred,
-        "a file written with no fsync must be byte-identical to one written with them"
-    );
+    let always_path = dir.path().join("always.h5");
+    let on_close_path = dir.path().join("on_close.h5");
+    write_everything(&always_path, SyncPolicy::Always);
+    write_everything(&on_close_path, SyncPolicy::OnClose);
 
-    // And it is a working HDF5 file, not merely an identical one.
-    let f = File::open(dir.path().join("on_close.h5")).unwrap();
-    assert_eq!(
-        f.dataset("d").unwrap().read::<i32>().unwrap(),
-        (0..12).collect::<Vec<_>>()
-    );
-    assert_eq!(
-        f.dataset("g/inner").unwrap().read::<f64>().unwrap(),
-        vec![2.5; 4]
-    );
-    assert_eq!(
-        f.root().attrs().unwrap().get("tag").unwrap().as_i64(),
-        Some(7)
-    );
+    for path in [&always_path, &on_close_path] {
+        let f = File::open(path).unwrap();
+        assert_eq!(
+            f.dataset("d").unwrap().read::<i32>().unwrap(),
+            (0..12).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            f.dataset("g/inner").unwrap().read::<f64>().unwrap(),
+            vec![2.5; 4]
+        );
+        assert_eq!(
+            f.root().attrs().unwrap().get("tag").unwrap().as_i64(),
+            Some(7)
+        );
+    }
 }
 
 /// `sync` is a write-path operation: a read-only file has nothing to make

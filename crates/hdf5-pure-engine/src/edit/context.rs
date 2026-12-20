@@ -236,6 +236,10 @@ impl SuperblockPublication {
     pub(super) fn encoded(&self) -> EncodedSuperblock {
         self.encoded
     }
+
+    pub(super) fn eof_address(&self) -> u64 {
+        self.proposed.superblock.eof_address().get()
+    }
 }
 
 /// Serialized bytes of a superblock stored in a fixed-size stack buffer.

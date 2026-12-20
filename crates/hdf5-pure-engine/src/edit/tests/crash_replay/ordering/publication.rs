@@ -55,6 +55,7 @@ fn allocation_publication_orders_actual_storage_io(
             });
     }
     let mut managers = 0;
+    let mut extensions = 0;
     for operation in &observed.trace.operations {
         if let DiskOp::Write { bytes, .. } = operation {
             for offset in
@@ -67,9 +68,19 @@ fn allocation_publication_orders_actual_storage_io(
                 .unwrap();
                 managers += 1;
             }
+            extensions +=
+                test_util::bytes::signature_offsets(bytes, test_util::object_header::v2::SIGNATURE)
+                    .len();
         }
     }
-    assert!(managers > 0, "no replacement manager writes: {observed:?}");
+    if policy == SyncPolicy::Always || paged {
+        assert!(managers > 0, "no replacement manager writes: {observed:?}");
+    } else {
+        assert!(
+            extensions > 0,
+            "no replacement extension writes under OnClose flat persistence: {observed:?}"
+        );
+    }
     if policy == SyncPolicy::OnClose {
         assert!(
             !observed

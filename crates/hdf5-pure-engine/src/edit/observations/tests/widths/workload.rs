@@ -25,7 +25,6 @@ use crate::FileLocking;
 use crate::Layout;
 use crate::PartialEdgeFiltering;
 use crate::PersistedFreeSpacePolicy;
-use crate::SyncPolicy;
 use crate::edit::WriteEngine;
 use crate::image::{CountingImage, WriteBuffering};
 use crate::source::MetadataCacheConfig;
@@ -346,7 +345,6 @@ fn properties() -> FileAccessProperties {
     FileAccessProperties::new()
         .with_locking(FileLocking::Enabled)
         .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict)
-        .with_sync_policy(SyncPolicy::OnClose)
 }
 
 fn open_counted(

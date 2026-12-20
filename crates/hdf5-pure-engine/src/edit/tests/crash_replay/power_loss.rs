@@ -217,7 +217,7 @@ fn immediate_append_under_sync_policy_always_survives_power_loss(
 }
 
 #[test]
-fn on_close_freed_space_reuse_corrupts_pre_session_state_under_power_loss() {
+fn on_close_deferred_frees_preserve_pre_session_state_under_power_loss() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("on_close_reuse.h5");
     let keep: Vec<i32> = (0..256).collect();
@@ -296,24 +296,38 @@ fn on_close_freed_space_reuse_corrupts_pre_session_state_under_power_loss() {
     });
 
     assert!(checked_pre_session_states > 0);
-    assert!(
-        !report.is_clean(),
-        "expected power-loss replay to detect SyncPolicy::OnClose freed-space reuse corruption"
+    report.assert_clean("on-close-deferred-frees");
+
+    let final_file = File::open(&path).unwrap();
+    assert_eq!(
+        final_file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        keep
     );
-    assert!(
-        report.failures.iter().any(|failure| {
-            failure
-                .reason
-                .contains("pre-session dataset `doomed` was overwritten")
-                || failure.reason.contains("doomed:")
-        }),
-        "expected a failure on pre-session dataset `doomed`, got: {:?}",
-        report.failures
+    assert_eq!(
+        final_file
+            .dataset("ceiling")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        ceiling
     );
+    assert_eq!(
+        final_file
+            .dataset("replacement")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        replacement
+    );
+    let missing = final_file.dataset("doomed").unwrap_err();
+    let Error::Format(FormatError::PathNotFound(name)) = missing else {
+        panic!("expected PathNotFound for `doomed`, got {missing:?}");
+    };
+    assert_eq!(name, "doomed");
 }
 
 #[test]
-fn on_close_tail_truncation_corrupts_pre_session_state_under_power_loss() {
+fn on_close_tail_truncation_waits_for_sync_under_power_loss() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("on_close_truncate.h5");
     let keep: Vec<i32> = (0..256).collect();
@@ -344,11 +358,11 @@ fn on_close_tail_truncation_corrupts_pre_session_state_under_power_loss() {
     file.close().unwrap();
 
     assert!(
-        recording
+        !recording
             .operations
             .iter()
             .any(|op| matches!(op, DiskOp::SetLen(length) if *length < base_len as u64)),
-        "expected session to truncate below base_len {base_len}, ops: {:?}",
+        "expected OnClose session to defer truncation below base_len {base_len} until sync, ops: {:?}",
         recording
             .operations
             .iter()
@@ -376,6 +390,13 @@ fn on_close_tail_truncation_corrupts_pre_session_state_under_power_loss() {
         if observed_keep != keep {
             return Err("pre-session dataset `keep` was corrupted".to_string());
         }
+        let observed_hole = file
+            .dataset("hole")
+            .and_then(|dataset| dataset.read::<i32>())
+            .map_err(|error| format!("hole: {error:?}"))?;
+        if observed_hole != hole {
+            return Err("pre-session dataset `hole` was corrupted".to_string());
+        }
         let observed_tail = file
             .dataset("tail")
             .and_then(|dataset| dataset.read::<i32>())
@@ -387,17 +408,20 @@ fn on_close_tail_truncation_corrupts_pre_session_state_under_power_loss() {
     });
 
     assert!(checked_pre_session_states > 0);
-    assert!(
-        !report.is_clean(),
-        "expected power-loss replay to detect SyncPolicy::OnClose premature tail truncation"
+    report.assert_clean("on-close-deferred-tail-truncation");
+
+    let final_file = File::open(&path).unwrap();
+    assert_eq!(
+        final_file.dataset("keep").unwrap().read::<i32>().unwrap(),
+        keep
     );
-    assert!(
-        report.failures.iter().any(|failure| {
-            failure.file_len < base_len && failure.reason.contains("superblock EOF")
-        }),
-        "expected a truncated-file failure below base_len {base_len}, got: {:?}",
-        report.failures
-    );
+    for deleted in ["hole", "tail"] {
+        let missing = final_file.dataset(deleted).unwrap_err();
+        let Error::Format(FormatError::PathNotFound(name)) = missing else {
+            panic!("expected PathNotFound for `{deleted}`, got {missing:?}");
+        };
+        assert_eq!(name, deleted);
+    }
 }
 
 enum AppendIndex {

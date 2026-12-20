@@ -286,6 +286,8 @@ fn reusable_sections_follow_commits_and_immediate_appends() {
     assert_eq!(assert_current_file_space_metadata(&file), opening_extension);
     file.commit().unwrap();
     assert_ne!(assert_current_file_space_metadata(&file), opening_extension);
+    assert_eq!(intersections(&file.reusable_free_sections().unwrap()), []);
+    file.sync().unwrap();
     assert_eq!(
         intersections(&file.reusable_free_sections().unwrap()),
         slice::from_ref(&scratch),
