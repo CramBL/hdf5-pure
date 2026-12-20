@@ -184,7 +184,6 @@ fn run(path: &Path, paged: bool, deferred: bool, retained_chunks: usize, appends
     let read_bytes = Arc::new(AtomicU64::new(0));
     let read_calls = Arc::new(AtomicU64::new(0));
     let mut engine = open(path, Arc::clone(&read_bytes), Arc::clone(&read_calls));
-    engine.set_sync_policy(SyncPolicy::Always);
     let first = read_bytes.load(Ordering::Relaxed);
     engine
         .append_inplace_i32(
@@ -218,7 +217,7 @@ fn run(path: &Path, paged: bool, deferred: bool, retained_chunks: usize, appends
         maximum_calls: 0,
         cold_calls: 0,
     };
-    for _ in 0..appends {
+    for round in 0..appends {
         let before = read_bytes.load(Ordering::Relaxed);
         let calls = read_calls.load(Ordering::Relaxed);
         engine
@@ -237,6 +236,9 @@ fn run(path: &Path, paged: bool, deferred: bool, retained_chunks: usize, appends
         reads.bytes += bytes;
         reads.maximum = reads.maximum.max(bytes);
         assert_session_state(&engine);
+        if (round + 1) % 4 == 0 {
+            engine.force_sync().unwrap();
+        }
     }
     assert!(engine.context.allocations.sequence >= sequence + appends as u64);
     assert!(disk_log::take_write_ranges().len() >= appends);
@@ -257,7 +259,7 @@ fn run(path: &Path, paged: bool, deferred: bool, retained_chunks: usize, appends
     reads.cold = read_bytes.load(Ordering::Relaxed) - before;
     reads.cold_calls = read_calls.load(Ordering::Relaxed) - calls;
     assert_session_state(&engine);
-    engine.finalize_persist().unwrap();
+    engine.close_session(false).unwrap();
     drop(engine);
     let expected = initial + (retained_chunks + appends + 2) * CHUNK;
     let file = File::open(path).unwrap();
