@@ -1,7 +1,10 @@
 mod attributes;
 mod buffering;
+mod dataset_overwrites;
 mod failures;
 mod in_place;
+#[test_util_hdf5::hdf5_1_10_tests]
+mod native_crosschecks;
 mod ordering;
 mod splits;
 mod support;

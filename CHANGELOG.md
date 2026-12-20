@@ -257,10 +257,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
-- `File::commit` updates version 2 object headers at their existing addresses when committing only
-  attribute edits, including on objects with multiple hard links and across compact and dense
-  transitions. Version 1 headers, undersized headers, and commits combining attribute edits with
-  other staged operations fall back to relocating headers and rebuilding ancestors
+- `File::commit` updates version 2 object headers at their existing addresses when committing
+  attribute edits and dataset overwrites, including on objects with multiple hard links and
+  across compact and dense attribute transitions. Version 1 headers, undersized headers, and
+  commits combining those edits with creations, deletions, appends, or copies fall back to
+  relocating headers and rebuilding ancestors
   ([#1608](https://github.com/CramBL/hdf5-pure/pull/1608)).
 - `FileBuilder::with_libver_bounds` writes the format of the lower bound, where it wrote the
   newest one the bounds allow. Newer content such as a chunked dataset uses its own format while
@@ -352,6 +353,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `Dataset::write` and the staged dataset overwrite method modifying chunk payloads and
+  chunk indexes in place, which could leave torn chunk storage after an interrupted commit.
+  Chunked overwrites write new chunks and a new chunk index before updating the dataset layout
+  ([#1609](https://github.com/CramBL/hdf5-pure/pull/1609)).
 - Fixed `SyncPolicy::OnClose` sessions reusing, persisting, or truncating freed space before a
   durability synchronization makes the freeing superblock durable, which could overwrite or
   truncate storage referenced by an earlier durable superblock after power loss. Freed space
