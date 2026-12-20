@@ -2,6 +2,7 @@ mod attributes;
 mod buffering;
 mod dataset_appends;
 mod dataset_overwrites;
+mod deletions;
 mod failures;
 mod group_links;
 mod in_place;

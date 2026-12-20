@@ -47,6 +47,9 @@ use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::source::{OpenedSource, OriginalSource};
 
 mod creations;
+#[cfg(test)]
+pub(super) mod deletions;
+#[cfg(not(test))]
 mod deletions;
 mod replacement;
 
