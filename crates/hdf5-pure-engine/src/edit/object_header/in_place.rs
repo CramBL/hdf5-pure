@@ -14,7 +14,7 @@ use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderContinuationChunk;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 
-use super::{OhChunk, OhChunkKind, OhRegion};
+use super::{OhChunk, OhChunkKind, OhRegion, TimestampUpdate};
 use crate::edit::commit::fixed_header::LiveWrite;
 use crate::error::{Error, FormatError};
 
@@ -189,7 +189,7 @@ impl V2HeaderBlock {
                 "only chunk 0 stores object header timestamps".into(),
             ));
         }
-        self.prefix = update.apply(self.prefix);
+        self.prefix = update.update_prefix(self.prefix);
         Ok(())
     }
 
@@ -245,9 +245,9 @@ impl V2HeaderBlock {
                     ObjectHeaderAllocationGeometry::new(self.prefix, self.widths, &self.records)?;
                 match geometry.root_chunk_encoding(self.span.length()) {
                     Ok(encoding) => self.finish_encoding(encoding),
-                    Err(FormatError::InvalidObjectHeaderChunkLength { index: 0, .. }) => {
-                        Ok(InPlaceOutcome::Declined(self.classify_root_decline()?))
-                    }
+                    Err(FormatError::InvalidObjectHeaderChunkLength { index: 0, .. }) => Ok(
+                        InPlaceOutcome::Declined(self.classify_root_decline(&geometry)?),
+                    ),
                     Err(error) => Err(error.into()),
                 }
             }
@@ -315,11 +315,17 @@ impl V2HeaderBlock {
         )?))
     }
 
-    fn classify_root_decline(&self) -> Result<InPlaceDecline, Error> {
+    fn classify_root_decline(
+        &self,
+        geometry: &ObjectHeaderAllocationGeometry<'_>,
+    ) -> Result<InPlaceDecline, Error> {
         if self.has_non_nil_record()? {
             return Ok(InPlaceDecline::ExceedsBlockLength);
         }
-        let min_empty_len = self.prefix.encode_header(&[]).len().to_u64();
+        let min_empty_len = geometry
+            .root_chunk_lengths(false)
+            .next()
+            .map_or(u64::MAX, |range| *range.start());
         Ok(if self.span.length() < min_empty_len {
             InPlaceDecline::ExceedsBlockLength
         } else {
@@ -381,29 +387,6 @@ pub(in crate::edit) enum InPlaceDecline {
     StraddlesPhysicalSector,
     UnrepresentablePadding,
     UnsupportedContinuation,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(in crate::edit) enum TimestampUpdate {
-    CurrentTime,
-    Preserve,
-    Touch(u32),
-}
-
-impl TimestampUpdate {
-    pub(in crate::edit) fn apply(self, prefix: ObjectHeaderPrefix) -> ObjectHeaderPrefix {
-        let now = match self {
-            Self::CurrentTime => super::unix_time_now(),
-            Self::Preserve => return prefix,
-            Self::Touch(now) => Some(now),
-        };
-        ObjectHeaderPrefix {
-            times: prefix
-                .times
-                .map(|times| now.map_or(times, |now| times.touched(now))),
-            ..prefix
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

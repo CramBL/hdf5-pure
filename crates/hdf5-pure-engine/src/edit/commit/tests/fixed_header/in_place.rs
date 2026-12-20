@@ -23,9 +23,9 @@ use crate::attribute_request::AttributeName;
 use crate::edit::WriteEngine;
 use crate::edit::commit::fixed_header::FixedHeaderSwitches;
 use crate::edit::object_header::in_place::{
-    BatchInPlaceOutcome, InPlaceDecline, InPlaceRewriteBatch, TimestampUpdate,
+    BatchInPlaceOutcome, InPlaceDecline, InPlaceRewriteBatch,
 };
-use crate::edit::object_header::{self, OhChunk, OhRegion};
+use crate::edit::object_header::{self, OhChunk, OhRegion, TimestampUpdate};
 use crate::image::WriteBuffering;
 use crate::source::{BytesSource, MetadataCacheConfig, Source};
 use crate::{File, FileBuilder, LibVer, SyncPolicy};

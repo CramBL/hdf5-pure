@@ -22,10 +22,9 @@ use test_util::object_header::{Message, MessageFlags as RecordFlags, MessageType
 use test_util::widths::Widths;
 
 use super::{
-    BatchInPlaceOutcome, InPlaceDecline, InPlaceOutcome, InPlaceRewriteBatch, TimestampUpdate,
-    V2HeaderBlock,
+    BatchInPlaceOutcome, InPlaceDecline, InPlaceOutcome, InPlaceRewriteBatch, V2HeaderBlock,
 };
-use crate::edit::object_header::{self, OhChunkKind, OhRegion};
+use crate::edit::object_header::{self, OhChunkKind, OhRegion, TimestampUpdate};
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::source::BytesSource;
