@@ -7,6 +7,7 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFlags;
+use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
 use hdf5_pure_format::__private::ObjectHeaderAnchor;
@@ -14,7 +15,7 @@ use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderContinuationChunk;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 
-use super::{OhChunk, OhChunkKind, OhRegion, TimestampUpdate};
+use super::{MIN_CONTINUATION_CHUNK_LEN, OhChunk, OhChunkKind, OhRegion, TimestampUpdate};
 use crate::edit::commit::fixed_header::LiveWrite;
 use crate::error::{Error, FormatError};
 
@@ -225,134 +226,14 @@ impl V2HeaderBlock {
     }
 
     pub(in crate::edit) fn encode_in_place(&self) -> Result<InPlaceOutcome, Error> {
-        if !self.span.within_single_physical_sector() {
-            return Ok(InPlaceOutcome::Declined(
-                InPlaceDecline::StraddlesPhysicalSector,
-            ));
-        }
-        let next = match self.continuation {
-            BlockContinuation::None => None,
-            BlockContinuation::Single(continuation) => Some(continuation),
-            BlockContinuation::Unsupported => {
-                return Ok(InPlaceOutcome::Declined(
-                    InPlaceDecline::UnsupportedContinuation,
-                ));
-            }
-        };
-        match (self.kind, next) {
-            (OhChunkKind::Root, None) => {
-                let geometry =
-                    ObjectHeaderAllocationGeometry::new(self.prefix, self.widths, &self.records)?;
-                match geometry.root_chunk_encoding(self.span.length()) {
-                    Ok(encoding) => self.finish_encoding(encoding),
-                    Err(FormatError::InvalidObjectHeaderChunkLength { index: 0, .. }) => Ok(
-                        InPlaceOutcome::Declined(self.classify_root_decline(&geometry)?),
-                    ),
-                    Err(error) => Err(error.into()),
-                }
-            }
-            (OhChunkKind::Root, Some(continuation)) => {
-                match ObjectHeaderAnchor::with_smallest_size_width(
-                    self.prefix,
-                    self.widths,
-                    self.span.length(),
-                    &self.records,
-                    continuation,
-                ) {
-                    Ok(anchor) => self.finish_encoding(anchor),
-                    Err(FormatError::InvalidObjectHeaderChunkLength { index: 0, .. }) => {
-                        Ok(InPlaceOutcome::Declined(InPlaceDecline::ExceedsBlockLength))
-                    }
-                    Err(error) => Err(error.into()),
-                }
-            }
-            (OhChunkKind::Continuation, None) => {
-                match ObjectHeaderContinuationChunk::with_length(
-                    self.prefix.layout,
-                    self.widths,
-                    self.span.length(),
-                    &self.records,
-                ) {
-                    Ok(chunk) => self.finish_encoding(chunk),
-                    Err(FormatError::InvalidObjectHeaderChunkLength { index: 1, .. }) => Ok(
-                        InPlaceOutcome::Declined(self.classify_continuation_decline()?),
-                    ),
-                    Err(error) => Err(error.into()),
-                }
-            }
-            (OhChunkKind::Continuation, Some(continuation)) => {
-                match ObjectHeaderContinuationChunk::with_continuation(
-                    self.prefix.layout,
-                    self.widths,
-                    self.span.length(),
-                    &self.records,
-                    continuation,
-                ) {
-                    Ok(chunk) => self.finish_encoding(chunk),
-                    Err(FormatError::InvalidObjectHeaderChunkLength { index: 1, .. }) => {
-                        Ok(InPlaceOutcome::Declined(InPlaceDecline::ExceedsBlockLength))
-                    }
-                    Err(error) => Err(error.into()),
-                }
-            }
-        }
-    }
-
-    fn finish_encoding(
-        &self,
-        encoding: impl Encode<Error: Into<FormatError>>,
-    ) -> Result<InPlaceOutcome, Error> {
-        let bytes = encoding.to_bytes()?;
-        if bytes.len().to_u64() != self.span.length() {
-            return Err(FormatError::Internal(
-                "in-place object header encoding changed the block length".into(),
-            )
-            .into());
-        }
-        Ok(InPlaceOutcome::Encoded(LiveWrite::new(
-            self.span.start(),
-            bytes,
-        )?))
-    }
-
-    fn classify_root_decline(
-        &self,
-        geometry: &ObjectHeaderAllocationGeometry<'_>,
-    ) -> Result<InPlaceDecline, Error> {
-        if self.has_non_nil_record()? {
-            return Ok(InPlaceDecline::ExceedsBlockLength);
-        }
-        let min_empty_len = geometry
-            .root_chunk_lengths(false)
-            .next()
-            .map_or(u64::MAX, |range| *range.start());
-        Ok(if self.span.length() < min_empty_len {
-            InPlaceDecline::ExceedsBlockLength
-        } else {
-            InPlaceDecline::UnrepresentablePadding
-        })
-    }
-
-    fn classify_continuation_decline(&self) -> Result<InPlaceDecline, Error> {
-        if self.has_non_nil_record()? {
-            return Ok(InPlaceDecline::ExceedsBlockLength);
-        }
-        Ok(if self.span.length() < MIN_CONTINUATION_CHUNK_LEN {
-            InPlaceDecline::ExceedsBlockLength
-        } else {
-            InPlaceDecline::UnrepresentablePadding
-        })
-    }
-
-    fn has_non_nil_record(&self) -> Result<bool, Error> {
-        let mut position = 0;
-        while let Some(record) = self.records.next_record(position)? {
-            position = record.range().end;
-            if record.msg_type() != MessageType::NIL {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        encode_block_in_place(
+            self.span,
+            self.kind,
+            self.prefix,
+            self.widths,
+            self.continuation,
+            &self.records,
+        )
     }
 
     fn matches_chunk(&self, chunk: &OhChunk, widths: FormatWidths) -> bool {
@@ -364,6 +245,171 @@ impl V2HeaderBlock {
             && self.prefix.attribute_phase_change == props.attribute_phase_change
             && self.prefix.times.is_some() == props.times.is_some()
     }
+}
+
+pub(super) fn encode_uncontinued_block_in_place(
+    span: FileRange,
+    kind: OhChunkKind,
+    prefix: ObjectHeaderPrefix,
+    widths: FormatWidths,
+    records: &[u8],
+) -> Result<InPlaceOutcome, Error> {
+    encode_block_in_place(span, kind, prefix, widths, BlockContinuation::None, records)
+}
+
+fn encode_block_in_place(
+    span: FileRange,
+    kind: OhChunkKind,
+    prefix: ObjectHeaderPrefix,
+    widths: FormatWidths,
+    continuation: BlockContinuation,
+    records: &[u8],
+) -> Result<InPlaceOutcome, Error> {
+    if !span.within_single_physical_sector() {
+        return Ok(InPlaceOutcome::Declined(
+            InPlaceDecline::StraddlesPhysicalSector,
+        ));
+    }
+    let next = match continuation {
+        BlockContinuation::None => None,
+        BlockContinuation::Single(continuation) => Some(continuation),
+        BlockContinuation::Unsupported => {
+            return Ok(InPlaceOutcome::Declined(
+                InPlaceDecline::UnsupportedContinuation,
+            ));
+        }
+    };
+    match (kind, next) {
+        (OhChunkKind::Root, None) => {
+            let geometry = ObjectHeaderAllocationGeometry::new(prefix, widths, records)?;
+            match geometry.root_chunk_encoding(span.length()) {
+                Ok(encoding) => finish_in_place_encoding(span, encoding),
+                Err(FormatError::InvalidObjectHeaderChunkLength { index: 0, .. }) => {
+                    Ok(InPlaceOutcome::Declined(classify_root_decline(
+                        span,
+                        prefix.layout,
+                        records,
+                        &geometry,
+                    )?))
+                }
+                Err(error) => Err(error.into()),
+            }
+        }
+        (OhChunkKind::Root, Some(continuation)) => {
+            match ObjectHeaderAnchor::with_smallest_size_width(
+                prefix,
+                widths,
+                span.length(),
+                records,
+                continuation,
+            ) {
+                Ok(anchor) => finish_in_place_encoding(span, anchor),
+                Err(FormatError::InvalidObjectHeaderChunkLength { index: 0, .. }) => {
+                    Ok(InPlaceOutcome::Declined(InPlaceDecline::ExceedsBlockLength))
+                }
+                Err(error) => Err(error.into()),
+            }
+        }
+        (OhChunkKind::Continuation, None) => {
+            match ObjectHeaderContinuationChunk::with_length(
+                prefix.layout,
+                widths,
+                span.length(),
+                records,
+            ) {
+                Ok(chunk) => finish_in_place_encoding(span, chunk),
+                Err(FormatError::InvalidObjectHeaderChunkLength { index: 1, .. }) => {
+                    Ok(InPlaceOutcome::Declined(classify_continuation_decline(
+                        span,
+                        prefix.layout,
+                        records,
+                    )?))
+                }
+                Err(error) => Err(error.into()),
+            }
+        }
+        (OhChunkKind::Continuation, Some(continuation)) => {
+            match ObjectHeaderContinuationChunk::with_continuation(
+                prefix.layout,
+                widths,
+                span.length(),
+                records,
+                continuation,
+            ) {
+                Ok(chunk) => finish_in_place_encoding(span, chunk),
+                Err(FormatError::InvalidObjectHeaderChunkLength { index: 1, .. }) => {
+                    Ok(InPlaceOutcome::Declined(InPlaceDecline::ExceedsBlockLength))
+                }
+                Err(error) => Err(error.into()),
+            }
+        }
+    }
+}
+
+fn finish_in_place_encoding(
+    span: FileRange,
+    encoding: impl Encode<Error: Into<FormatError>>,
+) -> Result<InPlaceOutcome, Error> {
+    let bytes = encoding.to_bytes()?;
+    if bytes.len().to_u64() != span.length() {
+        return Err(FormatError::Internal(
+            "in-place object header encoding changed the block length".into(),
+        )
+        .into());
+    }
+    Ok(InPlaceOutcome::Encoded(LiveWrite::new(
+        span.start(),
+        bytes,
+    )?))
+}
+
+fn classify_root_decline(
+    span: FileRange,
+    layout: MessageRecordLayout,
+    records: &[u8],
+    geometry: &ObjectHeaderAllocationGeometry<'_>,
+) -> Result<InPlaceDecline, Error> {
+    if has_non_nil_record(layout, records)? {
+        return Ok(InPlaceDecline::ExceedsBlockLength);
+    }
+    let min_empty_len = geometry
+        .root_chunk_lengths(false)
+        .next()
+        .map_or(u64::MAX, |range| *range.start());
+    Ok(if span.length() < min_empty_len {
+        InPlaceDecline::ExceedsBlockLength
+    } else {
+        InPlaceDecline::UnrepresentablePadding
+    })
+}
+
+fn classify_continuation_decline(
+    span: FileRange,
+    layout: MessageRecordLayout,
+    records: &[u8],
+) -> Result<InPlaceDecline, Error> {
+    if has_non_nil_record(layout, records)? {
+        return Ok(InPlaceDecline::ExceedsBlockLength);
+    }
+    Ok(if span.length() < MIN_CONTINUATION_CHUNK_LEN {
+        InPlaceDecline::ExceedsBlockLength
+    } else {
+        InPlaceDecline::UnrepresentablePadding
+    })
+}
+
+fn has_non_nil_record(layout: MessageRecordLayout, records: &[u8]) -> Result<bool, Error> {
+    let mut position = 0;
+    while let Some(record) = layout
+        .next_message(records, position)
+        .map_err(super::record_error)?
+    {
+        position = record.range().end;
+        if record.msg_type() != MessageType::NIL {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -395,10 +441,6 @@ enum BlockContinuation {
     Single(ObjectHeaderContinuation),
     Unsupported,
 }
-
-// Section `subsubsec_fmt4_dataobject_hdr_msg_continuation`, version 4.0, defines a 4-byte OCHK
-// signature and a 4-byte checksum.
-const MIN_CONTINUATION_CHUNK_LEN: u64 = 8;
 
 #[cfg(test)]
 mod tests;

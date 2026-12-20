@@ -45,6 +45,11 @@ use crate::source::Source;
     not(test),
     expect(dead_code, reason = "exercised only by unit tests in this crate")
 )]
+pub(in crate::edit) mod fixed_v2;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "exercised only by unit tests in this crate")
+)]
 pub(in crate::edit) mod in_place;
 pub(super) mod reference_count;
 
@@ -502,15 +507,15 @@ pub(in crate::edit) enum OhChunkKind {
 }
 
 /// A bounded version 2 header chunk and its full on-disk extent.
-///
-/// The buffer excludes the trailing checksum. The extent includes it for storage reclamation.
 pub struct OhChunk {
     /// The complete physical range, including the trailing checksum.
     pub span: FileRange,
-    /// Bytes from the start of [`span`](Self::span) through the end of the message region.
+    /// Complete on-disk bytes of [`span`](Self::span), including the trailing checksum.
     buf: Vec<u8>,
     /// Offset of the first message within [`buf`](Self::buf).
     messages_start: usize,
+    /// End offset of the message region within [`buf`](Self::buf).
+    messages_end: usize,
     /// The prefix properties shared by every chunk of the header.
     props: ObjectHeaderPrefix,
     kind: OhChunkKind,
@@ -521,11 +526,40 @@ impl OhChunk {
         self.kind
     }
 
+    /// Returns the complete on-disk bytes of this chunk, including its checksum.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "exercised only by unit tests in this crate")
+    )]
+    pub(in crate::edit) fn raw_bytes(&self) -> &[u8] {
+        &self.buf
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "exercised only by unit tests in this crate")
+    )]
+    pub(in crate::edit) fn root_chunk(&self) -> Result<ObjectHeaderRootChunk<'_>, FormatError> {
+        if self.kind != OhChunkKind::Root {
+            return Err(FormatError::Internal(
+                "a continuation chunk is not an object header root chunk".into(),
+            ));
+        }
+        let (root, consumed) = ObjectHeaderRootChunk::parse_prefix(&self.buf)?;
+        if consumed != self.buf.len() {
+            return Err(FormatError::TrailingMetadataBytes {
+                consumed,
+                frame_len: self.buf.len(),
+            });
+        }
+        Ok(root)
+    }
+
     /// Returns the chunk bytes and the offset at which its records start.
     ///
     /// The slice ends before the checksum.
     pub(crate) fn message_region(&self) -> (&[u8], usize) {
-        (&self.buf, self.messages_start)
+        (&self.buf[..self.messages_end], self.messages_start)
     }
 
     /// Returns the record layout parsed from the header's chunk 0 prefix.
@@ -547,20 +581,12 @@ impl OhChunk {
     pub(crate) fn next_record(&self, msg_start: usize) -> Result<Option<MessageRecord<'_>>, Error> {
         self.props
             .layout
-            .next_message(&self.buf, msg_start)
+            .next_message(&self.buf[..self.messages_end], msg_start)
             .map_err(record_error)
     }
 }
 
-/// Reads chunk 0 with its checksum excluded from the message buffer.
-///
-/// Verifies the chunk checksum.
-///
-/// # Errors
-///
-/// Returns [`Error::EditUnsupported`] for an unsupported or truncated header. Returns
-/// [`FormatError::ChecksumMismatch`] if checksum verification fails. Propagates parsing and
-/// source-read errors.
+/// Reads and verifies chunk 0 at `addr`, returning its complete bytes and message bounds.
 fn read_oh_chunk0<S: Source + ?Sized>(src: &S, addr: PhysicalAddress) -> Result<OhChunk, Error> {
     let file_len = src.len();
     let window = file_len
@@ -575,14 +601,14 @@ fn read_oh_chunk0<S: Source + ?Sized>(src: &S, addr: PhysicalAddress) -> Result<
         addr,
         region.end().get() - addr.get() + OBJECT_HEADER_CHECKSUM_SIZE.to_u64(),
     )?;
-    let mut buf = src.read_metadata_at(addr.get(), span.length().to_usize()?)?;
+    let buf = src.read_metadata_at(addr.get(), span.length().to_usize()?)?;
     let (root, _) = ObjectHeaderRootChunk::parse_prefix(&buf)?;
     let records = root.frame().records_range();
-    buf.truncate(records.end);
     Ok(OhChunk {
         span,
         buf,
         messages_start: records.start,
+        messages_end: records.end,
         props,
         kind: OhChunkKind::Root,
     })
@@ -719,23 +745,14 @@ impl ContinuationChunk {
         let off = base.to_physical(continuation.address())?;
         off.get()
             .checked_add(len)
-            .filter(|&end| end <= file_len && len >= 8)
+            .filter(|&end| end <= file_len && len >= MIN_CONTINUATION_CHUNK_LEN)
             .ok_or(Error::EditUnsupported("continuation block out of bounds"))?;
         FileRange::new(off, len).map_err(Error::from)
     }
 
-    /// Reads the complete block and excludes its checksum from the message buffer.
-    ///
-    /// Verifies the block checksum.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if the block signature is invalid. Returns
-    /// [`FormatError::ChecksumMismatch`] if checksum verification fails. Propagates source-read,
-    /// size-conversion, and parsing errors.
+    /// Reads and verifies the continuation block, returning its complete bytes and message bounds.
     fn read<S: Source + ?Sized>(self, src: &S) -> Result<OhChunk, Error> {
-        let mut buf =
-            src.read_metadata_at(self.span.start().get(), self.span.length().to_usize()?)?;
+        let buf = src.read_metadata_at(self.span.start().get(), self.span.length().to_usize()?)?;
         let messages = match ObjectHeaderChunkFrame::parse_continuation(&buf, self.props.layout) {
             Ok(frame) => frame.records_range(),
             Err(FormatError::InvalidObjectHeaderSignature) => {
@@ -745,11 +762,11 @@ impl ContinuationChunk {
             }
             Err(err) => return Err(Error::Format(err)),
         };
-        buf.truncate(messages.end);
         Ok(OhChunk {
             span: self.span,
             buf,
             messages_start: messages.start,
+            messages_end: messages.end,
             props: self.props,
             kind: OhChunkKind::Continuation,
         })
@@ -1099,10 +1116,14 @@ pub(super) fn unix_time_now() -> Option<u32> {
 
 // "Version 2 Data Object Header Prefix" of the format specification, version 4.0, defines a
 // four-byte checksum.
-const OBJECT_HEADER_CHECKSUM_SIZE: usize = 4;
+pub(in crate::edit) const OBJECT_HEADER_CHECKSUM_SIZE: usize = 4;
+
+// "The Object Header Continuation Message" of the format specification, version 4.0, defines a
+// 4-byte OCHK signature and a 4-byte checksum.
+pub(in crate::edit) const MIN_CONTINUATION_CHUNK_LEN: u64 = 8;
 
 /// The traversal limit for header chunks, including cyclic continuation chains.
-const MAX_OH_CHUNKS: usize = 256;
+pub(super) const MAX_OH_CHUNKS: usize = 256;
 
 /// The unsupported-header error used to select parsed-header traversal for other versions.
 pub(crate) const VERSION_TWO_REQUIRED: &str = "an object does not use a version 2 object header";
