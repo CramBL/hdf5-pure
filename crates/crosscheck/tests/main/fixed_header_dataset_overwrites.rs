@@ -15,6 +15,7 @@ use rstest::rstest;
 use test_util_hdf5::__private::heap_members::MemberLifetime;
 use test_util_hdf5::assertion;
 use test_util_hdf5::file;
+use test_util_hdf5::numeric::ByteOrder;
 
 use crate::test_util::c_object;
 
@@ -25,58 +26,79 @@ fn libhdf5_reads_chunked_overwrites_across_index_kinds_and_rejects_btree_v2() {
     let v110_path = dir.path().join("chunked_v110_indexes.h5");
     {
         let native = file::libhdf5_create_v110(&v110_path);
+        let datatype = ByteOrder::LittleEndian.i32_datatype();
+        let initial_32: Vec<i32> = (0..32).collect();
+        let initial_64: Vec<i32> = (0..64).collect();
         native
             .new_dataset_builder()
-            .with_data(&(0_i32..32).collect::<Vec<_>>())
+            .empty_as(&datatype)
+            .shape([32])
             .chunk([32])
             .create("single_raw")
+            .unwrap()
+            .write(&initial_32)
             .unwrap();
         native
             .new_dataset_builder()
-            .with_data(&(0_i32..32).collect::<Vec<_>>())
+            .empty_as(&datatype)
+            .shape([32])
             .chunk([32])
             .deflate(6)
             .create("single_deflate")
+            .unwrap()
+            .write(&initial_32)
             .unwrap();
         native
             .new_dataset_builder()
-            .with_data(&(0_i32..64).collect::<Vec<_>>())
+            .empty_as(&datatype)
+            .shape([64])
             .chunk([16])
             .create("fixed_raw")
+            .unwrap()
+            .write(&initial_64)
             .unwrap();
         native
             .new_dataset_builder()
-            .with_data(&(0_i32..64).collect::<Vec<_>>())
+            .empty_as(&datatype)
+            .shape([64])
             .chunk([16])
             .deflate(6)
             .create("fixed_deflate")
+            .unwrap()
+            .write(&initial_64)
             .unwrap();
         native
-            .new_dataset::<i32>()
+            .new_dataset_builder()
+            .empty_as(&datatype)
             .shape(Extents::resizable([64].into()))
             .chunk([16])
             .create("extensible_raw")
             .unwrap()
-            .write(&(0_i32..64).collect::<Vec<_>>())
+            .write(&initial_64)
             .unwrap();
         native
-            .new_dataset::<i32>()
+            .new_dataset_builder()
+            .empty_as(&datatype)
             .shape(Extents::resizable([64].into()))
             .chunk([16])
             .deflate(6)
             .create("extensible_deflate")
             .unwrap()
-            .write(&(0_i32..64).collect::<Vec<_>>())
+            .write(&initial_64)
             .unwrap();
         native
             .new_dataset_builder()
-            .with_data(&(0_i32..64).collect::<Vec<_>>())
+            .empty_as(&datatype)
+            .shape([64])
             .chunk([16])
             .alloc_time(Some(AllocTime::Early))
             .create("implicit_raw")
+            .unwrap()
+            .write(&initial_64)
             .unwrap();
         native
-            .new_dataset::<i32>()
+            .new_dataset_builder()
+            .empty_as(&datatype)
             .shape(Extents::resizable([4, 4].into()))
             .chunk([2, 2])
             .create("btree_v2")
@@ -215,9 +237,12 @@ fn libhdf5_reads_chunked_overwrites_across_index_kinds_and_rejects_btree_v2() {
             .unwrap();
         native
             .new_dataset_builder()
-            .with_data(&v18_old)
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
+            .shape([64])
             .chunk([16])
             .create("btree_v1")
+            .unwrap()
+            .write(&v18_old)
             .unwrap();
         native.close().unwrap();
     }
@@ -271,19 +296,27 @@ fn libhdf5_reads_compact_and_contiguous_fixed_header_overwrites() {
     let path = dir.path().join("compact_and_contiguous.h5");
     {
         let native = file::libhdf5_create_v110(&path);
+        let datatype = ByteOrder::LittleEndian.i32_datatype();
         native
             .new_dataset_builder()
-            .with_data(&[1_i32, 2, 3, 4])
+            .empty_as(&datatype)
+            .shape([4])
             .layout(libhdf5::plist::dataset_create::Layout::Compact)
             .create("compact")
+            .unwrap()
+            .write(&[1_i32, 2, 3, 4])
             .unwrap();
         native
             .new_dataset_builder()
-            .with_data(&[10_i32, 20, 30, 40])
+            .empty_as(&datatype)
+            .shape([4])
             .create("contiguous")
+            .unwrap()
+            .write(&[10_i32, 20, 30, 40])
             .unwrap();
         native
-            .new_dataset::<i32>()
+            .new_dataset_builder()
+            .empty_as(&datatype)
             .shape([4])
             .create("unallocated")
             .unwrap();
@@ -387,10 +420,13 @@ fn libhdf5_reads_combined_hard_link_overwrites_and_unchanged_object_and_region_r
         let native = file::libhdf5_open_rw(&path);
         native
             .new_dataset_builder()
-            .with_data(&(0_i32..32).collect::<Vec<_>>())
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
+            .shape([32])
             .chunk([8])
             .deflate(6)
             .create("shared_a")
+            .unwrap()
+            .write(&(0_i32..32).collect::<Vec<_>>())
             .unwrap();
         native.link_hard("shared_a", "shared_b").unwrap();
 
