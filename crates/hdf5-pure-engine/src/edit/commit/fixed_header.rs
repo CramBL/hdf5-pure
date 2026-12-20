@@ -46,29 +46,84 @@ impl LiveWrite {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::edit) enum SwitchStage {
+    ObjectAndLink,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "constructed by unit tests in this crate")
+    )]
+    ReferenceCountDecrement,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "constructed by unit tests in this crate")
+    )]
+    ReferenceCountIncrement,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "constructed by unit tests in this crate")
+    )]
+    Unlink,
+}
+
 /// Ordered live-mutation stages and reclaimed extents produced by Phase 1.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(in crate::edit) struct FixedHeaderSwitches {
     pub(in crate::edit) reference_count_increments: Vec<LiveWrite>,
+    pub(in crate::edit) reference_count_increment_timestamps: Vec<LiveWrite>,
     pub(in crate::edit) scratch_pad_cache_type_clears: Vec<LiveWrite>,
     pub(in crate::edit) scratch_pad_payload_clears: Vec<LiveWrite>,
     pub(in crate::edit) object_and_link_switches: Vec<LiveWrite>,
-    pub(in crate::edit) root_timestamp_updates: Vec<LiveWrite>,
+    pub(in crate::edit) object_and_link_timestamps: Vec<LiveWrite>,
     pub(in crate::edit) unlink_switches: Vec<LiveWrite>,
+    pub(in crate::edit) unlink_timestamps: Vec<LiveWrite>,
     pub(in crate::edit) reference_count_decrements: Vec<LiveWrite>,
+    pub(in crate::edit) reference_count_decrement_timestamps: Vec<LiveWrite>,
     pub(in crate::edit) freed: Vec<(FileRange, FreeClass)>,
 }
 
 impl FixedHeaderSwitches {
-    fn stages(&self) -> [&[LiveWrite]; 7] {
+    pub(in crate::edit) fn push_stage_writes(
+        &mut self,
+        stage: SwitchStage,
+        primary: Option<LiveWrite>,
+        root_timestamp: Option<LiveWrite>,
+    ) {
+        let (primary_slot, timestamp_slot) = match stage {
+            SwitchStage::ReferenceCountIncrement => (
+                &mut self.reference_count_increments,
+                &mut self.reference_count_increment_timestamps,
+            ),
+            SwitchStage::ObjectAndLink => (
+                &mut self.object_and_link_switches,
+                &mut self.object_and_link_timestamps,
+            ),
+            SwitchStage::Unlink => (&mut self.unlink_switches, &mut self.unlink_timestamps),
+            SwitchStage::ReferenceCountDecrement => (
+                &mut self.reference_count_decrements,
+                &mut self.reference_count_decrement_timestamps,
+            ),
+        };
+        if let Some(write) = primary {
+            primary_slot.push(write);
+        }
+        if let Some(write) = root_timestamp {
+            timestamp_slot.push(write);
+        }
+    }
+
+    fn stages(&self) -> [&[LiveWrite]; 10] {
         [
             &self.reference_count_increments,
+            &self.reference_count_increment_timestamps,
             &self.scratch_pad_cache_type_clears,
             &self.scratch_pad_payload_clears,
             &self.object_and_link_switches,
-            &self.root_timestamp_updates,
+            &self.object_and_link_timestamps,
             &self.unlink_switches,
+            &self.unlink_timestamps,
             &self.reference_count_decrements,
+            &self.reference_count_decrement_timestamps,
         ]
     }
 }

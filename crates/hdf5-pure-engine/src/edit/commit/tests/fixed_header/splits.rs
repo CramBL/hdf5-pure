@@ -18,6 +18,7 @@ use test_util::widths::Widths;
 
 use super::support::{self, FixtureKind};
 use crate::edit::WriteEngine;
+use crate::edit::commit::fixed_header::SwitchStage;
 use crate::edit::object_header::fixed_v2::{AnchorRetention, V2HeaderUpdatePlan};
 use crate::edit::object_header::{self, OhChunk, OhRegion, TimestampUpdate};
 use crate::image::WriteBuffering;
@@ -88,7 +89,9 @@ fn commit_v2_header_update(
     let in_place = prepared.is_in_place();
     engine
         .execute_fixed_header_commit(|phase_one| {
-            Ok(prepared.write_phase_one(phase_one)?.into_switches())
+            Ok(prepared
+                .write_phase_one(phase_one)?
+                .into_switches(SwitchStage::ObjectAndLink))
         })
         .unwrap();
     in_place

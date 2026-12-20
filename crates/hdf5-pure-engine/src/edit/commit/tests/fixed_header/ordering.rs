@@ -16,7 +16,8 @@ use super::support::{
     write_event_indices_overlapping,
 };
 use crate::edit::commit::PublicationState;
-use crate::edit::commit::fixed_header::{FixedHeaderSwitches, LiveWrite};
+use crate::edit::commit::fixed_header::{FixedHeaderSwitches, LiveWrite, SwitchStage};
+use crate::edit::object_header::fixed_v2::V2HeaderUpdateOutput;
 use crate::error::Error;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
@@ -128,12 +129,15 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
     let initial_eof = engine.image.len();
 
     let s3a = FileRange::new(slot.start(), 8).unwrap();
-    let s3b_cache = FileRange::new(slot.start().checked_add(8).unwrap(), 4).unwrap();
-    let s3b_pad = FileRange::new(slot.start().checked_add(16).unwrap(), 16).unwrap();
-    let s3b_switch = FileRange::new(slot.start().checked_add(32).unwrap(), 16).unwrap();
-    let s3b_times = FileRange::new(slot.start().checked_add(48).unwrap(), 8).unwrap();
+    let s3a_times = FileRange::new(slot.start().checked_add(8).unwrap(), 8).unwrap();
+    let s3b_cache = FileRange::new(slot.start().checked_add(16).unwrap(), 4).unwrap();
+    let s3b_pad = FileRange::new(slot.start().checked_add(24).unwrap(), 16).unwrap();
+    let s3b_switch = FileRange::new(slot.start().checked_add(40).unwrap(), 16).unwrap();
+    let s3b_times = FileRange::new(slot.start().checked_add(56).unwrap(), 8).unwrap();
     let s3c = FileRange::new(slot.start().checked_add(64).unwrap(), 16).unwrap();
-    let s3d = FileRange::new(slot.start().checked_add(80).unwrap(), 8).unwrap();
+    let s3c_times = FileRange::new(slot.start().checked_add(80).unwrap(), 8).unwrap();
+    let s3d = FileRange::new(slot.start().checked_add(88).unwrap(), 8).unwrap();
+    let s3d_times = FileRange::new(slot.start().checked_add(96).unwrap(), 8).unwrap();
     let newly_freed = FileRange::new(tail.start(), 128).unwrap();
 
     let mut phase1_range = None;
@@ -150,12 +154,21 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
             )?);
             Ok(FixedHeaderSwitches {
                 reference_count_increments: vec![LiveWrite::new(s3a.start(), vec![0xA1; 8])?],
+                reference_count_increment_timestamps: vec![LiveWrite::new(
+                    s3a_times.start(),
+                    vec![0xA2; 8],
+                )?],
                 scratch_pad_cache_type_clears: vec![LiveWrite::new(s3b_cache.start(), vec![0; 4])?],
                 scratch_pad_payload_clears: vec![LiveWrite::new(s3b_pad.start(), vec![0; 16])?],
                 object_and_link_switches: vec![LiveWrite::new(s3b_switch.start(), vec![0xB2; 16])?],
-                root_timestamp_updates: vec![LiveWrite::new(s3b_times.start(), vec![0xB3; 8])?],
+                object_and_link_timestamps: vec![LiveWrite::new(s3b_times.start(), vec![0xB3; 8])?],
                 unlink_switches: vec![LiveWrite::new(s3c.start(), vec![0xC3; 16])?],
+                unlink_timestamps: vec![LiveWrite::new(s3c_times.start(), vec![0xC4; 8])?],
                 reference_count_decrements: vec![LiveWrite::new(s3d.start(), vec![0xD4; 8])?],
+                reference_count_decrement_timestamps: vec![LiveWrite::new(
+                    s3d_times.start(),
+                    vec![0xD5; 8],
+                )?],
                 freed: vec![(newly_freed, free_class)],
             })
         })
@@ -166,12 +179,15 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
     let phase1_writes = write_event_indices_overlapping(&recording, phase1_range);
     let sb_writes = write_event_indices_overlapping(&recording, sb_range);
     let s3a_writes = write_event_indices_overlapping(&recording, s3a);
+    let s3a_times_writes = write_event_indices_overlapping(&recording, s3a_times);
     let s3b_cache_writes = write_event_indices_overlapping(&recording, s3b_cache);
     let s3b_pad_writes = write_event_indices_overlapping(&recording, s3b_pad);
     let s3b_switch_writes = write_event_indices_overlapping(&recording, s3b_switch);
     let s3b_times_writes = write_event_indices_overlapping(&recording, s3b_times);
     let s3c_writes = write_event_indices_overlapping(&recording, s3c);
+    let s3c_times_writes = write_event_indices_overlapping(&recording, s3c_times);
     let s3d_writes = write_event_indices_overlapping(&recording, s3d);
+    let s3d_times_writes = write_event_indices_overlapping(&recording, s3d_times);
     let syncs = sync_event_indices(&recording, Synchronization::All);
 
     assert_eq!(
@@ -180,12 +196,15 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
         "persistent commit must write superblock once in Phase 2"
     );
     assert_eq!(s3a_writes.len(), 1);
+    assert_eq!(s3a_times_writes.len(), 1);
     assert_eq!(s3b_cache_writes.len(), 1);
     assert_eq!(s3b_pad_writes.len(), 1);
     assert_eq!(s3b_switch_writes.len(), 1);
     assert_eq!(s3b_times_writes.len(), 1);
     assert_eq!(s3c_writes.len(), 1);
+    assert_eq!(s3c_times_writes.len(), 1);
     assert_eq!(s3d_writes.len(), 1);
+    assert_eq!(s3d_times_writes.len(), 1);
 
     let phase1_last = *phase1_writes.last().unwrap();
     let sb_write = sb_writes[0];
@@ -193,23 +212,30 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
         |before: usize, after: usize| syncs.iter().any(|&sync| sync > before && sync < after);
     let has_sync_after = |before: usize| syncs.iter().any(|&sync| sync > before);
 
-    assert!(phase1_last < sb_write);
-    assert!(has_sync_between(phase1_last, sb_write));
-    assert!(sb_write < s3a_writes[0]);
-    assert!(has_sync_between(sb_write, s3a_writes[0]));
-    assert!(s3a_writes[0] < s3b_cache_writes[0]);
-    assert!(has_sync_between(s3a_writes[0], s3b_cache_writes[0]));
-    assert!(s3b_cache_writes[0] < s3b_pad_writes[0]);
-    assert!(has_sync_between(s3b_cache_writes[0], s3b_pad_writes[0]));
-    assert!(s3b_pad_writes[0] < s3b_switch_writes[0]);
-    assert!(has_sync_between(s3b_pad_writes[0], s3b_switch_writes[0]));
-    assert!(s3b_switch_writes[0] < s3b_times_writes[0]);
-    assert!(has_sync_between(s3b_switch_writes[0], s3b_times_writes[0]));
-    assert!(s3b_times_writes[0] < s3c_writes[0]);
-    assert!(has_sync_between(s3b_times_writes[0], s3c_writes[0]));
-    assert!(s3c_writes[0] < s3d_writes[0]);
-    assert!(has_sync_between(s3c_writes[0], s3d_writes[0]));
-    assert!(has_sync_after(s3d_writes[0]));
+    let ordered_events = [
+        phase1_last,
+        sb_write,
+        s3a_writes[0],
+        s3a_times_writes[0],
+        s3b_cache_writes[0],
+        s3b_pad_writes[0],
+        s3b_switch_writes[0],
+        s3b_times_writes[0],
+        s3c_writes[0],
+        s3c_times_writes[0],
+        s3d_writes[0],
+        s3d_times_writes[0],
+    ];
+    for pair in ordered_events.windows(2) {
+        assert!(pair[0] < pair[1], "expected {} < {}", pair[0], pair[1]);
+        assert!(
+            has_sync_between(pair[0], pair[1]),
+            "expected sync barrier between {} and {}",
+            pair[0],
+            pair[1]
+        );
+    }
+    assert!(has_sync_after(s3d_times_writes[0]));
 
     assert!(engine.image.len() > initial_eof);
     assert!(engine.fsm_dirty);
@@ -1000,4 +1026,107 @@ fn lazy_allocation_snapshot_skips_cloning_on_zero_allocation_commit_and_restores
         free_before
     );
     drop(engine);
+}
+
+#[rstest]
+#[case::stage_3a(SwitchStage::ReferenceCountIncrement)]
+#[case::stage_3b(SwitchStage::ObjectAndLink)]
+#[case::stage_3c(SwitchStage::Unlink)]
+#[case::stage_3d(SwitchStage::ReferenceCountDecrement)]
+fn extend_switches_orders_body_write_before_root_timestamp_for_every_stage(
+    #[case] stage: SwitchStage,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stage_timestamp_order.h5");
+    build_fixture(&path, FixtureKind::NonPersistentNone, 256);
+    let slot = dataset_data_range(&path, "slot");
+
+    let mut engine = open_engine(
+        &path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    let pre_range = FileRange::new(slot.start(), 8).unwrap();
+    let body_range = FileRange::new(slot.start().checked_add(16).unwrap(), 16).unwrap();
+    let ts_range = FileRange::new(slot.start().checked_add(48).unwrap(), 16).unwrap();
+    let post_range = FileRange::new(slot.start().checked_add(80).unwrap(), 8).unwrap();
+
+    let mut switches = FixedHeaderSwitches::default();
+    match stage {
+        SwitchStage::ReferenceCountIncrement => {
+            switches
+                .object_and_link_switches
+                .push(LiveWrite::new(post_range.start(), vec![0xB0; 8]).unwrap());
+        }
+        SwitchStage::ObjectAndLink => {
+            switches
+                .reference_count_increments
+                .push(LiveWrite::new(pre_range.start(), vec![0xA0; 8]).unwrap());
+            switches
+                .unlink_switches
+                .push(LiveWrite::new(post_range.start(), vec![0xC0; 8]).unwrap());
+        }
+        SwitchStage::Unlink => {
+            switches
+                .object_and_link_switches
+                .push(LiveWrite::new(pre_range.start(), vec![0xB0; 8]).unwrap());
+            switches
+                .reference_count_decrements
+                .push(LiveWrite::new(post_range.start(), vec![0xD0; 8]).unwrap());
+        }
+        SwitchStage::ReferenceCountDecrement => {
+            switches
+                .unlink_switches
+                .push(LiveWrite::new(pre_range.start(), vec![0xC0; 8]).unwrap());
+        }
+    }
+    V2HeaderUpdateOutput {
+        live_write: Some(LiveWrite::new(body_range.start(), vec![0x11; 16]).unwrap()),
+        root_timestamp_write: Some(LiveWrite::new(ts_range.start(), vec![0x22; 16]).unwrap()),
+        freed: Vec::new(),
+    }
+    .extend_switches(stage, &mut switches);
+
+    disk_log::start();
+    engine.execute_fixed_header_switches(switches).unwrap();
+    let recording = disk_log::finish();
+    drop(engine);
+
+    let body_writes = write_event_indices_overlapping(&recording, body_range);
+    let ts_writes = write_event_indices_overlapping(&recording, ts_range);
+    let syncs = sync_event_indices(&recording, Synchronization::All);
+    assert_eq!(body_writes.len(), 1);
+    assert_eq!(ts_writes.len(), 1);
+    assert!(
+        body_writes[0] < ts_writes[0],
+        "body write must precede root timestamp write for {stage:?}"
+    );
+    assert!(
+        syncs
+            .iter()
+            .any(|&sync| sync > body_writes[0] && sync < ts_writes[0]),
+        "sync barrier must separate body write from root timestamp write for {stage:?}"
+    );
+
+    if stage != SwitchStage::ReferenceCountIncrement {
+        let pre_writes = write_event_indices_overlapping(&recording, pre_range);
+        assert_eq!(pre_writes.len(), 1);
+        assert!(pre_writes[0] < body_writes[0]);
+        assert!(
+            syncs
+                .iter()
+                .any(|&sync| sync > pre_writes[0] && sync < body_writes[0])
+        );
+    }
+    if stage != SwitchStage::ReferenceCountDecrement {
+        let post_writes = write_event_indices_overlapping(&recording, post_range);
+        assert_eq!(post_writes.len(), 1);
+        assert!(ts_writes[0] < post_writes[0]);
+        assert!(
+            syncs
+                .iter()
+                .any(|&sync| sync > ts_writes[0] && sync < post_writes[0])
+        );
+    }
 }

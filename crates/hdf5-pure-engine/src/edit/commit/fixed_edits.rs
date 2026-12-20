@@ -18,7 +18,7 @@ use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_space::__private::{AllocationClass, FreeClass, PageType};
 
-use super::fixed_header::{FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite};
+use super::fixed_header::{FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite, SwitchStage};
 use super::plan::{InvalidatedAddresses, OverwriteId, OverwritePayloads};
 use crate::chunked_write::ChunkedLayout;
 use crate::dataset_request::ValueOverwrite;
@@ -554,7 +554,7 @@ impl WriteEngine {
                         }
                         prepared
                             .write_phase_one(phase_one)?
-                            .extend_switches(&mut switches);
+                            .extend_switches(SwitchStage::ObjectAndLink, &mut switches);
                         switches.freed.extend(old_dense_spans);
                     }
                     PlannedObjectUpdate::NeedsPlacement(update) => {
@@ -764,7 +764,7 @@ impl WriteEngine {
                         };
                         prepared
                             .write_phase_one(phase_one)?
-                            .extend_switches(&mut switches);
+                            .extend_switches(SwitchStage::ObjectAndLink, &mut switches);
                         switches.freed.extend(old_dense_spans);
                     }
                 }
