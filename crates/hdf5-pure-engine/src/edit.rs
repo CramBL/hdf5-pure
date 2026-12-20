@@ -2588,11 +2588,19 @@ impl WriteEngine {
     /// [`FormatError::OffsetOverflow`] if its physical range exceeds [`u64::MAX`].
     /// Returns padding errors from [`Self::pad_zeros_to`].
     fn pad_page_extent(&mut self, extent: FreeExtent) -> Result<(), Error> {
+        self.pad_extent_at_image_end(extent, "PAGE")
+    }
+
+    fn pad_eof_gap(&mut self, extent: FreeExtent) -> Result<(), Error> {
+        self.pad_extent_at_image_end(extent, "alignment")
+    }
+
+    fn pad_extent_at_image_end(&mut self, extent: FreeExtent, label: &str) -> Result<(), Error> {
         let start = self.context.address_map().to_physical(extent.start())?;
         if self.image.len() != start.get() {
-            return Err(FormatError::Internal(
-                "planned PAGE padding does not begin at the image end".into(),
-            )
+            return Err(FormatError::Internal(format!(
+                "planned {label} padding does not begin at the image end"
+            ))
             .into());
         }
         let range = FileRange::new(start, extent.len().get())?;

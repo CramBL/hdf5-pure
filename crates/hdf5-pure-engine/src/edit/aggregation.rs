@@ -6,7 +6,6 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::Narrow;
@@ -15,6 +14,7 @@ use hdf5_pure_space::__private::AggregationError;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ClassicAggregators;
 use hdf5_pure_space::__private::Extent;
+use hdf5_pure_space::__private::ReservationRequest;
 use hdf5_pure_space::__private::ReturnedExtents;
 use hdf5_pure_space::__private::SessionSpace;
 
@@ -74,9 +74,9 @@ impl AggregateSpace {
         }
     }
 
-    /// Reserves an allocation for `class` and resolves its physical positions.
+    /// Reserves an allocation for `request` and resolves its physical positions.
     ///
-    /// Calls `release` with the stored EOA and complete abandoned spare, marking manager state dirty
+    /// Calls `release` with the stored EOA and each released extent, marking manager state dirty
     /// if the callback returns `true`. The caller applies threshold admission in that callback and
     /// writes the reservation through [`place`](Self::place). Checks the complete aggregate
     /// capacity through its EOA against `offsets` before calling `release`. On error, aggregate
@@ -90,23 +90,22 @@ impl AggregateSpace {
         &mut self,
         offsets: OffsetWidth,
         addresses: AddressMap,
-        size: NonZeroByteLength,
-        class: AllocationClass,
+        request: ReservationRequest,
         mut release: impl FnMut(RelativeAddress, Extent) -> bool,
     ) -> Result<Placement, Error> {
-        let len = size.get();
+        let len = request.size().get();
         let mut next = *self;
-        let allocation =
-            next.policy
-                .allocate(next.eoa, size, class)
-                .map_err(|error| match error {
-                    AggregationError::OffsetOverflow { offset, length } => {
-                        FormatError::OffsetOverflow { offset, length }
-                    }
-                    AggregationError::EndOfAllocationTooSmall { .. } => {
-                        FormatError::Internal("aggregate reservation exceeds the editor EOA".into())
-                    }
-                })?;
+        let allocation = next
+            .policy
+            .allocate_request(next.eoa, request)
+            .map_err(|error| match error {
+                AggregationError::OffsetOverflow { offset, length } => {
+                    FormatError::OffsetOverflow { offset, length }
+                }
+                AggregationError::EndOfAllocationTooSmall { .. } => {
+                    FormatError::Internal("aggregate reservation exceeds the editor EOA".into())
+                }
+            })?;
         next.eoa = allocation.end_of_allocation();
         let start = addresses.to_physical(allocation.extent().start())?;
         let physical_end = addresses.to_physical(next.eoa)?.get();
@@ -116,16 +115,16 @@ impl AggregateSpace {
             FileRange::new(start, physical_end - start.get())?,
         )?;
         let placement = Placement::Aggregated {
-            addr: addresses.to_physical(allocation.extent().start())?.get(),
+            addr: start.get(),
             len,
             end: physical_end,
         };
         // H5MF__aggr_alloc in H5MFaggr.c, HDF5 2.2.0, returns abandoned spare through
         // H5MF_xfree, whose threshold applies to newly tracked free sections.
-        if let Some(released) = allocation.released()
-            && release(next.eoa, released)
-        {
-            next.manager_dirty = true;
+        for released in allocation.released_extents() {
+            if release(next.eoa, released) {
+                next.manager_dirty = true;
+            }
         }
         *self = next;
         Ok(placement)

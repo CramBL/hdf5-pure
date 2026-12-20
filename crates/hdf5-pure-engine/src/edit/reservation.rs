@@ -9,7 +9,7 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::{FileSpacePageSize, PhysicalAddress};
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_space::__private::{
-    Extent, PageTransition, PageType, ReservationBatch, ReservationPlacement, ReservationRequest,
+    EofPlacement, PageTransition, PageType, ReservationBatch, ReservationRequest,
     ReusableReservation,
 };
 
@@ -150,14 +150,9 @@ impl<'a> ReservationPlan<'a> {
         let PlannedReservation {
             placement: _,
             block,
-            transition,
+            eof,
         } = reservation;
-        let result = Self::prepare_transition(
-            engine,
-            block.request().reservation().page_type(),
-            *transition,
-        )
-        .and_then(|()| {
+        let result = Self::prepare_transition(engine, *eof).and_then(|()| {
             let mut writer = ReservedEncoding {
                 cursor: block.encoding().start().get(),
                 engine,
@@ -248,22 +243,27 @@ impl<'a> ReservationPlan<'a> {
             .first()
             .ok_or_else(|| FormatError::Internal("scalar reservation is absent".into()))?;
         let placement = reservation.placement;
-        let transition = reservation.transition;
-        let page_type = reservation.request().page_type();
-        Self::prepare_transition(self.engine, page_type, transition)?;
+        let eof = reservation.eof;
+        Self::prepare_transition(self.engine, eof)?;
         Ok(placement)
     }
 
     fn prepare_transition(
         engine: &mut WriteEngine,
-        page_type: PageType,
-        transition: Option<PageTransition>,
+        eof: Option<EofPlacement>,
     ) -> Result<(), Error> {
-        if let Some(transition) = transition {
-            if let PageTransition::Pad { extent, .. } = transition {
-                engine.pad_page_extent(extent)?;
-            }
-            engine.space.record_transition(page_type, transition);
+        let Some(eof) = eof else {
+            return Ok(());
+        };
+        if let Some(PageTransition::Pad { extent, .. }) = eof.transition() {
+            engine.pad_page_extent(extent)?;
+        }
+        if let Some(gap) = eof.alignment_gap() {
+            engine.pad_eof_gap(gap)?;
+        }
+        engine.space.record_eof_placement(eof);
+        if eof.alignment_gap().is_some() && engine.space.is_enabled() && !engine.space.is_paged() {
+            engine.fsm_dirty = true;
         }
         Ok(())
     }
@@ -344,8 +344,7 @@ impl<'a> ReservationPlan<'a> {
             let placement = aggregation.reserve_with(
                 page.offsets,
                 page.addresses,
-                request.size(),
-                request.class(),
+                request,
                 |eoa, extent| batch.release_aggregate(eoa, extent),
             )?;
             let range = FileRange::new(PhysicalAddress::new(placement.address()), placement.len())?;
@@ -357,17 +356,17 @@ impl<'a> ReservationPlan<'a> {
                     request.place_after(page.addresses.to_stored(range.start())?, None)?,
                     block_request,
                 )?,
-                transition: None,
+                eof: None,
             });
         }
-        let (range, placement, transition) = page.reserve(request)?;
+        let (range, eof) = page.reserve(request)?;
         Ok(PlannedReservation {
             placement: Placement::Appended {
                 addr: range.start().get(),
                 len: range.length(),
             },
-            block: PlannedBlock::placed(page.addresses, placement, block_request)?,
-            transition,
+            block: PlannedBlock::placed(page.addresses, eof.placement(), block_request)?,
+            eof: Some(eof),
         })
     }
 
@@ -394,16 +393,16 @@ impl<'a> ReservationPlan<'a> {
                 len: block.allocation().length(),
             },
             block,
-            transition: None,
+            eof: None,
         })
     }
 }
 
-/// A complete physical allocation, its request, and any preceding PAGE transition.
+/// A complete physical allocation, its request, and any end-of-file placement details.
 pub(super) struct PlannedReservation {
     placement: Placement,
     block: PlannedBlock,
-    transition: Option<PageTransition>,
+    eof: Option<EofPlacement>,
 }
 
 impl PlannedReservation {
@@ -411,9 +410,11 @@ impl PlannedReservation {
         self.block.allocation()
     }
 
+    #[cfg(test)]
     pub(super) fn request(&self) -> ReservationRequest {
         self.block.request().reservation()
     }
+
     /// Returns the allocation request, encoded length, and address dependency.
     pub(super) fn block_request(&self) -> BlockRequest {
         self.block.request()
@@ -461,7 +462,7 @@ impl ReservedEncoding<'_> {
         let PlannedReservation {
             placement,
             block,
-            transition: _,
+            eof: _,
         } = *reservation;
         let encoding = block.encoding();
         let length = bytes.len() as u64;
@@ -521,7 +522,7 @@ impl ReservedEncoding<'_> {
         let PlannedReservation {
             placement,
             block,
-            transition: _,
+            eof: _,
         } = reservation;
         let encoding = block.encoding();
         if cursor != encoding.end().get() {
@@ -590,11 +591,11 @@ struct AppendCursor {
 }
 
 impl AppendCursor {
-    /// Advances EOA past a complete allocation and any PAGE alignment gap.
+    /// Advances EOA past a complete allocation and any alignment gap.
     ///
-    /// Applies [`ReservationRequest::for_block`] geometry to block requests before resolving the
-    /// physical range. Checks the full reserved capacity, including any bytes beyond the encoded
-    /// content, against the address width. Preserves the cursor and tail page type on error.
+    /// Applies [`ReservationRequest::place_at_eof`] before resolving the physical range. Checks the
+    /// full reserved capacity, including any bytes beyond the encoded content, against the address
+    /// width. Preserves the cursor and tail page type on error.
     ///
     /// # Errors
     ///
@@ -605,7 +606,7 @@ impl AppendCursor {
     fn reserve(
         &mut self,
         request: ReservationRequest,
-    ) -> Result<(FileRange, ReservationPlacement, Option<PageTransition>), FormatError> {
+    ) -> Result<(FileRange, EofPlacement), FormatError> {
         let Self {
             offsets,
             addresses,
@@ -614,43 +615,21 @@ impl AppendCursor {
             tail_type,
             fresh_boundary,
         } = self;
-        let start = if let Some(page_size) = *page_size
-            && cursor.get() % page_size.get() != 0
-            && *tail_type != Some(request.page_type())
-        {
-            cursor.checked_add(page_size.get() - cursor.get() % page_size.get())?
-        } else {
-            *cursor
-        };
-        let placement = request.place_after(start, *page_size)?;
-        let start = placement.extent().start();
-        let transition = page_size.map(|_| match Extent::between(*cursor, start) {
-            Some(extent) => PageTransition::Pad {
-                extent,
-                track_as: *tail_type,
-            },
-            None => PageTransition::Unchanged,
-        });
+        let eof = request.place_at_eof(*cursor, *page_size, *tail_type)?;
+        let start = eof.extent().start();
         if fresh_boundary.is_some_and(|boundary| start < boundary) {
             return Err(FormatError::Internal(
                 "PAGE allocation precedes its fresh-page boundary".into(),
             ));
         }
-        let end = placement.extent().end();
+        let end = eof.extent().end();
         let range = FileRange::new(addresses.to_physical(start)?, request.size().get())?;
-        super::context::require_range(
-            *offsets,
-            *addresses,
-            FileRange::new(
-                addresses.to_physical(start)?,
-                placement.extent().len().get(),
-            )?,
-        )?;
+        super::context::require_range(*offsets, *addresses, range)?;
         *cursor = end;
         if page_size.is_some() {
             *tail_type = Some(request.page_type());
         }
-        Ok((range, placement, transition))
+        Ok((range, eof))
     }
 }
 
