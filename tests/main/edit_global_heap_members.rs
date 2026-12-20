@@ -100,6 +100,8 @@ fn grouped_attribute_removals_preserve_member_records_and_parent_capacity(
         fixture.object(&format!("keep_{index}"), messages);
         parents.push((parent, String::from_utf8(payload).unwrap()));
     }
+    let marker = Form::CompactDataset.messages(&mut fixture, &Datatype::u8(), &[0]);
+    fixture.object("legacy_marker", marker);
     fixture.write(&path);
     let file = File::open_rw_with_options(
         &path,
@@ -113,7 +115,7 @@ fn grouped_attribute_removals_preserve_member_records_and_parent_capacity(
         dataset.remove_attr("first").unwrap();
         dataset.remove_attr("second").unwrap();
     }
-    file.root().create_group("legacy_trigger").unwrap();
+    file.root().delete("legacy_marker").unwrap();
     file.commit().unwrap();
     file.close().unwrap();
     for (parent, _) in &parents {
@@ -192,19 +194,23 @@ fn public_edit_variants_remove_only_obsolete_members(#[case] edit: Edit) {
         &global_heap_fixture::reference(4, parent.address, 91),
     );
     fixture.object("keep", messages);
+    if !matches!(edit, Edit::DeleteDataset) {
+        let marker = Form::CompactDataset.messages(&mut fixture, &Datatype::u8(), &[0]);
+        fixture.object("legacy_marker", marker);
+    }
     fixture.write(&path);
     let file = File::open_rw(&path).unwrap();
     match edit {
         Edit::RemoveAttribute => {
             file.dataset("value").unwrap().remove_attr("a").unwrap();
-            file.root().create_group("legacy_trigger").unwrap();
+            file.root().delete("legacy_marker").unwrap();
         }
         Edit::ReplaceAttribute => {
             file.dataset("value")
                 .unwrap()
                 .set_attr("a", AttrValue::I64(9))
                 .unwrap();
-            file.root().create_group("legacy_trigger").unwrap();
+            file.root().delete("legacy_marker").unwrap();
         }
         Edit::OverwriteDataset => {
             file.dataset("value")
@@ -213,7 +219,7 @@ fn public_edit_variants_remove_only_obsolete_members(#[case] edit: Edit) {
                     dataset.with_vlen_strings(&["after"]);
                 })
                 .unwrap();
-            file.root().create_group("legacy_trigger").unwrap();
+            file.root().delete("legacy_marker").unwrap();
         }
         Edit::DeleteDataset => file.root().delete("value").unwrap(),
     }
@@ -334,7 +340,7 @@ fn whole_parent_reuse_preserves_compacted_and_untouched_neighbors(
     }
     owner.remove_attr("partial").unwrap();
     drop(owner);
-    file.root().create_group("legacy_trigger").unwrap();
+    file.root().delete("legacy_marker").unwrap();
     file.commit().unwrap();
     let free = file.reusable_free_sections().unwrap();
     for range in &fixture.retired {
@@ -452,6 +458,8 @@ impl ReclamationFixture {
             );
             fixture.object(name, messages);
         }
+        let marker = Form::CompactDataset.messages(&mut fixture, &Datatype::u8(), &[0]);
+        fixture.object("legacy_marker", marker);
         fixture.write(path);
         Self {
             retired,

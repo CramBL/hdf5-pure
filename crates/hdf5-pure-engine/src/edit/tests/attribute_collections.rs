@@ -114,6 +114,8 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
     builder
         .create_dataset("guard")
         .with_data::<u8>(&vec![0x5a; 8_192]);
+    let legacy = builder.create_group("legacy_marker");
+    builder.add_group(legacy.finish());
     builder.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
@@ -139,7 +141,7 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
     let proposed = engine.context.propose(invalid).unwrap();
     engine.context.adopt(proposed).unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("legacy_trigger"))
+        .delete(&ObjectPathBuf::parse("legacy_marker"))
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))
@@ -172,7 +174,7 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
     let proposed = engine.context.propose(restored).unwrap();
     engine.context.adopt(proposed).unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("legacy_trigger"))
+        .delete(&ObjectPathBuf::parse("legacy_marker"))
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))
@@ -210,6 +212,8 @@ fn failed_attribute_io_preserves_original_allocations(
     builder
         .create_dataset("guard")
         .with_data::<u8>(&vec![0x5a; 8_192]);
+    let legacy = builder.create_group("legacy_marker");
+    builder.add_group(legacy.finish());
     builder.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
             .with_persistence(persistent)
@@ -236,7 +240,10 @@ fn failed_attribute_io_preserves_original_allocations(
         )
         .unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("legacy_trigger"))
+        .copy(
+            &ObjectPathBuf::parse("guard"),
+            &ObjectPathBuf::parse("legacy_trigger"),
+        )
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))
@@ -288,7 +295,10 @@ fn failed_attribute_io_preserves_original_allocations(
         assert_eq!(std::fs::read(&path).unwrap(), issued);
     } else {
         engine
-            .create_group(&ObjectPathBuf::parse("legacy_trigger"))
+            .copy(
+                &ObjectPathBuf::parse("guard"),
+                &ObjectPathBuf::parse("legacy_trigger"),
+            )
             .unwrap();
         engine
             .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))

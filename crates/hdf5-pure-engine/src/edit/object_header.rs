@@ -11,6 +11,7 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::COMPACT_DATA_OFFSET;
 use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LAYOUT_CLASS_COMPACT;
 use hdf5_pure_format::__private::LayoutVersion;
@@ -21,6 +22,7 @@ use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
+use hdf5_pure_format::__private::ObjectHeaderAnchor;
 use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderRootChunk;
@@ -42,10 +44,6 @@ use crate::file_space_info::FileSpaceInfo;
 use crate::source::Source;
 
 pub(in crate::edit) mod fixed_v2;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "called by unit tests in this crate")
-)]
 pub(in crate::edit) mod fixed_v2_counts;
 pub(in crate::edit) mod in_place;
 pub(super) mod reference_count;
@@ -66,6 +64,20 @@ impl WriteEngine {
         let size = NonZeroByteLength::new(bytes.len() as u64)
             .ok_or_else(|| FormatError::Internal("an object header is empty".into()))?;
         let request = ReservationRequest::new(size, AllocationClass::Metadata).for_block();
+        let placement = self.reserve_request(request)?;
+        self.place(placement, bytes)
+            .map(PhysicalAddress::new)
+            .map(ObjectId::new)
+    }
+
+    pub(super) fn place_sector_aligned_object_header(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<ObjectId, Error> {
+        let size = NonZeroByteLength::new(bytes.len() as u64)
+            .ok_or_else(|| FormatError::Internal("an object header is empty".into()))?;
+        let request = ReservationRequest::new(size, AllocationClass::Metadata)
+            .within_physical_sector(self.context.superblock().base_address());
         let placement = self.reserve_request(request)?;
         self.place(placement, bytes)
             .map(PhysicalAddress::new)
@@ -504,6 +516,7 @@ pub(in crate::edit) enum OhChunkKind {
 }
 
 /// A bounded version 2 header chunk and its full on-disk extent.
+#[derive(Clone)]
 pub struct OhChunk {
     /// The complete physical range, including the trailing checksum.
     pub span: FileRange,
@@ -1079,6 +1092,40 @@ pub(super) fn modernize_shared_reference(
 /// errors from [`super::attributes::ensure_attribute_info`].
 pub(crate) fn build_v2_object_header(region: &OhRegion) -> Result<Vec<u8>, Error> {
     Ok(build_v2_object_header_verbatim(&normalized_header(region)?))
+}
+
+pub(super) fn build_v2_object_header_anchor_sized(
+    region: &OhRegion,
+    timestamp_update: TimestampUpdate,
+) -> Result<Vec<u8>, Error> {
+    let normalized = normalized_header(region)?;
+    let prefix = timestamp_update.update_prefix(normalized.props());
+    let encoded = prefix.encode_header(&normalized);
+    Ok(pad_v2_header_to_anchor_min(encoded, normalized.widths())?)
+}
+
+pub(super) fn pad_v2_header_to_anchor_min(
+    bytes: Vec<u8>,
+    widths: FormatWidths,
+) -> Result<Vec<u8>, FormatError> {
+    let (root, consumed) = ObjectHeaderRootChunk::parse_prefix(&bytes)?;
+    if consumed != bytes.len() {
+        return Err(FormatError::TrailingMetadataBytes {
+            consumed,
+            frame_len: bytes.len(),
+        });
+    }
+    let prefix = root.prefix().prefix();
+    let min_len = ObjectHeaderAnchor::minimum_chunk_len(prefix, widths, 0)?;
+    if bytes.len() >= min_len {
+        return Ok(bytes);
+    }
+    let geometry =
+        ObjectHeaderAllocationGeometry::new(prefix, widths, root.frame().records_region())?;
+    let encoding = geometry.root_chunk_encoding(min_len.to_u64())?;
+    let mut padded = vec![0u8; encoding.encoded_len()];
+    encoding.encode_into(&mut padded)?;
+    Ok(padded)
 }
 
 /// Returns a copy with compact Attribute Info metadata present where required.

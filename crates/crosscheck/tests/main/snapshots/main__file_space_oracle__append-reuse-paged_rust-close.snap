@@ -29,16 +29,18 @@ free-space sections (stored addresses, byte lengths)
   -----  -----------------  ----------------  ---------------  --------------  -----
       0         0x00000030        0x0000003a       0x00000030      0x0000003a  yes
       1         0x000000f9        0x0000004e       0x000000f9      0x0000004e  yes
-      2         0x00000784        0x0000387c       0x00000784      0x0000387c  yes
-      3         0x0000401c        0x00003fe4       0x0000401c      0x00003fe4  yes
-      4         0x00008000        0x00004000       0x00008000      0x00004000  yes
+      2         0x000004b8        0x000000a7       0x000004b8      0x000000a7  yes
+      3         0x000005ca        0x0000027b       0x000005ca      0x0000027b  yes
+      4         0x00000aae        0x00003552       0x00000aae      0x00003552  yes
+      5         0x0000401c        0x00003fe4       0x0000401c      0x00003fe4  yes
+      6         0x00008000        0x00004000       0x00008000      0x00004000  yes
 
 free-space totals
   measurement               hdf5-pure  libhdf5
   ------------------------  ---------  -------
-  section count                     5        5
-  section bytes                47,336   47,336
-  H5Fget_freespace                  -   47,336
+  section count                     7        7
+  section bytes                47,328   47,328
+  H5Fget_freespace                  -   47,328
   reported - section bytes          -        0
 
 comparison

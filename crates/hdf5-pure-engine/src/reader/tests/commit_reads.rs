@@ -157,20 +157,18 @@ fn repeated_public_commits_read_untouched_headers_only_when_needed(#[case] refer
         file.commit().unwrap();
         let requested = mem::take(&mut *reads.lock().unwrap());
         for header in headers {
-            assert_eq!(
-                requested.iter().any(|read| read.overlaps(header)),
-                references || index == 0,
+            assert!(
+                requested.iter().all(|read| !read.overlaps(header)),
                 "commit {index} and header {header:?}: {requested:?}"
             );
         }
-        assert_eq!(
-            requested.iter().any(|read| read.overlaps(payload)),
-            references,
+        assert!(
+            requested.iter().all(|read| !read.overlaps(payload)),
             "commit {index} and payload {payload:?}: {requested:?}"
         );
         assert!(!file.has_staged_edits());
         let published = file.root().header_address().unwrap();
-        assert_ne!(published, root);
+        assert_eq!(published, root);
         root = published;
     }
     file.close().unwrap();
@@ -256,6 +254,8 @@ fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
         &global_heap_fixture::reference(4, address, 7),
     ));
     fixture.object("large", messages);
+    let marker = Form::CompactDataset.messages(&mut fixture, &Datatype::u8(), &[0]);
+    fixture.object("legacy_marker", marker);
     fixture.write(&path);
     let read_capacity = 1_024;
     let reads = Arc::new(Mutex::new(Vec::with_capacity(read_capacity)));
@@ -266,7 +266,7 @@ fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
     assert_eq!(numbers.length(), u64::try_from(numeric.len()).unwrap());
     let mut large = file.dataset("large").unwrap();
     large.remove_attr("a").unwrap();
-    file.root().create_group("legacy_trigger").unwrap();
+    file.root().delete("legacy_marker").unwrap();
     reads.lock().unwrap().clear();
 
     let commit = || file.commit().unwrap();
@@ -390,6 +390,8 @@ fn descriptor_overwrite_observes_new_heap_members(#[case] overwrite: DescriptorO
         &global_heap_fixture::reference(8, parent, 7),
     ));
     fixture.object("keeper", messages);
+    let marker = Form::CompactDataset.messages(&mut fixture, &Datatype::u8(), &[0]);
+    fixture.object("legacy_marker", marker);
     fixture.write(&path);
 
     let reads = Arc::new(Mutex::new(Vec::new()));
@@ -413,7 +415,7 @@ fn descriptor_overwrite_observes_new_heap_members(#[case] overwrite: DescriptorO
             builder.with_raw_data(datatype.clone(), after.clone(), count as u64);
         })
         .unwrap();
-    file.root().create_group("legacy_trigger").unwrap();
+    file.root().delete("legacy_marker").unwrap();
     reads.lock().unwrap().clear();
     file.commit().unwrap();
 
@@ -498,6 +500,8 @@ fn heap_compaction_leaves_large_stationary_payloads_unread() {
         &global_heap_fixture::reference(4, address, 7),
     ));
     fixture.object("large", messages);
+    let marker = Form::CompactDataset.messages(&mut fixture, &Datatype::u8(), &[0]);
+    fixture.object("legacy_marker", marker);
     fixture.write(&path);
 
     // Eight-byte lengths give this collection and its records 16-byte headers.
@@ -515,7 +519,7 @@ fn heap_compaction_leaves_large_stationary_payloads_unread() {
     let forbidden = [member_payload, numbers];
 
     file.dataset("large").unwrap().remove_attr("a").unwrap();
-    file.root().create_group("legacy_trigger").unwrap();
+    file.root().delete("legacy_marker").unwrap();
     drop(mem::take(&mut *reads.lock().unwrap()));
     let commit = || file.commit().unwrap();
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]

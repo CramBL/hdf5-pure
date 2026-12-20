@@ -642,6 +642,8 @@ fn on_close_explicit_sync_drains_deferred_frees_for_reuse_under_power_loss(#[cas
     let epoch0_len = epoch0_base.len();
     let epoch1_base = trace.epoch_durable_base(1).unwrap();
     let epoch1_header = epoch1_base[..SUPERBLOCK_V2_SIZE].to_vec();
+    let epoch1_root_range = root_chunk_range(&epoch1_base);
+    let epoch1_root = epoch1_base[epoch1_root_range.clone()].to_vec();
     let epoch1_len = epoch1_base.len();
 
     let mut checked_epoch0 = 0usize;
@@ -670,7 +672,9 @@ fn on_close_explicit_sync_drains_deferred_frees_for_reuse_under_power_loss(#[cas
                 require_dataset_i32(&file, "ceiling", &ceiling)?;
             }
             1 => {
-                if state.bytes().get(..SUPERBLOCK_V2_SIZE) != Some(epoch1_header.as_slice()) {
+                if state.bytes().get(..SUPERBLOCK_V2_SIZE) != Some(epoch1_header.as_slice())
+                    || state.bytes().get(epoch1_root_range.clone()) != Some(epoch1_root.as_slice())
+                {
                     return Ok(());
                 }
                 checked_epoch1 += 1;
@@ -781,6 +785,8 @@ fn on_close_auto_sync_threshold_drains_deferred_frees_across_power_loss() {
     let epoch0_len = epoch0_base.len();
     let epoch1_base = trace.epoch_durable_base(1).unwrap();
     let epoch1_header = epoch1_base[..SUPERBLOCK_V2_SIZE].to_vec();
+    let epoch1_root_range = root_chunk_range(&epoch1_base);
+    let epoch1_root = epoch1_base[epoch1_root_range.clone()].to_vec();
     let epoch1_len = epoch1_base.len();
 
     let config = PowerLossConfig::default()
@@ -830,7 +836,9 @@ fn on_close_auto_sync_threshold_drains_deferred_frees_across_power_loss() {
                 }
             }
             1 => {
-                if state.bytes().get(..SUPERBLOCK_V2_SIZE) != Some(epoch1_header.as_slice()) {
+                if state.bytes().get(..SUPERBLOCK_V2_SIZE) != Some(epoch1_header.as_slice())
+                    || state.bytes().get(epoch1_root_range.clone()) != Some(epoch1_root.as_slice())
+                {
                     return Ok(());
                 }
                 checked_epoch1 += 1;
@@ -923,6 +931,8 @@ fn on_close_teardown_truncates_safely_across_power_loss(
 
     let base = std::fs::read(&path).unwrap();
     let base_header = base[..SUPERBLOCK_V2_SIZE].to_vec();
+    let base_root_range = root_chunk_range(&base);
+    let base_root = base[base_root_range.clone()].to_vec();
     let base_len = base.len();
     let peak_len;
 
@@ -996,7 +1006,9 @@ fn on_close_teardown_truncates_safely_across_power_loss(
     let mut checked_teardown = 0usize;
     let report = trace.check_states(&PowerLossConfig::default(), |state| {
         if state.epoch().index() == 0 {
-            if state.bytes().get(..SUPERBLOCK_V2_SIZE) != Some(base_header.as_slice()) {
+            if state.bytes().get(..SUPERBLOCK_V2_SIZE) != Some(base_header.as_slice())
+                || state.bytes().get(base_root_range.clone()) != Some(base_root.as_slice())
+            {
                 return Ok(());
             }
             checked_epoch0 += 1;
@@ -1149,6 +1161,18 @@ fn always_policy_close_incurs_no_extra_sync(#[case] settings: FileSpaceSettings)
         close_syncs, 1,
         "SyncPolicy::Always close() must run only its single closing force_sync()"
     );
+}
+
+fn root_chunk_range(image: &[u8]) -> std::ops::Range<usize> {
+    let file = File::from_bytes(image.to_vec()).unwrap();
+    let root_start = usize::try_from(
+        file.superblock().base_address().get() + file.superblock().root_group_address().get(),
+    )
+    .unwrap();
+    let (_, len) =
+        hdf5_pure_format::__private::ObjectHeaderRootChunk::parse_prefix(&image[root_start..])
+            .unwrap();
+    root_start..root_start + len
 }
 
 fn contiguous_range(file: &File, path: &str) -> std::ops::Range<u64> {

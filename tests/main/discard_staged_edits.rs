@@ -13,6 +13,7 @@ use test_util_hdf5::assertion;
         let mut values = file.dataset("values").unwrap();
         values.write(&[4.0, 5.0, 6.0]).unwrap();
         values.set_attr("updated_at", AttrValue::I64(1)).unwrap();
+        file.copy("values", "copied").unwrap();
     },
     |error| assertion::edit_unsupported(
         error,
@@ -24,6 +25,7 @@ use test_util_hdf5::assertion;
         let mut values = file.dataset("values").unwrap();
         values.write(&[4.0, 5.0, 6.0]).unwrap();
         values.write(&[7.0, 8.0, 9.0]).unwrap();
+        file.copy("values", "copied").unwrap();
     },
     |error| assertion::edit_unsupported(
         error,

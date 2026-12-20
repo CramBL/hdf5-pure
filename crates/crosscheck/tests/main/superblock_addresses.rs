@@ -65,7 +65,11 @@ fn libhdf5_superblock_retains_stored_addresses_across_open_and_edit(
         );
     }
     let edited = std::fs::read(&path).unwrap();
-    assert_ne!(superblock::root_header_address(&edited, 512), root_before);
+    if version == superblock::VERSION_2 {
+        assert_eq!(superblock::root_header_address(&edited, 512), root_before);
+    } else {
+        assert_ne!(superblock::root_header_address(&edited, 512), root_before);
+    }
     assert_eq!(&edited[..512], &original[..512]);
     assert_reader(&File::open(&path).unwrap(), &edited);
     let file = libhdf5::File::open(&path).unwrap();

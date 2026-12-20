@@ -19,11 +19,11 @@ Confirmed session state
   Phase                  File bytes  Reusable bytes  Reusable extents
   ---------------------  ----------  --------------  ----------------
   native fixture             16,388           1,072                 2
-  four replacements          67,984          32,685                 6
-  six and reopen             68,710          33,429                 5
-  twelve replacements        68,105          32,824                 5
-  removed                    17,840           6,589                 6
-  restored after reopen      41,888           6,607                 5
+  four replacements          76,496          41,138                 5
+  six and reopen             78,112          42,754                 6
+  twelve replacements        68,345          32,987                 6
+  removed                    17,984           6,638                 8
+  restored after reopen      42,032           6,674                 6
 
 checkpoint
   measurement  value
@@ -43,25 +43,26 @@ file-space properties
 file sizes (absolute bytes)
   Metric                    bytes
   -----------------------  ------
-  hdf5-pure stored EOF     41,888
-  libhdf5 H5Fget_filesize  41,888
-  physical file            41,888
+  hdf5-pure stored EOF     42,032
+  libhdf5 H5Fget_filesize  42,032
+  physical file            42,032
 
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match
   -----  -----------------  ----------------  ---------------  --------------  -----
-      0         0x000003f2        0x0000024b       0x000003f2      0x0000024b  yes
-      1         0x00000749        0x00000027       0x00000749      0x00000027  yes
-      2         0x00000797        0x00000069       0x00000797      0x00000069  yes
-      3         0x00000ebc        0x00001148       0x00000ebc      0x00001148  yes
-      4         0x00004004        0x000005ac       0x00004004      0x000005ac  yes
+      0         0x000001e9        0x00000027       0x000001e9      0x00000027  yes
+      1         0x0000042b        0x00000212       0x0000042b      0x00000212  yes
+      2         0x00000770        0x0000004f       0x00000770      0x0000004f  yes
+      3         0x000007fa        0x00000006       0x000007fa      0x00000006  yes
+      4         0x00000ebc        0x00001148       0x00000ebc      0x00001148  yes
+      5         0x00004004        0x0000063c       0x00004004      0x0000063c  yes
 
 free-space totals
   measurement               hdf5-pure  libhdf5
   ------------------------  ---------  -------
-  section count                     5        5
-  section bytes                 6,607    6,607
-  H5Fget_freespace                  -    6,607
+  section count                     6        6
+  section bytes                 6,674    6,674
+  H5Fget_freespace                  -    6,674
   reported - section bytes          -        0
 
 comparison

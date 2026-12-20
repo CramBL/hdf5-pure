@@ -225,9 +225,15 @@ impl Checkpoint {
 
 fn stage_guard_rewrite(file: &File) {
     if file.group("legacy_trigger").is_ok() {
+        if file.dataset("legacy_trigger_copy").is_ok() {
+            file.root().delete("legacy_trigger_copy").unwrap();
+        }
         file.root().delete("legacy_trigger").unwrap();
+    } else {
+        file.copy("guard", "legacy_trigger_copy").unwrap();
     }
     file.root().create_group("legacy_trigger").unwrap();
+    file.root().create_group("legacy_trigger/child").unwrap();
 }
 
 fn access_properties() -> FileAccessProperties {

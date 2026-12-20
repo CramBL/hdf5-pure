@@ -48,15 +48,7 @@ pub(in crate::edit) enum AnchorRetention {
 pub(in crate::edit) enum V2HeaderUpdatePlan {
     Ready(PreparedV2HeaderUpdate),
     UndersizedFirstBlock {
-        #[cfg_attr(
-            not(test),
-            expect(dead_code, reason = "inspected by unit tests in this crate")
-        )]
         span: FileRange,
-        #[cfg_attr(
-            not(test),
-            expect(dead_code, reason = "inspected by unit tests in this crate")
-        )]
         minimum_anchor_len: u64,
     },
 }
@@ -184,10 +176,6 @@ impl PreparedV2HeaderUpdate {
         }
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by unit tests in this crate")
-    )]
     pub(in crate::edit) fn write_phase_one_with_chunks(
         self,
         phase_one: &mut FixedHeaderPhaseOne<'_>,
@@ -226,10 +214,6 @@ impl PreparedV2HeaderUpdate {
         }
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by unit tests in this crate")
-    )]
     pub(in crate::edit) fn advance_in_place_chunks(
         &self,
         existing_chunks: Vec<OhChunk>,
@@ -296,10 +280,6 @@ impl V2AnchorSwitchPlan {
         self.body_chunk_ranges.len()
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by unit tests in this crate")
-    )]
     pub(in crate::edit) fn post_anchor_state(&self) -> PostAnchorState {
         PostAnchorState {
             anchor_span: self.anchor_span,
@@ -316,10 +296,6 @@ impl V2AnchorSwitchPlan {
             .map(|(output, _)| output)
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by unit tests in this crate")
-    )]
     pub(in crate::edit) fn write_body_and_encode_switch_with_chunks(
         self,
         engine: &mut WriteEngine,
@@ -497,10 +473,6 @@ impl V2HeaderUpdateOutput {
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by unit tests in this crate")
-)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::edit) struct PostAnchorState {
     anchor_span: FileRange,
@@ -509,10 +481,6 @@ pub(in crate::edit) struct PostAnchorState {
 }
 
 impl PostAnchorState {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by unit tests in this crate")
-    )]
     pub(in crate::edit) fn validate_stage(
         self,
         updated_messages: &OhRegion,
@@ -1074,10 +1042,6 @@ const fn length_width_max(width: LengthWidth) -> u64 {
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "called by unit tests in this crate")
-)]
 fn apply_in_place_to_chunks(
     mut chunks: Vec<OhChunk>,
     write: &LiveWrite,
@@ -1111,10 +1075,6 @@ fn apply_in_place_to_chunks(
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "called by unit tests in this crate")
-)]
 fn apply_body_and_timestamp_to_chunks(
     mut chunks: Vec<OhChunk>,
     body: &LiveWrite,

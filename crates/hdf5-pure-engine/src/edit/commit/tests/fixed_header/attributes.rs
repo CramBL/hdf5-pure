@@ -799,7 +799,7 @@ fn attribute_commit_falls_back_to_legacy_for_undersized_v2_v1_headers_and_mixed_
         .unwrap()
         .set_attr("tag", AttrValue::String("mixed".into()))
         .unwrap();
-    mixed.root().create_group("added").unwrap();
+    mixed.copy("data", "copied").unwrap();
     mixed.commit().unwrap();
     assert_eq!(
         mixed
@@ -812,7 +812,10 @@ fn attribute_commit_falls_back_to_legacy_for_undersized_v2_v1_headers_and_mixed_
             .unwrap(),
         AttrValue::String("mixed".into())
     );
-    assert_eq!(mixed.root().groups().unwrap(), vec!["added"]);
+    assert_eq!(
+        mixed.dataset("copied").unwrap().read::<i32>().unwrap(),
+        vec![10, 20, 30, 40]
+    );
     mixed.close().unwrap();
     assert_ne!(
         File::open(&mixed_path)
@@ -843,7 +846,10 @@ fn attribute_commit_clears_reference_proof_so_subsequent_legacy_commit_repoints_
         MetadataCacheConfig::disabled(),
     );
     narrow_engine
-        .create_group(&ObjectPathBuf::parse("seed_group"))
+        .copy(
+            &ObjectPathBuf::parse("target"),
+            &ObjectPathBuf::parse("seed_copy"),
+        )
         .unwrap();
     narrow_engine.commit().unwrap();
     assert!(narrow_engine.proved_free_of_references);

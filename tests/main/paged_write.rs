@@ -90,6 +90,7 @@ fn created_page_metadata_tail_survives_reopen_and_reuse(
         })
         .unwrap();
     file.commit().unwrap();
+    file.commit().unwrap();
     let reusable = file.reusable_free_sections().unwrap();
     assert_eq!(
         file.dataset("d").unwrap().read::<u8>().unwrap(),

@@ -1375,7 +1375,7 @@ fn staged_append_falls_back_to_legacy_for_mixed_commits_and_undersized_headers()
             b.append::<i32>(&[5, 6, 7, 8]);
         })
         .unwrap();
-    file.root().create_group("added").unwrap();
+    file.copy("data", "copied").unwrap();
     file.commit().unwrap();
     file.close().unwrap();
 
@@ -1385,7 +1385,10 @@ fn staged_append_falls_back_to_legacy_for_mixed_commits_and_undersized_headers()
         reopened.dataset("data").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3, 4, 5, 6, 7, 8]
     );
-    assert_eq!(reopened.root().groups().unwrap(), vec!["added"]);
+    assert_eq!(
+        reopened.dataset("copied").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3, 4]
+    );
     reopened.close().unwrap();
 
     let undersized_path = dir.path().join("undersized_append_fallback.h5");
@@ -1427,6 +1430,8 @@ fn staged_append_falls_back_to_legacy_for_mixed_commits_and_undersized_headers()
         .unwrap()
         .superblock()
         .root_group_address();
+    let old_group_addr = support::group_header_address(&undersized_path, "g");
+    let old_dataset_addr = support::dataset_header_address(&undersized_path, "d");
     let file = File::open_rw(&undersized_path).unwrap();
     file.group("g")
         .unwrap()
@@ -1442,7 +1447,7 @@ fn staged_append_falls_back_to_legacy_for_mixed_commits_and_undersized_headers()
     file.close().unwrap();
 
     let reopened = File::open(&undersized_path).unwrap();
-    assert_ne!(reopened.superblock().root_group_address(), old_root);
+    assert_eq!(reopened.superblock().root_group_address(), old_root);
     assert_eq!(
         reopened.group("g").unwrap().attrs().unwrap()["k"],
         AttrValue::I32(1)
@@ -1452,6 +1457,14 @@ fn staged_append_falls_back_to_legacy_for_mixed_commits_and_undersized_headers()
         vec![1, 2, 3, 4, 5, 6]
     );
     reopened.close().unwrap();
+    assert_ne!(
+        support::group_header_address(&undersized_path, "g"),
+        old_group_addr
+    );
+    assert_eq!(
+        support::dataset_header_address(&undersized_path, "d"),
+        old_dataset_addr
+    );
 }
 
 #[cfg(feature = "deflate")]

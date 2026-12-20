@@ -84,6 +84,7 @@ fn root_relocation_stores_relative_address_in_userblock_image(#[case] libver: Li
             builder.with_data::<i32>(&[7, 8, 9]);
         })
         .unwrap();
+        file.copy("child", "child_copy").unwrap();
         file.commit().unwrap();
         assert_eq!(
             root.dataset("added").unwrap().read::<i32>().unwrap(),

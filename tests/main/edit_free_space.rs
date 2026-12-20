@@ -45,6 +45,8 @@ fn delete_then_truncate_shrinks_within_session() {
     let mut b = FileBuilder::new();
     b.create_dataset("keep")
         .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
+    let legacy = b.create_group("legacy_marker");
+    b.add_group(legacy.finish());
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -58,6 +60,7 @@ fn delete_then_truncate_shrinks_within_session() {
                 b.with_data::<f64>(&vec![7.0; 1024]);
             })
             .unwrap();
+        s.root().delete("legacy_marker").unwrap();
         s.commit().unwrap();
         let size_after_add = std::fs::metadata(&path).unwrap().len();
         assert!(size_after_add > size_start, "adding should grow the file");
@@ -290,6 +293,8 @@ fn deleting_filtered_chunked_dataset_reclaims_storage() {
     let path = temp::temp_path("hdf5_pure_fs_chunked_filtered.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[42, 43, 44]);
+    let legacy = b.create_group("legacy_marker");
+    b.add_group(legacy.finish());
     b.write(&path).unwrap();
     let size_keep_only = std::fs::metadata(&path).unwrap().len();
 
@@ -302,6 +307,7 @@ fn deleting_filtered_chunked_dataset_reclaims_storage() {
                     .with_deflate(DeflateLevel::Six);
             })
             .unwrap();
+        s.root().delete("legacy_marker").unwrap();
         s.commit().unwrap();
         let size_with_comp = std::fs::metadata(&path).unwrap().len();
         assert!(
@@ -338,6 +344,8 @@ fn deleting_unfiltered_chunked_dataset_truncates_fully() {
     let path = temp::temp_path("hdf5_pure_fs_chunked_unfiltered.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
+    let legacy = b.create_group("legacy_marker");
+    b.add_group(legacy.finish());
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -349,6 +357,7 @@ fn deleting_unfiltered_chunked_dataset_truncates_fully() {
                 b.with_data::<f64>(&vec![7.0; 4096]).with_chunks(&[512]);
             })
             .unwrap();
+        s.root().delete("legacy_marker").unwrap();
         s.commit().unwrap();
         let size_with_big = std::fs::metadata(&path).unwrap().len();
         assert!(size_with_big > size_start + 4096 * 8);
@@ -385,6 +394,8 @@ fn deleting_paged_fixed_array_dataset_reclaims_storage() {
     let path = temp::temp_path("hdf5_pure_fs_paged_fa.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[7]);
+    let legacy = b.create_group("legacy_marker");
+    b.add_group(legacy.finish());
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -395,6 +406,7 @@ fn deleting_paged_fixed_array_dataset_reclaims_storage() {
                 b.with_data::<f64>(&vec![1.0; 1100 * 16]).with_chunks(&[16]);
             })
             .unwrap(); // 1100 chunks > 1024 page size
+        s.root().delete("legacy_marker").unwrap();
         s.commit().unwrap();
         let size_with_paged = std::fs::metadata(&path).unwrap().len();
 
@@ -429,6 +441,8 @@ fn deleting_extensible_dataset_reclaims_storage() {
     let path = temp::temp_path("hdf5_pure_fs_extensible.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[9]);
+    let legacy = b.create_group("legacy_marker");
+    b.add_group(legacy.finish());
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -443,6 +457,7 @@ fn deleting_extensible_dataset_reclaims_storage() {
                     .with_maxshape(&[MaxExtent::unlimited()]);
             })
             .unwrap();
+        s.root().delete("legacy_marker").unwrap();
         s.commit().unwrap();
         let size_with_ext = std::fs::metadata(&path).unwrap().len();
         assert!(size_with_ext > size_start);
@@ -475,6 +490,8 @@ fn deleting_single_chunk_dataset_reclaims_storage() {
     let path = temp::temp_path("hdf5_pure_fs_single_chunk.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[5, 6]);
+    let legacy = b.create_group("legacy_marker");
+    b.add_group(legacy.finish());
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -487,6 +504,7 @@ fn deleting_single_chunk_dataset_reclaims_storage() {
                 b.with_data::<f64>(&vec![1.25; 1024]).with_chunks(&[1024]);
             })
             .unwrap(); // one chunk covers the whole dataset
+        s.root().delete("legacy_marker").unwrap();
         s.commit().unwrap();
         let size_with_one = std::fs::metadata(&path).unwrap().len();
         assert!(size_with_one > size_start + 8192);
@@ -1407,8 +1425,10 @@ fn paged_churn_reaches_a_steady_size() {
     let path = temp::temp_path("hdf5_pure_fs_paged_churn.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("seed").with_data::<i32>(&[0i32; 4]);
-    let marker = b.create_group("marker").finish();
-    b.add_group(marker);
+    let mut marker = b.create_group("marker");
+    let child = marker.create_group("child").finish();
+    marker.add_group(child);
+    b.add_group(marker.finish());
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -1504,8 +1524,10 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
     let path = temp::temp_path("hdf5_pure_fs_paged_tail_reuse.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("seed").with_data::<i32>(&[0i32; 4]);
-    let marker = b.create_group("marker").finish();
-    b.add_group(marker);
+    let mut marker = b.create_group("marker");
+    let child = marker.create_group("child").finish();
+    marker.add_group(child);
+    b.add_group(marker.finish());
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -1529,6 +1551,7 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
         let f = File::open_rw(&path).unwrap();
         f.root().delete("marker").unwrap();
         f.root().create_group("marker").unwrap();
+        f.root().create_group("marker/child").unwrap();
         f.root().set_attr("n", AttrValue::I64(i)).unwrap();
         f.commit().unwrap();
         drop(f);
@@ -1689,6 +1712,11 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
         let file = open();
         file.root().delete("marker").unwrap();
         file.root().create_group("marker").unwrap();
+        if file.dataset("legacy_copy").is_ok() {
+            file.root().delete("legacy_copy").unwrap();
+        } else {
+            file.copy("keep0", "legacy_copy").unwrap();
+        }
         file.root()
             .set_attr("n", AttrValue::I64(generation))
             .unwrap();
@@ -1791,8 +1819,10 @@ fn a_persisting_commit_tail_is_placed_in_free_space() {
     // A live object above the hole, so the deletion below leaves an interior hole
     // rather than a run reaching end-of-file.
     b.create_dataset("ceiling").with_data::<i32>(&[9i32; 4]);
-    let marker = b.create_group("marker").finish();
-    b.add_group(marker);
+    let mut marker = b.create_group("marker");
+    let child = marker.create_group("child").finish();
+    marker.add_group(child);
+    b.add_group(marker.finish());
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
 
@@ -1816,6 +1846,7 @@ fn a_persisting_commit_tail_is_placed_in_free_space() {
         let f = File::open_rw(&path).unwrap();
         f.root().delete("marker").unwrap();
         f.root().create_group("marker").unwrap();
+        f.root().create_group("marker/child").unwrap();
         f.root().set_attr("n", AttrValue::I64(i)).unwrap();
         f.commit().unwrap();
         drop(f);
@@ -2116,6 +2147,11 @@ fn create_populated_group(f: &File, name: &str, rows: usize, cols: usize) {
             }
         })
         .unwrap();
+    if f.dataset("legacy_copy").is_ok() {
+        f.root().delete("legacy_copy").unwrap();
+    } else {
+        f.copy("keep", "legacy_copy").unwrap();
+    }
     f.commit().unwrap();
 }
 
@@ -2151,6 +2187,7 @@ fn deleting_a_populated_group_releases_the_end_of_a_flat_file() {
     );
 
     f.root().delete("scratch").unwrap();
+    f.root().delete("legacy_copy").unwrap();
     f.commit().unwrap();
     let after = f.file_size();
     assert_eq!(
@@ -2259,6 +2296,7 @@ fn a_released_file_reopens_and_keeps_being_edited() {
         create_populated_group(&f, "scratch", ROWS, 2);
         let peak = f.file_size();
         f.root().delete("scratch").unwrap();
+        f.root().delete("legacy_copy").unwrap();
         f.commit().unwrap();
         f.close().unwrap();
         peak
@@ -2277,6 +2315,7 @@ fn a_released_file_reopens_and_keeps_being_edited() {
         let f = File::open_rw(&path).unwrap();
         create_populated_group(&f, "scratch2", ROWS, 2);
         f.root().delete("scratch2").unwrap();
+        f.root().delete("legacy_copy").unwrap();
         f.commit().unwrap();
         f.close().unwrap();
     }
@@ -3229,7 +3268,7 @@ fn assert_last_group_populated(path: &std::path::Path) {
 #[test]
 fn paged_group_churn_with_populated_datasets_reaches_a_steady_size() {
     let path = temp::temp_path("hdf5_pure_fs_paged_populated_churn.h5");
-    let (sizes, used) = populated_group_churn(&path, FileSpaceStrategy::Page, 30);
+    let (sizes, used) = populated_group_churn(&path, FileSpaceStrategy::Page, 36);
     assert_churn_settled(&sizes, &used);
     assert_churn_survivors(&path);
     assert_last_group_populated(&path);
@@ -3246,7 +3285,7 @@ fn paged_group_churn_with_populated_datasets_reaches_a_steady_size() {
 #[test]
 fn persisting_group_churn_with_populated_datasets_reaches_a_steady_size() {
     let path = temp::temp_path("hdf5_pure_fs_flat_populated_churn.h5");
-    let (sizes, used) = populated_group_churn(&path, FileSpaceStrategy::FsmAggr, 30);
+    let (sizes, used) = populated_group_churn(&path, FileSpaceStrategy::FsmAggr, 36);
     assert_churn_settled(&sizes, &used);
     assert_churn_survivors(&path);
     assert_last_group_populated(&path);

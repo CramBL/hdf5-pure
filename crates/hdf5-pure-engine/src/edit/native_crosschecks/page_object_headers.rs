@@ -151,7 +151,11 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
             .unwrap();
         if matches!(
             operation,
-            Operation::Attribute | Operation::Overwrite | Operation::Compact | Operation::Append
+            Operation::Attribute
+                | Operation::Overwrite
+                | Operation::Compact
+                | Operation::Append
+                | Operation::Create
         ) {
             assert!(!spans.is_empty());
         } else {

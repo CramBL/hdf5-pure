@@ -1,5 +1,5 @@
 ---
-source: crates/crosscheck/tests/main/file_space_oracle.rs
+source: crates/crosscheck/tests/main/test_util/file_space.rs
 expression: report
 ---
 checkpoint
@@ -20,101 +20,132 @@ file-space properties
 file sizes (absolute bytes)
   Metric                        bytes
   -----------------------  ----------
-  hdf5-pure stored EOF     30,469,532
-  libhdf5 H5Fget_filesize  30,469,532
-  physical file            30,469,532
+  hdf5-pure stored EOF     30,511,045
+  libhdf5 H5Fget_filesize  30,511,045
+  physical file            30,511,045
 
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match
   -----  -----------------  ----------------  ---------------  --------------  -----
       0         0x0000006a        0x00000004       0x0000006a      0x00000004  yes
-      1         0x000007fd        0x00000033       0x000007fd      0x00000033  yes
-      2         0x000e449a        0x00000003       0x000e449a      0x00000003  yes
-      3         0x00103055        0x00002071       0x00103055      0x00002071  yes
-      4         0x00105126        0x00000003       0x00105126      0x00000003  yes
-      5         0x00155427        0x000428b2       0x00155427      0x000428b2  yes
-      6         0x00205e2c        0x00000006       0x00205e2c      0x00000006  yes
-      7         0x002aa1e9        0x00000009       0x002aa1e9      0x00000009  yes
-      8         0x002aa252        0x00000003       0x002aa252      0x00000003  yes
-      9         0x0040e4c1        0x0000512d       0x0040e4c1      0x0000512d  yes
-     10         0x004311d1        0x00019a1d       0x004311d1      0x00019a1d  yes
-     11         0x0044b1b9        0x00000001       0x0044b1b9      0x00000001  yes
-     12         0x0052087d        0x0000df98       0x0052087d      0x0000df98  yes
-     13         0x00609a3f        0x0001a894       0x00609a3f      0x0001a894  yes
-     14         0x00724651        0x001340c2       0x00724651      0x001340c2  yes
-     15         0x0092e8b7        0x0000131e       0x0092e8b7      0x0000131e  yes
-     16         0x00930824        0x00000004       0x00930824      0x00000004  yes
-     17         0x009308c8        0x00000001       0x009308c8      0x00000001  yes
-     18         0x00938448        0x000005ae       0x00938448      0x000005ae  yes
-     19         0x00938a3d        0x00000044       0x00938a3d      0x00000044  yes
-     20         0x00938b29        0x00000002       0x00938b29      0x00000002  yes
-     21         0x00a7e0ac        0x00000dbc       0x00a7e0ac      0x00000dbc  yes
-     22         0x00a7ee80        0x00003c61       0x00a7ee80      0x00003c61  yes
-     23         0x00aa0e4e        0x00000004       0x00aa0e4e      0x00000004  yes
-     24         0x00aa13fd        0x00000007       0x00aa13fd      0x00000007  yes
-     25         0x00aa1492        0x00000021       0x00aa1492      0x00000021  yes
-     26         0x00aa1657        0x00000003       0x00aa1657      0x00000003  yes
-     27         0x00c4cb07        0x00000031       0x00c4cb07      0x00000031  yes
-     28         0x00caaebd        0x0000002f       0x00caaebd      0x0000002f  yes
-     29         0x00db56e4        0x0001205d       0x00db56e4      0x0001205d  yes
-     30         0x00de4f27        0x00000001       0x00de4f27      0x00000001  yes
-     31         0x00dea114        0x00000023       0x00dea114      0x00000023  yes
-     32         0x00e7e1c5        0x0000030f       0x00e7e1c5      0x0000030f  yes
-     33         0x00ee0866        0x0000b62c       0x00ee0866      0x0000b62c  yes
-     34         0x00eec57a        0x00000005       0x00eec57a      0x00000005  yes
-     35         0x01004a70        0x00000001       0x01004a70      0x00000001  yes
-     36         0x01004e16        0x00000001       0x01004e16      0x00000001  yes
-     37         0x010ea5b0        0x00000004       0x010ea5b0      0x00000004  yes
-     38         0x0117d413        0x00003ea4       0x0117d413      0x00003ea4  yes
-     39         0x01221af5        0x000141f3       0x01221af5      0x000141f3  yes
-     40         0x01235cf8        0x00000002       0x01235cf8      0x00000002  yes
-     41         0x012373b7        0x00000005       0x012373b7      0x00000005  yes
-     42         0x012885fc        0x0000017b       0x012885fc      0x0000017b  yes
-     43         0x0131ba01        0x00000046       0x0131ba01      0x00000046  yes
-     44         0x0131c011        0x00000004       0x0131c011      0x00000004  yes
-     45         0x01339b19        0x00000002       0x01339b19      0x00000002  yes
-     46         0x0133a83b        0x00000004       0x0133a83b      0x00000004  yes
-     47         0x0133aaae        0x00000001       0x0133aaae      0x00000001  yes
-     48         0x0133b59a        0x00000031       0x0133b59a      0x00000031  yes
-     49         0x01411fa1        0x00000007       0x01411fa1      0x00000007  yes
-     50         0x01411fb8        0x00000005       0x01411fb8      0x00000005  yes
-     51         0x0143bbcc        0x00000033       0x0143bbcc      0x00000033  yes
-     52         0x01571d98        0x0000a1a2       0x01571d98      0x0000a1a2  yes
-     53         0x0157d3f4        0x00000011       0x0157d3f4      0x00000011  yes
-     54         0x0157d4a4        0x00000004       0x0157d4a4      0x00000004  yes
-     55         0x016608cb        0x00000003       0x016608cb      0x00000003  yes
-     56         0x0167edfc        0x00000306       0x0167edfc      0x00000306  yes
-     57         0x0171f74a        0x00000005       0x0171f74a      0x00000005  yes
-     58         0x01724709        0x000006ed       0x01724709      0x000006ed  yes
-     59         0x017254e3        0x00000072       0x017254e3      0x00000072  yes
-     60         0x01768185        0x00000003       0x01768185      0x00000003  yes
-     61         0x017689a2        0x00000002       0x017689a2      0x00000002  yes
-     62         0x01787334        0x0000007b       0x01787334      0x0000007b  yes
-     63         0x01787646        0x00000031       0x01787646      0x00000031  yes
-     64         0x017876bf        0x000005f6       0x017876bf      0x000005f6  yes
-     65         0x01978a31        0x0000adda       0x01978a31      0x0000adda  yes
-     66         0x019c7337        0x00000004       0x019c7337      0x00000004  yes
-     67         0x019c89bf        0x00000023       0x019c89bf      0x00000023  yes
-     68         0x019c980d        0x00000001       0x019c980d      0x00000001  yes
-     69         0x01aaf948        0x00000566       0x01aaf948      0x00000566  yes
-     70         0x01aaff20        0x00000006       0x01aaff20      0x00000006  yes
-     71         0x01bb47f6        0x00000006       0x01bb47f6      0x00000006  yes
-     72         0x01bb496f        0x00000001       0x01bb496f      0x00000001  yes
-     73         0x01bd40e1        0x00000032       0x01bd40e1      0x00000032  yes
-     74         0x01c9bf44        0x00018281       0x01c9bf44      0x00018281  yes
-     75         0x01ceb625        0x00000024       0x01ceb625      0x00000024  yes
-     76         0x01ceb699        0x00000003       0x01ceb699      0x00000003  yes
-     77         0x01ced78d        0x00000003       0x01ced78d      0x00000003  yes
-     78         0x01d0c58d        0x00000037       0x01d0c58d      0x00000037  yes
-     79         0x01d0dc65        0x00000035       0x01d0dc65      0x00000035  yes
-     80         0x01d0dd9b        0x00000001       0x01d0dd9b      0x00000001  yes
+      1         0x000001fd        0x00000003       0x000001fd      0x00000003  yes
+      2         0x000003dd        0x00000023       0x000003dd      0x00000023  yes
+      3         0x000005fb        0x00000005       0x000005fb      0x00000005  yes
+      4         0x000007bd        0x00000073       0x000007bd      0x00000073  yes
+      5         0x00050bc2        0x0000003e       0x00050bc2      0x0000003e  yes
+      6         0x0006e5fd        0x00000003       0x0006e5fd      0x00000003  yes
+      7         0x0008bfba        0x00000046       0x0008bfba      0x00000046  yes
+      8         0x0008c1f9        0x00000007       0x0008c1f9      0x00000007  yes
+      9         0x0008c3ff        0x00000001       0x0008c3ff      0x00000001  yes
+     10         0x0008c5fe        0x00000002       0x0008c5fe      0x00000002  yes
+     11         0x000f1dd5        0x0000002b       0x000f1dd5      0x0000002b  yes
+     12         0x00192f38        0x00014a1b       0x00192f38      0x00014a1b  yes
+     13         0x001a79e1        0x0000001f       0x001a79e1      0x0000001f  yes
+     14         0x001f7bfd        0x000112f4       0x001f7bfd      0x000112f4  yes
+     15         0x00208fff        0x00000001       0x00208fff      0x00000001  yes
+     16         0x0020909f        0x00000005       0x0020909f      0x00000005  yes
+     17         0x002aa156        0x0000001e       0x002aa156      0x0000001e  yes
+     18         0x002aa1d6        0x0000002a       0x002aa1d6      0x0000002a  yes
+     19         0x002aa309        0x00000013       0x002aa309      0x00000013  yes
+     20         0x003201de        0x00000022       0x003201de      0x00000022  yes
+     21         0x00421a9a        0x0000134b       0x00421a9a      0x0000134b  yes
+     22         0x00422dfd        0x00000003       0x00422dfd      0x00000003  yes
+     23         0x00422ed5        0x0000003c       0x00422ed5      0x0000003c  yes
+     24         0x00440afc        0x0000a406       0x00440afc      0x0000a406  yes
+     25         0x0044afbb        0x00000045       0x0044afbb      0x00000045  yes
+     26         0x0044b1ba        0x00000046       0x0044b1ba      0x00000046  yes
+     27         0x00514317        0x0001a2e9       0x00514317      0x0001a2e9  yes
+     28         0x0054c5bf        0x00000041       0x0054c5bf      0x00000041  yes
+     29         0x006c213d        0x0016e1bb       0x006c213d      0x0016e1bb  yes
+     30         0x0099be94        0x00000002       0x0099be94      0x00000002  yes
+     31         0x0099e599        0x00000058       0x0099e599      0x00000058  yes
+     32         0x0099e5f9        0x00000007       0x0099e5f9      0x00000007  yes
+     33         0x0099e662        0x00000042       0x0099e662      0x00000042  yes
+     34         0x00a3f9dc        0x00000024       0x00a3f9dc      0x00000024  yes
+     35         0x00a3fb6f        0x00000a91       0x00a3fb6f      0x00000a91  yes
+     36         0x00a407fd        0x00000003       0x00a407fd      0x00000003  yes
+     37         0x00a833fd        0x00000003       0x00a833fd      0x00000003  yes
+     38         0x00a83558        0x00000002       0x00a83558      0x00000002  yes
+     39         0x00aa0d18        0x00000e15       0x00aa0d18      0x00000e15  yes
+     40         0x00b85977        0x000002af       0x00b85977      0x000002af  yes
+     41         0x00bb94a0        0x0000001b       0x00bb94a0      0x0000001b  yes
+     42         0x00bb9512        0x00000002       0x00bb9512      0x00000002  yes
+     43         0x00bb95f9        0x00000007       0x00bb95f9      0x00000007  yes
+     44         0x00bb9765        0x00000007       0x00bb9765      0x00000007  yes
+     45         0x00bb97b4        0x00000003       0x00bb97b4      0x00000003  yes
+     46         0x00ce4600        0x0000001e       0x00ce4600      0x0000001e  yes
+     47         0x00ce4676        0x0000002e       0x00ce4676      0x0000002e  yes
+     48         0x00dc89f9        0x00000007       0x00dc89f9      0x00000007  yes
+     49         0x00dc8b59        0x00000004       0x00dc8b59      0x00000004  yes
+     50         0x00dddff9        0x00000005       0x00dddff9      0x00000005  yes
+     51         0x00dde5fd        0x00000003       0x00dde5fd      0x00000003  yes
+     52         0x00dde7fc        0x00000004       0x00dde7fc      0x00000004  yes
+     53         0x00de7937        0x00003557       0x00de7937      0x00003557  yes
+     54         0x00eceaf5        0x00000767       0x00eceaf5      0x00000767  yes
+     55         0x00ecf3fe        0x00000002       0x00ecf3fe      0x00000002  yes
+     56         0x00ecf48e        0x0000002b       0x00ecf48e      0x0000002b  yes
+     57         0x00ecfbff        0x00000001       0x00ecfbff      0x00000001  yes
+     58         0x00ecfd1c        0x00000005       0x00ecfd1c      0x00000005  yes
+     59         0x00eed4df        0x00000003       0x00eed4df      0x00000003  yes
+     60         0x01130eb9        0x00000042       0x01130eb9      0x00000042  yes
+     61         0x011313fb        0x00000005       0x011313fb      0x00000005  yes
+     62         0x01232fc0        0x00000040       0x01232fc0      0x00000040  yes
+     63         0x012330f9        0x00000001       0x012330f9      0x00000001  yes
+     64         0x01233b70        0x000002e5       0x01233b70      0x000002e5  yes
+     65         0x01233ea5        0x00000007       0x01233ea5      0x00000007  yes
+     66         0x01233f65        0x0000002d       0x01233f65      0x0000002d  yes
+     67         0x01237696        0x00000006       0x01237696      0x00000006  yes
+     68         0x012376f4        0x00000007       0x012376f4      0x00000007  yes
+     69         0x012377fe        0x00000002       0x012377fe      0x00000002  yes
+     70         0x012d8b2d        0x00000053       0x012d8b2d      0x00000053  yes
+     71         0x0131bcc2        0x00000035       0x0131bcc2      0x00000035  yes
+     72         0x0131bdcc        0x00000034       0x0131bdcc      0x00000034  yes
+     73         0x0133973c        0x00000005       0x0133973c      0x00000005  yes
+     74         0x01339df9        0x00000007       0x01339df9      0x00000007  yes
+     75         0x0133b6d8        0x00000004       0x0133b6d8      0x00000004  yes
+     76         0x014dedc6        0x0000465f       0x014dedc6      0x0000465f  yes
+     77         0x0156ea74        0x0000e181       0x0156ea74      0x0000e181  yes
+     78         0x0166d562        0x00011521       0x0166d562      0x00011521  yes
+     79         0x0167f5f1        0x00000007       0x0167f5f1      0x00000007  yes
+     80         0x01683d47        0x00000001       0x01683d47      0x00000001  yes
+     81         0x01683db8        0x00000002       0x01683db8      0x00000002  yes
+     82         0x01725de4        0x0000001c       0x01725de4      0x0000001c  yes
+     83         0x01725ffb        0x00000005       0x01725ffb      0x00000005  yes
+     84         0x01816576        0x000123ef       0x01816576      0x000123ef  yes
+     85         0x01983c0b        0x0000006a       0x01983c0b      0x0000006a  yes
+     86         0x019c91fa        0x00000006       0x019c91fa      0x00000006  yes
+     87         0x019c929e        0x00000002       0x019c929e      0x00000002  yes
+     88         0x01abc5d0        0x00009745       0x01abc5d0      0x00009745  yes
+     89         0x01ac63e5        0x00000022       0x01ac63e5      0x00000022  yes
+     90         0x01ac7a7b        0x00000026       0x01ac7a7b      0x00000026  yes
+     91         0x01acbfc4        0x0000003c       0x01acbfc4      0x0000003c  yes
+     92         0x01acc781        0x00000032       0x01acc781      0x00000032  yes
+     93         0x01acc7fa        0x00000006       0x01acc7fa      0x00000006  yes
+     94         0x01bb15f5        0x00003770       0x01bb15f5      0x00003770  yes
+     95         0x01bd31fe        0x00000002       0x01bd31fe      0x00000002  yes
+     96         0x01bd3268        0x00000001       0x01bd3268      0x00000001  yes
+     97         0x01bd3281        0x00000004       0x01bd3281      0x00000004  yes
+     98         0x01bd32ef        0x00000007       0x01bd32ef      0x00000007  yes
+     99         0x01bd3a95        0x00000023       0x01bd3a95      0x00000023  yes
+    100         0x01bd3bfc        0x00000004       0x01bd3bfc      0x00000004  yes
+    101         0x01bd42c0        0x00000001       0x01bd42c0      0x00000001  yes
+    102         0x01c85d0b        0x0003159d       0x01c85d0b      0x0003159d  yes
+    103         0x01cb7990        0x00000005       0x01cb7990      0x00000005  yes
+    104         0x01cb79dd        0x00000023       0x01cb79dd      0x00000023  yes
+    105         0x01cd53e5        0x0000001b       0x01cd53e5      0x0000001b  yes
+    106         0x01cd5539        0x00000042       0x01cd5539      0x00000042  yes
+    107         0x01ceb82b        0x00000007       0x01ceb82b      0x00000007  yes
+    108         0x01cec196        0x0000026a       0x01cec196      0x0000026a  yes
+    109         0x01cee9f6        0x0000020a       0x01cee9f6      0x0000020a  yes
+    110         0x01d17bc9        0x0000021f       0x01d17bc9      0x0000021f  yes
+    111         0x01d17faa        0x0000001b       0x01d17faa      0x0000001b  yes
 
 free-space totals
   measurement               hdf5-pure    libhdf5
   ------------------------  ---------  ---------
-  section count                    81         81
-  section bytes             2,271,129  2,271,129
-  H5Fget_freespace                  -  2,271,129
+  section count                   112        112
+  section bytes             2,312,255  2,312,255
+  H5Fget_freespace                  -  2,312,255
   reported - section bytes          -          0
 
 comparison

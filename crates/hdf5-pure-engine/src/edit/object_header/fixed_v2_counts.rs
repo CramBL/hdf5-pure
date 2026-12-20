@@ -16,7 +16,15 @@ use crate::error::{Error, FormatError};
 pub(in crate::edit) enum V2ObjectRevisionPlan {
     Ready(PreparedV2ObjectRevision),
     UndersizedFirstBlock {
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "inspected by unit tests in this crate")
+        )]
         span: FileRange,
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "inspected by unit tests in this crate")
+        )]
         minimum_anchor_len: u64,
     },
 }
@@ -171,6 +179,10 @@ impl V2ObjectRevisionPlan {
 
 #[derive(Debug)]
 pub(in crate::edit) struct PreparedV2ObjectRevision {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "inspected by unit tests in this crate")
+    )]
     counts: Option<V2ReferenceCountTransition>,
     retention: AnchorRetention,
     timestamp_update: TimestampUpdate,
@@ -246,8 +258,27 @@ impl PreparedV2ObjectRevision {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(in crate::edit) const fn counts(&self) -> Option<V2ReferenceCountTransition> {
         self.counts
+    }
+
+    pub(in crate::edit) fn superseded_header_spans(&self) -> impl Iterator<Item = FileRange> + '_ {
+        self.stages
+            .iter()
+            .filter_map(|stage| match stage {
+                PlannedRevisionStage::Ready {
+                    prepared: PreparedV2HeaderUpdate::AnchorSwitch(plan),
+                    ..
+                } => Some(
+                    plan.superseded_continuations()
+                        .iter()
+                        .copied()
+                        .chain(plan.reclaimed_tail()),
+                ),
+                _ => None,
+            })
+            .flatten()
     }
 
     #[cfg(test)]
@@ -275,6 +306,7 @@ pub(in crate::edit) struct V2ObjectRevisionSpec {
 }
 
 impl V2ObjectRevisionSpec {
+    #[cfg(test)]
     pub(in crate::edit) fn increment_only(delta: NonZeroU32) -> Self {
         Self::default().with_increment(delta.get())
     }
@@ -283,6 +315,7 @@ impl V2ObjectRevisionSpec {
         Self::default().with_decrement(delta.get())
     }
 
+    #[cfg(test)]
     pub(in crate::edit) fn with_increment(mut self, delta: u32) -> Self {
         self.increment = delta;
         self
@@ -293,6 +326,7 @@ impl V2ObjectRevisionSpec {
         self
     }
 
+    #[cfg(test)]
     pub(in crate::edit) fn with_stage_3c(mut self, region: OhRegion) -> Self {
         self.stage_3c = Some(region);
         self
@@ -341,6 +375,7 @@ impl V2ReferenceCountTransition {
         })
     }
 
+    #[cfg(test)]
     pub(in crate::edit) const fn stored(self) -> NonZeroU32 {
         self.stored
     }
@@ -358,8 +393,30 @@ impl V2ReferenceCountTransition {
 pub(in crate::edit) enum V2ReferenceCountError {
     Header(Error),
     HeaderCount(HeaderCountError),
-    Overflow { stored: u32, increment: u32 },
-    Underflow { peak: u32, decrement: u32 },
+    Overflow {
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "inspected by unit tests in this crate")
+        )]
+        stored: u32,
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "inspected by unit tests in this crate")
+        )]
+        increment: u32,
+    },
+    Underflow {
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "inspected by unit tests in this crate")
+        )]
+        peak: u32,
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "inspected by unit tests in this crate")
+        )]
+        decrement: u32,
+    },
     ZeroStoredCount,
 }
 

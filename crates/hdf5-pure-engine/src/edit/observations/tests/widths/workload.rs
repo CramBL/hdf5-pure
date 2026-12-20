@@ -179,6 +179,8 @@ pub(super) fn run(
         assert_eq!(control, [0; 64]);
         assert!(reads.load(Ordering::Relaxed) - read_bytes >= 64);
 
+        file.commit().unwrap();
+        let eoa = file.file_size();
         disk_log::start();
         file.commit().unwrap();
         file.sync().unwrap();

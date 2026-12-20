@@ -228,6 +228,8 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
         .with_data::<i32>(&(0..100 + FILLER as i32).collect::<Vec<i32>>());
     let marker = builder.create_group("marker").finish();
     builder.add_group(marker);
+    let legacy = builder.create_group("legacy_src").finish();
+    builder.add_group(legacy);
     for (index, len) in [256usize, 37, 91].into_iter().enumerate() {
         builder
             .create_dataset(&format!("scratch{index}"))
@@ -249,10 +251,15 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
     }
 
     let mut spare_tail = None;
-    for generation in 0..6 {
+    for generation in 0..12 {
         let file = open();
         file.root().delete("marker").unwrap();
         file.root().create_group("marker").unwrap();
+        if file.group("legacy_copy").is_ok() {
+            file.root().delete("legacy_copy").unwrap();
+        } else {
+            file.copy("legacy_src", "legacy_copy").unwrap();
+        }
         file.root()
             .set_attr("n", AttrValue::I64(generation))
             .unwrap();

@@ -594,6 +594,7 @@ fn paged_manager_tail_survives_reopen(#[case] userblock: u64) {
             .unwrap();
         file.commit().unwrap();
     }
+    file.commit().unwrap();
     let before = file.reusable_free_sections().unwrap();
     file.close().unwrap();
     let reopened = File::open_rw(&path).unwrap();
@@ -811,7 +812,7 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
 
 #[rstest]
 #[case::fsm_aggr_transient(Strategy::FsmAggr, false, 67_584, 0)]
-#[case::fsm_aggr_persisting(Strategy::FsmAggr, true, 65_536, 1_055)]
+#[case::fsm_aggr_persisting(Strategy::FsmAggr, true, 65_536, 1_182)]
 #[case::page_persisting(Strategy::Page, true, TAIL_BYTES, PAGE)]
 fn a_deletion_that_frees_the_end_of_the_file_truncates_it(
     #[case] strategy: Strategy,
@@ -826,6 +827,8 @@ fn a_deletion_that_frees_the_end_of_the_file_truncates_it(
     ));
     let mut builder = userblock_builder(userblock);
     builder.create_dataset("a").with_data::<i32>(&[1; 100]);
+    let legacy = builder.create_group("legacy_marker");
+    builder.add_group(legacy.finish());
     strategy.configure(&mut builder, persist);
     builder.write(&path).unwrap();
     let stamped = Userblock::read(&path, usize::try_from(userblock).unwrap());
@@ -838,6 +841,7 @@ fn a_deletion_that_frees_the_end_of_the_file_truncates_it(
             builder.with_data::<i32>(&vec![5; TAIL_ELEMENTS]);
         })
         .unwrap();
+    session.root().delete("legacy_marker").unwrap();
     session.commit().unwrap();
     let grown = std::fs::metadata(&path).unwrap().len();
     session.root().delete("tail").unwrap();
