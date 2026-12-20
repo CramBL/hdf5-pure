@@ -235,14 +235,175 @@ impl WriteEngine {
         fd: &mut FlatDataset,
         path: &ObjectPathBuf,
     ) -> Result<ObjectId, Error> {
-        let (oh, placed_vl_heaps) = self.build_dataset_header(fd)?;
-        let oh = super::object_header::pad_v2_header_to_anchor_min(oh, self.context.widths())?;
-        let id = self.place_sector_aligned_object_header(&oh)?;
+        let (id, placed_vl_heaps) = if fd.chunk_options.is_chunked() || fd.maxshape.is_some() {
+            (self.write_chunked_dataset_in_sector(fd)?, Vec::new())
+        } else {
+            self.write_contiguous_dataset_in_sector(fd)?
+        };
         if !placed_vl_heaps.is_empty() {
             self.vl_overwrite_heaps
                 .insert(path.clone(), placed_vl_heaps);
         }
         Ok(id)
+    }
+
+    fn write_contiguous_dataset_in_sector(
+        &mut self,
+        fd: &mut FlatDataset,
+    ) -> Result<(ObjectId, Vec<FileRange>), Error> {
+        let base = self.context.address_map();
+        let widths = self.context.widths();
+        let placed_vl_heaps = self.place_and_resolve_staged_vl_collections(fd)?;
+        let attr_info = self.place_dense_attrs_if_needed(fd)?;
+        let header_options =
+            file_writer::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths);
+        if fd.storage.raw().is_empty() {
+            let oh = file_writer::build_dataset_oh(
+                &fd.dt,
+                &DatatypeLocation::Inline,
+                &fd.ds,
+                RelativeAddress::new(UNDEF),
+                fd.extent,
+                &fd.attrs,
+                attr_info.as_ref(),
+                fd.fill_time,
+                fd.fill.as_ref().map(PreparedFill::as_bytes),
+                self.libver(),
+                header_options,
+            )?;
+            let oh = super::object_header::pad_v2_header_to_anchor_min(oh, widths)?;
+            let id = self.place_sector_aligned_object_header(&oh)?;
+            return Ok((id, placed_vl_heaps));
+        }
+
+        let preplaced_header = if self.raw_appends_at_eof(fd.storage.raw().len() as u64) {
+            let placeholder = file_writer::build_dataset_oh(
+                &fd.dt,
+                &DatatypeLocation::Inline,
+                &fd.ds,
+                RelativeAddress::ZERO,
+                fd.extent,
+                &fd.attrs,
+                attr_info.as_ref(),
+                fd.fill_time,
+                fd.fill.as_ref().map(PreparedFill::as_bytes),
+                self.libver(),
+                header_options,
+            )?;
+            let placeholder =
+                super::object_header::pad_v2_header_to_anchor_min(placeholder, widths)?;
+            self.preplace_eof_dataset_header(&placeholder)?
+        } else {
+            None
+        };
+
+        let data_addr = base.to_stored(PhysicalAddress::new(
+            self.alloc_or_append_typed(fd.storage.raw(), AllocationClass::Raw)?,
+        ))?;
+        let oh = file_writer::build_dataset_oh(
+            &fd.dt,
+            &DatatypeLocation::Inline,
+            &fd.ds,
+            data_addr,
+            fd.extent,
+            &fd.attrs,
+            attr_info.as_ref(),
+            fd.fill_time,
+            fd.fill.as_ref().map(PreparedFill::as_bytes),
+            self.libver(),
+            header_options,
+        )?;
+        let oh = super::object_header::pad_v2_header_to_anchor_min(oh, widths)?;
+        let id = self.finish_sector_dataset_header(
+            preplaced_header,
+            &oh,
+            "contiguous dataset header length changed after placing raw payload",
+        )?;
+        Ok((id, placed_vl_heaps))
+    }
+
+    fn write_chunked_dataset_in_sector(&mut self, fd: &mut FlatDataset) -> Result<ObjectId, Error> {
+        let widths = self.context.widths();
+        let fill_time = fd.fill_time;
+        let set = self.prepare_chunked_dataset(fd)?;
+        let attr_info = self.place_dense_attrs_if_needed(fd)?;
+        let header_options =
+            file_writer::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths);
+        if self.space.page_size().is_some()
+            && let Some(ChunkedHeader {
+                layout,
+                pipeline_message,
+            }) = set.unallocated_header()?
+        {
+            let oh = file_writer::build_chunked_dataset_oh(
+                &fd.dt,
+                &DatatypeLocation::Inline,
+                &fd.ds,
+                layout.as_prepared(),
+                pipeline_message.as_deref(),
+                &fd.attrs,
+                attr_info.as_ref(),
+                fill_time,
+                fd.fill.as_ref().map(PreparedFill::as_bytes),
+                header_options,
+            )?;
+            let oh = super::object_header::pad_v2_header_to_anchor_min(oh, widths)?;
+            return self.place_sector_aligned_object_header(&oh);
+        }
+
+        let min_chunk_size = set
+            .chunks()
+            .iter()
+            .map(EncodedChunk::stored_size)
+            .min()
+            .unwrap_or(0);
+        let preplaced_header = if self.raw_appends_at_eof(min_chunk_size) {
+            let placeholder_header = set.header_at(RelativeAddress::ZERO, RelativeAddress::ZERO)?;
+            let placeholder_oh = file_writer::build_chunked_dataset_oh(
+                &fd.dt,
+                &DatatypeLocation::Inline,
+                &fd.ds,
+                placeholder_header.layout.as_prepared(),
+                placeholder_header.pipeline_message.as_deref(),
+                &fd.attrs,
+                attr_info.as_ref(),
+                fill_time,
+                fd.fill.as_ref().map(PreparedFill::as_bytes),
+                header_options,
+            )?;
+            let placeholder_oh =
+                super::object_header::pad_v2_header_to_anchor_min(placeholder_oh, widths)?;
+            self.preplace_eof_dataset_header(&placeholder_oh)?
+        } else {
+            None
+        };
+
+        let ChunkedHeader {
+            layout,
+            pipeline_message,
+        } = if let Some(geometry) = self.select_chunk_array_geometry(&set, min_chunk_size) {
+            self.write_array_chunk_set(&set, geometry)?
+        } else {
+            self.write_contiguous_chunk_set(&set)?
+        };
+        let oh = file_writer::build_chunked_dataset_oh(
+            &fd.dt,
+            &DatatypeLocation::Inline,
+            &fd.ds,
+            layout.as_prepared(),
+            pipeline_message.as_deref(),
+            &fd.attrs,
+            attr_info.as_ref(),
+            fill_time,
+            fd.fill.as_ref().map(PreparedFill::as_bytes),
+            header_options,
+        )?;
+        let oh = super::object_header::pad_v2_header_to_anchor_min(oh, widths)?;
+        self.finish_sector_dataset_header(
+            preplaced_header,
+            &oh,
+            "chunked dataset header length changed after placing chunk payload",
+        )
     }
 
     fn build_dataset_header(
@@ -253,27 +414,7 @@ impl WriteEngine {
         if fd.chunk_options.is_chunked() || fd.maxshape.is_some() {
             Ok((self.build_chunked_dataset(fd)?, Vec::new()))
         } else {
-            let mut placed_vl_heaps = Vec::new();
-            if let Some(collections) = fd.storage.staged_vl_collections() {
-                let addrs = if collections.is_empty() {
-                    Vec::new()
-                } else {
-                    let placed_addrs = self.place_vl_collections(collections)?;
-                    placed_vl_heaps = placed_addrs
-                        .iter()
-                        .zip(collections)
-                        .map(|(&addr, collection)| {
-                            FileRange::new(
-                                base.to_physical(RelativeAddress::new(addr))?,
-                                collection.len() as u64,
-                            )
-                        })
-                        .collect::<Result<Vec<_>, FormatError>>()?;
-                    placed_addrs
-                };
-                fd.storage
-                    .resolve_vl_references(self.context.widths().offsets, &addrs)?;
-            }
+            let placed_vl_heaps = self.place_and_resolve_staged_vl_collections(fd)?;
             let data_addr = if fd.storage.raw().is_empty() {
                 RelativeAddress::new(UNDEF)
             } else {
@@ -866,57 +1007,25 @@ impl WriteEngine {
     /// Returns [`Error::Io`] if writing chunk storage, attributes, or allocation padding fails.
     /// Returns [`Error::AllocationPublicationUncertain`] if allocation publication is uncertain.
     fn build_chunked_dataset(&mut self, fd: &mut FlatDataset) -> Result<Vec<u8>, Error> {
-        let widths = self.context.widths();
-        let chunk_dims = fd.chunk_options.resolve_chunk_dims(fd.ds.dimensions());
-        let ctx = filters::chunk_context_from_stored_datatype(
-            &chunk_dims,
-            &fd.dt,
-            hdf5_pure_format::__private::stored_element_size(&fd.dt, widths.offsets)?,
-        );
-        let elem = ctx.element_size.narrow::<NonZeroUsize>()?;
         let fill_time = fd.fill_time;
-        let resolved = fd.storage.resolved_bytes()?;
-        let fill = FillPattern::from_value(fd.fill.as_ref().map(PreparedFill::as_bytes), elem);
-        let allocation = fd.storage.allocation();
-        let index = PlannedChunkIndex::plan(
-            widths,
-            fd.ds.dimensions(),
-            &chunk_dims,
-            ctx.element_size,
-            fd.maxshape.as_deref(),
-            fd.chunk_options.has_filters(allocation),
-            allocation,
-        )?;
-        let payload = fd.chunk_options.encode_payload(
-            ctx,
-            fd.ds.dimensions(),
-            fill,
-            fill_time,
-            allocation,
-            resolved,
-        )?;
-        let set = CompressedChunkSet::from_prepared(index, payload)?;
-        let page = self.space.page_size();
-        let unallocated = if page.is_some() {
+        let set = self.prepare_chunked_dataset(fd)?;
+        let unallocated = if self.space.page_size().is_some() {
             set.unallocated_header()?
         } else {
             None
         };
-        let geometry = if page.is_some()
-            || (!set.chunks().is_empty()
-                && self.fresh_page_boundary.is_none()
-                && self.space.reusable_sections().next().is_some())
-        {
-            set.array_geometry()
-        } else {
-            None
-        };
+        let min_chunk_size = set
+            .chunks()
+            .iter()
+            .map(EncodedChunk::stored_size)
+            .min()
+            .unwrap_or(0);
         let ChunkedHeader {
             layout,
             pipeline_message,
         } = if let Some(header) = unallocated {
             header
-        } else if let Some(geometry) = geometry {
+        } else if let Some(geometry) = self.select_chunk_array_geometry(&set, min_chunk_size) {
             self.write_array_chunk_set(&set, geometry)?
         } else {
             self.write_contiguous_chunk_set(&set)?
@@ -1227,6 +1336,127 @@ impl WriteEngine {
         };
         self.place_dense_attrs(file_writer::finalize_dense_attrs(prepared, &fd.attrs)?)
             .map(Some)
+    }
+
+    fn preplace_eof_dataset_header(
+        &mut self,
+        placeholder_oh: &[u8],
+    ) -> Result<Option<(u64, usize)>, Error> {
+        if self.has_metadata_window(placeholder_oh.len() as u64) {
+            return Ok(None);
+        }
+        let reserved_len = placeholder_oh.len();
+        let header_slot = self.reserve_sector_aligned_object_header(reserved_len)?;
+        let header_addr = self.place(header_slot, placeholder_oh)?;
+        Ok(Some((header_addr, reserved_len)))
+    }
+
+    fn finish_sector_dataset_header(
+        &mut self,
+        preplaced_header: Option<(u64, usize)>,
+        oh: &[u8],
+        length_mismatch_error: &'static str,
+    ) -> Result<ObjectId, Error> {
+        if let Some((header_addr, reserved_len)) = preplaced_header {
+            if oh.len() != reserved_len {
+                return Err(FormatError::Internal(length_mismatch_error.into()).into());
+            }
+            self.write_at(header_addr, oh)?;
+            Ok(ObjectId::new(PhysicalAddress::new(header_addr)))
+        } else {
+            self.place_sector_aligned_object_header(oh)
+        }
+    }
+
+    fn place_and_resolve_staged_vl_collections(
+        &mut self,
+        fd: &mut FlatDataset,
+    ) -> Result<Vec<FileRange>, Error> {
+        let base = self.context.address_map();
+        let Some(collections) = fd.storage.staged_vl_collections() else {
+            return Ok(Vec::new());
+        };
+        let mut placed_vl_heaps = Vec::new();
+        let addrs = if collections.is_empty() {
+            Vec::new()
+        } else {
+            let placed_addrs = self.place_vl_collections(collections)?;
+            placed_vl_heaps = placed_addrs
+                .iter()
+                .zip(collections)
+                .map(|(&addr, collection)| {
+                    FileRange::new(
+                        base.to_physical(RelativeAddress::new(addr))?,
+                        collection.len() as u64,
+                    )
+                })
+                .collect::<Result<Vec<_>, FormatError>>()?;
+            placed_addrs
+        };
+        fd.storage
+            .resolve_vl_references(self.context.widths().offsets, &addrs)?;
+        Ok(placed_vl_heaps)
+    }
+
+    fn raw_appends_at_eof(&self, raw_len: u64) -> bool {
+        (self.aggregation.is_some() || self.space.page_size().is_some())
+            && raw_len > 0
+            && raw_len > self.space.largest(AllocationClass::Raw).get()
+    }
+
+    fn has_metadata_window(&self, header_len: u64) -> bool {
+        self.aggregation
+            .is_some_and(|aggr| aggr.unused_metadata_len() >= header_len)
+            || self.space.largest(AllocationClass::Metadata).get() >= header_len
+    }
+
+    fn prepare_chunked_dataset(&self, fd: &FlatDataset) -> Result<CompressedChunkSet, Error> {
+        let widths = self.context.widths();
+        let chunk_dims = fd.chunk_options.resolve_chunk_dims(fd.ds.dimensions());
+        let ctx = filters::chunk_context_from_stored_datatype(
+            &chunk_dims,
+            &fd.dt,
+            hdf5_pure_format::__private::stored_element_size(&fd.dt, widths.offsets)?,
+        );
+        let elem = ctx.element_size.narrow::<NonZeroUsize>()?;
+        let fill_time = fd.fill_time;
+        let resolved = fd.storage.resolved_bytes()?;
+        let fill = FillPattern::from_value(fd.fill.as_ref().map(PreparedFill::as_bytes), elem);
+        let allocation = fd.storage.allocation();
+        let index = PlannedChunkIndex::plan(
+            widths,
+            fd.ds.dimensions(),
+            &chunk_dims,
+            ctx.element_size,
+            fd.maxshape.as_deref(),
+            fd.chunk_options.has_filters(allocation),
+            allocation,
+        )?;
+        let payload = fd.chunk_options.encode_payload(
+            ctx,
+            fd.ds.dimensions(),
+            fill,
+            fill_time,
+            allocation,
+            resolved,
+        )?;
+        Ok(CompressedChunkSet::from_prepared(index, payload)?)
+    }
+
+    fn select_chunk_array_geometry<'a>(
+        &self,
+        set: &'a CompressedChunkSet,
+        min_chunk_size: u64,
+    ) -> Option<ChunkArrayGeometry<'a>> {
+        if self.space.page_size().is_some()
+            || (!set.chunks().is_empty()
+                && self.fresh_page_boundary.is_none()
+                && self.space.largest(AllocationClass::Raw).get() >= min_chunk_size)
+        {
+            set.array_geometry()
+        } else {
+            None
+        }
     }
 
     /// Writes stored chunk bytes and a replacement dataset header.

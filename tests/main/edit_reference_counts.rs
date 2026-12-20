@@ -48,6 +48,7 @@ fn public_commits_retire_only_zero_count_allocations(
     for name in &["a", "b"][..removed] {
         file.root().delete(name).unwrap();
     }
+    file.copy("survivor", "legacy_copy").unwrap();
     file.commit().unwrap();
     assert!(!file.has_staged_edits());
     let sections = file.reusable_free_sections().unwrap();
@@ -104,6 +105,7 @@ fn public_count_contradictions_preserve_bytes_and_discard_the_batch(#[case] orig
     let file = File::open_rw(&path).unwrap();
     file.root().delete("a").unwrap();
     file.root().delete("b").unwrap();
+    file.copy("survivor", "legacy_copy").unwrap();
     let free = file.reusable_free_sections().unwrap();
     let error = file.commit().unwrap_err();
     assert!(
@@ -451,11 +453,18 @@ fn retained_object_count_contradictions_preserve_the_original_file(
     if minimum == 2 {
         fixture.link("alias", header);
     }
+    let survivor = Form::CompactDataset.messages(
+        &mut fixture,
+        &Datatype::FixedPoint(FixedPointType::i32()),
+        &11_i32.to_le_bytes(),
+    );
+    fixture.object("survivor", survivor);
     fixture.write(&path);
     let before = std::fs::read(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let free = file.reusable_free_sections().unwrap();
     file.root().delete("type").unwrap();
+    file.copy("survivor", "legacy_copy").unwrap();
     let error = file.commit().unwrap_err();
     assert!(
         matches!(error, Error::InconsistentReferenceCount { address, observed: actual, minimum: bound }

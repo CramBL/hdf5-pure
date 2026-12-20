@@ -1213,8 +1213,14 @@ fn pure_fixture_with_threshold(
     drop(editor);
     let snapshot = Observation::read_with_threshold(&fs::read(path).unwrap(), threshold);
     assert_eq!(snapshot.index_defined, !deferred);
-    assert!(hole.difference(&snapshot.free).is_empty());
-    hole
+    let remaining = hole.intersection(&snapshot.free);
+    assert!(!remaining.is_empty());
+    assert!(
+        hole.difference(&snapshot.free)
+            .difference(&snapshot.reachable())
+            .is_empty()
+    );
+    remaining
 }
 
 fn force_unique_reuse(path: &Path, hole: &Coverage, history: &[Fact], paged: bool) {

@@ -161,21 +161,27 @@ impl WriteEngine {
 
     /// Applies staged edits using the session's file-space strategy and synchronization policy.
     ///
-    /// Commits staging only attribute edits and dataset overwrites over version 2 object headers
-    /// with anchor-sized first blocks update each object header at its existing address without
-    /// rebuilding ancestor groups. Chunked dataset overwrites write new chunks and a new chunk
-    /// index before updating the layout message, and same-length contiguous overwrites write
-    /// directly into the existing allocation during live mutation without an undo journal. A
-    /// failure before live publication or mutation begins rolls back allocator state and
-    /// truncates file growth.
+    /// [`commit`](Self::commit) routes staged edits without copies over version 2 object headers
+    /// through the fixed-header path (excluding creations, deletions, and undersized relocations
+    /// under non-persistent `Page` allocation, and version 2 symbol-table groups). The editor
+    /// updates anchor-sized headers at their existing addresses without rebuilding untouched
+    /// ancestor groups, and relocates only undersized single-link version 2 headers along with their
+    /// parent links. Chunked overwrites and staged appends write new chunks and chunk indexes
+    /// before updating dataspace and layout messages, and same-length contiguous overwrites write
+    /// directly into the existing allocation during live mutation without an undo journal.
+    /// Hard-link deletions unlink removed links, decrement surviving reference counts after live
+    /// switches, and reclaim dying objects' storage and session-local global heap collections. A
+    /// failure before live publication or mutation begins rolls back allocator state and truncates
+    /// file growth.
     ///
-    /// Version 1 headers, undersized version 2 headers, and commits combining attribute edits or
-    /// dataset overwrites with creations, deletions, appends, or copies rebuild affected headers
-    /// and publish the new root through the superblock. Dataset value writes on that path update
-    /// existing contiguous storage with an undo journal. On success, the staged set is cleared.
-    /// With no staged edits, finalizes pending manager changes from immediate tail retirement.
-    /// Hard-link deletions and same-file copies use checked count planning. The editor writes
-    /// source reference count increases before publication and decreases after publication.
+    /// For commits with copies, version 1 headers, version 2 symbol-table groups, or creations,
+    /// deletions, or undersized relocations under non-persistent `Page` allocation, the editor
+    /// falls back to rebuilding affected headers along the edited path and publishing the new root
+    /// through the superblock. Dataset value writes on that path update existing contiguous
+    /// storage with an undo journal. On success, the staged set is cleared. With no staged edits,
+    /// finalizes pending manager changes from immediate tail retirement. Same-file copies and legacy
+    /// hard-link deletions use checked count planning, writing reference count increases before
+    /// publication and decreases after publication.
     ///
     /// A failed attempt clears the staged edits, whether planning rejected them or application
     /// consumed them. Writes into reusable or newly allocated space may remain unreferenced after

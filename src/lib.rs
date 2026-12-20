@@ -400,22 +400,32 @@
 //! Extensible-Array index slots, and publishes the grown dataspace dimension last under `fsync` barriers, so each append
 //! is durable and crash-atomic before the call returns (`SyncPolicy::OnClose` keeps the order and
 //! drops the barriers, leaving durability to `File::sync`). Every other edit is staged and applied
-//! by one `commit()`: new data and new object headers are appended at the end of the file (or
-//! placed into space freed by earlier commits), a rewritten header for each touched group and its
-//! ancestors up to the root is appended, and the superblock is repointed at the new root **last**,
-//! as the single crash-atomic commit point. A same-length contiguous overwrite patches the existing
-//! bytes where they lie. Space freed by deletions and relocations goes to a session free list for
-//! reuse. A freed run reaching the end of the file is truncated, and on a file that persists its
-//! free space the free list is instead serialized into on-disk free-space managers that survive
+//! by one [`File::commit`]: the editor appends new data, new object headers, and metadata blocks
+//! at the end of the file (or places them into space freed by earlier commits). On version 2 object
+//! headers without copies (excluding creations, deletions, and undersized relocations under
+//! non-persistent [`FileSpaceStrategy::Page`] allocation, and version 2 symbol-table groups), the
+//! editor updates anchor-sized headers at their existing addresses without rebuilding ancestor
+//! groups, and relocates only undersized single-link headers along with their parent links. For
+//! commits with copies, version 1 headers, version 2 symbol-table groups, or creations, deletions, or
+//! undersized headers under non-persistent [`FileSpaceStrategy::Page`] allocation, the editor
+//! falls back to appending rewritten headers along the edited path and repointing the superblock
+//! at the new root **last**.
+//! For a same-length contiguous overwrite, it writes into the existing data allocation in place.
+//! Space freed by deletions, overwrites, and relocations goes to a session free list for reuse. A
+//! freed run reaching the end of the file is truncated, and on a file that persists its free space
+//! the editor instead serializes the free list into on-disk free-space managers that survive
 //! reopen.
 //!
-//! **Nothing re-serializes the file on commit.** The cost of a commit is proportional to the edit,
-//! not to the file size: a staged append re-encodes at most the trailing partial chunk and carries
-//! every other kept chunk into the rebuilt index by metadata alone, and no existing object moves
-//! except the object headers on the edited path. A failed or interrupted commit leaves the file
-//! valid: structural changes become visible only at the superblock repoint, so a crash before it
-//! leaves the old object tree in place. (Same-length contiguous overwrites patch live data blocks
-//! directly and are outside that gate.)
+//! **The editor never re-serializes the whole file on commit.** The cost of a commit scales with
+//! the edit, not with the file size: a staged append re-encodes at most the trailing partial chunk
+//! and copies kept chunk records into the rebuilt index by metadata alone, and a fixed-header
+//! commit leaves untouched siblings and ancestors unread. A failure before live publication or
+//! in-place mutation begins rolls back allocator state and truncates file growth, leaving the
+//! existing object tree in place. On a relocating commit, structural changes become visible at the
+//! superblock repoint (and a same-length contiguous overwrite restores prior bytes from an undo
+//! journal on pre-publication failure). On a fixed-header commit, a failure after live
+//! publication or in-place mutation begins returns [`Error::CommitInterrupted`] and marks the
+//! session uncertain until close and reopen.
 //!
 //! Reads use positioned I/O through bounded caches (the read-write sibling of [`File::open`]),
 //! `Dataset::append` reads and patches only the metadata windows it touches with the same

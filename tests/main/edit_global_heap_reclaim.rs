@@ -93,6 +93,7 @@ fn damaged_collection_does_not_release_a_residual_groups_predecessor() {
     assert_eq!(file.dataset("keeper").unwrap().read::<i32>().unwrap(), [17]);
 
     file.root().delete("victim").unwrap();
+    file.copy("keeper", "legacy_copy").unwrap();
     file.dataset("keeper")
         .unwrap()
         .set_attr("a", AttrValue::I64(9))
@@ -128,7 +129,7 @@ fn damaged_collection_does_not_release_a_residual_groups_predecessor() {
     let file = File::open(&path).unwrap();
     let mut datasets = file.root().datasets().unwrap();
     datasets.sort();
-    assert_eq!(datasets, ["added", "damaged", "keeper"]);
+    assert_eq!(datasets, ["added", "damaged", "keeper", "legacy_copy"]);
     assert_eq!(file.dataset("added").unwrap().read::<u8>().unwrap(), raw);
     assert!(matches!(
         file.dataset("damaged").unwrap().read_string(),
@@ -266,6 +267,7 @@ fn append_to_partial_chunk(path: &Path, before: &[u8], original_tail: &Range<u64
     );
 
     file.root().delete("victim").unwrap();
+    file.copy("keeper", "legacy_copy").unwrap();
     file.dataset("keeper")
         .unwrap()
         .append_staged(|append| {
@@ -355,6 +357,7 @@ fn the_collections_of_a_deleted_object_are_reclaimed_and_reused_for_raw_data(
     let file = File::open_rw(&path).unwrap();
 
     file.root().delete("x").unwrap();
+    file.copy("keep", "legacy_copy").unwrap();
     file.commit().unwrap();
     for collection in &collections {
         assert_reclaimed(&file, collection);
@@ -431,6 +434,7 @@ fn the_collections_of_each_kind_of_reference_are_reclaimed_and_reused_for_raw_da
     let file = File::open_rw(&path).unwrap();
 
     file.root().delete("x").unwrap();
+    file.copy("keep", "legacy_copy").unwrap();
     file.commit().unwrap();
 
     let collections: Vec<Range<u64>> = collections.into_iter().map(minimum_collection).collect();
@@ -480,6 +484,7 @@ fn deleting_a_group_reclaims_the_collections_of_its_subtree() {
     assert_eq!(collections.len(), 3, "{collections:?}");
 
     file.root().delete("g").unwrap();
+    file.copy("keep", "legacy_copy").unwrap();
     file.commit().unwrap();
 
     for collection in &collections {
@@ -538,6 +543,7 @@ fn a_collection_two_deleted_datasets_share_is_reclaimed() {
 
     file.root().delete("a").unwrap();
     file.root().delete("b").unwrap();
+    file.copy("keep", "legacy_copy").unwrap();
     file.commit().unwrap();
 
     for collection in &collections {
@@ -599,6 +605,7 @@ fn a_collection_the_string_attributes_of_two_deleted_datasets_share_is_reclaimed
 
     file.root().delete("x").unwrap();
     file.root().delete("y").unwrap();
+    file.copy("keep", "legacy_copy").unwrap();
     file.commit().unwrap();
 
     assert_reclaimed(&file, &collections[0]);
@@ -675,6 +682,7 @@ fn a_detached_group_keeps_a_deleted_groups_descendant_allocations() {
     );
 
     file.root().delete("g").unwrap();
+    file.copy("keep", "legacy_copy").unwrap();
     file.commit().unwrap();
 
     // These allocations are contiguous in the fixture, from the heap through the detached header.
@@ -712,6 +720,7 @@ fn remaining_data_past_source_eof_rejects_commit_without_changing_bytes() {
     let file = File::open_rw(&path).unwrap();
 
     file.root().delete("x").unwrap();
+    file.copy("keep", "legacy_copy").unwrap();
     assert_source_eof(
         file.commit().unwrap_err(),
         u64::try_from(original.len()).unwrap(),
@@ -754,6 +763,7 @@ fn deleted_object_source_bounds_reject_commit_without_changing_bytes() {
     let file = File::open_rw(&path).unwrap();
 
     file.root().delete("x").unwrap();
+    file.copy("keep", "legacy_copy").unwrap();
     assert_source_eof(
         file.commit().unwrap_err(),
         u64::try_from(original.len()).unwrap(),
@@ -879,6 +889,7 @@ fn a_collection_reclaimed_in_a_paged_file_is_reused_in_place_by_raw_data() {
     let file = File::open_rw(&path).unwrap();
 
     file.root().delete("x").unwrap();
+    file.copy("keep", "legacy_copy").unwrap();
     file.commit().unwrap();
     assert_reclaimed(&file, collection);
     file.root()
@@ -891,7 +902,7 @@ fn a_collection_reclaimed_in_a_paged_file_is_reused_in_place_by_raw_data() {
     file.close().unwrap();
 
     paged::assert_consistent(&path, PAGE_SIZE);
-    paged::assert_pages_homogeneous(&path, PAGE_SIZE, &["keep", "raw"]);
+    paged::assert_pages_homogeneous(&path, PAGE_SIZE, &["keep", "legacy_copy", "raw"]);
 }
 
 #[derive(Clone, Copy, Debug)]

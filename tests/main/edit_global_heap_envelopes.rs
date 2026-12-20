@@ -32,6 +32,7 @@ fn conflicting_heap_envelopes_reject_edits_without_changing_storage(#[case] conf
     for _ in 0..2 {
         file.root().delete("gone").unwrap();
         file.root().create_group("added").unwrap();
+        file.copy("keep", "legacy_copy").unwrap();
         assert!(file.has_staged_edits());
         source.assert_rejection(
             file.commit().unwrap_err(),

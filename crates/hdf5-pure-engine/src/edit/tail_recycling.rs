@@ -114,7 +114,24 @@ impl WriteEngine {
         let end = blocks.iter().try_fold(start, |end, extent| {
             (extent.start() == end).then_some(extent.end())
         })?;
-        FreeExtent::between(start, end)
+        let target = FreeExtent::between(start, end)?;
+        if self.space.reusable_sections().next().is_some()
+            && let Some(ext_addr) = self
+                .context
+                .superblock()
+                .superblock_extension_address()
+                .filter(|addr| !addr.is_undefined(self.widths().offsets))
+            && let Ok(ext_phys) = self.context.address_map().to_physical(ext_addr)
+            && let Ok(ext_spans) = self.oh_chunk_spans(ext_phys)
+        {
+            let ext_len: u64 = ext_spans.iter().map(|span| span.length()).sum();
+            let min_manager =
+                hdf5_pure_format::__private::free_space_manager_header_len(self.widths());
+            if target.len().get() < ext_len.saturating_add(min_manager) {
+                return None;
+            }
+        }
+        Some(target)
     }
 
     /// Computes the free sections, placement, length, and EOA for a reserved metadata allocation.

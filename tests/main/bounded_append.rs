@@ -580,12 +580,10 @@ fn a_commit_truncates_when_the_freed_run_reaches_the_end() {
                     .with_shape(&[2000]);
             })
             .unwrap();
-        file.copy("d", "legacy_copy").unwrap();
         file.commit().unwrap();
         let grown = std::fs::metadata(&p).unwrap().len();
 
         file.root().delete("big").unwrap();
-        file.root().delete("legacy_copy").unwrap();
         file.commit().unwrap();
         let shrunk = std::fs::metadata(&p).unwrap().len();
         file.close().unwrap();

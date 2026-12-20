@@ -141,7 +141,10 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
     let proposed = engine.context.propose(invalid).unwrap();
     engine.context.adopt(proposed).unwrap();
     engine
-        .delete(&ObjectPathBuf::parse("legacy_marker"))
+        .copy(
+            &ObjectPathBuf::parse("legacy_marker"),
+            &ObjectPathBuf::parse("legacy_trigger"),
+        )
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))
@@ -174,7 +177,10 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
     let proposed = engine.context.propose(restored).unwrap();
     engine.context.adopt(proposed).unwrap();
     engine
-        .delete(&ObjectPathBuf::parse("legacy_marker"))
+        .copy(
+            &ObjectPathBuf::parse("legacy_marker"),
+            &ObjectPathBuf::parse("legacy_trigger"),
+        )
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))

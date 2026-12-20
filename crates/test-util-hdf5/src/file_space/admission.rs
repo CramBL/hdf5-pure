@@ -391,6 +391,7 @@ impl Fixture {
         let start = Instant::now();
         file.commit().unwrap();
         let elapsed = start.elapsed();
+        file.commit().unwrap();
         let admitted = file.reusable_free_sections().unwrap();
         assert_eq!(
             file.reusable_space_stats().unwrap().reusable_free_bytes(),

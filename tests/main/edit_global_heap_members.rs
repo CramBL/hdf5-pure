@@ -115,7 +115,7 @@ fn grouped_attribute_removals_preserve_member_records_and_parent_capacity(
         dataset.remove_attr("first").unwrap();
         dataset.remove_attr("second").unwrap();
     }
-    file.root().delete("legacy_marker").unwrap();
+    file.copy("legacy_marker", "legacy_copy").unwrap();
     file.commit().unwrap();
     file.close().unwrap();
     for (parent, _) in &parents {
@@ -194,23 +194,21 @@ fn public_edit_variants_remove_only_obsolete_members(#[case] edit: Edit) {
         &global_heap_fixture::reference(4, parent.address, 91),
     );
     fixture.object("keep", messages);
-    if !matches!(edit, Edit::DeleteDataset) {
-        let marker = Form::CompactDataset.messages(&mut fixture, &Datatype::u8(), &[0]);
-        fixture.object("legacy_marker", marker);
-    }
+    let marker = Form::CompactDataset.messages(&mut fixture, &Datatype::u8(), &[0]);
+    fixture.object("legacy_marker", marker);
     fixture.write(&path);
     let file = File::open_rw(&path).unwrap();
     match edit {
         Edit::RemoveAttribute => {
             file.dataset("value").unwrap().remove_attr("a").unwrap();
-            file.root().delete("legacy_marker").unwrap();
+            file.copy("legacy_marker", "legacy_copy").unwrap();
         }
         Edit::ReplaceAttribute => {
             file.dataset("value")
                 .unwrap()
                 .set_attr("a", AttrValue::I64(9))
                 .unwrap();
-            file.root().delete("legacy_marker").unwrap();
+            file.copy("legacy_marker", "legacy_copy").unwrap();
         }
         Edit::OverwriteDataset => {
             file.dataset("value")
@@ -219,9 +217,12 @@ fn public_edit_variants_remove_only_obsolete_members(#[case] edit: Edit) {
                     dataset.with_vlen_strings(&["after"]);
                 })
                 .unwrap();
-            file.root().delete("legacy_marker").unwrap();
+            file.copy("legacy_marker", "legacy_copy").unwrap();
         }
-        Edit::DeleteDataset => file.root().delete("value").unwrap(),
+        Edit::DeleteDataset => {
+            file.root().delete("value").unwrap();
+            file.copy("legacy_marker", "legacy_copy").unwrap();
+        }
     }
     file.commit().unwrap();
     file.close().unwrap();
@@ -246,7 +247,11 @@ fn public_edit_variants_remove_only_obsolete_members(#[case] edit: Edit) {
             file.dataset("value").unwrap().read_string().unwrap(),
             ["after"]
         ),
-        Edit::DeleteDataset => assert_eq!(file.root().datasets().unwrap(), ["keep"]),
+        Edit::DeleteDataset => {
+            let mut names = file.root().datasets().unwrap();
+            names.retain(|name| name != "legacy_marker" && name != "legacy_copy");
+            assert_eq!(names, ["keep"]);
+        }
     }
 }
 
@@ -340,7 +345,7 @@ fn whole_parent_reuse_preserves_compacted_and_untouched_neighbors(
     }
     owner.remove_attr("partial").unwrap();
     drop(owner);
-    file.root().delete("legacy_marker").unwrap();
+    file.copy("legacy_marker", "legacy_copy").unwrap();
     file.commit().unwrap();
     let free = file.reusable_free_sections().unwrap();
     for range in &fixture.retired {
@@ -725,6 +730,7 @@ impl Lifetime {
             ["keep!"]
         );
         let mut names = file.root().datasets().unwrap();
+        names.retain(|name| name != "legacy_copy");
         names.sort();
         match self {
             Self::Attribute(last) => {
@@ -764,6 +770,7 @@ struct LifetimeFixture {
 
 impl LifetimeFixture {
     fn commit_lifetime(&self, file: &File, lifetime: Lifetime) {
+        file.copy("keep", "legacy_copy").unwrap();
         file.commit().unwrap();
         assert!(!file.has_staged_edits());
         let free = file.reusable_free_sections().unwrap();

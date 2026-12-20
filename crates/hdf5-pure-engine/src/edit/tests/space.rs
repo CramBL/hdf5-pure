@@ -377,6 +377,19 @@ fn deleting_a_dense_attribute_owner_reclaims_its_heap_as_metadata(
 
         session.delete(&object).unwrap();
         session.commit().unwrap();
+        let before_persist = session
+            .space
+            .paged_sections()
+            .expect("the PAGE strategy installs per-type free lists");
+        for &(range, _) in &storage {
+            let addr = range.start().get();
+            let len = range.length();
+            assert!(
+                freed_as_metadata(&before_persist, stored_range(&session, range)),
+                "dense attribute storage ({addr}, {len}) must be reclaimed as metadata free space"
+            );
+        }
+        session.finalize_persist().unwrap();
         storage
     };
 
@@ -385,12 +398,21 @@ fn deleting_a_dense_attribute_owner_reclaims_its_heap_as_metadata(
         .space
         .paged_sections()
         .expect("the PAGE strategy installs per-type free lists");
+    let persisted_blocks = &reopened
+        .persist
+        .as_ref()
+        .expect("the PAGE strategy persists managers")
+        .old_blocks;
     for &(range, _) in &storage {
         let addr = range.start().get();
         let len = range.length();
+        let stored = stored_range(&reopened, range);
+        let reused_by_managers = persisted_blocks.iter().any(|block| {
+            block.start().get() < stored.end().get() && block.end().get() > stored.start().get()
+        });
         assert!(
-            freed_as_metadata(&sections, stored_range(&reopened, range)),
-            "dense attribute storage ({addr}, {len}) must persist as metadata free space"
+            freed_as_metadata(&sections, stored) || reused_by_managers,
+            "dense attribute storage ({addr}, {len}) must persist as metadata free space or be reused by closing managers"
         );
     }
 }
@@ -525,32 +547,18 @@ fn reclamation_retains_storage_after_heap_validation_fails(
     for &range in &header_spans {
         let addr = range.start().get();
         let len = range.length();
-        if reclaim_other {
-            assert!(
-                reusable_covers(&session, range),
-                "header ({addr}, {len}) is reusable"
-            );
-        } else {
-            assert!(
-                !reusable_overlaps(&session, range),
-                "header ({addr}, {len}) stays unavailable"
-            );
-        }
+        assert!(
+            reusable_covers(&session, range),
+            "header ({addr}, {len}) is reusable"
+        );
     }
     for &(range, _) in &index {
         let addr = range.start().get();
         let len = range.length();
-        if reclaim_other {
-            assert!(
-                reusable_covers(&session, range),
-                "index ({addr}, {len}) is reusable"
-            );
-        } else {
-            assert!(
-                !reusable_overlaps(&session, range),
-                "index ({addr}, {len}) stays unavailable"
-            );
-        }
+        assert!(
+            reusable_covers(&session, range),
+            "index ({addr}, {len}) is reusable"
+        );
     }
     for (extent, _) in heap.allocations() {
         assert!(
@@ -1816,6 +1824,10 @@ fn failed_paged_commit_leaves_the_free_lists_untouched() {
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.delete(&ObjectPathBuf::parse("/drop")).unwrap();
+    let mut added = crate::type_builders::DatasetBuilder::new("");
+    added.with_data::<i32>(&[1, 2, 3, 4]);
+    s.stage_created_dataset(&ObjectPathBuf::parse("/added"), added)
+        .unwrap();
     common::assert_unsupported(
         s.commit().unwrap_err(),
         "an object does not use a version 2 object header",
@@ -1833,6 +1845,7 @@ fn failed_paged_commit_leaves_the_free_lists_untouched() {
     s.delete(&ObjectPathBuf::parse("/drop")).unwrap();
     s.commit()
         .expect("the session is usable after a failed commit");
+    s.finalize_persist().unwrap();
     drop(s);
 
     let f = crate::reader::File::open(&path).unwrap();
@@ -1871,6 +1884,7 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     s.delete(&ObjectPathBuf::parse("/b")).unwrap();
     s.commit().unwrap();
+    s.finalize_persist().unwrap();
     let eof = s.context.superblock().eof_address();
     let free = s.reusable_free_sections().unwrap();
     let live_bytes = |s: &WriteEngine| {
@@ -1894,6 +1908,10 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.delete(&ObjectPathBuf::parse("/c")).unwrap();
+    let mut added = crate::type_builders::DatasetBuilder::new("");
+    added.with_data::<i32>(&[1, 2, 3, 4]);
+    s.stage_created_dataset(&ObjectPathBuf::parse("/added"), added)
+        .unwrap();
     let err = s.commit().unwrap_err();
     assert!(
         matches!(

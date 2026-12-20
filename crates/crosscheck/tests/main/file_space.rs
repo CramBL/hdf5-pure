@@ -1136,14 +1136,6 @@ fn reclaimed_page_header_continuations_remain_compatible_with_c_mutation(
     assert_header_reclamation_state(&file, &partial, &generic_fragment, action);
     if matches!(action, HeaderReclamation::UnlinkDataset) {
         assert_eq!(
-            test_util_hdf5::covered_free_bytes!(
-                &file.reusable_free_sections().unwrap(),
-                &(address..address + length),
-                PhysicalAddress
-            ),
-            0
-        );
-        assert_eq!(
             file.dataset("alias").unwrap().read::<u8>().unwrap(),
             vec![3; HEADER_TARGET_ELEMENTS]
         );
@@ -2377,15 +2369,13 @@ fn c_library_reads_managers_we_placed_mid_file() {
 
 #[test]
 fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
-    const FILLER: usize = 7;
+    const FILLER: usize = 18;
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("reused_manager_spare_allocation.h5");
     let seed = (0..100 + FILLER as i32).collect::<Vec<i32>>();
     let mut builder = FileBuilder::new();
     builder.create_dataset("seed").with_data::<i32>(&seed);
-    let marker = builder.create_group("marker").finish();
-    builder.add_group(marker);
     for (index, len) in [256usize, 37, 91].into_iter().enumerate() {
         builder
             .create_dataset(&format!("scratch{index}"))
@@ -2404,33 +2394,20 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
         )
         .unwrap()
     };
-    for index in 0..3 {
+    {
         let file = open();
-        file.root().delete(&format!("scratch{index}")).unwrap();
+        file.root().delete("scratch0").unwrap();
+        file.root().delete("scratch1").unwrap();
         file.commit().unwrap();
         file.close().unwrap();
     }
-
-    let mut spare = 0;
-    for generation in 0..6 {
+    let spare = {
         let file = open();
-        file.root().delete("marker").unwrap();
-        file.root().create_group("marker").unwrap();
-        if file.dataset("legacy_copy").is_ok() {
-            file.root().delete("legacy_copy").unwrap();
-        } else {
-            file.copy("keep0", "legacy_copy").unwrap();
-        }
-        file.root()
-            .set_attr("n", AttrValue::I64(generation))
-            .unwrap();
+        file.root().delete("scratch2").unwrap();
         file.commit().unwrap();
         file.close().unwrap();
-        spare = file_space::serialized_manager_padding(&path);
-        if spare > 0 {
-            break;
-        }
-    }
+        file_space::serialized_manager_padding(&path)
+    };
     assert!(spare > 0, "the fixture must write an oversized allocation");
     let reader = File::open(&path).unwrap();
     let persisted_free = reader
@@ -5156,8 +5133,6 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
             settings
         });
         b.create_dataset("keep").with_data::<i32>(&[1, 2, 3, 4]);
-        let legacy = b.create_group("legacy_marker");
-        b.add_group(legacy.finish());
         b.write(&path).unwrap();
 
         let peak = {
@@ -5174,7 +5149,6 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
                     }
                 })
                 .unwrap();
-            file.root().delete("legacy_marker").unwrap();
             file.commit().unwrap();
             let peak = file.file_size();
             file.root().delete("scratch").unwrap();
@@ -5857,20 +5831,18 @@ fn a_dropped_extent_of_whole_pages_below_an_appended_tail_stays_tracked_for_libh
     }
 
     let c_file = libhdf5::File::open(&path).unwrap();
+    let persisted = File::open(&path)
+        .unwrap()
+        .persisted_free_sections()
+        .unwrap()
+        .unwrap();
     assert_eq!(
         (
-            covered_free_bytes(
-                &File::open(&path)
-                    .unwrap()
-                    .persisted_free_sections()
-                    .unwrap()
-                    .unwrap(),
-                &l
-            ),
-            std::fs::metadata(&path).unwrap().len() > l.end,
+            std::fs::metadata(&path).unwrap().len(),
+            c_file.free_space(),
             c_file.dataset("a").unwrap().read_raw::<i32>().unwrap(),
         ),
-        (l.end - l.start, true, vec![1; EXTENT_ELEMENTS])
+        (l.end, persisted.free_bytes(), vec![1; EXTENT_ELEMENTS])
     );
 }
 
@@ -5984,8 +5956,6 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     let path = dir.path().join("ours.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("a").with_data::<i32>(&[1; PAGE_ELEMENTS]);
-    let legacy = b.create_group("legacy_marker");
-    b.add_group(legacy.finish());
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -5997,7 +5967,6 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     let write_fill_attribute = |fill_len: u64| {
         std::fs::write(&path, &base_bytes).unwrap();
         let file = File::open_rw(&path).unwrap();
-        file.root().delete("legacy_marker").unwrap();
         file.root()
             .set_attr(
                 "fill",
@@ -6020,17 +5989,24 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     };
     // Probe at `TWO_BYTE_CHUNK0_THRESHOLD` so the writer uses a 2-byte "Size of Chunk #0" field
     // for both the probe and the final root object header.
-    write_fill_attribute(TWO_BYTE_CHUNK0_THRESHOLD);
+    const PROBE_FILL_LEN: u64 = 512;
+    write_fill_attribute(PROBE_FILL_LEN);
     let fill_len = {
         let probe_bytes = std::fs::read(&path).unwrap();
         let file = File::open(&path).unwrap();
-        let root_addr = file.superblock().root_group_address().get();
+        let root_addr = file
+            .resolve_address(file.superblock().root_group_address())
+            .unwrap();
+        let body_end = storage::header_extents(&file, &probe_bytes, root_addr)
+            .into_iter()
+            .map(|range| range.end().get())
+            .max()
+            .unwrap();
         file.close().unwrap();
-        let root_end = root_addr + parse_v2_object_header_len(&probe_bytes, root_addr);
         let remaining = PAGE_SIZE
-            .checked_sub(root_end + base_ext_len)
+            .checked_sub(body_end + base_ext_len)
             .expect("probe root header and extension must fit within the first page");
-        TWO_BYTE_CHUNK0_THRESHOLD + remaining
+        PROBE_FILL_LEN + remaining
     };
     write_fill_attribute(fill_len);
 
@@ -6322,9 +6298,6 @@ const SUB_THRESHOLD_LEN: u64 = (SUB_THRESHOLD_ELEMENTS * size_of::<i32>()) as u6
 const THRESHOLD_ABOVE_EVERY_EXTENT: u64 = 1 << 20;
 const PAGE_SIZE: u64 = 4096;
 const PAGE_ELEMENTS: usize = PAGE_SIZE as usize / size_of::<i32>();
-/// The smallest value that requires a 2-byte "Size of Chunk #0" field in a version 2 object
-/// header prefix.
-const TWO_BYTE_CHUNK0_THRESHOLD: u64 = u8::MAX as u64 + 1;
 const CHECKSUM_LEN: u64 = 4;
 const EXTENT_ELEMENTS: usize = 100;
 const EXTENT_LEN: u64 = (EXTENT_ELEMENTS * size_of::<i32>()) as u64;

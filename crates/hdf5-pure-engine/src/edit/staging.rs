@@ -534,18 +534,13 @@ impl StagedEdits {
         if !copies.is_empty() || !cross_copies.is_empty() {
             return false;
         }
-        if !deletes
-            .iter()
-            .all(|path| self.has_group_at(path) || self.dataset_at(path).is_some())
-        {
-            return false;
-        }
         !datasets.is_empty()
             || !groups.is_empty()
             || !group_attrs.is_empty()
             || !dataset_attrs.is_empty()
             || !writes.is_empty()
             || !appends.is_empty()
+            || !deletes.is_empty()
     }
 
     /// Stages a prepared dataset creation and indexes its full path.

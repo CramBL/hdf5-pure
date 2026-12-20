@@ -128,6 +128,7 @@ impl Neighbor {
         );
         self.keeper.assert_value(&file);
         file.root().delete("victim").unwrap();
+        file.copy("keeper", "legacy_copy").unwrap();
         file.commit().unwrap();
         assert!(!file.has_staged_edits());
         assert_excluded(&file, parent_range(self.damaged));

@@ -70,15 +70,22 @@ impl WriteEngine {
             .map(ObjectId::new)
     }
 
+    pub(super) fn reserve_sector_aligned_object_header(
+        &mut self,
+        len: usize,
+    ) -> Result<super::Placement, Error> {
+        let size = NonZeroByteLength::new(len as u64)
+            .ok_or_else(|| FormatError::Internal("an object header is empty".into()))?;
+        let request = ReservationRequest::new(size, AllocationClass::Metadata)
+            .within_physical_sector(self.context.superblock().base_address());
+        self.reserve_request(request)
+    }
+
     pub(super) fn place_sector_aligned_object_header(
         &mut self,
         bytes: &[u8],
     ) -> Result<ObjectId, Error> {
-        let size = NonZeroByteLength::new(bytes.len() as u64)
-            .ok_or_else(|| FormatError::Internal("an object header is empty".into()))?;
-        let request = ReservationRequest::new(size, AllocationClass::Metadata)
-            .within_physical_sector(self.context.superblock().base_address());
-        let placement = self.reserve_request(request)?;
+        let placement = self.reserve_sector_aligned_object_header(bytes.len())?;
         self.place(placement, bytes)
             .map(PhysicalAddress::new)
             .map(ObjectId::new)

@@ -70,6 +70,7 @@ fn continued_count_decrease_uses_physical_addresses_and_preserves_the_allocation
     );
 
     file.root().delete("alias").unwrap();
+    file.copy("kept", "legacy_copy").unwrap();
     disk_log::start();
     file.commit().unwrap();
     file.sync().unwrap();
@@ -119,7 +120,7 @@ fn continued_count_decrease_uses_physical_addresses_and_preserves_the_allocation
         usize::from(reopened.superblock().length_size().get()),
         widths.length
     );
-    assert_eq!(reopened.root().datasets().unwrap(), ["kept"]);
+    assert_eq!(reopened.root().datasets().unwrap(), ["kept", "legacy_copy"]);
     assert_eq!(
         reopened.dataset("kept").unwrap().read::<f64>().unwrap(),
         [17.0]
@@ -206,6 +207,7 @@ fn separate_count_continuations_publish_both_decreases() {
 fn stage_count_decreases(file: &File) {
     file.root().delete("a").unwrap();
     file.root().delete("c").unwrap();
+    file.copy("b", "legacy_copy").unwrap();
     assert!(file.has_staged_edits());
 }
 
@@ -286,7 +288,7 @@ fn assert_values(file: &File, targets: [usize; 2], aliases: bool) {
         if aliases {
             &["a", "b", "c", "d"][..]
         } else {
-            &["b", "d"]
+            &["b", "d", "legacy_copy"]
         }
     );
     let bindings = [

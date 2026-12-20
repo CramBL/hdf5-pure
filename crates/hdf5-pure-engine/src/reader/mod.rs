@@ -2651,19 +2651,32 @@ impl File {
     /// Requires a read-write file (`File::open_rw`). A read-only file returns
     /// [`Error::ReadOnly`].
     ///
-    /// Commits staging only attribute edits, dataset overwrites, and staged dataset appends over
-    /// version 2 object headers with anchor-sized first blocks update each object header at its
-    /// existing address without relocating it or rebuilding ancestor groups, so multi-hard-linked
-    /// targets remain supported and stored object references to those headers remain valid.
-    /// Chunked dataset overwrites allocate new chunks and a new chunk index, update the layout
-    /// message at the existing header address, and reclaim the previous chunks and index. Staged
-    /// dataset appends encode new and rewritten partial-tail chunks and a rebuilt chunk index,
-    /// update the dataspace and layout messages at the existing header address (retaining an
-    /// extensible chunked dataset's dataspace message in chunk 0 when it fits across an anchor
-    /// switch), and reclaim superseded index blocks and replaced partial tail chunks. Undersized
-    /// version 2 headers and commits combining those edits with creations, deletions, or copies
-    /// relocate edited headers and rebuild ancestors up to the root. Version 1 headers fall back
-    /// to the relocating path, which converts version 1 group headers and returns
+    /// Commits without [`copy`](Self::copy) or [`copy_from`](Self::copy_from) over version 2 object
+    /// headers (excluding creations, deletions, and undersized relocations under non-persistent
+    /// [`FileSpaceStrategy::Page`] allocation, and version 2 symbol-table groups) update
+    /// anchor-sized headers at their existing addresses without relocating them or rebuilding
+    /// untouched ancestor groups, covering attribute edits, dataset overwrites, staged dataset
+    /// appends, group and dataset creations, object replacements, and hard-link deletions.
+    /// Multi-hard-linked anchor-sized targets remain supported, and stored object references to
+    /// those headers remain valid. Chunked dataset overwrites allocate new chunks and a new chunk
+    /// index, update the layout message at the existing header address, and reclaim the previous
+    /// chunks and index. Staged dataset appends encode new and rewritten partial-tail chunks and a
+    /// rebuilt chunk index, update the dataspace and layout messages at the existing header
+    /// address (retaining an extensible chunked dataset's dataspace message in chunk 0 when it
+    /// fits across an anchor switch), and reclaim superseded index blocks and replaced partial
+    /// tail chunks. Hard-link deletions unlink the target from its parent group, decrement
+    /// surviving reference counts, and reclaim dying version 2 objects' headers, data storage,
+    /// chunk indexes, dense attribute and link storage, and session-local variable-length global
+    /// heap collections without scanning pre-session global heap collections.
+    ///
+    /// For undersized single-link version 2 headers, the editor relocates only the undersized
+    /// headers and updates their parent links (cascading through undersized ancestors to the root
+    /// when needed), while undersized headers with multiple hard links return
+    /// [`Error::EditUnsupported`]. For commits with copies, creations, deletions, or undersized
+    /// headers under non-persistent [`FileSpaceStrategy::Page`] allocation, version 2
+    /// symbol-table groups, or version 1 headers, the editor falls back to the relocating path,
+    /// which rebuilds affected headers along the edited path up to the root, scans reachable
+    /// objects for global heap references, converts version 1 group headers, and returns
     /// [`Error::EditUnsupported`] for version 1 dataset headers.
     ///
     /// Outstanding [`Dataset`] and [`Group`] handles stay usable: each path-based handle resolves
@@ -2693,15 +2706,18 @@ impl File {
     /// [`close`](Self::close), or an automatic synchronization at 16 MiB of deferred frees.
     ///
     /// **A commit that fails before live publication or mutation begins leaves every dataset
-    /// reading what it read before.** A fixed-header commit (attribute edits, dataset overwrites,
-    /// and staged dataset appends over anchor-sized version 2 object headers) writes new chunks,
-    /// chunk indexes, contiguous allocations, continuation chunks, global heap collections, and
-    /// dense storage before publishing EOF or free-space manager updates or mutating any live
-    /// object header or live contiguous data block. A failure before live publication or mutation begins rolls back
-    /// allocator state and truncates file growth. On a relocating commit, almost everything written
-    /// lands where nothing reaches it until the commit's linearization point. The exception on
-    /// that path is a same-length contiguous [`Dataset::write`], which overwrites the dataset's
-    /// existing block with an undo journal and restores those bytes before returning.
+    /// reading what it read before.** A fixed-header commit (version 2 object header edits without
+    /// copies, excluding creations, deletions, and undersized relocations under non-persistent
+    /// [`FileSpaceStrategy::Page`] allocation, and version 2 symbol-table groups) writes new
+    /// objects, chunks, chunk indexes, contiguous allocations, continuation chunks, global heap
+    /// collections, dense storage, and any relocated undersized headers before publishing EOF or
+    /// free-space manager updates, applying live header and contiguous-data switches (followed by
+    /// any relocated root superblock write, link removals, and reference-count decrements), and
+    /// reclaiming dying storage. A failure before live publication or mutation begins rolls back
+    /// allocator state and truncates file growth. On a relocating commit, almost everything written lands where nothing reaches it until the
+    /// commit's linearization point. The exception on that path is a same-length contiguous
+    /// [`Dataset::write`], which overwrites the dataset's existing block with an undo journal and
+    /// restores those bytes before returning.
     ///
     /// A commit that returns an error clears the staged edits, so
     /// [`has_staged_edits`](Self::has_staged_edits) returns `false` afterwards and
@@ -2709,9 +2725,11 @@ impl File {
     /// batch's values are already in the file.
     ///
     /// Non-persistent PAGE sessions place new allocations in fresh typed pages and retain original
-    /// allocations without reclaiming them. Fixed-header commits update headers at their existing
-    /// addresses and write same-length contiguous overwrites in place, while relocating commits
-    /// relocate value replacements and publish only through the superblock.
+    /// allocations without reclaiming them. Under that strategy, the editor updates anchor-sized
+    /// version 2 headers in place for attribute edits, dataset overwrites, and staged dataset
+    /// appends, while it relocates edited headers, rebuilds ancestors, and publishes only through
+    /// the superblock for creations, deletions, copies, version 2 symbol-table groups, version 1
+    /// headers, and undersized headers.
     ///
     /// # Errors
     ///

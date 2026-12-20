@@ -326,7 +326,6 @@ impl V2ObjectRevisionSpec {
         self
     }
 
-    #[cfg(test)]
     pub(in crate::edit) fn with_stage_3c(mut self, region: OhRegion) -> Self {
         self.stage_3c = Some(region);
         self

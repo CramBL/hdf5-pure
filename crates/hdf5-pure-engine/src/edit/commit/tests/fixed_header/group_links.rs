@@ -867,7 +867,7 @@ fn same_commit_replacement_of_shared_target_decrements_count_after_switch_and_me
 }
 
 #[test]
-fn replacing_dying_non_empty_group_falls_back_to_legacy_and_succeeds() {
+fn replacing_dying_non_empty_group_commits_on_fixed_headers() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("replace_non_empty_group.h5");
     let mut builder = FileBuilder::new();
@@ -885,7 +885,7 @@ fn replacing_dying_non_empty_group_falls_back_to_legacy_and_succeeds() {
     assert!(engine.staged.is_fixed_header_eligible());
     assert!(matches!(
         engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FallbackToLegacy
+        FixedEditRouting::FixedHeader(_)
     ));
     engine.commit().unwrap();
     drop(engine);

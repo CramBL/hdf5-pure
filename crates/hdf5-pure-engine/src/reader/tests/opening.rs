@@ -365,6 +365,8 @@ fn public_file_space_queries_observe_publication_after_opening() {
     let before = file.file_space_info().unwrap().unwrap();
     file.root().delete("remove").unwrap();
     file.commit().unwrap();
+    file.sync().unwrap();
+    file.commit().unwrap();
     let after = file.file_space_info().unwrap().unwrap();
     assert_ne!(before.manager_addrs(), after.manager_addrs());
     let bytes = file.disk_bytes().unwrap();

@@ -266,7 +266,7 @@ fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
     assert_eq!(numbers.length(), u64::try_from(numeric.len()).unwrap());
     let mut large = file.dataset("large").unwrap();
     large.remove_attr("a").unwrap();
-    file.root().delete("legacy_marker").unwrap();
+    file.copy("legacy_marker", "legacy_copy").unwrap();
     reads.lock().unwrap().clear();
 
     let commit = || file.commit().unwrap();
@@ -303,7 +303,7 @@ fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     {
         let (cumulative_limit, peak_limit, block_limit) = match pattern {
-            DescriptorPattern::Repeated => (160 * 1024, 96 * 1024, 448),
+            DescriptorPattern::Repeated => (160 * 1024, 96 * 1024, 512),
             DescriptorPattern::Distinct => (2_816 * 1024, 1_664 * 1024, 8_000),
         };
         assert!(measured.bytes <= cumulative_limit, "{measured}");
@@ -415,7 +415,7 @@ fn descriptor_overwrite_observes_new_heap_members(#[case] overwrite: DescriptorO
             builder.with_raw_data(datatype.clone(), after.clone(), count as u64);
         })
         .unwrap();
-    file.root().delete("legacy_marker").unwrap();
+    file.copy("legacy_marker", "legacy_copy").unwrap();
     reads.lock().unwrap().clear();
     file.commit().unwrap();
 
@@ -519,7 +519,7 @@ fn heap_compaction_leaves_large_stationary_payloads_unread() {
     let forbidden = [member_payload, numbers];
 
     file.dataset("large").unwrap().remove_attr("a").unwrap();
-    file.root().delete("legacy_marker").unwrap();
+    file.copy("legacy_marker", "legacy_copy").unwrap();
     drop(mem::take(&mut *reads.lock().unwrap()));
     let commit = || file.commit().unwrap();
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]

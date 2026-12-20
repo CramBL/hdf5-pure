@@ -195,7 +195,16 @@ fn deleting_a_group_alias_updates_only_the_original_count_and_checksum(#[case] v
     pure.close().unwrap();
 
     let stored = std::fs::read(&path).unwrap();
-    assert_eq!(&stored[address..end], &expected[address..end]);
+    if version_1 {
+        assert_eq!(&stored[address..end], &expected[address..end]);
+    } else {
+        let prefix = ParsedObjectHeaderPrefix::parse_prefix(&stored[address..]).unwrap();
+        assert_eq!(
+            end,
+            address + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap() + 4
+        );
+        assert_eq!(stored.len(), expected.len());
+    }
     let native = file::libhdf5_open(&path);
     assert_eq!(native.member_names().unwrap(), ["g"]);
     let remaining = native.loc_info_by_name("g").unwrap();

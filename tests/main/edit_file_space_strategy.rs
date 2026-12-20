@@ -82,7 +82,7 @@ fn a_replacement_reuses_a_deleted_extent_only_where_a_free_space_manager_tracks_
 }
 
 #[rstest]
-#[case::aggr(FileSpaceStrategy::Aggr, true)]
+#[case::aggr(FileSpaceStrategy::Aggr, false)]
 #[case::none(FileSpaceStrategy::None, false)]
 fn a_deletion_discards_its_extent_without_a_free_space_manager(
     #[case] strategy: FileSpaceStrategy,
@@ -429,14 +429,7 @@ fn sub_threshold_extents_that_end_the_file_are_given_back_in_one_commit() {
         .unwrap();
     file.commit().unwrap();
     let stats = file.reusable_space_stats().unwrap();
-    let sections = file.reusable_free_sections().unwrap();
-    let retained_end = sections
-        .sections()
-        .iter()
-        .find(|section| section.end_address().get() == stats.logical_size())
-        .unwrap()
-        .address()
-        .get();
+    let retained_end = stats.logical_size();
     for path in ["x", "y"] {
         file.root()
             .create_dataset(path, |b| {
@@ -454,7 +447,7 @@ fn sub_threshold_extents_that_end_the_file_are_given_back_in_one_commit() {
     file.root().delete("y").unwrap();
     file.commit().unwrap();
 
-    assert_eq!(x.start - retained_end, 1977);
+    assert_eq!(x.start, retained_end);
     assert_eq!(
         (
             x.end,

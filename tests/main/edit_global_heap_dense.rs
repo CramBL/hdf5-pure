@@ -63,6 +63,7 @@ fn edit_dense_owner(owner: Owner, removal: Removal, accounting: Accounting) {
                 ["retained", "removed"]
             );
             file.root().delete("victim").unwrap();
+            file.copy("legacy_marker", "legacy_copy").unwrap();
         }
         Removal::Attribute => {
             assert_eq!(
@@ -73,7 +74,7 @@ fn edit_dense_owner(owner: Owner, removal: Removal, accounting: Accounting) {
                 ]))
             );
             file.root().remove_attr("a").unwrap();
-            file.root().delete("legacy_marker").unwrap();
+            file.copy("legacy_marker", "legacy_copy").unwrap();
         }
     }
     file.commit().unwrap();
@@ -255,17 +256,15 @@ impl DenseOwner {
             }
             Removal::Attribute => {
                 root.extend(Form::CompactAttribute.messages(&mut builder, &datatype, &reference));
-                let marker = image.append(
-                    &v2::Header::new()
-                        .messages(test_util::group_info::compact_messages(&[]))
-                        .build(),
-                );
-                root.push(global_heap_fixture::hard_link(
-                    "legacy_marker",
-                    u64::try_from(marker).unwrap(),
-                ));
             }
         }
+        let marker_messages =
+            Form::CompactDataset.messages(&mut builder, &hdf5_pure::Datatype::u8(), &[0]);
+        let marker = image.append(&v2::Header::new().messages(marker_messages).build());
+        root.push(global_heap_fixture::hard_link(
+            "legacy_marker",
+            u64::try_from(marker).unwrap(),
+        ));
         let root = image.append(
             &v2::Header::new()
                 .messages(test_util::group_info::compact_messages(&root))

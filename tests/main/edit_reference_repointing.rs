@@ -111,6 +111,7 @@ fn a_reference_to_a_dataset_follows_its_relocating_attribute_edit(#[case] heap_c
             ["obsolete"]
         );
         session.root().delete("heap").unwrap();
+        session.copy("target", "legacy_copy").unwrap();
     }
     session.commit().unwrap();
     drop(session);

@@ -26,50 +26,64 @@ pub(super) fn validate_replacement_conflicts(
     }
 
     for deleted in delete_targets {
-        for path in staged.groups() {
-            for len in 1..path.len() {
-                let ancestor = path.prefix(len);
-                if ancestor.starts_with(deleted) && !new_groups.contains(&ancestor) {
-                    return Err(Error::EditUnsupported(
-                        "a staged edit names a group at or under a replaced path that this \
-                         commit does not itself create; create it in the same commit, or use \
-                         separate commits",
-                    ));
+        let recreated = add_targets.iter().any(|target| target == deleted);
+        if recreated {
+            for path in staged.groups() {
+                for len in 1..path.len() {
+                    let ancestor = path.prefix(len);
+                    if ancestor.starts_with(deleted) && !new_groups.contains(&ancestor) {
+                        return Err(Error::EditUnsupported(
+                            "a staged edit names a group at or under a replaced path that this \
+                             commit does not itself create; create it in the same commit, or use \
+                             separate commits",
+                        ));
+                    }
                 }
             }
-        }
-        for (parent, _) in staged.datasets() {
-            for len in 1..=parent.len() {
-                let ancestor = parent.prefix(len);
-                if ancestor.starts_with(deleted) && !new_groups.contains(&ancestor) {
-                    return Err(Error::EditUnsupported(
-                        "a staged edit names a group at or under a replaced path that this \
-                         commit does not itself create; create it in the same commit, or use \
-                         separate commits",
-                    ));
+            for (parent, _) in staged.datasets() {
+                for len in 1..=parent.len() {
+                    let ancestor = parent.prefix(len);
+                    if ancestor.starts_with(deleted) && !new_groups.contains(&ancestor) {
+                        return Err(Error::EditUnsupported(
+                            "a staged edit names a group at or under a replaced path that this \
+                             commit does not itself create; create it in the same commit, or use \
+                             separate commits",
+                        ));
+                    }
                 }
             }
-        }
-        for (path, _) in staged.group_attrs() {
-            for len in 1..=path.len() {
-                let ancestor = path.prefix(len);
-                if ancestor.starts_with(deleted) && !new_groups.contains(&ancestor) {
-                    return Err(Error::EditUnsupported(
-                        "a staged edit names a group at or under a replaced path that this \
-                         commit does not itself create; create it in the same commit, or use \
-                         separate commits",
-                    ));
+            for (path, _) in staged.group_attrs() {
+                for len in 1..=path.len() {
+                    let ancestor = path.prefix(len);
+                    if ancestor.starts_with(deleted) && !new_groups.contains(&ancestor) {
+                        return Err(Error::EditUnsupported(
+                            "a staged edit names a group at or under a replaced path that this \
+                             commit does not itself create; create it in the same commit, or use \
+                             separate commits",
+                        ));
+                    }
                 }
             }
         }
         for added in add_targets {
-            if added.starts_with(deleted) {
+            if recreated && added.starts_with(deleted) {
                 continue;
             }
-            if deleted.starts_with(added) {
+            if added.starts_with(deleted) || deleted.starts_with(added) {
                 return Err(Error::EditUnsupported(
                     "a deletion overlaps an addition in the same commit; \
                      replace the path instead, or use separate commits",
+                ));
+            }
+        }
+        for (path, _) in staged.group_attrs() {
+            if recreated && path.starts_with(deleted) {
+                continue;
+            }
+            if path.starts_with(deleted) {
+                return Err(Error::EditUnsupported(
+                    "a deletion overlaps a group-attribute edit in the same commit; use separate \
+                     commits",
                 ));
             }
         }

@@ -42,6 +42,7 @@ fn native_page_buffer_reads_repeated_metadata_publications(
     let mut engine = open();
     engine.delete(&ObjectPathBuf::parse("d2")).unwrap();
     engine.commit().unwrap();
+    engine.finalize_persist().unwrap();
     let first = inspect(&engine, page);
     engine
         .set_group_attr(&ObjectPathBuf::root(), "generation", AttrValue::U32(2))

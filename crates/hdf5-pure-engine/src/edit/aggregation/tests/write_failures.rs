@@ -63,7 +63,8 @@ fn failed_staged_write_restores_existing_aggregate_state(
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
     builder.write(&path).unwrap();
     let start = std::fs::metadata(&path).unwrap().len();
-    let mut engine = WriteEngine::open_torn_writes(&path, start + 64..start + 128).unwrap();
+    let mut engine =
+        WriteEngine::open_torn_writes(&path, start + 2_048 + 64..start + 2_048 + 128).unwrap();
     let mut first = DatasetBuilder::new("");
     first.with_data::<i32>(&[43; 16]);
     engine
