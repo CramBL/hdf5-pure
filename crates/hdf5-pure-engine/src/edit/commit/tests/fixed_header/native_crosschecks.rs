@@ -1,12 +1,19 @@
 use std::collections::BTreeSet;
+use std::fs;
 
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::MessageType;
 use rstest::rstest;
 use test_util::disk_log;
 use test_util::power_loss::{PowerLossConfig, PowerLossTrace};
 use test_util_hdf5::file;
 
+use super::dataset_appends;
 use super::support;
+use crate::edit::AppendBuilder;
 use crate::edit::object_header;
+use crate::error::Error;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::{BytesSource, MetadataCacheConfig};
@@ -99,4 +106,311 @@ fn btree_v1_chunked_overwrite_power_loss_replay_preserves_all_old_or_all_new_val
         new_values
     );
     native.close().unwrap();
+}
+
+#[rstest]
+#[case::single_unfiltered(Some(8), 8, false)]
+#[case::single_filtered(Some(8), 8, true)]
+#[case::fixed_unfiltered(Some(32), 8, false)]
+#[case::fixed_filtered(Some(32), 8, true)]
+#[case::extensible_unfiltered(None, 8, false)]
+#[case::extensible_filtered(None, 8, true)]
+fn fixed_header_staged_append_with_hard_links_and_attrs_matches_libhdf5(
+    #[case] max_elems: Option<usize>,
+    #[case] chunk_elems: usize,
+    #[case] filtered: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("staged_append_interop.h5");
+    {
+        let native = file::libhdf5_create_v110(&path);
+        let mut builder = match max_elems {
+            Some(max) => native
+                .new_dataset::<i32>()
+                .chunk([chunk_elems])
+                .shape((chunk_elems..=max,)),
+            None => native
+                .new_dataset::<i32>()
+                .chunk([chunk_elems])
+                .shape((3..,)),
+        };
+        if filtered {
+            builder = builder.fletcher32();
+        }
+        let ds = builder.create("a").unwrap();
+        if max_elems.is_some() {
+            ds.resize((3,)).unwrap();
+        }
+        ds.write(&[0_i32, 1, 2]).unwrap();
+        native.link_hard("a", "b").unwrap();
+        native.close().unwrap();
+    }
+
+    let header_addr = support::dataset_header_address(&path, "a");
+    let first_append: Vec<i32> = vec![3, 4];
+    let second_append: Vec<i32> = if max_elems == Some(8) {
+        vec![5, 6, 7]
+    } else {
+        (5..19).collect()
+    };
+    let expected: Vec<i32> = [0_i32, 1, 2]
+        .into_iter()
+        .chain(first_append.iter().copied())
+        .chain(second_append.iter().copied())
+        .collect();
+
+    {
+        let session = File::open_rw(&path).unwrap();
+        session
+            .dataset("a")
+            .unwrap()
+            .append_staged(|b| {
+                b.append::<i32>(&first_append);
+            })
+            .unwrap();
+        session
+            .dataset("b")
+            .unwrap()
+            .append_staged(|b| {
+                b.append::<i32>(&second_append);
+            })
+            .unwrap();
+        session
+            .dataset("b")
+            .unwrap()
+            .set_attr("note", AttrValue::String("n".repeat(320)))
+            .unwrap();
+        session.commit().unwrap();
+        session.close().unwrap();
+    }
+
+    assert_eq!(support::dataset_header_address(&path, "a"), header_addr);
+    assert_eq!(support::dataset_header_address(&path, "b"), header_addr);
+
+    let pure = File::open(&path).unwrap();
+    assert_eq!(pure.dataset("a").unwrap().read::<i32>().unwrap(), expected);
+    assert_eq!(pure.dataset("b").unwrap().read::<i32>().unwrap(), expected);
+    assert_eq!(
+        pure.dataset("a").unwrap().attrs().unwrap()["note"],
+        AttrValue::String("n".repeat(320))
+    );
+    pure.close().unwrap();
+
+    let native = file::libhdf5_open(&path);
+    assert_eq!(
+        native.dataset("a").unwrap().read_raw::<i32>().unwrap(),
+        expected
+    );
+    assert_eq!(
+        native.dataset("b").unwrap().read_raw::<i32>().unwrap(),
+        expected
+    );
+    native.close().unwrap();
+}
+
+#[rstest]
+#[case::single_unfiltered(Some(4), false)]
+#[case::single_filtered(Some(4), true)]
+#[case::fixed_unfiltered(Some(16), false)]
+#[case::fixed_filtered(Some(16), true)]
+#[case::extensible_unfiltered(None, false)]
+#[case::extensible_filtered(None, true)]
+fn immediate_append_on_split_anchor_dataspace_from_empty_matches_libhdf5(
+    #[case] max_elems: Option<usize>,
+    #[case] filtered: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("split_anchor_empty_interop.h5");
+    {
+        let native = file::libhdf5_create_v110(&path);
+        let mut builder = match max_elems {
+            Some(max) => native.new_dataset::<i32>().chunk([4]).shape((4..=max,)),
+            None => native.new_dataset::<i32>().chunk([4]).shape((0..,)),
+        };
+        if filtered {
+            builder = builder.fletcher32();
+        }
+        let ds = builder.create("data").unwrap();
+        if max_elems.is_some() {
+            ds.resize((0,)).unwrap();
+        }
+        native.close().unwrap();
+    }
+
+    let header_addr = support::dataset_header_address(&path, "data");
+    {
+        let session = File::open_rw(&path).unwrap();
+        session
+            .dataset("data")
+            .unwrap()
+            .set_attr("pad", AttrValue::String("p".repeat(320)))
+            .unwrap();
+        session.commit().unwrap();
+        session.close().unwrap();
+    }
+
+    {
+        let engine = support::open_engine(
+            &path,
+            SyncPolicy::Always,
+            None,
+            MetadataCacheConfig::disabled(),
+        );
+        let chunks = support::read_object_chunks(&engine, header_addr);
+        assert_eq!(chunks.len(), 2);
+        let mut chunk0_types = Vec::new();
+        let (_, mut pos) = chunks[0].message_region();
+        while let Some(record) = chunks[0].next_record(pos).unwrap() {
+            pos = record.range().end;
+            chunk0_types.push(record.msg_type());
+        }
+        assert!(chunk0_types.contains(&MessageType::DATASPACE));
+    }
+
+    let expected: Vec<i32> = if max_elems == Some(4) {
+        vec![1, 2, 3, 4]
+    } else {
+        (1..=11).collect()
+    };
+    {
+        let session = File::open_rw(&path).unwrap();
+        let mut ds = session.dataset("data").unwrap();
+        ds.append(&expected[..2]).unwrap();
+        let mut appender = ds.buffered_appender().unwrap();
+        appender.append(&expected[2..3]).unwrap();
+        appender.append(&expected[3..]).unwrap();
+        appender.finish().unwrap();
+        drop(ds);
+        session.close().unwrap();
+    }
+
+    assert_eq!(support::dataset_header_address(&path, "data"), header_addr);
+    let pure = File::open(&path).unwrap();
+    assert_eq!(
+        pure.dataset("data").unwrap().read::<i32>().unwrap(),
+        expected
+    );
+    pure.close().unwrap();
+
+    let native = file::libhdf5_open(&path);
+    assert_eq!(
+        native.dataset("data").unwrap().read_raw::<i32>().unwrap(),
+        expected
+    );
+    native.close().unwrap();
+}
+
+#[rstest]
+#[case::single(MaxExtent::fixed(4).unwrap())]
+#[case::fixed(MaxExtent::fixed(16).unwrap())]
+#[case::extensible(MaxExtent::unlimited())]
+fn immediate_append_on_body_dataspace_fallback_matches_libhdf5(#[case] max_extent: MaxExtent) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("body_dataspace_interop.h5");
+    dataset_appends::write_tight_anchor_appendable_file(&path, &[], 4, max_extent, true);
+
+    let expected: Vec<i32> = if max_extent.size() == Some(4) {
+        vec![10, 20, 30, 40]
+    } else {
+        (10..=110).step_by(10).collect()
+    };
+    {
+        let session = File::open_rw(&path).unwrap();
+        let mut ds = session.dataset("data").unwrap();
+        ds.append(&expected[..2]).unwrap();
+        let mut appender = ds.buffered_appender().unwrap();
+        appender.append(&expected[2..]).unwrap();
+        appender.finish().unwrap();
+        drop(ds);
+        session.close().unwrap();
+    }
+
+    let pure = File::open(&path).unwrap();
+    assert_eq!(
+        pure.dataset("data").unwrap().read::<i32>().unwrap(),
+        expected
+    );
+    pure.close().unwrap();
+
+    let native = file::libhdf5_open(&path);
+    assert_eq!(
+        native.dataset("data").unwrap().read_raw::<i32>().unwrap(),
+        expected
+    );
+    native.close().unwrap();
+}
+
+#[test]
+fn phase_zero_rejects_sparse_chunk_grid_staged_append_with_zero_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sparse_append.h5");
+    {
+        let native = file::libhdf5_create_v110(&path);
+        native
+            .new_dataset::<i32>()
+            .chunk([4])
+            .shape((12..,))
+            .create("sparse")
+            .unwrap();
+        native.close().unwrap();
+    }
+    let before = fs::read(&path).unwrap();
+
+    let mut engine = support::open_engine(
+        &path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    let mut builder = AppendBuilder::new();
+    builder.append::<i32>(&[1, 2]);
+    engine
+        .stage_dataset_append(&ObjectPathBuf::parse("sparse"), builder)
+        .unwrap();
+    disk_log::start();
+    let err = engine.commit().unwrap_err();
+    let rec = disk_log::finish();
+    assert!(rec.operations.is_empty());
+    assert!(matches!(
+        err,
+        Error::AppendUnsupported("dataset has a sparse or inconsistent chunk grid; cannot append")
+    ));
+    engine.close_session(false).unwrap();
+    drop(engine);
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn staged_append_on_version_one_header_falls_back_to_legacy_and_rejects_v1_header() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v1_header_append.h5");
+    {
+        let native = file::libhdf5_create_earliest(&path);
+        native
+            .new_dataset::<i32>()
+            .chunk([4])
+            .shape((4..,))
+            .create("data")
+            .unwrap()
+            .write(&[1_i32, 2, 3, 4])
+            .unwrap();
+        native.close().unwrap();
+    }
+
+    let before = fs::read(&path).unwrap();
+    let session = File::open_rw(&path).unwrap();
+    session
+        .dataset("data")
+        .unwrap()
+        .append_staged(|b| {
+            b.append::<i32>(&[5, 6]);
+        })
+        .unwrap();
+    let err = session.commit().unwrap_err();
+    let Error::EditUnsupported(reason) = err else {
+        panic!("expected EditUnsupported for v1 header fallback, got {err:?}");
+    };
+    assert_eq!(reason, "an object does not use a version 2 object header");
+    session.close().unwrap();
+    assert_eq!(fs::read(&path).unwrap(), before);
 }
