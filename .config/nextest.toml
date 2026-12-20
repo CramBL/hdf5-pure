@@ -220,3 +220,8 @@ package(hdf5-pure-crosscheck) & (
 ) | (package(hdf5-pure-engine) & test(/^repack::native_crosschecks::/))
 '''
 test-group = "compat"
+
+# Allow 4 minutes for the endurance checkpoint oracle's 1,024 fsync commits.
+[[profile.extended-interop.overrides]]
+filter = 'package(hdf5-pure-crosscheck) & test(/^file_space_oracle::extended_endurance_checkpoints_match_libhdf5::/)'
+slow-timeout = { period = "60s", terminate-after = 4 }
