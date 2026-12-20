@@ -534,6 +534,7 @@ fn failed_narrow_commits_keep_the_published_root_and_live_values(
     let access = FileAccessProperties::new()
         .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict);
     let edited = File::open_rw_with_options(&path, access).unwrap();
+    edited.group("g").unwrap().create_group("seed").unwrap();
     edited
         .group("g")
         .unwrap()

@@ -95,9 +95,17 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
         }
     }
     file.commit().unwrap();
-    if matches!(
+    if matches!(operation, Operation::Attribute) {
+        assert_eq!(
+            file.dataset("parent/nested/data")
+                .unwrap()
+                .header_address()
+                .unwrap(),
+            old_header
+        );
+    } else if matches!(
         operation,
-        Operation::Overwrite | Operation::Compact | Operation::Attribute | Operation::Append
+        Operation::Overwrite | Operation::Compact | Operation::Append
     ) {
         assert_ne!(
             file.dataset("parent/nested/data")
@@ -149,22 +157,28 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
         let spans = engine
             .oh_chunk_spans(PhysicalAddress::new(address))
             .unwrap();
-        assert_eq!(spans.len(), 1);
-        let span = spans[0];
-        if index < 3 {
-            assert_eq!(
-                span.length() >= page,
-                padding >= usize::try_from(page).unwrap(),
-                "{span:?}"
-            );
-        }
-        let stored = span.start().get() - base;
-        if span.length() < page {
-            assert!(stored % page + span.length() <= page, "{span:?}");
+        if matches!(operation, Operation::Attribute) {
+            assert!(!spans.is_empty());
         } else {
-            assert_eq!(stored % page, 0, "{span:?}");
+            assert_eq!(spans.len(), 1);
+            let span = spans[0];
+            if index < 3 {
+                assert_eq!(
+                    span.length() >= page,
+                    padding >= usize::try_from(page).unwrap(),
+                    "{span:?}"
+                );
+            }
         }
-        assert!(span.end().get() <= engine.image.len());
+        for span in spans {
+            let stored = span.start().get() - base;
+            if span.length() < page {
+                assert!(stored % page + span.length() <= page, "{span:?}");
+            } else {
+                assert_eq!(stored % page, 0, "{span:?}");
+            }
+            assert!(span.end().get() <= engine.image.len());
+        }
     }
     drop(engine);
     page_object_headers::assert_edited(

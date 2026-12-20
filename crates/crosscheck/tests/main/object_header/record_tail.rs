@@ -48,7 +48,7 @@ fn libhdf5_keeps_the_allocation_of_a_dataspace_record_that_becomes_shared(
 }
 
 #[test]
-fn an_edit_that_relocates_the_header_copies_the_record_tail_for_libhdf5() {
+fn an_attribute_edit_preserves_the_record_tail_for_libhdf5() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("shared.h5");
     let address = write_dataspace_shared_on_resize(&path, LibraryVersion::V18);
@@ -65,7 +65,7 @@ fn an_edit_that_relocates_the_header_copies_the_record_tail_for_libhdf5() {
     }
 
     let native = libhdf5::File::open(&path).unwrap();
-    let relocated = c_object::header_address(&native, "a");
+    let after_address = c_object::header_address(&native, "a");
     let dataset = native.dataset("a").unwrap();
     assert_eq!(dataset.shape(), [20, 20]);
     assert_eq!(dataset.space().unwrap().maxdims(), [None, None]);
@@ -75,8 +75,8 @@ fn an_edit_that_relocates_the_header_copies_the_record_tail_for_libhdf5() {
     );
     drop(dataset);
     native.close().unwrap();
-    assert_ne!(relocated, address);
-    assert_eq!(dataspace_record(&path, relocated), before);
+    assert_eq!(after_address, address);
+    assert_eq!(dataspace_record(&path, after_address), before);
 }
 
 // libhdf5 rewrites the dataspace of "a" as a shared heap reference once it takes the shape of "b".

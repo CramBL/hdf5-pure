@@ -477,6 +477,30 @@ impl StagedEdits {
         self.mark() == StagedMark::default()
     }
 
+    pub(super) fn is_attribute_only(&self) -> bool {
+        let Self {
+            datasets,
+            writes,
+            appends,
+            groups,
+            group_attrs,
+            dataset_attrs,
+            deletes,
+            copies,
+            cross_copies,
+            dataset_at: _,
+            group_at: _,
+        } = self;
+        datasets.is_empty()
+            && writes.is_empty()
+            && appends.is_empty()
+            && groups.is_empty()
+            && deletes.is_empty()
+            && copies.is_empty()
+            && cross_copies.is_empty()
+            && (!group_attrs.is_empty() || !dataset_attrs.is_empty())
+    }
+
     /// Stages a prepared dataset creation and indexes its full path.
     pub(super) fn push_dataset(&mut self, parent: ObjectPathBuf, fd: FlatDataset) {
         self.push(StagedOp::CreateDataset(parent, fd));

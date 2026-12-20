@@ -124,6 +124,7 @@ impl FixedHeaderSnapshot {
 }
 
 impl WriteEngine {
+    #[cfg(test)]
     pub(in crate::edit) fn execute_fixed_header_switches(
         &mut self,
         switches: FixedHeaderSwitches,
@@ -131,15 +132,24 @@ impl WriteEngine {
         self.execute_fixed_header_commit(|_| Ok(switches))
     }
 
-    /// Runs a fixed-header commit from Phase 1 writes through live switches and reclamation.
+    #[cfg(test)]
     pub(in crate::edit) fn execute_fixed_header_commit(
         &mut self,
         write_content: impl FnOnce(&mut FixedHeaderPhaseOne<'_>) -> Result<FixedHeaderSwitches, Error>,
     ) -> Result<(), Error> {
-        self.complete_previous_attempt()?;
+        self.complete_previous_attempt()
+            .inspect_err(|_| self.discard_staged_edits())?;
+        self.execute_fixed_header_commit_prepared(write_content)
+    }
+
+    pub(in crate::edit::commit) fn execute_fixed_header_commit_prepared(
+        &mut self,
+        write_content: impl FnOnce(&mut FixedHeaderPhaseOne<'_>) -> Result<FixedHeaderSwitches, Error>,
+    ) -> Result<(), Error> {
         let mut snapshot = FixedHeaderSnapshot::capture_lightweight(self);
         self.publication = PublicationState::Ready;
         self.page_publication_superblocks = None;
+        self.inplace_undo.clear();
         self.superseded_heaps.clear();
         self.located.clear();
         self.chunk_ownership.take();
@@ -155,6 +165,7 @@ impl WriteEngine {
                 if let Some(aggregation) = &mut self.aggregation {
                     aggregation.publication_confirmed = true;
                 }
+                self.staged_generation += 1;
                 Ok(())
             }
             Err(error)
@@ -162,12 +173,14 @@ impl WriteEngine {
                     && self.context.allocations.available().is_ok() =>
             {
                 self.rollback_fixed_header_commit(snapshot);
+                self.discard_staged_edits();
                 Err(error)
             }
             Err(error) => {
                 self.make_allocation_uncertain();
                 self.publication = PublicationState::Uncertain;
                 self.page_publication_superblocks = None;
+                self.staged_generation += 1;
                 Err(Error::CommitInterrupted {
                     source: Box::new(error),
                 })

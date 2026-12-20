@@ -181,6 +181,7 @@ fn dense_mutation_retains_single_hard_link_relocation_constraints(#[case] datase
             .unwrap()
             .set_attr("new", hdf5_pure_core::AttrValue::I64(1))
             .unwrap();
+        file.root().create_group("legacy_trigger").unwrap();
     } else {
         file.group("g").unwrap().create_group("added").unwrap();
     }

@@ -50,7 +50,7 @@ fn root_edits_preserve_retained_continuations_and_their_heap_values(
             .unwrap();
         file.commit().unwrap();
     }
-    source.assert_values(&file);
+    source.assert_values(&file, None);
     match edit {
         Edit::Remove => file.root().remove_attr("a").unwrap(),
         Edit::Replace => file.root().set_attr("a", AttrValue::I64(9)).unwrap(),
@@ -59,11 +59,11 @@ fn root_edits_preserve_retained_continuations_and_their_heap_values(
     assert!(!file.has_staged_edits());
     source.assert_excluded(&file);
     edit.assert_value(&file);
-    source.assert_values(&file);
+    source.assert_values(&file, Some(edit));
     file.root().set_attr("later", AttrValue::I32(23)).unwrap();
     file.commit().unwrap();
     source.assert_excluded(&file);
-    source.assert_values(&file);
+    source.assert_values(&file, Some(edit));
     edit.assert_value(&file);
     assert_eq!(
         file.root().attrs().unwrap().get("later"),
@@ -76,14 +76,14 @@ fn root_edits_preserve_retained_continuations_and_their_heap_values(
     }
     let file = File::open(&path).unwrap();
     if matches!(owner, Owner::AliasedRoot) {
-        assert_ne!(
+        assert_eq!(
             file.resolve_address(file.superblock().root_group_address())
                 .unwrap()
                 .get(),
             Fixture::ROOT,
         );
     }
-    source.assert_values(&file);
+    source.assert_values(&file, Some(edit));
     edit.assert_value(&file);
     assert_eq!(
         file.root().attrs().unwrap().get("later"),
@@ -180,7 +180,7 @@ impl ContinuedOwner {
                 let mut image = fs::read(path).unwrap();
                 let start = usize::try_from(Fixture::ROOT).unwrap();
                 image[start..start + header.len()].copy_from_slice(&header);
-                protected.push(start..start + header.len());
+                protected.retain(|range| *range != continuation);
                 fs::write(path, image).unwrap();
             }
         }
@@ -191,16 +191,23 @@ impl ContinuedOwner {
         }
     }
 
-    fn assert_values(&self, file: &File) {
+    fn assert_values(&self, file: &File, applied: Option<Edit>) {
         let prefix = match self.owner {
             Owner::Group => "retained",
             Owner::AliasedRoot => "root_alias",
         };
         let group = file.group(prefix).unwrap();
-        assert_eq!(
-            group.attrs().unwrap().get("a"),
-            Some(&AttrValue::VarLenAsciiStringArray(vec!["retained".into()]))
-        );
+        let attrs = group.attrs().unwrap();
+        match (self.owner, applied) {
+            (Owner::AliasedRoot, Some(Edit::Remove)) => assert!(!attrs.contains_key("a")),
+            (Owner::AliasedRoot, Some(Edit::Replace)) => {
+                assert_eq!(attrs.get("a"), Some(&AttrValue::I64(9)));
+            }
+            _ => assert_eq!(
+                attrs.get("a"),
+                Some(&AttrValue::VarLenAsciiStringArray(vec!["retained".into()]))
+            ),
+        }
         assert_eq!(
             group.datasets().unwrap(),
             if matches!(self.owner, Owner::AliasedRoot) {

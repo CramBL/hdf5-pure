@@ -266,6 +266,7 @@ fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
     assert_eq!(numbers.length(), u64::try_from(numeric.len()).unwrap());
     let mut large = file.dataset("large").unwrap();
     large.remove_attr("a").unwrap();
+    file.root().create_group("legacy_trigger").unwrap();
     reads.lock().unwrap().clear();
 
     let commit = || file.commit().unwrap();
@@ -513,6 +514,7 @@ fn heap_compaction_leaves_large_stationary_payloads_unread() {
     let forbidden = [member_payload, numbers];
 
     file.dataset("large").unwrap().remove_attr("a").unwrap();
+    file.root().create_group("legacy_trigger").unwrap();
     drop(mem::take(&mut *reads.lock().unwrap()));
     let commit = || file.commit().unwrap();
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]

@@ -138,6 +138,11 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
     invalid.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = engine.context.propose(invalid).unwrap();
     engine.context.adopt(proposed).unwrap();
+    let mut guard_rewrite = DatasetBuilder::new("");
+    guard_rewrite.with_data::<u8>(&vec![0x5a; 8_192]);
+    engine
+        .stage_dataset_write(&ObjectPathBuf::parse("guard"), guard_rewrite)
+        .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))
         .unwrap();
@@ -168,6 +173,11 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
     restored.set_superblock_extension_address(extension);
     let proposed = engine.context.propose(restored).unwrap();
     engine.context.adopt(proposed).unwrap();
+    let mut guard_rewrite = DatasetBuilder::new("");
+    guard_rewrite.with_data::<u8>(&vec![0x5a; 8_192]);
+    engine
+        .stage_dataset_write(&ObjectPathBuf::parse("guard"), guard_rewrite)
+        .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))
         .unwrap();
@@ -229,6 +239,11 @@ fn failed_attribute_io_preserves_original_allocations(
             usize::try_from(collection.end - collection.start).unwrap(),
         )
         .unwrap();
+    let mut guard_rewrite = DatasetBuilder::new("");
+    guard_rewrite.with_data::<u8>(&vec![0x5a; 8_192]);
+    engine
+        .stage_dataset_write(&ObjectPathBuf::parse("guard"), guard_rewrite)
+        .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))
         .unwrap();
@@ -278,6 +293,11 @@ fn failed_attribute_io_preserves_original_allocations(
         drop(engine);
         assert_eq!(std::fs::read(&path).unwrap(), issued);
     } else {
+        let mut guard_rewrite = DatasetBuilder::new("");
+        guard_rewrite.with_data::<u8>(&vec![0x5a; 8_192]);
+        engine
+            .stage_dataset_write(&ObjectPathBuf::parse("guard"), guard_rewrite)
+            .unwrap();
         engine
             .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))
             .unwrap();

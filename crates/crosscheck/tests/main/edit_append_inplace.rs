@@ -18,10 +18,11 @@ use libhdf5::types::FixedAscii;
 use rstest::rstest;
 
 use test_util_hdf5::absence;
-use test_util_hdf5::assertion;
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
 use test_util_hdf5::file;
 use test_util_hdf5::session;
+
+use crate::test_util::c_object;
 
 #[rstest]
 #[case::flat(false)]
@@ -315,16 +316,18 @@ fn set_dataset_attr_on_chunked_dataset_c_reads() {
 }
 
 #[test]
-fn set_dataset_attr_multi_hard_link_refused() {
+fn set_dataset_attr_multi_hard_link_updates_shared_object_in_place() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("c_ds_multilink.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).libhdf5_create(&path);
-    {
+    let addr_before = {
         let file = libhdf5::File::open_rw(&path).unwrap();
         file.link_hard("d", "alias").unwrap();
+        let addr = c_object::header_address(&file, "d");
+        assert_eq!(c_object::header_address(&file, "alias"), addr);
         file.close().unwrap();
-    }
-    let before = std::fs::read(&path).unwrap();
+        addr
+    };
 
     {
         let s = File::open_rw(&path).unwrap();
@@ -332,17 +335,45 @@ fn set_dataset_attr_multi_hard_link_refused() {
             .unwrap()
             .set_attr("x", AttrValue::I64(1))
             .unwrap();
-        let err = s.commit().unwrap_err();
-        assertion::edit_unsupported(
-            err,
-            "editing a dataset attribute relocates its header; only supported when it has a single hard link",
+        s.commit().unwrap();
+        assert_eq!(
+            s.dataset("alias")
+                .unwrap()
+                .attr("x")
+                .unwrap()
+                .unwrap()
+                .value()
+                .unwrap(),
+            AttrValue::I64(1)
         );
     }
+
+    let c = libhdf5::File::open(&path).unwrap();
+    assert_eq!(c_object::header_address(&c, "d"), addr_before);
+    assert_eq!(c_object::header_address(&c, "alias"), addr_before);
     assert_eq!(
-        std::fs::read(&path).unwrap(),
-        before,
-        "file modified on refusal"
+        c.dataset("d").unwrap().read_raw::<i32>().unwrap(),
+        [0, 1, 2, 3]
     );
+    assert_eq!(
+        c.dataset("d")
+            .unwrap()
+            .attr("x")
+            .unwrap()
+            .read_scalar::<i64>()
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        c.dataset("alias")
+            .unwrap()
+            .attr("x")
+            .unwrap()
+            .read_scalar::<i64>()
+            .unwrap(),
+        1
+    );
+    c.close().unwrap();
 }
 
 // ---- combined mixed edits ---------------------------------------------------

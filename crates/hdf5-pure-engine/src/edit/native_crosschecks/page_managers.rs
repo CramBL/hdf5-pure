@@ -47,6 +47,7 @@ fn native_page_buffer_reads_repeated_metadata_publications(
         .set_group_attr(&ObjectPathBuf::root(), "generation", AttrValue::U32(2))
         .unwrap();
     engine.commit().unwrap();
+    engine.finalize_persist().unwrap();
     let second = inspect(&engine, page);
     assert!(first.0 > 0);
     assert!(second.0 > 0);
@@ -59,6 +60,7 @@ fn native_page_buffer_reads_repeated_metadata_publications(
         .set_group_attr(&ObjectPathBuf::root(), "generation", AttrValue::U32(3))
         .unwrap();
     engine.commit().unwrap();
+    engine.finalize_persist().unwrap();
     inspect(&engine, page);
     engine.force_sync().unwrap();
     engine.release_status_flags().unwrap();

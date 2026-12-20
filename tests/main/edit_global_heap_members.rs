@@ -113,6 +113,7 @@ fn grouped_attribute_removals_preserve_member_records_and_parent_capacity(
         dataset.remove_attr("first").unwrap();
         dataset.remove_attr("second").unwrap();
     }
+    file.root().create_group("legacy_trigger").unwrap();
     file.commit().unwrap();
     file.close().unwrap();
     for (parent, _) in &parents {
@@ -194,12 +195,17 @@ fn public_edit_variants_remove_only_obsolete_members(#[case] edit: Edit) {
     fixture.write(&path);
     let file = File::open_rw(&path).unwrap();
     match edit {
-        Edit::RemoveAttribute => file.dataset("value").unwrap().remove_attr("a").unwrap(),
-        Edit::ReplaceAttribute => file
-            .dataset("value")
-            .unwrap()
-            .set_attr("a", AttrValue::I64(9))
-            .unwrap(),
+        Edit::RemoveAttribute => {
+            file.dataset("value").unwrap().remove_attr("a").unwrap();
+            file.root().create_group("legacy_trigger").unwrap();
+        }
+        Edit::ReplaceAttribute => {
+            file.dataset("value")
+                .unwrap()
+                .set_attr("a", AttrValue::I64(9))
+                .unwrap();
+            file.root().create_group("legacy_trigger").unwrap();
+        }
         Edit::OverwriteDataset => file
             .dataset("value")
             .unwrap()
@@ -326,6 +332,7 @@ fn whole_parent_reuse_preserves_compacted_and_untouched_neighbors(
     }
     owner.remove_attr("partial").unwrap();
     drop(owner);
+    file.root().create_group("legacy_trigger").unwrap();
     file.commit().unwrap();
     let free = file.reusable_free_sections().unwrap();
     for range in &fixture.retired {

@@ -128,7 +128,11 @@ fn a_reference_to_a_dataset_follows_its_relocating_attribute_edit(#[case] heap_c
         );
     }
     let references = file.dataset("refs").unwrap();
-    assert_ne!(references.read_raw().unwrap(), original);
+    if heap_candidate {
+        assert_ne!(references.read_raw().unwrap(), original);
+    } else {
+        assert_eq!(references.read_raw().unwrap(), original);
+    }
     let objects = references.dereference().unwrap();
     assert_eq!(objects.len(), 1);
     match &objects[0] {

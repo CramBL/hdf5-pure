@@ -73,6 +73,7 @@ fn edit_dense_owner(owner: Owner, removal: Removal, accounting: Accounting) {
                 ]))
             );
             file.root().remove_attr("a").unwrap();
+            file.root().create_group("legacy_trigger").unwrap();
         }
     }
     file.commit().unwrap();
