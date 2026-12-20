@@ -288,95 +288,18 @@ impl WriteEngine {
         let widths = self.context.widths();
         let region = Self::gather_oh_messages(src, addr.header_address(), base, widths)?;
 
-        let mut datatype: Option<(usize, usize)> = None;
-        let mut dataspace: Option<(usize, usize)> = None;
-        let mut layout: Option<(usize, usize)> = None;
-        let mut filter: Option<(usize, usize)> = None;
-        let mut fill_msg: Option<(MessageType, usize, usize)> = None;
-        let mut has_link = false;
-        let mut p = 0;
-        while let Some((msg_type, body, body_end)) = region.next_message(p)? {
-            match msg_type {
-                MessageType::DATATYPE => datatype = Some((body, body_end)),
-                MessageType::DATASPACE => dataspace = Some((body, body_end)),
-                // libhdf5 reads the first Data Layout message of a header
-                // (`H5O_msg_read_oh` in `H5Omessage.c`, HDF5 2.2.0).
-                MessageType::DATA_LAYOUT if layout.is_none() => layout = Some((body, body_end)),
-                MessageType::FILTER_PIPELINE => filter = Some((body, body_end)),
-                // Prefer the versioned fill message, then the first message of that type.
-                MessageType::FILL_VALUE
-                    if !matches!(fill_msg, Some((MessageType::FILL_VALUE, ..))) =>
-                {
-                    fill_msg = Some((msg_type, body, body_end));
-                }
-                MessageType::FILL_VALUE_OLD if fill_msg.is_none() => {
-                    fill_msg = Some((msg_type, body, body_end));
-                }
-                MessageType::LINK | MessageType::LINK_INFO | MessageType::SYMBOL_TABLE => {
-                    has_link = true;
-                }
-                _ => {}
-            }
-            p = body_end;
-        }
-
-        if has_link {
-            return Err(Error::EditUnsupported(
-                "write_dataset target is a group, not a dataset",
-            ));
-        }
-        let (dt_b, dt_e) =
-            datatype.ok_or(Error::EditUnsupported("dataset header has no datatype"))?;
-        let (ds_b, ds_e) =
-            dataspace.ok_or(Error::EditUnsupported("dataset header has no dataspace"))?;
-        let (lb, le) = layout.ok_or(Error::EditUnsupported("dataset header has no data layout"))?;
-
-        let disk_dt = read::Datatype::from_record(&region[dt_b..dt_e])?.into_datatype();
-        if !overwrite_datatypes_match(&disk_dt, &fd.dt) {
-            return Err(Error::EditUnsupported(
-                "write_dataset datatype does not match the on-disk dataset (overwrite, not retype)",
-            ));
-        }
-        let disk_ds = Dataspace::from_record(&region[ds_b..ds_e], widths.lengths)?;
-        if disk_ds.space_type() != fd.ds.space_type() || disk_ds.dimensions() != fd.ds.dimensions()
-        {
-            return Err(Error::EditUnsupported(
-                "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)",
-            ));
-        }
-
-        if le - lb < 2 {
-            return Err(Error::EditUnsupported("malformed data-layout message"));
-        }
-        let version = region[lb];
-        if version != 3 && version != 4 {
-            return Err(Error::EditUnsupported(
-                "an unsupported data-layout version cannot be overwritten in place yet",
-            ));
-        }
-        match region[lb + 1] {
-            0 => Ok(WritePlan::Moving(MovingWrite::Compact {
+        let inspection = OverwriteHeaderInspection::parse(&region, widths)?;
+        inspection.require_compatible(fd)?;
+        let (version, decoded_layout) = inspection.decode_layout(&region, widths)?;
+        match decoded_layout {
+            OverwriteLayout::Compact => Ok(WritePlan::Moving(MovingWrite::Compact {
                 region,
                 bytes: source,
             })),
-            1 => {
-                let layout = match DataLayout::decode_prefix(&region[lb..le], widths) {
-                    Err(FormatError::UnexpectedEof { .. }) => {
-                        return Err(Error::EditUnsupported("malformed contiguous data layout"));
-                    }
-                    result => result?.into_value().into_layout(),
-                };
-                let DataLayout::Contiguous {
-                    address: data_addr,
-                    size: data_size,
-                } = layout
-                else {
-                    return Err(FormatError::Internal(
-                        "a contiguous layout has another class".into(),
-                    )
-                    .into());
-                };
-
+            OverwriteLayout::Contiguous {
+                address: data_addr,
+                size: data_size,
+            } => {
                 // Deferred variable-length values must relocate. Publishing newly allocated heap
                 // references
                 // inside live data would make rollback release reachable storage.
@@ -406,62 +329,18 @@ impl WriteEngine {
                     .transpose()?;
                 Ok(WritePlan::Moving(MovingWrite::Contiguous {
                     region,
-                    version: LayoutVersion::try_from(version)?,
+                    version,
                     bytes: source,
                     old_extent,
                 }))
             }
-            2 => {
-                let dl = DataLayout::decode_prefix(&region[lb..le], widths)?
-                    .into_value()
-                    .into_layout();
-                let DataLayout::Chunked { index, flags, .. } = dl else {
-                    return Err(Error::EditUnsupported("dataset is not chunked"));
-                };
-                if !index.enumerable() {
-                    return Err(Error::EditUnsupported(
-                        "a chunked dataset with a version-2 B-tree chunk index cannot be \
-                         overwritten in place yet",
-                    ));
-                }
-
-                let geometry =
-                    ChunkedGeometry::with_offset_width(widths.offsets, &fd.dt, &disk_ds, &dl)?;
-
-                let padding = PaddingFill::from_optional_message(
-                    fill_msg.map(|(mt, b, e)| (mt, &region[b..e])),
-                );
-                let pipeline_message: Option<Vec<u8>> =
-                    filter.map(|(fb, fe)| region[fb..fe].to_vec());
-
-                let pipeline = pipeline_message
-                    .as_deref()
-                    .map(|body| {
-                        FilterPipeline::decode_prefix(body, ())
-                            .map(Parsed::into_value)
-                            .map_err(FormatError::from)
-                    })
-                    .transpose()?;
-                if pipeline
-                    .as_ref()
-                    .is_some_and(|pipeline| !super::pipeline_reencodable(pipeline))
-                {
-                    return Err(Error::EditUnsupported(
-                        "a chunked dataset using a filter this engine cannot re-encode \
-                         cannot be overwritten in place yet",
-                    ));
-                }
-                let overwrite = ChunkedOverwrite {
-                    geometry: ChunkGeometry::new(&disk_ds, geometry),
-                    flags,
-                    pipeline,
-                    padding,
-                    dt: fd.dt.clone(),
-                };
+            OverwriteLayout::Chunked(dl) => {
+                let (overwrite, pipeline_message) =
+                    inspection.prepare_chunked(&region, &dl, &fd.dt, widths)?;
 
                 // Relocation replaces a version 1 B-tree with a chunk index of layout version 4.
                 let require_relocatable = || match self.libver_target {
-                    Some(target) if version == LayoutVersion::Three.get() => {
+                    Some(target) if version == LayoutVersion::Three => {
                         target.require_chunked_storage()
                     }
                     _ => Ok(()),
@@ -486,7 +365,7 @@ impl WriteEngine {
                         widths,
                         &self.opened_source().physical_view().stored(),
                         &dl,
-                        &disk_ds,
+                        inspection.dataspace(),
                         &overwrite.geometry,
                         &new_chunks,
                     )
@@ -510,9 +389,6 @@ impl WriteEngine {
                     old_addr: addr,
                 }))
             }
-            _ => Err(Error::EditUnsupported(
-                "an unsupported data-layout class cannot be overwritten in place yet",
-            )),
         }
     }
 
@@ -2401,6 +2277,208 @@ pub(super) fn overwrite_datatypes_match(disk: &Datatype, staged: &Datatype) -> b
         }
         _ => disk == staged,
     }
+}
+
+/// Parsed dataset header messages for validating and planning an overwrite.
+pub(super) struct OverwriteHeaderInspection {
+    datatype: Datatype,
+    dataspace: Dataspace,
+    layout: Range<usize>,
+    filter: Option<Range<usize>>,
+    fill: Option<(MessageType, Range<usize>)>,
+}
+
+impl OverwriteHeaderInspection {
+    pub(super) fn parse(region: &OhRegion, widths: FormatWidths) -> Result<Self, Error> {
+        let mut datatype: Option<Range<usize>> = None;
+        let mut dataspace: Option<Range<usize>> = None;
+        let mut layout: Option<Range<usize>> = None;
+        let mut filter: Option<Range<usize>> = None;
+        let mut fill: Option<(MessageType, Range<usize>)> = None;
+        let mut has_link = false;
+        let mut p = 0;
+        while let Some((msg_type, body, body_end)) = region.next_message(p)? {
+            match msg_type {
+                MessageType::DATATYPE => datatype = Some(body..body_end),
+                MessageType::DATASPACE => dataspace = Some(body..body_end),
+                // libhdf5 reads the first Data Layout message of a header
+                // (`H5O_msg_read_oh` in `H5Omessage.c`, HDF5 2.2.0).
+                MessageType::DATA_LAYOUT if layout.is_none() => layout = Some(body..body_end),
+                MessageType::FILTER_PIPELINE => filter = Some(body..body_end),
+                MessageType::FILL_VALUE if !matches!(fill, Some((MessageType::FILL_VALUE, _))) => {
+                    fill = Some((msg_type, body..body_end));
+                }
+                MessageType::FILL_VALUE_OLD if fill.is_none() => {
+                    fill = Some((msg_type, body..body_end));
+                }
+                MessageType::LINK | MessageType::LINK_INFO | MessageType::SYMBOL_TABLE => {
+                    has_link = true;
+                }
+                _ => {}
+            }
+            p = body_end;
+        }
+
+        if has_link {
+            return Err(Error::EditUnsupported(
+                "write_dataset target is a group, not a dataset",
+            ));
+        }
+        let dt_range = datatype.ok_or(Error::EditUnsupported("dataset header has no datatype"))?;
+        let ds_range =
+            dataspace.ok_or(Error::EditUnsupported("dataset header has no dataspace"))?;
+        let layout = layout.ok_or(Error::EditUnsupported("dataset header has no data layout"))?;
+        let datatype = read::Datatype::from_record(&region[dt_range])?.into_datatype();
+        let dataspace = Dataspace::from_record(&region[ds_range], widths.lengths)?;
+        Ok(Self {
+            datatype,
+            dataspace,
+            layout,
+            filter,
+            fill,
+        })
+    }
+
+    pub(super) fn dataspace(&self) -> &Dataspace {
+        &self.dataspace
+    }
+
+    pub(super) fn require_compatible(&self, overwrite: &ValueOverwrite) -> Result<(), Error> {
+        if !overwrite_datatypes_match(&self.datatype, &overwrite.dt) {
+            return Err(Error::EditUnsupported(
+                "write_dataset datatype does not match the on-disk dataset (overwrite, not retype)",
+            ));
+        }
+        if self.dataspace.space_type() != overwrite.ds.space_type()
+            || self.dataspace.dimensions() != overwrite.ds.dimensions()
+        {
+            return Err(Error::EditUnsupported(
+                "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn decode_layout(
+        &self,
+        region: &OhRegion,
+        widths: FormatWidths,
+    ) -> Result<(LayoutVersion, OverwriteLayout), Error> {
+        let body = &region[self.layout.clone()];
+        if body.len() < 2 {
+            return Err(Error::EditUnsupported("malformed data-layout message"));
+        }
+        let version = match body[0] {
+            3 => LayoutVersion::Three,
+            4 => LayoutVersion::Four,
+            _ => {
+                return Err(Error::EditUnsupported(
+                    "an unsupported data-layout version cannot be overwritten in place yet",
+                ));
+            }
+        };
+        let layout = match body[1] {
+            0 => OverwriteLayout::Compact,
+            1 => {
+                let decoded = match DataLayout::decode_prefix(body, widths) {
+                    Err(FormatError::UnexpectedEof { .. }) => {
+                        return Err(Error::EditUnsupported("malformed contiguous data layout"));
+                    }
+                    result => result?.into_value().into_layout(),
+                };
+                let DataLayout::Contiguous { address, size } = decoded else {
+                    return Err(FormatError::Internal(
+                        "a contiguous layout has another class".into(),
+                    )
+                    .into());
+                };
+                OverwriteLayout::Contiguous { address, size }
+            }
+            2 => {
+                let decoded = DataLayout::decode_prefix(body, widths)?
+                    .into_value()
+                    .into_layout();
+                if !matches!(decoded, DataLayout::Chunked { .. }) {
+                    return Err(Error::EditUnsupported("dataset is not chunked"));
+                }
+                OverwriteLayout::Chunked(decoded)
+            }
+            _ => {
+                return Err(Error::EditUnsupported(
+                    "an unsupported data-layout class cannot be overwritten in place yet",
+                ));
+            }
+        };
+        Ok((version, layout))
+    }
+
+    pub(super) fn prepare_chunked(
+        &self,
+        region: &OhRegion,
+        layout: &DataLayout,
+        overwrite_dt: &Datatype,
+        widths: FormatWidths,
+    ) -> Result<(ChunkedOverwrite, Option<Vec<u8>>), Error> {
+        let DataLayout::Chunked { index, flags, .. } = *layout else {
+            return Err(Error::EditUnsupported("dataset is not chunked"));
+        };
+        if !index.enumerable() {
+            return Err(Error::EditUnsupported(
+                "a chunked dataset with a version-2 B-tree chunk index cannot be \
+                 overwritten in place yet",
+            ));
+        }
+
+        let geometry = ChunkedGeometry::with_offset_width(
+            widths.offsets,
+            overwrite_dt,
+            &self.dataspace,
+            layout,
+        )?;
+        let padding = PaddingFill::from_optional_message(
+            self.fill
+                .as_ref()
+                .map(|(msg_type, range)| (*msg_type, &region[range.clone()])),
+        );
+        let pipeline_message: Option<Vec<u8>> = self
+            .filter
+            .as_ref()
+            .map(|range| region[range.clone()].to_vec());
+        let pipeline = pipeline_message
+            .as_deref()
+            .map(|body| {
+                FilterPipeline::decode_prefix(body, ())
+                    .map(Parsed::into_value)
+                    .map_err(FormatError::from)
+            })
+            .transpose()?;
+        if pipeline
+            .as_ref()
+            .is_some_and(|pipeline| !super::pipeline_reencodable(pipeline))
+        {
+            return Err(Error::EditUnsupported(
+                "a chunked dataset using a filter this engine cannot re-encode \
+                 cannot be overwritten in place yet",
+            ));
+        }
+        let overwrite = ChunkedOverwrite {
+            geometry: ChunkGeometry::new(&self.dataspace, geometry),
+            flags,
+            pipeline,
+            padding,
+            dt: overwrite_dt.clone(),
+        };
+        Ok((overwrite, pipeline_message))
+    }
+}
+
+pub(super) enum OverwriteLayout {
+    Chunked(DataLayout),
+    Compact,
+    Contiguous {
+        address: Option<RelativeAddress>,
+        size: u64,
+    },
 }
 
 /// Pairs checked chunk geometry with the encoding needed for an overwrite.
