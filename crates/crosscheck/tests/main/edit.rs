@@ -1922,7 +1922,7 @@ fn a_replaced_object_is_read_by_the_c_library() {
 /// `/alias`, plus an unrelated `/keep` so the refusals below can be shown to
 /// leave the rest of the file alone.
 fn write_hard_linked_group(path: &std::path::Path) {
-    let file = libhdf5::File::create(path).unwrap();
+    let file = file::libhdf5_create_v18(path);
     let g = file.create_group("g").unwrap();
     g.new_dataset::<i32>()
         .shape((3,))
@@ -1937,6 +1937,7 @@ fn write_hard_linked_group(path: &std::path::Path) {
         .unwrap()
         .write(&[9.0f64, 8.0])
         .unwrap();
+    drop(g);
     file.close().unwrap();
 }
 
@@ -1994,10 +1995,11 @@ fn editing_below_a_hard_linked_group_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("c_hardlink_group_deep.h5");
     {
-        let file = libhdf5::File::create(&path).unwrap();
+        let file = file::libhdf5_create_v18(&path);
         let g = file.create_group("g").unwrap();
         g.create_group("child").unwrap();
         file.link_hard("/g", "/alias").unwrap();
+        drop(g);
         file.close().unwrap();
     }
     let before = std::fs::read(&path).unwrap();
