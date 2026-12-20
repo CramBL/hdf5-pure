@@ -1,5 +1,6 @@
 ---
 source: crates/hdf5-pure-engine/src/reader/tests/storage/classic_aggregation/workloads.rs
+assertion_line: 142
 expression: report
 ---
 PAGE allocation workload: freed_extent
@@ -91,18 +92,17 @@ Allocation extents (bytes, exclusive end)
   Category             Start    End  Length
   -------------------  -----  -----  ------
   Live metadata            0     48      48
+  Live metadata           48     87      39
   Live metadata           87    158      71
-  Live metadata          231    297      66
-  Live metadata        1,613  1,960     347
+  Live metadata          158    231      73
+  Live metadata        1,050  1,343     293
   Live raw data        5,696  5,760      64
-  Free-space managers  1,960  2,042      82
-  Free-space managers  2,042  2,131      89
-  Free-space managers  2,131  2,213      82
-  Free-space managers  2,213  2,266      53
-  Reusable free space     48     87      39
-  Reusable free space    158    231      73
-  Reusable free space    297  1,613   1,316
-  Reusable free space  2,266  4,096   1,830
+  Free-space managers  1,343  1,425      82
+  Free-space managers  1,425  1,496      71
+  Free-space managers  1,496  1,578      82
+  Free-space managers  1,578  1,613      35
+  Reusable free space    231  1,050     819
+  Reusable free space  1,613  4,096   2,483
   Reusable free space  4,096  5,696   1,600
   Reusable free space  5,760  8,192   2,432
 
@@ -127,20 +127,19 @@ Allocation extents (bytes, exclusive end)
   Category             Start    End  Length
   -------------------  -----  -----  ------
   Live metadata            0     48      48
+  Live metadata           48     87      39
   Live metadata           87    158      71
-  Live metadata          158    229      71
-  Live metadata          231    297      66
-  Live metadata          297    372      75
-  Live metadata          372    701     329
+  Live metadata          231    302      71
+  Live metadata          302    377      75
+  Live metadata          377    706     329
   Live raw data        4,096  4,160      64
   Live raw data        5,696  5,760      64
-  Free-space managers    701    783      82
-  Free-space managers    783    854      71
-  Free-space managers    854    936      82
-  Free-space managers    936    989      53
-  Reusable free space     48     87      39
-  Reusable free space    229    231       2
-  Reusable free space    989  4,096   3,107
+  Free-space managers    706    788      82
+  Free-space managers    788    823      35
+  Free-space managers    823    905      82
+  Free-space managers    905    958      53
+  Reusable free space    158    231      73
+  Reusable free space    958  4,096   3,138
   Reusable free space  4,160  5,696   1,536
   Reusable free space  5,760  8,192   2,432
 

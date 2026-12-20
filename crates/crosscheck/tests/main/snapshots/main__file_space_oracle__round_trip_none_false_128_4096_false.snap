@@ -61,9 +61,9 @@ file-space properties
 file sizes (absolute bytes)
   Metric                    bytes
   -----------------------  ------
-  hdf5-pure stored EOF     21,743
-  libhdf5 H5Fget_filesize  21,743
-  physical file            21,743
+  hdf5-pure stored EOF     21,672
+  libhdf5 H5Fget_filesize  21,672
+  physical file            21,672
 
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match
@@ -102,9 +102,9 @@ file-space properties
 file sizes (absolute bytes)
   Metric                    bytes
   -----------------------  ------
-  hdf5-pure stored EOF     33,957
-  libhdf5 H5Fget_filesize  33,957
-  physical file            33,957
+  hdf5-pure stored EOF     33,886
+  libhdf5 H5Fget_filesize  33,886
+  physical file            33,886
 
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match
@@ -143,9 +143,9 @@ file-space properties
 file sizes (absolute bytes)
   Metric                    bytes
   -----------------------  ------
-  hdf5-pure stored EOF     34,068
-  libhdf5 H5Fget_filesize  34,068
-  physical file            34,068
+  hdf5-pure stored EOF     33,886
+  libhdf5 H5Fget_filesize  33,886
+  physical file            33,886
 
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match
@@ -184,9 +184,9 @@ file-space properties
 file sizes (absolute bytes)
   Metric                    bytes
   -----------------------  ------
-  hdf5-pure stored EOF     46,539
-  libhdf5 H5Fget_filesize  46,539
-  physical file            46,539
+  hdf5-pure stored EOF     46,357
+  libhdf5 H5Fget_filesize  46,357
+  physical file            46,357
 
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match
@@ -225,9 +225,9 @@ file-space properties
 file sizes (absolute bytes)
   Metric                    bytes
   -----------------------  ------
-  hdf5-pure stored EOF     46,624
-  libhdf5 H5Fget_filesize  46,624
-  physical file            46,624
+  hdf5-pure stored EOF     46,357
+  libhdf5 H5Fget_filesize  46,357
+  physical file            46,357
 
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match
@@ -266,9 +266,9 @@ file-space properties
 file sizes (absolute bytes)
   Metric                    bytes
   -----------------------  ------
-  hdf5-pure stored EOF     59,589
-  libhdf5 H5Fget_filesize  59,589
-  physical file            59,589
+  hdf5-pure stored EOF     59,228
+  libhdf5 H5Fget_filesize  59,228
+  physical file            59,228
 
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match
@@ -307,9 +307,9 @@ file-space properties
 file sizes (absolute bytes)
   Metric                    bytes
   -----------------------  ------
-  hdf5-pure stored EOF     59,660
-  libhdf5 H5Fget_filesize  59,660
-  physical file            59,660
+  hdf5-pure stored EOF     59,228
+  libhdf5 H5Fget_filesize  59,228
+  physical file            59,228
 
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match
@@ -348,9 +348,9 @@ file-space properties
 file sizes (absolute bytes)
   Metric                    bytes
   -----------------------  ------
-  hdf5-pure stored EOF     71,979
-  libhdf5 H5Fget_filesize  71,979
-  physical file            71,979
+  hdf5-pure stored EOF     71,496
+  libhdf5 H5Fget_filesize  71,496
+  physical file            71,496
 
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match
@@ -389,9 +389,9 @@ file-space properties
 file sizes (absolute bytes)
   Metric                    bytes
   -----------------------  ------
-  hdf5-pure stored EOF     59,928
-  libhdf5 H5Fget_filesize  59,928
-  physical file            59,928
+  hdf5-pure stored EOF     59,228
+  libhdf5 H5Fget_filesize  59,228
+  physical file            59,228
 
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match

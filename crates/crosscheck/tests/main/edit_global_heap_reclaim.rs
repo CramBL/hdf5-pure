@@ -102,6 +102,7 @@ fn write_delete_and_read_back(path: &Path, low: LibraryVersion) {
     for name in ["a", "c", "d", "e"] {
         file.root().delete(name).unwrap();
     }
+    file.copy("tail", "legacy_copy").unwrap();
     file.commit().unwrap();
 
     let free = file.reusable_free_sections().unwrap();
@@ -130,7 +131,7 @@ fn write_delete_and_read_back(path: &Path, low: LibraryVersion) {
     let file = libhdf5::File::open(path).unwrap();
     let mut names = file.member_names().unwrap();
     names.sort();
-    assert_eq!(names, ["b", "tail"]);
+    assert_eq!(names, ["b", "legacy_copy", "tail"]);
     assert_eq!(
         file.dataset("b")
             .unwrap()

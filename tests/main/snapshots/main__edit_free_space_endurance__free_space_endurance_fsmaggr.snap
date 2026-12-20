@@ -18,18 +18,18 @@ creation settings
 file
   Metric                     value
   ------------------------  ------
-  physical size (bytes)     90,029
-  logical EOF (bytes)       90,029
+  physical size (bytes)     92,652
+  logical EOF (bytes)       92,652
   top-level groups (count)      16
 
 reusable space (writable session)
   Metric             value
   ----------------  ------
-  bytes             20,537
-  sections (count)      45
+  bytes             22,701
+  sections (count)      76
 
 persisted space (last close)
   Metric             value
   ----------------  ------
-  bytes             20,537
-  sections (count)      45
+  bytes             22,701
+  sections (count)      76

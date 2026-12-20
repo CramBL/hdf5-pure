@@ -199,6 +199,12 @@ impl AggregateSpace {
         })
     }
 
+    pub(super) fn unused_metadata_len(self) -> u64 {
+        self.policy
+            .unused(AllocationClass::Metadata)
+            .map_or(0, |extent| extent.len().get())
+    }
+
     pub(super) fn unused(self) -> impl Iterator<Item = Extent> {
         self.unused_with_class().map(|(extent, _class)| extent)
     }

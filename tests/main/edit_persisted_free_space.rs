@@ -811,8 +811,8 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
 }
 
 #[rstest]
-#[case::fsm_aggr_transient(Strategy::FsmAggr, false, 67_584, 0)]
-#[case::fsm_aggr_persisting(Strategy::FsmAggr, true, 65_536, 1_182)]
+#[case::fsm_aggr_transient(Strategy::FsmAggr, false, 67_584, 206)]
+#[case::fsm_aggr_persisting(Strategy::FsmAggr, true, 65_536, 1_127)]
 #[case::page_persisting(Strategy::Page, true, TAIL_BYTES, PAGE)]
 fn a_deletion_that_frees_the_end_of_the_file_truncates_it(
     #[case] strategy: Strategy,
@@ -827,8 +827,6 @@ fn a_deletion_that_frees_the_end_of_the_file_truncates_it(
     ));
     let mut builder = userblock_builder(userblock);
     builder.create_dataset("a").with_data::<i32>(&[1; 100]);
-    let legacy = builder.create_group("legacy_marker");
-    builder.add_group(legacy.finish());
     strategy.configure(&mut builder, persist);
     builder.write(&path).unwrap();
     let stamped = Userblock::read(&path, usize::try_from(userblock).unwrap());
@@ -841,19 +839,23 @@ fn a_deletion_that_frees_the_end_of_the_file_truncates_it(
             builder.with_data::<i32>(&vec![5; TAIL_ELEMENTS]);
         })
         .unwrap();
-    session.root().delete("legacy_marker").unwrap();
     session.commit().unwrap();
     let grown = std::fs::metadata(&path).unwrap().len();
     session.root().delete("tail").unwrap();
     session.commit().unwrap();
-    let truncated = std::fs::metadata(&path).unwrap().len();
-    let free_end = session
-        .reusable_free_sections()
-        .unwrap()
-        .sections()
-        .last()
-        .map_or(0, |section| section.end_address().get());
     session.close().unwrap();
+    let truncated = std::fs::metadata(&path).unwrap().len();
+    let file = File::open(&path).unwrap();
+    let free_end = file
+        .persisted_free_sections()
+        .unwrap()
+        .and_then(|report| {
+            report
+                .sections()
+                .map(|section| userblock + section.end_address().get())
+                .max()
+        })
+        .unwrap_or(0);
 
     assert_eq!((grown - before, truncated - before), (growth, kept));
     assert!(free_end <= truncated, "{free_end} is past {truncated}");

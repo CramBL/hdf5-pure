@@ -136,6 +136,7 @@ impl ResidualEdit {
         );
         assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [17]);
         file.root().delete("gone").unwrap();
+        file.copy("keep", "legacy_copy").unwrap();
         Self {
             source,
             before,
@@ -172,7 +173,9 @@ impl ResidualEdit {
             assert_eq!(&after[range.clone()], &self.before[range.clone()]);
         }
         let file = File::open(path).unwrap();
-        assert_eq!(file.root().datasets().unwrap(), ["keep"]);
+        let mut names = file.root().datasets().unwrap();
+        names.retain(|name| name != "legacy_copy");
+        assert_eq!(names, ["keep"]);
         assert_eq!(file.root().groups().unwrap(), ["added"]);
         assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [17]);
         keeper.assert_attributes(&file);

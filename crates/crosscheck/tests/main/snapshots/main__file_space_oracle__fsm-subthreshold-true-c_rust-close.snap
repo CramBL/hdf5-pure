@@ -1,5 +1,5 @@
 ---
-source: crates/crosscheck/tests/main/file_space_oracle.rs
+source: crates/crosscheck/tests/main/test_util/file_space.rs
 expression: report
 ---
 checkpoint
@@ -20,9 +20,9 @@ file-space properties
 file sizes (absolute bytes)
   Metric                   bytes
   -----------------------  -----
-  hdf5-pure stored EOF     8,255
-  libhdf5 H5Fget_filesize  8,255
-  physical file            8,255
+  hdf5-pure stored EOF     8,124
+  libhdf5 H5Fget_filesize  8,124
+  physical file            8,124
 
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match

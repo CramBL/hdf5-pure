@@ -623,7 +623,7 @@ impl PagedEdit {
             freed.iter().copied(),
             old_blocks.iter().copied(),
         );
-        let final_eoa = post.release_trailing(released_eoa, capacity);
+        let final_eoa = post.release_trailing(threshold, released_eoa, capacity);
         Ok(Some(PagedTail {
             allocation,
             post,
@@ -996,6 +996,7 @@ impl PagedPostFree {
     /// Releases the trailing whole-page run while retaining manager-tail reserve space.
     pub fn release_trailing(
         &mut self,
+        threshold: ByteLength,
         eoa: RelativeAddress,
         tail_len: ByteLength,
     ) -> RelativeAddress {
@@ -1012,24 +1013,29 @@ impl PagedPostFree {
         if cut >= eoa {
             return eoa;
         }
-        let Some(keep) = TRAILING_RESERVE_TAILS
-            .checked_mul(tail_len.get())
-            .and_then(|reserve| reserve.checked_next_multiple_of(page_size))
-            .map(ByteLength::new)
-        else {
+        let Some(run_len) = eoa.checked_distance_from(cut) else {
             return eoa;
         };
-        let Some(release_min) = keep.get().checked_mul(2).map(ByteLength::new) else {
-            return eoa;
-        };
-        if eoa
-            .checked_distance_from(cut)
-            .is_none_or(|length| ByteLength::new(length) < release_min)
-        {
-            return eoa;
-        }
-        let Ok(published_eoa) = cut.checked_add(keep.get()) else {
-            return eoa;
+        let published_eoa = if ByteLength::new(run_len) < threshold {
+            cut
+        } else {
+            let Some(keep) = TRAILING_RESERVE_TAILS
+                .checked_mul(tail_len.get())
+                .and_then(|reserve| reserve.checked_next_multiple_of(page_size))
+                .map(ByteLength::new)
+            else {
+                return eoa;
+            };
+            let Some(release_min) = keep.get().checked_mul(2).map(ByteLength::new) else {
+                return eoa;
+            };
+            if ByteLength::new(run_len) < release_min {
+                return eoa;
+            }
+            let Ok(published_eoa) = cut.checked_add(keep.get()) else {
+                return eoa;
+            };
+            published_eoa
         };
         let released = Extent::between(published_eoa, eoa)
             .expect("the released range ends at the current end of allocation");
@@ -2084,7 +2090,11 @@ mod tests {
         let mut post = paged_free_space(&[vec![(start, end - start)], vec![], vec![]]);
         let before = paged_sections(&post);
         assert_eq!(
-            post.release_trailing(RelativeAddress::new(end), ByteLength::new(tail_length)),
+            post.release_trailing(
+                ByteLength::new(1),
+                RelativeAddress::new(end),
+                ByteLength::new(tail_length),
+            ),
             RelativeAddress::new(end)
         );
         assert_eq!(paged_sections(&post), before);

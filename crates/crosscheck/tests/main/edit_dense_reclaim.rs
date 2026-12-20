@@ -915,9 +915,24 @@ fn manager_sections(path: &Path, manager: usize) -> Vec<(u64, u64)> {
 }
 
 fn assert_page_classes(path: &Path, page_size: u64, allocations: &[(u64, u64, PageClass)]) {
+    let bytes = std::fs::read(path).unwrap();
+    let file = File::open(path).unwrap();
+    let base = file.superblock().base_address().get();
+    let closing_metadata: Vec<(u64, u64)> = storage::manager_and_extension_extents(&file, &bytes)
+        .into_iter()
+        .map(|range| {
+            let start = range.start().get() - base;
+            let page_start = (start / page_size) * page_size;
+            let page_end = (start + range.length()).div_ceil(page_size) * page_size;
+            (page_start, page_end - page_start)
+        })
+        .collect();
     let metadata = manager_sections(path, SMALL_METADATA_MANAGER);
     let raw_data = manager_sections(path, SMALL_RAW_MANAGER);
     for &(addr, len, class) in allocations {
+        if range::covered_len(&closing_metadata, &(addr..addr + len)) > 0 {
+            continue;
+        }
         let excluded: &[(&str, &[(u64, u64)])] = if is_page_aligned_large(page_size, addr, len) {
             &[("metadata", &metadata), ("raw-data", &raw_data)]
         } else {

@@ -1,5 +1,5 @@
 ---
-source: crates/crosscheck/tests/main/file_space_oracle.rs
+source: crates/crosscheck/tests/main/test_util/file_space.rs
 expression: report
 ---
 checkpoint
@@ -27,7 +27,7 @@ file sizes (absolute bytes)
 free-space sections (stored addresses, byte lengths)
   index  hdf5-pure address  hdf5-pure length  libhdf5 address  libhdf5 length  match
   -----  -----------------  ----------------  ---------------  --------------  -----
-      0         0x00000a5b        0x000005a5       0x00000a5b      0x000005a5  yes
+      0         0x000009a0        0x00000660       0x000009a0      0x00000660  yes
       1         0x00001190        0x00000e70       0x00001190      0x00000e70  yes
       2         0x00002000        0x00005000       0x00002000      0x00005000  yes
 
@@ -35,8 +35,8 @@ free-space totals
   measurement               hdf5-pure  libhdf5
   ------------------------  ---------  -------
   section count                     3        3
-  section bytes                25,621   25,621
-  H5Fget_freespace                  -   25,621
+  section bytes                25,808   25,808
+  H5Fget_freespace                  -   25,808
   reported - section bytes          -        0
 
 comparison

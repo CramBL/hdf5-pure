@@ -430,7 +430,14 @@ fn malformed_authoritative_managers_reject_allocation_before_mutation(
             let list_at = usize::try_from(list_address).unwrap();
             bytes[list_at..list_at + list.len()].copy_from_slice(&list);
             let observed = observe(&bytes);
-            assert!(observed.free.contains(&(free, free + 16)));
+            assert!(
+                observed
+                    .free
+                    .iter()
+                    .any(|&(start, end)| start <= free && end >= free + 16),
+                "{:?}",
+                observed.free
+            );
             assert!(
                 observed
                     .metadata

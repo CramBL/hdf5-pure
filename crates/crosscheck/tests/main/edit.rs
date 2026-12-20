@@ -526,7 +526,6 @@ fn free_space_reuse_and_truncation_stay_c_readable() {
                 b.with_data::<f64>(&vec![9.0; 2048]);
             })
             .unwrap();
-        session.root().delete("doomed").unwrap();
         session.commit().unwrap();
         let size_with_bulk = std::fs::metadata(&path).unwrap().len();
         assert!(size_with_bulk > size_start);

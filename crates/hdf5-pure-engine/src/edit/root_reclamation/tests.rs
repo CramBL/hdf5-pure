@@ -148,8 +148,7 @@ fn ordinary_root_relocation_remains_available(#[case] threshold: u64, #[case] va
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let old_root = file.superblock().root_group_address();
-    file.root().delete("marker").unwrap();
-    file.root().create_group("marker").unwrap();
+    file.copy("keep", "legacy_copy").unwrap();
     file.root().set_attr("generation", value.clone()).unwrap();
     file.commit().unwrap();
     assert_eq!(file.root().attrs().unwrap()["generation"], value);
@@ -179,8 +178,7 @@ fn root_reclamation_skips_reference_bearing_files() {
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let old_root = file.superblock().root_group_address();
-    file.root().delete("marker").unwrap();
-    file.root().create_group("marker").unwrap();
+    file.copy("keep", "legacy_copy").unwrap();
     file.root()
         .set_attr("generation", AttrValue::I64(7))
         .unwrap();
@@ -260,7 +258,10 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
         .unwrap();
     engine.delete(&ObjectPathBuf::parse("marker")).unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("marker"))
+        .copy(
+            &ObjectPathBuf::parse("keep"),
+            &ObjectPathBuf::parse("copied"),
+        )
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "generation", AttrValue::I64(7))
@@ -397,7 +398,10 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
         .unwrap();
     engine.delete(&ObjectPathBuf::parse("marker")).unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("marker"))
+        .copy(
+            &ObjectPathBuf::parse("keep"),
+            &ObjectPathBuf::parse("copied"),
+        )
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "generation", AttrValue::I64(7))
@@ -464,6 +468,7 @@ fn empty_manager_recycling_recovers_exact_allocation_after_reopen() {
         .stage_created_dataset(&ObjectPathBuf::parse("replacement"), replacement)
         .unwrap();
     engine.commit().unwrap();
+    engine.finalize_persist().unwrap();
     let owned = engine.persist.as_ref().unwrap().old_blocks.clone();
     engine.force_sync().unwrap();
     drop(engine);

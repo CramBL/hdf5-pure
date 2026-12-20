@@ -806,7 +806,7 @@ fn a_buffered_appender_writes_into_freed_space() {
     session
         .root()
         .create_dataset("ceiling", |b| {
-            b.with_data::<i32>(&[9, 9, 9]);
+            b.with_data::<i32>(&[9; 128]);
         })
         .unwrap();
     session.commit().unwrap();
@@ -847,7 +847,7 @@ fn a_buffered_appender_writes_into_freed_space() {
             .unwrap()
             .read::<i32>()
             .unwrap(),
-        [9, 9, 9]
+        [9; 128]
     );
 }
 

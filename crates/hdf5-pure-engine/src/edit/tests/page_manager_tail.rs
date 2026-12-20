@@ -420,6 +420,12 @@ fn stage_batch(engine: &mut WriteEngine) {
         .stage_dataset_write(&ObjectPathBuf::parse("replace"), dataset)
         .unwrap();
     engine.delete(&ObjectPathBuf::parse("remove")).unwrap();
+    engine
+        .copy(
+            &ObjectPathBuf::parse("keep"),
+            &ObjectPathBuf::parse("legacy_trigger"),
+        )
+        .unwrap();
 }
 
 fn issued_bytes(engine: &WriteEngine) -> Vec<u8> {

@@ -174,7 +174,7 @@ fn native_readers_resolve_sparse_members_after_compaction() {
     );
     data.remove_attr("first").unwrap();
     data.remove_attr("second").unwrap();
-    pure.root().delete("legacy_marker").unwrap();
+    pure.copy("legacy_marker", "legacy_copy").unwrap();
     pure.commit().unwrap();
     assert!(!pure.has_staged_edits());
     parent.assert_protected(&pure);
@@ -370,7 +370,7 @@ fn distinct_heap_members_remain_reclaimable_after_partial_edit_and_reopen(
     assert_lifecycle_values(&path, &expected, None);
     let pure = open();
     original_parent.assert_protected(&pure);
-    pure.root().delete("legacy_trigger").unwrap();
+    pure.copy("data", "legacy_trigger_copy").unwrap();
     pure.root().remove_attr("second").unwrap();
     pure.commit().unwrap();
     pure.close().unwrap();

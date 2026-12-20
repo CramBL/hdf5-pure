@@ -42,6 +42,7 @@ fn deleting_a_generic_large_continuation_keeps_its_partial_tail_out_of_small_fre
     );
     engine.delete(&ObjectPathBuf::parse("/d")).unwrap();
     engine.commit().unwrap();
+    engine.finalize_persist().unwrap();
     assert_large_header_tail(&engine);
     drop(engine);
     let engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();

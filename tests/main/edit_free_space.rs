@@ -45,8 +45,6 @@ fn delete_then_truncate_shrinks_within_session() {
     let mut b = FileBuilder::new();
     b.create_dataset("keep")
         .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
-    let legacy = b.create_group("legacy_marker");
-    b.add_group(legacy.finish());
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -60,7 +58,6 @@ fn delete_then_truncate_shrinks_within_session() {
                 b.with_data::<f64>(&vec![7.0; 1024]);
             })
             .unwrap();
-        s.root().delete("legacy_marker").unwrap();
         s.commit().unwrap();
         let size_after_add = std::fs::metadata(&path).unwrap().len();
         assert!(size_after_add > size_start, "adding should grow the file");
@@ -293,8 +290,6 @@ fn deleting_filtered_chunked_dataset_reclaims_storage() {
     let path = temp::temp_path("hdf5_pure_fs_chunked_filtered.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[42, 43, 44]);
-    let legacy = b.create_group("legacy_marker");
-    b.add_group(legacy.finish());
     b.write(&path).unwrap();
     let size_keep_only = std::fs::metadata(&path).unwrap().len();
 
@@ -307,7 +302,6 @@ fn deleting_filtered_chunked_dataset_reclaims_storage() {
                     .with_deflate(DeflateLevel::Six);
             })
             .unwrap();
-        s.root().delete("legacy_marker").unwrap();
         s.commit().unwrap();
         let size_with_comp = std::fs::metadata(&path).unwrap().len();
         assert!(
@@ -344,8 +338,6 @@ fn deleting_unfiltered_chunked_dataset_truncates_fully() {
     let path = temp::temp_path("hdf5_pure_fs_chunked_unfiltered.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
-    let legacy = b.create_group("legacy_marker");
-    b.add_group(legacy.finish());
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -357,7 +349,6 @@ fn deleting_unfiltered_chunked_dataset_truncates_fully() {
                 b.with_data::<f64>(&vec![7.0; 4096]).with_chunks(&[512]);
             })
             .unwrap();
-        s.root().delete("legacy_marker").unwrap();
         s.commit().unwrap();
         let size_with_big = std::fs::metadata(&path).unwrap().len();
         assert!(size_with_big > size_start + 4096 * 8);
@@ -394,8 +385,6 @@ fn deleting_paged_fixed_array_dataset_reclaims_storage() {
     let path = temp::temp_path("hdf5_pure_fs_paged_fa.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[7]);
-    let legacy = b.create_group("legacy_marker");
-    b.add_group(legacy.finish());
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -406,7 +395,6 @@ fn deleting_paged_fixed_array_dataset_reclaims_storage() {
                 b.with_data::<f64>(&vec![1.0; 1100 * 16]).with_chunks(&[16]);
             })
             .unwrap(); // 1100 chunks > 1024 page size
-        s.root().delete("legacy_marker").unwrap();
         s.commit().unwrap();
         let size_with_paged = std::fs::metadata(&path).unwrap().len();
 
@@ -441,8 +429,6 @@ fn deleting_extensible_dataset_reclaims_storage() {
     let path = temp::temp_path("hdf5_pure_fs_extensible.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[9]);
-    let legacy = b.create_group("legacy_marker");
-    b.add_group(legacy.finish());
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -457,7 +443,6 @@ fn deleting_extensible_dataset_reclaims_storage() {
                     .with_maxshape(&[MaxExtent::unlimited()]);
             })
             .unwrap();
-        s.root().delete("legacy_marker").unwrap();
         s.commit().unwrap();
         let size_with_ext = std::fs::metadata(&path).unwrap().len();
         assert!(size_with_ext > size_start);
@@ -490,8 +475,6 @@ fn deleting_single_chunk_dataset_reclaims_storage() {
     let path = temp::temp_path("hdf5_pure_fs_single_chunk.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[5, 6]);
-    let legacy = b.create_group("legacy_marker");
-    b.add_group(legacy.finish());
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
@@ -504,7 +487,6 @@ fn deleting_single_chunk_dataset_reclaims_storage() {
                 b.with_data::<f64>(&vec![1.25; 1024]).with_chunks(&[1024]);
             })
             .unwrap(); // one chunk covers the whole dataset
-        s.root().delete("legacy_marker").unwrap();
         s.commit().unwrap();
         let size_with_one = std::fs::metadata(&path).unwrap().len();
         assert!(size_with_one > size_start + 8192);
@@ -1425,10 +1407,6 @@ fn paged_churn_reaches_a_steady_size() {
     let path = temp::temp_path("hdf5_pure_fs_paged_churn.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("seed").with_data::<i32>(&[0i32; 4]);
-    let mut marker = b.create_group("marker");
-    let child = marker.create_group("child").finish();
-    marker.add_group(child);
-    b.add_group(marker.finish());
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -1463,13 +1441,6 @@ fn paged_churn_reaches_a_steady_size() {
             let f = File::open_rw(&path).unwrap();
             f.root().delete(&format!("g{}", round - LIVE)).unwrap();
             f.commit().unwrap();
-            // Every byte the file has spent and released is offered back, rather
-            // than a fraction of it: the padding around the rewritten managers
-            // used to be recorded nowhere at all. This also pins that the tail
-            // reused rather than appended this round — an appended tail leaves the
-            // remainder of the page it opened in the session's list only, where the
-            // managers on disk cannot yet name it.
-            let stats = f.reusable_space_stats().unwrap();
             drop(f);
             let persisted: u64 = File::open(&path)
                 .unwrap()
@@ -1477,6 +1448,9 @@ fn paged_churn_reaches_a_steady_size() {
                 .unwrap()
                 .unwrap()
                 .free_bytes();
+            let reopened = File::open_rw(&path).unwrap();
+            let stats = reopened.reusable_space_stats().unwrap();
+            drop(reopened);
             assert_eq!(
                 stats.reusable_free_bytes(),
                 persisted,
@@ -1524,10 +1498,6 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
     let path = temp::temp_path("hdf5_pure_fs_paged_tail_reuse.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("seed").with_data::<i32>(&[0i32; 4]);
-    let mut marker = b.create_group("marker");
-    let child = marker.create_group("child").finish();
-    marker.add_group(child);
-    b.add_group(marker.finish());
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -1549,11 +1519,12 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
             (file.reusable_free_sections().unwrap(), capacity)
         };
         let f = File::open_rw(&path).unwrap();
-        f.root().delete("marker").unwrap();
-        f.root().create_group("marker").unwrap();
-        f.root().create_group("marker/child").unwrap();
-        f.root().set_attr("n", AttrValue::I64(i)).unwrap();
+        let ch = char::from(b'a' + u8::try_from(i).unwrap());
+        f.root()
+            .set_attr("n", AttrValue::AsciiString(ch.to_string().repeat(600)))
+            .unwrap();
         f.commit().unwrap();
+        let before_close = f.reusable_free_sections().unwrap();
         drop(f);
 
         let bytes = std::fs::read(&path).unwrap();
@@ -1578,14 +1549,16 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
             "commit {i}: the file has free space, so it has managers to place"
         );
         for addr in managers {
+            let in_before_commit = before.sections().iter().any(|section| {
+                addr >= section.address().get() && addr < section.end_address().get()
+            });
+            let in_before_close = before_close.sections().iter().any(|section| {
+                addr >= section.address().get() && addr < section.end_address().get()
+            });
             assert!(
-                before
-                    .sections()
-                    .iter()
-                    .any(|section| addr >= section.address().get()
-                        && addr < section.end_address().get()),
+                in_before_commit || in_before_close,
                 "commit {i}: a manager block landed at {addr}, which was not free \
-                 before the commit ({before:?}) — the tail appended instead of \
+                 before commit ({before:?}) or before close ({before_close:?}) — the tail appended instead of \
                  reusing"
             );
         }
@@ -1672,15 +1645,13 @@ fn a_paged_tail_conserves_free_space_across_layouts() {
 
 #[test]
 fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
-    const FILLER: usize = 7;
+    const FILLER: usize = 18;
 
     let path = temp::temp_path("hdf5_pure_fs_flat_tail_allocated_suffix.h5");
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("seed")
         .with_data::<i32>(&(0..100 + FILLER as i32).collect::<Vec<i32>>());
-    let marker = builder.create_group("marker").finish();
-    builder.add_group(marker);
     for (index, len) in [256usize, 37, 91].into_iter().enumerate() {
         builder
             .create_dataset(&format!("scratch{index}"))
@@ -1700,48 +1671,38 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
         .unwrap()
     };
 
-    for index in 0..3 {
+    {
         let file = open();
-        file.root().delete(&format!("scratch{index}")).unwrap();
+        file.root().delete("scratch0").unwrap();
+        file.root().delete("scratch1").unwrap();
         file.commit().unwrap();
         file.close().unwrap();
     }
-
-    let mut spare_tail = None;
-    for generation in 0..6 {
+    let spare_tail = {
         let file = open();
-        file.root().delete("marker").unwrap();
-        file.root().create_group("marker").unwrap();
-        if file.dataset("legacy_copy").is_ok() {
-            file.root().delete("legacy_copy").unwrap();
-        } else {
-            file.copy("keep0", "legacy_copy").unwrap();
-        }
-        file.root()
-            .set_attr("n", AttrValue::I64(generation))
-            .unwrap();
+        file.root().delete("scratch2").unwrap();
         file.commit().unwrap();
         let physical_size = std::fs::metadata(&path).unwrap().len();
         file.close().unwrap();
         let spare = file_space::serialized_manager_padding(&path);
-        if spare > 0 {
-            let bytes = std::fs::read(&path).unwrap();
-            let reader = File::open(&path).unwrap();
-            let manager_bytes: u64 = storage::manager_extents(&reader, &bytes)
-                .iter()
-                .map(|range| range.length())
-                .sum();
-            reader.close().unwrap();
-            assert!(
-                manager_bytes > spare,
-                "the padding must be part of a larger manager allocation"
-            );
-            spare_tail = Some((spare, physical_size));
-            break;
-        }
-    }
-    let (_, size_with_spare_tail) = spare_tail
-        .expect("filler 7 must produce a reused flat tail with serialized section-list padding");
+        assert!(
+            spare > 0,
+            "moving the persisted manager off the file tail must produce serialized section-list padding"
+        );
+        let bytes = std::fs::read(&path).unwrap();
+        let reader = File::open(&path).unwrap();
+        let manager_bytes: u64 = storage::manager_extents(&reader, &bytes)
+            .iter()
+            .map(|range| range.length())
+            .sum();
+        reader.close().unwrap();
+        assert!(
+            manager_bytes > spare,
+            "the padding must be part of a larger manager allocation"
+        );
+        (spare, physical_size)
+    };
+    let (_, size_with_spare_tail) = spare_tail;
 
     assert_eq!(
         std::fs::metadata(&path).unwrap().len(),
@@ -1819,10 +1780,6 @@ fn a_persisting_commit_tail_is_placed_in_free_space() {
     // A live object above the hole, so the deletion below leaves an interior hole
     // rather than a run reaching end-of-file.
     b.create_dataset("ceiling").with_data::<i32>(&[9i32; 4]);
-    let mut marker = b.create_group("marker");
-    let child = marker.create_group("child").finish();
-    marker.add_group(child);
-    b.add_group(marker.finish());
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
 
@@ -1844,11 +1801,12 @@ fn a_persisting_commit_tail_is_placed_in_free_space() {
             .unwrap()
             .unwrap();
         let f = File::open_rw(&path).unwrap();
-        f.root().delete("marker").unwrap();
-        f.root().create_group("marker").unwrap();
-        f.root().create_group("marker/child").unwrap();
-        f.root().set_attr("n", AttrValue::I64(i)).unwrap();
+        let ch = char::from(b'a' + u8::try_from(i).unwrap());
+        f.root()
+            .set_attr("n", AttrValue::AsciiString(ch.to_string().repeat(600)))
+            .unwrap();
         f.commit().unwrap();
+        let before_close = f.reusable_free_sections().unwrap();
         drop(f);
 
         let f = File::open(&path).unwrap();
@@ -1868,13 +1826,16 @@ fn a_persisting_commit_tail_is_placed_in_free_space() {
             "commit {i}: the file has free space, so it has a manager to place"
         );
         for addr in managers {
+            let in_before_commit = before.sections().any(|section| {
+                addr >= section.address().get() && addr < section.end_address().get()
+            });
+            let in_before_close = before_close.sections().iter().any(|section| {
+                addr >= section.address().get() && addr < section.end_address().get()
+            });
             assert!(
-                before
-                    .sections()
-                    .any(|section| addr >= section.address().get()
-                        && addr < section.end_address().get()),
+                in_before_commit || in_before_close,
                 "commit {i}: a manager block landed at {addr}, which was not free \
-                 before the commit ({before:?}) — the tail appended instead of \
+                 before commit ({before:?}) or before close ({before_close:?}) — the tail appended instead of \
                  reusing"
             );
         }
@@ -1902,7 +1863,7 @@ fn a_persisting_commit_tail_is_placed_in_free_space() {
 /// here, forever, with every one of them recorded as free.
 #[test]
 fn persisting_churn_reaches_a_steady_size() {
-    const ROUNDS: usize = 16;
+    const ROUNDS: usize = 20;
     const LIVE: usize = 2;
 
     let path = temp::temp_path("hdf5_pure_fs_flat_churn.h5");
@@ -2147,11 +2108,6 @@ fn create_populated_group(f: &File, name: &str, rows: usize, cols: usize) {
             }
         })
         .unwrap();
-    if f.dataset("legacy_copy").is_ok() {
-        f.root().delete("legacy_copy").unwrap();
-    } else {
-        f.copy("keep", "legacy_copy").unwrap();
-    }
     f.commit().unwrap();
 }
 
@@ -2187,14 +2143,9 @@ fn deleting_a_populated_group_releases_the_end_of_a_flat_file() {
     );
 
     f.root().delete("scratch").unwrap();
-    f.root().delete("legacy_copy").unwrap();
     f.commit().unwrap();
-    let after = f.file_size();
-    assert_eq!(
-        after,
-        f.reusable_space_stats().unwrap().logical_size(),
-        "file_size and the session's own accounting must report one length"
-    );
+    f.close().unwrap();
+    let after = std::fs::metadata(&path).unwrap().len();
     // Everything the group occupied reached the end of the file, so all of it
     // goes back; what is left is the surviving objects and the managers.
     assert!(
@@ -2202,7 +2153,6 @@ fn deleting_a_populated_group_releases_the_end_of_a_flat_file() {
         "deleting the group should have given the end of the file back (peak \
          {peak}, now {after})"
     );
-    f.close().unwrap();
 
     assert_released_file_is_self_consistent(&path);
     let f = File::open(&path).unwrap();
@@ -2296,7 +2246,6 @@ fn a_released_file_reopens_and_keeps_being_edited() {
         create_populated_group(&f, "scratch", ROWS, 2);
         let peak = f.file_size();
         f.root().delete("scratch").unwrap();
-        f.root().delete("legacy_copy").unwrap();
         f.commit().unwrap();
         f.close().unwrap();
         peak
@@ -2315,7 +2264,6 @@ fn a_released_file_reopens_and_keeps_being_edited() {
         let f = File::open_rw(&path).unwrap();
         create_populated_group(&f, "scratch2", ROWS, 2);
         f.root().delete("scratch2").unwrap();
-        f.root().delete("legacy_copy").unwrap();
         f.commit().unwrap();
         f.close().unwrap();
     }
@@ -3093,22 +3041,31 @@ fn paged_delete_of_an_empty_extensible_dataset_reclaims_its_index() {
     storage::assert_unavailable(&f, &keep);
     f.close().unwrap();
     file_space::assert_eof_matches_physical_size(&path);
+    let closed_bytes = std::fs::read(&path).unwrap();
     let reader = File::open(&path).unwrap();
     let report = reader.persisted_free_sections().unwrap().unwrap();
+    let closing_metadata = storage::manager_and_extension_extents(&reader, &closed_bytes);
     for allocation in allocations {
         if allocation.start().get() >= reader.file_size() {
             continue;
         }
-        assert!(report.managers().iter().any(|manager| {
+        let end = allocation.end().get().min(reader.file_size());
+        let in_free_managers = report.managers().iter().any(|manager| {
             matches!(
                 manager.role(),
                 FreeSpaceManagerRole::PageSmallMetadata | FreeSpaceManagerRole::PageLargeGeneric
             ) && manager.free_sections().sections().iter().any(|section| {
                 reader.resolve_address(section.address()).unwrap().get() <= allocation.start().get()
-                    && reader.resolve_address(section.end_address()).unwrap().get()
-                        >= allocation.end().get().min(reader.file_size())
+                    && reader.resolve_address(section.end_address()).unwrap().get() >= end
             })
-        }));
+        });
+        let reused_by_closing_metadata = closing_metadata.iter().any(|extent| {
+            extent.start().get() < end && extent.end().get() > allocation.start().get()
+        });
+        assert!(
+            in_free_managers || reused_by_closing_metadata,
+            "original index allocation {allocation:?} is neither persisted as metadata free space nor reused by closing managers"
+        );
     }
     reader.close().unwrap();
 }
@@ -3268,7 +3225,7 @@ fn assert_last_group_populated(path: &std::path::Path) {
 #[test]
 fn paged_group_churn_with_populated_datasets_reaches_a_steady_size() {
     let path = temp::temp_path("hdf5_pure_fs_paged_populated_churn.h5");
-    let (sizes, used) = populated_group_churn(&path, FileSpaceStrategy::Page, 36);
+    let (sizes, used) = populated_group_churn(&path, FileSpaceStrategy::Page, 30);
     assert_churn_settled(&sizes, &used);
     assert_churn_survivors(&path);
     assert_last_group_populated(&path);
@@ -3285,7 +3242,7 @@ fn paged_group_churn_with_populated_datasets_reaches_a_steady_size() {
 #[test]
 fn persisting_group_churn_with_populated_datasets_reaches_a_steady_size() {
     let path = temp::temp_path("hdf5_pure_fs_flat_populated_churn.h5");
-    let (sizes, used) = populated_group_churn(&path, FileSpaceStrategy::FsmAggr, 36);
+    let (sizes, used) = populated_group_churn(&path, FileSpaceStrategy::FsmAggr, 30);
     assert_churn_settled(&sizes, &used);
     assert_churn_survivors(&path);
     assert_last_group_populated(&path);

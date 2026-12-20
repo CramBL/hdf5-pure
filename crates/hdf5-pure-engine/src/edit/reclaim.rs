@@ -648,17 +648,13 @@ impl WriteEngine {
             });
         }
 
-        let attr_spans = self.dense_attribute_storage_spans(region, &header_spans);
         let Some(layout_range) = layout_msg else {
-            let mut spans = self.object_header_free_spans(&header_spans)?;
-            if let Some(attrs) = attr_spans {
-                spans.extend(attrs);
-            }
             return Ok(DyingV2Object::Collected {
-                spans,
+                spans: Vec::new(),
                 child_hard_links: Vec::new(),
             });
         };
+        let attr_spans = self.dense_attribute_storage_spans(region, &header_spans);
 
         let Ok(parsed_layout) = DataLayout::decode_prefix(&region[layout_range], widths) else {
             return Ok(DyingV2Object::Collected {

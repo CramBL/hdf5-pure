@@ -467,7 +467,8 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
         .unwrap();
     let mut first = DatasetBuilder::new("");
     first.with_data::<u8>(&[37; 2_000]);
-    first.set_attr("padding", AttrValue::AsciiString("p".repeat(1_750)));
+    first.set_attr("padding", AttrValue::AsciiString("p".repeat(1_550)));
+    engine.create_group(&ObjectPathBuf::parse("empty")).unwrap();
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("first"), first)
         .unwrap();
@@ -475,6 +476,12 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
     let before = engine.aggregation;
     assert_eq!(before.unwrap().unused().count(), 2);
     engine.delete(&ObjectPathBuf::parse("first")).unwrap();
+    engine
+        .copy(
+            &ObjectPathBuf::parse("empty"),
+            &ObjectPathBuf::parse("legacy_copy"),
+        )
+        .unwrap();
     armed.store(true, Ordering::Relaxed);
     let error = engine.commit().unwrap_err();
     let Error::Io(error) = error else {
