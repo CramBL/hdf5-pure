@@ -184,6 +184,70 @@ impl PreparedV2HeaderUpdate {
         }
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "called by unit tests in this crate")
+    )]
+    pub(in crate::edit) fn write_phase_one_with_chunks(
+        self,
+        phase_one: &mut FixedHeaderPhaseOne<'_>,
+        existing_chunks: Vec<OhChunk>,
+    ) -> Result<(V2HeaderUpdateOutput, Vec<OhChunk>), Error> {
+        match self {
+            Self::InPlace(write) => {
+                let next_chunks = apply_in_place_to_chunks(existing_chunks, &write)?;
+                Ok((
+                    V2HeaderUpdateOutput {
+                        live_write: Some(write),
+                        root_timestamp_write: None,
+                        freed: Vec::new(),
+                    },
+                    next_chunks,
+                ))
+            }
+            Self::BodyAndTimestampInPlace {
+                body,
+                root_timestamp,
+            } => {
+                let next_chunks =
+                    apply_body_and_timestamp_to_chunks(existing_chunks, &body, &root_timestamp)?;
+                Ok((
+                    V2HeaderUpdateOutput {
+                        live_write: Some(body),
+                        root_timestamp_write: Some(root_timestamp),
+                        freed: Vec::new(),
+                    },
+                    next_chunks,
+                ))
+            }
+            Self::AnchorSwitch(plan) => {
+                plan.write_body_and_encode_switch_with_chunks(phase_one.engine_mut())
+            }
+        }
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "called by unit tests in this crate")
+    )]
+    pub(in crate::edit) fn advance_in_place_chunks(
+        &self,
+        existing_chunks: Vec<OhChunk>,
+    ) -> Result<Result<Vec<OhChunk>, PostAnchorState>, Error> {
+        match self {
+            Self::InPlace(write) => Ok(Ok(apply_in_place_to_chunks(existing_chunks, write)?)),
+            Self::BodyAndTimestampInPlace {
+                body,
+                root_timestamp,
+            } => Ok(Ok(apply_body_and_timestamp_to_chunks(
+                existing_chunks,
+                body,
+                root_timestamp,
+            )?)),
+            Self::AnchorSwitch(plan) => Ok(Err(plan.post_anchor_state())),
+        }
+    }
+
     #[cfg(test)]
     pub(in crate::edit) fn is_in_place(&self) -> bool {
         matches!(
@@ -232,16 +296,54 @@ impl V2AnchorSwitchPlan {
         self.body_chunk_ranges.len()
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "called by unit tests in this crate")
+    )]
+    pub(in crate::edit) fn post_anchor_state(&self) -> PostAnchorState {
+        PostAnchorState {
+            anchor_span: self.anchor_span,
+            new_prefix: self.new_prefix,
+            widths: self.widths,
+        }
+    }
+
     pub(in crate::edit) fn write_body_and_encode_switch(
         self,
         engine: &mut WriteEngine,
     ) -> Result<V2HeaderUpdateOutput, Error> {
+        self.write_body_and_encode_switch_inner(engine, false)
+            .map(|(output, _)| output)
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "called by unit tests in this crate")
+    )]
+    pub(in crate::edit) fn write_body_and_encode_switch_with_chunks(
+        self,
+        engine: &mut WriteEngine,
+    ) -> Result<(V2HeaderUpdateOutput, Vec<OhChunk>), Error> {
+        let (output, next_chunks) = self.write_body_and_encode_switch_inner(engine, true)?;
+        let chunks = next_chunks.ok_or_else(|| {
+            FormatError::Internal("anchor switch did not return post-switch chunks".into())
+        })?;
+        Ok((output, chunks))
+    }
+
+    fn write_body_and_encode_switch_inner(
+        self,
+        engine: &mut WriteEngine,
+        retain_chunks: bool,
+    ) -> Result<(V2HeaderUpdateOutput, Option<Vec<OhChunk>>), Error> {
         let base_address = engine.context.superblock().base_address();
         let addresses = engine.context.address_map();
         let cont_record_len =
             ObjectHeaderContinuation::record_len(self.new_prefix.layout, self.widths).to_u64();
 
         let mut next_continuation: Option<ObjectHeaderContinuation> = None;
+        let mut placed_body_chunks =
+            retain_chunks.then(|| Vec::with_capacity(self.body_chunk_ranges.len()));
         for range in self.body_chunk_ranges.iter().rev() {
             let slice = &self.body_bytes[range.clone()];
             let encoded = match next_continuation {
@@ -267,7 +369,8 @@ impl V2AnchorSwitchPlan {
                     .to_bytes()?
                 }
             };
-            let size = NonZeroByteLength::new(encoded.len().to_u64()).ok_or_else(|| {
+            let encoded_len = encoded.len().to_u64();
+            let size = NonZeroByteLength::new(encoded_len).ok_or_else(|| {
                 FormatError::Internal("an object header continuation chunk is empty".into())
             })?;
             let request = ReservationRequest::new(size, AllocationClass::Metadata)
@@ -277,9 +380,17 @@ impl V2AnchorSwitchPlan {
             let stored = addresses.to_stored(physical)?;
             next_continuation = Some(ObjectHeaderContinuation::new(
                 stored,
-                encoded.len().to_u64(),
+                encoded_len,
                 self.widths,
             )?);
+            if let Some(body_chunks) = &mut placed_body_chunks {
+                let span = FileRange::new(physical, encoded_len)?;
+                body_chunks.push(OhChunk::from_continuation_bytes(
+                    span,
+                    encoded,
+                    self.new_prefix,
+                )?);
+            }
         }
 
         let first_continuation = next_continuation.ok_or_else(|| {
@@ -317,6 +428,18 @@ impl V2AnchorSwitchPlan {
             )?)
         };
 
+        let next_chunks = match placed_body_chunks {
+            Some(mut body_chunks) => {
+                body_chunks.reverse();
+                let root_chunk = OhChunk::from_root_bytes(self.anchor_span, encoded_anchor)?;
+                let mut chunks = Vec::with_capacity(1 + body_chunks.len());
+                chunks.push(root_chunk);
+                chunks.extend(body_chunks);
+                Some(chunks)
+            }
+            None => None,
+        };
+
         let mut freed = Vec::with_capacity(
             self.superseded_continuations.len() + usize::from(self.reclaimed_tail.is_some()),
         );
@@ -338,11 +461,14 @@ impl V2AnchorSwitchPlan {
             freed.push((tail, class));
         }
 
-        Ok(V2HeaderUpdateOutput {
-            live_write,
-            root_timestamp_write: None,
-            freed,
-        })
+        Ok((
+            V2HeaderUpdateOutput {
+                live_write,
+                root_timestamp_write: None,
+                freed,
+            },
+            next_chunks,
+        ))
     }
 }
 
@@ -368,6 +494,60 @@ impl V2HeaderUpdateOutput {
     ) {
         switches.push_stage_writes(stage, self.live_write, self.root_timestamp_write);
         switches.freed.extend(self.freed);
+    }
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by unit tests in this crate")
+)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::edit) struct PostAnchorState {
+    anchor_span: FileRange,
+    new_prefix: ObjectHeaderPrefix,
+    widths: FormatWidths,
+}
+
+impl PostAnchorState {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "called by unit tests in this crate")
+    )]
+    pub(in crate::edit) fn validate_stage(
+        self,
+        updated_messages: &OhRegion,
+        retention: AnchorRetention,
+    ) -> Result<(), Error> {
+        if updated_messages.layout() != self.new_prefix.layout {
+            return Err(FormatError::Internal(
+                "updated messages do not match the object header record layout".into(),
+            )
+            .into());
+        }
+        let scanned = scan_updated_messages(updated_messages, retention)?;
+        let retained_len = scanned.retained_range.as_ref().map(Range::len);
+        let layout = match choose_anchor_layout(
+            self.anchor_span,
+            self.new_prefix,
+            self.widths,
+            UintWidth::One,
+            retained_len,
+        )? {
+            AnchorSizing::Sized(layout) => layout,
+            AnchorSizing::Undersized { .. } => {
+                return Err(FormatError::Internal(
+                    "an already-sized anchor unexpectedly became undersized".into(),
+                )
+                .into());
+            }
+        };
+        let (_, body_bytes) = if layout.keep_retained {
+            scanned.split_retained()
+        } else {
+            (Vec::new(), scanned.non_nil.into_owned())
+        };
+        let _ = partition_body_chunks(self.new_prefix.layout, self.widths, &body_bytes)?;
+        Ok(())
     }
 }
 
@@ -892,6 +1072,73 @@ const fn length_width_max(width: LengthWidth) -> u64 {
         LengthWidth::Four => u32::MAX as u64,
         LengthWidth::Eight => u64::MAX,
     }
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "called by unit tests in this crate")
+)]
+fn apply_in_place_to_chunks(
+    mut chunks: Vec<OhChunk>,
+    write: &LiveWrite,
+) -> Result<Vec<OhChunk>, Error> {
+    match chunks.as_mut_slice() {
+        [root] => {
+            if write.range() != root.span {
+                return Err(FormatError::Internal(
+                    "in-place root write does not match chunk 0 span".into(),
+                )
+                .into());
+            }
+            *root = OhChunk::from_root_bytes(root.span, write.bytes().to_vec())?;
+            Ok(chunks)
+        }
+        [root, body] => {
+            if write.range() != body.span {
+                return Err(FormatError::Internal(
+                    "in-place continuation write does not match chunk 1 span".into(),
+                )
+                .into());
+            }
+            let props = root.props();
+            *body = OhChunk::from_continuation_bytes(body.span, write.bytes().to_vec(), props)?;
+            Ok(chunks)
+        }
+        _ => Err(FormatError::Internal(
+            "in-place header update requires one or two object header chunks".into(),
+        )
+        .into()),
+    }
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "called by unit tests in this crate")
+)]
+fn apply_body_and_timestamp_to_chunks(
+    mut chunks: Vec<OhChunk>,
+    body: &LiveWrite,
+    root_timestamp: &LiveWrite,
+) -> Result<Vec<OhChunk>, Error> {
+    let [root, continuation] = chunks.as_mut_slice() else {
+        return Err(FormatError::Internal(
+            "body-and-timestamp update requires exactly two object header chunks".into(),
+        )
+        .into());
+    };
+    if root_timestamp.range() != root.span || body.range() != continuation.span {
+        return Err(FormatError::Internal(
+            "body-and-timestamp writes do not match existing object header spans".into(),
+        )
+        .into());
+    }
+    let updated_root = OhChunk::from_root_bytes(root.span, root_timestamp.bytes().to_vec())?;
+    let updated_props = updated_root.props();
+    let updated_body =
+        OhChunk::from_continuation_bytes(continuation.span, body.bytes().to_vec(), updated_props)?;
+    *root = updated_root;
+    *continuation = updated_body;
+    Ok(chunks)
 }
 
 #[cfg(test)]

@@ -42,6 +42,11 @@ use crate::file_space_info::FileSpaceInfo;
 use crate::source::Source;
 
 pub(in crate::edit) mod fixed_v2;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "called by unit tests in this crate")
+)]
+pub(in crate::edit) mod fixed_v2_counts;
 pub(in crate::edit) mod in_place;
 pub(super) mod reference_count;
 

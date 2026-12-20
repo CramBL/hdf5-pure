@@ -1,7 +1,11 @@
 use core::num::NonZeroU32;
 
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectReferenceCountIssue;
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
+use hdf5_pure_metadata::__private::AddressMap;
 use rstest::rstest;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use test_util::allocation;
@@ -10,8 +14,11 @@ use test_util::object_header::Message;
 use test_util::object_header::MessageFlags;
 use test_util::object_header::MessageType;
 use test_util::object_header::v2;
+use test_util::widths::Widths;
 
+use crate::edit::object_header;
 use crate::error::FormatError;
+use crate::source::BytesSource;
 
 use super::HeaderCountError;
 use super::OhRegion;
@@ -254,6 +261,67 @@ fn set_omitting_one_handles_insert_update_and_implicit_one_transitions(
     let mut expected = v2::message_records(&expected_records, flags(tracked));
     expected.extend(core::iter::repeat_n(0xA5, gap));
     assert_eq!(&region[..], expected);
+}
+
+#[test]
+fn reference_count_in_chunks_reads_across_continuations_and_rejects_duplicates_and_empty() {
+    let err = super::reference_count_in_chunks(&[]).unwrap_err();
+    assert!(
+        matches!(err, HeaderCountError::Framing(FormatError::Internal(_))),
+        "{err:?}"
+    );
+
+    let body_rel = 512u64;
+    let body = v2::continuation_chunk(
+        &[
+            Message::new(MessageType::UNKNOWN, &[0xAB; 8]),
+            Message::reference_count(4),
+        ],
+        v2::HeaderFlags::default(),
+    );
+    let root = v2::Header::new()
+        .message(Message::continuation(
+            body_rel,
+            body.len() as u64,
+            Widths::EIGHT,
+        ))
+        .build();
+    let mut image = vec![0u8; body_rel as usize + body.len()];
+    image[64..64 + root.len()].copy_from_slice(&root);
+    image[body_rel as usize..body_rel as usize + body.len()].copy_from_slice(&body);
+    let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
+    let chunks = object_header::read_oh_chunks(
+        &BytesSource::new(&image),
+        PhysicalAddress::new(64),
+        addresses,
+        FormatWidths::EIGHT,
+    )
+    .unwrap();
+    assert_eq!(chunks.len(), 2);
+    assert_eq!(super::reference_count_in_chunks(&chunks).unwrap(), 4);
+
+    let dup_root = v2::Header::new()
+        .message(Message::reference_count(4))
+        .message(Message::continuation(
+            body_rel,
+            body.len() as u64,
+            Widths::EIGHT,
+        ))
+        .build();
+    let mut dup_image = vec![0u8; body_rel as usize + body.len()];
+    dup_image[64..64 + dup_root.len()].copy_from_slice(&dup_root);
+    dup_image[body_rel as usize..body_rel as usize + body.len()].copy_from_slice(&body);
+    let dup_chunks = object_header::read_oh_chunks(
+        &BytesSource::new(&dup_image),
+        PhysicalAddress::new(64),
+        addresses,
+        FormatWidths::EIGHT,
+    )
+    .unwrap();
+    assert_eq!(
+        super::reference_count_in_chunks(&dup_chunks),
+        Err(HeaderCountError::Ambiguous)
+    );
 }
 
 fn records(count: u32) -> Vec<Message> {

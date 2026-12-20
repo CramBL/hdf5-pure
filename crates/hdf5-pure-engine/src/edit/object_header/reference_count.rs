@@ -5,12 +5,43 @@ use core::num::NonZeroU32;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::MessageFlags;
+use hdf5_pure_format::__private::MessageRecord;
 use hdf5_pure_format::__private::ObjectReferenceCountIssue;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::write::HeaderMessage;
 
-use super::OhRegion;
+use super::{OhChunk, OhRegion};
 use crate::error::FormatError;
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "called by unit tests in this crate")
+)]
+pub(in crate::edit) fn reference_count_in_chunks(
+    chunks: &[OhChunk],
+) -> Result<u32, HeaderCountError> {
+    if chunks.is_empty() {
+        return Err(FormatError::Internal("object header has no root chunk".into()).into());
+    }
+    let mut found = None;
+    for chunk in chunks {
+        let (bytes, mut position) = chunk.message_region();
+        while let Some(record) = chunk.layout().next_message(bytes, position)? {
+            position = record.range().end;
+            if record.msg_type() != MessageType::OBJECT_REFERENCE_COUNT {
+                continue;
+            }
+            let observed = parse_count_record(record);
+            if found.replace(observed).is_some() {
+                return Err(HeaderCountError::Ambiguous);
+            }
+        }
+    }
+    Ok(found
+        .transpose()?
+        .unwrap_or(ObjectReferenceCountMessage::IMPLICIT_ONE)
+        .count())
+}
 
 impl OhRegion {
     #[cfg_attr(
@@ -174,6 +205,20 @@ enum CountPlace {
     },
 }
 
+fn parse_count_record(
+    record: MessageRecord<'_>,
+) -> Result<ObjectReferenceCountMessage, HeaderCountError> {
+    if record.flags().is_shared() {
+        Err(HeaderCountError::Unsupported(
+            ObjectReferenceCountIssue::Shared,
+        ))
+    } else {
+        ObjectReferenceCountMessage::parse_prefix(record.body())
+            .map(|(message, _)| message)
+            .map_err(HeaderCountError::Unsupported)
+    }
+}
+
 fn scan_reference_count(
     region: &OhRegion,
 ) -> Result<(ObjectReferenceCountMessage, CountPlace), HeaderCountError> {
@@ -184,27 +229,19 @@ fn scan_reference_count(
         if record.msg_type() != MessageType::OBJECT_REFERENCE_COUNT {
             continue;
         }
-        let observed = if record.flags().is_shared() {
-            Err(HeaderCountError::Unsupported(
-                ObjectReferenceCountIssue::Shared,
-            ))
-        } else {
-            let record_range = record.range();
-            let body_range = record.body_range();
-            debug_assert_eq!(record_range.end, body_range.end);
-            ObjectReferenceCountMessage::parse_prefix(record.body())
-                .map(|(message, _)| {
-                    (
-                        message,
-                        CountPlace::Record {
-                            record_start: record_range.start,
-                            body_start: body_range.start,
-                            end: record_range.end,
-                        },
-                    )
-                })
-                .map_err(HeaderCountError::Unsupported)
-        };
+        let record_range = record.range();
+        let body_range = record.body_range();
+        debug_assert_eq!(record_range.end, body_range.end);
+        let observed = parse_count_record(record).map(|message| {
+            (
+                message,
+                CountPlace::Record {
+                    record_start: record_range.start,
+                    body_start: body_range.start,
+                    end: record_range.end,
+                },
+            )
+        });
         if found.replace(observed).is_some() {
             return Err(HeaderCountError::Ambiguous);
         }
