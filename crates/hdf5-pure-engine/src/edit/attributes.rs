@@ -409,6 +409,21 @@ pub(super) struct CompactAttrEdit {
     fixups: Vec<CompactAttrFixup>,
 }
 
+impl CompactAttrEdit {
+    /// Returns the encoded records when no deferred heap updates remain, or `Err(self)` otherwise.
+    pub(super) fn into_ready_records(self) -> Result<Vec<u8>, Self> {
+        if self.fixups.is_empty() {
+            Ok(self.records)
+        } else {
+            Err(self)
+        }
+    }
+
+    pub(super) fn records(&self) -> &[u8] {
+        &self.records
+    }
+}
+
 /// New global heap collections and their payload range in the encoded records.
 #[derive(Clone)]
 struct CompactAttrFixup {

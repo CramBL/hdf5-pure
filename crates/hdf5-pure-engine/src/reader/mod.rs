@@ -2651,20 +2651,24 @@ impl File {
     /// Requires a read-write file (`File::open_rw`). A read-only file returns
     /// [`Error::ReadOnly`].
     ///
-    /// Outstanding [`Dataset`] and [`Group`] handles stay usable: a commit
-    /// relocates object headers, and each handle looks its object up again by
-    /// path on its first use afterwards, so a long-lived handle answers for the
-    /// file the commit left rather than for the copy it moved away from. Two
-    /// exceptions, both of which report rather than answer wrongly. A *read*
-    /// through a handle onto an object the commit deleted, or replaced with one
-    /// of a different kind ([`Error::NotADataset`] or [`Error::NotAGroup`]),
-    /// fails the way opening it
-    /// would; its write methods still address the file by path, so they stage
-    /// and the commit refuses them. And a handle reached by object reference
-    /// ([`Dataset::dereference`]) has no path to look up, so it returns
-    /// [`Error::StaleHandle`] after staging, a commit, or teardown. Recovery that changes the
-    /// root has the same effect. An ordinary [`sync`](Self::sync) preserves these handles when
-    /// the root stays unchanged. Dereference again from a fresh read after relocation.
+    /// Attribute-only commits targeting version 2 object headers with anchor-sized first blocks
+    /// update each object header at its existing address without relocating it or rebuilding
+    /// ancestor groups, so multi-hard-linked targets remain supported and stored object references
+    /// to those headers remain valid. Version 1 headers, undersized version 2 headers, and commits
+    /// that combine attribute edits with other staged operations relocate edited headers and
+    /// rebuild ancestors up to the root.
+    ///
+    /// Outstanding [`Dataset`] and [`Group`] handles stay usable: each path-based handle resolves
+    /// its object again by path on its next use, so a long-lived handle reads the file the
+    /// commit left. Two exceptions return an error on an invalid state. A *read* through a handle
+    /// onto an object the commit deleted, or replaced with one of a different kind
+    /// ([`Error::NotADataset`] or [`Error::NotAGroup`]), fails the way opening it would. Its
+    /// write methods address the file by path, so they stage and the commit rejects them. A
+    /// handle reached by object reference ([`Dataset::dereference`]) has no path to look up, so
+    /// it returns [`Error::StaleHandle`] after staging, a commit, or teardown. Recovery that
+    /// changes the root has the same effect. An ordinary [`sync`](Self::sync) preserves these
+    /// handles when the root stays unchanged. Dereference again from a fresh read after
+    /// relocation.
     ///
     /// A handle onto an object this commit *publishes* — one
     /// [`Group::create_group`], [`Group::create_group_with`] or
@@ -2680,12 +2684,14 @@ impl File {
     /// explicit page buffer, and the editor holds freed space back until [`sync`](Self::sync),
     /// [`close`](Self::close), or an automatic synchronization at 16 MiB of deferred frees.
     ///
-    /// **A commit that fails before it publishes leaves every dataset reading
-    /// what it read before.** Almost everything such a commit writes lands where
-    /// nothing reaches it until the commit's linearization point; the one edit
-    /// that does not is a same-length [`Dataset::write`], which overwrites the
-    /// dataset's existing block, and the editor restores those bytes before the
-    /// commit returns.
+    /// **A commit that fails before live metadata publication leaves every dataset reading
+    /// what it read before.** Almost everything a relocating commit writes lands where
+    /// nothing reaches it until the commit's linearization point. The one edit that does not is a
+    /// same-length [`Dataset::write`], which overwrites the dataset's existing block, and the
+    /// editor restores those bytes before the commit returns. A fixed-header attribute commit
+    /// writes continuation chunks and dense storage before publishing EOF or free-space manager
+    /// updates or mutating any live object header block, rolling back allocator state and
+    /// truncating file growth on a failure before live metadata publication begins.
     ///
     /// A commit that returns an error clears the staged edits, so
     /// [`has_staged_edits`](Self::has_staged_edits) returns `false` afterwards and
@@ -2715,9 +2721,13 @@ impl File {
     /// staged edits, and one in [`sync`](Self::sync) leaves them pending. Recovery that changes
     /// the root refreshes handles as described by [`sync`](Self::sync).
     ///
-    /// Two failures do not carry that promise, and both call for **re-reading**
-    /// the datasets the batch named rather than for a retry:
+    /// Three failures do not carry that promise, and each requires **re-reading**
+    /// the file without retrying:
     ///
+    /// - [`Error::CommitInterrupted`], where a fixed-header attribute commit failed after
+    ///   live metadata publication began. The editor discards queued writes and rejects later
+    ///   mutating operations and explicit synchronization in the session with
+    ///   [`Error::AllocationPublicationUncertain`] until the file is closed and reopened.
     /// - [`Error::CommitPartiallyApplied`], where the restore itself failed, so
     ///   a dataset may hold either value.
     /// - An error while updating stored object references, decreasing source reference counts,
@@ -5126,22 +5136,46 @@ impl Group {
         self.with_child_session(path, |session, child| session.delete(child))
     }
 
-    /// Add or update an attribute on this group, staged until [`File::commit`].
-    /// Use [`remove_attr`](Self::remove_attr) to remove one. The
-    /// [`root`](File::root) group's attributes are edited the same way.
+    /// Stages adding or updating an attribute on this group for the next [`File::commit`].
     ///
-    /// Requires a read-write file (`File::open_rw`), else
-    /// [`Error::ReadOnly`]. An attribute set too large
-    /// for the object header — more than eight attributes, or one whose message
-    /// the header's 2-byte size field cannot describe — is written to a fractal
-    /// heap on `commit`, as it is when the whole file is written, and a group
-    /// already storing its attributes in one is rebuilt.
+    /// Works on both committed and staged groups, including [`File::root`]. Use
+    /// [`remove_attr`](Self::remove_attr) to remove an attribute.
+    ///
+    /// When a commit stages only attribute edits on version 2 object headers with anchor-sized
+    /// first blocks, the editor updates each object header at its existing address without
+    /// relocating headers or rebuilding ancestor groups, supporting groups with multiple hard
+    /// links. Version 1 headers, undersized version 2 headers, and commits combining attribute
+    /// edits with other staged operations relocate edited headers and ancestors, which requires a
+    /// single hard link for non-root groups.
+    ///
+    /// Compact and dense attribute storage follow the group's attribute phase-change thresholds
+    /// (defaulting to a maximum of eight compact attributes and a minimum of six dense attributes).
+    /// When the compact limit or the object-header message size limit is exceeded, the editor
+    /// writes the attribute set to a fractal heap on [`File::commit`], and a group already
+    /// using dense storage is rebuilt there unless the count drops below the dense minimum and
+    /// every remaining message fits in the header.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ReadOnly`] if the file is read-only or the handle has no path,
+    /// [`Error::FileClosed`] if the file has been closed, [`Error::SwmrStagedUnsupported`] if the
+    /// file is a SWMR writer, [`Error::StagingWithdrawn`] if a staged creation was withdrawn, or
+    /// [`Error::EditUnsupported`] if a live [`BufferedAppender`] overlaps this group's path.
     pub fn set_attr(&self, name: &str, value: AttrValue) -> Result<(), Error> {
         self.with_own_session(|session, path| session.set_group_attr(path, name, value))
     }
 
-    /// Remove an attribute from this group, staged until [`File::commit`].
-    /// See [`set_attr`](Self::set_attr) for the file-mode rules.
+    /// Stages removing an attribute from this group for the next [`File::commit`].
+    ///
+    /// The attribute must exist after earlier staged attribute operations are applied. See
+    /// [`set_attr`](Self::set_attr) for the file-mode, hard-link, and storage rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ReadOnly`] if the file is read-only or the handle has no path,
+    /// [`Error::FileClosed`] if the file has been closed, [`Error::SwmrStagedUnsupported`] if the
+    /// file is a SWMR writer, [`Error::StagingWithdrawn`] if a staged creation was withdrawn, or
+    /// [`Error::EditUnsupported`] if a live [`BufferedAppender`] overlaps this group's path.
     pub fn remove_attr(&self, name: &str) -> Result<(), Error> {
         self.with_own_session(|session, path| session.remove_group_attr(path, name))
     }
@@ -6390,23 +6424,45 @@ impl Dataset {
         })
     }
 
-    /// Add or update an attribute on this dataset, staged until
-    /// [`File::commit`]. Use [`remove_attr`](Self::remove_attr) to remove one.
-    /// An attribute set too large for the object header is written to a fractal
-    /// heap, exactly as [`Group::set_attr`] does.
+    /// Stages adding or updating an attribute on a committed dataset for the next [`File::commit`].
     ///
-    /// The attribute edit is discarded if every handle to the file is dropped before
-    /// [`File::commit`].
+    /// Use [`remove_attr`](Self::remove_attr) to remove an attribute, or
+    /// [`DatasetBuilder::set_attr`](crate::DatasetBuilder::set_attr) to attach attributes when
+    /// staging a new dataset. Staged attribute edits are discarded if every handle to the file is
+    /// dropped before [`File::commit`].
     ///
-    /// The file must have been opened with `File::open_rw`, else
-    /// [`Error::ReadOnly`].
+    /// When a commit stages only attribute edits on version 2 object headers with anchor-sized
+    /// first blocks, the editor updates each object header at its existing address without
+    /// relocating headers or rebuilding ancestor groups, supporting datasets with multiple hard
+    /// links. Version 1 headers, undersized version 2 headers, and commits combining attribute
+    /// edits with other staged operations relocate edited headers and ancestors, which requires a
+    /// single hard link. Compact and dense attribute storage follow the same threshold rules as
+    /// [`Group::set_attr`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if this dataset was staged and not yet committed,
+    /// [`Error::StagingWithdrawn`] if its staged creation was withdrawn, [`Error::ReadOnly`] if
+    /// the file is read-only or the handle has no path, [`Error::FileClosed`] if the file has
+    /// been closed, [`Error::SwmrStagedUnsupported`] if the file is a SWMR writer, or
+    /// [`Error::EditUnsupported`] if a live [`BufferedAppender`] overlaps this dataset's path.
     pub fn set_attr(&mut self, name: &str, value: AttrValue) -> Result<(), Error> {
         self.refuse_if_pending()?;
         self.with_session_mut(|session, path| session.set_dataset_attr(path, name, value))
     }
 
-    /// Remove an attribute from this dataset, staged until [`File::commit`].
-    /// See [`set_attr`](Self::set_attr) for the file-mode rules.
+    /// Stages removing an attribute from a committed dataset for the next [`File::commit`].
+    ///
+    /// The attribute must exist after earlier staged attribute operations are applied. See
+    /// [`set_attr`](Self::set_attr) for the file-mode, hard-link, and storage rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if this dataset was staged and not yet committed,
+    /// [`Error::StagingWithdrawn`] if its staged creation was withdrawn, [`Error::ReadOnly`] if
+    /// the file is read-only or the handle has no path, [`Error::FileClosed`] if the file has
+    /// been closed, [`Error::SwmrStagedUnsupported`] if the file is a SWMR writer, or
+    /// [`Error::EditUnsupported`] if a live [`BufferedAppender`] overlaps this dataset's path.
     pub fn remove_attr(&mut self, name: &str) -> Result<(), Error> {
         self.refuse_if_pending()?;
         self.with_session_mut(|session, path| session.remove_dataset_attr(path, name))

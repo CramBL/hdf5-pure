@@ -1363,10 +1363,6 @@ impl WriteEngine {
     }
 
     /// Publishes `new_eof` in the superblock without updating the root group address.
-    #[cfg_attr(
-        not(all(test, feature = "std")),
-        expect(dead_code, reason = "exercised only by std unit tests in this crate")
-    )]
     pub(in crate::edit::commit) fn publish_eof_only(
         &mut self,
         new_eof: PhysicalAddress,
@@ -1396,10 +1392,6 @@ impl WriteEngine {
         Ok(())
     }
 
-    #[cfg_attr(
-        not(all(test, feature = "std")),
-        expect(dead_code, reason = "exercised only by std unit tests in this crate")
-    )]
     fn write_v0v1_eof(&mut self, new_eof: PhysicalAddress) -> Result<(), Error> {
         let offset_size = self.context.superblock().offset_size().get();
         let fixed_prefix_len = match self.context.superblock().version() {

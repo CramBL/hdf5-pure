@@ -220,9 +220,12 @@ fn c_written_fixed_width_root_updates_reach_stable_physical_length(
         file.commit().unwrap();
         roots.push(file.superblock().root_group_address());
         lengths.push(std::fs::metadata(&path).unwrap().len());
-        let sections = file.reusable_free_sections().unwrap();
         file.close().unwrap();
         closed_lengths.push(std::fs::metadata(&path).unwrap().len());
+        let sections = {
+            let writable = File::open_rw(&path).unwrap();
+            writable.reusable_free_sections().unwrap()
+        };
         let reopened = File::open(&path).unwrap();
         let persisted = reopened.persisted_free_sections().unwrap().unwrap();
         assert_eq!(persisted.section_count(), sections.section_count());
@@ -276,7 +279,7 @@ fn c_written_fixed_width_root_updates_reach_stable_physical_length(
                     .unwrap()
                     .read_scalar::<i64>()
                     .unwrap(),
-                -1
+                generation
             );
         }
         if cycle {
@@ -389,7 +392,7 @@ fn replacing_a_native_root_attribute_preserves_the_aliased_root_and_its_heap() {
     let heap_end = heap_at + usize::try_from(heap_len).unwrap();
     assert_eq!(after[heap_at..heap_end], before[heap_at..heap_end]);
     let file = File::open(&path).unwrap();
-    assert_ne!(
+    assert_eq!(
         file.resolve_address(file.superblock().root_group_address())
             .unwrap(),
         old_root
@@ -401,7 +404,7 @@ fn replacing_a_native_root_attribute_preserves_the_aliased_root_and_its_heap() {
     assert_eq!(file.root().attrs().unwrap()["label"], AttrValue::I64(7));
     assert_eq!(
         file.group("root_alias").unwrap().attrs().unwrap()["label"],
-        AttrValue::VarLenString(original.into())
+        AttrValue::I64(7)
     );
     assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [42]);
     storage::assert_unavailable(&file, &retained);
@@ -409,17 +412,12 @@ fn replacing_a_native_root_attribute_preserves_the_aliased_root_and_its_heap() {
 
     let file = libhdf5::File::open(&path).unwrap();
     assert_eq!(file.attr("label").unwrap().read_scalar::<i64>().unwrap(), 7);
-    assert_eq!(file.group("/").unwrap().loc_info().unwrap().num_links, 1);
+    assert_eq!(file.group("/").unwrap().loc_info().unwrap().num_links, 2);
     let alias = file.group("root_alias").unwrap();
     assert_eq!(alias.loc_info().unwrap().num_links, 2);
     assert_eq!(
-        alias
-            .attr("label")
-            .unwrap()
-            .read_scalar::<VarLenUnicode>()
-            .unwrap()
-            .as_str(),
-        original
+        alias.attr("label").unwrap().read_scalar::<i64>().unwrap(),
+        7
     );
     assert_eq!(
         alias.dataset("keep").unwrap().read_raw::<i32>().unwrap(),
@@ -2414,6 +2412,12 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
     let mut spare = 0;
     for generation in 0..6 {
         let file = open();
+        file.dataset("seed")
+            .unwrap()
+            .write_staged(|dataset| {
+                dataset.with_data::<i32>(&seed);
+            })
+            .unwrap();
         file.root()
             .set_attr("n", AttrValue::I64(generation))
             .unwrap();
@@ -5985,6 +5989,12 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     let write_fill_attribute = |fill_len: u64| {
         std::fs::write(&path, &base_bytes).unwrap();
         let file = File::open_rw(&path).unwrap();
+        file.dataset("a")
+            .unwrap()
+            .write_staged(|dataset| {
+                dataset.with_data::<i32>(&vec![1; PAGE_ELEMENTS]);
+            })
+            .unwrap();
         file.root()
             .set_attr(
                 "fill",

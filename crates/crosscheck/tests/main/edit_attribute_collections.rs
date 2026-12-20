@@ -48,6 +48,7 @@ fn native_attribute_edits_retire_complete_original_collections(
     assert!(collection.end < u64::try_from(original.len()).unwrap());
     assert_storage(&path, owner, storage);
     let file = File::open_rw(&path).unwrap();
+    stage_guard_rewrite(&file);
     match edit {
         Edit::Numeric => set(&file, owner, AttrValue::I64(19)),
         Edit::Remove => remove(&file, owner),
@@ -93,6 +94,7 @@ fn attribute_collection_cycles_reuse_storage_through_persistent_reopen(
     let mut complements = Vec::new();
     for round in 0..REPLACEMENTS {
         let value = payload(round);
+        stage_guard_rewrite(&file);
         set(&file, owner, AttrValue::VarLenAsciiString(value.clone()));
         file.commit().unwrap();
         assert_eq!(
@@ -127,6 +129,7 @@ fn attribute_collection_cycles_reuse_storage_through_persistent_reopen(
         "nonfree-byte observations: {complements:?}"
     );
     checkpoints.push(Checkpoint::read("twelve replacements", &file));
+    stage_guard_rewrite(&file);
     remove(&file, owner);
     file.commit().unwrap();
     assert!(!attributes(&file, owner).contains_key("label"));
@@ -135,6 +138,7 @@ fn attribute_collection_cycles_reuse_storage_through_persistent_reopen(
     file_space_oracle::assert_persisted_sections(&path);
     fixture::assert_contents(&path, owner, storage, Label::Missing);
     let file = File::open_rw_with_options(&path, access_properties()).unwrap();
+    stage_guard_rewrite(&file);
     set(
         &file,
         owner,
@@ -217,6 +221,15 @@ impl Checkpoint {
             reusable_extents: u64::try_from(reusable.section_count()).unwrap(),
         }
     }
+}
+
+fn stage_guard_rewrite(file: &File) {
+    file.dataset("guard")
+        .unwrap()
+        .write_staged(|dataset| {
+            dataset.with_data::<u8>(&vec![0x5a; fixture::GUARD_BYTES]);
+        })
+        .unwrap();
 }
 
 fn access_properties() -> FileAccessProperties {

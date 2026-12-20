@@ -197,6 +197,11 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
     engine.force_sync().unwrap();
     drop(engine);
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
+    let mut keep_rewrite = DatasetBuilder::new("");
+    keep_rewrite.with_data::<u8>(&[7; 100]);
+    engine
+        .stage_dataset_write(&ObjectPathBuf::parse("keep"), keep_rewrite)
+        .unwrap();
     engine
         .set_group_attr(
             &ObjectPathBuf::parse("/"),
@@ -908,8 +913,19 @@ fn gapped_page_publication_failures_preserve_predecessor_and_reserved_ownership(
         },
     );
     let error = engine.commit().unwrap_err();
-    let Error::Io(error) = error else {
-        panic!("expected injected I/O failure, got {error:?}");
+    let error = if matches!(failure, GappedFailure::Publication) {
+        let Error::CommitInterrupted { source } = error else {
+            panic!("expected CommitInterrupted on publication failure, got {error:?}");
+        };
+        let Error::Io(error) = *source else {
+            panic!("expected injected I/O failure inside CommitInterrupted, got {source:?}");
+        };
+        error
+    } else {
+        let Error::Io(error) = error else {
+            panic!("expected injected I/O failure, got {error:?}");
+        };
+        error
     };
     assert_eq!(error.kind(), ErrorKind::Other);
     assert_eq!(error.to_string(), "injected disk write failure");
@@ -943,10 +959,22 @@ fn gapped_page_publication_failures_preserve_predecessor_and_reserved_ownership(
     assert_manager_allocations_owned(&engine);
     persistence_allocations(&engine);
     drop(engine);
-    assert_eq!(
-        File::open(&path).unwrap().root().attrs().unwrap()["audit"],
-        AttrValue::U8Array(vec![19; 800])
-    );
+    if matches!(failure, GappedFailure::Publication) {
+        assert_eq!(
+            File::open(&path)
+                .unwrap()
+                .root()
+                .attrs()
+                .unwrap()
+                .get("audit"),
+            None
+        );
+    } else {
+        assert_eq!(
+            File::open(&path).unwrap().root().attrs().unwrap()["audit"],
+            AttrValue::U8Array(vec![19; 800])
+        );
+    }
 }
 
 fn persistence_allocations(engine: &WriteEngine) -> (Vec<Extent>, Vec<Extent>) {

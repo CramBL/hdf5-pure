@@ -8,6 +8,7 @@
 
 use hdf5_pure_space::__private::ReturnedExtents;
 
+use self::fixed_attributes::FixedAttributeRouting;
 use self::heap::{HeapMutationFailure, HeapMutationState};
 pub(in crate::edit) use self::plan::CountProjectionError;
 pub(in crate::edit) use self::plan::CountProjectionProof;
@@ -26,10 +27,7 @@ use super::staging::StagedEdits;
 use crate::error::Error;
 
 mod apply;
-#[cfg_attr(
-    not(all(test, feature = "std")),
-    expect(dead_code, reason = "exercised only by std unit tests in this crate")
-)]
+mod fixed_attributes;
 pub(in crate::edit) mod fixed_header;
 pub(in crate::edit) mod heap;
 pub(super) mod plan;
@@ -201,6 +199,19 @@ impl WriteEngine {
     pub fn commit(&mut self) -> Result<(), Error> {
         self.complete_previous_attempt()
             .inspect_err(|_| self.discard_staged_edits())?;
+        if self.staged.is_attribute_only() {
+            match self.plan_fixed_header_attributes() {
+                Ok(FixedAttributeRouting::FixedHeader(plan)) => {
+                    let _staged = core::mem::take(&mut self.staged);
+                    return self.commit_fixed_header_attributes(plan);
+                }
+                Ok(FixedAttributeRouting::FallbackToLegacy) => {}
+                Err(error) => {
+                    self.discard_staged_edits();
+                    return Err(error);
+                }
+            }
+        }
         let snapshot = self.snapshot_free();
         self.publication = PublicationState::Ready;
         self.page_publication_superblocks = None;

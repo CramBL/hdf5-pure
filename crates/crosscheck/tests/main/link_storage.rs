@@ -221,33 +221,39 @@ fn libhdf5_counter_boundaries_are_rejected_during_edit_preflight(
 #[rstest]
 #[case::exhausted_but_valid(MAX_COUNTER, true)]
 #[case::outside_domain(MAX_COUNTER + 1, false)]
-fn attribute_edits_preserve_exhausted_counters_and_reject_unreproducible_counters(
+fn attribute_edits_preserve_link_counters_and_link_edits_reject_unreproducible_counters(
     #[case] counter: u64,
     #[case] supported: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("counter.h5");
     write_counter_fixture(&path, LinkCreationOrder::Tracked, counter);
-    let before = std::fs::read(&path).unwrap();
-    let result = {
+    {
         let file = File::open_rw(&path).unwrap();
         file.root().set_attr("note", AttrValue::I64(7)).unwrap();
-        file.commit()
-    };
+        file.commit().unwrap();
+    }
+    let after_attr = std::fs::read(&path).unwrap();
+    let reference = libhdf5::File::open(&path).unwrap();
+    assert_eq!(
+        reference
+            .attr("note")
+            .unwrap()
+            .read_scalar::<i64>()
+            .unwrap(),
+        7
+    );
     if supported {
-        result.unwrap();
-        let reference = libhdf5::File::open(&path).unwrap();
         assert_eq!(reference.info().unwrap().max_corder, i64::MAX);
-        assert_eq!(
-            reference
-                .attr("note")
-                .unwrap()
-                .read_scalar::<i64>()
-                .unwrap(),
-            7
-        );
-    } else {
-        let error = result.unwrap_err();
+    }
+    reference.close().unwrap();
+
+    if !supported {
+        let error = {
+            let file = File::open_rw(&path).unwrap();
+            file.root().create_group("extra").unwrap();
+            file.commit().unwrap_err()
+        };
         let Error::EditUnsupported(reason) = error else {
             panic!("expected unsupported link creation policy, got {error:?}");
         };
@@ -255,7 +261,7 @@ fn attribute_edits_preserve_exhausted_counters_and_reject_unreproducible_counter
             reason,
             "a group's link creation-order policy cannot be reproduced"
         );
-        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(std::fs::read(&path).unwrap(), after_attr);
     }
 }
 

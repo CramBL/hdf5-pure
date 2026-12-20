@@ -46,7 +46,15 @@ pub(in crate::edit) enum AnchorRetention {
 pub(in crate::edit) enum V2HeaderUpdatePlan {
     Ready(PreparedV2HeaderUpdate),
     UndersizedFirstBlock {
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "inspected by unit tests in this crate")
+        )]
         span: FileRange,
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "inspected by unit tests in this crate")
+        )]
         minimum_anchor_len: u64,
     },
 }
@@ -161,6 +169,7 @@ impl PreparedV2HeaderUpdate {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::edit) fn is_in_place(&self) -> bool {
         matches!(self, Self::InPlace(_))
     }
@@ -182,6 +191,7 @@ pub(in crate::edit) struct V2AnchorSwitchPlan {
 }
 
 impl V2AnchorSwitchPlan {
+    #[cfg(test)]
     pub(in crate::edit) fn anchor_span(&self) -> FileRange {
         self.anchor_span
     }
@@ -194,10 +204,12 @@ impl V2AnchorSwitchPlan {
         &self.superseded_continuations
     }
 
+    #[cfg(test)]
     pub(in crate::edit) fn retains_anchor_message(&self) -> bool {
         !self.retained_bytes.is_empty()
     }
 
+    #[cfg(test)]
     pub(in crate::edit) fn body_chunk_count(&self) -> usize {
         self.body_chunk_ranges.len()
     }
@@ -319,6 +331,7 @@ pub(in crate::edit) struct V2HeaderUpdateOutput {
 }
 
 impl V2HeaderUpdateOutput {
+    #[cfg(test)]
     pub(in crate::edit) fn into_switches(self) -> FixedHeaderSwitches {
         let mut switches = FixedHeaderSwitches::default();
         self.extend_switches(&mut switches);

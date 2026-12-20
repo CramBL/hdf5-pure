@@ -41,15 +41,7 @@ use crate::error::{Error, FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::file_space_info::FileSpaceInfo;
 use crate::source::Source;
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "exercised only by unit tests in this crate")
-)]
 pub(in crate::edit) mod fixed_v2;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "exercised only by unit tests in this crate")
-)]
 pub(in crate::edit) mod in_place;
 pub(super) mod reference_count;
 
@@ -527,18 +519,10 @@ impl OhChunk {
     }
 
     /// Returns the complete on-disk bytes of this chunk, including its checksum.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "exercised only by unit tests in this crate")
-    )]
     pub(in crate::edit) fn raw_bytes(&self) -> &[u8] {
         &self.buf
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "exercised only by unit tests in this crate")
-    )]
     pub(in crate::edit) fn root_chunk(&self) -> Result<ObjectHeaderRootChunk<'_>, FormatError> {
         if self.kind != OhChunkKind::Root {
             return Err(FormatError::Internal(
@@ -1066,19 +1050,15 @@ fn build_v2_object_header_verbatim(region: &OhRegion) -> Vec<u8> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::edit) enum TimestampUpdate {
     CurrentTime,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "exercised only by unit tests in this crate")
-    )]
     Preserve,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "exercised only by unit tests in this crate")
-    )]
     Touch(u32),
 }
 
 impl TimestampUpdate {
+    pub(in crate::edit) fn resolved_now() -> Self {
+        unix_time_now().map_or(Self::Preserve, Self::Touch)
+    }
+
     pub(in crate::edit) fn update_prefix(self, prefix: ObjectHeaderPrefix) -> ObjectHeaderPrefix {
         let now = match self {
             Self::CurrentTime => unix_time_now(),
