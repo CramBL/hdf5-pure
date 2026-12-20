@@ -2,15 +2,20 @@ use core::ops::RangeInclusive;
 
 use rstest::rstest;
 use test_util::object_header::v2::{self as independent, HeaderFlags};
-use test_util::object_header::{Message, MessageType as RecordType};
+use test_util::object_header::{Message, MessageFlags as RecordFlags, MessageType as RecordType};
 
 use super::super::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
 use super::support::{self, EmptyRecords, TRACKED_FLAGS};
 use crate::address::RelativeAddress;
+use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
+use crate::message_type::MessageType;
 use crate::object_header::MessageRecordLayout;
-use crate::object_header::v2::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
+use crate::object_header::v2::{
+    AttributePhaseChange, MessageRecordEntry, ObjectHeaderPrefix, ObjectHeaderRootChunk,
+    ObjectTimes, ParsedObjectHeaderPrefix,
+};
 use crate::width::{FormatWidths, UintWidth};
 
 #[test]
@@ -340,4 +345,138 @@ fn chosen_chunk_length_sum_overflow_is_rejected() {
             length: 1
         }
     );
+}
+
+#[rstest]
+#[case::untracked(HeaderFlags::default())]
+#[case::tracked(TRACKED_FLAGS)]
+fn root_chunk_encoding_writes_exact_length_with_gap_and_nil_padding(
+    #[case] flags: HeaderFlags,
+    #[values(None, Some(ObjectTimes { access: 10, modification: 20, change: 30, birth: 40 }))]
+    times: Option<ObjectTimes>,
+    #[values(None, Some(AttributePhaseChange { max_compact: 12, min_dense: 5 }))] phase: Option<
+        AttributePhaseChange,
+    >,
+    #[values(0, 1, 2, 3, 4, 5, 6, 17)] slack: usize,
+) {
+    let layout = MessageRecordLayout::from_header_flags(flags.0);
+    let prefix = ObjectHeaderPrefix {
+        layout,
+        times,
+        attribute_phase_change: phase,
+    };
+    let message = Message::new(RecordType::DATATYPE, &[0x11, 0x22, 0x33])
+        .with_flags(RecordFlags::CONSTANT)
+        .with_creation_order(7);
+    let mut source = independent::message_records(&[Message::nil(5), message.clone()], flags);
+    source.extend_from_slice(&[0xde, 0xad]);
+
+    let geometry =
+        ObjectHeaderAllocationGeometry::new(prefix, FormatWidths::EIGHT, &source).unwrap();
+    let base_len = prefix
+        .encode_header(&independent::message_record(&message, flags))
+        .len();
+    let target_len = (base_len + slack).to_u64();
+
+    let encoding = geometry.root_chunk_encoding(target_len).unwrap();
+    assert_eq!(encoding.encoded_len().to_u64(), target_len);
+    let encoded = encoding.to_bytes().unwrap();
+    assert_eq!(encoded.len().to_u64(), target_len);
+
+    let (root, consumed) = ObjectHeaderRootChunk::parse_prefix(&encoded).unwrap();
+    assert_eq!(consumed, encoded.len());
+    assert_eq!(root.prefix().prefix(), prefix);
+    let entries = root
+        .frame()
+        .records()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let MessageRecordEntry::Record(first) = entries[0] else {
+        panic!("expected datatype record, got {entries:?}");
+    };
+    assert_eq!(first.msg_type(), MessageType::DATATYPE);
+    assert_eq!(first.body(), &[0x11, 0x22, 0x33]);
+    assert_eq!(
+        first.creation_index(),
+        layout.tracks_creation_order().then_some(7)
+    );
+    if slack == 0 {
+        assert_eq!(entries.len(), 1);
+    } else if slack < layout.prefix_len() {
+        assert_eq!(entries.len(), 2);
+        let MessageRecordEntry::Gap(gap) = entries[1] else {
+            panic!("expected trailing gap for {slack}-byte slack, got {entries:?}");
+        };
+        assert_eq!(gap.bytes(), vec![0u8; slack]);
+    } else {
+        assert_eq!(entries.len(), 2);
+        let MessageRecordEntry::Record(nil) = entries[1] else {
+            panic!("expected NIL record for {slack}-byte slack, got {entries:?}");
+        };
+        assert_eq!(nil.msg_type(), MessageType::NIL);
+        assert_eq!(nil.body(), vec![0u8; slack - layout.prefix_len()]);
+    }
+}
+
+#[rstest]
+#[case::max_one_byte_chunk(266, UintWidth::One)]
+#[case::min_two_byte_chunk(267, UintWidth::Two)]
+#[case::single_sector_max(512, UintWidth::Two)]
+fn root_chunk_encoding_selects_size_width_for_fixed_length(
+    #[case] chunk_len: u64,
+    #[case] expected_width: UintWidth,
+) {
+    let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
+    let record = independent::message_record(
+        &Message::new(RecordType::DATATYPE, &[0xaa; 8]),
+        HeaderFlags::default(),
+    );
+    let geometry =
+        ObjectHeaderAllocationGeometry::new(prefix, FormatWidths::EIGHT, &record).unwrap();
+    let encoded = geometry
+        .root_chunk_encoding(chunk_len)
+        .unwrap()
+        .to_bytes()
+        .unwrap();
+    assert_eq!(encoded.len().to_u64(), chunk_len);
+    let (root, _) = ObjectHeaderRootChunk::parse_prefix(&encoded).unwrap();
+    assert_eq!(root.prefix().size_width(), expected_width);
+}
+
+#[test]
+fn root_chunk_encoding_rejects_short_unrepresentable_and_oversized_lengths() {
+    let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
+    let record = independent::message_record(
+        &Message::new(RecordType::DATATYPE, &[0xbb; 8]),
+        HeaderFlags::default(),
+    );
+    let non_empty =
+        ObjectHeaderAllocationGeometry::new(prefix, FormatWidths::EIGHT, &record).unwrap();
+    assert_eq!(
+        non_empty.root_chunk_encoding(22).unwrap_err(),
+        FormatError::InvalidObjectHeaderChunkLength {
+            index: 0,
+            length: 22,
+        }
+    );
+    assert_eq!(
+        non_empty.root_chunk_encoding(u64::MAX).unwrap_err(),
+        FormatError::ValueTooLargeForPlatform {
+            value: u64::MAX,
+            target: "object header root chunk",
+        }
+    );
+
+    let empty = ObjectHeaderAllocationGeometry::new(prefix, FormatWidths::EIGHT, &[]).unwrap();
+    assert_eq!(empty.root_chunk_encoding(11).unwrap().encoded_len(), 11);
+    assert_eq!(empty.root_chunk_encoding(12).unwrap().encoded_len(), 12);
+    assert_eq!(
+        empty.root_chunk_encoding(13).unwrap_err(),
+        FormatError::InvalidObjectHeaderChunkLength {
+            index: 0,
+            length: 13,
+        }
+    );
+    assert_eq!(empty.root_chunk_encoding(14).unwrap().encoded_len(), 14);
+    assert_eq!(empty.root_chunk_encoding(15).unwrap().encoded_len(), 15);
 }
