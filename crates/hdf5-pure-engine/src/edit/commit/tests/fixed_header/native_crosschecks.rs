@@ -8,6 +8,7 @@ use rstest::rstest;
 use test_util::disk_log;
 use test_util::power_loss::{PowerLossConfig, PowerLossTrace};
 use test_util_hdf5::file;
+use test_util_hdf5::numeric::ByteOrder;
 
 use super::dataset_appends;
 use super::support;
@@ -32,7 +33,11 @@ fn btree_v1_chunked_overwrite_power_loss_replay_preserves_all_old_or_all_new_val
     let new_values: Vec<i32> = (500..564).collect();
     {
         let native = file::libhdf5_create_v18_only(&path);
-        let mut builder = native.new_dataset::<i32>().chunk([16]).shape([64]);
+        let mut builder = native
+            .new_dataset_builder()
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
+            .chunk([16])
+            .shape([64]);
         if filtered {
             builder = builder.fletcher32();
         }
@@ -124,15 +129,13 @@ fn fixed_header_staged_append_with_hard_links_and_attrs_matches_libhdf5(
     let path = dir.path().join("staged_append_interop.h5");
     {
         let native = file::libhdf5_create_v110(&path);
+        let base = native
+            .new_dataset_builder()
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
+            .chunk([chunk_elems]);
         let mut builder = match max_elems {
-            Some(max) => native
-                .new_dataset::<i32>()
-                .chunk([chunk_elems])
-                .shape((chunk_elems..=max,)),
-            None => native
-                .new_dataset::<i32>()
-                .chunk([chunk_elems])
-                .shape((3..,)),
+            Some(max) => base.shape((chunk_elems..=max,)),
+            None => base.shape((3..,)),
         };
         if filtered {
             builder = builder.fletcher32();
@@ -223,9 +226,13 @@ fn immediate_append_on_split_anchor_dataspace_from_empty_matches_libhdf5(
     let path = dir.path().join("split_anchor_empty_interop.h5");
     {
         let native = file::libhdf5_create_v110(&path);
+        let base = native
+            .new_dataset_builder()
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
+            .chunk([4]);
         let mut builder = match max_elems {
-            Some(max) => native.new_dataset::<i32>().chunk([4]).shape((4..=max,)),
-            None => native.new_dataset::<i32>().chunk([4]).shape((0..,)),
+            Some(max) => base.shape((4..=max,)),
+            None => base.shape((0..,)),
         };
         if filtered {
             builder = builder.fletcher32();
@@ -347,7 +354,8 @@ fn phase_zero_rejects_sparse_chunk_grid_staged_append_with_zero_writes() {
     {
         let native = file::libhdf5_create_v110(&path);
         native
-            .new_dataset::<i32>()
+            .new_dataset_builder()
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
             .chunk([4])
             .shape((12..,))
             .create("sparse")
@@ -387,7 +395,8 @@ fn staged_append_on_version_one_header_falls_back_to_legacy_and_rejects_v1_heade
     {
         let native = file::libhdf5_create_earliest(&path);
         native
-            .new_dataset::<i32>()
+            .new_dataset_builder()
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
             .chunk([4])
             .shape((4..,))
             .create("data")

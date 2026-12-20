@@ -7,6 +7,7 @@ use libhdf5::types::VarLenArray;
 use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
 use test_util_hdf5::__private::heap_members::MemberLifetime;
 use test_util_hdf5::file;
+use test_util_hdf5::numeric::ByteOrder;
 
 use crate::test_util::c_object;
 
@@ -21,7 +22,8 @@ fn libhdf5_reads_staged_appends_and_unchanged_object_and_region_references() {
             .open_rw(&path)
             .unwrap();
         native
-            .new_dataset::<i32>()
+            .new_dataset_builder()
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
             .chunk([8])
             .deflate(6)
             .shape((6..,))

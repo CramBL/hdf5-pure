@@ -13,6 +13,7 @@ use libhdf5_sys::h5r;
 
 use crate::file;
 use crate::global_heap::attributes;
+use crate::numeric::ByteOrder;
 use crate::storage;
 
 /// The opaque dataset-region token returned by the fixture's native reference creation.
@@ -97,9 +98,11 @@ impl MemberLifetime {
         let native = file::libhdf5_create_v110(path);
         let data = native
             .new_dataset_builder()
-            .with_data(&[7_i32, 11, 13, 17])
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
+            .shape([4])
             .create("data")
             .unwrap();
+        data.write(&[7_i32, 11, 13, 17]).unwrap();
         let selection = data.space().unwrap().select(1..3).unwrap();
         let original = RegionToken::create(&native, &selection);
         let retained = RegionToken::create(&native, &selection);
