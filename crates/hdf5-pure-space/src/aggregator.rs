@@ -8,6 +8,8 @@ use hdf5_pure_core::RelativeAddress;
 
 use super::allocation::AllocationClass;
 use super::extent::Extent;
+use super::reservation::ReservationRequest;
+use super::sector::SectorPhase;
 
 /// Tracks unused space in separate metadata and raw aggregates.
 ///
@@ -69,12 +71,21 @@ impl ClassicAggregators {
         size: NonZeroByteLength,
         class: AllocationClass,
     ) -> Result<AggregationAllocation, AggregationError> {
+        self.allocate_request(eoa, ReservationRequest::new(size, class))
+    }
+
+    /// Reserves space for `request` from the selected aggregate or at EOA.
+    pub fn allocate_request(
+        &mut self,
+        eoa: RelativeAddress,
+        request: ReservationRequest,
+    ) -> Result<AggregationAllocation, AggregationError> {
         let minimum = self.minimum_eoa();
         if eoa < minimum {
             return Err(AggregationError::EndOfAllocationTooSmall { eoa, minimum });
         }
         let mut next = *self;
-        let allocation = next.reserve(eoa, size, class)?;
+        let allocation = next.reserve(eoa, request)?;
         *self = next;
         Ok(allocation)
     }
@@ -259,21 +270,23 @@ impl ClassicAggregators {
     fn reserve(
         &mut self,
         mut eoa: RelativeAddress,
-        size: NonZeroByteLength,
-        class: AllocationClass,
+        request: ReservationRequest,
     ) -> Result<AggregationAllocation, AggregationError> {
         let Self { metadata, raw } = self;
-        let (own, other) = match class {
+        let (own, other) = match request.class() {
             AllocationClass::Metadata => (metadata, raw),
             AllocationClass::Raw => (raw, metadata),
         };
-        let size = size.get();
+        let size = request.size().get();
+        let sector_phase = request.sector_phase();
         if let Some(window) = own {
-            if ByteLength::new(size) <= window.unused().map_or(ByteLength::new(0), Extent::len) {
+            if window.fits_aligned(size, sector_phase) {
+                let (extent, alignment_gap) = window.take_aligned(size, sector_phase)?;
                 return Ok(AggregationAllocation {
-                    extent: window.take(size)?,
+                    extent,
                     eoa,
                     released: None,
+                    alignment_gap,
                 });
             }
             if window.range.end() == eoa {
@@ -291,10 +304,12 @@ impl ClassicAggregators {
                 // The checked end extends the existing nonempty aggregate.
                 window.range = Extent::between(window.range.start(), end)
                     .expect("an extended aggregate retains its checked start and end");
+                let (extent, alignment_gap) = window.take_aligned(size, sector_phase)?;
                 return Ok(AggregationAllocation {
-                    extent: window.take(size)?,
+                    extent,
                     eoa: end,
                     released: None,
+                    alignment_gap,
                 });
             }
         }
@@ -322,6 +337,7 @@ impl ClassicAggregators {
                 extent,
                 eoa: extent.end(),
                 released: None,
+                alignment_gap: None,
             });
         }
         let range = Extent::new(eoa, ByteLength::new(AGGREGATE_BLOCK_SIZE)).ok_or(
@@ -332,12 +348,13 @@ impl ClassicAggregators {
         )?;
         let released = own.and_then(Aggregate::unused);
         let mut window = Aggregate { range, cursor: eoa };
-        let extent = window.take(size)?;
+        let (extent, alignment_gap) = window.take_aligned(size, sector_phase)?;
         *own = Some(window);
         Ok(AggregationAllocation {
             extent,
             eoa: range.end(),
             released,
+            alignment_gap,
         })
     }
 
@@ -352,12 +369,13 @@ impl ClassicAggregators {
     }
 }
 
-/// Describes a reserved allocation and any unused extent released during placement.
+/// Describes a reserved allocation and any unused extents released during placement.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AggregationAllocation {
     extent: Extent,
     eoa: RelativeAddress,
     released: Option<Extent>,
+    alignment_gap: Option<Extent>,
 }
 
 impl AggregationAllocation {
@@ -376,6 +394,16 @@ impl AggregationAllocation {
     /// This extent excludes the allocation and the unused space reserved by either aggregate.
     pub fn released(&self) -> Option<Extent> {
         self.released
+    }
+
+    /// Returns the alignment gap skipped before the allocation, if any.
+    pub fn alignment_gap(&self) -> Option<Extent> {
+        self.alignment_gap
+    }
+
+    /// Returns unused space from a replaced aggregate followed by any alignment gap.
+    pub fn released_extents(&self) -> impl Iterator<Item = Extent> {
+        self.released.into_iter().chain(self.alignment_gap)
     }
 }
 
@@ -444,25 +472,60 @@ struct Aggregate {
 }
 
 impl Aggregate {
-    fn take(&mut self, size: u64) -> Result<Extent, AggregationError> {
+    fn fits_aligned(self, size: u64, sector_phase: Option<SectorPhase>) -> bool {
+        let Ok(start) = align_start(self.cursor, size, sector_phase) else {
+            return false;
+        };
+        start
+            .checked_add(size)
+            .is_ok_and(|end| end <= self.range.end())
+    }
+
+    fn take_aligned(
+        &mut self,
+        size: u64,
+        sector_phase: Option<SectorPhase>,
+    ) -> Result<(Extent, Option<Extent>), AggregationError> {
         let Self { range, cursor } = self;
-        let extent = Extent::new(*cursor, ByteLength::new(size)).ok_or(
-            AggregationError::OffsetOverflow {
-                offset: cursor.get(),
+        let start = align_start(*cursor, size, sector_phase)?;
+        let extent =
+            Extent::new(start, ByteLength::new(size)).ok_or(AggregationError::OffsetOverflow {
+                offset: start.get(),
                 length: size,
-            },
-        )?;
+            })?;
         debug_assert!(
             extent.end() <= range.end(),
             "allocation exceeds its aggregate"
         );
+        let gap = Extent::between(*cursor, start);
         *cursor = extent.end();
-        Ok(extent)
+        Ok((extent, gap))
     }
 
     fn unused(self) -> Option<Extent> {
         let Self { range, cursor } = self;
         Extent::between(cursor, range.end())
+    }
+}
+
+fn align_start(
+    cursor: RelativeAddress,
+    size: u64,
+    sector_phase: Option<SectorPhase>,
+) -> Result<RelativeAddress, AggregationError> {
+    let Some(phase) = sector_phase else {
+        return Ok(cursor);
+    };
+    let remaining = phase.remaining_at(cursor);
+    if size <= remaining {
+        Ok(cursor)
+    } else {
+        cursor
+            .checked_add(remaining)
+            .map_err(|_overflow| AggregationError::OffsetOverflow {
+                offset: cursor.get(),
+                length: remaining,
+            })
     }
 }
 
@@ -478,8 +541,9 @@ mod tests {
     use alloc::vec::Vec;
 
     use hdf5_pure_core::__private::ByteLength;
+    use hdf5_pure_core::__private::FileRange;
     use hdf5_pure_core::__private::NonZeroByteLength;
-    use hdf5_pure_core::RelativeAddress;
+    use hdf5_pure_core::{BaseAddress, RelativeAddress};
     use rstest::rstest;
 
     use super::AGGREGATE_BLOCK_SIZE;
@@ -487,6 +551,7 @@ mod tests {
     use super::AllocationClass;
     use super::ClassicAggregators;
     use super::Extent;
+    use super::ReservationRequest;
 
     #[rstest]
     #[case::spent(2048, 8_256, true)]
@@ -1054,5 +1119,106 @@ mod tests {
             );
             eoa = allocation.end_of_allocation();
         }
+    }
+
+    #[rstest]
+    #[case::zero_base(0)]
+    #[case::unaligned_100(100)]
+    #[case::userblock_plus_37(512 + 37)]
+    fn single_sector_aggregate_allocations_stay_within_one_sector_and_conserve_every_byte(
+        #[case] base: u64,
+        #[values(AllocationClass::Metadata, AllocationClass::Raw)] class: AllocationClass,
+    ) {
+        let base_addr = BaseAddress::new(base);
+        let initial_eoa = RelativeAddress::new(48);
+        let mut aggregates = ClassicAggregators::new();
+        let mut eoa = initial_eoa;
+        let mut accounted: Vec<Extent> = Vec::new();
+        let sizes = [100, 400, 512, 300, 512, 513, 64, 512, 200, 450];
+        for size in sizes {
+            let request = ReservationRequest::new(NonZeroByteLength::new(size).unwrap(), class)
+                .within_physical_sector(base_addr);
+            let allocation = aggregates.allocate_request(eoa, request).unwrap();
+            if size <= 512 {
+                let physical = FileRange::from_relative(
+                    base_addr,
+                    allocation.extent().start(),
+                    allocation.extent().len().get(),
+                )
+                .unwrap();
+                assert!(physical.within_single_physical_sector());
+            }
+            for released in allocation.released_extents() {
+                assert!(
+                    accounted
+                        .iter()
+                        .all(|existing| existing.intersection(released).is_none())
+                );
+                assert_eq!(released.intersection(allocation.extent()), None);
+                accounted.push(released);
+            }
+            assert!(
+                accounted
+                    .iter()
+                    .all(|existing| existing.intersection(allocation.extent()).is_none())
+            );
+            accounted.push(allocation.extent());
+            eoa = allocation.end_of_allocation();
+        }
+        let reset = aggregates.reset(eoa).unwrap();
+        for c in [AllocationClass::Metadata, AllocationClass::Raw] {
+            if let Some(released) = reset.released(c) {
+                accounted.push(released);
+            }
+        }
+        let final_eoa = reset.end_of_allocation();
+        let total_accounted: u64 = accounted.iter().map(|extent| extent.len().get()).sum();
+        assert_eq!(total_accounted, final_eoa.get() - initial_eoa.get());
+    }
+
+    #[test]
+    fn single_sector_refill_reports_both_abandoned_spare_and_new_alignment_gap() {
+        let base = BaseAddress::new(100);
+        let mut aggregates = ClassicAggregators::new();
+        let first = aggregates
+            .allocate(
+                RelativeAddress::new(100),
+                NonZeroByteLength::new(2000).unwrap(),
+                AllocationClass::Metadata,
+            )
+            .unwrap();
+        let raw = aggregates
+            .allocate(
+                first.end_of_allocation(),
+                NonZeroByteLength::new(64).unwrap(),
+                AllocationClass::Raw,
+            )
+            .unwrap();
+        let eoa = raw.end_of_allocation();
+        assert_eq!(eoa, RelativeAddress::new(4196));
+        let request = ReservationRequest::new(
+            NonZeroByteLength::new(400).unwrap(),
+            AllocationClass::Metadata,
+        )
+        .within_physical_sector(base);
+        let second = aggregates.allocate_request(eoa, request).unwrap();
+        assert_eq!(
+            second.released(),
+            Extent::new(RelativeAddress::new(2100), ByteLength::new(48))
+        );
+        assert_eq!(
+            second.alignment_gap(),
+            Extent::new(RelativeAddress::new(4196), ByteLength::new(312))
+        );
+        assert_eq!(
+            second.extent(),
+            Extent::new(RelativeAddress::new(4508), ByteLength::new(400)).unwrap()
+        );
+        assert_eq!(
+            second.released_extents().collect::<Vec<_>>(),
+            [second.released().unwrap(), second.alignment_gap().unwrap()]
+        );
+        let physical = FileRange::from_relative(base, second.extent().start(), 400).unwrap();
+        assert!(physical.within_single_physical_sector());
     }
 }
