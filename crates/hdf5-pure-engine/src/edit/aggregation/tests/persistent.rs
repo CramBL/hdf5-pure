@@ -628,6 +628,10 @@ impl FileImage for FailingImage {
         self.inner.discard_pending_writes();
     }
 
+    fn discard_operation_writes(&mut self) {
+        self.inner.discard_operation_writes();
+    }
+
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<IoError>> {
         self.inner.set_write_buffering(mode)
     }

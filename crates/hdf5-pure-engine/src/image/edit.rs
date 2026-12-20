@@ -105,6 +105,9 @@ pub trait EditImage: Source {
     /// Discards queued writes without issuing them.
     fn discard_pending_writes(&mut self);
 
+    /// Discards queued writes without issuing them under [`WriteBuffering::Operation`].
+    fn discard_operation_writes(&mut self);
+
     /// Switches to `mode` for subsequent writes, flushing any buffered writes first.
     ///
     /// # Errors
@@ -162,6 +165,10 @@ where
 
     fn discard_pending_writes(&mut self) {
         FileImage::discard_pending_writes(self);
+    }
+
+    fn discard_operation_writes(&mut self) {
+        FileImage::discard_operation_writes(self);
     }
 
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), Error> {
