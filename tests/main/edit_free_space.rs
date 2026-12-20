@@ -1950,9 +1950,9 @@ fn a_persisting_tail_holds_its_size_across_layouts() {
         // Nine sessions per filler, 576 across the sweep, and what each one is
         // read for is the size of the file it leaves behind. `SyncPolicy::Always`
         // would spend two or three `fsync`s per commit establishing an ordering
-        // no assertion here looks at; `OnClose` keeps the one barrier that is
-        // load-bearing, at the close before each size is read, and writes the
-        // same bytes either way (`tests/main/sync_policy.rs`).
+        // no assertion here looks at. `OnClose` defers durability
+        // synchronization until close, where each session finalizes its
+        // persisted managers and file length before the size is read.
         let open = |path: &std::path::Path| {
             File::open_rw_with_options(
                 path,
@@ -2182,7 +2182,7 @@ fn deleting_down_to_one_group_releases_a_paged_file_s_trailing_pages() {
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
-    let f = File::open_rw(&path).unwrap();
+    let f = open_rw_on_close(&path);
     for i in 0..GROUPS {
         create_populated_group(&f, &format!("e{i:05}"), ROWS, 2);
     }
@@ -2196,6 +2196,8 @@ fn deleting_down_to_one_group_releases_a_paged_file_s_trailing_pages() {
         f.root().delete(&format!("e{i:05}")).unwrap();
         f.commit().unwrap();
     }
+    f.sync().unwrap();
+    f.commit().unwrap();
     let after = f.file_size();
     assert_eq!(
         after % RECLAIM_PAGE,
@@ -2321,7 +2323,7 @@ fn a_released_file_holds_its_length_across_many_tail_rewrites() {
         b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
         b.write(&path).unwrap();
 
-        let f = File::open_rw(&path).unwrap();
+        let f = open_rw_on_close(&path);
         for i in 0..GROUPS {
             create_populated_group(&f, &format!("e{i}"), ROWS, 2);
         }
@@ -2329,12 +2331,17 @@ fn a_released_file_holds_its_length_across_many_tail_rewrites() {
             f.root().delete(&format!("e{i}")).unwrap();
             f.commit().unwrap();
         }
-        // One commit past the deletes, so the length being measured is the one
-        // the release settles at rather than the one the last delete published:
-        // a commit whose tail had to be appended above the run it freed moves it
-        // down on the commit after.
+        f.sync().unwrap();
+        // Settle the release past the deletes before measuring: under
+        // `SyncPolicy::OnClose`, the first commit and sync move the root header
+        // and manager tail below the drained run and drain the old tail, and
+        // the second truncates to the steady length.
+        f.root().set_attr("n", AttrValue::I64(-2)).unwrap();
+        f.commit().unwrap();
+        f.sync().unwrap();
         f.root().set_attr("n", AttrValue::I64(-1)).unwrap();
         f.commit().unwrap();
+        f.sync().unwrap();
         let released = f.file_size();
 
         let mut peak = released;
@@ -2342,6 +2349,7 @@ fn a_released_file_holds_its_length_across_many_tail_rewrites() {
         for i in 0..COMMITS {
             f.root().set_attr("n", AttrValue::I64(i)).unwrap();
             f.commit().unwrap();
+            f.sync().unwrap();
             peak = peak.max(f.file_size());
             moved += usize::from(f.file_size() != released);
         }
@@ -2626,7 +2634,7 @@ fn append_churn_on_a_persisting_file(
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
-    let session = File::open_rw(&path).unwrap();
+    let session = open_rw_on_close(&path);
     create_reuse_log(&session, "log");
     session.dataset("log").unwrap().append(&payload).unwrap();
     // A live object above the churned region, so the delete below leaves an
@@ -2646,6 +2654,7 @@ fn append_churn_on_a_persisting_file(
 
     session.root().delete("log").unwrap();
     session.commit().unwrap();
+    session.sync().unwrap();
     let freed_before = session
         .reusable_space_stats()
         .unwrap()
@@ -2786,9 +2795,10 @@ fn a_paged_append_reserve_keeps_pages_homogeneous() {
         .with_data::<i32>(&vec![9i32; CEILING_ELEMS]);
     b.write(&path).unwrap();
 
-    let session = File::open_rw(&path).unwrap();
+    let session = open_rw_on_close(&path);
     session.root().delete("victim").unwrap();
     session.commit().unwrap();
+    session.sync().unwrap();
     let freed = session
         .reusable_space_stats()
         .unwrap()
@@ -2802,10 +2812,14 @@ fn a_paged_append_reserve_keeps_pages_homogeneous() {
     let batch: Vec<i32> = (0..CHUNK as i32).collect();
     {
         let mut ds = session.dataset("log").unwrap();
-        for _ in 0..ROUNDS {
+        for round in 0..ROUNDS {
             ds.append(&batch).unwrap();
+            if (round + 1) % 32 == 0 {
+                session.sync().unwrap();
+            }
         }
     }
+    session.sync().unwrap();
     let spent = freed
         - session
             .reusable_space_stats()
@@ -2858,6 +2872,14 @@ const RECLAIM_PAGE: u64 = 16384;
 /// far under the megabyte an immediate append draws at most.
 const CHURN_ROWS: usize = 1024;
 
+fn open_rw_on_close(path: &std::path::Path) -> File {
+    File::open_rw_with_options(
+        path,
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
+    )
+    .unwrap()
+}
+
 /// Create a paged (or flat) persisting file holding one long-lived group, and
 /// return the session editing it.
 fn churn_fixture(path: &std::path::Path, strategy: FileSpaceStrategy) -> File {
@@ -2878,7 +2900,7 @@ fn churn_fixture(path: &std::path::Path, strategy: FileSpaceStrategy) -> File {
     keep.set_attr("kind", AttrValue::I64(1));
     b.add_group(keep.finish());
     b.write(path).unwrap();
-    File::open_rw(path).unwrap()
+    open_rw_on_close(path)
 }
 
 /// Stage a scratch group holding one empty chunked dataset, `resizable` or of
@@ -2912,7 +2934,7 @@ fn scratch_delete_releases(
 
 fn occupied_storage(path: &std::path::Path) -> (File, u64) {
     let bytes = std::fs::read(path).unwrap();
-    let file = File::open_rw(path).unwrap();
+    let file = open_rw_on_close(path);
     let stats = file.reusable_space_stats().unwrap();
     let persistence_bytes: u64 = storage::manager_and_extension_extents(&file, &bytes)
         .iter()
@@ -3070,6 +3092,7 @@ fn paged_group_churn_with_empty_datasets_reaches_a_steady_size() {
         f.commit().unwrap();
         f.root().delete(&name).unwrap();
         f.commit().unwrap();
+        f.sync().unwrap();
         let stats = f.reusable_space_stats().unwrap();
         sizes.push(f.file_size());
         used.push(f.file_size() - stats.reusable_free_bytes());
@@ -3131,6 +3154,7 @@ fn populated_group_churn(
         populate(&name);
         f.root().delete(&name).unwrap();
         f.commit().unwrap();
+        f.sync().unwrap();
         let stats = f.reusable_space_stats().unwrap();
         sizes.push(f.file_size());
         used.push(f.file_size() - stats.reusable_free_bytes());
@@ -3243,7 +3267,7 @@ fn paged_staged_append_churn_does_not_leak_the_old_index() {
     Unlimited::new("d", &[0i32; ROWS], ROWS as u64).add_to(&mut b);
     b.write(&path).unwrap();
 
-    let f = File::open_rw(&path).unwrap();
+    let f = open_rw_on_close(&path);
     for flush in 0..FLUSHES {
         f.dataset("d")
             .unwrap()
@@ -3252,6 +3276,9 @@ fn paged_staged_append_churn_does_not_leak_the_old_index() {
             })
             .unwrap();
         f.commit().unwrap();
+        if (flush + 1) % 8 == 0 {
+            f.sync().unwrap();
+        }
     }
     let stats = f.reusable_space_stats().unwrap();
     let used = f.file_size() - stats.reusable_free_bytes();
