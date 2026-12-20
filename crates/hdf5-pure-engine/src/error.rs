@@ -75,6 +75,16 @@ pub enum Error {
         /// The decoding or source-read failure.
         source: FormatError,
     },
+    /// A commit failed after mutating live metadata.
+    ///
+    /// The editor discards queued storage writes and rejects further appends, commits, and
+    /// explicit synchronization in this session with [`Self::AllocationPublicationUncertain`].
+    /// Close and reopen the file before editing again. An interrupted file can fail to reopen.
+    CommitInterrupted {
+        /// The failure that interrupted the commit, returned by
+        /// [`source`](core::error::Error::source).
+        source: Box<Error>,
+    },
     /// Restoration of prior bytes could not be confirmed after an editing error.
     ///
     /// Before publication, the editor attempts to restore prior values overwritten by the failed
@@ -492,6 +502,10 @@ impl fmt::Display for Error {
                 f,
                 "the object graph holds more than {maximum} {limit}, the most a traversal reads"
             ),
+            Error::CommitInterrupted { source } => write!(
+                f,
+                "commit failed after mutating live metadata; close and reopen the file before editing: {source}"
+            ),
             Error::CommitPartiallyApplied { refusal, restore } => write!(
                 f,
                 "an operation failed ({refusal}) and restoration could not be confirmed ({restore})"
@@ -510,6 +524,7 @@ impl CoreError for Error {
             Error::AttributeDecode { source, .. } => Some(source),
             Error::CopyScreenUnreadable { source, .. } => Some(source),
             Error::PersistedFreeSpace { source, .. } => Some(&**source),
+            Error::CommitInterrupted { source } => Some(&**source),
             Error::CommitPartiallyApplied { restore, .. } => Some(&**restore),
             Error::HeapCompactionFailed { source, .. } => Some(&**source),
             _ => None,
@@ -624,6 +639,9 @@ pub enum HeapCompactionState {
 
 #[cfg(test)]
 mod tests {
+    use alloc::boxed::Box;
+    use alloc::string::ToString;
+    use core::error::Error as CoreError;
     #[cfg(feature = "std")]
     use std::io::{Error as IoError, ErrorKind};
     #[cfg(feature = "fs")]
@@ -670,6 +688,27 @@ mod tests {
                 })
             ),
             "{format:?}"
+        );
+    }
+
+    #[test]
+    fn commit_interrupted_formats_message_and_exposes_source() {
+        let cause = FormatError::UnexpectedSourceEof {
+            expected: 64,
+            available: 32,
+        };
+        let error = Error::CommitInterrupted {
+            source: Box::new(Error::Format(cause)),
+        };
+        assert_eq!(
+            error.to_string(),
+            "commit failed after mutating live metadata; close and reopen the file before editing: \
+             HDF5 format error: unexpected source EOF: need end position 64, source extent is 32"
+        );
+        let source = CoreError::source(&error).unwrap();
+        assert_eq!(
+            source.to_string(),
+            "HDF5 format error: unexpected source EOF: need end position 64, source extent is 32"
         );
     }
 
