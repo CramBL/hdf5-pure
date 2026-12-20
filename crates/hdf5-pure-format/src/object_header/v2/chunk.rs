@@ -8,6 +8,7 @@
 //! [prefix]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
 //! [continuation]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_continuation
 
+use alloc::vec::Vec;
 use core::ops::Range;
 
 use hdf5_pure_core::__private::FileRange;
@@ -21,8 +22,10 @@ use crate::error::FormatError;
 use crate::object_header::OHDR_SIGNATURE;
 use crate::object_header::v2::MessageRecordLayout;
 use crate::object_header::v2::MessageRecords;
+use crate::object_header::v2::ObjectTimes;
 use crate::object_header::v2::ParsedObjectHeaderPrefix;
 use crate::object_header::v2::continuation::OCHK_SIGNATURE;
+use crate::object_header::v2::prefix::FIXED_LEN;
 
 /// Chunk 0 of a version 2 object header: the prefix, the message records, and the checksum.
 ///
@@ -129,6 +132,29 @@ impl<'a> ObjectHeaderRootChunk<'a> {
     /// Returns the frame of the chunk, whose records start where the prefix ends.
     pub fn frame(&self) -> ObjectHeaderChunkFrame<'a> {
         self.frame
+    }
+
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private format method behind #[doc(hidden)] __private"
+    )]
+    pub fn encode_with_times(&self, times: ObjectTimes) -> Result<Vec<u8>, FormatError> {
+        if self.prefix.prefix().times.is_none() {
+            return Err(FormatError::Internal(
+                "object header prefix does not store timestamps".into(),
+            ));
+        }
+        let covered = self.frame.covered();
+        let mut out = Vec::with_capacity(covered.len() + CHECKSUM_LEN);
+        out.extend_from_slice(covered);
+        let Some(slot) = out.get_mut(FIXED_LEN..FIXED_LEN + ObjectTimes::LEN) else {
+            return Err(FormatError::Internal(
+                "object header chunk 0 is shorter than its timestamp fields".into(),
+            ));
+        };
+        slot.copy_from_slice(&times.to_bytes());
+        out.extend_from_slice(&checksum::jenkins_lookup3(&out).to_le_bytes());
+        Ok(out)
     }
 }
 

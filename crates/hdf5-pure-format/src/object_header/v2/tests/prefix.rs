@@ -181,6 +181,59 @@ fn root_chunk_with_prefix_validates_chunk_length_and_signature() {
     );
 }
 
+#[test]
+fn root_chunk_encode_with_times_updates_timestamps_and_checksum_while_preserving_chunk_bytes() {
+    let mut records = v2_bytes::message_record(
+        &Message::new(RecordType::DATASPACE, &[1, 2, 3, 4]),
+        v2_bytes::HeaderFlags::default(),
+    );
+    records.extend_from_slice(&[0xAA, 0xBB, 0xCC]);
+    let prefix = ObjectHeaderPrefix {
+        layout: MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+        times: Some(TIMES),
+        attribute_phase_change: Some(PHASE),
+    };
+    let len = prefix.prefix_len(UintWidth::Two) + records.len() + CHECKSUM_LEN;
+    let encoding = ObjectHeaderChunkEncoding::root_slice(prefix, UintWidth::Two, &records, len);
+    let mut original = vec![0; encoding.encoded_len()];
+    encoding.write_into_exact(&mut original);
+
+    let (root, _) = ObjectHeaderRootChunk::parse_prefix(&original).unwrap();
+    let updated_times = TIMES.touched(999);
+    let rewritten = root.encode_with_times(updated_times).unwrap();
+
+    assert_eq!(rewritten.len(), original.len());
+    assert_eq!(&rewritten[..FIXED_LEN], &original[..FIXED_LEN]);
+    assert_eq!(
+        &rewritten[FIXED_LEN + ObjectTimes::LEN..rewritten.len() - CHECKSUM_LEN],
+        &original[FIXED_LEN + ObjectTimes::LEN..original.len() - CHECKSUM_LEN]
+    );
+
+    let (reparsed, consumed) = ObjectHeaderRootChunk::parse_prefix(&rewritten).unwrap();
+    assert_eq!(consumed, rewritten.len());
+    assert_eq!(reparsed.prefix().size_width(), UintWidth::Two);
+    assert_eq!(
+        reparsed.prefix().prefix(),
+        ObjectHeaderPrefix {
+            times: Some(updated_times),
+            ..prefix
+        }
+    );
+    assert_eq!(reparsed.frame().records_region(), records.as_slice());
+}
+
+#[test]
+fn root_chunk_encode_with_times_rejects_prefix_without_timestamps() {
+    let header = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.encode_header(&[]);
+    let (root, _) = ObjectHeaderRootChunk::parse_prefix(&header).unwrap();
+
+    let err = root.encode_with_times(TIMES).unwrap_err();
+    let FormatError::Internal(reason) = err else {
+        panic!("expected FormatError::Internal, got {err:?}");
+    };
+    assert_eq!(reason, "object header prefix does not store timestamps");
+}
+
 const TRACKED: MessageRecordLayout = MessageRecordLayout::from_header_flags(
     v2_bytes::HeaderFlags::TRACKS_CREATION_ORDER.0
         | v2_bytes::HeaderFlags::INDEXES_CREATION_ORDER.0,
