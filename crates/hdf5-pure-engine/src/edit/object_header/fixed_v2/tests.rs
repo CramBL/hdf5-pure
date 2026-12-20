@@ -955,7 +955,7 @@ fn write_phase_one_splits_header_into_single_sector_body_and_rewrites_body_in_pl
     use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 
     use crate::edit::WriteEngine;
-    use crate::edit::commit::fixed_header::FixedHeaderSwitches;
+    use crate::edit::commit::fixed_header::{FixedHeaderSwitches, SwitchStage};
     use crate::image::WriteBuffering;
     use crate::source::MetadataCacheConfig;
     use crate::{File, FileBuilder, FileLocking, LibVer, PersistedFreeSpacePolicy, SyncPolicy};
@@ -1008,7 +1008,7 @@ fn write_phase_one_splits_header_into_single_sector_body_and_rewrites_body_in_pl
         .execute_fixed_header_commit(|phase_one| {
             let output = prepared.write_phase_one(phase_one)?;
             let mut switches = FixedHeaderSwitches::default();
-            output.extend_switches(&mut switches);
+            output.extend_switches(SwitchStage::ObjectAndLink, &mut switches);
             Ok(switches)
         })
         .unwrap();
@@ -1032,7 +1032,7 @@ fn write_phase_one_splits_header_into_single_sector_body_and_rewrites_body_in_pl
         .execute_fixed_header_commit(|phase_one| {
             Ok(in_place_prepared
                 .write_phase_one(phase_one)?
-                .into_switches())
+                .into_switches(SwitchStage::ObjectAndLink))
         })
         .unwrap();
 

@@ -31,7 +31,9 @@ use hdf5_pure_space::__private::SessionSpace;
 use super::in_place::{self, InPlaceOutcome};
 use super::{MIN_CONTINUATION_CHUNK_LEN, OhChunk, OhChunkKind, OhRegion, TimestampUpdate};
 use crate::edit::WriteEngine;
-use crate::edit::commit::fixed_header::{FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite};
+use crate::edit::commit::fixed_header::{
+    FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite, SwitchStage,
+};
 use crate::error::{Error, FormatError};
 
 /// Policy for retaining a message in chunk 0 across an anchor switch.
@@ -353,19 +355,18 @@ pub(in crate::edit) struct V2HeaderUpdateOutput {
 
 impl V2HeaderUpdateOutput {
     #[cfg(test)]
-    pub(in crate::edit) fn into_switches(self) -> FixedHeaderSwitches {
+    pub(in crate::edit) fn into_switches(self, stage: SwitchStage) -> FixedHeaderSwitches {
         let mut switches = FixedHeaderSwitches::default();
-        self.extend_switches(&mut switches);
+        self.extend_switches(stage, &mut switches);
         switches
     }
 
-    pub(in crate::edit) fn extend_switches(self, switches: &mut FixedHeaderSwitches) {
-        if let Some(write) = self.live_write {
-            switches.object_and_link_switches.push(write);
-        }
-        if let Some(write) = self.root_timestamp_write {
-            switches.root_timestamp_updates.push(write);
-        }
+    pub(in crate::edit) fn extend_switches(
+        self,
+        stage: SwitchStage,
+        switches: &mut FixedHeaderSwitches,
+    ) {
+        switches.push_stage_writes(stage, self.live_write, self.root_timestamp_write);
         switches.freed.extend(self.freed);
     }
 }
