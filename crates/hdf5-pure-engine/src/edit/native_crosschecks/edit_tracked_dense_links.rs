@@ -292,12 +292,16 @@ fn tracked_dense_ancestors_preserve_indexes_when_a_dataset_header_moves(
         .unwrap()
         .set_attr("added", AttrValue::I64(99))
         .unwrap();
-    file.dataset("child/link_0000")
-        .unwrap()
+    let mut dataset = file.dataset("child/link_0000").unwrap();
+    let datatype = dataset.datatype().unwrap();
+    let raw = dataset.read_raw().unwrap();
+    let elements = dataset.shape().unwrap().into_iter().product();
+    dataset
         .write_staged(|builder| {
-            builder.with_data::<i32>(&[0, 42]);
+            builder.with_raw_data(datatype, raw, elements);
         })
         .unwrap();
+    drop(dataset);
     file.commit().unwrap();
     drop(file);
     let root = group_inspection::inspect_group_links(&path, "/").unwrap();
