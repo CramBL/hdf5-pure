@@ -26,6 +26,11 @@ use super::staging::StagedEdits;
 use crate::error::Error;
 
 mod apply;
+#[cfg_attr(
+    not(all(test, feature = "std")),
+    expect(dead_code, reason = "exercised only by std unit tests in this crate")
+)]
+pub(in crate::edit) mod fixed_header;
 pub(in crate::edit) mod heap;
 pub(super) mod plan;
 mod publish;

@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Error::CommitInterrupted` reports a commit failure after mutating live metadata and exposes
+  the interrupting error as its source, leaving the editing session uncertain
+  ([#1608](https://github.com/CramBL/hdf5-pure/pull/1608)).
 - `Hyperslab` represents dataset region selections inline for up to 32 dimensions from range
   arrays, slices, tuples, or start and count slices, with optional per-dimension strides
   ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).

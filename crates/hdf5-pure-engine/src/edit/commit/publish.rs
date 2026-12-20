@@ -1362,6 +1362,65 @@ impl WriteEngine {
         Ok(())
     }
 
+    /// Publishes `new_eof` in the superblock without updating the root group address.
+    #[cfg_attr(
+        not(all(test, feature = "std")),
+        expect(dead_code, reason = "exercised only by std unit tests in this crate")
+    )]
+    pub(in crate::edit::commit) fn publish_eof_only(
+        &mut self,
+        new_eof: PhysicalAddress,
+    ) -> Result<(), Error> {
+        if matches!(
+            self.context.superblock().version(),
+            SuperblockVersion::Two | SuperblockVersion::Three
+        ) {
+            let mut superblock = self.context.superblock().clone();
+            superblock.set_eof_address(EofAddress::new(new_eof.get()));
+            superblock.set_consistency_flags(self.held_status_flags)?;
+            return self.publish_superblock(self.context.propose(superblock)?.encode()?);
+        }
+        self.context.require_range(FileRange::new(new_eof, 0)?)?;
+        let mut superblock = self.context.superblock().clone();
+        superblock.set_eof_address(EofAddress::new(new_eof.get()));
+        let proposed = self.context.propose(superblock)?;
+        self.publication = PublicationState::Uncertain;
+        self.note_superblock_eof(new_eof.get());
+        self.write_v0v1_eof(new_eof)?;
+        self.barrier()?;
+        self.context.adopt(proposed)?;
+        if self.sync_policy == SyncPolicy::Always {
+            self.record_durable_eof();
+        }
+        self.publication = PublicationState::Published;
+        Ok(())
+    }
+
+    #[cfg_attr(
+        not(all(test, feature = "std")),
+        expect(dead_code, reason = "exercised only by std unit tests in this crate")
+    )]
+    fn write_v0v1_eof(&mut self, new_eof: PhysicalAddress) -> Result<(), Error> {
+        let offset_size = self.context.superblock().offset_size().get();
+        let fixed_prefix_len = match self.context.superblock().version() {
+            SuperblockVersion::Zero => V0_FIXED_PREFIX_LEN,
+            SuperblockVersion::One => V1_FIXED_PREFIX_LEN,
+            version => {
+                return Err(FormatError::Internal(format!(
+                    "v0/v1 EOF update called for superblock version {version:?}"
+                ))
+                .into());
+            }
+        };
+        let eof_offset = self.context.signature().get()
+            + fixed_prefix_len
+            + V0_V1_EOF_SLOT_INDEX * u64::from(offset_size);
+        self.write_at(
+            eof_offset,
+            &new_eof.get().to_le_bytes()[..usize::from(offset_size)],
+        )
+    }
+
     /// Publishes a replacement root and EOF in a version 0 or 1 superblock.
     ///
     /// Clears the root symbol-table entry's cached metadata and writes the object-header
@@ -1386,12 +1445,12 @@ impl WriteEngine {
         // header address, cache type(4), reserved(4), scratch(16)). The prefix is
         // 24 bytes for v0 and 28 for v1 (the latter adds indexed-storage-K).
         let var_start = if self.context.superblock().version() == SuperblockVersion::Zero {
-            24
+            V0_FIXED_PREFIX_LEN
         } else {
-            28
+            V1_FIXED_PREFIX_LEN
         };
         let base = self.context.signature().get() + var_start;
-        let eof_off = base + 2 * addr_width;
+        let eof_off = base + V0_V1_EOF_SLOT_INDEX * addr_width;
         let ste = base + 4 * addr_width;
         let oh_addr_off = ste + addr_width;
         let cache_off = ste + 2 * addr_width;
@@ -1459,7 +1518,10 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns the truncation or barrier error.
-    fn truncate_published(&mut self, cut: PhysicalAddress) -> Result<(), Error> {
+    pub(in crate::edit::commit) fn truncate_published(
+        &mut self,
+        cut: PhysicalAddress,
+    ) -> Result<(), Error> {
         self.truncate_persistent(cut, PublicationPurpose::Commit)
     }
 
@@ -1542,6 +1604,12 @@ fn flat_tail_capacity(
     }
     Ok(capacity)
 }
+
+// Section `subsec_fmt4_boot_super`, version 4.0: fixed superblock prefix sizes preceding the
+// Base Address field in superblock versions 0 and 1, and the End of File Address slot index.
+const V0_FIXED_PREFIX_LEN: u64 = 24;
+const V1_FIXED_PREFIX_LEN: u64 = 28;
+const V0_V1_EOF_SLOT_INDEX: u64 = 2;
 
 #[cfg(test)]
 mod tests {
