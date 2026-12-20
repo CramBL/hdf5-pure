@@ -21,11 +21,8 @@ use test_util::object_header::v2::{self as independent, HeaderFlags, Timestamps}
 use test_util::object_header::{Message, MessageFlags as RecordFlags, MessageType as RecordType};
 use test_util::widths::Widths;
 
-use super::{
-    BatchInPlaceOutcome, InPlaceDecline, InPlaceOutcome, InPlaceRewriteBatch, V2HeaderBlock,
-};
+use super::{InPlaceDecline, InPlaceOutcome, V2HeaderBlock};
 use crate::edit::object_header::{self, OhChunkKind, OhRegion, TimestampUpdate};
-use crate::error::Error;
 use crate::error::FormatError;
 use crate::source::BytesSource;
 
@@ -418,58 +415,42 @@ fn batch_merges_multiple_edits_to_same_block_including_intermediate_overflow_int
             .unwrap();
     let chunk = &chunks[0];
 
-    let mut batch = InPlaceRewriteBatch::new();
-    assert!(batch.is_empty());
-
-    batch
-        .edit_chunk(chunk, widths, |block| {
-            block.records_mut().push_raw_record(
-                MessageType::ATTRIBUTE,
-                MessageFlags::NONE,
-                0,
-                &[0xBB; 16],
-            )?;
-            block.apply_timestamp_update(TimestampUpdate::Touch(500))?;
-            Ok(())
-        })
+    let mut block = V2HeaderBlock::from_chunk(chunk, widths).unwrap();
+    block
+        .records_mut()
+        .push_raw_record(MessageType::ATTRIBUTE, MessageFlags::NONE, 0, &[0xBB; 16])
         .unwrap();
-    assert_eq!(batch.len(), 1);
+    block
+        .apply_timestamp_update(TimestampUpdate::Touch(500))
+        .unwrap();
     assert_eq!(
-        batch.encode_all().unwrap(),
-        BatchInPlaceOutcome::Declined {
-            span: chunk.span,
-            reason: InPlaceDecline::ExceedsBlockLength,
-        }
+        block.encode_in_place().unwrap(),
+        InPlaceOutcome::Declined(InPlaceDecline::ExceedsBlockLength)
     );
 
-    batch
-        .edit_chunk(chunk, widths, |block| {
-            let mut filtered = OhRegion::empty(widths, block.prefix());
-            let mut pos = 0;
-            while let Some(record) = block.records().next_record(pos)? {
-                let range = record.range();
-                pos = range.end;
-                if record.msg_type() == MessageType::ATTRIBUTE && record.body() == [0xAA; 24] {
-                    continue;
-                }
-                filtered.push_bytes(&block.records()[range]);
-            }
-            block.replace_records(filtered)?;
-            block.apply_timestamp_update(TimestampUpdate::Touch(600))?;
-            Ok(())
-        })
+    let mut filtered = OhRegion::empty(widths, block.prefix());
+    let mut pos = 0;
+    while let Some(record) = block.records().next_record(pos).unwrap() {
+        let range = record.range();
+        pos = range.end;
+        if record.msg_type() == MessageType::ATTRIBUTE && record.body() == [0xAA; 24] {
+            continue;
+        }
+        filtered.push_bytes(&block.records()[range]);
+    }
+    block.replace_records(filtered).unwrap();
+    block
+        .apply_timestamp_update(TimestampUpdate::Touch(600))
         .unwrap();
-    assert_eq!(batch.len(), 1);
 
-    let BatchInPlaceOutcome::Encoded(writes) = batch.encode_all().unwrap() else {
+    let InPlaceOutcome::Encoded(write) = block.encode_in_place().unwrap() else {
         panic!("merged edits should fit in exact block length");
     };
-    assert_eq!(writes.len(), 1);
-    assert_eq!(writes[0].range(), chunk.span);
+    assert_eq!(write.range(), chunk.span);
 
-    let start = usize::try_from(writes[0].range().start().get()).unwrap();
-    image[start..start + writes[0].bytes().len()].copy_from_slice(writes[0].bytes());
-    let (parsed, _) = ObjectHeaderRootChunk::parse_prefix(writes[0].bytes()).unwrap();
+    let start = usize::try_from(write.range().start().get()).unwrap();
+    image[start..start + write.bytes().len()].copy_from_slice(write.bytes());
+    let (parsed, _) = ObjectHeaderRootChunk::parse_prefix(write.bytes()).unwrap();
     assert_eq!(
         parsed.prefix().prefix().times,
         Some(ObjectTimes {
@@ -492,7 +473,7 @@ fn batch_merges_multiple_edits_to_same_block_including_intermediate_overflow_int
 }
 
 #[test]
-fn batch_merges_multiple_edits_to_same_ochk_block_and_orders_distinct_blocks() {
+fn v2_header_block_merges_multiple_edits_to_same_ochk_block() {
     let widths = FormatWidths::EIGHT;
     let raw_widths = Widths::EIGHT;
     let ochk_rel = 1_024u64;
@@ -518,48 +499,34 @@ fn batch_merges_multiple_edits_to_same_ochk_block_and_orders_distinct_blocks() {
             .unwrap();
     assert_eq!(chunks.len(), 2);
 
-    let mut batch = InPlaceRewriteBatch::new();
-    batch
-        .edit_chunk(&chunks[1], widths, |block| {
-            block.records_mut().push_raw_record(
-                MessageType::ATTRIBUTE,
-                MessageFlags::NONE,
-                0,
-                &[2; 6],
-            )?;
-            Ok(())
-        })
+    let mut root_block = V2HeaderBlock::from_chunk(&chunks[0], widths).unwrap();
+    let mut replaced = OhRegion::empty(widths, root_block.prefix());
+    replaced
+        .push_raw_record(MessageType::DATATYPE, MessageFlags::NONE, 0, &[8; 8])
         .unwrap();
-    batch
-        .edit_chunk(&chunks[0], widths, |block| {
-            let mut replaced = OhRegion::empty(widths, block.prefix());
-            replaced.push_raw_record(MessageType::DATATYPE, MessageFlags::NONE, 0, &[8; 8])?;
-            block.replace_records(replaced)?;
-            Ok(())
-        })
+    root_block.replace_records(replaced).unwrap();
+
+    let mut cont_block = V2HeaderBlock::from_chunk(&chunks[1], widths).unwrap();
+    cont_block
+        .records_mut()
+        .push_raw_record(MessageType::ATTRIBUTE, MessageFlags::NONE, 0, &[2; 6])
         .unwrap();
-    batch
-        .edit_chunk(&chunks[1], widths, |block| {
-            block.records_mut().push_raw_record(
-                MessageType::ATTRIBUTE,
-                MessageFlags::NONE,
-                0,
-                &[3; 6],
-            )?;
-            Ok(())
-        })
+    cont_block
+        .records_mut()
+        .push_raw_record(MessageType::ATTRIBUTE, MessageFlags::NONE, 0, &[3; 6])
         .unwrap();
 
-    assert_eq!(batch.len(), 2);
-    let BatchInPlaceOutcome::Encoded(writes) = batch.encode_all().unwrap() else {
-        panic!("expected both blocks to encode in place");
+    let InPlaceOutcome::Encoded(root_write) = root_block.encode_in_place().unwrap() else {
+        panic!("expected root block to encode in place");
     };
-    assert_eq!(writes.len(), 2);
-    assert_eq!(writes[0].range(), chunks[0].span);
-    assert_eq!(writes[1].range(), chunks[1].span);
+    let InPlaceOutcome::Encoded(cont_write) = cont_block.encode_in_place().unwrap() else {
+        panic!("expected continuation block to encode in place");
+    };
+    assert_eq!(root_write.range(), chunks[0].span);
+    assert_eq!(cont_write.range(), chunks[1].span);
 
     let frame = ObjectHeaderChunkFrame::parse_continuation(
-        writes[1].bytes(),
+        cont_write.bytes(),
         MessageRecordLayout::CREATION_ORDER_UNTRACKED,
     )
     .unwrap();
@@ -825,64 +792,6 @@ fn continuation_timestamp_update_mismatched_records_and_overlapping_blocks_fail_
     let err = cont_block.replace_records(mismatched).unwrap_err();
     assert!(
         matches!(err, FormatError::Internal(ref msg) if msg == "replacement records do not match the object header block layout"),
-        "{err:?}"
-    );
-
-    let mut batch = InPlaceRewriteBatch::new();
-    batch.edit_chunk(&chunks[0], widths, |_| Ok(())).unwrap();
-    let err = batch
-        .edit_chunk(&chunks[0], FormatWidths::from_sizes(4, 4).unwrap(), |_| {
-            Ok(())
-        })
-        .unwrap_err();
-    assert!(
-        matches!(
-            err,
-            Error::Format(FormatError::Internal(ref msg))
-                if msg == "conflicting metadata for the same object header block"
-        ),
-        "{err:?}"
-    );
-
-    let (after_image, addresses, after_phys) =
-        build_header_image(0, 68, &root_bytes, &[(1_024, &ochk_bytes)]);
-    let after_chunks = object_header::read_oh_chunks(
-        &BytesSource::new(&after_image),
-        after_phys,
-        addresses,
-        widths,
-    )
-    .unwrap();
-    let err = batch
-        .edit_chunk(&after_chunks[0], widths, |_| Ok(()))
-        .unwrap_err();
-    assert!(
-        matches!(
-            err,
-            Error::Format(FormatError::Internal(ref msg))
-                if msg == "in-place object header blocks overlap"
-        ),
-        "{err:?}"
-    );
-
-    let (before_image, addresses, before_phys) =
-        build_header_image(0, 60, &root_bytes, &[(1_024, &ochk_bytes)]);
-    let before_chunks = object_header::read_oh_chunks(
-        &BytesSource::new(&before_image),
-        before_phys,
-        addresses,
-        widths,
-    )
-    .unwrap();
-    let err = batch
-        .edit_chunk(&before_chunks[0], widths, |_| Ok(()))
-        .unwrap_err();
-    assert!(
-        matches!(
-            err,
-            Error::Format(FormatError::Internal(ref msg))
-                if msg == "in-place object header blocks overlap"
-        ),
         "{err:?}"
     );
 }

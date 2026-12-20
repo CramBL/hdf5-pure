@@ -1066,6 +1066,10 @@ fn build_v2_object_header_verbatim(region: &OhRegion) -> Vec<u8> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::edit) enum TimestampUpdate {
     CurrentTime,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "exercised only by unit tests in this crate")
+    )]
     Preserve,
     #[cfg_attr(
         not(test),

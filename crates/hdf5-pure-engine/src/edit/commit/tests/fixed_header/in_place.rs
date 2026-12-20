@@ -17,9 +17,7 @@ use test_util::power_loss::{PowerLossConfig, PowerLossTrace};
 
 use super::support::{self, FixtureKind};
 use crate::edit::commit::fixed_header::FixedHeaderSwitches;
-use crate::edit::object_header::in_place::{
-    BatchInPlaceOutcome, InPlaceDecline, InPlaceRewriteBatch,
-};
+use crate::edit::object_header::in_place::{InPlaceDecline, InPlaceOutcome, V2HeaderBlock};
 use crate::edit::object_header::{self, TimestampUpdate};
 use crate::image::WriteBuffering;
 use crate::source::{BytesSource, MetadataCacheConfig, Source};
@@ -168,22 +166,19 @@ fn option_a_single_sector_chunk_zero_rewrite_updates_attribute_with_one_write_ze
     assert!(chunks[0].span.within_single_physical_sector());
     assert!(chunks[0].span.length() <= 512);
 
-    let mut batch = InPlaceRewriteBatch::new();
-    batch
-        .edit_chunk(&chunks[0], widths, |block| {
-            support::replace_compact_attribute(
-                block.records_mut(),
-                "tag",
-                &AttrValue::String("beta_2".into()),
-            );
-            block.apply_timestamp_update(TimestampUpdate::CurrentTime)?;
-            Ok(())
-        })
+    let mut block = V2HeaderBlock::from_chunk(&chunks[0], widths).unwrap();
+    support::replace_compact_attribute(
+        block.records_mut(),
+        "tag",
+        &AttrValue::String("beta_2".into()),
+    );
+    block
+        .apply_timestamp_update(TimestampUpdate::CurrentTime)
         .unwrap();
-    let BatchInPlaceOutcome::Encoded(writes) = batch.encode_all().unwrap() else {
+    let InPlaceOutcome::Encoded(write) = block.encode_in_place().unwrap() else {
         panic!("expected Option A encoding for single-sector dataset header");
     };
-    assert_eq!(writes.len(), 1);
+    let writes = vec![write];
 
     disk_log::start();
     engine
@@ -267,22 +262,17 @@ fn option_a_ochk_continuation_block_rewrite_updates_body_without_touching_chunk_
     assert_eq!(chunks[1].span.start(), body_addr);
     assert!(chunks[1].span.within_single_physical_sector());
 
-    let mut batch = InPlaceRewriteBatch::new();
-    batch
-        .edit_chunk(&chunks[1], widths, |block| {
-            support::replace_compact_attribute(
-                block.records_mut(),
-                "b",
-                &AttrValue::String("updated_ochk_value".into()),
-            );
-            Ok(())
-        })
-        .unwrap();
-    let BatchInPlaceOutcome::Encoded(writes) = batch.encode_all().unwrap() else {
+    let mut block = V2HeaderBlock::from_chunk(&chunks[1], widths).unwrap();
+    support::replace_compact_attribute(
+        block.records_mut(),
+        "b",
+        &AttrValue::String("updated_ochk_value".into()),
+    );
+    let InPlaceOutcome::Encoded(write) = block.encode_in_place().unwrap() else {
         panic!("expected Option A encoding for single-sector OCHK block");
     };
-    assert_eq!(writes.len(), 1);
-    assert_eq!(writes[0].range(), chunks[1].span);
+    assert_eq!(write.range(), chunks[1].span);
+    let writes = vec![write];
 
     disk_log::start();
     engine
@@ -360,23 +350,13 @@ fn option_a_multiple_edits_to_same_block_merge_into_one_write() {
     assert_eq!(chunks.len(), 1);
     assert!(chunks[0].span.within_single_physical_sector());
 
-    let mut batch = InPlaceRewriteBatch::new();
-    batch
-        .edit_chunk(&chunks[0], widths, |block| {
-            support::replace_compact_attribute(block.records_mut(), "a", &AttrValue::U32(10));
-            Ok(())
-        })
-        .unwrap();
-    batch
-        .edit_chunk(&chunks[0], widths, |block| {
-            support::replace_compact_attribute(block.records_mut(), "b", &AttrValue::U32(20));
-            Ok(())
-        })
-        .unwrap();
-    let BatchInPlaceOutcome::Encoded(writes) = batch.encode_all().unwrap() else {
+    let mut block = V2HeaderBlock::from_chunk(&chunks[0], widths).unwrap();
+    support::replace_compact_attribute(block.records_mut(), "a", &AttrValue::U32(10));
+    support::replace_compact_attribute(block.records_mut(), "b", &AttrValue::U32(20));
+    let InPlaceOutcome::Encoded(write) = block.encode_in_place().unwrap() else {
         panic!("merged edits should fit in single-sector block");
     };
-    assert_eq!(writes.len(), 1);
+    let writes = vec![write];
 
     disk_log::start();
     engine
@@ -430,23 +410,15 @@ fn declined_straddling_and_overflowing_blocks_leave_file_untouched() {
     let chunks = support::read_object_chunks(&engine, addr);
     assert!(chunks[0].span.within_single_physical_sector());
 
-    let mut batch = InPlaceRewriteBatch::new();
-    batch
-        .edit_chunk(&chunks[0], widths, |block| {
-            support::replace_compact_attribute(
-                block.records_mut(),
-                "tag",
-                &AttrValue::String("a_much_longer_value_that_exceeds_block_length".into()),
-            );
-            Ok(())
-        })
-        .unwrap();
+    let mut block = V2HeaderBlock::from_chunk(&chunks[0], widths).unwrap();
+    support::replace_compact_attribute(
+        block.records_mut(),
+        "tag",
+        &AttrValue::String("a_much_longer_value_that_exceeds_block_length".into()),
+    );
     assert_eq!(
-        batch.encode_all().unwrap(),
-        BatchInPlaceOutcome::Declined {
-            span: chunks[0].span,
-            reason: InPlaceDecline::ExceedsBlockLength,
-        }
+        block.encode_in_place().unwrap(),
+        InPlaceOutcome::Declined(InPlaceDecline::ExceedsBlockLength)
     );
     drop(engine);
     assert_eq!(fs::read(&overflow_path).unwrap(), before_overflow);
@@ -477,23 +449,15 @@ fn declined_straddling_and_overflowing_blocks_leave_file_untouched() {
         let chunks = support::read_object_chunks(&engine, addr);
         if !chunks[0].span.within_single_physical_sector() {
             let before_straddle = fs::read(&straddle_path).unwrap();
-            let mut batch = InPlaceRewriteBatch::new();
-            batch
-                .edit_chunk(&chunks[0], engine.context.widths(), |block| {
-                    support::replace_compact_attribute(
-                        block.records_mut(),
-                        "tag",
-                        &AttrValue::String("world".into()),
-                    );
-                    Ok(())
-                })
-                .unwrap();
+            let mut block = V2HeaderBlock::from_chunk(&chunks[0], engine.context.widths()).unwrap();
+            support::replace_compact_attribute(
+                block.records_mut(),
+                "tag",
+                &AttrValue::String("world".into()),
+            );
             assert_eq!(
-                batch.encode_all().unwrap(),
-                BatchInPlaceOutcome::Declined {
-                    span: chunks[0].span,
-                    reason: InPlaceDecline::StraddlesPhysicalSector,
-                }
+                block.encode_in_place().unwrap(),
+                InPlaceOutcome::Declined(InPlaceDecline::StraddlesPhysicalSector)
             );
             drop(engine);
             assert_eq!(fs::read(&straddle_path).unwrap(), before_straddle);
@@ -526,21 +490,19 @@ fn option_a_single_sector_chunk_zero_rewrite_survives_power_loss_without_tearing
     let chunks = support::read_object_chunks(&engine, addr);
     assert!(chunks[0].span.within_single_physical_sector());
 
-    let mut batch = InPlaceRewriteBatch::new();
-    batch
-        .edit_chunk(&chunks[0], widths, |block| {
-            support::replace_compact_attribute(
-                block.records_mut(),
-                "tag",
-                &AttrValue::String("gamma_02".into()),
-            );
-            block.apply_timestamp_update(TimestampUpdate::Touch(1_700_000_000))?;
-            Ok(())
-        })
+    let mut block = V2HeaderBlock::from_chunk(&chunks[0], widths).unwrap();
+    support::replace_compact_attribute(
+        block.records_mut(),
+        "tag",
+        &AttrValue::String("gamma_02".into()),
+    );
+    block
+        .apply_timestamp_update(TimestampUpdate::Touch(1_700_000_000))
         .unwrap();
-    let BatchInPlaceOutcome::Encoded(writes) = batch.encode_all().unwrap() else {
+    let InPlaceOutcome::Encoded(write) = block.encode_in_place().unwrap() else {
         panic!("expected Option A encoding");
     };
+    let writes = vec![write];
     let base_bytes = engine.image.disk_bytes().unwrap();
 
     disk_log::start();
@@ -623,20 +585,16 @@ fn option_a_ochk_continuation_block_rewrite_survives_power_loss_without_tearing(
     assert_eq!(chunks.len(), 2);
     assert!(chunks[1].span.within_single_physical_sector());
 
-    let mut batch = InPlaceRewriteBatch::new();
-    batch
-        .edit_chunk(&chunks[1], widths, |block| {
-            support::replace_compact_attribute(
-                block.records_mut(),
-                "b",
-                &AttrValue::String("new_val!".into()),
-            );
-            Ok(())
-        })
-        .unwrap();
-    let BatchInPlaceOutcome::Encoded(writes) = batch.encode_all().unwrap() else {
+    let mut block = V2HeaderBlock::from_chunk(&chunks[1], widths).unwrap();
+    support::replace_compact_attribute(
+        block.records_mut(),
+        "b",
+        &AttrValue::String("new_val!".into()),
+    );
+    let InPlaceOutcome::Encoded(write) = block.encode_in_place().unwrap() else {
         panic!("expected Option A encoding for OCHK block");
     };
+    let writes = vec![write];
     let base_bytes = engine.image.disk_bytes().unwrap();
 
     disk_log::start();
@@ -746,31 +704,25 @@ fn option_a_multi_block_commit_survives_power_loss_with_per_object_atomicity() {
     assert!(first_chunks[0].span.within_single_physical_sector());
     assert!(second_chunks[0].span.within_single_physical_sector());
 
-    let mut batch = InPlaceRewriteBatch::new();
-    batch
-        .edit_chunk(&first_chunks[0], widths, |block| {
-            support::replace_compact_attribute(
-                block.records_mut(),
-                "tag",
-                &AttrValue::String("new1".into()),
-            );
-            Ok(())
-        })
-        .unwrap();
-    batch
-        .edit_chunk(&second_chunks[0], widths, |block| {
-            support::replace_compact_attribute(
-                block.records_mut(),
-                "tag",
-                &AttrValue::String("new2".into()),
-            );
-            Ok(())
-        })
-        .unwrap();
-    let BatchInPlaceOutcome::Encoded(writes) = batch.encode_all().unwrap() else {
-        panic!("expected Option A encoding for both datasets");
+    let mut first_block = V2HeaderBlock::from_chunk(&first_chunks[0], widths).unwrap();
+    support::replace_compact_attribute(
+        first_block.records_mut(),
+        "tag",
+        &AttrValue::String("new1".into()),
+    );
+    let InPlaceOutcome::Encoded(first_write) = first_block.encode_in_place().unwrap() else {
+        panic!("expected Option A encoding for first dataset");
     };
-    assert_eq!(writes.len(), 2);
+    let mut second_block = V2HeaderBlock::from_chunk(&second_chunks[0], widths).unwrap();
+    support::replace_compact_attribute(
+        second_block.records_mut(),
+        "tag",
+        &AttrValue::String("new2".into()),
+    );
+    let InPlaceOutcome::Encoded(second_write) = second_block.encode_in_place().unwrap() else {
+        panic!("expected Option A encoding for second dataset");
+    };
+    let writes = vec![first_write, second_write];
     let base_bytes = engine.image.disk_bytes().unwrap();
 
     disk_log::start();
