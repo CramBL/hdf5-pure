@@ -48,6 +48,7 @@ pub mod native_complex;
 pub mod object_header;
 pub mod opaque;
 pub mod paged_index;
+pub mod power_loss;
 pub mod process;
 pub mod publication;
 pub mod publication_order;

@@ -4,7 +4,8 @@
 //! [`Recording::operations`] models interruption between completed writes and resizes, including
 //! bytes written before an error. [`Recording::events`] also records synchronization requests and
 //! their reported outcomes for ordering assertions. These observations describe I/O calls, without
-//! modeling physical power loss or torn metadata writes.
+//! modeling physical power loss or torn metadata writes. [`crate::power_loss`] builds
+//! epoch-reordered and 512-byte torn-write replay states from a [`Recording`].
 
 use std::cell::RefCell;
 use std::fs::File;
