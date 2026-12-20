@@ -84,6 +84,7 @@ mod fixed_ascii;
 mod fixed_byte_arrays;
 mod fixed_element_append;
 mod fixed_header_attributes;
+mod fixed_header_dataset_appends;
 mod fixed_header_dataset_overwrites;
 mod fixed_string;
 mod fractal_heap_dense_links;
