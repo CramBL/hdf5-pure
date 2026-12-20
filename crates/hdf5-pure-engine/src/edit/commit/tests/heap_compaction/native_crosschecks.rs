@@ -162,12 +162,8 @@ fn native_page_heap_candidates_survive_publication_recovery() {
 
 fn stage(file: &File) {
     file.root().remove_attr("first").unwrap();
-    file.root().delete("numbers").unwrap();
-    file.root()
-        .create_dataset("numbers", |builder| {
-            builder.with_data::<i32>(&[23]);
-        })
-        .unwrap();
+    file.dataset("numbers").unwrap().write(&[23_i32]).unwrap();
+    file.copy("numbers", "legacy_copy").unwrap();
 }
 
 fn assert_values(file: &File, has_followup: bool) {

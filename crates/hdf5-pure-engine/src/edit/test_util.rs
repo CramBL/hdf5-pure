@@ -656,11 +656,10 @@ pub(in crate::edit) fn assert_hard_link_undo(path: &Path, buffering: WriteBuffer
         })
         .unwrap();
     }
-    s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_data::<i32>(&[42]);
-        db
-    })
+    s.copy(
+        &ObjectPathBuf::parse("/aa"),
+        &ObjectPathBuf::parse("/extra"),
+    )
     .unwrap();
     test_util::disk_log::start();
     let error = s.commit().unwrap_err();

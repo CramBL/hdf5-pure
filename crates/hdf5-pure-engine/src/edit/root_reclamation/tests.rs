@@ -141,8 +141,10 @@ fn ordinary_root_relocation_remains_available(#[case] threshold: u64, #[case] va
     );
     builder.set_attr("generation", AttrValue::I64(-1));
     builder.create_dataset("keep").with_data::<i32>(&[1]);
-    let marker = builder.create_group("marker").finish();
-    builder.add_group(marker);
+    let mut marker = builder.create_group("marker");
+    let child = marker.create_group("child").finish();
+    marker.add_group(child);
+    builder.add_group(marker.finish());
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let old_root = file.superblock().root_group_address();
@@ -170,8 +172,10 @@ fn root_reclamation_skips_reference_bearing_files() {
     builder.set_attr("generation", AttrValue::I64(-1));
     builder.create_dataset("keep").with_data::<i32>(&[1]);
     builder.create_dataset("refs").with_path_references(&[""]);
-    let marker = builder.create_group("marker").finish();
-    builder.add_group(marker);
+    let mut marker = builder.create_group("marker");
+    let child = marker.create_group("child").finish();
+    marker.add_group(child);
+    builder.add_group(marker.finish());
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let old_root = file.superblock().root_group_address();
@@ -218,8 +222,10 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
     );
     builder.set_attr("generation", AttrValue::I64(-1));
     builder.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
-    let marker = builder.create_group("marker").finish();
-    builder.add_group(marker);
+    let mut marker = builder.create_group("marker");
+    let child = marker.create_group("child").finish();
+    marker.add_group(child);
+    builder.add_group(marker.finish());
     if references {
         builder
             .create_dataset("refs")
@@ -341,8 +347,10 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     builder.set_attr("generation", AttrValue::I64(-1));
     builder.create_dataset("hole").with_data::<u8>(&[9; 8_192]);
     builder.create_dataset("keep").with_data::<u8>(&[7; 8_192]);
-    let marker = builder.create_group("marker").finish();
-    builder.add_group(marker);
+    let mut marker = builder.create_group("marker");
+    let child = marker.create_group("child").finish();
+    marker.add_group(child);
+    builder.add_group(marker.finish());
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     file.root().delete("hole").unwrap();

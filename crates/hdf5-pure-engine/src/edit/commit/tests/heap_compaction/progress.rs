@@ -86,12 +86,8 @@ fn public_heap_later_failure_allows_fresh_heap_reclamation_in_the_same_editor() 
             builder.with_raw_data(datatype, replacement.clone(), 3);
         })
         .unwrap();
-    file.root().delete("numbers").unwrap();
-    file.root()
-        .create_dataset("numbers", |builder| {
-            builder.with_data::<i32>(&[29]);
-        })
-        .unwrap();
+    file.dataset("numbers").unwrap().write(&[29_i32]).unwrap();
+    file.copy("numbers", "legacy_copy_2").unwrap();
     assert!(file.has_staged_edits());
     disk_log::start();
     file.commit().unwrap();

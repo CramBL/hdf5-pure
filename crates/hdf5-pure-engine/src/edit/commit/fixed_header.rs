@@ -50,20 +50,8 @@ impl LiveWrite {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::edit) enum SwitchStage {
     ObjectAndLink,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "constructed by unit tests in this crate")
-    )]
     ReferenceCountDecrement,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "constructed by unit tests in this crate")
-    )]
     ReferenceCountIncrement,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "constructed by unit tests in this crate")
-    )]
     Unlink,
 }
 

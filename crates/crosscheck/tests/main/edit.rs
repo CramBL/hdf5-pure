@@ -526,6 +526,7 @@ fn free_space_reuse_and_truncation_stay_c_readable() {
                 b.with_data::<f64>(&vec![9.0; 2048]);
             })
             .unwrap();
+        session.root().delete("doomed").unwrap();
         session.commit().unwrap();
         let size_with_bulk = std::fs::metadata(&path).unwrap().len();
         assert!(size_with_bulk > size_start);
@@ -1963,6 +1964,7 @@ fn editing_a_hard_linked_group_is_refused() {
             b.with_data::<i32>(&[9]);
         })
         .unwrap();
+    session.copy("g/inner", "legacy_copy").unwrap();
     let refused = session.commit().unwrap_err();
     assertion::edit_unsupported(
         refused,
@@ -2008,6 +2010,7 @@ fn editing_below_a_hard_linked_group_is_refused() {
             b.with_data::<i32>(&[1]);
         })
         .unwrap();
+    session.copy("g/child", "legacy_copy").unwrap();
     assertion::edit_unsupported(
         session.commit().unwrap_err(),
         "editing a group relocates its object header; only supported when it has a single hard link",
@@ -2141,6 +2144,7 @@ fn editing_a_group_is_refused_when_the_links_cannot_be_walked() {
             b.with_data::<i32>(&[9]);
         })
         .unwrap();
+    session.copy("g/inner", "legacy_copy").unwrap();
     assertion::edit_unsupported(
         session.commit().unwrap_err(),
         "editing a group relocates its object header, and this file's links could not be walked to establish that nothing else names it",

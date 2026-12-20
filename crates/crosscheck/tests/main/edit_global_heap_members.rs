@@ -58,7 +58,7 @@ fn native_attribute_removal_compacts_the_shared_parent(#[case] tail: Tail) {
     ] {
         assert_eq!(attrs[name], AttrValue::VarLenAsciiString(value.into()));
     }
-    pure.root().create_group("legacy_trigger").unwrap();
+    pure.copy("data", "legacy_trigger").unwrap();
     pure.root().remove_attr("first").unwrap();
     pure.root().remove_attr("second").unwrap();
     pure.commit().unwrap();
@@ -174,7 +174,7 @@ fn native_readers_resolve_sparse_members_after_compaction() {
     );
     data.remove_attr("first").unwrap();
     data.remove_attr("second").unwrap();
-    pure.root().create_group("legacy_trigger").unwrap();
+    pure.root().delete("legacy_marker").unwrap();
     pure.commit().unwrap();
     assert!(!pure.has_staged_edits());
     parent.assert_protected(&pure);
@@ -261,6 +261,8 @@ fn write_sparse_source(path: &Path, objects: &[Object<'_>; 4]) {
     let references = [reference(objects[1]), reference(objects[3])].concat();
     let records = Form::ContiguousDataset.messages(&mut fixture, &datatype, &references);
     fixture.object("keep", records);
+    let marker = Form::CompactDataset.messages(&mut fixture, &Datatype::u8(), &[0]);
+    fixture.object("legacy_marker", marker);
     fixture.write(path);
 }
 
@@ -293,7 +295,7 @@ fn native_compaction_preserves_members_without_an_in_file_reference(
             .with_page_buffer_size(buffer_size),
     )
     .unwrap();
-    pure.root().create_group("legacy_trigger").unwrap();
+    pure.copy("data", "legacy_trigger").unwrap();
     pure.root().remove_attr("first").unwrap();
     pure.commit().unwrap();
     parent.assert_protected(&pure);
@@ -342,7 +344,7 @@ fn distinct_heap_members_remain_reclaimable_after_partial_edit_and_reopen(
     .unwrap();
     let open = || File::open_rw(&path).unwrap();
     let pure = open();
-    pure.root().create_group("legacy_trigger").unwrap();
+    pure.copy("data", "legacy_trigger").unwrap();
     match replacement {
         Some(value) => pure
             .root()

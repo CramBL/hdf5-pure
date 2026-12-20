@@ -78,6 +78,7 @@ fn final_typed_manager_sections_survive_commit_finalization_and_reopen(
             .stage_created_dataset(&ObjectPathBuf::parse(&format!("added{index}")), dataset)
             .unwrap();
         engine.commit().unwrap();
+        engine.finalize_persist().unwrap();
         let expected = typed_sections(&engine);
         assert_manager_allocations_owned(&engine);
         engine.force_sync().unwrap();
@@ -198,7 +199,10 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
     drop(engine);
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("legacy_trigger"))
+        .copy(
+            &ObjectPathBuf::parse("keep"),
+            &ObjectPathBuf::parse("legacy_trigger"),
+        )
         .unwrap();
     engine
         .set_group_attr(

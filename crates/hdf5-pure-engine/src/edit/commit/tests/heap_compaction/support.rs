@@ -244,12 +244,8 @@ pub(super) fn stage(file: &File) {
         .unwrap()
         .set_attr("a", AttrValue::I64(9))
         .unwrap();
-    file.root().delete("numbers").unwrap();
-    file.root()
-        .create_dataset("numbers", |builder| {
-            builder.with_data::<i32>(&[23]);
-        })
-        .unwrap();
+    file.dataset("numbers").unwrap().write(&[23_i32]).unwrap();
+    file.copy("numbers", "legacy_copy").unwrap();
 }
 
 pub(super) fn assert_published_values(file: &File) {

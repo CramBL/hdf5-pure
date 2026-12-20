@@ -13,10 +13,6 @@ use hdf5_pure_format::__private::write::HeaderMessage;
 use super::{OhChunk, OhRegion};
 use crate::error::FormatError;
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "called by unit tests in this crate")
-)]
 pub(in crate::edit) fn reference_count_in_chunks(
     chunks: &[OhChunk],
 ) -> Result<u32, HeaderCountError> {
@@ -44,10 +40,6 @@ pub(in crate::edit) fn reference_count_in_chunks(
 }
 
 impl OhRegion {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by unit tests in this crate")
-    )]
     pub(in crate::edit) fn reference_count(&self) -> Result<u32, HeaderCountError> {
         scan_reference_count(self).map(|(message, _)| message.count())
     }
@@ -137,10 +129,6 @@ impl HeaderCount<'_> {
         Ok(())
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by unit tests in this crate")
-    )]
     pub(in crate::edit) fn set_omitting_one(
         self,
         count: NonZeroU32,
@@ -152,10 +140,6 @@ impl HeaderCount<'_> {
         }
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by unit tests in this crate")
-    )]
     pub(in crate::edit) fn remove(self) -> Result<(), HeaderCountError> {
         let Self { region, place, .. } = self;
         if let CountPlace::Record {

@@ -98,6 +98,13 @@ pub(super) fn dataset_header_address(path: &Path, name: &str) -> PhysicalAddress
     PhysicalAddress::new(addr)
 }
 
+pub(super) fn group_header_address(path: &Path, name: &str) -> PhysicalAddress {
+    let file = File::open(path).unwrap();
+    let addr = file.group(name).unwrap().header_address().unwrap();
+    drop(file);
+    PhysicalAddress::new(addr)
+}
+
 pub(super) fn read_object_chunks(engine: &WriteEngine, addr: PhysicalAddress) -> Vec<OhChunk> {
     object_header::read_oh_chunks(
         &engine.image(),

@@ -200,7 +200,10 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
         .stage_dataset_write(&ObjectPathBuf::parse("fixed"), fixed)
         .unwrap();
     engine
-        .create_group(&ObjectPathBuf::parse("legacy_trigger"))
+        .copy(
+            &ObjectPathBuf::parse("fixed"),
+            &ObjectPathBuf::parse("legacy_trigger"),
+        )
         .unwrap();
     let error = engine.commit().unwrap_err();
     if published {
@@ -418,6 +421,9 @@ fn context_tracks_root_publication_and_ordered_append(
     added.with_data::<u8>(&[9]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("added"), added)
+        .unwrap();
+    engine
+        .copy(&ObjectPathBuf::parse("d"), &ObjectPathBuf::parse("d_copy"))
         .unwrap();
     engine.commit().unwrap();
     let root = engine.context.superblock().root_group_address();
@@ -754,6 +760,11 @@ fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
         db.with_data::<i32>(&[42]);
         db
     })
+    .unwrap();
+    s.copy(
+        &ObjectPathBuf::parse("/nums"),
+        &ObjectPathBuf::parse("/nums_copy"),
+    )
     .unwrap();
     assert_device_write_failure(s.commit().unwrap_err());
     assert!(
@@ -1449,23 +1460,37 @@ fn a_barrier_orders_the_publish_point_last_under_every_policy() {
         db.with_data::<f64>(&[2.5f64; 64]).with_shape(&[64]);
         s.stage_created_dataset(&ObjectPathBuf::parse("/added"), db)
             .unwrap();
+        let root_span = s
+            .oh_chunk_spans(
+                s.context
+                    .address_map()
+                    .to_physical(s.context.superblock().root_group_address())
+                    .unwrap(),
+            )
+            .unwrap()[0];
+        let root_start = root_span.start().get();
+        let root_end = root_span.end().get();
         disk_log::start_write_ranges(0);
         s.commit().unwrap();
 
         let order = disk_log::take_write_ranges();
+        let signature = s.context.signature().get();
         let superblock = order
             .iter()
-            .position(|&(at, _)| at == s.context.signature().get())
+            .position(|&(at, _)| at == signature)
             .unwrap_or_else(|| panic!("{policy:?}: the commit never wrote the superblock"));
+        let root_publish = order
+            .iter()
+            .rposition(|&(at, len)| at < root_end && at + len > root_start)
+            .unwrap_or_else(|| panic!("{policy:?}: the commit never switched the root header"));
         let content = order
             .iter()
-            .rposition(|&(at, _)| at != s.context.signature().get())
-            .unwrap_or_else(|| panic!("{policy:?}: the commit wrote nothing but a superblock"));
+            .rposition(|&(at, len)| at != signature && !(at < root_end && at + len > root_start))
+            .unwrap_or_else(|| panic!("{policy:?}: the commit wrote no new content"));
         assert!(
-            superblock > content,
-            "{policy:?}: the superblock was issued at position {superblock} of \
-             {order:?}, ahead of content at {content} — a failure in that window \
-             leaves a root pointing at bytes that are not in the file"
+            superblock > content && root_publish > superblock,
+            "{policy:?}: publish writes were not ordered after content (content={content}, \
+             superblock={superblock}, root_publish={root_publish}): {order:?}"
         );
         disk_log::start_write_ranges(0);
         s.append_inplace_i32("t0", &[7; 64]).unwrap();
@@ -1934,6 +1959,11 @@ fn a_commit_whose_publish_write_fails_rolls_nothing_back() {
         db
     })
     .unwrap();
+    s.copy(
+        &ObjectPathBuf::parse("/nums"),
+        &ObjectPathBuf::parse("/nums_copy"),
+    )
+    .unwrap();
     assert_device_write_failure(s.commit().unwrap_err());
     drop(s);
 
@@ -2128,6 +2158,11 @@ fn a_rollback_orders_the_values_it_puts_back(
         db
     })
     .unwrap();
+    s.copy(
+        &ObjectPathBuf::parse("/nums"),
+        &ObjectPathBuf::parse("/nums_copy"),
+    )
+    .unwrap();
     let before = syncs.load(Ordering::Relaxed);
     common::assert_unsupported(
         s.commit().unwrap_err(),
@@ -2180,7 +2215,7 @@ fn gather_workload(session: &mut WriteEngine) -> (usize, usize) {
                 .unwrap();
         }
     }
-    for t in 0..4 {
+    for t in 0..8 {
         let mut db = crate::type_builders::DatasetBuilder::new(&std::format!("n{t}"));
         db.with_data::<f64>(&[2.5f64; 32]).with_shape(&[32]);
         session

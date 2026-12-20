@@ -4725,6 +4725,7 @@ fn a_reference_address_to_a_group_this_commit_rewrites_is_refused() {
                 b.with_data::<i32>(&[9]);
             })
             .unwrap();
+        session.copy("g/inner", "legacy_copy").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             err,
@@ -4798,6 +4799,7 @@ fn a_reference_address_to_a_relocated_dataset_is_refused() {
             .unwrap()
             .set_attr("tag", AttrValue::I32(1))
             .unwrap();
+        session.copy("d", "legacy_copy").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             err,
@@ -4821,6 +4823,7 @@ fn a_reference_address_to_a_relocated_dataset_is_refused() {
             .unwrap()
             .set_attr("tag", AttrValue::I32(1))
             .unwrap();
+        session.copy("d", "legacy_copy").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             err,
@@ -4991,6 +4994,7 @@ fn a_reference_address_to_a_dataset_a_write_relocates_is_refused(#[case] relocat
             })
             .unwrap();
         relocate(&session);
+        session.copy("d", "legacy_copy").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             err,

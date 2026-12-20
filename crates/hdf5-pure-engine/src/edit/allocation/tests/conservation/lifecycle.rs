@@ -481,8 +481,13 @@ fn open(path: &Path, policy: SyncPolicy) -> File {
 }
 
 fn assert_io(error: Error, synchronization: bool) {
-    let Error::Io(error) = error else {
-        panic!("expected injected I/O, got {error:?}")
+    let error = match error {
+        Error::Io(error) => error,
+        Error::CommitInterrupted { source } => match *source {
+            Error::Io(error) => error,
+            other => panic!("expected injected I/O inside CommitInterrupted, got {other:?}"),
+        },
+        other => panic!("expected injected I/O, got {other:?}"),
     };
     assert_eq!(error.kind(), ErrorKind::Other);
     assert_eq!(
@@ -627,6 +632,7 @@ fn terminal_failure(operation: Terminal, policy: SyncPolicy, fault: Fault, clean
     let hole = super::pure_fixture(&path, false, false, true);
     let fixture = fs::read(&path).unwrap();
     let file = open(&path, policy);
+    let root_addr = file.root().header_address().unwrap();
     let retired = prepare_terminal(&file, cleanup);
     let mut workload = Workload::record_elements(
         || file.disk_bytes().unwrap(),
@@ -666,11 +672,25 @@ fn terminal_failure(operation: Terminal, policy: SyncPolicy, fault: Fault, clean
         workload.history.push((0, retired));
     }
     workload.replay(&directory.path().join("prefix.h5"), &hole, |_, _, _| {});
-    let ownership = workload
-        .events
-        .iter()
-        .position(|event| matches!(event, IoEvent::Write { offset: 0, .. }))
-        .unwrap();
+    let ownership = if cleanup {
+        workload
+            .events
+            .iter()
+            .position(|event| matches!(event, IoEvent::Write { offset: 0, .. }))
+            .unwrap()
+    } else {
+        workload
+            .events
+            .iter()
+            .position(|event| {
+                matches!(
+                    event,
+                    IoEvent::Write { offset, .. }
+                        if *offset >= root_addr && *offset < root_addr + 512
+                )
+            })
+            .unwrap()
+    };
     let content = workload
         .events
         .iter()

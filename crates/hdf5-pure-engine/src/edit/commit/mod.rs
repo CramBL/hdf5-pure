@@ -214,7 +214,7 @@ impl WriteEngine {
             match self.plan_fixed_header_edits() {
                 Ok(FixedEditRouting::FixedHeader(plan)) => {
                     let staged = core::mem::take(&mut self.staged);
-                    return self.commit_fixed_header_edits(plan, staged);
+                    return self.commit_fixed_header_edits(*plan, staged);
                 }
                 Ok(FixedEditRouting::FallbackToLegacy) => {}
                 Err(error) => {

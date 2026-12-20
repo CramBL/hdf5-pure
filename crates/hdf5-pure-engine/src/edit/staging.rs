@@ -325,6 +325,12 @@ impl WriteEngine {
     }
 }
 
+pub(super) struct StagedFixedPayloads {
+    pub(super) datasets: Vec<(ObjectPathBuf, FlatDataset)>,
+    pub(super) writes: Vec<(ObjectPathBuf, ValueOverwrite)>,
+    pub(super) appends: Vec<AppendBuilder>,
+}
+
 /// A staged operation with its target path and shared dataset sequence number.
 pub(super) struct StagedEntry<T> {
     pub(super) path: ObjectPathBuf,
@@ -396,19 +402,21 @@ impl StagedEdits {
         )
     }
 
-    pub(super) fn into_dataset_payloads(
-        self,
-    ) -> (Vec<(ObjectPathBuf, ValueOverwrite)>, Vec<AppendBuilder>) {
+    pub(super) fn into_fixed_header_payloads(self) -> StagedFixedPayloads {
         let Self {
-            writes, appends, ..
+            datasets,
+            writes,
+            appends,
+            ..
         } = self;
-        (
-            writes
+        StagedFixedPayloads {
+            datasets,
+            writes: writes
                 .into_iter()
                 .map(|entry| (entry.path, entry.op))
                 .collect(),
-            appends.into_iter().map(|entry| entry.op).collect(),
-        )
+            appends: appends.into_iter().map(|entry| entry.op).collect(),
+        }
     }
 
     /// Returns prepared dataset creations with their parent paths, in staging order.
@@ -523,15 +531,21 @@ impl StagedEdits {
             dataset_at: _,
             group_at: _,
         } = self;
-        datasets.is_empty()
-            && groups.is_empty()
-            && deletes.is_empty()
-            && copies.is_empty()
-            && cross_copies.is_empty()
-            && (!group_attrs.is_empty()
-                || !dataset_attrs.is_empty()
-                || !writes.is_empty()
-                || !appends.is_empty())
+        if !copies.is_empty() || !cross_copies.is_empty() {
+            return false;
+        }
+        if !deletes
+            .iter()
+            .all(|path| self.has_group_at(path) || self.dataset_at(path).is_some())
+        {
+            return false;
+        }
+        !datasets.is_empty()
+            || !groups.is_empty()
+            || !group_attrs.is_empty()
+            || !dataset_attrs.is_empty()
+            || !writes.is_empty()
+            || !appends.is_empty()
     }
 
     /// Stages a prepared dataset creation and indexes its full path.

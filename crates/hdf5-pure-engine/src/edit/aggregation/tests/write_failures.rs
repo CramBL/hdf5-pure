@@ -101,6 +101,7 @@ fn failed_publish_keeps_consumed_aggregate_space(
     let path = directory.path().join("publish.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
+    builder.create_dataset("keep").with_data::<i32>(&[1]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_torn_writes(&path, 0..48).unwrap();
     let original = engine.aggregation;
@@ -108,6 +109,12 @@ fn failed_publish_keeps_consumed_aggregate_space(
     dataset.with_data::<i32>(&[13; 16]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("/values"), dataset)
+        .unwrap();
+    engine
+        .copy(
+            &ObjectPathBuf::parse("/keep"),
+            &ObjectPathBuf::parse("/legacy_copy"),
+        )
         .unwrap();
     let error = engine.commit().unwrap_err();
     let Error::Io(error) = error else {
@@ -160,6 +167,12 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("/values"), dataset)
         .unwrap();
+    engine
+        .copy(
+            &ObjectPathBuf::parse("/keep"),
+            &ObjectPathBuf::parse("/legacy_copy"),
+        )
+        .unwrap();
     let error = engine.commit().unwrap_err();
     let Error::Io(error) = error else {
         panic!("expected transient publication failure, got {error:?}");
@@ -174,7 +187,7 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     )
     .unwrap();
     let expected = if applied {
-        vec!["keep", "values"]
+        vec!["keep", "legacy_copy", "values"]
     } else {
         vec!["keep"]
     };

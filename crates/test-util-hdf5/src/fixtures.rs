@@ -118,6 +118,12 @@ pub fn move_reference_target_and_churn(path: &Path, count: i32) {
             builder.with_data::<i32>(&[9]);
         })
         .unwrap();
+    if matches!(
+        session.superblock().version(),
+        hdf5_pure_core::SuperblockVersion::Two | hdf5_pure_core::SuperblockVersion::Three
+    ) {
+        session.copy("g/inner", "legacy_copy").unwrap();
+    }
     session.commit().unwrap();
     drop(session);
     churn_commits(path, count);

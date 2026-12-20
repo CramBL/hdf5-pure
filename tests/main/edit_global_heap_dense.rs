@@ -73,7 +73,7 @@ fn edit_dense_owner(owner: Owner, removal: Removal, accounting: Accounting) {
                 ]))
             );
             file.root().remove_attr("a").unwrap();
-            file.root().create_group("legacy_trigger").unwrap();
+            file.root().delete("legacy_marker").unwrap();
         }
     }
     file.commit().unwrap();
@@ -254,7 +254,16 @@ impl DenseOwner {
                 ));
             }
             Removal::Attribute => {
-                root.extend(Form::CompactAttribute.messages(&mut builder, &datatype, &reference))
+                root.extend(Form::CompactAttribute.messages(&mut builder, &datatype, &reference));
+                let marker = image.append(
+                    &v2::Header::new()
+                        .messages(test_util::group_info::compact_messages(&[]))
+                        .build(),
+                );
+                root.push(global_heap_fixture::hard_link(
+                    "legacy_marker",
+                    u64::try_from(marker).unwrap(),
+                ));
             }
         }
         let root = image.append(

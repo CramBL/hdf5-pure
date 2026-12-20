@@ -1103,7 +1103,7 @@ fn dataset_overwrite_falls_back_to_legacy_for_mixed_commits_and_undersized_heade
             b.with_data::<i32>(&[8, 7, 6, 5, 4, 3, 2, 1]);
         })
         .unwrap();
-    file.root().create_group("added").unwrap();
+    file.copy("data", "copied").unwrap();
     file.commit().unwrap();
     file.close().unwrap();
 
@@ -1113,7 +1113,10 @@ fn dataset_overwrite_falls_back_to_legacy_for_mixed_commits_and_undersized_heade
         reopened.dataset("data").unwrap().read::<i32>().unwrap(),
         vec![8, 7, 6, 5, 4, 3, 2, 1]
     );
-    assert_eq!(reopened.root().groups().unwrap(), vec!["added"]);
+    assert_eq!(
+        reopened.dataset("copied").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3, 4, 5, 6, 7, 8]
+    );
     drop(reopened);
 
     let undersized_path = dir.path().join("undersized_group_with_dataset.h5");
@@ -1153,6 +1156,8 @@ fn dataset_overwrite_falls_back_to_legacy_for_mixed_commits_and_undersized_heade
         .unwrap()
         .superblock()
         .root_group_address();
+    let old_group_addr = support::group_header_address(&undersized_path, "g");
+    let old_dataset_addr = support::dataset_header_address(&undersized_path, "d");
     let file = File::open_rw(&undersized_path).unwrap();
     file.group("g")
         .unwrap()
@@ -1175,7 +1180,16 @@ fn dataset_overwrite_falls_back_to_legacy_for_mixed_commits_and_undersized_heade
         reopened.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![4, 5, 6]
     );
-    assert_ne!(reopened.superblock().root_group_address(), old_root);
+    assert_eq!(reopened.superblock().root_group_address(), old_root);
+    drop(reopened);
+    assert_ne!(
+        support::group_header_address(&undersized_path, "g"),
+        old_group_addr
+    );
+    assert_eq!(
+        support::dataset_header_address(&undersized_path, "d"),
+        old_dataset_addr
+    );
 }
 
 #[test]

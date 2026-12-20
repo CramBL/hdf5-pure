@@ -229,6 +229,12 @@ fn stage(engine: &mut WriteEngine) {
     engine
         .stage_dataset_write(&ObjectPathBuf::parse("spacer1"), update)
         .unwrap();
+    engine
+        .copy(
+            &ObjectPathBuf::parse("spacer1"),
+            &ObjectPathBuf::parse("legacy_copy"),
+        )
+        .unwrap();
 }
 
 /// Opens an unbuffered test engine with [`SyncPolicy::Always`].

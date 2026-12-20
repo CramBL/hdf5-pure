@@ -197,6 +197,12 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
     engine
         .create_group(&ObjectPathBuf::parse("published"))
         .unwrap();
+    engine
+        .copy(
+            &ObjectPathBuf::parse("values"),
+            &ObjectPathBuf::parse("legacy_copy"),
+        )
+        .unwrap();
     let mut anchor = DatasetBuilder::new("");
     anchor.with_data::<u8>(&vec![53; 1 << 17]);
     engine

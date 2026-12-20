@@ -226,15 +226,50 @@ impl WriteEngine {
     /// Returns [`Error::Format`] if chunk encoding, dataset-header encoding, or allocation geometry
     /// is invalid. Returns [`Error::Io`] if writing the dataset or allocation padding fails.
     pub(super) fn write_dataset(&mut self, fd: &mut FlatDataset) -> Result<ObjectId, Error> {
+        let (oh, _) = self.build_dataset_header(fd)?;
+        self.place_object_header(&oh)
+    }
+
+    pub(super) fn write_dataset_in_sector(
+        &mut self,
+        fd: &mut FlatDataset,
+        path: &ObjectPathBuf,
+    ) -> Result<ObjectId, Error> {
+        let (oh, placed_vl_heaps) = self.build_dataset_header(fd)?;
+        let oh = super::object_header::pad_v2_header_to_anchor_min(oh, self.context.widths())?;
+        let id = self.place_sector_aligned_object_header(&oh)?;
+        if !placed_vl_heaps.is_empty() {
+            self.vl_overwrite_heaps
+                .insert(path.clone(), placed_vl_heaps);
+        }
+        Ok(id)
+    }
+
+    fn build_dataset_header(
+        &mut self,
+        fd: &mut FlatDataset,
+    ) -> Result<(Vec<u8>, Vec<FileRange>), Error> {
         let base = self.context.address_map();
-        let oh = if fd.chunk_options.is_chunked() || fd.maxshape.is_some() {
-            self.build_chunked_dataset(fd)?
+        if fd.chunk_options.is_chunked() || fd.maxshape.is_some() {
+            Ok((self.build_chunked_dataset(fd)?, Vec::new()))
         } else {
+            let mut placed_vl_heaps = Vec::new();
             if let Some(collections) = fd.storage.staged_vl_collections() {
                 let addrs = if collections.is_empty() {
                     Vec::new()
                 } else {
-                    self.place_vl_collections(collections)?
+                    let placed_addrs = self.place_vl_collections(collections)?;
+                    placed_vl_heaps = placed_addrs
+                        .iter()
+                        .zip(collections)
+                        .map(|(&addr, collection)| {
+                            FileRange::new(
+                                base.to_physical(RelativeAddress::new(addr))?,
+                                collection.len() as u64,
+                            )
+                        })
+                        .collect::<Result<Vec<_>, FormatError>>()?;
+                    placed_addrs
                 };
                 fd.storage
                     .resolve_vl_references(self.context.widths().offsets, &addrs)?;
@@ -247,7 +282,7 @@ impl WriteEngine {
                 ))?
             };
             let attr_info = self.place_dense_attrs_if_needed(fd)?;
-            file_writer::build_dataset_oh(
+            let oh = file_writer::build_dataset_oh(
                 &fd.dt,
                 &DatatypeLocation::Inline,
                 &fd.ds,
@@ -260,9 +295,9 @@ impl WriteEngine {
                 self.libver(),
                 file_writer::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
                     .with_widths(self.context.widths()),
-            )?
-        };
-        self.place_object_header(&oh)
+            )?;
+            Ok((oh, placed_vl_heaps))
+        }
     }
 
     /// Plans replacement values against the committed dataset's storage.

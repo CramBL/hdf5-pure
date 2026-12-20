@@ -2416,6 +2416,11 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
         let file = open();
         file.root().delete("marker").unwrap();
         file.root().create_group("marker").unwrap();
+        if file.dataset("legacy_copy").is_ok() {
+            file.root().delete("legacy_copy").unwrap();
+        } else {
+            file.copy("keep0", "legacy_copy").unwrap();
+        }
         file.root()
             .set_attr("n", AttrValue::I64(generation))
             .unwrap();
@@ -5151,6 +5156,8 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
             settings
         });
         b.create_dataset("keep").with_data::<i32>(&[1, 2, 3, 4]);
+        let legacy = b.create_group("legacy_marker");
+        b.add_group(legacy.finish());
         b.write(&path).unwrap();
 
         let peak = {
@@ -5167,6 +5174,7 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
                     }
                 })
                 .unwrap();
+            file.root().delete("legacy_marker").unwrap();
             file.commit().unwrap();
             let peak = file.file_size();
             file.root().delete("scratch").unwrap();
@@ -5976,6 +5984,8 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     let path = dir.path().join("ours.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("a").with_data::<i32>(&[1; PAGE_ELEMENTS]);
+    let legacy = b.create_group("legacy_marker");
+    b.add_group(legacy.finish());
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -5987,7 +5997,7 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     let write_fill_attribute = |fill_len: u64| {
         std::fs::write(&path, &base_bytes).unwrap();
         let file = File::open_rw(&path).unwrap();
-        file.root().create_group("legacy_trigger").unwrap();
+        file.root().delete("legacy_marker").unwrap();
         file.root()
             .set_attr(
                 "fill",

@@ -292,7 +292,7 @@ fn tracked_dense_ancestors_preserve_indexes_when_a_dataset_header_moves(
         .unwrap()
         .set_attr("added", AttrValue::I64(99))
         .unwrap();
-    file.root().create_group("reloc_trigger").unwrap();
+    file.copy("child/link_0003", "reloc_trigger").unwrap();
     file.commit().unwrap();
     drop(file);
     let root = group_inspection::inspect_group_links(&path, "/").unwrap();

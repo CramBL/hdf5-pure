@@ -1,5 +1,5 @@
 ---
-source: src/reader/tests/storage/classic_aggregation/workloads.rs
+source: crates/hdf5-pure-engine/src/reader/tests/storage/classic_aggregation/workloads.rs
 expression: report
 ---
 PAGE allocation workload: metadata_heavy
@@ -20,13 +20,14 @@ Allocation extents (bytes, exclusive end)
   Category             Start    End  Length
   -------------------  -----  -----  ------
   Live metadata            0     48      48
+  Live metadata           48     87      39
   Live metadata          344    383      39
-  Live metadata          383    439      56
-  Live metadata          439    885     446
-  Free-space managers    885    967      82
-  Free-space managers    967  1,020      53
-  Reusable free space     48    344     296
-  Reusable free space  1,020  4,096   3,076
+  Live metadata          383    436      53
+  Live metadata          436    864     428
+  Free-space managers    864    946      82
+  Free-space managers    946    999      53
+  Reusable free space     87    344     257
+  Reusable free space    999  4,096   3,097
 
 Categories without extents
   Category
@@ -51,14 +52,15 @@ Allocation extents (bytes, exclusive end)
   -------------------  -----  -----  ------
   Live metadata            0     48      48
   Live metadata           48     87      39
-  Live metadata           87    160      73
+  Live metadata           87    126      39
+  Live metadata          126    196      70
   Live metadata          344    383      39
-  Live metadata        1,020  1,430     410
-  Free-space managers  1,430  1,512      82
-  Free-space managers  1,512  1,583      71
-  Reusable free space    160    344     184
-  Reusable free space    383  1,020     637
-  Reusable free space  1,583  4,096   2,513
+  Live metadata          999  1,391     392
+  Free-space managers  1,391  1,473      82
+  Free-space managers  1,473  1,544      71
+  Reusable free space    196    344     148
+  Reusable free space    383    999     616
+  Reusable free space  1,544  4,096   2,552
 
 Categories without extents
   Category
@@ -83,15 +85,16 @@ Allocation extents (bytes, exclusive end)
   -------------------  -----  -----  ------
   Live metadata            0     48      48
   Live metadata           48     87      39
-  Live metadata          160    199      39
-  Live metadata          199    289      90
+  Live metadata           87    126      39
+  Live metadata          196    235      39
+  Live metadata          235    322      87
   Live metadata          344    383      39
   Live metadata          383    811     428
   Free-space managers    811    893      82
-  Free-space managers    893    964      71
-  Reusable free space     87    160      73
-  Reusable free space    289    344      55
-  Reusable free space    964  4,096   3,132
+  Free-space managers    893    946      53
+  Reusable free space    126    196      70
+  Reusable free space    322    344      22
+  Reusable free space    946  4,096   3,150
 
 Categories without extents
   Category
@@ -116,18 +119,18 @@ Allocation extents (bytes, exclusive end)
   -------------------  -----  -----  ------
   Live metadata            0     48      48
   Live metadata           48     87      39
-  Live metadata          160    199      39
-  Live metadata          289    328      39
+  Live metadata           87    126      39
+  Live metadata          126    165      39
+  Live metadata          196    235      39
   Live metadata          344    383      39
-  Live metadata          964  1,071     107
-  Live metadata        1,071  1,463     392
-  Free-space managers  1,463  1,545      82
-  Free-space managers  1,545  1,652     107
-  Reusable free space     87    160      73
-  Reusable free space    199    289      90
-  Reusable free space    328    344      16
-  Reusable free space    383    964     581
-  Reusable free space  1,652  4,096   2,444
+  Live metadata        1,024  1,128     104
+  Live metadata        1,128  1,538     410
+  Free-space managers  1,538  1,620      82
+  Free-space managers  1,620  1,709      89
+  Reusable free space    165    196      31
+  Reusable free space    235    344     109
+  Reusable free space    383  1,024     641
+  Reusable free space  1,709  4,096   2,387
 
 Categories without extents
   Category
@@ -153,18 +156,18 @@ Allocation extents (bytes, exclusive end)
   Live metadata            0     48      48
   Live metadata           48     87      39
   Live metadata           87    126      39
-  Live metadata          160    199      39
-  Live metadata          289    328      39
+  Live metadata          126    165      39
+  Live metadata          196    235      39
+  Live metadata          235    274      39
   Live metadata          344    383      39
-  Live metadata          383    507     124
-  Live metadata        1,652  2,080     428
-  Free-space managers  2,080  2,162      82
-  Free-space managers  2,162  2,269     107
-  Reusable free space    126    160      34
-  Reusable free space    199    289      90
-  Reusable free space    328    344      16
-  Reusable free space    507  1,652   1,145
-  Reusable free space  2,269  4,096   1,827
+  Live metadata          383    504     121
+  Live metadata        1,709  2,101     392
+  Free-space managers  2,101  2,183      82
+  Free-space managers  2,183  2,290     107
+  Reusable free space    165    196      31
+  Reusable free space    274    344      70
+  Reusable free space    504  1,709   1,205
+  Reusable free space  2,290  4,096   1,806
 
 Categories without extents
   Category
@@ -190,19 +193,19 @@ Allocation extents (bytes, exclusive end)
   Live metadata            0     48      48
   Live metadata           48     87      39
   Live metadata           87    126      39
-  Live metadata          160    199      39
-  Live metadata          199    238      39
-  Live metadata          289    328      39
+  Live metadata          126    165      39
+  Live metadata          196    235      39
+  Live metadata          235    274      39
+  Live metadata          274    313      39
   Live metadata          344    383      39
-  Live metadata          507    648     141
-  Live metadata          648  1,076     428
-  Free-space managers  1,076  1,158      82
-  Free-space managers  1,158  1,265     107
-  Reusable free space    126    160      34
-  Reusable free space    238    289      51
-  Reusable free space    328    344      16
-  Reusable free space    383    507     124
-  Reusable free space  1,265  4,096   2,831
+  Live metadata          512    650     138
+  Live metadata          650  1,087     437
+  Free-space managers  1,087  1,169      82
+  Free-space managers  1,169  1,249      80
+  Reusable free space    165    196      31
+  Reusable free space    313    344      31
+  Reusable free space    383    512     129
+  Reusable free space  1,249  4,096   2,847
 
 Categories without extents
   Category
