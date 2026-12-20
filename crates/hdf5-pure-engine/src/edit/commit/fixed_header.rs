@@ -53,18 +53,20 @@ pub(in crate::edit) struct FixedHeaderSwitches {
     pub(in crate::edit) scratch_pad_cache_type_clears: Vec<LiveWrite>,
     pub(in crate::edit) scratch_pad_payload_clears: Vec<LiveWrite>,
     pub(in crate::edit) object_and_link_switches: Vec<LiveWrite>,
+    pub(in crate::edit) root_timestamp_updates: Vec<LiveWrite>,
     pub(in crate::edit) unlink_switches: Vec<LiveWrite>,
     pub(in crate::edit) reference_count_decrements: Vec<LiveWrite>,
     pub(in crate::edit) freed: Vec<(FileRange, FreeClass)>,
 }
 
 impl FixedHeaderSwitches {
-    fn stages(&self) -> [&[LiveWrite]; 6] {
+    fn stages(&self) -> [&[LiveWrite]; 7] {
         [
             &self.reference_count_increments,
             &self.scratch_pad_cache_type_clears,
             &self.scratch_pad_payload_clears,
             &self.object_and_link_switches,
+            &self.root_timestamp_updates,
             &self.unlink_switches,
             &self.reference_count_decrements,
         ]

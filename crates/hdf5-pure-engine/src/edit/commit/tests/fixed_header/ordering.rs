@@ -131,8 +131,9 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
     let s3b_cache = FileRange::new(slot.start().checked_add(8).unwrap(), 4).unwrap();
     let s3b_pad = FileRange::new(slot.start().checked_add(16).unwrap(), 16).unwrap();
     let s3b_switch = FileRange::new(slot.start().checked_add(32).unwrap(), 16).unwrap();
-    let s3c = FileRange::new(slot.start().checked_add(48).unwrap(), 16).unwrap();
-    let s3d = FileRange::new(slot.start().checked_add(64).unwrap(), 8).unwrap();
+    let s3b_times = FileRange::new(slot.start().checked_add(48).unwrap(), 8).unwrap();
+    let s3c = FileRange::new(slot.start().checked_add(64).unwrap(), 16).unwrap();
+    let s3d = FileRange::new(slot.start().checked_add(80).unwrap(), 8).unwrap();
     let newly_freed = FileRange::new(tail.start(), 128).unwrap();
 
     let mut phase1_range = None;
@@ -152,6 +153,7 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
                 scratch_pad_cache_type_clears: vec![LiveWrite::new(s3b_cache.start(), vec![0; 4])?],
                 scratch_pad_payload_clears: vec![LiveWrite::new(s3b_pad.start(), vec![0; 16])?],
                 object_and_link_switches: vec![LiveWrite::new(s3b_switch.start(), vec![0xB2; 16])?],
+                root_timestamp_updates: vec![LiveWrite::new(s3b_times.start(), vec![0xB3; 8])?],
                 unlink_switches: vec![LiveWrite::new(s3c.start(), vec![0xC3; 16])?],
                 reference_count_decrements: vec![LiveWrite::new(s3d.start(), vec![0xD4; 8])?],
                 freed: vec![(newly_freed, free_class)],
@@ -167,6 +169,7 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
     let s3b_cache_writes = write_event_indices_overlapping(&recording, s3b_cache);
     let s3b_pad_writes = write_event_indices_overlapping(&recording, s3b_pad);
     let s3b_switch_writes = write_event_indices_overlapping(&recording, s3b_switch);
+    let s3b_times_writes = write_event_indices_overlapping(&recording, s3b_times);
     let s3c_writes = write_event_indices_overlapping(&recording, s3c);
     let s3d_writes = write_event_indices_overlapping(&recording, s3d);
     let syncs = sync_event_indices(&recording, Synchronization::All);
@@ -180,6 +183,7 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
     assert_eq!(s3b_cache_writes.len(), 1);
     assert_eq!(s3b_pad_writes.len(), 1);
     assert_eq!(s3b_switch_writes.len(), 1);
+    assert_eq!(s3b_times_writes.len(), 1);
     assert_eq!(s3c_writes.len(), 1);
     assert_eq!(s3d_writes.len(), 1);
 
@@ -199,8 +203,10 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
     assert!(has_sync_between(s3b_cache_writes[0], s3b_pad_writes[0]));
     assert!(s3b_pad_writes[0] < s3b_switch_writes[0]);
     assert!(has_sync_between(s3b_pad_writes[0], s3b_switch_writes[0]));
-    assert!(s3b_switch_writes[0] < s3c_writes[0]);
-    assert!(has_sync_between(s3b_switch_writes[0], s3c_writes[0]));
+    assert!(s3b_switch_writes[0] < s3b_times_writes[0]);
+    assert!(has_sync_between(s3b_switch_writes[0], s3b_times_writes[0]));
+    assert!(s3b_times_writes[0] < s3c_writes[0]);
+    assert!(has_sync_between(s3b_times_writes[0], s3c_writes[0]));
     assert!(s3c_writes[0] < s3d_writes[0]);
     assert!(has_sync_between(s3c_writes[0], s3d_writes[0]));
     assert!(has_sync_after(s3d_writes[0]));
