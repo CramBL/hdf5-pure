@@ -2412,12 +2412,7 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
     let mut spare = 0;
     for generation in 0..6 {
         let file = open();
-        file.dataset("seed")
-            .unwrap()
-            .write_staged(|dataset| {
-                dataset.with_data::<i32>(&seed);
-            })
-            .unwrap();
+        file.dataset("seed").unwrap().append_staged(|_| {}).unwrap();
         file.root()
             .set_attr("n", AttrValue::I64(generation))
             .unwrap();
@@ -5989,12 +5984,7 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     let write_fill_attribute = |fill_len: u64| {
         std::fs::write(&path, &base_bytes).unwrap();
         let file = File::open_rw(&path).unwrap();
-        file.dataset("a")
-            .unwrap()
-            .write_staged(|dataset| {
-                dataset.with_data::<i32>(&vec![1; PAGE_ELEMENTS]);
-            })
-            .unwrap();
+        file.dataset("a").unwrap().append_staged(|_| {}).unwrap();
         file.root()
             .set_attr(
                 "fill",

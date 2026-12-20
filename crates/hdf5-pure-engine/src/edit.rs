@@ -42,33 +42,33 @@
 //! file's heaps and objects.
 //!
 //! Value overwrite ([`Dataset::write`](crate::Dataset::write), the HDF5 `H5Dwrite`) replaces
-//! an **existing** dataset's values. The replacement's datatype and shape must
-//! match the on-disk dataset (an overwrite, not a reshape or retype); contiguous,
-//! compact, and chunked (including filtered) datasets are all supported, the chunk
-//! geometry and filter pipeline taken from the on-disk header. A same-length
-//! contiguous overwrite is the cheapest edit there is — the new bytes go straight
-//! into the existing data block, so no header is rewritten and the superblock root
-//! is not flipped, and the synced data write is the commit's linearization point.
-//! A chunked overwrite takes the same in-place path when every (re-encoded) chunk
-//! still fits its slot — always for unfiltered storage (chunk sizes are fixed by
-//! the unchanged shape), and for filtered storage when the re-encoded chunks match.
-//! When a length differs (a resized contiguous block, a filtered chunk that no
-//! longer fits, or a compact dataset) the dataset's storage is rebuilt and its
-//! header relocated like an addition: the new data and a rewritten header are
-//! allocated, the data-layout message is repointed, the old storage is freed, and
-//! the parent group's link is patched. A relocating overwrite of a dataset
-//! reachable through more than one hard link is refused, since only the one named
-//! link could be repointed at the moved header.
+//! an existing dataset's values. The replacement's datatype and shape must
+//! match the on-disk dataset. Contiguous, compact, and chunked (including filtered) datasets are
+//! all supported, with chunk geometry and filter pipeline taken from the on-disk header. A
+//! same-length contiguous overwrite writes straight into the existing data block without
+//! rewriting the header when no other header changes apply, and without writing the superblock
+//! when Phase 1 does not allocate. A chunked overwrite writes new chunks and a new chunk index,
+//! updates the data-layout message, and reclaims the previous chunks and index. A compact overwrite
+//! updates the inline data-layout message, and an unallocated or mismatched-length contiguous
+//! overwrite allocates new storage and updates the data-layout message.
+//!
+//! When a commit stages only attribute edits and dataset overwrites over anchor-sized version 2
+//! object headers, each header updates at its existing address, supporting targets with multiple
+//! hard links. Version 1 headers, undersized version 2 headers, and commits combining those
+//! edits with creations, deletions, appends, or copies relocate edited headers and rebuild
+//! ancestors up to the root, which rejects non-root targets with multiple hard links.
 //!
 //! # Scope
 //!
-//! Nonpersistent PAGE sessions support staged editing with bounded positioned I/O. They
-//! append in fresh typed pages and relocate value replacements. Staged commits require supported
-//! attribute storage and a complete tree proved free of object references. These sessions retain
-//! all old bytes except for superblock publication, leave freed extents unavailable for reuse or
-//! truncation, and preserve the File Space Info message. New content is written before
-//! publication through the superblock. Immediate append, SWMR writing, and page buffering are
-//! unsupported. The in-place writes and space reuse described here apply to other sessions.
+//! Nonpersistent PAGE sessions support staged editing with bounded positioned I/O. Fixed-header
+//! commits update headers at their existing addresses, write same-length contiguous overwrites
+//! in place, and place new chunks, indexes, contiguous blocks, continuations, and dense storage
+//! in fresh typed pages. Relocating commits append in fresh typed pages and relocate value
+//! replacements, requiring supported attribute storage and a complete tree proved free of object
+//! references. Nonpersistent PAGE sessions retain all old bytes except for superblock
+//! publication, leave freed extents unavailable for reuse or truncation, and preserve the File
+//! Space Info message. Immediate append, SWMR writing, and page buffering are unsupported.
+//! Space reuse applies to other sessions.
 //!
 //! It is deliberately strict: rather than silently produce a degraded file, it
 //! refuses with [`Error::EditUnsupported`] any case it cannot reproduce

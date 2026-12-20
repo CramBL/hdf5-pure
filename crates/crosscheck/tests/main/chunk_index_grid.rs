@@ -640,15 +640,8 @@ fn repack_preserves_a_resizable_multidimensional_dataset() {
     );
 }
 
-/// An in-place overwrite whose re-encoded chunks shrink rebuilds the index where
-/// it sits, to record the new stored sizes. That rebuild has to put each chunk
-/// back in the slot it came from.
-///
-/// The chunks are enumerated in dense grid order, so a rebuild that numbered
-/// them densely would move every chunk past the first row — silently, since the
-/// rebuilt index is the same length either way.
 #[test]
-fn a_shrinking_inplace_overwrite_keeps_each_chunk_in_its_slot() {
+fn a_shrinking_chunked_overwrite_keeps_its_header_fixed() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("shrink.h5");
 
@@ -664,10 +657,12 @@ fn a_shrinking_inplace_overwrite_keeps_each_chunk_in_its_slot() {
         .with_chunks(&[4, 4])
         .with_deflate(DeflateLevel::Six);
     b.write(&path).unwrap();
-    let size_before = std::fs::metadata(&path).unwrap().len();
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &hdf5_pure::File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "d",
+    );
 
-    // Distinct values that still deflate to less than the noise did, so every
-    // chunk fits its slot with room to spare and the index is rebuilt in place.
     let tidy: Vec<u32> = (1..=64).collect();
     {
         let session = hdf5_pure::File::open_rw(&path).unwrap();
@@ -681,9 +676,12 @@ fn a_shrinking_inplace_overwrite_keeps_each_chunk_in_its_slot() {
         session.commit().unwrap();
     }
     assert_eq!(
-        std::fs::metadata(&path).unwrap().len(),
-        size_before,
-        "the overwrite must fit its slots, or it relocates and tests a different path"
+        test_util_hdf5::storage::root_object_address(
+            &hdf5_pure::File::open(&path).unwrap(),
+            &std::fs::read(&path).unwrap(),
+            "d",
+        ),
+        header_before,
     );
 
     assert_eq!(pure_read(&path), tidy);
@@ -763,11 +761,8 @@ fn pure_reads_a_c_written_block_whose_pages_are_not_leading() {
     );
 }
 
-/// The Extensible Array arm of the in-place index rebuild, alongside the Fixed
-/// Array arm above. The two arms are separate match arms over separate builders,
-/// so one passing says nothing about the other.
 #[test]
-fn a_shrinking_inplace_overwrite_keeps_ea_chunks_in_their_slots() {
+fn a_shrinking_ea_chunked_overwrite_keeps_its_header_fixed() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("shrink_ea.h5");
 
@@ -792,7 +787,11 @@ fn a_shrinking_inplace_overwrite_keeps_ea_chunks_in_their_slots() {
         Some(ChunkIndex::ExtensibleArray),
         "this fixture exists to exercise the extensible arm"
     );
-    let size_before = std::fs::metadata(&path).unwrap().len();
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &hdf5_pure::File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "d",
+    );
 
     let tidy: Vec<u32> = (1..=64).collect();
     {
@@ -807,9 +806,12 @@ fn a_shrinking_inplace_overwrite_keeps_ea_chunks_in_their_slots() {
         session.commit().unwrap();
     }
     assert_eq!(
-        std::fs::metadata(&path).unwrap().len(),
-        size_before,
-        "the overwrite must fit its slots, or it relocates and tests a different path"
+        test_util_hdf5::storage::root_object_address(
+            &hdf5_pure::File::open(&path).unwrap(),
+            &std::fs::read(&path).unwrap(),
+            "d",
+        ),
+        header_before,
     );
     assert_eq!(pure_read(&path), tidy);
     assert_eq!(dataset::read_libhdf5::<u32>(&path, "d"), tidy);

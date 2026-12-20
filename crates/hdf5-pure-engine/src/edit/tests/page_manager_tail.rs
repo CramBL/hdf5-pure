@@ -197,10 +197,11 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
     engine.force_sync().unwrap();
     drop(engine);
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    let mut keep_rewrite = DatasetBuilder::new("");
-    keep_rewrite.with_data::<u8>(&[7; 100]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("keep"), keep_rewrite)
+        .stage_dataset_append_pending(
+            &ObjectPathBuf::parse("keep"),
+            crate::edit::AppendBuilder::new(),
+        )
         .unwrap();
     engine
         .set_group_attr(

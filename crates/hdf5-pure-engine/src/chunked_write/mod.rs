@@ -16,7 +16,6 @@ pub use self::options::{
 use self::plan::DEFAULT_WIDTHS;
 #[cfg(test)]
 use self::plan::MAX_UNUSED_INDEX_BYTES;
-pub(crate) use self::plan::planned_chunk_index;
 pub use self::plan::{
     ChunkArrayGeometry, ChunkArrayKind, ChunkIndexKind, ChunkedHeader, ChunkedLayout,
     ChunkedMeasure, CompressedChunkSet, EmptyChunkIndex, PlannedChunkIndex, chunk_index_len,
@@ -28,6 +27,7 @@ pub(crate) use self::plan::{
     ChunkedDataResult, assemble_chunked_at, build_chunked_data_at_ext, compress_chunks,
     emit_chunked_data, split_into_chunks,
 };
+pub(crate) use self::plan::{placeholder_chunked_layout, planned_chunk_index};
 pub use self::verbatim::{
     ChunkMeta, ChunkProvider, VerbatimChunks, VerbatimLayout, VerbatimPayload,
     emit_chunked_data_verbatim, plan_chunked_data_verbatim,

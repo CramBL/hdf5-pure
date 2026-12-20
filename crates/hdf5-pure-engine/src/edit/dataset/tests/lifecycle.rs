@@ -80,10 +80,18 @@ fn fragmented_replacements_preserve_journals_and_uncertain_ownership(
         file.dataset("spacer0").unwrap().read::<i32>().unwrap(),
         values()
     );
-    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [53; 64]);
-    let journal = file.dataset("d").unwrap().chunks().unwrap()[0]
-        .address()
-        .get();
+    assert_eq!(
+        file.dataset("spacer1").unwrap().read::<i32>().unwrap(),
+        [53; 72]
+    );
+    let crate::Layout::Contiguous {
+        storage: crate::ContiguousStorage::Allocated(journal_addr),
+        ..
+    } = file.dataset("spacer1").unwrap().layout().unwrap()
+    else {
+        panic!("expected allocated contiguous spacer1");
+    };
+    let journal = journal_addr.get();
     file.close().unwrap();
     let claimed = owned_ranges(&control, "spacer0");
     let root = recording
@@ -159,11 +167,11 @@ fn fragmented_replacements_preserve_journals_and_uncertain_ownership(
         assert_eq!(
             writes,
             [
-                vec![53_i32; 64]
+                vec![53_i32; 72]
                     .iter()
                     .flat_map(|value| value.to_le_bytes())
                     .collect::<Vec<_>>(),
-                (0_i32..64).flat_map(i32::to_le_bytes).collect::<Vec<_>>()
+                (0_i32..72).flat_map(i32::to_le_bytes).collect::<Vec<_>>()
             ]
         );
         stage(&mut engine);
@@ -174,7 +182,10 @@ fn fragmented_replacements_preserve_journals_and_uncertain_ownership(
             file.dataset("spacer0").unwrap().read::<i32>().unwrap(),
             values()
         );
-        assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [53; 64]);
+        assert_eq!(
+            file.dataset("spacer1").unwrap().read::<i32>().unwrap(),
+            [53; 72]
+        );
         file.close().unwrap();
     } else {
         let reusable = engine
@@ -213,10 +224,10 @@ fn stage(engine: &mut WriteEngine) {
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("spacer0"), builder)
         .unwrap();
-    let mut update = DatasetBuilder::new("d");
-    update.with_data::<i32>(&[53; 64]);
+    let mut update = DatasetBuilder::new("spacer1");
+    update.with_data::<i32>(&[53; 72]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("d"), update)
+        .stage_dataset_write(&ObjectPathBuf::parse("spacer1"), update)
         .unwrap();
 }
 

@@ -14,8 +14,6 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DataspaceType;
@@ -29,6 +27,7 @@ use hdf5_pure_core::VariableLengthType;
 use hdf5_pure_data::__private as filters;
 use hdf5_pure_data::__private::AppendExtentVisibility;
 use hdf5_pure_data::__private::AppendTailRequest;
+use hdf5_pure_data::__private::ChunkTraversal;
 use hdf5_pure_data::__private::EncodedAppendChunks;
 use hdf5_pure_data::__private::EncodedChunk;
 use hdf5_pure_data::__private::FillPattern;
@@ -359,23 +358,6 @@ impl WriteEngine {
                 }
 
                 let new_chunks = overwrite.prepare_chunks(fd.raw())?;
-
-                if self.fresh_page_boundary.is_none()
-                    && let Some(writes) = try_inplace_chunk_writes(
-                        widths,
-                        &self.opened_source().physical_view().stored(),
-                        &dl,
-                        inspection.dataspace(),
-                        &overwrite.geometry,
-                        &new_chunks,
-                    )
-                {
-                    let writes = writes
-                        .into_iter()
-                        .map(|(off, b)| Ok((base.to_physical(off)?, b)))
-                        .collect::<Result<Vec<_>, FormatError>>()?;
-                    return Ok(WritePlan::InPlaceChunks { writes, source });
-                }
 
                 require_relocatable()?;
                 Ok(WritePlan::Moving(MovingWrite::Chunked {
@@ -771,6 +753,10 @@ impl WriteEngine {
                         overwrite.prepare_chunks(&raw)?
                     }
                 };
+                if chunks.is_empty() {
+                    let oh = super::object_header::build_v2_object_header(&region)?;
+                    return self.place_object_header(&oh);
+                }
                 let meta: Vec<ChunkMeta> = chunks
                     .iter()
                     .map(|chunk| ChunkMeta {
@@ -1465,6 +1451,29 @@ impl WriteEngine {
         self.place_object_header(&oh)
     }
 
+    /// Allocates encoded chunks and their rebuilt index, returning the replacement layout.
+    pub(super) fn place_chunked_overwrite_layout(
+        &mut self,
+        overwrite: &ChunkedOverwrite,
+        pipeline_message: Option<&[u8]>,
+        chunks: &[EncodedChunk],
+    ) -> Result<ChunkedLayout<'static>, Error> {
+        let meta: Vec<ChunkMeta> = chunks
+            .iter()
+            .map(|chunk| ChunkMeta {
+                compressed_size: chunk.stored_size(),
+                filter_mask: chunk.filter_mask(),
+            })
+            .collect();
+        self.place_verbatim_chunks(
+            &overwrite.geometry,
+            overwrite.flags,
+            pipeline_message,
+            &meta,
+            &PreparedChunkProvider { chunks },
+        )
+    }
+
     /// Places stored chunk bytes and their rebuilt index and returns the replacement layout.
     ///
     /// Uses the retained geometry for sizing and emission at the session's widths. Preserves
@@ -1789,6 +1798,14 @@ impl OverwriteBytes {
             None => Self::Prepared(raw),
         }
     }
+    pub(super) fn into_prepared(self) -> Result<Vec<u8>, FormatError> {
+        match self {
+            Self::Prepared(raw) => Ok(raw),
+            Self::Deferred(_) => Err(FormatError::Internal(
+                "deferred variable-length bytes require heap placement before writing".into(),
+            )),
+        }
+    }
 }
 
 /// Pairs unresolved element bytes with the collections and path required to resolve them.
@@ -1818,11 +1835,6 @@ pub(super) enum WritePlan {
     /// A contiguous range written from the identified staged replacement.
     InPlace {
         data_addr: PhysicalAddress,
-        source: OverwriteId,
-    },
-    /// Chunk-data writes and any index rewrite that fit their existing allocations.
-    InPlaceChunks {
-        writes: Vec<(PhysicalAddress, Vec<u8>)>,
         source: OverwriteId,
     },
     /// An edit published by relocating the object header and updating its parent link.
@@ -2534,17 +2546,52 @@ impl ChunkedOverwrite {
             raw,
         )?)
     }
+    /// Validates chunk geometry and builds a placeholder layout for object-header sizing.
+    pub(super) fn placeholder_layout(
+        &self,
+        widths: FormatWidths,
+        has_filters: bool,
+    ) -> Result<ChunkedLayout<'static>, FormatError> {
+        let ChunkGeometry {
+            shape,
+            spatial: chunk_dims,
+            element_size,
+            maxshape,
+        } = &self.geometry;
+        let _ = NonZeroU32::new(element_size.get().narrow::<u32>()?).ok_or_else(|| {
+            FormatError::Internal("chunk geometry has zero-sized elements".into())
+        })?;
+        LogicalChunkSize::bounded(chunk_dims, *element_size)?;
+        if !shape.is_empty() && !shape.contains(&0) {
+            let traversal = ChunkTraversal::new(shape, chunk_dims, *element_size)?;
+            let _ = traversal.chunk_count().narrow::<usize>()?;
+            let has_partial_edge = shape
+                .iter()
+                .zip(chunk_dims)
+                .any(|(&dim, &chunk)| !dim.is_multiple_of(chunk));
+            if has_partial_edge && matches!(self.padding, PaddingFill::Unknown) {
+                return Err(FormatError::UnreadableFillValue);
+            }
+        }
+        chunked_write::placeholder_chunked_layout(
+            widths,
+            shape,
+            chunk_dims,
+            *element_size,
+            self.flags,
+            maxshape.as_deref(),
+            has_filters,
+        )
+    }
 }
 
 /// Owns chunk geometry parsed by [`ChunkedGeometry`] and the dataset's current shape.
 ///
-/// The element size and spatial dimensions are nonzero, and `raw_size` is the checked uncompressed
-/// byte count of a complete chunk.
+/// The element size and spatial dimensions are nonzero.
 pub(super) struct ChunkGeometry {
     shape: Vec<u64>,
     spatial: Vec<u64>,
     element_size: NonZeroUsize,
-    raw_size: u64,
     maxshape: Option<Vec<MaxExtent>>,
 }
 
@@ -2554,14 +2601,13 @@ impl ChunkGeometry {
         let ChunkedGeometry {
             spatial,
             element_size,
-            raw_size,
+            raw_size: _,
             maxshape,
         } = geometry;
         Self {
             shape: dataspace.dimensions().to_vec(),
             spatial: spatial.to_vec(),
             element_size,
-            raw_size,
             maxshape: maxshape.map(<[MaxExtent]>::to_vec),
         }
     }
@@ -2598,7 +2644,6 @@ impl ChunkGeometry {
             shape,
             spatial,
             element_size,
-            raw_size: _,
             maxshape,
         } = self;
         VerbatimChunks::new(
@@ -2613,171 +2658,6 @@ impl ChunkGeometry {
             maxshape.as_deref(),
         )
     }
-}
-
-/// Returns writes for chunks that fit their existing dense-grid storage.
-///
-/// Filter masks must match. Equal stored lengths leave the index unchanged. Smaller chunks require
-/// an index that [`try_rebuild_index_in_place`] can reproduce within its original allocation.
-/// Returns `None` for incompatible storage, read errors, overlapping writes, or out-of-bounds
-/// spans.
-fn try_inplace_chunk_writes(
-    widths: FormatWidths,
-    src: &(impl ReadAt<RelativeAddress> + ?Sized),
-    layout: &DataLayout,
-    ds: &Dataspace,
-    geometry: &ChunkGeometry,
-    new_chunks: &[EncodedChunk],
-) -> Option<Vec<(RelativeAddress, Vec<u8>)>> {
-    let infos = chunk_index::enumerate_chunks(src, layout, ds, widths).ok()?;
-    let grid = chunked_read::plan_dense_grid(infos, &geometry.shape, &geometry.spatial)?;
-    if grid.grid_order.len() != new_chunks.len() {
-        return None;
-    }
-    let mut writes = Vec::with_capacity(new_chunks.len() + 1);
-    let mut spans = Vec::with_capacity(new_chunks.len() + 1);
-    let mut any_shrunk = false;
-    for (ci, chunk) in grid.grid_order.iter().zip(new_chunks) {
-        if ci.filter_mask != chunk.filter_mask() {
-            return None;
-        }
-        let new_len = chunk.stored_size();
-        let slot = ci.chunk_size.get();
-        if new_len > slot {
-            return None;
-        }
-        if new_len < slot {
-            any_shrunk = true;
-        }
-        let range = AddressRange::new(ci.address, new_len).ok()?;
-        if range.end().get() > src.len() {
-            return None;
-        }
-        writes.push((ci.address, chunk.bytes().to_vec()));
-        spans.push(range);
-    }
-
-    if any_shrunk {
-        let (index_addr, index_bytes) = try_rebuild_index_in_place(
-            widths,
-            src,
-            layout,
-            ds,
-            geometry,
-            &grid.grid_order,
-            new_chunks,
-        )?;
-        spans.push(AddressRange::new(index_addr, index_bytes.len() as u64).ok()?);
-        writes.push((index_addr, index_bytes));
-    }
-
-    spans.sort_unstable_by_key(|range| range.start());
-    if spans
-        .iter()
-        .any(|range| range.is_empty() || range.end().get() > src.len())
-        || spans.windows(2).any(|pair| !pair[0].precedes(pair[1]))
-    {
-        return None;
-    }
-    Some(writes)
-}
-
-/// Returns a replacement index within its original contiguous allocation.
-///
-/// Only fixed-array and extensible-array indexes are rebuilt. The shared index writers use the
-/// checked uncompressed chunk byte count. The rebuilt length must equal the original allocation.
-/// Returns `None` for incompatible storage or read and build errors.
-///
-/// An in-place index rewrite can tear on a failed write or crash.
-fn try_rebuild_index_in_place(
-    widths: FormatWidths,
-    src: &(impl ReadAt<RelativeAddress> + ?Sized),
-    layout: &DataLayout,
-    ds: &Dataspace,
-    geometry: &ChunkGeometry,
-    grid_order: &[hdf5_pure_metadata::__private::chunk_index::ChunkInfo],
-    new_chunks: &[EncodedChunk],
-) -> Option<(RelativeAddress, Vec<u8>)> {
-    let ChunkGeometry {
-        spatial, raw_size, ..
-    } = geometry;
-    let raw_size = *raw_size;
-    let DataLayout::Chunked { index, .. } = layout else {
-        return None;
-    };
-    let index_addr = index.address()?;
-    let written: Vec<ChunkRecord> = grid_order
-        .iter()
-        .zip(new_chunks)
-        .map(|(ci, chunk)| ChunkRecord {
-            address: ci.address,
-            stored_size: chunk.stored_size(),
-            filter_mask: chunk.filter_mask(),
-        })
-        .collect();
-    // Map the current dense grid onto the index slots of the maximum shape.
-    let (_, slot_of_chunk, index_slots) = crate::chunked_write::plan_index_slots(
-        widths,
-        ds.dimensions(),
-        spatial,
-        ds.max_dimensions(),
-        raw_size,
-        true,
-        crate::chunked_write::StorageAllocation::Allocated,
-    )
-    .ok()?;
-    let slots = IndexSlots::new(&written, &slot_of_chunk, index_slots).ok()?;
-    let new_index = match index {
-        ChunkIndexLayout::FixedArray { .. } => hdf5_pure_format::__private::build_fixed_array_at(
-            &slots,
-            raw_size,
-            widths.offsets,
-            widths.lengths,
-            true,
-            index_addr,
-        )
-        .ok()?,
-        ChunkIndexLayout::ExtensibleArray { .. } => {
-            hdf5_pure_format::__private::build_extensible_array_at(
-                &slots,
-                raw_size,
-                widths.offsets,
-                widths.lengths,
-                true,
-                index_addr,
-            )
-            .ok()?
-        }
-        ChunkIndexLayout::SingleChunk { .. }
-        | ChunkIndexLayout::Implicit { .. }
-        | ChunkIndexLayout::BTreeV1 { .. }
-        | ChunkIndexLayout::BTreeV2 { .. } => return None,
-    };
-
-    // Require the original index allocation to be contiguous and exactly the rebuilt length.
-    let mut spans = chunk_index::chunk_index_spans(src, layout, widths).ok()?;
-    if spans.is_empty() {
-        return None;
-    }
-    spans.sort_unstable_by_key(|range| range.start());
-    if spans[0].start() != index_addr {
-        return None;
-    }
-    let mut end = index_addr;
-    for range in &spans {
-        if range.start() != end {
-            return None; // a gap means the index is not contiguous
-        }
-        end = range.end();
-    }
-    if Some(new_index.len() as u64) != end.checked_distance_from(index_addr) {
-        return None;
-    }
-    index_addr
-        .get()
-        .checked_add(new_index.len() as u64)
-        .filter(|&e| e <= src.len())?;
-    Some((index_addr, new_index))
 }
 
 /// Provides encoded chunk bytes from a relocating overwrite in dense row-major order.

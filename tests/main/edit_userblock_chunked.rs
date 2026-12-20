@@ -62,10 +62,7 @@ fn userblock_chunked_add_roundtrip() {
 }
 
 #[test]
-fn userblock_chunked_unfiltered_inplace_overwrite() {
-    // An unfiltered chunked dataset: each chunk's slot is exactly its raw size, so
-    // a same-shape overwrite re-fills every slot in place — no relocation, so the
-    // file does not grow.
+fn userblock_chunked_unfiltered_overwrite() {
     let path = temp::temp_path("hdf5_pure_ub_chunk_inplace.h5");
     let original: Vec<f64> = (0..200).map(|i| i as f64).collect();
     let mut b = FileBuilder::new();
@@ -75,7 +72,11 @@ fn userblock_chunked_unfiltered_inplace_overwrite() {
         .with_shape(&[200])
         .with_chunks(&[32]);
     let userblock = userblock::write(&path, b, UB, MARKER);
-    let len_before = std::fs::metadata(&path).unwrap().len();
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "c",
+    );
 
     let updated: Vec<f64> = (0..200).map(|i| (i as f64) * -2.0 + 1.0).collect();
     {
@@ -87,35 +88,30 @@ fn userblock_chunked_unfiltered_inplace_overwrite() {
             })
             .unwrap();
         s.commit().unwrap();
+        let len_after_first = std::fs::metadata(&path).unwrap().len();
+        s.dataset("c")
+            .unwrap()
+            .write_staged(|b| {
+                b.with_data::<f64>(&updated);
+            })
+            .unwrap();
+        s.commit().unwrap();
+        assert!(std::fs::metadata(&path).unwrap().len() <= len_after_first);
     }
 
-    let len_after = std::fs::metadata(&path).unwrap().len();
+    let file = File::open(&path).unwrap();
     assert_eq!(
-        len_after, len_before,
-        "an unfiltered same-shape chunked overwrite must stay in place (no growth)"
+        test_util_hdf5::storage::root_object_address(&file, &std::fs::read(&path).unwrap(), "c"),
+        header_before
     );
-    assert_eq!(
-        File::open(&path)
-            .unwrap()
-            .dataset("c")
-            .unwrap()
-            .read::<f64>()
-            .unwrap(),
-        updated
-    );
+    let ds = file.dataset("c").unwrap();
+    assert_eq!(ds.read::<f64>().unwrap(), updated);
     userblock.assert_unchanged(&path);
 }
 
 #[test]
-fn userblock_chunked_shrinking_inplace_overwrite() {
-    // A deflate dataset whose new contents re-encode *smaller* than their slots
-    // still fits in place: the chunks are rewritten into their existing slots and
-    // the index is rebuilt in place to record the new (smaller) sizes — no
-    // relocation, so the file does not grow. This exercises the base-aware
-    // in-place index rebuild on a userblock file.
+fn userblock_chunked_shrinking_overwrite() {
     let path = temp::temp_path("hdf5_pure_ub_chunk_shrink.h5");
-    // Poorly compressible original (high-entropy) vs. highly compressible
-    // replacement (all equal): each new chunk re-encodes far smaller than its slot.
     let original: Vec<f64> = (0..400).map(|i| (i as f64).sin() * 1e6).collect();
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
@@ -125,7 +121,11 @@ fn userblock_chunked_shrinking_inplace_overwrite() {
         .with_chunks(&[40])
         .with_deflate(DeflateLevel::Six);
     let userblock = userblock::write(&path, b, UB, MARKER);
-    let len_before = std::fs::metadata(&path).unwrap().len();
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "c",
+    );
 
     let updated = vec![1.5f64; 400];
     {
@@ -139,20 +139,13 @@ fn userblock_chunked_shrinking_inplace_overwrite() {
         s.commit().unwrap();
     }
 
-    let len_after = std::fs::metadata(&path).unwrap().len();
-    assert!(
-        len_after <= len_before,
-        "a shrinking chunked overwrite must stay in place (no growth): {len_before} -> {len_after}"
-    );
+    let file = File::open(&path).unwrap();
     assert_eq!(
-        File::open(&path)
-            .unwrap()
-            .dataset("c")
-            .unwrap()
-            .read::<f64>()
-            .unwrap(),
-        updated
+        test_util_hdf5::storage::root_object_address(&file, &std::fs::read(&path).unwrap(), "c"),
+        header_before
     );
+    let ds = file.dataset("c").unwrap();
+    assert_eq!(ds.read::<f64>().unwrap(), updated);
     userblock.assert_unchanged(&path);
 }
 

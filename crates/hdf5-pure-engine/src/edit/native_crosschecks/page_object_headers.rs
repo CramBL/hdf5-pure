@@ -95,7 +95,10 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
         }
     }
     file.commit().unwrap();
-    if matches!(operation, Operation::Attribute) {
+    if matches!(
+        operation,
+        Operation::Attribute | Operation::Overwrite | Operation::Compact
+    ) {
         assert_eq!(
             file.dataset("parent/nested/data")
                 .unwrap()
@@ -103,10 +106,7 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
                 .unwrap(),
             old_header
         );
-    } else if matches!(
-        operation,
-        Operation::Overwrite | Operation::Compact | Operation::Append
-    ) {
+    } else if matches!(operation, Operation::Append) {
         assert_ne!(
             file.dataset("parent/nested/data")
                 .unwrap()
@@ -157,7 +157,10 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
         let spans = engine
             .oh_chunk_spans(PhysicalAddress::new(address))
             .unwrap();
-        if matches!(operation, Operation::Attribute) {
+        if matches!(
+            operation,
+            Operation::Attribute | Operation::Overwrite | Operation::Compact
+        ) {
             assert!(!spans.is_empty());
         } else {
             assert_eq!(spans.len(), 1);

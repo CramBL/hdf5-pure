@@ -91,6 +91,7 @@ fn public_heap_later_failure_allows_fresh_heap_reclamation_in_the_same_editor() 
             builder.with_data::<i32>(&[29]);
         })
         .unwrap();
+    numbers.append_staged(|_| {}).unwrap();
     assert!(file.has_staged_edits());
     disk_log::start();
     file.commit().unwrap();

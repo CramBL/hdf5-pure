@@ -55,7 +55,7 @@ impl WriteEngine {
         }
     }
 
-    /// Writes encoded output or original replacement buffers and journals prior values.
+    /// Writes original replacement buffers and journals prior values.
     ///
     /// # Errors
     ///
@@ -66,19 +66,8 @@ impl WriteEngine {
         overwrites: &mut OverwritePayloads,
         writes: Vec<InPlaceWrite>,
     ) -> Result<(), Error> {
-        for write in writes {
-            let (address, bytes) = match write {
-                InPlaceWrite::Encoded { writes, source: _ } => {
-                    for (address, bytes) in writes {
-                        self.write_inplace_journaled(address, &bytes)?;
-                    }
-                    continue;
-                }
-                InPlaceWrite::Replacement { address, source } => (
-                    address,
-                    self.resolve_overwrite_bytes(overwrites.take(source))?,
-                ),
-            };
+        for InPlaceWrite::Replacement { address, source } in writes {
+            let bytes = self.resolve_overwrite_bytes(overwrites.take(source))?;
             self.write_inplace_journaled(address, &bytes)?;
         }
         Ok(())

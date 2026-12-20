@@ -379,6 +379,10 @@ impl StagedEdits {
         )
     }
 
+    pub(super) fn into_writes(self) -> Vec<(ObjectPathBuf, ValueOverwrite)> {
+        self.writes
+    }
+
     /// Returns prepared dataset creations with their parent paths, in staging order.
     pub(super) fn datasets(&self) -> &[(ObjectPathBuf, FlatDataset)] {
         &self.datasets
@@ -477,7 +481,7 @@ impl StagedEdits {
         self.mark() == StagedMark::default()
     }
 
-    pub(super) fn is_attribute_only(&self) -> bool {
+    pub(super) fn is_fixed_header_eligible(&self) -> bool {
         let Self {
             datasets,
             writes,
@@ -492,13 +496,12 @@ impl StagedEdits {
             group_at: _,
         } = self;
         datasets.is_empty()
-            && writes.is_empty()
             && appends.is_empty()
             && groups.is_empty()
             && deletes.is_empty()
             && copies.is_empty()
             && cross_copies.is_empty()
-            && (!group_attrs.is_empty() || !dataset_attrs.is_empty())
+            && (!group_attrs.is_empty() || !dataset_attrs.is_empty() || !writes.is_empty())
     }
 
     /// Stages a prepared dataset creation and indexes its full path.

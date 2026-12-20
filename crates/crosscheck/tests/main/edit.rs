@@ -1028,9 +1028,13 @@ fn fits_with_slack_filtered_overwrite_stays_c_readable() {
             .unwrap();
         session.commit().unwrap();
     }
-    let size_before = std::fs::metadata(&path).unwrap().len();
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "d",
+    );
 
-    // Overwrite with highly compressible values: chunks shrink and fit with slack.
+    // Overwrite with highly compressible values: chunks shrink and are written to fresh storage.
     let updated: Vec<i32> = vec![5; 2048];
     {
         let session = File::open_rw(&path).unwrap();
@@ -1043,29 +1047,22 @@ fn fits_with_slack_filtered_overwrite_stays_c_readable() {
             .unwrap();
         session.commit().unwrap();
     }
-    assert_eq!(
-        std::fs::metadata(&path).unwrap().len(),
-        size_before,
-        "fits-with-slack overwrite should reuse slots and rebuild the index in place"
-    );
 
-    // hdf5-pure reads the new values.
+    // hdf5-pure reads the new values at the same fixed header address.
+    let pure = File::open(&path).unwrap();
     assert_eq!(
-        File::open(&path)
-            .unwrap()
-            .dataset("d")
-            .unwrap()
-            .read::<i32>()
-            .unwrap(),
-        updated
+        test_util_hdf5::storage::root_object_address(&pure, &std::fs::read(&path).unwrap(), "d"),
+        header_before
     );
-    // libhdf5 reads the in-place-rebuilt index + new values, and
+    assert_eq!(pure.dataset("d").unwrap().read::<i32>().unwrap(), updated);
+    drop(pure);
+    // libhdf5 reads the rebuilt index + new values, and
     // still sees the dataset as chunked.
     let c = libhdf5::File::open(&path).unwrap();
     assert_eq!(c.dataset("d").unwrap().read_raw::<i32>().unwrap(), updated);
     assert!(
         c.dataset("d").unwrap().chunk().is_some(),
-        "C library does not see the dataset as chunked after in-place index rebuild"
+        "C library does not see the dataset as chunked after chunked overwrite"
     );
 }
 
@@ -1160,11 +1157,7 @@ fn copying_chunked_datasets_in_place_stays_c_readable() {
 }
 
 #[test]
-fn overwriting_multiply_linked_chunked_that_relocates_is_refused() {
-    // A relocating chunked overwrite (a filtered dataset whose re-encoded chunks
-    // change size) moves the object header, so only one of several hard links
-    // could be repointed; it is refused when the object has more than one, and the
-    // file is left untouched.
+fn overwriting_multiply_linked_chunked_dataset_updates_both_links_at_fixed_header() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("c_chunked_multilink.h5");
     {
@@ -1175,7 +1168,6 @@ fn overwriting_multiply_linked_chunked_that_relocates_is_refused() {
             .unwrap();
         file.close().unwrap();
     }
-    // Editor adds a deflate dataset (highly compressible).
     {
         let session = File::open_rw(&path).unwrap();
         session
@@ -1189,19 +1181,21 @@ fn overwriting_multiply_linked_chunked_that_relocates_is_refused() {
             .unwrap();
         session.commit().unwrap();
     }
-    // C library adds a second hard link to it.
     {
         let file = libhdf5::File::open_rw(&path).unwrap();
         file.link_hard("d", "d_alias").unwrap();
         file.close().unwrap();
     }
-    let before = std::fs::read(&path).unwrap();
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "d",
+    );
+    let updated: Vec<i32> = (0..1024i32)
+        .map(|i| i.wrapping_mul(2_654_435_761u32 as i32) ^ (i << 3))
+        .collect();
     {
         let session = File::open_rw(&path).unwrap();
-        // Incompressible new values change the stored size => relocate.
-        let updated: Vec<i32> = (0..1024i32)
-            .map(|i| i.wrapping_mul(2_654_435_761u32 as i32) ^ (i << 3))
-            .collect();
         session
             .dataset("d")
             .unwrap()
@@ -1209,16 +1203,36 @@ fn overwriting_multiply_linked_chunked_that_relocates_is_refused() {
                 b.with_data::<i32>(&updated).with_shape(&[1024]);
             })
             .unwrap();
-        let err = session.commit().unwrap_err();
-        assertion::edit_unsupported(
-            err,
-            "overwriting a dataset that resizes or relocates its header is only supported when it has a single hard link",
-        );
+        session.commit().unwrap();
     }
+    let pure = File::open(&path).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
     assert_eq!(
-        std::fs::read(&path).unwrap(),
-        before,
-        "file modified on refusal"
+        test_util_hdf5::storage::root_object_address(&pure, &bytes, "d"),
+        header_before
+    );
+    assert_eq!(
+        test_util_hdf5::storage::root_object_address(&pure, &bytes, "d_alias"),
+        header_before
+    );
+    assert_eq!(pure.dataset("d").unwrap().read::<i32>().unwrap(), updated);
+    assert_eq!(
+        pure.dataset("d_alias").unwrap().read::<i32>().unwrap(),
+        updated
+    );
+    drop(pure);
+    let native = libhdf5::File::open(&path).unwrap();
+    assert_eq!(
+        native.dataset("d").unwrap().read_raw::<i32>().unwrap(),
+        updated
+    );
+    assert_eq!(
+        native
+            .dataset("d_alias")
+            .unwrap()
+            .read_raw::<i32>()
+            .unwrap(),
+        updated
     );
 }
 
@@ -1760,24 +1774,22 @@ fn write_dataset_shared_hard_link_crosscheck() {
     );
 }
 
-/// A relocating overwrite (here: filling a never-written, undefined-address
-/// dataset) of a multiply-hard-linked object is refused, because only one of its
-/// parent links could be repointed at the moved header — the others would diverge.
-/// The file is left untouched.
 #[test]
 #[cfg(target_endian = "little")]
-fn write_dataset_relocate_with_multiple_hard_links_is_refused() {
+fn write_dataset_unallocated_with_multiple_hard_links_updates_both_links_at_fixed_header() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("shared_relocate.h5");
     {
         let file = file::libhdf5_create_v110(&path);
-        // Created but never written: contiguous address undefined, so an overwrite
-        // relocates the header.
         file.new_dataset::<i32>().shape((3,)).create("a").unwrap();
         file.link_hard("a", "b").unwrap();
         file.close().unwrap();
     }
-    let before = std::fs::read(&path).unwrap();
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "a",
+    );
     {
         let session = File::open_rw(&path).unwrap();
         session
@@ -1787,16 +1799,35 @@ fn write_dataset_relocate_with_multiple_hard_links_is_refused() {
                 b.with_data::<i32>(&[1, 2, 3]);
             })
             .unwrap();
-        let err = session.commit().unwrap_err();
-        assertion::edit_unsupported(
-            err,
-            "overwriting a dataset that resizes or relocates its header is only supported when it has a single hard link",
-        );
+        session.commit().unwrap();
     }
+    let pure = File::open(&path).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
     assert_eq!(
-        std::fs::read(&path).unwrap(),
-        before,
-        "file modified on refusal"
+        test_util_hdf5::storage::root_object_address(&pure, &bytes, "a"),
+        header_before
+    );
+    assert_eq!(
+        test_util_hdf5::storage::root_object_address(&pure, &bytes, "b"),
+        header_before
+    );
+    assert_eq!(
+        pure.dataset("a").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3]
+    );
+    assert_eq!(
+        pure.dataset("b").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3]
+    );
+    drop(pure);
+    let native = libhdf5::File::open(&path).unwrap();
+    assert_eq!(
+        native.dataset("a").unwrap().read_raw::<i32>().unwrap(),
+        vec![1, 2, 3]
+    );
+    assert_eq!(
+        native.dataset("b").unwrap().read_raw::<i32>().unwrap(),
+        vec![1, 2, 3]
     );
 }
 

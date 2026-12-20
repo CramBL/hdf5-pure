@@ -168,6 +168,10 @@ fn stage(file: &File) {
             builder.with_data::<i32>(&[23]);
         })
         .unwrap();
+    file.dataset("numbers")
+        .unwrap()
+        .append_staged(|_| {})
+        .unwrap();
 }
 
 fn assert_values(file: &File, has_followup: bool) {

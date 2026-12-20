@@ -365,6 +365,38 @@ pub(crate) fn planned_chunk_index(
     Ok(select_index_kind(&grid, allocation, shape.contains(&0)).public_index())
 }
 
+/// Builds a placeholder chunked layout for object-header sizing before chunk placement.
+pub(crate) fn placeholder_chunked_layout(
+    widths: FormatWidths,
+    shape: &[u64],
+    chunk_dims: &[u64],
+    element_size: NonZeroUsize,
+    flags: ChunkedLayoutFlags,
+    maxshape: Option<&[MaxExtent]>,
+    has_filters: bool,
+) -> Result<ChunkedLayout<'static>, FormatError> {
+    let grid = index_grid(shape, chunk_dims, maxshape)?;
+    let kind = select_index_kind(&grid, StorageAllocation::Allocated, shape.contains(&0));
+    let dims_u32: Vec<u32> = chunk_dims
+        .iter()
+        .map(|&dim| dim.narrow())
+        .collect::<Result<_, _>>()?;
+    let single_chunk = [ChunkRecord {
+        address: RelativeAddress::ZERO,
+        stored_size: 1,
+        filter_mask: 0,
+    }];
+    kind.build_layout(
+        widths,
+        flags,
+        Cow::Owned(dims_u32),
+        element_size,
+        &single_chunk,
+        Some(RelativeAddress::ZERO),
+        has_filters,
+    )
+}
+
 fn select_index_kind(
     grid: &ChunkGrid,
     allocation: StorageAllocation,

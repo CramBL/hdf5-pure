@@ -2782,11 +2782,8 @@ fn write_dataset_rejects_missing_target() {
     }
 }
 
-/// An unfiltered chunked dataset is overwritten chunk-by-chunk straight in its
-/// existing slots: the file does not grow (no header rewrite, no index change)
-/// and the new values read back.
 #[test]
-fn write_dataset_overwrites_unfiltered_chunked_in_place() {
+fn write_dataset_overwrites_unfiltered_chunked_via_new_chunks() {
     let path = temp::temp_path("hdf5_pure_write_chunked.h5");
     {
         let mut b = FileBuilder::new();
@@ -2796,7 +2793,21 @@ fn write_dataset_overwrites_unfiltered_chunked_in_place() {
             .with_chunks(&[4]);
         b.write(&path).unwrap();
     }
-    let size_before = std::fs::metadata(&path).unwrap().len();
+    let chunks_before: Vec<_> = {
+        let f = File::open(&path).unwrap();
+        f.dataset("c")
+            .unwrap()
+            .chunks()
+            .unwrap()
+            .into_iter()
+            .map(|chunk| chunk.address())
+            .collect()
+    };
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "c",
+    );
     {
         let session = File::open_rw(&path).unwrap();
         session
@@ -2808,16 +2819,27 @@ fn write_dataset_overwrites_unfiltered_chunked_in_place() {
             })
             .unwrap();
         session.commit().unwrap();
+        assert!(
+            session
+                .reusable_space_stats()
+                .unwrap()
+                .reusable_free_bytes()
+                >= 8 * 4
+        );
     }
-    // An unfiltered chunked overwrite is a true in-place write: the chunk slots
-    // are reused, so the file did not grow.
-    assert_eq!(
-        std::fs::metadata(&path).unwrap().len(),
-        size_before,
-        "unfiltered chunked overwrite should not grow the file"
-    );
     let file = File::open(&path).unwrap();
+    assert_eq!(
+        test_util_hdf5::storage::root_object_address(&file, &std::fs::read(&path).unwrap(), "c"),
+        header_before
+    );
     let c = file.dataset("c").unwrap();
+    let chunks_after: Vec<_> = c
+        .chunks()
+        .unwrap()
+        .into_iter()
+        .map(|chunk| chunk.address())
+        .collect();
+    assert_ne!(chunks_after, chunks_before);
     assert_eq!(c.shape().unwrap(), vec![8]);
     assert_eq!(c.read::<i32>().unwrap(), vec![8, 7, 6, 5, 4, 3, 2, 1]);
     assert!(
@@ -2826,10 +2848,8 @@ fn write_dataset_overwrites_unfiltered_chunked_in_place() {
     );
 }
 
-/// A 2-D chunked dataset whose chunks do not evenly divide the shape (edge
-/// chunks, Fixed-Array index) is overwritten in place.
 #[test]
-fn write_dataset_overwrites_2d_edge_chunked_in_place() {
+fn write_dataset_overwrites_2d_edge_chunked_via_new_chunks() {
     let path = temp::temp_path("hdf5_pure_write_2d_edge_chunked.h5");
     let orig: Vec<i32> = (0..35).collect();
     {
@@ -2840,7 +2860,11 @@ fn write_dataset_overwrites_2d_edge_chunked_in_place() {
             .with_chunks(&[3, 2]);
         b.write(&path).unwrap();
     }
-    let size_before = std::fs::metadata(&path).unwrap().len();
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "g",
+    );
     let updated: Vec<i32> = orig.iter().rev().copied().collect();
     {
         let session = File::open_rw(&path).unwrap();
@@ -2853,8 +2877,11 @@ fn write_dataset_overwrites_2d_edge_chunked_in_place() {
             .unwrap();
         session.commit().unwrap();
     }
-    assert_eq!(std::fs::metadata(&path).unwrap().len(), size_before);
     let file = File::open(&path).unwrap();
+    assert_eq!(
+        test_util_hdf5::storage::root_object_address(&file, &std::fs::read(&path).unwrap(), "g"),
+        header_before
+    );
     let g = file.dataset("g").unwrap();
     assert_eq!(g.shape().unwrap(), vec![7, 5]);
     assert_eq!(g.read::<i32>().unwrap(), updated);
@@ -2896,11 +2923,8 @@ fn write_dataset_overwrites_extensible_chunked_in_place() {
     assert_eq!(file.dataset("ext").unwrap().read::<f64>().unwrap(), updated);
 }
 
-/// A size-preserving filter (Fletcher32 always appends a 4-byte checksum, so the
-/// stored size is independent of the values) lets a filtered chunked dataset be
-/// overwritten in place even when the values change.
 #[test]
-fn write_dataset_overwrites_fletcher32_chunked_in_place() {
+fn write_dataset_overwrites_fletcher32_chunked_via_new_chunks() {
     let path = temp::temp_path("hdf5_pure_write_fletcher_chunked.h5");
     let orig: Vec<f64> = (0..128).map(|i| i as f64).collect();
     write_starter(&path);
@@ -2917,7 +2941,11 @@ fn write_dataset_overwrites_fletcher32_chunked_in_place() {
             .unwrap();
         session.commit().unwrap();
     }
-    let size_before = std::fs::metadata(&path).unwrap().len();
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "ck",
+    );
     let updated: Vec<f64> = orig.iter().map(|v| v + 1000.0).collect();
     {
         let session = File::open_rw(&path).unwrap();
@@ -2930,21 +2958,18 @@ fn write_dataset_overwrites_fletcher32_chunked_in_place() {
             .unwrap();
         session.commit().unwrap();
     }
-    assert_eq!(
-        std::fs::metadata(&path).unwrap().len(),
-        size_before,
-        "a Fletcher32 overwrite keeps each chunk's stored size, so it stays in place"
-    );
     let file = File::open(&path).unwrap();
+    assert_eq!(
+        test_util_hdf5::storage::root_object_address(&file, &std::fs::read(&path).unwrap(), "ck"),
+        header_before
+    );
     let ck = file.dataset("ck").unwrap();
     assert_eq!(ck.read::<f64>().unwrap(), updated);
     assert!(ck.chunk_cache_stats().index_loaded());
 }
 
-/// Rewriting a deflate dataset with the *same* values reproduces identical
-/// compressed bytes, so the overwrite fits the existing slots and stays in place.
 #[test]
-fn write_dataset_overwrites_deflate_chunked_equal_size_in_place() {
+fn write_dataset_overwrites_deflate_chunked_equal_size_via_new_chunks() {
     let path = temp::temp_path("hdf5_pure_write_deflate_equal.h5");
     let data: Vec<f64> = (0..200).map(|i| i as f64).collect();
     {
@@ -2956,7 +2981,11 @@ fn write_dataset_overwrites_deflate_chunked_equal_size_in_place() {
             .with_deflate(DeflateLevel::Six);
         b.write(&path).unwrap();
     }
-    let size_before = std::fs::metadata(&path).unwrap().len();
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "d",
+    );
     {
         let session = File::open_rw(&path).unwrap();
         session
@@ -2968,13 +2997,13 @@ fn write_dataset_overwrites_deflate_chunked_equal_size_in_place() {
             .unwrap();
         session.commit().unwrap();
     }
-    assert_eq!(
-        std::fs::metadata(&path).unwrap().len(),
-        size_before,
-        "re-encoding identical values is byte-identical, so the overwrite stays in place"
-    );
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read::<f64>().unwrap(), data);
+    assert_eq!(
+        test_util_hdf5::storage::root_object_address(&file, &std::fs::read(&path).unwrap(), "d"),
+        header_before
+    );
+    let d = file.dataset("d").unwrap();
+    assert_eq!(d.read::<f64>().unwrap(), data);
 }
 
 /// A deflate dataset overwritten with values of different compressibility
@@ -3070,15 +3099,9 @@ fn write_dataset_chunked_relocate_then_reuse_stays_valid() {
     );
 }
 
-/// A filtered (deflate, Fixed-Array index) overwrite whose re-encoded chunks are
-/// *smaller* than their slots is applied in place: each shrunk chunk is written
-/// into its existing slot and the chunk index is rebuilt in place to record the
-/// new sizes, so the file does not grow and the new values read back (which would
-/// be impossible if the index still recorded the old, larger sizes).
 #[test]
-fn write_dataset_overwrites_filtered_chunked_fits_with_slack_in_place() {
+fn write_dataset_overwrites_filtered_chunked_shrinking_via_new_chunks() {
     let path = temp::temp_path("hdf5_pure_write_fits_slack_fa.h5");
-    // Incompressible start => large chunk slots (Fixed Array: 4 finite chunks).
     let orig: Vec<i32> = (0..2048i32)
         .map(|i| i.wrapping_mul(2_654_435_761u32 as i32) ^ (i << 3))
         .collect();
@@ -3091,8 +3114,11 @@ fn write_dataset_overwrites_filtered_chunked_fits_with_slack_in_place() {
             .with_deflate(DeflateLevel::Six);
         b.write(&path).unwrap();
     }
-    let size_before = std::fs::metadata(&path).unwrap().len();
-    // Highly compressible replacement => much smaller chunks that fit with slack.
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "d",
+    );
     let updated: Vec<i32> = vec![7; 2048];
     {
         let session = File::open_rw(&path).unwrap();
@@ -3104,25 +3130,26 @@ fn write_dataset_overwrites_filtered_chunked_fits_with_slack_in_place() {
             })
             .unwrap();
         session.commit().unwrap();
+        assert!(
+            session
+                .reusable_space_stats()
+                .unwrap()
+                .reusable_free_bytes()
+                > 0
+        );
     }
-    assert_eq!(
-        std::fs::metadata(&path).unwrap().len(),
-        size_before,
-        "a fits-with-slack overwrite reuses the chunk slots and rebuilds the index \
-         in place, so the file must not grow"
-    );
     let file = File::open(&path).unwrap();
+    assert_eq!(
+        test_util_hdf5::storage::root_object_address(&file, &std::fs::read(&path).unwrap(), "d"),
+        header_before
+    );
     let d = file.dataset("d").unwrap();
     assert_eq!(d.read::<i32>().unwrap(), updated);
     assert!(d.chunk_cache_stats().index_loaded(), "still chunked");
 }
 
-/// The fits-with-slack in-place path also covers an extensible (unlimited,
-/// Extensible-Array index) dataset: the shrunk chunks reuse their slots and the
-/// EA index is rebuilt in place, so the file does not grow and the values read
-/// back.
 #[test]
-fn write_dataset_overwrites_filtered_extensible_fits_with_slack() {
+fn write_dataset_overwrites_filtered_extensible_shrinking_via_new_chunks() {
     let path = temp::temp_path("hdf5_pure_write_fits_slack_ea.h5");
     let orig: Vec<i32> = (0..2048i32)
         .map(|i| i.wrapping_mul(2_654_435_761u32 as i32) ^ (i << 3))
@@ -3136,13 +3163,17 @@ fn write_dataset_overwrites_filtered_extensible_fits_with_slack() {
                 b.with_data::<i32>(&orig)
                     .with_shape(&[2048])
                     .with_chunks(&[512])
-                    .with_maxshape(&[MaxExtent::unlimited()]) // unlimited => Extensible Array index
+                    .with_maxshape(&[MaxExtent::unlimited()])
                     .with_deflate(DeflateLevel::Six);
             })
             .unwrap();
         session.commit().unwrap();
     }
-    let size_before = std::fs::metadata(&path).unwrap().len();
+    let header_before = test_util_hdf5::storage::root_object_address(
+        &File::open(&path).unwrap(),
+        &std::fs::read(&path).unwrap(),
+        "d",
+    );
     let updated: Vec<i32> = vec![3; 2048];
     {
         let session = File::open_rw(&path).unwrap();
@@ -3154,14 +3185,19 @@ fn write_dataset_overwrites_filtered_extensible_fits_with_slack() {
             })
             .unwrap();
         session.commit().unwrap();
+        assert!(
+            session
+                .reusable_space_stats()
+                .unwrap()
+                .reusable_free_bytes()
+                > 0
+        );
     }
-    assert_eq!(
-        std::fs::metadata(&path).unwrap().len(),
-        size_before,
-        "an extensible-array fits-with-slack overwrite also rebuilds the index in \
-         place, so the file must not grow"
-    );
     let file = File::open(&path).unwrap();
+    assert_eq!(
+        test_util_hdf5::storage::root_object_address(&file, &std::fs::read(&path).unwrap(), "d"),
+        header_before
+    );
     let d = file.dataset("d").unwrap();
     assert_eq!(d.read::<i32>().unwrap(), updated);
     assert!(d.chunk_cache_stats().index_loaded(), "still chunked");

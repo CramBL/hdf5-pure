@@ -88,40 +88,24 @@ pub(super) enum CommitPlan {
 impl CommitPlan {
     /// Drops original replacement buffers whose chunks were encoded during successful preflight.
     fn release_chunk_inputs(&mut self, overwrites: &mut OverwritePayloads) {
-        let writes = match self {
-            Self::InPlace(writes) => writes,
-            Self::Tree(tree) => {
-                for node in tree.groups.values_mut() {
-                    for edit in &mut node.prepared.writes {
-                        if let MovingWrite::Chunked {
-                            payload: ChunkPayload::Encoded { source, .. },
-                            ..
-                        } = &mut edit.write
-                        {
-                            // Encoded output replaces this uniquely identified staged input.
-                            drop(
-                                overwrites.take(
-                                    source
-                                        .take()
-                                        .expect("encoded overwrite input has not been consumed"),
-                                ),
-                            );
-                        }
+        if let Self::Tree(tree) = self {
+            for node in tree.groups.values_mut() {
+                for edit in &mut node.prepared.writes {
+                    if let MovingWrite::Chunked {
+                        payload: ChunkPayload::Encoded { source, .. },
+                        ..
+                    } = &mut edit.write
+                    {
+                        // Encoded output replaces this uniquely identified staged input.
+                        drop(
+                            overwrites.take(
+                                source
+                                    .take()
+                                    .expect("encoded overwrite input has not been consumed"),
+                            ),
+                        );
                     }
                 }
-                &mut tree.inplace_writes
-            }
-        };
-        for write in writes {
-            if let InPlaceWrite::Encoded { source, .. } = write {
-                // Encoded output replaces this uniquely identified staged input.
-                drop(
-                    overwrites.take(
-                        source
-                            .take()
-                            .expect("encoded overwrite input has not been consumed"),
-                    ),
-                );
             }
         }
     }
@@ -503,12 +487,6 @@ impl WriteEngine {
                         address: data_addr,
                         source,
                     });
-                }
-                WritePlan::InPlaceChunks { writes, source } => {
-                    edits.inplace_writes.push(InPlaceWrite::Encoded {
-                        writes,
-                        source: Some(source),
-                    })
                 }
                 WritePlan::Moving(mw) => {
                     match analysis
@@ -1409,6 +1387,10 @@ pub(in crate::edit) struct OverwritePayloads {
 }
 
 impl OverwritePayloads {
+    pub(super) fn new(writes: Vec<(ObjectPathBuf, ValueOverwrite)>) -> Self {
+        Self { writes }
+    }
+
     /// Moves the replacement bytes and deferred heap staging identified by `id`.
     ///
     /// # Panics
@@ -1429,14 +1411,8 @@ impl OverwritePayloads {
     }
 }
 
-/// An overwrite of existing storage with encoded bytes or a staged replacement.
+/// An overwrite of existing storage with a staged replacement.
 pub(super) enum InPlaceWrite {
-    /// Encoded chunk and index writes prepared before application.
-    Encoded {
-        writes: Vec<(PhysicalAddress, Vec<u8>)>,
-        /// The original input's identifier, cleared when its buffer is released after preflight.
-        source: Option<OverwriteId>,
-    },
     /// A contiguous range written from its original staged buffer.
     Replacement {
         /// The physical address of the existing data range.
@@ -1450,6 +1426,12 @@ pub(super) enum InPlaceWrite {
 /// The private index is assigned during preflight. Taking the payload consumes the identifier.
 pub(in crate::edit) struct OverwriteId {
     index: usize,
+}
+
+impl OverwriteId {
+    pub(super) const fn new(index: usize) -> Self {
+        Self { index }
+    }
 }
 
 /// Records physical addresses invalidated by a commit for object-reference screening.
