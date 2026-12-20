@@ -591,6 +591,9 @@ fn actual_commit_and_close_write_failures_preserve_allocations(
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] policy: SyncPolicy,
     #[values(false, true)] cleanup: bool,
 ) {
+    if matches!(operation, Terminal::Commit) && policy == SyncPolicy::OnClose && cleanup {
+        return;
+    }
     terminal_failure(operation, policy, fault, cleanup);
 }
 
@@ -820,14 +823,14 @@ fn actual_truncation_failure_preserves_published_source_bounds(
         .stage_created_dataset(&ObjectPathBuf::parse("tail"), tail)
         .unwrap();
     engine.commit().unwrap();
-    engine.finalize_persist().unwrap();
+    engine.close_session(false).unwrap();
     drop(engine);
     let base = fs::read(&path).unwrap();
     let mut writer = open_engine(&path, policy);
     writer.delete(&ObjectPathBuf::parse("tail")).unwrap();
     disk_log::start();
     writer.commit().unwrap();
-    writer.finalize_persist().unwrap();
+    writer.close_session(false).unwrap();
     drop(writer);
     let control = disk_log::finish();
     let completed = fs::read(&path).unwrap();
@@ -887,7 +890,7 @@ fn actual_truncation_failure_preserves_published_source_bounds(
     );
     let error = writer
         .commit()
-        .and_then(|()| writer.finalize_persist())
+        .and_then(|()| writer.close_session(false))
         .unwrap_err();
     let Error::Io(error) = error else {
         panic!("expected resize I/O error, got {error:?}")

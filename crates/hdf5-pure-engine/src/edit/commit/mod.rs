@@ -20,10 +20,9 @@ pub(in crate::edit) use self::publish::PublicationError;
 pub(super) use self::publish::PublishedTree;
 use self::rollback::FreeSnapshot;
 pub(super) use self::rollback::scoped::JournalScope;
+use super::SyncPolicy;
 use super::WriteEngine;
 use super::staging::StagedEdits;
-#[cfg(doc)]
-use crate::edit::SyncPolicy;
 use crate::error::Error;
 
 mod apply;
@@ -72,7 +71,8 @@ enum CommitOutcome {
 }
 
 impl WriteEngine {
-    /// Issues pending writes, synchronizes the file, and completes pending PAGE publication.
+    /// Issues pending writes, synchronizes the file, completes pending PAGE publication, and drains
+    /// deferred frees.
     ///
     /// The synchronization barrier is durable under every [`SyncPolicy`]. Publication recovery
     /// verifies issued bytes before adopting the superblock and leaves later staged edits pending.
@@ -89,6 +89,11 @@ impl WriteEngine {
     /// is uncertain.
     /// Returns [`hdf5_pure_core::FormatError::Internal`] if an allocation batch remains provisional.
     pub(crate) fn force_sync(&mut self) -> Result<(), Error> {
+        self.sync_durable_superblock()?;
+        self.drain_deferred_frees()
+    }
+
+    pub(in crate::edit) fn sync_durable_superblock(&mut self) -> Result<(), Error> {
         self.context.allocations.before_reference()?;
         let result = self
             .image
@@ -97,6 +102,27 @@ impl WriteEngine {
         if result.is_err() && self.fresh_page_boundary.is_none() {
             self.make_allocation_uncertain();
         }
+        result?;
+        self.record_durable_eof();
+        Ok(())
+    }
+
+    pub(crate) fn close_session(&mut self, swmr: bool) -> Result<(), Error> {
+        if !swmr {
+            if self.space.has_deferred_frees() {
+                self.force_sync()?;
+            }
+            self.finalize_for_close()?;
+        }
+        self.force_sync()?;
+        self.release_status_flags()
+    }
+
+    fn finalize_for_close(&mut self) -> Result<(), Error> {
+        let saved_policy = self.sync_policy;
+        self.sync_policy = SyncPolicy::Always;
+        let result = self.finalize_persist();
+        self.sync_policy = saved_policy;
         result
     }
 
@@ -279,6 +305,9 @@ impl WriteEngine {
             && self.fresh_page_boundary.is_none()
         {
             self.make_allocation_uncertain();
+        }
+        if result.is_ok() {
+            self.maybe_sync_deferred_frees()?;
         }
         result
     }

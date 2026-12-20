@@ -569,7 +569,7 @@ impl Source for SourceView<'_> {
 /// | `H5Fget_libver_bounds` (read) | [`File::libver_bound`](crate::File::libver_bound) | **Read-only** | Reports the low library-version bound the superblock version implies. |
 /// | `H5Pset_cache` (`rdcc`) / `H5Pset_chunk_cache` (`dapl`) | [`with_chunk_cache`](Self::with_chunk_cache), [`DatasetAccessProperties::with_chunk_cache`](crate::DatasetAccessProperties::with_chunk_cache) | **Genuine (all backends)** | A cache of decompressed chunks and parsed indexes, 1 MiB in 16 slots by default. `rdcc_nslots` and `rdcc_nbytes` map directly. There is no write coalescing, since a mutation clears the cache, and no `rdcc_w0`, for the reason below. [`Dataset::chunk_cache_stats`](crate::Dataset::chunk_cache_stats) reports what it did. |
 /// | `H5Pset_mdc_config` | [`with_metadata_cache`](Self::with_metadata_cache), [`MetadataCacheConfig`] | **Behavioral (partial)** | A byte budget for a metadata-read LRU on positioned, custom-source, SWMR reader, SWMR writer, and read-write opens, off by default. [`File::metadata_cache_stats`](crate::File::metadata_cache_stats) reports what it did (`H5Fget_mdc_hit_rate` and `H5Fget_mdc_size`) and [`File::reset_metadata_cache_stats`](crate::File::reset_metadata_cache_stats) clears the counters (`H5Freset_mdc_hit_rate_stats`). Of `H5AC_cache_config_t` this is `max_size`, and [the metadata cache](#the-metadata-cache-h5pset_mdc_config) below covers what the other 29 fields would mean here. |
-/// | no C counterpart | [`with_sync_policy`](Self::with_sync_policy), [`SyncPolicy`], [`File::sync`](crate::File::sync) | **Behavioral** | `Always` requests durability at publication barriers. `OnClose` defers durability until explicit synchronization or session closure. Immediate appends preserve allocation and reference ordering under both policies, including with explicit page buffering. Page-buffered staged commits can retain writes after returning. |
+/// | no C counterpart | [`with_sync_policy`](Self::with_sync_policy), [`SyncPolicy`], [`File::sync`](crate::File::sync) | **Behavioral** | `Always` requests durability at publication barriers. `OnClose` defers durability until explicit synchronization or session closure, and holds freed space back from reuse, persisted manager updates, and truncation until synchronization runs or deferred frees reach 16 MiB. Immediate appends preserve allocation and reference ordering under both policies, including with explicit page buffering. Page-buffered staged commits can retain writes after returning. |
 /// | `H5Pset_page_buffer_size` | [`with_page_buffer_size`](Self::with_page_buffer_size) | **Genuine** | A write buffer with a byte budget. Staged commit writes can remain buffered across operations. Immediate appends drain pending writes at allocation and reference publication boundaries. Requires `SyncPolicy::OnClose`, a version-3 superblock, a budget of at least one merge page, and persisted free space on PAGE files. SWMR writers reject it. The editor marks the file for the session lifetime. Off by default. |
 /// | `H5Pset_fapl_family` / `split` / `multi` / `mpio` / `direct` / `ros3` / `log` | none | **Unsupported** | Only two implicit drivers exist: an in-memory buffer and `Read + Seek` positioned I/O. A multi-file, parallel, or remote-object file is not opened. |
 ///
@@ -784,9 +784,11 @@ impl FileAccessProperties {
     /// Selects the durability policy for a read-write editing session.
     ///
     /// The default is [`SyncPolicy::Always`]. [`SyncPolicy::OnClose`] defers durability until
-    /// [`File::sync`] or session closure. Immediate appends issue their writes in publication
-    /// order under either policy, including with an explicit page buffer. Page-buffered staged
-    /// commits can retain writes after returning.
+    /// [`File::sync`] or session closure, and holds freed space back from reuse, persisted
+    /// free-space manager updates, and truncation until synchronization runs or deferred frees reach
+    /// 16 MiB. Immediate appends issue their writes in publication order under either policy,
+    /// including with an explicit page buffer. Page-buffered staged commits can retain writes after
+    /// returning.
     ///
     /// Read-only opens ignore this setting.
     pub const fn with_sync_policy(mut self, sync_policy: SyncPolicy) -> Self {
@@ -1119,23 +1121,7 @@ impl Drop for FileInner {
             return;
         };
         m.with_mut(|session| {
-            // Both branches write, and this is the last moment anything can order
-            // those writes: the handle is gone once this returns, so `File::sync` is
-            // not an option the caller still has. Drop therefore forces the barrier
-            // regardless of the session's `SyncPolicy`. See
-            // [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose).
-            // SWMR stages nothing and persists no free space, so it skips the
-            // re-homing. Everything after that is the same teardown for both.
-            if !self.swmr_write {
-                let _ = session.finalize_persist();
-            }
-            // Only if the flush actually succeeded. The flags say this session's
-            // writes may still be in memory, and a failed `force_sync` is precisely
-            // the case where that is still true. Taking them down there would
-            // publish the file as complete over a drain that did not finish.
-            if session.force_sync().is_ok() {
-                let _ = session.release_status_flags();
-            }
+            session.close_session(self.swmr_write).ok();
         });
     }
 }
@@ -2688,10 +2674,11 @@ impl File {
     /// bytes. A commit that fails before it publishes discards the staged edits,
     /// and the handle then reports [`Error::StagingWithdrawn`].
     ///
-    /// The commit is durable when it returns, under the default
-    /// [`SyncPolicy::Always`]; under
-    /// [`SyncPolicy::OnClose`] it has reached the operating system and waits for
-    /// a [`sync`](Self::sync).
+    /// Under the default [`SyncPolicy::Always`], the commit is durable when it returns and the
+    /// editor releases eligible freed space for session reuse or truncation immediately. Under
+    /// [`SyncPolicy::OnClose`], the writes have reached the operating system unless buffered by an
+    /// explicit page buffer, and the editor holds freed space back until [`sync`](Self::sync),
+    /// [`close`](Self::close), or an automatic synchronization at 16 MiB of deferred frees.
     ///
     /// **A commit that fails before it publishes leaves every dataset reading
     /// what it read before.** Almost everything such a commit writes lands where
@@ -2874,8 +2861,9 @@ impl File {
     /// Returns a snapshot of this writable session's logical size and reusable free bytes.
     ///
     /// Reports committed changes and immediate appends. Staged edits affect the statistics
-    /// when applied by [`commit`](Self::commit). Unused classic aggregate reservations are
-    /// included in the reusable total.
+    /// when applied by [`commit`](Self::commit). Under [`SyncPolicy::OnClose`], the editor
+    /// excludes freed space until [`sync`](Self::sync) or an automatic synchronization at 16 MiB
+    /// of deferred frees. Unused classic aggregate reservations are included in the reusable total.
     /// See [`ReusableSpaceStats::reusable_free_bytes`] for reservation and persistence semantics.
     ///
     /// Computes the values from cached counters without allocating or enumerating free sections.
@@ -2927,7 +2915,10 @@ impl File {
     /// synchronization. New staged edits remain pending for [`commit`](Self::commit).
     /// Elements held by a [`BufferedAppender`] or an [`OwnedBufferedAppender`] require the
     /// appender's buffer to be flushed first.
-    /// Call [`commit`](Self::commit) first to include pending free-space manager changes from
+    /// Under [`SyncPolicy::OnClose`], synchronization also releases deferred freed space into the
+    /// session's reusable free space and marks persistent free-space managers for update on the
+    /// next [`commit`](Self::commit) or [`close`](Self::close). Under [`SyncPolicy::Always`], call
+    /// [`commit`](Self::commit) before `sync` to include pending free-space manager changes from
     /// immediate tail retirement.
     ///
     /// In a non-persistent PAGE session, synchronization also verifies and adopts any pending
@@ -2970,7 +2961,10 @@ impl File {
     /// an ordinary read-write session releases unused aggregate tails after publishing the shorter
     /// EOA with the current root, provided publication completed successfully. A persistent session
     /// returns unused interior aggregate spare through replacement free-space managers, subject
-    /// to its free-section threshold.
+    /// to its free-section threshold. Under [`SyncPolicy::OnClose`], when deferred freed space is
+    /// pending, `close` synchronizes pending writes and releases it before finalizing persisted
+    /// free-space managers, unused aggregate tails, and file truncation with durability barriers,
+    /// then synchronizes before clearing session status flags.
     /// A handle reached by [`Dataset::dereference`] reports
     /// [`Error::StaleHandle`] after the commit, while a handle opened by path
     /// re-resolves and keeps reading.
@@ -2995,20 +2989,7 @@ impl File {
             }
             // Finalization preserves object addresses while updating free-space managers,
             // aggregate tails, and status flags. Existing handles remain readable.
-            self.with_edit_session(Change::InPlace, |session| {
-                if !swmr {
-                    session.finalize_persist()?;
-                }
-                // Forced under every policy, and covering everything above: this
-                // call consumes the handle, so it is the last point at which any
-                // of these writes can be ordered at all.
-                session.force_sync()?;
-                // Last, and only after that sync. A session's status flags stand
-                // for writes that may still have been in memory — a SWMR writer's
-                // pair, a page buffer's crash mark — and this is the point at
-                // which none are.
-                session.release_status_flags()
-            })?;
+            self.with_edit_session(Change::InPlace, |session| session.close_session(swmr))?;
             self.inner.closed.mark_closed();
         }
         Ok(())
@@ -3568,8 +3549,10 @@ impl File {
     /// Returns the free sections currently reusable by this editing session.
     ///
     /// Reports committed changes and immediate in-place appends. Staged edits affect the report after
-    /// [`commit`](Self::commit). Sections use [`PhysicalAddress`] offsets from the beginning of
-    /// the file, counting any userblock prefix.
+    /// [`commit`](Self::commit). Under [`SyncPolicy::OnClose`], the editor excludes freed space
+    /// until [`sync`](Self::sync) or an automatic synchronization at 16 MiB of deferred frees.
+    /// Sections use [`PhysicalAddress`] offsets from the beginning of the file, counting any
+    /// userblock prefix.
     ///
     /// The report can include session aggregate reservations and space absent from persisted
     /// managers. Persisted manager contents are available through
@@ -5763,10 +5746,13 @@ impl Dataset {
     /// including reusable PAGE tails. An interruption after ownership publication can leave
     /// actual allocations unreferenced.
     ///
-    /// Eligible retired storage is reusable during the session. For persistent files, the editor
-    /// publishes remaining free-space manager changes during [`File::commit`] or clean session
-    /// closure, even when EOF is unchanged. Call [`File::commit`] before [`File::sync`] to include
-    /// pending manager updates in an explicit synchronization. The editor retains confirmed
+    /// Under [`SyncPolicy::Always`], eligible retired storage becomes reusable during the session
+    /// immediately. Under [`SyncPolicy::OnClose`], the editor holds retired storage back until
+    /// [`File::sync`], clean session closure, or an automatic synchronization at 16 MiB of
+    /// deferred freed space. For persistent files, the editor publishes remaining free-space manager
+    /// changes during [`File::commit`] or clean session closure, even when EOF is unchanged. Under
+    /// [`SyncPolicy::Always`], call [`File::commit`] before [`File::sync`] to include pending
+    /// manager updates in an explicit synchronization. The editor retains confirmed
     /// retirements if a later phase fails. After uncertain publication, the editor withholds
     /// possibly referenced allocations and may defer manager cleanup.
     ///

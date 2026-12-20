@@ -16,7 +16,6 @@ use crate::FileAccessProperties;
 use crate::FileBuilder;
 use crate::FileLocking;
 use crate::Object;
-use crate::SyncPolicy;
 use crate::edit::WriteEngine;
 use crate::image::BufferedStorage;
 use crate::image::FileBackend;
@@ -55,7 +54,7 @@ fn fixed_width_root_updates_reach_stable_physical_length(
     }
     builder.write(&path).unwrap();
     let original = fs::read(&path).unwrap();
-    let options = FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose);
+    let options = FileAccessProperties::new();
     let mut file = File::open_rw_with_options(&path, options).unwrap();
     if tracked {
         file.root().delete("hole").unwrap();

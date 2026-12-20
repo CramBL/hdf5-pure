@@ -353,6 +353,10 @@ impl OriginalStorage {
             let range = resolve(entry.extent()).map_err(StorageConflict::Source)?;
             self.exclude(range, SpaceClaim::Retained(entry.kind()))?;
         }
+        for &(extent, class) in engine.space.deferred_extents() {
+            let range = resolve(extent).map_err(StorageConflict::Source)?;
+            self.exclude(range, SpaceClaim::Retirement(class))?;
+        }
         for extent in engine
             .aggregation
             .into_iter()

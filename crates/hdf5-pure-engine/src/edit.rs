@@ -754,6 +754,8 @@ pub struct WriteEngine {
     ///
     /// [`FileAccessProperties::with_sync_policy`]: crate::FileAccessProperties::with_sync_policy
     sync_policy: SyncPolicy,
+    durable_eof: u64,
+    highest_superblock_eof_since_sync: u64,
 }
 
 /// The durability policy for a read-write editing session.
@@ -783,9 +785,20 @@ pub enum SyncPolicy {
     /// interruption. Power loss can lose or reorder writes retained by the operating system.
     /// Explicit page buffering can retain staged commit writes after the commit returns.
     ///
-    /// [`File::sync`](crate::File::sync) requests an intermediate durability checkpoint.
-    /// [`File::close`](crate::File::close) and dropping the last handle synchronize after their
-    /// final writes. Delayed storage errors may be reported during that synchronization.
+    /// The editor holds freed allocations from commits and immediate append retirements back from
+    /// reuse, persisted free-space manager updates, and file truncation until a durability
+    /// synchronization runs, protecting storage referenced by the last durable superblock. During
+    /// commits, the editor skips root-header reclamation, flat manager tail recycling, and
+    /// end-of-file aggregate release.
+    ///
+    /// [`File::sync`](crate::File::sync) synchronizes pending writes and releases deferred freed
+    /// space into the session's reusable free space. Once deferred freed space reaches 16 MiB
+    /// during a commit or immediate append, the editor synchronizes automatically. When deferred
+    /// freed space is pending at [`File::close`](crate::File::close) or when dropping the last
+    /// handle, teardown first synchronizes pending writes and releases that freed space before
+    /// finalizing persisted free-space managers and tail truncation with durability barriers, then
+    /// synchronizes before clearing session status flags. Delayed storage errors may be reported
+    /// during that synchronization.
     OnClose,
 }
 
@@ -968,6 +981,8 @@ const WRITE_GATHER_BYTES: usize = 1 << 20;
 /// HDF5 defaults `H5Pset_file_space_page_size` to, so the merge quantum matches
 /// what the file *would* have used had it been paged.
 const DEFAULT_GATHER_PAGE: u64 = FileSpacePageSize::DEFAULT.get();
+
+pub(crate) const DEFERRED_FREE_SYNC_LIMIT: ByteLength = ByteLength::new(16 * 1024 * 1024);
 
 /// State for a file that persists its free space on disk. Carries the file's
 /// fixed file-space parameters and the extents of the free-space-manager blocks
@@ -1484,6 +1499,7 @@ impl WriteEngine {
             None
         };
 
+        let initial_eof = context.superblock().eof_address().get();
         let image = build(storage, len)?;
 
         let mut session = Self {
@@ -1522,6 +1538,8 @@ impl WriteEngine {
             discarded_generations: BTreeSet::new(),
             held_status_flags: SuperblockStatusFlags::new(),
             sync_policy: SyncPolicy::Always,
+            durable_eof: initial_eof,
+            highest_superblock_eof_since_sync: initial_eof,
         };
         // If the file persists its free space, seed the free list from the
         // on-disk managers and arm persistence for future commits.
@@ -2457,6 +2475,36 @@ impl WriteEngine {
     /// gathered writes for the same reason.
     fn barrier_data(&mut self) -> Result<(), Error> {
         barrier_data(self.image.as_mut(), self.sync_policy)
+    }
+
+    fn note_superblock_eof(&mut self, eof: u64) {
+        self.highest_superblock_eof_since_sync = self.highest_superblock_eof_since_sync.max(eof);
+    }
+
+    fn record_durable_eof(&mut self) {
+        let eof = self.context.superblock().eof_address().get();
+        self.durable_eof = eof;
+        self.highest_superblock_eof_since_sync = eof;
+    }
+
+    fn drain_deferred_frees(&mut self) -> Result<(), Error> {
+        if !self.space.has_deferred_frees() {
+            return Ok(());
+        }
+        let eoa = self.end_of_allocation()?;
+        if self.space.drain_deferred(eoa) && self.persist.is_some() {
+            self.fsm_dirty = true;
+        }
+        Ok(())
+    }
+
+    fn maybe_sync_deferred_frees(&mut self) -> Result<(), Error> {
+        if self.sync_policy == SyncPolicy::OnClose
+            && self.space.deferred_bytes() >= DEFERRED_FREE_SYNC_LIMIT
+        {
+            self.force_sync()?;
+        }
+        Ok(())
     }
 
     /// Pad a paged file to a page boundary if its tail page is partially filled,

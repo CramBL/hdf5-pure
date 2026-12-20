@@ -5152,11 +5152,7 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
         b.write(&path).unwrap();
 
         let peak = {
-            let file = File::open_rw_with_options(
-                &path,
-                FileAccessProperties::new().with_sync_policy(hdf5_pure::SyncPolicy::OnClose),
-            )
-            .unwrap();
+            let file = File::open_rw(&path).unwrap();
             file.root()
                 .create_group_with("scratch", |g| {
                     for c in 0..2 {
@@ -5276,11 +5272,7 @@ fn c_library_reads_our_file_after_an_append_reused_free_space(#[case] paged: boo
 
     let initial_free;
     {
-        let file = File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new().with_sync_policy(hdf5_pure::SyncPolicy::OnClose),
-        )
-        .unwrap();
+        let file = File::open_rw(&path).unwrap();
         make_log(&file, "log");
         file.dataset("log").unwrap().append(&payload).unwrap();
         // The deleted dataset's storage is below a live dataset.
@@ -5990,10 +5982,9 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     b.write(&base).unwrap();
 
     let base_bytes = std::fs::read(&base).unwrap();
-    let options = FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose);
     let write_fill_attribute = |fill_len: u64| {
         std::fs::write(&path, &base_bytes).unwrap();
-        let file = File::open_rw_with_options(&path, options).unwrap();
+        let file = File::open_rw(&path).unwrap();
         file.root()
             .set_attr(
                 "fill",

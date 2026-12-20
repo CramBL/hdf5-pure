@@ -11,7 +11,6 @@ use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::MessageType;
 use hdf5_pure::PersistedFreeSpacePolicy;
-use hdf5_pure::SyncPolicy;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::FormatWidths;
@@ -221,9 +220,7 @@ impl Checkpoint {
 }
 
 fn access_properties() -> FileAccessProperties {
-    FileAccessProperties::new()
-        .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict)
-        .with_sync_policy(SyncPolicy::OnClose)
+    FileAccessProperties::new().with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict)
 }
 
 fn snapshot_name(

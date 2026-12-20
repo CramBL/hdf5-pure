@@ -184,6 +184,7 @@ fn run(path: &Path, paged: bool, deferred: bool, retained_chunks: usize, appends
     let read_bytes = Arc::new(AtomicU64::new(0));
     let read_calls = Arc::new(AtomicU64::new(0));
     let mut engine = open(path, Arc::clone(&read_bytes), Arc::clone(&read_calls));
+    engine.set_sync_policy(SyncPolicy::Always);
     let first = read_bytes.load(Ordering::Relaxed);
     engine
         .append_inplace_i32(

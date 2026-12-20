@@ -11,6 +11,7 @@ use hdf5_pure_space::__private::ReturnedExtents;
 
 use super::FreeClass;
 use super::FreeExtent;
+use super::SyncPolicy;
 use super::WriteEngine;
 use crate::edit::commit::{OriginalStorage, PublicationError, SpaceClaim};
 use crate::error::{Error, FormatError};
@@ -43,6 +44,9 @@ impl WriteEngine {
         new_root: PhysicalAddress,
         to_free: &mut ReturnedExtents,
     ) -> Result<Option<RootReclamation>, Error> {
+        if self.sync_policy == SyncPolicy::OnClose {
+            return Ok(None);
+        }
         let Some(persist) = &self.persist else {
             return Ok(None);
         };

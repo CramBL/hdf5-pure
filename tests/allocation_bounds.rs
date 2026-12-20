@@ -412,9 +412,7 @@ fn measure_persistent_appends(
         .create_dataset("ceiling")
         .with_data::<u8>(&[9; 8192]);
     builder.write(path).unwrap();
-    let options = FileAccessProperties::new()
-        .with_chunk_cache(ChunkCacheConfig::disabled())
-        .with_sync_policy(SyncPolicy::OnClose);
+    let options = FileAccessProperties::new().with_chunk_cache(ChunkCacheConfig::disabled());
     let file = File::open_rw_with_options(path, options).unwrap();
     file.root().delete("scratch").unwrap();
     file.commit().unwrap();
@@ -2359,11 +2357,7 @@ fn repeated_staged_append_commits_retain_nothing_per_commit() {
     let path = dir.path().join("growing.h5");
     let batch = write_growing_fixture(&path, DATASETS, CHUNK_ELEMS);
     {
-        let file = File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
-        )
-        .unwrap();
+        let file = File::open_rw(&path).unwrap();
         for _ in 0..WARMUP_COMMITS {
             commit_one_batch_per_dataset(&file, DATASETS, &batch);
         }

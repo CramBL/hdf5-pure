@@ -2128,7 +2128,7 @@ fn deleting_a_populated_group_releases_the_end_of_a_flat_file() {
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
-    let f = open_rw_on_close(&path);
+    let f = File::open_rw(&path).unwrap();
     create_populated_group(&f, "scratch", ROWS, 2);
     let peak = f.file_size();
     assert!(
@@ -2182,7 +2182,7 @@ fn deleting_down_to_one_group_releases_a_paged_file_s_trailing_pages() {
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
-    let f = open_rw_on_close(&path);
+    let f = File::open_rw(&path).unwrap();
     for i in 0..GROUPS {
         create_populated_group(&f, &format!("e{i:05}"), ROWS, 2);
     }
@@ -2239,7 +2239,7 @@ fn a_released_file_reopens_and_keeps_being_edited() {
     b.write(&path).unwrap();
 
     let peak = {
-        let f = open_rw_on_close(&path);
+        let f = File::open_rw(&path).unwrap();
         create_populated_group(&f, "scratch", ROWS, 2);
         let peak = f.file_size();
         f.root().delete("scratch").unwrap();
@@ -2258,7 +2258,7 @@ fn a_released_file_reopens_and_keeps_being_edited() {
     // A second round of the same churn on the reopened file settles at the same
     // length rather than starting again from the high-water mark.
     {
-        let f = open_rw_on_close(&path);
+        let f = File::open_rw(&path).unwrap();
         create_populated_group(&f, "scratch2", ROWS, 2);
         f.root().delete("scratch2").unwrap();
         f.commit().unwrap();
@@ -2321,7 +2321,7 @@ fn a_released_file_holds_its_length_across_many_tail_rewrites() {
         b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
         b.write(&path).unwrap();
 
-        let f = open_rw_on_close(&path);
+        let f = File::open_rw(&path).unwrap();
         for i in 0..GROUPS {
             create_populated_group(&f, &format!("e{i}"), ROWS, 2);
         }
@@ -2626,7 +2626,7 @@ fn append_churn_on_a_persisting_file(
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
-    let session = open_rw_on_close(&path);
+    let session = File::open_rw(&path).unwrap();
     create_reuse_log(&session, "log");
     session.dataset("log").unwrap().append(&payload).unwrap();
     // A live object above the churned region, so the delete below leaves an
@@ -2786,7 +2786,7 @@ fn a_paged_append_reserve_keeps_pages_homogeneous() {
         .with_data::<i32>(&vec![9i32; CEILING_ELEMS]);
     b.write(&path).unwrap();
 
-    let session = open_rw_on_close(&path);
+    let session = File::open_rw(&path).unwrap();
     session.root().delete("victim").unwrap();
     session.commit().unwrap();
     let freed = session
@@ -2858,16 +2858,6 @@ const RECLAIM_PAGE: u64 = 16384;
 /// far under the megabyte an immediate append draws at most.
 const CHURN_ROWS: usize = 1024;
 
-/// Open `path` for editing without an `fsync` per write: every loop below closes
-/// its session, and `SyncPolicy::OnClose` writes byte-identical files.
-fn open_rw_on_close(path: &std::path::Path) -> File {
-    File::open_rw_with_options(
-        path,
-        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
-    )
-    .unwrap()
-}
-
 /// Create a paged (or flat) persisting file holding one long-lived group, and
 /// return the session editing it.
 fn churn_fixture(path: &std::path::Path, strategy: FileSpaceStrategy) -> File {
@@ -2888,7 +2878,7 @@ fn churn_fixture(path: &std::path::Path, strategy: FileSpaceStrategy) -> File {
     keep.set_attr("kind", AttrValue::I64(1));
     b.add_group(keep.finish());
     b.write(path).unwrap();
-    open_rw_on_close(path)
+    File::open_rw(path).unwrap()
 }
 
 /// Stage a scratch group holding one empty chunked dataset, `resizable` or of
@@ -2922,7 +2912,7 @@ fn scratch_delete_releases(
 
 fn occupied_storage(path: &std::path::Path) -> (File, u64) {
     let bytes = std::fs::read(path).unwrap();
-    let file = open_rw_on_close(path);
+    let file = File::open_rw(path).unwrap();
     let stats = file.reusable_space_stats().unwrap();
     let persistence_bytes: u64 = storage::manager_and_extension_extents(&file, &bytes)
         .iter()
@@ -2994,7 +2984,7 @@ fn paged_delete_of_an_empty_extensible_dataset_reclaims_its_index() {
         })
     }));
     reader.close().unwrap();
-    let f = open_rw_on_close(&path);
+    let f = File::open_rw(&path).unwrap();
     // An index allocation shares a page with `keep`'s live header.
     assert_eq!(
         whole_free_pages(&f),
@@ -3253,7 +3243,7 @@ fn paged_staged_append_churn_does_not_leak_the_old_index() {
     Unlimited::new("d", &[0i32; ROWS], ROWS as u64).add_to(&mut b);
     b.write(&path).unwrap();
 
-    let f = open_rw_on_close(&path);
+    let f = File::open_rw(&path).unwrap();
     for flush in 0..FLUSHES {
         f.dataset("d")
             .unwrap()

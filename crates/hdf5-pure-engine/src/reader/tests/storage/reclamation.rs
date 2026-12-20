@@ -16,7 +16,7 @@ use test_util_hdf5::file_space;
 
 use crate::edit::SpaceOwnership;
 use crate::reader::test_util as reader_test_util;
-use crate::{Error, File, FileAccessProperties, FileBuilder, SyncPolicy};
+use crate::{Error, File, FileBuilder};
 
 #[rstest]
 #[case::fsm(FileSpaceStrategy::FsmAggr)]
@@ -233,13 +233,7 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.write(&path).unwrap();
 
-    let open = || {
-        File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
-        )
-        .unwrap()
-    };
+    let open = || File::open_rw(&path).unwrap();
 
     for index in 0..3 {
         let file = open();
@@ -421,7 +415,7 @@ fn churn_fixture(path: &Path, strategy: FileSpaceStrategy) -> File {
     keep.set_attr("kind", AttrValue::I64(1));
     b.add_group(keep.finish());
     b.write(path).unwrap();
-    open_rw_on_close(path)
+    File::open_rw(path).unwrap()
 }
 
 fn scratch_delete_releases(
@@ -447,14 +441,6 @@ fn scratch_delete_releases(
     f.commit().unwrap();
     let after = reader_test_util::assert_exact_space_ownership(&f);
     (f, live_bytes(&before) - live_bytes(&after))
-}
-
-fn open_rw_on_close(path: &Path) -> File {
-    File::open_rw_with_options(
-        path,
-        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
-    )
-    .unwrap()
 }
 
 fn live_bytes(owned: &SpaceOwnership) -> u64 {

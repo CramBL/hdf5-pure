@@ -73,10 +73,9 @@ fn append_publication_preserves_configured_section_threshold(
     drop(reader);
     let before_free = Space::read(&fs::read(&path).unwrap()).free;
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    engine.set_sync_policy(SyncPolicy::OnClose);
     engine.delete(&ObjectPathBuf::parse("scratch")).unwrap();
     engine.commit().unwrap();
-    engine.finalize_persist().unwrap();
+    engine.close_session(false).unwrap();
     drop(engine);
     let initial = Space::read(&fs::read(&path).unwrap());
     assert_eq!(initial.info.threshold(), threshold);
@@ -149,7 +148,7 @@ fn confirmed_deletion_reclaims_a_trailing_allocation(#[case] strategy: FileSpace
         .stage_created_dataset(&ObjectPathBuf::parse("tail"), tail)
         .unwrap();
     engine.commit().unwrap();
-    engine.finalize_persist().unwrap();
+    engine.close_session(false).unwrap();
     drop(engine);
     let base = fs::read(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
@@ -157,7 +156,7 @@ fn confirmed_deletion_reclaims_a_trailing_allocation(#[case] strategy: FileSpace
     disk_log::start();
     engine.delete(&ObjectPathBuf::parse("tail")).unwrap();
     engine.commit().unwrap();
-    engine.finalize_persist().unwrap();
+    engine.close_session(false).unwrap();
     drop(engine);
     let recording = disk_log::finish();
     assert!(!recording.operations.is_empty());

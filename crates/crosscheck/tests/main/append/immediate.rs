@@ -263,11 +263,7 @@ fn immediate_replacement_reclaims_native_tail_at_each_record_location(
     let original = array_index::libhdf5_chunks(&path, 0);
     assert_eq!(original.len(), 1);
     assert_eq!(original[0].offset(), &[u64::try_from(slot * 4).unwrap()]);
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     assert_eq!(file.dataset("d").unwrap().chunks().unwrap().len(), 1);
     let mut dataset = file.dataset("d").unwrap();
     assert_eq!(dataset.datatype().unwrap(), Datatype::i32());

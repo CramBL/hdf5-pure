@@ -7,7 +7,6 @@ use hdf5_pure_core::{AttrValue, FileSpaceSettings};
 use hdf5_pure_engine::{File, FileBuilder};
 
 use crate::dataset::Unlimited;
-use crate::session;
 
 use super::persisted::PersistedStrategy;
 
@@ -59,7 +58,7 @@ pub fn prepare(path: &Path, strategy: PersistedStrategy) -> (File, Vec<Range<u64
     )
     .add_to(&mut builder);
     builder.write(path).unwrap();
-    let file = session::open_rw(path).unwrap();
+    let file = File::open_rw(path).unwrap();
     for index in 0..APPENDED_CHUNKS {
         for role in ["scratch", "spacer"] {
             file.root()

@@ -143,6 +143,7 @@ fn page_buffered_replacements_survive_sync_and_reopen() {
     }
     let expected = (1..130).map(f64::from).collect::<Vec<_>>();
     assert_eq!(dataset.read::<f64>().unwrap(), expected);
+    file.sync().unwrap();
     let eof = file.reusable_space_stats().unwrap().logical_size();
     dataset.append(&[130.0]).unwrap();
     assert_eq!(file.reusable_space_stats().unwrap().logical_size(), eof);
@@ -236,6 +237,7 @@ fn retained_after_deletion(path: &Path, flushes: usize, entry: EntryPoint) -> u6
     drop(dataset);
     file.root().delete("d").unwrap();
     file.commit().unwrap();
+    file.sync().unwrap();
     let stats = file.reusable_space_stats().unwrap();
     let retained = stats.logical_size() - stats.reusable_free_bytes();
     file.close().unwrap();
