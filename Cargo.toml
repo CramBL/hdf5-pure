@@ -443,6 +443,12 @@ name = "dataset_appends"
 harness = false
 required-features = ["std", "deflate"]
 
+# Measure staged attribute, dataset overwrite, and group edits across file object counts.
+[[bench]]
+name = "in_place_edits"
+harness = false
+required-features = ["std"]
+
 # Style-preference clippy lints muted crate-wide. The remaining clippy
 # surface is still on (`-D warnings` in CI), so genuinely problematic
 # patterns continue to fail the build.
