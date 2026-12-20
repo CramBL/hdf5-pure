@@ -124,6 +124,14 @@ pub fn libhdf5_create_v18(path: &Path) -> libhdf5::File {
     create_bounded(path, LibraryVersion::V18)
 }
 
+#[track_caller]
+pub fn libhdf5_create_v18_only(path: &Path) -> libhdf5::File {
+    libhdf5::File::with_options()
+        .with_fapl(|p| p.libver_bounds(LibraryVersion::V18, LibraryVersion::V18))
+        .create(path)
+        .unwrap_or_else(|e| panic!("create {path:?}: {e}"))
+}
+
 /// A file the C library creates in the 1.10 format or newer, which indexes the chunks of a
 /// dataset with one unlimited dimension with an Extensible Array.
 #[cfg(feature = "__libhdf5-1.10")]

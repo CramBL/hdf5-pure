@@ -29,8 +29,9 @@ use crate::{
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum FixtureKind {
-    NonPersistentNone,
+    NonPersistentAggr,
     NonPersistentFsmAggr,
+    NonPersistentNone,
     NonPersistentPage,
     PersistentFsmAggr,
     PersistentPage,
@@ -38,6 +39,9 @@ pub(super) enum FixtureKind {
 
 pub(super) fn configure_file_space_settings(builder: &mut FileBuilder, kind: FixtureKind) {
     match kind {
+        FixtureKind::NonPersistentAggr => {
+            builder.with_file_space_settings(FileSpaceSettings::aggr());
+        }
         FixtureKind::NonPersistentNone => {
             builder.with_file_space_settings(FileSpaceSettings::none());
         }
