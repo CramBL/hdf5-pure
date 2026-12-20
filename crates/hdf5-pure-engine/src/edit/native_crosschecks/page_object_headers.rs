@@ -97,17 +97,9 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
     file.commit().unwrap();
     if matches!(
         operation,
-        Operation::Attribute | Operation::Overwrite | Operation::Compact
+        Operation::Attribute | Operation::Overwrite | Operation::Compact | Operation::Append
     ) {
         assert_eq!(
-            file.dataset("parent/nested/data")
-                .unwrap()
-                .header_address()
-                .unwrap(),
-            old_header
-        );
-    } else if matches!(operation, Operation::Append) {
-        assert_ne!(
             file.dataset("parent/nested/data")
                 .unwrap()
                 .header_address()
@@ -159,7 +151,7 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
             .unwrap();
         if matches!(
             operation,
-            Operation::Attribute | Operation::Overwrite | Operation::Compact
+            Operation::Attribute | Operation::Overwrite | Operation::Compact | Operation::Append
         ) {
             assert!(!spans.is_empty());
         } else {

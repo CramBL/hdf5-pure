@@ -2384,6 +2384,8 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
     let seed = (0..100 + FILLER as i32).collect::<Vec<i32>>();
     let mut builder = FileBuilder::new();
     builder.create_dataset("seed").with_data::<i32>(&seed);
+    let marker = builder.create_group("marker").finish();
+    builder.add_group(marker);
     for (index, len) in [256usize, 37, 91].into_iter().enumerate() {
         builder
             .create_dataset(&format!("scratch{index}"))
@@ -2412,7 +2414,8 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
     let mut spare = 0;
     for generation in 0..6 {
         let file = open();
-        file.dataset("seed").unwrap().append_staged(|_| {}).unwrap();
+        file.root().delete("marker").unwrap();
+        file.root().create_group("marker").unwrap();
         file.root()
             .set_attr("n", AttrValue::I64(generation))
             .unwrap();
@@ -5984,7 +5987,7 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     let write_fill_attribute = |fill_len: u64| {
         std::fs::write(&path, &base_bytes).unwrap();
         let file = File::open_rw(&path).unwrap();
-        file.dataset("a").unwrap().append_staged(|_| {}).unwrap();
+        file.root().create_group("legacy_trigger").unwrap();
         file.root()
             .set_attr(
                 "fill",

@@ -198,10 +198,7 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
     drop(engine);
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine
-        .stage_dataset_append_pending(
-            &ObjectPathBuf::parse("keep"),
-            crate::edit::AppendBuilder::new(),
-        )
+        .create_group(&ObjectPathBuf::parse("legacy_trigger"))
         .unwrap();
     engine
         .set_group_attr(

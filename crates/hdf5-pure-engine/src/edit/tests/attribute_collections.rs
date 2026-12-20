@@ -139,10 +139,7 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
     let proposed = engine.context.propose(invalid).unwrap();
     engine.context.adopt(proposed).unwrap();
     engine
-        .stage_dataset_append_pending(
-            &ObjectPathBuf::parse("guard"),
-            crate::edit::AppendBuilder::new(),
-        )
+        .create_group(&ObjectPathBuf::parse("legacy_trigger"))
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))
@@ -175,10 +172,7 @@ fn failed_attribute_publication_keeps_predecessors_until_a_fresh_successful_comm
     let proposed = engine.context.propose(restored).unwrap();
     engine.context.adopt(proposed).unwrap();
     engine
-        .stage_dataset_append_pending(
-            &ObjectPathBuf::parse("guard"),
-            crate::edit::AppendBuilder::new(),
-        )
+        .create_group(&ObjectPathBuf::parse("legacy_trigger"))
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))
@@ -242,10 +236,7 @@ fn failed_attribute_io_preserves_original_allocations(
         )
         .unwrap();
     engine
-        .stage_dataset_append_pending(
-            &ObjectPathBuf::parse("guard"),
-            crate::edit::AppendBuilder::new(),
-        )
+        .create_group(&ObjectPathBuf::parse("legacy_trigger"))
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))
@@ -297,10 +288,7 @@ fn failed_attribute_io_preserves_original_allocations(
         assert_eq!(std::fs::read(&path).unwrap(), issued);
     } else {
         engine
-            .stage_dataset_append_pending(
-                &ObjectPathBuf::parse("guard"),
-                crate::edit::AppendBuilder::new(),
-            )
+            .create_group(&ObjectPathBuf::parse("legacy_trigger"))
             .unwrap();
         engine
             .set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I64(19))

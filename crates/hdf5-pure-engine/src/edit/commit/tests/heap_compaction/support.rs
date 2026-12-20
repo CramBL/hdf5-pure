@@ -244,15 +244,11 @@ pub(super) fn stage(file: &File) {
         .unwrap()
         .set_attr("a", AttrValue::I64(9))
         .unwrap();
-    file.dataset("numbers")
-        .unwrap()
-        .write_staged(|builder| {
+    file.root().delete("numbers").unwrap();
+    file.root()
+        .create_dataset("numbers", |builder| {
             builder.with_data::<i32>(&[23]);
         })
-        .unwrap();
-    file.dataset("numbers")
-        .unwrap()
-        .append_staged(|_| {})
         .unwrap();
 }
 

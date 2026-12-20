@@ -339,7 +339,8 @@ impl<'a> AnalysisPhase<'a> {
         staged: &StagedEdits,
     ) -> Result<CollectionCandidates, Error> {
         let mut candidates = CollectionCandidates::default();
-        for (path, values) in staged.writes() {
+        for entry in staged.writes() {
+            let (path, values) = (&entry.path, &entry.op);
             if !hdf5_pure_format::__private::datatype_holds_file_address(&values.dt) {
                 continue;
             }

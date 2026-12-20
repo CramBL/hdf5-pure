@@ -224,10 +224,10 @@ impl Checkpoint {
 }
 
 fn stage_guard_rewrite(file: &File) {
-    file.dataset("guard")
-        .unwrap()
-        .append_staged(|_| {})
-        .unwrap();
+    if file.group("legacy_trigger").is_ok() {
+        file.root().delete("legacy_trigger").unwrap();
+    }
+    file.root().create_group("legacy_trigger").unwrap();
 }
 
 fn access_properties() -> FileAccessProperties {
