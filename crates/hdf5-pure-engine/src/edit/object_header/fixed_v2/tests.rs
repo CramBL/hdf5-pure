@@ -258,7 +258,7 @@ fn already_split_header_takes_body_option_a_when_chunk_zero_is_unchanged() {
 }
 
 #[test]
-fn already_split_header_with_timestamp_update_plans_anchor_switch() {
+fn single_sector_split_header_with_timestamp_update_plans_body_and_root_timestamp_in_place() {
     let widths = FormatWidths::EIGHT;
     let body_rel = 1_024u64;
     let body_bytes = independent::continuation_chunk(
@@ -279,6 +279,8 @@ fn already_split_header_with_timestamp_update_plans_anchor_switch() {
         ))
         .build();
     let chunks = build_chunks(0, 64, widths, &root_bytes, &[(body_rel, &body_bytes)]);
+    assert!(chunks[0].span.within_single_physical_sector());
+    assert!(chunks[1].span.within_single_physical_sector());
 
     let updated = region_with_records(
         widths,
@@ -293,14 +295,217 @@ fn already_split_header_with_timestamp_update_plans_anchor_switch() {
     )
     .unwrap();
 
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::BodyAndTimestampInPlace {
+        body,
+        root_timestamp,
+    }) = plan
+    else {
+        panic!("expected two-write body and root timestamp in-place plan, got {plan:?}");
+    };
+    assert_eq!(body.range(), chunks[1].span);
+    assert_eq!(root_timestamp.range(), chunks[0].span);
+    let (parsed_root, consumed) =
+        ObjectHeaderRootChunk::parse_prefix(root_timestamp.bytes()).unwrap();
+    assert_eq!(consumed, root_timestamp.bytes().len());
+    assert_eq!(
+        parsed_root.prefix().prefix().times,
+        Some(SAMPLE_TIMES.touched(999))
+    );
+    assert_eq!(
+        parsed_root.frame().records_region(),
+        chunks[0].root_chunk().unwrap().frame().records_region()
+    );
+}
+
+#[test]
+fn split_header_with_timestamp_update_plans_anchor_switch_when_root_or_body_straddles_or_overflows()
+{
+    let widths = FormatWidths::EIGHT;
+    let body_rel = 1_024u64;
+    let body_bytes = independent::continuation_chunk(
+        &[Message::new(RecordType::ATTRIBUTE, &[2; 24])],
+        HeaderFlags::default(),
+    );
+    let root_bytes = independent::Header::new()
+        .timestamps(Timestamps {
+            access: SAMPLE_TIMES.access,
+            modification: SAMPLE_TIMES.modification,
+            change: SAMPLE_TIMES.change,
+            birth: SAMPLE_TIMES.birth,
+        })
+        .message(Message::continuation(
+            body_rel,
+            body_bytes.len() as u64,
+            Widths::EIGHT,
+        ))
+        .build();
+
+    let straddling_root = build_chunks(0, 500, widths, &root_bytes, &[(body_rel, &body_bytes)]);
+    assert!(!straddling_root[0].span.within_single_physical_sector());
+    assert!(straddling_root[1].span.within_single_physical_sector());
+    let smaller_updated = region_with_records(
+        widths,
+        straddling_root[0].props(),
+        &[(MessageType::ATTRIBUTE, &[3; 16])],
+    );
+    let plan = V2HeaderUpdatePlan::plan(
+        &straddling_root,
+        &smaller_updated,
+        AnchorRetention::None,
+        TimestampUpdate::Touch(999),
+    )
+    .unwrap();
     let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(switch_plan)) = plan else {
-        panic!("expected anchor switch when timestamps change, got {plan:?}");
+        panic!("expected anchor switch when chunk 0 straddles, got {plan:?}");
     };
     assert_eq!(
         switch_plan.new_prefix.times,
         Some(SAMPLE_TIMES.touched(999))
     );
-    assert_eq!(switch_plan.superseded_continuations(), &[chunks[1].span]);
+    assert_eq!(
+        switch_plan.superseded_continuations(),
+        &[straddling_root[1].span]
+    );
+
+    let straddling_body_rel = 1_016u64;
+    let straddling_body_root = independent::Header::new()
+        .timestamps(Timestamps {
+            access: SAMPLE_TIMES.access,
+            modification: SAMPLE_TIMES.modification,
+            change: SAMPLE_TIMES.change,
+            birth: SAMPLE_TIMES.birth,
+        })
+        .message(Message::continuation(
+            straddling_body_rel,
+            body_bytes.len() as u64,
+            Widths::EIGHT,
+        ))
+        .build();
+    let straddling_body = build_chunks(
+        0,
+        64,
+        widths,
+        &straddling_body_root,
+        &[(straddling_body_rel, &body_bytes)],
+    );
+    assert!(straddling_body[0].span.within_single_physical_sector());
+    assert!(!straddling_body[1].span.within_single_physical_sector());
+    let plan = V2HeaderUpdatePlan::plan(
+        &straddling_body,
+        &smaller_updated,
+        AnchorRetention::None,
+        TimestampUpdate::Touch(999),
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            plan,
+            V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(_))
+        ),
+        "expected anchor switch when body straddles, got {plan:?}"
+    );
+
+    let single_sector = build_chunks(0, 64, widths, &root_bytes, &[(body_rel, &body_bytes)]);
+    let overflowing_updated = region_with_records(
+        widths,
+        single_sector[0].props(),
+        &[(MessageType::ATTRIBUTE, &[4; 64])],
+    );
+    let plan = V2HeaderUpdatePlan::plan(
+        &single_sector,
+        &overflowing_updated,
+        AnchorRetention::None,
+        TimestampUpdate::Touch(999),
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            plan,
+            V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(_))
+        ),
+        "expected anchor switch when body overflows, got {plan:?}"
+    );
+}
+
+#[test]
+fn single_sector_split_header_with_retained_dataspace_and_timestamp_update_rewrites_in_place_until_dataspace_changes()
+ {
+    let widths = FormatWidths::EIGHT;
+    let body_rel = 1_024u64;
+    let body_bytes = independent::continuation_chunk(
+        &[
+            Message::new(RecordType::DATATYPE, &[1; 8]),
+            Message::new(RecordType::ATTRIBUTE, &[2; 24]),
+        ],
+        HeaderFlags::default(),
+    );
+    let root_bytes = independent::Header::new()
+        .timestamps(Timestamps {
+            access: SAMPLE_TIMES.access,
+            modification: SAMPLE_TIMES.modification,
+            change: SAMPLE_TIMES.change,
+            birth: SAMPLE_TIMES.birth,
+        })
+        .message(Message::new(RecordType::DATASPACE, &[0x11; 16]))
+        .message(Message::continuation(
+            body_rel,
+            body_bytes.len() as u64,
+            Widths::EIGHT,
+        ))
+        .build();
+    let chunks = build_chunks(0, 64, widths, &root_bytes, &[(body_rel, &body_bytes)]);
+
+    let unchanged_dataspace = region_with_records(
+        widths,
+        chunks[0].props(),
+        &[
+            (MessageType::DATATYPE, &[1; 8]),
+            (MessageType::DATASPACE, &[0x11; 16]),
+            (MessageType::ATTRIBUTE, &[3; 16]),
+        ],
+    );
+    let plan = V2HeaderUpdatePlan::plan(
+        &chunks,
+        &unchanged_dataspace,
+        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        TimestampUpdate::Touch(999),
+    )
+    .unwrap();
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::BodyAndTimestampInPlace {
+        body,
+        root_timestamp,
+    }) = plan
+    else {
+        panic!(
+            "expected BodyAndTimestampInPlace when retained DATASPACE is unchanged, got {plan:?}"
+        );
+    };
+    assert_eq!(body.range(), chunks[1].span);
+    assert_eq!(root_timestamp.range(), chunks[0].span);
+
+    let changed_dataspace = region_with_records(
+        widths,
+        chunks[0].props(),
+        &[
+            (MessageType::DATATYPE, &[1; 8]),
+            (MessageType::DATASPACE, &[0x22; 16]),
+            (MessageType::ATTRIBUTE, &[3; 16]),
+        ],
+    );
+    let plan = V2HeaderUpdatePlan::plan(
+        &chunks,
+        &changed_dataspace,
+        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        TimestampUpdate::Touch(999),
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            plan,
+            V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(_))
+        ),
+        "expected AnchorSwitch when retained DATASPACE changes, got {plan:?}"
+    );
 }
 
 #[test]

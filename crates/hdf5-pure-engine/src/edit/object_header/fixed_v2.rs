@@ -97,16 +97,16 @@ impl V2HeaderUpdatePlan {
             retained_len,
         )?;
 
-        if let Some(write) = try_body_in_place(
+        if let Some(prepared) = try_body_in_place(
             existing_chunks,
-            old_prefix,
+            previous_root,
             new_prefix,
             widths,
             &scanned,
             retention,
             &anchor_sizing,
         )? {
-            return Ok(Self::Ready(PreparedV2HeaderUpdate::InPlace(write)));
+            return Ok(Self::Ready(prepared));
         }
 
         let layout = match anchor_sizing {
@@ -152,6 +152,10 @@ impl V2HeaderUpdatePlan {
 #[derive(Debug)]
 pub(in crate::edit) enum PreparedV2HeaderUpdate {
     AnchorSwitch(V2AnchorSwitchPlan),
+    BodyAndTimestampInPlace {
+        body: LiveWrite,
+        root_timestamp: LiveWrite,
+    },
     InPlace(LiveWrite),
 }
 
@@ -163,6 +167,15 @@ impl PreparedV2HeaderUpdate {
         match self {
             Self::InPlace(write) => Ok(V2HeaderUpdateOutput {
                 live_write: Some(write),
+                root_timestamp_write: None,
+                freed: Vec::new(),
+            }),
+            Self::BodyAndTimestampInPlace {
+                body,
+                root_timestamp,
+            } => Ok(V2HeaderUpdateOutput {
+                live_write: Some(body),
+                root_timestamp_write: Some(root_timestamp),
                 freed: Vec::new(),
             }),
             Self::AnchorSwitch(plan) => plan.write_body_and_encode_switch(phase_one.engine_mut()),
@@ -171,7 +184,10 @@ impl PreparedV2HeaderUpdate {
 
     #[cfg(test)]
     pub(in crate::edit) fn is_in_place(&self) -> bool {
-        matches!(self, Self::InPlace(_))
+        matches!(
+            self,
+            Self::InPlace(_) | Self::BodyAndTimestampInPlace { .. }
+        )
     }
 }
 
@@ -320,13 +336,18 @@ impl V2AnchorSwitchPlan {
             freed.push((tail, class));
         }
 
-        Ok(V2HeaderUpdateOutput { live_write, freed })
+        Ok(V2HeaderUpdateOutput {
+            live_write,
+            root_timestamp_write: None,
+            freed,
+        })
     }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::edit) struct V2HeaderUpdateOutput {
     pub(in crate::edit) live_write: Option<LiveWrite>,
+    pub(in crate::edit) root_timestamp_write: Option<LiveWrite>,
     pub(in crate::edit) freed: Vec<(FileRange, FreeClass)>,
 }
 
@@ -341,6 +362,9 @@ impl V2HeaderUpdateOutput {
     pub(in crate::edit) fn extend_switches(self, switches: &mut FixedHeaderSwitches) {
         if let Some(write) = self.live_write {
             switches.object_and_link_switches.push(write);
+        }
+        if let Some(write) = self.root_timestamp_write {
+            switches.root_timestamp_updates.push(write);
         }
         switches.freed.extend(self.freed);
     }
@@ -492,20 +516,27 @@ fn scan_updated_messages<'a>(
 
 fn try_body_in_place(
     existing_chunks: &[OhChunk],
-    old_prefix: ObjectHeaderPrefix,
+    previous_root: ObjectHeaderRootChunk<'_>,
     new_prefix: ObjectHeaderPrefix,
     widths: FormatWidths,
     scanned: &ScannedMessages<'_>,
     retention: AnchorRetention,
     anchor_sizing: &AnchorSizing,
-) -> Result<Option<LiveWrite>, Error> {
+) -> Result<Option<PreparedV2HeaderUpdate>, Error> {
     let [root, body] = existing_chunks else {
         return Ok(None);
     };
-    if new_prefix != old_prefix
-        || !body.span.within_single_physical_sector()
-        || chunk_has_continuation(body)?
+    let old_prefix = previous_root.prefix().prefix();
+    let updated_times = if new_prefix == old_prefix {
+        None
+    } else if prefix_differs_only_in_times(old_prefix, new_prefix)
+        && root.span.within_single_physical_sector()
     {
+        new_prefix.times
+    } else {
+        return Ok(None);
+    };
+    if !body.span.within_single_physical_sector() || chunk_has_continuation(body)? {
         return Ok(None);
     }
 
@@ -545,16 +576,45 @@ fn try_body_in_place(
         return Ok(None);
     };
 
-    match in_place::encode_uncontinued_block_in_place(
+    let body_write = match in_place::encode_uncontinued_block_in_place(
         body.span,
         OhChunkKind::Continuation,
         body.props(),
         widths,
         &remaining_body,
     )? {
-        InPlaceOutcome::Encoded(write) => Ok(Some(write)),
-        InPlaceOutcome::Declined(_) => Ok(None),
+        InPlaceOutcome::Encoded(write) => write,
+        InPlaceOutcome::Declined(_) => return Ok(None),
+    };
+
+    let Some(times) = updated_times else {
+        return Ok(Some(PreparedV2HeaderUpdate::InPlace(body_write)));
+    };
+    let root_bytes = previous_root.encode_with_times(times)?;
+    if root_bytes.len().to_u64() != root.span.length() {
+        return Err(FormatError::Internal(
+            "timestamp-only object header encoding changed chunk 0 length".into(),
+        )
+        .into());
     }
+    let root_timestamp = LiveWrite::new(root.span.start(), root_bytes)?;
+    Ok(Some(PreparedV2HeaderUpdate::BodyAndTimestampInPlace {
+        body: body_write,
+        root_timestamp,
+    }))
+}
+
+fn prefix_differs_only_in_times(
+    old_prefix: ObjectHeaderPrefix,
+    new_prefix: ObjectHeaderPrefix,
+) -> bool {
+    old_prefix.times.is_some()
+        && new_prefix.times.is_some()
+        && new_prefix != old_prefix
+        && ObjectHeaderPrefix {
+            times: old_prefix.times,
+            ..new_prefix
+        } == old_prefix
 }
 
 fn chunk_has_continuation(chunk: &OhChunk) -> Result<bool, Error> {

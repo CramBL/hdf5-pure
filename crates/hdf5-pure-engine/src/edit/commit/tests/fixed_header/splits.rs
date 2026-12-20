@@ -94,9 +94,13 @@ fn commit_v2_header_update(
     in_place
 }
 
-fn build_timestamped_dataset_file(path: &Path, straddling: bool) -> PhysicalAddress {
+fn build_timestamped_dataset_file(
+    path: &Path,
+    straddling: bool,
+    settings: impl Into<FileSpaceSettings>,
+) -> PhysicalAddress {
     let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::none());
+    builder.with_file_space_settings(settings);
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
     builder
         .create_dataset("data")
@@ -1133,13 +1137,13 @@ fn persistent_page_oversized_chunk_zero_shrink_keeps_partial_tail_edges_out_of_s
 #[case::single_sector_timestamped_explicit(false, TimestampUpdate::Touch(1_750_000_000))]
 #[case::straddling_timestamped_explicit(true, TimestampUpdate::Touch(1_750_000_000))]
 #[case::straddling_timestamped_current_time(true, TimestampUpdate::CurrentTime)]
-fn straddling_and_timestamped_headers_succeed_and_survive_all_ordered_prefix_kills(
+fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
     #[case] straddling: bool,
     #[case] timestamp_update: TimestampUpdate,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("straddling_timed.h5");
-    let addr = build_timestamped_dataset_file(&path, straddling);
+    let addr = build_timestamped_dataset_file(&path, straddling, FileSpaceSettings::none());
 
     let mut engine = support::open_engine(
         &path,
@@ -1147,6 +1151,9 @@ fn straddling_and_timestamped_headers_succeed_and_survive_all_ordered_prefix_kil
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
+    let widths = engine.context.widths();
+    let base_map = engine.context.address_map();
+    let sb_range = support::superblock_range(&engine);
     let before_chunks = support::read_object_chunks(&engine, addr);
     assert_eq!(before_chunks.len(), 1);
     assert_eq!(
@@ -1212,6 +1219,8 @@ fn straddling_and_timestamped_headers_succeed_and_survive_all_ordered_prefix_kil
         &AttrValue::String(second_tag.clone()),
     );
     let base_bytes_2 = engine.image.disk_bytes().unwrap();
+    let len_before_second = engine.image.len();
+    let reused_before_second = engine.space.reused_allocations();
 
     disk_log::start();
     let took_option_a = commit_v2_header_update(
@@ -1222,25 +1231,225 @@ fn straddling_and_timestamped_headers_succeed_and_survive_all_ordered_prefix_kil
         next_update,
     );
     let recording_2 = disk_log::finish();
-    assert!(!took_option_a);
 
     let after_second = support::read_object_chunks(&engine, addr);
     assert_eq!(after_second.len(), 2);
     let second_times = after_second[0].props().times.unwrap();
     assert_eq!(second_times, SAMPLE_TIMES.touched(1_800_000_000));
 
-    assert_all_ordered_prefix_kills_valid(
-        &base_bytes_2,
-        &recording_2,
-        addr,
-        &[5, 6, 7, 8],
-        &split_tag,
-        &second_tag,
-        Some((split_times, second_times)),
-    );
+    if straddling {
+        assert!(!took_option_a);
+        assert_all_ordered_prefix_kills_valid(
+            &base_bytes_2,
+            &recording_2,
+            addr,
+            &[5, 6, 7, 8],
+            &split_tag,
+            &second_tag,
+            Some((split_times, second_times)),
+        );
+    } else {
+        assert!(took_option_a);
+        assert_eq!(after_second[1].span, after_split[1].span);
+        assert_eq!(engine.image.len(), len_before_second);
+        assert_eq!(engine.space.reused_allocations(), reused_before_second);
+        assert!(support::write_event_indices_overlapping(&recording_2, sb_range).is_empty());
+
+        let body_writes =
+            support::write_event_indices_overlapping(&recording_2, after_split[1].span);
+        let root_writes =
+            support::write_event_indices_overlapping(&recording_2, after_split[0].span);
+        let syncs = support::sync_event_indices(&recording_2, Synchronization::All);
+        assert_eq!(body_writes.len(), 1);
+        assert_eq!(root_writes.len(), 1);
+        assert_eq!(syncs.len(), 2);
+        assert!(body_writes[0] < syncs[0]);
+        assert!(syncs[0] < root_writes[0]);
+        assert!(root_writes[0] < syncs[1]);
+
+        let trace = PowerLossTrace::parse(base_bytes_2, &recording_2).unwrap();
+        assert_eq!(trace.epochs().len(), 2);
+        let mut observed = BTreeSet::new();
+        let report = trace.check_states(&PowerLossConfig::default(), |state| {
+            require_disjoint_from_torn_writes(
+                &recording_2,
+                &state.torn_operations(),
+                after_split[0].span,
+            )?;
+            require_disjoint_from_torn_writes(
+                &recording_2,
+                &state.torn_operations(),
+                after_split[1].span,
+            )?;
+            let chunks = object_header::read_oh_chunks(
+                &BytesSource::new(state.bytes()),
+                addr,
+                base_map,
+                widths,
+            )
+            .map_err(|err| format!("checksum verification failed: {err:?}"))?;
+            let actual_times = chunks[0]
+                .props()
+                .times
+                .ok_or_else(|| "missing object timestamps".to_string())?;
+            let file = File::from_bytes(state.bytes().to_vec())
+                .map_err(|err| format!("File::from_bytes failed: {err:?}"))?;
+            let dataset = file
+                .dataset("data")
+                .map_err(|err| format!("dataset open failed: {err:?}"))?;
+            if dataset
+                .read::<i32>()
+                .map_err(|err| format!("dataset read failed: {err:?}"))?
+                != [5, 6, 7, 8]
+            {
+                return Err("dataset values corrupted".into());
+            }
+            let AttrValue::String(tag) = dataset
+                .attr("tag")
+                .map_err(|err| format!("attr open failed: {err:?}"))?
+                .ok_or_else(|| "missing tag attribute".to_string())?
+                .value()
+                .map_err(|err| format!("attr decode failed: {err:?}"))?
+            else {
+                return Err("unexpected tag attribute type".into());
+            };
+            let allowed = (tag == split_tag && actual_times == split_times)
+                || (tag == second_tag && actual_times == split_times)
+                || (tag == second_tag && actual_times == second_times);
+            if !allowed {
+                return Err(format!(
+                    "unexpected power-loss pair: tag={tag:?}, times={actual_times:?}"
+                ));
+            }
+            observed.insert((tag, (actual_times.modification, actual_times.change)));
+            Ok(())
+        });
+        report.assert_clean("single-sector-split-body-and-root-timestamp-in-place");
+        assert_eq!(
+            observed,
+            BTreeSet::from([
+                (
+                    split_tag.clone(),
+                    (split_times.modification, split_times.change)
+                ),
+                (
+                    second_tag.clone(),
+                    (split_times.modification, split_times.change)
+                ),
+                (
+                    second_tag.clone(),
+                    (second_times.modification, second_times.change),
+                ),
+            ])
+        );
+
+        let mut growing_msgs = gather_messages(&engine, addr);
+        let growing_tag = "g".repeat(260);
+        support::set_compact_attribute(
+            &mut growing_msgs,
+            "tag",
+            &AttrValue::String(growing_tag.clone()),
+        );
+        let took_option_a = commit_v2_header_update(
+            &mut engine,
+            addr,
+            &growing_msgs,
+            AnchorRetention::None,
+            TimestampUpdate::Touch(1_850_000_000),
+        );
+        assert!(!took_option_a);
+        let after_growth = support::read_object_chunks(&engine, addr);
+        assert_ne!(after_growth[1].span, after_second[1].span);
+        assert_eq!(
+            after_growth[0].props().times,
+            Some(SAMPLE_TIMES.touched(1_850_000_000))
+        );
+    }
 
     engine.close_session(false).unwrap();
     drop(engine);
+}
+
+#[test]
+fn split_timestamped_persistent_high_threshold_updates_keep_file_length_constant_across_timestamp_ticks()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("persistent_high_threshold_ticks.h5");
+    let addr = build_timestamped_dataset_file(
+        &path,
+        false,
+        FileSpaceSettings::fsm_aggr()
+            .with_persistence(true)
+            .with_threshold(u64::MAX),
+    );
+
+    {
+        let mut engine = support::open_engine(
+            &path,
+            SyncPolicy::Always,
+            Some(WriteBuffering::Unbuffered),
+            MetadataCacheConfig::disabled(),
+        );
+        let mut split_msgs = gather_messages(&engine, addr);
+        support::set_compact_attribute(
+            &mut split_msgs,
+            "tag",
+            &AttrValue::String("seed_payload_".to_string() + &"a".repeat(200)),
+        );
+        assert!(!commit_v2_header_update(
+            &mut engine,
+            addr,
+            &split_msgs,
+            AnchorRetention::None,
+            TimestampUpdate::Touch(1_700_000_000),
+        ));
+        engine.close_session(false).unwrap();
+    }
+
+    let baseline_len = fs::metadata(&path).unwrap().len();
+    for tick in 1u32..=6 {
+        let mut engine = support::open_engine(
+            &path,
+            SyncPolicy::Always,
+            Some(WriteBuffering::Unbuffered),
+            MetadataCacheConfig::disabled(),
+        );
+        let sb_range = support::superblock_range(&engine);
+        let mut updated = gather_messages(&engine, addr);
+        let value = format!("tick_{tick:03}_") + &"b".repeat(200);
+        support::set_compact_attribute(&mut updated, "tag", &AttrValue::String(value.clone()));
+
+        disk_log::start();
+        let took_option_a = commit_v2_header_update(
+            &mut engine,
+            addr,
+            &updated,
+            AnchorRetention::None,
+            TimestampUpdate::Touch(1_700_000_000 + tick),
+        );
+        let recording = disk_log::finish();
+
+        assert!(took_option_a);
+        assert!(support::write_event_indices_overlapping(&recording, sb_range).is_empty());
+        assert_eq!(engine.image.len(), baseline_len);
+        engine.close_session(false).unwrap();
+        drop(engine);
+
+        assert_eq!(fs::metadata(&path).unwrap().len(), baseline_len);
+        let reopened = File::open(&path).unwrap();
+        assert_eq!(
+            reopened
+                .dataset("data")
+                .unwrap()
+                .attr("tag")
+                .unwrap()
+                .unwrap()
+                .value()
+                .unwrap(),
+            AttrValue::String(value)
+        );
+        drop(reopened);
+    }
 }
 
 #[test]
