@@ -448,7 +448,7 @@ fn declined_straddling_and_overflowing_blocks_leave_file_untouched() {
         );
         let chunks = support::read_object_chunks(&engine, addr);
         if !chunks[0].span.within_single_physical_sector() {
-            let before_straddle = fs::read(&straddle_path).unwrap();
+            let before_straddle = engine.image.disk_bytes().unwrap();
             let mut block = V2HeaderBlock::from_chunk(&chunks[0], engine.context.widths()).unwrap();
             support::replace_compact_attribute(
                 block.records_mut(),
