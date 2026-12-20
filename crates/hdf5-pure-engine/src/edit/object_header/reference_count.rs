@@ -1,6 +1,6 @@
 //! Checked count updates within an owned object-header record region.
 
-use core::ops::Range;
+use core::num::NonZeroU32;
 
 use hdf5_pure_core::MessageType;
 use hdf5_pure_format::__private::Encode;
@@ -13,6 +13,14 @@ use super::OhRegion;
 use crate::error::FormatError;
 
 impl OhRegion {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "called by unit tests in this crate")
+    )]
+    pub(in crate::edit) fn reference_count(&self) -> Result<u32, HeaderCountError> {
+        scan_reference_count(self).map(|(message, _)| message.count())
+    }
+
     /// Checks local record framing and returns an exclusive count projection.
     ///
     /// Uses the implicit count of one when the region has no count message. A successful
@@ -26,30 +34,7 @@ impl OhRegion {
     pub(in crate::edit) fn reference_count_mut(
         &mut self,
     ) -> Result<HeaderCount<'_>, HeaderCountError> {
-        let mut found = None;
-        let mut position = 0;
-        while let Some(record) = self.layout().next_message(self, position)? {
-            position = record.range().end;
-            if record.msg_type() != MessageType::OBJECT_REFERENCE_COUNT {
-                continue;
-            }
-            let observed = if record.flags().is_shared() {
-                Err(HeaderCountError::Unsupported(
-                    ObjectReferenceCountIssue::Shared,
-                ))
-            } else {
-                ObjectReferenceCountMessage::parse_prefix(record.body())
-                    .map(|(message, _)| (message, CountPlace::Record(record.body_range())))
-                    .map_err(HeaderCountError::Unsupported)
-            };
-            if found.replace(observed).is_some() {
-                return Err(HeaderCountError::Ambiguous);
-            }
-        }
-        let (message, place) = found.transpose()?.unwrap_or((
-            ObjectReferenceCountMessage::IMPLICIT_ONE,
-            CountPlace::Missing(position),
-        ));
+        let (message, place) = scan_reference_count(self)?;
         Ok(HeaderCount {
             region: self,
             message,
@@ -103,8 +88,10 @@ impl HeaderCount<'_> {
                         .to_bytes()?;
                 region.bytes.splice(position..position, record);
             }
-            CountPlace::Record(range) => {
-                let destination = region.bytes.get_mut(range).ok_or_else(|| {
+            CountPlace::Record {
+                body_start, end, ..
+            } => {
+                let destination = region.bytes.get_mut(body_start..end).ok_or_else(|| {
                     FormatError::Internal(
                         "an owned count field lies outside its record body".into(),
                     )
@@ -115,6 +102,42 @@ impl HeaderCount<'_> {
                     )
                 })?;
             }
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "called by unit tests in this crate")
+    )]
+    pub(in crate::edit) fn set_omitting_one(
+        self,
+        count: NonZeroU32,
+    ) -> Result<(), HeaderCountError> {
+        if count.get() == ObjectReferenceCountMessage::IMPLICIT_ONE.count() {
+            self.remove()
+        } else {
+            self.set(count.get())
+        }
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "called by unit tests in this crate")
+    )]
+    pub(in crate::edit) fn remove(self) -> Result<(), HeaderCountError> {
+        let Self { region, place, .. } = self;
+        if let CountPlace::Record {
+            record_start, end, ..
+        } = place
+        {
+            if region.get(record_start..end).is_none() {
+                return Err(FormatError::Internal(
+                    "an owned count record lies outside its record region".into(),
+                )
+                .into());
+            }
+            region.bytes.drain(record_start..end);
         }
         Ok(())
     }
@@ -144,7 +167,52 @@ impl From<FormatError> for HeaderCountError {
 
 enum CountPlace {
     Missing(usize),
-    Record(Range<usize>),
+    Record {
+        record_start: usize,
+        body_start: usize,
+        end: usize,
+    },
+}
+
+fn scan_reference_count(
+    region: &OhRegion,
+) -> Result<(ObjectReferenceCountMessage, CountPlace), HeaderCountError> {
+    let mut found = None;
+    let mut position = 0;
+    while let Some(record) = region.layout().next_message(region, position)? {
+        position = record.range().end;
+        if record.msg_type() != MessageType::OBJECT_REFERENCE_COUNT {
+            continue;
+        }
+        let observed = if record.flags().is_shared() {
+            Err(HeaderCountError::Unsupported(
+                ObjectReferenceCountIssue::Shared,
+            ))
+        } else {
+            let record_range = record.range();
+            let body_range = record.body_range();
+            debug_assert_eq!(record_range.end, body_range.end);
+            ObjectReferenceCountMessage::parse_prefix(record.body())
+                .map(|(message, _)| {
+                    (
+                        message,
+                        CountPlace::Record {
+                            record_start: record_range.start,
+                            body_start: body_range.start,
+                            end: record_range.end,
+                        },
+                    )
+                })
+                .map_err(HeaderCountError::Unsupported)
+        };
+        if found.replace(observed).is_some() {
+            return Err(HeaderCountError::Ambiguous);
+        }
+    }
+    Ok(found.transpose()?.unwrap_or((
+        ObjectReferenceCountMessage::IMPLICIT_ONE,
+        CountPlace::Missing(position),
+    )))
 }
 
 #[cfg(test)]

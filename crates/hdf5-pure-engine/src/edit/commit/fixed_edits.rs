@@ -272,7 +272,7 @@ impl WriteEngine {
                 }
                 Err(error) => return Err(error),
             };
-            let original_region = gather_region_from_chunks(&chunks, widths)?;
+            let original_region = OhRegion::from_chunks(&chunks, widths)?;
             let retention = anchor_retention_for_region(&original_region, widths);
 
             let planned_write =
@@ -1339,24 +1339,6 @@ fn resolve_cached_path<'a>(
     let addr = PhysicalAddress::new(resolved);
     cache.insert(path, addr);
     Ok(addr)
-}
-
-fn gather_region_from_chunks(chunks: &[OhChunk], widths: FormatWidths) -> Result<OhRegion, Error> {
-    let root = chunks
-        .first()
-        .ok_or_else(|| FormatError::Internal("object header has no root chunk".into()))?;
-    let mut region = OhRegion::empty(widths, root.props());
-    for chunk in chunks {
-        let (bytes, mut position) = chunk.message_region();
-        while let Some(record) = chunk.next_record(position)? {
-            let range = record.range();
-            if record.msg_type() != MessageType::OBJECT_HEADER_CONTINUATION {
-                region.push_bytes(&bytes[range.clone()]);
-            }
-            position = range.end;
-        }
-    }
-    Ok(region)
 }
 
 /// Retains the first dataspace message in chunk 0 for extensible chunked datasets.
