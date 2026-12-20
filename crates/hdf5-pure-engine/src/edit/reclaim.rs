@@ -1036,13 +1036,21 @@ impl WriteEngine {
             .ok()?
             .into_value()
             .into_layout();
+        self.chunked_index_spans_for_layout(&layout)
+    }
+
+    /// Returns validated physical index-block ranges for `layout`, or `None` if unreadable.
+    pub(super) fn chunked_index_spans_for_layout(
+        &self,
+        layout: &DataLayout,
+    ) -> Option<Vec<FileRange>> {
         if !matches!(layout, DataLayout::Chunked { .. }) {
             return None;
         }
         let base = self.context.address_map();
         let stored = chunk_index::chunk_index_spans(
             &self.opened_source().physical_view().stored(),
-            &layout,
+            layout,
             self.widths(),
         )
         .ok()?;

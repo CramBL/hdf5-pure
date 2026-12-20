@@ -58,6 +58,7 @@ use hdf5_pure_format::__private::write;
 use hdf5_pure_io::__private::EmissionError;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::chunk_index;
+use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::PageType;
 use hdf5_pure_space::__private::ReservationRequest;
@@ -72,7 +73,7 @@ use super::reservation::ReservationChoice;
 use super::reservation::ReservationPlan;
 use super::retirement::ChunkAllocation;
 use super::staging::{StagedKind, StagedOp};
-use super::{AppendBuilder, LOSSY_TAIL_REFUSAL, OhRegion, UNDEF, WriteEngine};
+use super::{AppendBuilder, AppendOptions, LOSSY_TAIL_REFUSAL, OhRegion, UNDEF, WriteEngine};
 use crate::attribute_request::PreparedAttributes;
 use crate::chunked_read;
 use crate::chunked_write::ChunkArrayGeometry;
@@ -403,286 +404,33 @@ impl WriteEngine {
         }
 
         let region = Self::gather_oh_messages(src, addr.header_address(), base, widths)?;
+        let inspection = AppendHeaderInspection::parse(&region, widths)?;
+        let new_elems = inspection.validate_builder(ab)?;
+        let current_dim0 = inspection.current_dim0();
+        let new_dim0 = inspection.checked_grown_dim(current_dim0, new_elems)?;
+        inspection.require_consistent_index(src, widths)?;
+        let (kept_chunks, partial_tail) = inspection.plan_dense_existing_chunks(src, widths)?;
+        inspection.require_partial_tail_allowed(current_dim0, ab.options())?;
 
-        let mut datatype: Option<(usize, usize)> = None;
-        let mut dataspace = None;
-        let mut layout: Option<(usize, usize)> = None;
-        let mut filter: Option<(usize, usize)> = None;
-        let mut fill_msg: Option<(MessageType, usize, usize)> = None;
-        let mut has_link = false;
-        let mut p = 0;
-        while let Some(record) = region.next_record(p)? {
-            let msg_type = record.msg_type();
-            let Range {
-                start: body,
-                end: body_end,
-            } = record.body_range();
-            match msg_type {
-                MessageType::DATATYPE => datatype = Some((body, body_end)),
-                MessageType::DATASPACE => dataspace = Some(record),
-                MessageType::DATA_LAYOUT => layout = Some((body, body_end)),
-                MessageType::FILTER_PIPELINE => filter = Some((body, body_end)),
-                // Prefer the versioned fill message, then the first message of that type.
-                MessageType::FILL_VALUE
-                    if !matches!(fill_msg, Some((MessageType::FILL_VALUE, ..))) =>
-                {
-                    fill_msg = Some((msg_type, body, body_end));
-                }
-                MessageType::FILL_VALUE_OLD if fill_msg.is_none() => {
-                    fill_msg = Some((msg_type, body, body_end));
-                }
-                MessageType::LINK | MessageType::LINK_INFO | MessageType::SYMBOL_TABLE => {
-                    has_link = true;
-                }
-                _ => {}
-            }
-            p = body_end;
-        }
-        if has_link {
-            return Err(Error::AppendUnsupported(
-                "append target is a group, not a dataset",
-            ));
-        }
-        let (dt_b, dt_e) =
-            datatype.ok_or(Error::AppendUnsupported("dataset header has no datatype"))?;
-        let dataspace =
-            dataspace.ok_or(Error::AppendUnsupported("dataset header has no dataspace"))?;
-        let (lb, le) = layout.ok_or(Error::AppendUnsupported(
-            "dataset header has no data layout",
-        ))?;
-
-        let decoded = read::Datatype::from_record(&region[dt_b..dt_e])?;
-        let record = DataspaceRecord::decode(dataspace.body_with_origin(), widths.lengths)?;
-        let disk_ds = record.shape();
-        let dl = match DataLayout::inspect_prefix(&region[lb..le], widths)? {
-            DataLayoutInspection::Complete(parsed) => parsed.into_value().into_layout(),
-            DataLayoutInspection::VirtualHeader(_) => {
-                return Err(Error::AppendUnsupported(
-                    "append requires a chunked dataset",
-                ));
-            }
+        let index = inspection.plan_index(widths, new_dim0)?;
+        let chunk_dims_u32 = inspection.chunk_dims_u32()?;
+        let new_dataspace_body = inspection.new_dataspace_body(widths, new_dim0)?;
+        let flags = inspection.flags();
+        let element_size = inspection.element_size();
+        let raw_size = inspection.raw_size();
+        let has_filters = inspection.has_filters();
+        let (partial_info, old_tail_allocation) = match partial_tail {
+            Some(tail) => (Some(tail.chunk), Some(tail.allocation)),
+            None => (None, None),
         };
-
-        let DataLayout::Chunked { index, flags, .. } = &dl else {
-            return Err(Error::AppendUnsupported(
-                "append requires a chunked dataset",
-            ));
-        };
-        if !matches!(
-            index,
-            ChunkIndexLayout::ExtensibleArray { .. }
-                | ChunkIndexLayout::FixedArray { .. }
-                | ChunkIndexLayout::SingleChunk { .. }
-        ) {
-            return Err(Error::AppendUnsupported(
-                "append requires a single-chunk, Fixed Array, or Extensible Array index",
-            ));
-        }
-
-        if disk_ds.space_type() != DataspaceType::Simple || disk_ds.dimensions().len() != 1 {
-            return Err(Error::AppendUnsupported(
-                "append requires a rank-1 dataset in this release",
-            ));
-        }
-
-        let disk_dt = decoded.datatype();
-        let ChunkedGeometry {
-            spatial,
-            element_size,
-            raw_size,
-            ..
-        } = ChunkedGeometry::with_offset_width(widths.offsets, disk_dt, disk_ds, &dl)?;
-        let chunk_elems = spatial[0];
-        if ab.raw().len() % element_size != 0 {
-            return Err(Error::AppendUnsupported(
-                "appended byte length is not a whole number of elements",
-            ));
-        }
-        match ab.elem_dt() {
-            Some(expected) if !append::datatypes_match(disk_dt, expected) => {
-                return Err(Error::AppendUnsupported(
-                    "append datatype does not match the on-disk dataset (wrong element \
-                     type or byte order)",
-                ));
-            }
-            Some(_) => {}
-            None => {
-                if !append::datatype_is_raw_appendable(disk_dt) {
-                    return Err(Error::AppendUnsupported(
-                        "append_raw onto this dataset's datatype (non-little-endian, \
-                         variable-length, or reference) could misencode the bytes; use a \
-                         typed append",
-                    ));
-                }
-            }
-        }
-
-        let new_elems = (ab.raw().len() / element_size) as u64;
-        let current_dim0 = disk_ds.dimensions()[0];
-        let new_dim0 = current_dim0
-            .checked_add(new_elems)
-            .ok_or(Error::AppendUnsupported(
-                "append would overflow the dataset dimension",
-            ))?;
-
-        let limit = disk_ds
-            .max_dimensions()
-            .map_or(Some(current_dim0), |maximum| maximum[0].size());
-        if let Some(limit) = limit
-            && new_dim0 > limit
-        {
-            return Err(Error::AppendUnsupported(
-                "append exceeds the dataset's maximum first dimension",
-            ));
-        }
-
-        let pipeline_message: Option<Vec<u8>> = filter.map(|(fb, fe)| region[fb..fe].to_vec());
-        let has_filters = pipeline_message.is_some();
-        let pipeline = match &pipeline_message {
-            Some(pm) => {
-                let parsed = FilterPipeline::decode_prefix(pm, ())
-                    .map_err(FormatError::from)?
-                    .into_value();
-                if !super::pipeline_reencodable(&parsed) {
-                    return Err(Error::AppendUnsupported(
-                        "dataset uses a filter this engine cannot re-encode",
-                    ));
-                }
-                Some(parsed)
-            }
-            None => None,
-        };
-
-        if base.effective_base().get() > src.len() {
-            return Err(Error::AppendUnsupported(
-                "userblock base address past end-of-file",
-            ));
-        }
-        let indexes = src.physical_view().stored();
-        // Retained records must use the same element format as the replacement index.
-        let filtered_index = match *index {
-            ChunkIndexLayout::ExtensibleArray {
-                address: Some(address),
-                ..
-            } => Some(
-                hdf5_pure_metadata::__private::extensible_array::read_header(
-                    &indexes, widths, address,
-                )?
-                .is_filtered(),
-            ),
-            ChunkIndexLayout::FixedArray {
-                address: Some(address),
-            } => Some(
-                hdf5_pure_metadata::__private::fixed_array::read_header(&indexes, widths, address)?
-                    .is_filtered(),
-            ),
-            ChunkIndexLayout::SingleChunk { filtered, .. } => Some(filtered.is_some()),
-            _ => None,
-        };
-        if filtered_index.is_some_and(|filtered| filtered != has_filters) {
-            return Err(Error::AppendUnsupported(
-                "dataset filter metadata is inconsistent (chunk-index client id \
-                 disagrees with the filter pipeline)",
-            ));
-        }
-
-        let infos = chunk_index::enumerate_chunks(&indexes, &dl, disk_ds, widths)?;
-        let grid = chunked_read::plan_dense_grid(infos, disk_ds.dimensions(), spatial).ok_or(
-            Error::AppendUnsupported(
-                "dataset has a sparse or inconsistent chunk grid; cannot append",
-            ),
-        )?;
-        let grid_order = grid.grid_order;
-
-        let n_full = (current_dim0 / chunk_elems).to_usize()?;
-        let has_partial = current_dim0 % chunk_elems != 0;
-
-        if has_partial
-            && !flags.partial_edge_chunks_stored_unfiltered()
-            && ab.options().lossy_tail_reencoding() == LossyTailReencoding::Reject
-            && let Some(pl) = &pipeline
-            && !super::pipeline_lossless(pl)
-        {
-            return Err(Error::AppendUnsupported(LOSSY_TAIL_REFUSAL));
-        }
-
-        let mut kept_chunks: Vec<ChunkRecord> = Vec::with_capacity(n_full);
-        for ci in grid_order.iter().take(n_full) {
-            kept_chunks.push(ChunkRecord {
-                address: ci.address,
-                stored_size: ci.chunk_size.get(),
-                filter_mask: ci.filter_mask,
-            });
-        }
-
-        let ctx = filters::chunk_context_from_stored_datatype(
-            spatial,
-            disk_dt,
-            decoded.element_size_at(widths.offsets)?,
-        );
-        let mut scratch = FilterScratch::new();
-        let (live_prefix, old_tail_allocation) = if has_partial {
-            let partial = &grid_order[n_full];
-            let allocation = ChunkAllocation::capture(base, partial)?;
-            let live = chunked_read::read_live_chunk_elements(
-                &indexes,
-                &mut scratch,
-                *flags,
-                pipeline.as_ref(),
-                ctx,
-                partial,
-                current_dim0,
-            )?;
-            (Some(live), Some(allocation))
-        } else {
-            (None, None)
-        };
-
-        let padding =
-            PaddingFill::from_optional_message(fill_msg.map(|(mt, b, e)| (mt, &region[b..e])));
-        let EncodedAppendChunks {
-            chunks: new_chunks,
-            completed_tail: _,
-        } = EncodedAppendChunks::encode(
-            &mut scratch,
-            pipeline.as_ref(),
-            ctx,
-            AppendTailRequest {
-                flags: *flags,
-                visibility: AppendExtentVisibility::PublishedOnly,
-                current_dim: current_dim0,
-                new_dim: new_dim0,
-                live_prefix,
-                appended: ab.raw(),
-                fill: padding.pattern(element_size),
-            },
-        )?;
-
-        let (kind, slot_of_chunk, index_slots) = chunked_write::plan_index_slots(
-            widths,
-            &[new_dim0],
-            spatial,
-            disk_ds.max_dimensions(),
-            raw_size,
-            has_filters,
-            StorageAllocation::Allocated,
-        )?;
-        let index = AppendIndex {
-            kind,
-            slot_of_chunk,
-            index_slots,
-        };
-        let chunk_dims_u32: Vec<u32> = spatial
-            .iter()
-            .map(|&dim| dim.narrow::<u32>())
-            .collect::<Result<_, _>>()?;
-
-        let new_dataspace_body = record.with_first_dimension(new_dim0)?;
+        let encoder = inspection.into_encoder();
+        let new_chunks =
+            encoder.encode_chunks(src, partial_info.as_ref(), current_dim0, new_dim0, ab.raw())?;
 
         Ok(MovingWrite::AppendedChunks {
             region,
             new_dataspace_body,
-            flags: *flags,
+            flags,
             chunk_dims_u32,
             element_size,
             raw_size,
@@ -836,6 +584,39 @@ impl WriteEngine {
         kept_chunks: &[ChunkRecord],
         new_chunks: &[EncodedChunk],
     ) -> Result<ObjectId, Error> {
+        let layout = self.place_appended_chunks_layout(
+            flags,
+            chunk_dims_u32,
+            element_size,
+            chunk_bytes,
+            has_filters,
+            index,
+            kept_chunks,
+            new_chunks,
+        )?;
+        let region = replace_dataspace_message(region, new_dataspace_body)?;
+        let region = replace_layout_message(&region, layout)?;
+        let oh = super::object_header::build_v2_object_header(&region)?;
+        self.place_object_header(&oh)
+    }
+
+    /// Allocates appended chunks and their rebuilt index, returning the replacement layout.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "placing appended chunks and rebuilding their layout needs the layout flags, \
+        chunk geometry, index plan, and both chunk sets"
+    )]
+    pub(super) fn place_appended_chunks_layout<'a>(
+        &mut self,
+        flags: ChunkedLayoutFlags,
+        chunk_dims_u32: &'a [u32],
+        element_size: NonZeroUsize,
+        chunk_bytes: u64,
+        has_filters: bool,
+        index: &AppendIndex,
+        kept_chunks: &[ChunkRecord],
+        new_chunks: &[EncodedChunk],
+    ) -> Result<write::DataLayout<'a>, Error> {
         let widths = self.context.widths();
         let base = self.context.address_map();
         let (combined, index_stored) = if self.space.is_paged() && index.kind.array_kind().is_some()
@@ -911,7 +692,7 @@ impl WriteEngine {
             (combined, index_stored)
         };
 
-        let layout = index.kind.prepare_layout(
+        Ok(index.kind.prepare_layout(
             widths,
             flags,
             chunk_dims_u32,
@@ -919,11 +700,7 @@ impl WriteEngine {
             &combined,
             Some(index_stored),
             has_filters,
-        )?;
-        let region = replace_dataspace_message(region, new_dataspace_body)?;
-        let region = replace_layout_message(&region, layout)?;
-        let oh = super::object_header::build_v2_object_header(&region)?;
-        self.place_object_header(&oh)
+        )?)
     }
 
     /// Writes a committed dataset's new PAGE chunks and returns its stored index address.
@@ -2288,6 +2065,506 @@ pub(super) fn overwrite_datatypes_match(disk: &Datatype, staged: &Datatype) -> b
                 && overwrite_datatypes_match(disk.base_type(), staged.base_type())
         }
         _ => disk == staged,
+    }
+}
+
+pub(super) struct ExistingPartialTail {
+    pub(super) chunk: ChunkInfo,
+    pub(super) allocation: ChunkAllocation,
+}
+
+/// Parsed dataset header messages for validating and planning a staged append.
+pub(super) struct AppendHeaderInspection<'a> {
+    datatype: Datatype,
+    stored_element_size: NonZeroU32,
+    dataspace_body: &'a [u8],
+    dataspace_dim_offset: usize,
+    dataspace: Dataspace,
+    layout: DataLayout,
+    flags: ChunkedLayoutFlags,
+    spatial: [u64; 1],
+    element_size: NonZeroUsize,
+    raw_size: u64,
+    pipeline: Option<FilterPipeline>,
+    padding: PaddingFill,
+}
+
+impl<'a> AppendHeaderInspection<'a> {
+    pub(super) fn parse(region: &'a OhRegion, widths: FormatWidths) -> Result<Self, Error> {
+        let mut datatype: Option<(usize, usize)> = None;
+        let mut dataspace_start: Option<usize> = None;
+        let mut layout: Option<(usize, usize)> = None;
+        let mut filter: Option<(usize, usize)> = None;
+        let mut fill_msg: Option<(MessageType, Option<(usize, usize)>)> = None;
+        let mut has_link = false;
+        let mut p = 0;
+        while let Some(record) = region.next_record(p)? {
+            let record_start = p;
+            let msg_type = record.msg_type();
+            let Range {
+                start: body,
+                end: body_end,
+            } = record.body_range();
+            let shared = record.flags().is_shared();
+            match msg_type {
+                MessageType::DATATYPE => {
+                    if shared {
+                        return Err(Error::AppendUnsupported(
+                            "dataset has a committed (shared) datatype, dataspace, or filter pipeline",
+                        ));
+                    }
+                    datatype = Some((body, body_end));
+                }
+                MessageType::DATASPACE => {
+                    if shared {
+                        return Err(Error::AppendUnsupported(
+                            "dataset has a committed (shared) datatype, dataspace, or filter pipeline",
+                        ));
+                    }
+                    dataspace_start = Some(record_start);
+                }
+                MessageType::DATA_LAYOUT => {
+                    if shared {
+                        return Err(Error::AppendUnsupported(
+                            "dataset has a committed (shared) datatype, dataspace, or filter pipeline",
+                        ));
+                    }
+                    layout = Some((body, body_end));
+                }
+                MessageType::FILTER_PIPELINE => {
+                    if shared {
+                        return Err(Error::AppendUnsupported(
+                            "dataset has a committed (shared) datatype, dataspace, or filter pipeline",
+                        ));
+                    }
+                    filter = Some((body, body_end));
+                }
+                // Prefer the versioned fill message, then the first message of that type.
+                MessageType::FILL_VALUE
+                    if !matches!(fill_msg, Some((MessageType::FILL_VALUE, _))) =>
+                {
+                    fill_msg = Some((msg_type, (!shared).then_some((body, body_end))));
+                }
+                MessageType::FILL_VALUE_OLD if fill_msg.is_none() => {
+                    fill_msg = Some((msg_type, (!shared).then_some((body, body_end))));
+                }
+                MessageType::LINK | MessageType::LINK_INFO | MessageType::SYMBOL_TABLE => {
+                    has_link = true;
+                }
+                _ => {}
+            }
+            p = body_end;
+        }
+        if has_link {
+            return Err(Error::AppendUnsupported(
+                "append target is a group, not a dataset",
+            ));
+        }
+        let (dt_b, dt_e) =
+            datatype.ok_or(Error::AppendUnsupported("dataset header has no datatype"))?;
+        let dataspace_record_start =
+            dataspace_start.ok_or(Error::AppendUnsupported("dataset header has no dataspace"))?;
+        let (lb, le) = layout.ok_or(Error::AppendUnsupported(
+            "dataset header has no data layout",
+        ))?;
+
+        let decoded = read::Datatype::from_record(&region[dt_b..dt_e])?;
+        let stored_element_size = decoded.element_size_at(widths.offsets)?;
+        let datatype = decoded.into_datatype();
+
+        let ds_record = region
+            .next_record(dataspace_record_start)?
+            .ok_or(Error::AppendUnsupported("dataset header has no dataspace"))?;
+        let dataspace_record =
+            DataspaceRecord::decode(ds_record.body_with_origin(), widths.lengths)?;
+        let dataspace_body = dataspace_record.body().body();
+        let dataspace_dim_offset = dataspace_record.dimension_fields().start;
+        let dataspace = dataspace_record.into_shape();
+        let layout = match DataLayout::inspect_prefix(&region[lb..le], widths)? {
+            DataLayoutInspection::Complete(parsed) => parsed.into_value().into_layout(),
+            DataLayoutInspection::VirtualHeader(_) => {
+                return Err(Error::AppendUnsupported(
+                    "append requires a chunked dataset",
+                ));
+            }
+        };
+
+        let DataLayout::Chunked { index, flags, .. } = &layout else {
+            return Err(Error::AppendUnsupported(
+                "append requires a chunked dataset",
+            ));
+        };
+        if !matches!(
+            index,
+            ChunkIndexLayout::ExtensibleArray { .. }
+                | ChunkIndexLayout::FixedArray { .. }
+                | ChunkIndexLayout::SingleChunk { .. }
+        ) {
+            return Err(Error::AppendUnsupported(
+                "append requires a single-chunk, Fixed Array, or Extensible Array index",
+            ));
+        }
+
+        if dataspace.space_type() != DataspaceType::Simple || dataspace.dimensions().len() != 1 {
+            return Err(Error::AppendUnsupported(
+                "append requires a rank-1 dataset in this release",
+            ));
+        }
+
+        let ChunkedGeometry {
+            spatial,
+            element_size,
+            raw_size,
+            ..
+        } = ChunkedGeometry::with_offset_width(widths.offsets, &datatype, &dataspace, &layout)?;
+        let spatial = [spatial[0]];
+        let flags = *flags;
+
+        let pipeline = match filter {
+            Some((fb, fe)) => {
+                let parsed = FilterPipeline::decode_prefix(&region[fb..fe], ())
+                    .map_err(FormatError::from)?
+                    .into_value();
+                if !super::pipeline_reencodable(&parsed) {
+                    return Err(Error::AppendUnsupported(
+                        "dataset uses a filter this engine cannot re-encode",
+                    ));
+                }
+                Some(parsed)
+            }
+            None => None,
+        };
+        let padding = match fill_msg {
+            None => PaddingFill::from_optional_message(None),
+            Some((_, None)) => PaddingFill::Unknown,
+            Some((mt, Some((b, e)))) => {
+                PaddingFill::from_optional_message(Some((mt, &region[b..e])))
+            }
+        };
+
+        Ok(Self {
+            datatype,
+            stored_element_size,
+            dataspace_body,
+            dataspace_dim_offset,
+            dataspace,
+            layout,
+            flags,
+            spatial,
+            element_size,
+            raw_size,
+            pipeline,
+            padding,
+        })
+    }
+
+    pub(super) fn current_dim0(&self) -> u64 {
+        self.dataspace.dimensions()[0]
+    }
+
+    pub(super) fn flags(&self) -> ChunkedLayoutFlags {
+        self.flags
+    }
+
+    pub(super) fn element_size(&self) -> NonZeroUsize {
+        self.element_size
+    }
+
+    pub(super) fn raw_size(&self) -> u64 {
+        self.raw_size
+    }
+
+    pub(super) fn has_filters(&self) -> bool {
+        self.pipeline.is_some()
+    }
+
+    pub(super) fn validate_builder(&self, ab: &AppendBuilder) -> Result<u64, Error> {
+        if ab.dt_conflict() {
+            return Err(Error::AppendUnsupported(
+                "append mixes element types in one builder; use one element type per \
+                 append_dataset call",
+            ));
+        }
+        if ab.raw().len() % self.element_size != 0 {
+            return Err(Error::AppendUnsupported(
+                "appended byte length is not a whole number of elements",
+            ));
+        }
+        match ab.elem_dt() {
+            Some(expected) if !append::datatypes_match(&self.datatype, expected) => {
+                return Err(Error::AppendUnsupported(
+                    "append datatype does not match the on-disk dataset (wrong element \
+                     type or byte order)",
+                ));
+            }
+            Some(_) => {}
+            None => {
+                if !append::datatype_is_raw_appendable(&self.datatype) {
+                    return Err(Error::AppendUnsupported(
+                        "append_raw onto this dataset's datatype (non-little-endian, \
+                         variable-length, or reference) could misencode the bytes; use a \
+                         typed append",
+                    ));
+                }
+            }
+        }
+        Ok((ab.raw().len() / self.element_size) as u64)
+    }
+
+    pub(super) fn checked_grown_dim(
+        &self,
+        current_dim: u64,
+        additional: u64,
+    ) -> Result<u64, Error> {
+        let new_dim = current_dim
+            .checked_add(additional)
+            .ok_or(Error::AppendUnsupported(
+                "append would overflow the dataset dimension",
+            ))?;
+        let limit = self
+            .dataspace
+            .max_dimensions()
+            .map_or(Some(self.current_dim0()), |maximum| maximum[0].size());
+        if let Some(limit) = limit
+            && new_dim > limit
+        {
+            return Err(Error::AppendUnsupported(
+                "append exceeds the dataset's maximum first dimension",
+            ));
+        }
+        Ok(new_dim)
+    }
+
+    pub(super) fn require_consistent_index(
+        &self,
+        src: &OpenedSource<'_>,
+        widths: FormatWidths,
+    ) -> Result<(), Error> {
+        let base = src.address_map();
+        if base.effective_base().get() > src.len() {
+            return Err(Error::AppendUnsupported(
+                "userblock base address past end-of-file",
+            ));
+        }
+        let DataLayout::Chunked { index, .. } = &self.layout else {
+            return Err(Error::AppendUnsupported(
+                "append requires a chunked dataset",
+            ));
+        };
+        let indexes = src.physical_view().stored();
+        let filtered_index = match *index {
+            ChunkIndexLayout::ExtensibleArray {
+                address: Some(address),
+                ..
+            } => Some(
+                hdf5_pure_metadata::__private::extensible_array::read_header(
+                    &indexes, widths, address,
+                )?
+                .is_filtered(),
+            ),
+            ChunkIndexLayout::FixedArray {
+                address: Some(address),
+            } => Some(
+                hdf5_pure_metadata::__private::fixed_array::read_header(&indexes, widths, address)?
+                    .is_filtered(),
+            ),
+            ChunkIndexLayout::SingleChunk { filtered, .. } => Some(filtered.is_some()),
+            _ => None,
+        };
+        if filtered_index.is_some_and(|filtered| filtered != self.has_filters()) {
+            return Err(Error::AppendUnsupported(
+                "dataset filter metadata is inconsistent (chunk-index client id \
+                 disagrees with the filter pipeline)",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn plan_dense_existing_chunks(
+        &self,
+        src: &OpenedSource<'_>,
+        widths: FormatWidths,
+    ) -> Result<(Vec<ChunkRecord>, Option<ExistingPartialTail>), Error> {
+        let base = src.address_map();
+        let indexes = src.physical_view().stored();
+        let infos = chunk_index::enumerate_chunks(&indexes, &self.layout, &self.dataspace, widths)?;
+        let grid = chunked_read::plan_dense_grid(infos, self.dataspace.dimensions(), &self.spatial)
+            .ok_or(Error::AppendUnsupported(
+                "dataset has a sparse or inconsistent chunk grid; cannot append",
+            ))?;
+        let mut grid_order = grid.grid_order;
+
+        let current_dim0 = self.current_dim0();
+        let chunk_elems = self.spatial[0];
+        let n_full = (current_dim0 / chunk_elems).to_usize()?;
+        let has_partial = current_dim0 % chunk_elems != 0;
+
+        let mut kept_chunks = Vec::with_capacity(n_full);
+        for ci in grid_order.iter().take(n_full) {
+            kept_chunks.push(ChunkRecord {
+                address: ci.address,
+                stored_size: ci.chunk_size.get(),
+                filter_mask: ci.filter_mask,
+            });
+        }
+        let partial_tail = if has_partial {
+            let chunk = grid_order.swap_remove(n_full);
+            let allocation = ChunkAllocation::capture(base, &chunk)?;
+            Some(ExistingPartialTail { chunk, allocation })
+        } else {
+            None
+        };
+        Ok((kept_chunks, partial_tail))
+    }
+
+    pub(super) fn require_partial_tail_allowed(
+        &self,
+        current_dim: u64,
+        options: AppendOptions,
+    ) -> Result<(), Error> {
+        let has_partial = current_dim % self.spatial[0] != 0;
+        if has_partial
+            && !self.flags.partial_edge_chunks_stored_unfiltered()
+            && options.lossy_tail_reencoding() == LossyTailReencoding::Reject
+            && let Some(pl) = &self.pipeline
+            && !super::pipeline_lossless(pl)
+        {
+            return Err(Error::AppendUnsupported(LOSSY_TAIL_REFUSAL));
+        }
+        Ok(())
+    }
+
+    pub(super) fn plan_index(
+        &self,
+        widths: FormatWidths,
+        new_dim0: u64,
+    ) -> Result<AppendIndex, FormatError> {
+        let (kind, slot_of_chunk, index_slots) = chunked_write::plan_index_slots(
+            widths,
+            &[new_dim0],
+            &self.spatial,
+            self.dataspace.max_dimensions(),
+            self.raw_size,
+            self.has_filters(),
+            StorageAllocation::Allocated,
+        )?;
+        Ok(AppendIndex {
+            kind,
+            slot_of_chunk,
+            index_slots,
+        })
+    }
+
+    pub(super) fn chunk_dims_u32(&self) -> Result<Vec<u32>, FormatError> {
+        self.spatial
+            .iter()
+            .map(|&dim| dim.narrow::<u32>())
+            .collect()
+    }
+
+    pub(super) fn new_dataspace_body(
+        &self,
+        widths: FormatWidths,
+        new_dim0: u64,
+    ) -> Result<Vec<u8>, FormatError> {
+        if new_dim0 == UNDEF {
+            return Err(FormatError::DatasetDimensionUnlimited { dimension: 0 });
+        }
+        let maximum = self
+            .dataspace
+            .max_dimensions()
+            .map_or(Some(self.current_dim0()), |max| max[0].size());
+        if let Some(maximum) = maximum
+            && new_dim0 > maximum
+        {
+            return Err(FormatError::DataspaceMaximumTooSmall {
+                dimension: 0,
+                current: new_dim0,
+                maximum,
+            });
+        }
+        let mut updated = self.dataspace_body.to_vec();
+        hdf5_pure_format::__private::write_length_at(
+            &mut updated,
+            self.dataspace_dim_offset,
+            new_dim0,
+            widths.lengths,
+        )?;
+        Ok(updated)
+    }
+
+    pub(super) fn into_encoder(self) -> ChunkedAppendEncoder {
+        ChunkedAppendEncoder {
+            datatype: self.datatype,
+            stored_element_size: self.stored_element_size,
+            flags: self.flags,
+            spatial: self.spatial,
+            element_size: self.element_size,
+            pipeline: self.pipeline,
+            padding: self.padding,
+        }
+    }
+}
+
+/// Encodes partial-tail and appended chunks for a rank-1 chunked dataset.
+pub(super) struct ChunkedAppendEncoder {
+    datatype: Datatype,
+    stored_element_size: NonZeroU32,
+    flags: ChunkedLayoutFlags,
+    spatial: [u64; 1],
+    element_size: NonZeroUsize,
+    pipeline: Option<FilterPipeline>,
+    padding: PaddingFill,
+}
+
+impl ChunkedAppendEncoder {
+    pub(super) fn encode_chunks(
+        &self,
+        src: &OpenedSource<'_>,
+        partial_tail: Option<&ChunkInfo>,
+        current_dim: u64,
+        new_dim: u64,
+        appended: &[u8],
+    ) -> Result<Vec<EncodedChunk>, Error> {
+        let ctx = filters::chunk_context_from_stored_datatype(
+            &self.spatial,
+            &self.datatype,
+            self.stored_element_size,
+        );
+        let mut scratch = FilterScratch::new();
+        let live_prefix = match partial_tail {
+            Some(partial) => {
+                let indexes = src.physical_view().stored();
+                Some(chunked_read::read_live_chunk_elements(
+                    &indexes,
+                    &mut scratch,
+                    self.flags,
+                    self.pipeline.as_ref(),
+                    ctx,
+                    partial,
+                    current_dim,
+                )?)
+            }
+            None => None,
+        };
+        let EncodedAppendChunks {
+            chunks,
+            completed_tail: _,
+        } = EncodedAppendChunks::encode(
+            &mut scratch,
+            self.pipeline.as_ref(),
+            ctx,
+            AppendTailRequest {
+                flags: self.flags,
+                visibility: AppendExtentVisibility::PublishedOnly,
+                current_dim,
+                new_dim,
+                live_prefix,
+                appended,
+                fill: self.padding.pattern(self.element_size),
+            },
+        )?;
+        Ok(chunks)
     }
 }
 
