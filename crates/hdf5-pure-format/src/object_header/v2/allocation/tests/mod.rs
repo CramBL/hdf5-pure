@@ -1,3 +1,4 @@
+mod anchor;
 mod body;
 mod encoding;
 mod geometry;
