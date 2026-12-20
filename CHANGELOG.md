@@ -344,6 +344,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `SyncPolicy::OnClose` sessions reusing, persisting, or truncating freed space before a
+  durability synchronization makes the freeing superblock durable, which could overwrite or
+  truncate storage referenced by an earlier durable superblock after power loss. Freed space
+  remains deferred until explicit synchronization, session closure, or 16 MiB of deferred freed
+  bytes ([#1605](https://github.com/CramBL/hdf5-pure/pull/1605)).
 - Fixed `Dataset::append` and related Fixed Array updates writing modified entry or
   page-initialization bitmap bytes separately from their trailing checksum, which left a
   checksum mismatch after an interrupted write
