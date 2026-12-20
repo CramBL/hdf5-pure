@@ -75,7 +75,7 @@ pub enum Error {
         /// The decoding or source-read failure.
         source: FormatError,
     },
-    /// A commit failed after mutating live metadata.
+    /// A commit failed after mutating live metadata or dataset storage.
     ///
     /// The editor discards queued storage writes and rejects further appends, commits, and
     /// explicit synchronization in this session with [`Self::AllocationPublicationUncertain`].

@@ -206,13 +206,15 @@ fn public_edit_variants_remove_only_obsolete_members(#[case] edit: Edit) {
                 .unwrap();
             file.root().create_group("legacy_trigger").unwrap();
         }
-        Edit::OverwriteDataset => file
-            .dataset("value")
-            .unwrap()
-            .write_staged(|dataset| {
-                dataset.with_vlen_strings(&["after"]);
-            })
-            .unwrap(),
+        Edit::OverwriteDataset => {
+            file.dataset("value")
+                .unwrap()
+                .write_staged(|dataset| {
+                    dataset.with_vlen_strings(&["after"]);
+                })
+                .unwrap();
+            file.root().create_group("legacy_trigger").unwrap();
+        }
         Edit::DeleteDataset => file.root().delete("value").unwrap(),
     }
     file.commit().unwrap();

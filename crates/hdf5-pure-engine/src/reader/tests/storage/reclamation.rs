@@ -155,12 +155,7 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
             (file.reusable_free_sections().unwrap(), capacity)
         };
         let f = File::open_rw(&path).unwrap();
-        f.dataset("seed")
-            .unwrap()
-            .write_staged(|dataset| {
-                dataset.with_data::<i32>(&[0i32; 4]);
-            })
-            .unwrap();
+        f.dataset("seed").unwrap().append_staged(|_| {}).unwrap();
         f.root().set_attr("n", AttrValue::I64(i)).unwrap();
         f.commit().unwrap();
         drop(f);
@@ -249,15 +244,9 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
     }
 
     let mut spare_tail = None;
-    let seed_values: Vec<i32> = (0..100 + FILLER as i32).collect();
     for generation in 0..6 {
         let file = open();
-        file.dataset("seed")
-            .unwrap()
-            .write_staged(|dataset| {
-                dataset.with_data::<i32>(&seed_values);
-            })
-            .unwrap();
+        file.dataset("seed").unwrap().append_staged(|_| {}).unwrap();
         file.root()
             .set_attr("n", AttrValue::I64(generation))
             .unwrap();
@@ -355,17 +344,17 @@ fn empty_extensible_arrays_retain_exact_storage_coverage_through_deletion() {
 }
 
 #[test]
-fn a_relocating_overwrite_reclaims_the_old_header_with_its_storage() {
+fn a_chunked_overwrite_keeps_the_header_fixed_and_reclaims_old_storage() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("relocate.h5");
 
-    // The compressed zero-filled chunks have insufficient capacity for the replacement values.
     Unlimited::new("d", &[0i32; 64], 16)
         .filters(&[Filter::Deflate(DeflateLevel::Six)])
         .pure_create(&path);
     let original_end = std::fs::metadata(&path).unwrap().len();
 
     let session = File::open_rw(&path).unwrap();
+    let header_before = session.dataset("d").unwrap().header_address().unwrap();
     let original = reader_test_util::ownership(&session).unwrap();
     let incompressible: Vec<i32> = (0..64)
         .map(|i: i32| i.wrapping_mul(0x9E37_79B1u32 as i32))
@@ -379,30 +368,27 @@ fn a_relocating_overwrite_reclaims_the_old_header_with_its_storage() {
         .unwrap();
     session.commit().unwrap();
 
+    assert_eq!(
+        session.dataset("d").unwrap().header_address().unwrap(),
+        header_before
+    );
     let stats = session.reusable_space_stats().unwrap();
     let sections = session.reusable_free_sections().unwrap();
     test_util_hdf5::assert_free_sections_consistent!(&stats, &sections, PhysicalAddress);
-    for (start, len) in original
-        .live_metadata_space
-        .into_iter()
-        .chain(original.live_raw_space)
-        .filter(|&(start, _)| start != 0)
-    {
+    for (start, len) in original.live_raw_space {
         assert_eq!(
             test_util_hdf5::covered_free_bytes!(&sections, &(start..start + len), PhysicalAddress),
             len,
-            "old allocation {start}..{} is not fully reclaimed: {:?}",
+            "old raw allocation {start}..{} is not fully reclaimed: {:?}",
             start + len,
             sections,
         );
     }
-    assert_eq!(
+    assert!(
         sections
             .sections()
             .iter()
-            .filter(|section| section.address().get() < original_end)
-            .count(),
-        2,
+            .any(|section| section.address().get() < original_end),
     );
 
     drop(session);

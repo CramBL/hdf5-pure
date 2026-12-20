@@ -2651,12 +2651,14 @@ impl File {
     /// Requires a read-write file (`File::open_rw`). A read-only file returns
     /// [`Error::ReadOnly`].
     ///
-    /// Attribute-only commits targeting version 2 object headers with anchor-sized first blocks
-    /// update each object header at its existing address without relocating it or rebuilding
-    /// ancestor groups, so multi-hard-linked targets remain supported and stored object references
-    /// to those headers remain valid. Version 1 headers, undersized version 2 headers, and commits
-    /// that combine attribute edits with other staged operations relocate edited headers and
-    /// rebuild ancestors up to the root.
+    /// Commits staging only attribute edits and dataset overwrites over version 2 object headers
+    /// with anchor-sized first blocks update each object header at its existing address without
+    /// relocating it or rebuilding ancestor groups, so multi-hard-linked targets remain supported
+    /// and stored object references to those headers remain valid. Chunked dataset overwrites
+    /// allocate new chunks and a new chunk index, update the layout message at the existing header
+    /// address, and reclaim the previous chunks and index. Version 1 headers, undersized version 2
+    /// headers, and commits combining attribute edits or dataset overwrites with creations,
+    /// deletions, appends, or copies relocate edited headers and rebuild ancestors up to the root.
     ///
     /// Outstanding [`Dataset`] and [`Group`] handles stay usable: each path-based handle resolves
     /// its object again by path on its next use, so a long-lived handle reads the file the
@@ -2684,22 +2686,26 @@ impl File {
     /// explicit page buffer, and the editor holds freed space back until [`sync`](Self::sync),
     /// [`close`](Self::close), or an automatic synchronization at 16 MiB of deferred frees.
     ///
-    /// **A commit that fails before live metadata publication leaves every dataset reading
-    /// what it read before.** Almost everything a relocating commit writes lands where
-    /// nothing reaches it until the commit's linearization point. The one edit that does not is a
-    /// same-length [`Dataset::write`], which overwrites the dataset's existing block, and the
-    /// editor restores those bytes before the commit returns. A fixed-header attribute commit
-    /// writes continuation chunks and dense storage before publishing EOF or free-space manager
-    /// updates or mutating any live object header block, rolling back allocator state and
-    /// truncating file growth on a failure before live metadata publication begins.
+    /// **A commit that fails before live publication or mutation begins leaves every dataset
+    /// reading what it read before.** A fixed-header commit (attribute edits and dataset overwrites
+    /// over anchor-sized version 2 object headers) writes new chunks, chunk indexes, contiguous
+    /// allocations, continuation chunks, global heap collections, and dense storage before
+    /// publishing EOF or free-space manager updates or mutating any live object header or live
+    /// contiguous data block. A failure before live publication or mutation begins rolls back
+    /// allocator state and truncates file growth. On a relocating commit, almost everything written
+    /// lands where nothing reaches it until the commit's linearization point. The exception on
+    /// that path is a same-length contiguous [`Dataset::write`], which overwrites the dataset's
+    /// existing block with an undo journal and restores those bytes before returning.
     ///
     /// A commit that returns an error clears the staged edits, so
     /// [`has_staged_edits`](Self::has_staged_edits) returns `false` afterwards and
     /// a later commit applies none of them. After an error past publication, the
     /// batch's values are already in the file.
     ///
-    /// Non-persistent PAGE sessions relocate value replacements and retain the original
-    /// allocations, using only the superblock for publication.
+    /// Non-persistent PAGE sessions place new allocations in fresh typed pages and retain original
+    /// allocations without reclaiming them. Fixed-header commits update headers at their existing
+    /// addresses and write same-length contiguous overwrites in place, while relocating commits
+    /// relocate value replacements and publish only through the superblock.
     ///
     /// # Errors
     ///
@@ -2724,9 +2730,9 @@ impl File {
     /// Three failures do not carry that promise, and each requires **re-reading**
     /// the file without retrying:
     ///
-    /// - [`Error::CommitInterrupted`], where a fixed-header attribute commit failed after
-    ///   live metadata publication began. The editor discards queued writes and rejects later
-    ///   mutating operations and explicit synchronization in the session with
+    /// - [`Error::CommitInterrupted`], where a fixed-header commit failed after live publication
+    ///   or in-place mutation began. The editor discards queued writes and rejects later mutating
+    ///   operations and explicit synchronization in the session with
     ///   [`Error::AllocationPublicationUncertain`] until the file is closed and reopened.
     /// - [`Error::CommitPartiallyApplied`], where the restore itself failed, so
     ///   a dataset may hold either value.
@@ -5141,12 +5147,12 @@ impl Group {
     /// Works on both committed and staged groups, including [`File::root`]. Use
     /// [`remove_attr`](Self::remove_attr) to remove an attribute.
     ///
-    /// When a commit stages only attribute edits on version 2 object headers with anchor-sized
-    /// first blocks, the editor updates each object header at its existing address without
-    /// relocating headers or rebuilding ancestor groups, supporting groups with multiple hard
-    /// links. Version 1 headers, undersized version 2 headers, and commits combining attribute
-    /// edits with other staged operations relocate edited headers and ancestors, which requires a
-    /// single hard link for non-root groups.
+    /// When a commit stages only attribute edits and dataset overwrites over version 2 object
+    /// headers with anchor-sized first blocks, the editor updates each object header at its
+    /// existing address without relocating headers or rebuilding ancestor groups, supporting groups
+    /// with multiple hard links. Version 1 headers, undersized version 2 headers, and commits
+    /// combining attribute edits with creations, deletions, appends, or copies relocate edited
+    /// headers and ancestors, which requires a single hard link for non-root groups.
     ///
     /// Compact and dense attribute storage follow the group's attribute phase-change thresholds
     /// (defaulting to a maximum of eight compact attributes and a minimum of six dense attributes).
@@ -6224,15 +6230,27 @@ impl Dataset {
         Ok(())
     }
 
-    /// Overwrite this dataset's values, staged until [`File::commit`]. The new
-    /// data must match the dataset's existing shape and datatype.
+    /// Stages an overwrite of this dataset's values for the next [`File::commit`].
     ///
-    /// The overwrite is discarded if every handle to the file is dropped before
-    /// [`File::commit`].
+    /// The new data must match the dataset's existing shape and datatype. The overwrite is
+    /// discarded if every handle to the file is dropped before [`File::commit`]. Unlike
+    /// [`append`](Self::append) (immediate), this is a staged edit applied on [`File::commit`].
     ///
-    /// The file must have been opened with `File::open_rw`, else
-    /// [`Error::ReadOnly`]. Unlike [`append`](Self::append) (immediate), this is
-    /// a staged edit applied on [`File::commit`].
+    /// On [`File::commit`], a same-length contiguous overwrite writes directly into the existing
+    /// data allocation, whereas mismatched-length contiguous and chunked overwrites allocate new
+    /// storage (new chunks and a new chunk index for chunked datasets) and update the layout
+    /// message, and compact overwrites rewrite the inline layout message. Over anchor-sized
+    /// version 2 object headers without other structural edits, the commit updates the dataset
+    /// header at its existing address without rebuilding ancestor groups.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ReadOnly`] if the file is read-only or the handle has no path,
+    /// [`Error::FileClosed`] if the file has been closed, [`Error::SwmrStagedUnsupported`] if the
+    /// file is a SWMR writer, [`Error::NotCommitted`] if this dataset was staged and not yet
+    /// committed, [`Error::StagingWithdrawn`] if its staged creation was withdrawn, or
+    /// [`Error::EditUnsupported`] if the dataset uses external storage or overlaps a live
+    /// [`BufferedAppender`].
     pub fn write<T: H5Element>(&mut self, data: &[T]) -> Result<(), Error> {
         // Build off the lock, as `write_staged` does: `write_into` is trait
         // code reached with no lock held, keeping both paths identical.
@@ -6242,68 +6260,92 @@ impl Dataset {
         self.with_session_mut(|session, path| session.stage_dataset_write(path, builder))
     }
 
-    /// Overwrite this dataset's values through its full [`DatasetBuilder`],
-    /// staged until [`File::commit`] — the builder-level counterpart of
-    /// [`write`](Self::write), and the only one of the two that can carry a
-    /// **shape**. [`write`](Self::write) sends a flat `&[T]`, so it can overwrite
-    /// a one-dimensional dataset only; a multi-dimensional one needs
-    /// [`with_shape`](DatasetBuilder::with_shape) and so comes through here, as
-    /// do compound, complex, and raw bytes under an explicit datatype.
+    /// Stages an overwrite of this dataset's values through a [`DatasetBuilder`] for
+    /// [`File::commit`].
+    ///
+    /// This method is the builder-level counterpart of [`write`](Self::write), and accepts a
+    /// shape through [`with_shape`](DatasetBuilder::with_shape). [`write`](Self::write) sends a
+    /// flat `&[T]` and overwrites a one-dimensional dataset only, whereas a multi-dimensional
+    /// dataset, compound value, complex value, or raw byte slice under an explicit datatype comes
+    /// through here.
     ///
     /// The replacement shape and datatype must match the on-disk dataset, except
     /// that byte order is ignored for one-byte fixed-point types, including nested
     /// base and member types. [`File::commit`] returns [`Error::EditUnsupported`]
     /// if the datatype is incompatible or the shape differs.
     ///
+    /// On [`File::commit`], a same-length contiguous overwrite writes directly into the existing
+    /// allocation, while mismatched-length contiguous and chunked overwrites write new storage
+    /// (new chunks and a new chunk index for chunked datasets) and update the layout message, and
+    /// compact overwrites rewrite the inline layout message. Over anchor-sized version 2 object
+    /// headers without other structural edits, the commit updates the dataset header at its
+    /// existing address, supporting multiple hard links and keeping stored object references
+    /// valid.
+    ///
     /// This overwrites element bytes and nothing else, so a builder asking for
-    /// more than that is refused by **this call**, before anything is staged:
+    /// more than that is rejected by this call before anything is staged:
     /// chunking, filters, an extensible shape,
     /// a [`PartialEdgeFiltering`] policy, an attribute, a fill
     /// value, and [`with_path_references`](DatasetBuilder::with_path_references), whose
     /// element bytes are placeholder addresses only a newly created dataset can
     /// resolve. Set those when the dataset is created.
     ///
-    /// [`with_vlen_strings`](DatasetBuilder::with_vlen_strings) is **not**
-    /// refused: overwriting a variable-length-string dataset places a fresh
-    /// global heap collection for the new strings and resolves the staged
-    /// element references against it. Overwriting the same dataset again
+    /// [`with_vlen_strings`](DatasetBuilder::with_vlen_strings) is allowed: overwriting a
+    /// variable-length-string dataset places a fresh global heap collection for the new strings
+    /// and resolves the staged element references against it. Overwriting the same dataset again
     /// reclaims the collection the previous overwrite placed, so rotating its
     /// strings in a session does not grow the file without bound. An overwrite
     /// does not reclaim the collections the dataset held when the session
-    /// *opened*: a collection can be shared between objects, and only this
+    /// opened: a collection can be shared between objects, and only this
     /// session's own placements are known not to be, so
     /// `repack` is what recovers those.
     ///
-    /// The reference refusal is on the builder, not on the datatype it produces:
+    /// The reference restriction is on the builder, not on the datatype it produces:
     /// such a dataset can still be overwritten by supplying element bytes that
     /// need no resolving, with
     /// [`with_reference_data`](DatasetBuilder::with_reference_data) or
     /// [`with_raw_data`](DatasetBuilder::with_raw_data). An object reference
-    /// supplied that way is screened at `commit` by *address*, against both what
-    /// the same commit deletes and what it rewrites elsewhere, so it cannot be
-    /// left naming storage the commit is vacating — the answer a target named as
-    /// a path already got by name.
+    /// supplied that way is screened at `commit` by address against both what
+    /// the same commit deletes and what it moves elsewhere, so it cannot be
+    /// left naming storage the commit is vacating. Co-edited objects on the
+    /// fixed-header path stay at their existing addresses.
     ///
-    /// The file must have been opened with `File::open_rw`, else
-    /// [`Error::ReadOnly`].
+    /// The closure configures a standalone builder, not the file, so it may read
+    /// the same [`File`]. Nothing it stages resolves until [`File::commit`].
     ///
-    /// ```no_run
-    /// # use hdf5_pure_engine::File;
-    /// # fn main() -> Result<(), hdf5_pure_engine::Error> {
-    /// let file = File::open_rw("counters.h5")?;
+    /// # Errors
+    ///
+    /// Returns [`Error::ReadOnly`] if the file is read-only or the handle has no path,
+    /// [`Error::FileClosed`] if the file has been closed, [`Error::SwmrStagedUnsupported`] if the
+    /// file is a SWMR writer, [`Error::NotCommitted`] if this dataset was staged and not yet
+    /// committed, [`Error::StagingWithdrawn`] if its staged creation was withdrawn, or
+    /// [`Error::EditUnsupported`] if the dataset uses external storage, overlaps a live
+    /// [`BufferedAppender`], or if `build` sets an unsupported option.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_engine::{File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("counters.h5");
+    /// # let mut builder = FileBuilder::new();
+    /// # builder.create_dataset("ticks").with_data(&[0_u16, 0, 0]);
+    /// # builder.write(&path)?;
+    ///
+    /// let file = File::open_rw(&path)?;
     /// let mut ds = file.dataset("ticks")?;
     /// // Keep the dataset's own datatype and supply the replacement bytes it
-    /// // describes — three little-endian 16-bit elements here.
+    /// // describes: three little-endian 16-bit elements here.
     /// let dt = ds.datatype()?;
     /// ds.write_staged(|b| {
     ///     b.with_raw_data(dt, vec![1, 0, 2, 0, 3, 0], 3);
     /// })?;
     /// file.commit()?;
-    /// # Ok(())
-    /// # }
+    /// drop(ds);
+    /// file.close()?;
+    /// assert_eq!(File::open(&path)?.dataset("ticks")?.read::<u16>()?, vec![1, 2, 3]);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
-    /// The closure configures a standalone builder, not the file, so it may read
-    /// the same [`File`]; nothing it stages resolves until [`File::commit`].
     pub fn write_staged(&mut self, build: impl FnOnce(&mut DatasetBuilder)) -> Result<(), Error> {
         // Report a read-only, sealed, or unaddressable dataset before running the
         // closure, then run it with no lock held; `stage_dataset_write` names the
@@ -6431,13 +6473,13 @@ impl Dataset {
     /// staging a new dataset. Staged attribute edits are discarded if every handle to the file is
     /// dropped before [`File::commit`].
     ///
-    /// When a commit stages only attribute edits on version 2 object headers with anchor-sized
-    /// first blocks, the editor updates each object header at its existing address without
-    /// relocating headers or rebuilding ancestor groups, supporting datasets with multiple hard
-    /// links. Version 1 headers, undersized version 2 headers, and commits combining attribute
-    /// edits with other staged operations relocate edited headers and ancestors, which requires a
-    /// single hard link. Compact and dense attribute storage follow the same threshold rules as
-    /// [`Group::set_attr`].
+    /// When a commit stages only attribute edits and dataset overwrites over version 2 object
+    /// headers with anchor-sized first blocks, the editor updates each object header at its
+    /// existing address without relocating headers or rebuilding ancestor groups, supporting
+    /// datasets with multiple hard links. Version 1 headers, undersized version 2 headers, and
+    /// commits combining attribute edits with creations, deletions, appends, or copies relocate
+    /// edited headers and ancestors, which requires a single hard link. Compact and dense
+    /// attribute storage follow the same threshold rules as [`Group::set_attr`].
     ///
     /// # Errors
     ///

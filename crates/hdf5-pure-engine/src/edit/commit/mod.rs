@@ -8,7 +8,7 @@
 
 use hdf5_pure_space::__private::ReturnedExtents;
 
-use self::fixed_attributes::FixedAttributeRouting;
+use self::fixed_edits::FixedEditRouting;
 use self::heap::{HeapMutationFailure, HeapMutationState};
 pub(in crate::edit) use self::plan::CountProjectionError;
 pub(in crate::edit) use self::plan::CountProjectionProof;
@@ -27,7 +27,7 @@ use super::staging::StagedEdits;
 use crate::error::Error;
 
 mod apply;
-mod fixed_attributes;
+mod fixed_edits;
 pub(in crate::edit) mod fixed_header;
 pub(in crate::edit) mod heap;
 pub(super) mod plan;
@@ -161,9 +161,18 @@ impl WriteEngine {
 
     /// Applies staged edits using the session's file-space strategy and synchronization policy.
     ///
-    /// Tree edits rebuild affected group headers and publish the new root through the
-    /// superblock. Dataset value writes may update existing storage directly. On success,
-    /// the staged set is cleared.
+    /// Commits staging only attribute edits and dataset overwrites over version 2 object headers
+    /// with anchor-sized first blocks update each object header at its existing address without
+    /// rebuilding ancestor groups. Chunked dataset overwrites write new chunks and a new chunk
+    /// index before updating the layout message, and same-length contiguous overwrites write
+    /// directly into the existing allocation during live mutation without an undo journal. A
+    /// failure before live publication or mutation begins rolls back allocator state and
+    /// truncates file growth.
+    ///
+    /// Version 1 headers, undersized version 2 headers, and commits combining attribute edits or
+    /// dataset overwrites with creations, deletions, appends, or copies rebuild affected headers
+    /// and publish the new root through the superblock. Dataset value writes on that path update
+    /// existing contiguous storage with an undo journal. On success, the staged set is cleared.
     /// With no staged edits, finalizes pending manager changes from immediate tail retirement.
     /// Hard-link deletions and same-file copies use checked count planning. The editor writes
     /// source reference count increases before publication and decreases after publication.
@@ -172,10 +181,10 @@ impl WriteEngine {
     /// consumed them. Writes into reusable or newly allocated space may remain unreferenced after
     /// a failure.
     ///
-    /// On failure before root publication is attempted, the editor restores allocator state and
-    /// attempts to restore prior values from the undo journal. Rollback is disabled once
-    /// publication is attempted because a failed publication write may already have changed
-    /// the file.
+    /// On a relocating commit that fails before root publication is attempted, the editor restores
+    /// allocator state and attempts to restore prior values from the undo journal. Rollback is
+    /// disabled once publication is attempted because a failed publication write may already have
+    /// changed the file.
     ///
     /// After publication, reference patching, source reference count decreases, optional
     /// root-header reclamation, or heap-member compaction can fail. Each collection is compacted
@@ -191,6 +200,8 @@ impl WriteEngine {
     /// be reproduced. Returns [`Error::InconsistentReferenceCount`] before applying staged edits if
     /// an original declared count is below its known reference minimum. Other preparation and I/O
     /// errors propagate from planning, writing, or synchronizing the file.
+    /// Returns [`Error::CommitInterrupted`] if a fixed-header commit fails after live publication
+    /// or in-place mutation begins.
     /// Returns [`Error::CommitPartiallyApplied`] if restoring prior
     /// values from the undo journal fails, with both the original failure and the restore error.
     /// Returns [`Error::AllocationPublicationUncertain`] if an earlier editing outcome
@@ -199,13 +210,13 @@ impl WriteEngine {
     pub fn commit(&mut self) -> Result<(), Error> {
         self.complete_previous_attempt()
             .inspect_err(|_| self.discard_staged_edits())?;
-        if self.staged.is_attribute_only() {
-            match self.plan_fixed_header_attributes() {
-                Ok(FixedAttributeRouting::FixedHeader(plan)) => {
-                    let _staged = core::mem::take(&mut self.staged);
-                    return self.commit_fixed_header_attributes(plan);
+        if self.staged.is_fixed_header_eligible() {
+            match self.plan_fixed_header_edits() {
+                Ok(FixedEditRouting::FixedHeader(plan)) => {
+                    let staged = core::mem::take(&mut self.staged);
+                    return self.commit_fixed_header_edits(plan, staged);
                 }
-                Ok(FixedAttributeRouting::FallbackToLegacy) => {}
+                Ok(FixedEditRouting::FallbackToLegacy) => {}
                 Err(error) => {
                     self.discard_staged_edits();
                     return Err(error);

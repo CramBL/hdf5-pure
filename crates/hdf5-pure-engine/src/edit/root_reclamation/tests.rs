@@ -144,12 +144,7 @@ fn ordinary_root_relocation_remains_available(#[case] threshold: u64, #[case] va
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let old_root = file.superblock().root_group_address();
-    file.dataset("keep")
-        .unwrap()
-        .write_staged(|dataset| {
-            dataset.with_data::<i32>(&[1]);
-        })
-        .unwrap();
+    file.dataset("keep").unwrap().append_staged(|_| {}).unwrap();
     file.root().set_attr("generation", value.clone()).unwrap();
     file.commit().unwrap();
     assert_eq!(file.root().attrs().unwrap()["generation"], value);
@@ -175,12 +170,7 @@ fn root_reclamation_skips_reference_bearing_files() {
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     let old_root = file.superblock().root_group_address();
-    file.dataset("keep")
-        .unwrap()
-        .write_staged(|dataset| {
-            dataset.with_data::<i32>(&[1]);
-        })
-        .unwrap();
+    file.dataset("keep").unwrap().append_staged(|_| {}).unwrap();
     file.root()
         .set_attr("generation", AttrValue::I64(7))
         .unwrap();
@@ -254,10 +244,11 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
-    let mut keep_rewrite = DatasetBuilder::new("");
-    keep_rewrite.with_data::<i32>(&[1, 2, 3]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("keep"), keep_rewrite)
+        .stage_dataset_append_pending(
+            &ObjectPathBuf::parse("keep"),
+            crate::edit::AppendBuilder::new(),
+        )
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "generation", AttrValue::I64(7))
@@ -388,10 +379,11 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
-    let mut keep_rewrite = DatasetBuilder::new("");
-    keep_rewrite.with_data::<u8>(&[7; 8_192]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("keep"), keep_rewrite)
+        .stage_dataset_append_pending(
+            &ObjectPathBuf::parse("keep"),
+            crate::edit::AppendBuilder::new(),
+        )
         .unwrap();
     engine
         .set_group_attr(&ObjectPathBuf::root(), "generation", AttrValue::I64(7))

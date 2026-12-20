@@ -211,12 +211,10 @@ fn persisting_session_seeds_reusable_free_on_open() {
 }
 
 #[test]
-fn a_relocating_overwrite_reclaims_the_old_header_with_its_storage() {
+fn a_chunked_overwrite_keeps_the_header_fixed_and_reclaims_old_storage() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("relocate.h5");
 
-    // Zeros compress to almost nothing, so the replacement below cannot fit back
-    // into the chunk slots and the dataset is rebuilt elsewhere.
     Unlimited::new("d", &[0i32; 64], 16)
         .filters(&[Filter::Deflate(DeflateLevel::Six)])
         .pure_create(&path);
@@ -225,14 +223,16 @@ fn a_relocating_overwrite_reclaims_the_old_header_with_its_storage() {
     let bytes = std::fs::read(&path).unwrap();
     let reader = File::open(&path).unwrap();
     let header = storage::root_object_address(&reader, &bytes, "d");
-    let mut original = storage::header_extents(&reader, &bytes, header);
-    original.extend(file_space::raw_extents(&reader, "d").iter().map(|extent| {
-        AddressRange::new(
-            PhysicalAddress::new(extent.start),
-            extent.end - extent.start,
-        )
-        .unwrap()
-    }));
+    let old_storage: Vec<_> = file_space::raw_extents(&reader, "d")
+        .iter()
+        .map(|extent| {
+            AddressRange::new(
+                PhysicalAddress::new(extent.start),
+                extent.end - extent.start,
+            )
+            .unwrap()
+        })
+        .collect();
     reader.close().unwrap();
     let session = File::open_rw(&path).unwrap();
     let incompressible: Vec<i32> = (0..64)
@@ -250,7 +250,7 @@ fn a_relocating_overwrite_reclaims_the_old_header_with_its_storage() {
     let stats = session.reusable_space_stats().unwrap();
     let sections = session.reusable_free_sections().unwrap();
     test_util_hdf5::assert_free_sections_consistent!(&stats, &sections, PhysicalAddress);
-    for range in original {
+    for range in old_storage {
         let reclaimed = sections
             .sections()
             .iter()
@@ -263,17 +263,19 @@ fn a_relocating_overwrite_reclaims_the_old_header_with_its_storage() {
             "old allocation {range:?} is not fully reclaimed: {sections:?}"
         );
     }
-    assert_eq!(
+    assert!(
         sections
             .sections()
             .iter()
-            .filter(|section| section.address().get() < original_end)
-            .count(),
-        2,
+            .any(|section| section.address().get() < original_end),
     );
 
     drop(session);
     let file = File::open(&path).unwrap();
+    assert_eq!(
+        storage::root_object_address(&file, &std::fs::read(&path).unwrap(), "d"),
+        header
+    );
     assert_eq!(
         file.dataset("d").unwrap().read::<i32>().unwrap(),
         incompressible

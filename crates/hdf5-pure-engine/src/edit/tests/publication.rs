@@ -199,6 +199,9 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
     engine
         .stage_dataset_write(&ObjectPathBuf::parse("fixed"), fixed)
         .unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("legacy_trigger"))
+        .unwrap();
     let error = engine.commit().unwrap_err();
     if published {
         let Error::Io(error) = error else {
@@ -666,7 +669,7 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
 }
 
 #[test]
-fn failed_fast_path_commit_reports_partial_rollback() {
+fn failed_contiguous_overwrite_reports_commit_interrupted() {
     use crate::writer::FileBuilder;
 
     let dir = tempfile::tempdir().unwrap();
@@ -696,23 +699,24 @@ fn failed_fast_path_commit_reports_partial_rollback() {
         .unwrap();
     }
     let error = s.commit().unwrap_err();
-    let Error::CommitPartiallyApplied { refusal, restore } = error else {
-        panic!("expected CommitPartiallyApplied, got {error:?}");
+    let Error::CommitInterrupted { source } = error else {
+        panic!("expected CommitInterrupted, got {error:?}");
     };
-    assert_device_write_failure(*refusal);
-    assert_device_write_failure(*restore);
+    assert_device_write_failure(*source);
+    assert!(matches!(
+        s.commit().unwrap_err(),
+        Error::AllocationPublicationUncertain
+    ));
     drop(s);
 
     let f = crate::reader::File::open(&path).unwrap();
     assert_eq!(
         f.dataset("kept").unwrap().read::<i32>().unwrap(),
-        vec![1, 2, 3],
-        "the overwrite the rollback could reach is put back"
+        vec![9, 9, 9]
     );
     assert_eq!(
         f.dataset("victim").unwrap().read::<i32>().unwrap(),
-        vec![8, 8, 8],
-        "the overwrite it could not reach is the value the error is about"
+        vec![8, 8, 8]
     );
 }
 
@@ -2133,7 +2137,7 @@ fn a_rollback_orders_the_values_it_puts_back(
 }
 
 #[test]
-fn a_bounded_commit_reads_the_value_it_is_replacing() {
+fn a_bounded_contiguous_overwrite_skips_reading_replaced_values() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -2161,12 +2165,8 @@ fn a_bounded_commit_reads_the_value_it_is_replacing() {
     let read = read_bytes.load(Ordering::Relaxed) - before;
 
     assert!(
-        read >= payload,
-        "the journal must read the whole value it replaces: {read} of {payload}"
-    );
-    assert!(
-        read < payload + (64 << 10),
-        "and not much more than it: {read} against {payload}"
+        read < (64 << 10),
+        "same-length contiguous overwrite must not pre-read replaced values: {read} vs {payload}"
     );
 }
 

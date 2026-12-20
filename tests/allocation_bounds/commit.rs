@@ -127,25 +127,10 @@ fn staged_overwrite_commits_avoid_copying_large_replacement_buffers(
 
     let ((), measured) = allocation::measure(&region, || file.commit().unwrap());
     assert!(measured.blocks > 0 && measured.bytes > 0, "{measured}");
-    // In-place overwrite journals one complete old payload. Unallocated storage has no old
-    // payload to journal. The remaining allowance covers commit metadata.
-    let journal = if matches!(storage_before, ContiguousStorage::Allocated(_)) {
-        payload_bytes
-    } else {
-        0
-    };
-    assert!(
-        measured.bytes >= journal,
-        "{measured}; undo journal: {journal}"
-    );
-    let overhead = measured.bytes - journal;
-    assert!(measured.peak_bytes >= journal, "{measured}");
+    assert!(measured.bytes < 64 * 1024, "{measured}");
+    assert!(measured.peak_bytes < 64 * 1024, "{measured}");
     assert!(measured.live_bytes < 64 * 1024, "{measured}");
-    assert!(overhead < 64 * 1024, "{measured}; undo journal: {journal}");
-    assert!(
-        overhead < payload_bytes / 8,
-        "{measured}; undo journal: {journal}"
-    );
+    assert!(measured.bytes < payload_bytes / 8, "{measured}");
     assert!(!file.has_staged_edits());
 
     let (committed_storage, committed_size) = contiguous_layout(&file);

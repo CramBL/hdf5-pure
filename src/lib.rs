@@ -403,7 +403,7 @@
 //! by one `commit()`: new data and new object headers are appended at the end of the file (or
 //! placed into space freed by earlier commits), a rewritten header for each touched group and its
 //! ancestors up to the root is appended, and the superblock is repointed at the new root **last**,
-//! as the single crash-atomic commit point. A same-length value overwrite patches the existing
+//! as the single crash-atomic commit point. A same-length contiguous overwrite patches the existing
 //! bytes where they lie. Space freed by deletions and relocations goes to a session free list for
 //! reuse. A freed run reaching the end of the file is truncated, and on a file that persists its
 //! free space the free list is instead serialized into on-disk free-space managers that survive
@@ -414,8 +414,8 @@
 //! every other kept chunk into the rebuilt index by metadata alone, and no existing object moves
 //! except the object headers on the edited path. A failed or interrupted commit leaves the file
 //! valid: structural changes become visible only at the superblock repoint, so a crash before it
-//! leaves the old object tree in place. (Same-length value overwrites patch live data blocks
-//! directly and are the one staged edit outside that gate.)
+//! leaves the old object tree in place. (Same-length contiguous overwrites patch live data blocks
+//! directly and are outside that gate.)
 //!
 //! Reads use positioned I/O through bounded caches (the read-write sibling of [`File::open`]),
 //! `Dataset::append` reads and patches only the metadata windows it touches with the same

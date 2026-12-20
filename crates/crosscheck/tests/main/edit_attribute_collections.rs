@@ -226,9 +226,7 @@ impl Checkpoint {
 fn stage_guard_rewrite(file: &File) {
     file.dataset("guard")
         .unwrap()
-        .write_staged(|dataset| {
-            dataset.with_data::<u8>(&vec![0x5a; fixture::GUARD_BYTES]);
-        })
+        .append_staged(|_| {})
         .unwrap();
 }
 

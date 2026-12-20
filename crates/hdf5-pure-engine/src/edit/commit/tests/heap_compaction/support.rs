@@ -250,6 +250,10 @@ pub(super) fn stage(file: &File) {
             builder.with_data::<i32>(&[23]);
         })
         .unwrap();
+    file.dataset("numbers")
+        .unwrap()
+        .append_staged(|_| {})
+        .unwrap();
 }
 
 pub(super) fn assert_published_values(file: &File) {

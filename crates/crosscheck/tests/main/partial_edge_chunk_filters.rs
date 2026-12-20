@@ -964,7 +964,7 @@ fn a_staged_overwrite_stores_each_chunk_as_both_libraries_read_it(
     values = (0..len).map(|i| 1_000 + i as i32 / 8).collect();
     fixture.pure_overwrite(&path, &values);
     fixture.assert_stored(&path, &values);
-    assert_eq!(chunk_addresses(&path), placed);
+    assert_ne!(chunk_addresses(&path), placed);
 
     fixture.libhdf5_write_last(&path, 999);
 

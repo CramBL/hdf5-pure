@@ -85,7 +85,7 @@ fn candidate_free_public_commits_skip_unrelated_payload_reads(#[case] edit: Edit
         );
     }
     if matches!(edit, Edit::Overwrite) {
-        assert!(requested.iter().any(|read| read.contains(old_value)));
+        assert!(requested.iter().all(|read| !read.overlaps(old_value)));
         assert_eq!(extent(&file, "value"), old_value);
     }
     assert!(!file.has_staged_edits());
@@ -413,6 +413,7 @@ fn descriptor_overwrite_observes_new_heap_members(#[case] overwrite: DescriptorO
             builder.with_raw_data(datatype.clone(), after.clone(), count as u64);
         })
         .unwrap();
+    file.root().create_group("legacy_trigger").unwrap();
     reads.lock().unwrap().clear();
     file.commit().unwrap();
 

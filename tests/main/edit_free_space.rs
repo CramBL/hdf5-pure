@@ -1523,12 +1523,7 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
             (file.reusable_free_sections().unwrap(), capacity)
         };
         let f = File::open_rw(&path).unwrap();
-        f.dataset("seed")
-            .unwrap()
-            .write_staged(|dataset| {
-                dataset.with_data::<i32>(&[0i32; 4]);
-            })
-            .unwrap();
+        f.dataset("seed").unwrap().append_staged(|_| {}).unwrap();
         f.root().set_attr("n", AttrValue::I64(i)).unwrap();
         f.commit().unwrap();
         drop(f);
@@ -1683,15 +1678,9 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
     }
 
     let mut spare_tail = None;
-    let seed_values: Vec<i32> = (0..100 + FILLER as i32).collect();
     for generation in 0..6 {
         let file = open();
-        file.dataset("seed")
-            .unwrap()
-            .write_staged(|dataset| {
-                dataset.with_data::<i32>(&seed_values);
-            })
-            .unwrap();
+        file.dataset("seed").unwrap().append_staged(|_| {}).unwrap();
         file.root()
             .set_attr("n", AttrValue::I64(generation))
             .unwrap();
@@ -1815,12 +1804,7 @@ fn a_persisting_commit_tail_is_placed_in_free_space() {
             .unwrap()
             .unwrap();
         let f = File::open_rw(&path).unwrap();
-        f.dataset("seed")
-            .unwrap()
-            .write_staged(|dataset| {
-                dataset.with_data::<i32>(&[0i32; 4]);
-            })
-            .unwrap();
+        f.dataset("seed").unwrap().append_staged(|_| {}).unwrap();
         f.root().set_attr("n", AttrValue::I64(i)).unwrap();
         f.commit().unwrap();
         drop(f);
