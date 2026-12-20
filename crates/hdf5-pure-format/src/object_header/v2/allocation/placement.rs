@@ -10,7 +10,7 @@ use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::object_header::v2::MAX_OBJECT_HEADER_V2_CONTINUATIONS;
-use crate::object_header::v2::ObjectHeaderPrefix;
+use crate::object_header::v2::{ObjectHeaderContinuation, ObjectHeaderPrefix};
 use crate::width::{self, FormatWidths, UintWidth};
 
 use super::chunk::ChunkSpace;
@@ -181,8 +181,7 @@ impl<'a> ObjectHeaderAllocation<'a> {
     ) -> impl ExactSizeIterator<Item = (RelativeAddress, ObjectHeaderChunkEncoding<'_>)> + '_ {
         self.chunks.iter().enumerate().map(|(index, chunk)| {
             let next = chunk.next.map(|(address, len)| ContinuationTarget {
-                address,
-                len,
+                continuation: ObjectHeaderContinuation::from_checked(address, len.to_u64()),
                 widths: self.geometry.widths(),
             });
             let encoding = if index == 0 {

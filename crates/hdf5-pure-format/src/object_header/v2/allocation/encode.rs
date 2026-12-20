@@ -1,17 +1,18 @@
-use crate::address::RelativeAddress;
 use crate::bytes::UnexpectedEof;
 use crate::checksum;
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_header::v2::continuation::OCHK_SIGNATURE;
 use crate::object_header::v2::header_message::RecordPrefix;
-use crate::object_header::v2::{CHECKSUM_LEN, MessageRecordLayout, ObjectHeaderPrefix};
+use crate::object_header::v2::{
+    CHECKSUM_LEN, MessageRecordLayout, ObjectHeaderContinuation, ObjectHeaderPrefix,
+};
 use crate::width::{FormatWidths, UintWidth};
 
 use super::chunk::ChunkPadding;
 use super::geometry::ObjectHeaderAllocationGeometry;
+use super::records::CheckedRecords;
 
 /// A version 2 object-header chunk prepared for bounded encoding.
 ///
@@ -41,12 +42,30 @@ impl<'a> ObjectHeaderChunkEncoding<'a> {
         padding: ChunkPadding,
         next: Option<ContinuationTarget>,
     ) -> Self {
+        Self::root_checked(
+            geometry.prefix(),
+            width,
+            geometry.checked_records(),
+            len,
+            padding,
+            next,
+        )
+    }
+
+    pub(super) fn root_checked(
+        prefix: ObjectHeaderPrefix,
+        width: UintWidth,
+        records: &'a CheckedRecords<'a>,
+        len: usize,
+        padding: ChunkPadding,
+        next: Option<ContinuationTarget>,
+    ) -> Self {
         Self {
             len,
             kind: ChunkKind::Root {
-                prefix: geometry.prefix(),
+                prefix,
                 width,
-                records: RootRecords::Allocation(geometry),
+                records: ChunkRecords::Checked(records),
                 padding,
                 next,
             },
@@ -64,7 +83,7 @@ impl<'a> ObjectHeaderChunkEncoding<'a> {
             kind: ChunkKind::Root {
                 prefix,
                 width,
-                records: RootRecords::Slice(records),
+                records: ChunkRecords::Slice(records),
                 padding: ChunkPadding::Gap(0),
                 next: None,
             },
@@ -81,6 +100,25 @@ impl<'a> ObjectHeaderChunkEncoding<'a> {
             len,
             kind: ChunkKind::Continuation {
                 layout,
+                records: ChunkRecords::Empty,
+                padding,
+                next,
+            },
+        }
+    }
+
+    pub(super) fn continuation_checked(
+        layout: MessageRecordLayout,
+        records: &'a CheckedRecords<'a>,
+        len: usize,
+        padding: ChunkPadding,
+        next: Option<ContinuationTarget>,
+    ) -> Self {
+        Self {
+            len,
+            kind: ChunkKind::Continuation {
+                layout,
+                records: ChunkRecords::Checked(records),
                 padding,
                 next,
             },
@@ -111,22 +149,17 @@ impl<'a> ObjectHeaderChunkEncoding<'a> {
                 let prefix_len = prefix.prefix_len(width);
                 let chunk_body_len = output.remaining.len() - prefix_len;
                 prefix.write_prefix_into(output.take(prefix_len), width, chunk_body_len);
-                match records {
-                    RootRecords::Allocation(geometry) => {
-                        for record in geometry.record_slices() {
-                            output.write_bytes(record);
-                        }
-                    }
-                    RootRecords::Slice(bytes) => output.write_bytes(bytes),
-                }
+                write_records(&mut output, records);
                 write_padding_and_continuation(&mut output, prefix.layout, padding, next);
             }
             ChunkKind::Continuation {
                 layout,
+                records,
                 padding,
                 next,
             } => {
                 output.write_bytes(&OCHK_SIGNATURE);
+                write_records(&mut output, records);
                 write_padding_and_continuation(&mut output, layout, padding, next);
             }
         }
@@ -168,8 +201,7 @@ impl Sealed for ObjectHeaderChunkEncoding<'_> {}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ContinuationTarget {
-    pub(super) address: RelativeAddress,
-    pub(super) len: usize,
+    pub(super) continuation: ObjectHeaderContinuation,
     pub(super) widths: FormatWidths,
 }
 
@@ -178,21 +210,23 @@ enum ChunkKind<'a> {
     Root {
         prefix: ObjectHeaderPrefix,
         width: UintWidth,
-        records: RootRecords<'a>,
+        records: ChunkRecords<'a>,
         padding: ChunkPadding,
         next: Option<ContinuationTarget>,
     },
     Continuation {
         layout: MessageRecordLayout,
+        records: ChunkRecords<'a>,
         padding: ChunkPadding,
         next: Option<ContinuationTarget>,
     },
 }
 
 #[derive(Clone, Copy, Debug)]
-enum RootRecords<'a> {
-    Allocation(&'a ObjectHeaderAllocationGeometry<'a>),
+enum ChunkRecords<'a> {
+    Empty,
     Slice(&'a [u8]),
+    Checked(&'a CheckedRecords<'a>),
 }
 
 struct ChunkOutput<'a> {
@@ -208,6 +242,18 @@ impl ChunkOutput<'_> {
 
     fn write_bytes(&mut self, bytes: &[u8]) {
         self.take(bytes.len()).copy_from_slice(bytes);
+    }
+}
+
+fn write_records(output: &mut ChunkOutput<'_>, records: ChunkRecords<'_>) {
+    match records {
+        ChunkRecords::Empty => {}
+        ChunkRecords::Slice(bytes) => output.write_bytes(bytes),
+        ChunkRecords::Checked(records) => {
+            for slice in records.slices() {
+                output.write_bytes(slice);
+            }
+        }
     }
 }
 
@@ -254,8 +300,7 @@ fn write_continuation(
     layout: MessageRecordLayout,
     target: ContinuationTarget,
 ) {
-    let offset_len = usize::from(target.widths.offsets.get());
-    let length_len = usize::from(target.widths.lengths.get());
+    let body_len = ObjectHeaderContinuation::body_len(target.widths);
     RecordPrefix::from_fields(
         layout,
         const { RecordPrefix::type_byte(MessageType::OBJECT_HEADER_CONTINUATION) },
@@ -264,6 +309,7 @@ fn write_continuation(
         u16::from(target.widths.offsets.get()) + u16::from(target.widths.lengths.get()),
     )
     .write_into(output.take(layout.prefix_len()));
-    output.write_bytes(&target.address.get().to_le_bytes()[..offset_len]);
-    output.write_bytes(&target.len.to_u64().to_le_bytes()[..length_len]);
+    target
+        .continuation
+        .encode_body_into(target.widths, output.take(body_len));
 }

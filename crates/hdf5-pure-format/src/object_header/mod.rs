@@ -41,6 +41,7 @@ pub use v2::ObjectHeaderAllocationGeometry;
 pub use v2::ObjectHeaderChunkEncoding;
 pub use v2::ObjectHeaderChunkFrame;
 pub use v2::ObjectHeaderContinuation;
+pub use v2::ObjectHeaderContinuationChunk;
 pub use v2::ObjectHeaderEncoding;
 pub use v2::ObjectHeaderGap;
 pub use v2::ObjectHeaderPrefix;

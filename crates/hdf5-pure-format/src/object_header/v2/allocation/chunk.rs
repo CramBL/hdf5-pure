@@ -191,7 +191,7 @@ impl ChunkPadding {
     ///
     /// Returns [`FormatError::ObjectHeaderMessageTooLarge`] if the padding cannot fit in one
     /// NIL record.
-    fn new(layout: MessageRecordLayout, len: usize) -> Result<Self, FormatError> {
+    pub(super) fn new(layout: MessageRecordLayout, len: usize) -> Result<Self, FormatError> {
         let body = len.checked_sub(layout.prefix_len());
         let size = body.unwrap_or(len);
         let size =

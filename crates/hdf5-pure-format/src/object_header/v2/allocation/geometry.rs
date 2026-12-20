@@ -1,14 +1,14 @@
-use alloc::vec::Vec;
-use core::ops::{Range, RangeInclusive};
+use core::ops::RangeInclusive;
 
 use crate::convert::Narrow;
 use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
-use crate::message_type::MessageType;
 use crate::object_header::header::OHDR_SIGNATURE;
 use crate::object_header::v2::MAX_OBJECT_HEADER_V2_CONTINUATIONS;
 use crate::object_header::v2::continuation::OCHK_SIGNATURE;
-use crate::object_header::v2::{CHECKSUM_LEN, ObjectHeaderPrefix};
+use crate::object_header::v2::{CHECKSUM_LEN, ObjectHeaderContinuation, ObjectHeaderPrefix};
 use crate::width::{self, FormatWidths, UintWidth};
+
+use super::records::CheckedRecords;
 
 /// Holds checked message records for planning version 2 object-header chunks.
 ///
@@ -19,9 +19,7 @@ use crate::width::{self, FormatWidths, UintWidth};
 pub struct ObjectHeaderAllocationGeometry<'a> {
     prefix: ObjectHeaderPrefix,
     widths: FormatWidths,
-    messages: &'a [u8],
-    records: Vec<Range<usize>>,
-    records_len: usize,
+    records: CheckedRecords<'a>,
 }
 
 impl<'a> ObjectHeaderAllocationGeometry<'a> {
@@ -39,35 +37,16 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
         widths: FormatWidths,
         messages: &'a [u8],
     ) -> Result<Self, FormatError> {
-        let mut records = Vec::new();
-        let mut records_len = 0;
-        let mut start = 0;
-        while let Some(record) = prefix.layout.next_message(messages, start)? {
-            let end = record.body_range().end;
-            if record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION {
-                return Err(FormatError::Internal(
-                    "an object-header allocation requires flattened message records".into(),
-                ));
-            }
-            if record.msg_type() != MessageType::NIL {
-                records.push(start..end);
-                records_len += end - start;
-            }
-            start = end;
-        }
+        let records = CheckedRecords::parse(prefix.layout, messages)?;
         Ok(Self {
             prefix,
             widths,
-            messages,
             records,
-            records_len,
         })
     }
 
-    pub(super) fn record_slices(&self) -> impl Iterator<Item = &'a [u8]> + '_ {
-        self.records
-            .iter()
-            .map(|record| &self.messages[record.clone()])
+    pub(super) fn checked_records(&self) -> &CheckedRecords<'a> {
+        &self.records
     }
 
     pub(super) fn prefix(&self) -> ObjectHeaderPrefix {
@@ -75,7 +54,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     }
 
     pub(super) fn records_len(&self) -> usize {
-        self.records_len
+        self.records.len()
     }
 
     /// Returns the address and length widths used for chunk planning and encoding.
@@ -138,7 +117,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
         .into_iter()
         .flat_map(move |width| {
             let fixed = self.root_fixed(width).to_u64();
-            let occupied = self.records_len.to_u64()
+            let occupied = self.records.len().to_u64()
                 + if continued {
                     self.continuation_len().to_u64()
                 } else {
@@ -167,9 +146,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     }
 
     pub(super) fn continuation_len(&self) -> usize {
-        self.prefix.layout.prefix_len()
-            + usize::from(self.widths.offsets.get())
-            + usize::from(self.widths.lengths.get())
+        ObjectHeaderContinuation::record_len(self.prefix.layout, self.widths)
     }
 
     /// The maximum number of complete chunks in one allocation, including chunk 0.
