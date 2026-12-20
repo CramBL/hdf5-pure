@@ -86,6 +86,7 @@ mod fixed_element_append;
 mod fixed_header_attributes;
 mod fixed_header_dataset_appends;
 mod fixed_header_dataset_overwrites;
+mod fixed_header_group_links;
 mod fixed_string;
 mod fractal_heap_dense_links;
 mod fractal_heap_filtered_header;
