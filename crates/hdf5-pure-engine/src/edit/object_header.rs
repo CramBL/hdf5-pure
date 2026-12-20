@@ -41,6 +41,11 @@ use crate::error::{Error, FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::file_space_info::FileSpaceInfo;
 use crate::source::Source;
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "exercised only by unit tests in this crate")
+)]
+pub(in crate::edit) mod in_place;
 pub(super) mod reference_count;
 
 impl WriteEngine {
@@ -490,6 +495,12 @@ pub(super) fn oh_region_at(
     ))
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::edit) enum OhChunkKind {
+    Continuation,
+    Root,
+}
+
 /// A bounded version 2 header chunk and its full on-disk extent.
 ///
 /// The buffer excludes the trailing checksum. The extent includes it for storage reclamation.
@@ -502,9 +513,14 @@ pub struct OhChunk {
     messages_start: usize,
     /// The prefix properties shared by every chunk of the header.
     props: ObjectHeaderPrefix,
+    kind: OhChunkKind,
 }
 
 impl OhChunk {
+    pub(in crate::edit) fn kind(&self) -> OhChunkKind {
+        self.kind
+    }
+
     /// Returns the chunk bytes and the offset at which its records start.
     ///
     /// The slice ends before the checksum.
@@ -568,6 +584,7 @@ fn read_oh_chunk0<S: Source + ?Sized>(src: &S, addr: PhysicalAddress) -> Result<
         buf,
         messages_start: records.start,
         props,
+        kind: OhChunkKind::Root,
     })
 }
 
@@ -734,6 +751,7 @@ impl ContinuationChunk {
             buf,
             messages_start: messages.start,
             props: self.props,
+            kind: OhChunkKind::Continuation,
         })
     }
 }
