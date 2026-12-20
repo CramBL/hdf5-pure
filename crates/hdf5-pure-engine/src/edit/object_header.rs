@@ -1046,18 +1046,38 @@ fn build_v2_object_header_verbatim(region: &OhRegion) -> Vec<u8> {
     stamped_prefix(region).encode_header(region)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::edit) enum TimestampUpdate {
+    CurrentTime,
+    Preserve,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "exercised only by unit tests in this crate")
+    )]
+    Touch(u32),
+}
+
+impl TimestampUpdate {
+    pub(in crate::edit) fn update_prefix(self, prefix: ObjectHeaderPrefix) -> ObjectHeaderPrefix {
+        let now = match self {
+            Self::CurrentTime => unix_time_now(),
+            Self::Preserve => return prefix,
+            Self::Touch(now) => Some(now),
+        };
+        ObjectHeaderPrefix {
+            times: prefix
+                .times
+                .map(|times| now.map_or(times, |now| times.touched(now))),
+            ..prefix
+        }
+    }
+}
+
 /// Returns prefix properties with existing modification and change times updated.
 ///
 /// Preserves access and birth times, and all timestamps if the system clock is unavailable.
 fn stamped_prefix(region: &OhRegion) -> ObjectHeaderPrefix {
-    let prefix = region.props();
-    ObjectHeaderPrefix {
-        times: prefix.times.map(|times| match unix_time_now() {
-            Some(now) => times.touched(now),
-            None => times,
-        }),
-        ..prefix
-    }
+    TimestampUpdate::CurrentTime.update_prefix(region.props())
 }
 
 /// Returns the current Unix time, saturated to the timestamp field's maximum.
