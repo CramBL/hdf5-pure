@@ -166,6 +166,9 @@ pub trait FileImage: Source {
     /// whether allocator rollback or rejection of further session writes is required.
     fn discard_pending_writes(&mut self);
 
+    /// Discards queued writes without issuing them under [`WriteBuffering::Operation`].
+    fn discard_operation_writes(&mut self);
+
     /// Switches to `mode` for subsequent writes, flushing any buffered writes first.
     ///
     /// Deliberately not defaulted: an image that silently ignored this would be a SWMR writer

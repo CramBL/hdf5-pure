@@ -204,6 +204,10 @@ impl<S: StorageBackend> FileImage for BufferedStorage<S> {
         self.writes.discard_pending_writes();
     }
 
+    fn discard_operation_writes(&mut self) {
+        self.writes.discard_operation_writes();
+    }
+
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<S::Error>> {
         self.writes.set_mode(mode)
     }

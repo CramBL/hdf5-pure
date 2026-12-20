@@ -335,6 +335,13 @@ impl<S: StorageBackend> BufferedWrites<S> {
         self.pending.clear();
     }
 
+    /// Discards queued writes without issuing them under [`WriteBuffering::Operation`].
+    pub fn discard_operation_writes(&mut self) {
+        if matches!(self.mode, WriteBuffering::Operation { .. }) {
+            self.pending.clear();
+        }
+    }
+
     /// Writes `bytes` at `offset` directly to the backing store and updates `stored_len`.
     fn issue(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<S::Error>> {
         let end = offset

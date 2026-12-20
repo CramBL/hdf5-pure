@@ -180,6 +180,35 @@ fn buffered_writes_preserve_pending_runs_on_storage_errors() {
 }
 
 #[test]
+fn discard_operation_writes_clears_operation_mode_and_retains_session_mode() {
+    let mut writes = BufferedWrites::new(RecordingBackend::new(b"abcdefgh"), 8);
+    writes
+        .set_mode(WriteBuffering::Operation {
+            page_size: 16,
+            max_bytes: 128,
+        })
+        .unwrap();
+    writes.write_at(0, b"XY").unwrap();
+    assert_eq!(writes.pending_bytes(), 2);
+    writes.discard_operation_writes();
+    assert_eq!(writes.pending_bytes(), 0);
+    assert_eq!(writes.store().inner.as_slice(), b"abcdefgh");
+
+    writes
+        .set_mode(WriteBuffering::Session {
+            page_size: 16,
+            max_bytes: 128,
+        })
+        .unwrap();
+    writes.write_at(2, b"ZW").unwrap();
+    assert_eq!(writes.pending_bytes(), 2);
+    writes.discard_operation_writes();
+    assert_eq!(writes.pending_bytes(), 2);
+    writes.flush().unwrap();
+    assert_eq!(writes.store().inner.as_slice(), b"abZWefgh");
+}
+
+#[test]
 fn buffered_writes_coalesce_same_page_runs_and_preserve_clean_gaps() {
     let initial: Vec<u8> = (0u8..64).collect();
     let mut writes = BufferedWrites::new(RecordingBackend::new(&initial), 64);

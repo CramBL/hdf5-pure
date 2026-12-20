@@ -165,6 +165,10 @@ impl EditImage for CountingImage {
         self.inner.discard_pending_writes();
     }
 
+    fn discard_operation_writes(&mut self) {
+        self.inner.discard_operation_writes();
+    }
+
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), Error> {
         self.inner.set_write_buffering(mode)
     }
@@ -269,6 +273,10 @@ impl<S: StorageBackend<Error = io::Error>> FileImage for TornWriteImage<S> {
 
     fn discard_pending_writes(&mut self) {
         FileImage::discard_pending_writes(&mut self.inner);
+    }
+
+    fn discard_operation_writes(&mut self) {
+        FileImage::discard_operation_writes(&mut self.inner);
     }
 
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<io::Error>> {
