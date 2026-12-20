@@ -25,6 +25,7 @@ use hdf5_pure_format::__private::DataspaceFormatExt;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::HeaderMessage;
 use hdf5_pure_format::__private::LinkInfoMessage;
+use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkMessageView;
 use hdf5_pure_format::__private::LinkTargetView;
 use hdf5_pure_format::__private::ObjectHeader;
@@ -39,7 +40,6 @@ use hdf5_pure_metadata::__private::fractal_heap_storage;
 use hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapAllocation;
 use hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapStorageError;
 use hdf5_pure_metadata::__private::global_heap;
-#[cfg(doc)]
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::Extent;
@@ -52,6 +52,7 @@ use super::GlobalHeapLiveness;
 use super::analysis::AnalysisPhase;
 use super::analysis::CompleteTopology;
 use super::copy::ObjModel;
+use super::object_header::OhChunk;
 use super::{MAX_LINK_GRAPH_NODES, OhRegion, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::file_space_info::FileSpacePageSize;
@@ -69,6 +70,14 @@ pub(super) mod test_util;
 pub(super) enum ObjectStorageKind {
     Dataset,
     Group,
+}
+
+pub(super) enum DyingV2Object {
+    Collected {
+        spans: Vec<(FileRange, FreeClass)>,
+        child_hard_links: Vec<PhysicalAddress>,
+    },
+    SymbolTable,
 }
 
 struct ChunkedStorageParts {
@@ -513,6 +522,216 @@ impl WriteEngine {
                 self.collect_free_spans(child, depth + 1, incoming, out);
             }
         }
+    }
+
+    pub(super) fn collect_dying_v2_object_storage(
+        &self,
+        chunks: &[OhChunk],
+        region: &OhRegion,
+    ) -> Result<DyingV2Object, Error> {
+        let widths = self.context.widths();
+        let base = self.context.address_map();
+        let mut has_symbol_table = false;
+        let mut has_group_links = false;
+        let mut repeated_link_info = false;
+        let mut link_info_range = None;
+        let mut compact_children = Vec::new();
+        let mut has_external_storage = false;
+        let mut layout_msg = None;
+        let mut dataspace_msg = None;
+        let mut pos = 0;
+
+        while let Some(record) = region.next_record(pos)? {
+            match record.msg_type() {
+                MessageType::SYMBOL_TABLE => has_symbol_table = true,
+                MessageType::LINK_INFO => {
+                    has_group_links = true;
+                    if link_info_range.replace(record.body_range()).is_some() {
+                        repeated_link_info = true;
+                    }
+                }
+                MessageType::LINK => {
+                    has_group_links = true;
+                    if let Some((_, target)) =
+                        LinkMessage::discover_hard_link(record.body(), widths.offsets)?
+                    {
+                        if target.is_undefined(widths.offsets) {
+                            return Err(FormatError::DefinedAddressIsUndefined {
+                                address: target.get(),
+                                offset_size: widths.offsets.get(),
+                            }
+                            .into());
+                        }
+                        compact_children.push(base.to_physical(target)?);
+                    }
+                }
+                MessageType::EXTERNAL_DATA_FILES => has_external_storage = true,
+                MessageType::DATA_LAYOUT => layout_msg = Some(record.body_range()),
+                MessageType::DATASPACE if !record.flags().is_shared() => {
+                    dataspace_msg = Some(record.body_range());
+                }
+                _ => {}
+            }
+            pos = record.range().end;
+        }
+
+        if has_symbol_table {
+            return Ok(DyingV2Object::SymbolTable);
+        }
+
+        let header_spans: Vec<FileRange> = chunks.iter().map(|chunk| chunk.span).collect();
+        if has_group_links {
+            if repeated_link_info {
+                return Err(Error::EditUnsupported(
+                    "a group has repeated link-info messages",
+                ));
+            }
+            let link_info = link_info_range
+                .map(|range| {
+                    LinkInfoMessage::decode_prefix(&region[range], widths.offsets)
+                        .map(hdf5_pure_format::__private::Parsed::into_value)
+                })
+                .transpose()?;
+            let child_hard_links = if let Some(info) = &link_info
+                && let Some(heap_addr) = info.fractal_heap_address()
+            {
+                if !compact_children.is_empty() {
+                    return Err(Error::EditUnsupported(
+                        "a group mixes compact and dense links",
+                    ));
+                }
+                let entries = group_v2::resolve_dense_entries_from_source(
+                    &self.opened_source().physical_view().stored(),
+                    AccessMode::ReadWrite,
+                    info,
+                    heap_addr,
+                    widths,
+                    group_v2::GroupEntryProjection::Discovery,
+                )?;
+                let mut children = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    if entry.object_header_address.is_undefined(widths.offsets) {
+                        return Err(FormatError::DefinedAddressIsUndefined {
+                            address: entry.object_header_address.get(),
+                            offset_size: widths.offsets.get(),
+                        }
+                        .into());
+                    }
+                    children.push(base.to_physical(entry.object_header_address)?);
+                }
+                children
+            } else {
+                compact_children
+            };
+
+            let mut spans = self.object_header_free_spans(&header_spans)?;
+            let attr_spans = self.dense_attribute_storage_spans(region, &header_spans);
+            if let Some(attrs) = &attr_spans {
+                spans.extend(attrs.iter().copied());
+            }
+            if let Some(info) = &link_info
+                && let Some(link_spans) =
+                    self.dense_group_storage_spans(&header_spans, attr_spans.as_deref(), info)
+            {
+                spans.extend(link_spans);
+            }
+            return Ok(DyingV2Object::Collected {
+                spans,
+                child_hard_links,
+            });
+        }
+
+        if has_external_storage {
+            return Ok(DyingV2Object::Collected {
+                spans: Vec::new(),
+                child_hard_links: Vec::new(),
+            });
+        }
+
+        let attr_spans = self.dense_attribute_storage_spans(region, &header_spans);
+        let Some(layout_range) = layout_msg else {
+            let mut spans = self.object_header_free_spans(&header_spans)?;
+            if let Some(attrs) = attr_spans {
+                spans.extend(attrs);
+            }
+            return Ok(DyingV2Object::Collected {
+                spans,
+                child_hard_links: Vec::new(),
+            });
+        };
+
+        let Ok(parsed_layout) = DataLayout::decode_prefix(&region[layout_range], widths) else {
+            return Ok(DyingV2Object::Collected {
+                spans: Vec::new(),
+                child_hard_links: Vec::new(),
+            });
+        };
+        let spans = match parsed_layout.into_value().into_layout() {
+            DataLayout::Compact { .. } => {
+                let mut spans = self.object_header_free_spans(&header_spans)?;
+                if let Some(attrs) = attr_spans {
+                    spans.extend(attrs);
+                }
+                spans
+            }
+            DataLayout::Contiguous { address, size } => {
+                let mut spans = self.object_header_free_spans(&header_spans)?;
+                if let Some(attrs) = attr_spans {
+                    spans.extend(attrs);
+                }
+                if let Some(address) = address
+                    && size > 0
+                    && let Ok(range) = base
+                        .to_physical(address)
+                        .and_then(|physical| FileRange::new(physical, size))
+                    && range.end() <= PhysicalAddress::new(self.image.len())
+                    && !header_spans.iter().any(|span| span.overlaps(range))
+                {
+                    spans.push((range, FreeClass::Page(PageType::Raw)));
+                }
+                spans
+            }
+            layout @ DataLayout::Chunked { .. } => {
+                let Some(dataspace_range) = dataspace_msg else {
+                    return Ok(DyingV2Object::Collected {
+                        spans: Vec::new(),
+                        child_hard_links: Vec::new(),
+                    });
+                };
+                let Ok(dataspace) =
+                    Dataspace::from_record(&region[dataspace_range], widths.lengths)
+                else {
+                    return Ok(DyingV2Object::Collected {
+                        spans: Vec::new(),
+                        child_hard_links: Vec::new(),
+                    });
+                };
+                let Some(storage) = self
+                    .chunked_storage_spans_for_layout(&layout, &dataspace)
+                    .filter(|spans| {
+                        spans.iter().all(|(range, _)| {
+                            !header_spans.iter().any(|span| span.overlaps(*range))
+                        })
+                    })
+                else {
+                    return Ok(DyingV2Object::Collected {
+                        spans: Vec::new(),
+                        child_hard_links: Vec::new(),
+                    });
+                };
+                let mut spans = self.object_header_free_spans(&header_spans)?;
+                if let Some(attrs) = attr_spans {
+                    spans.extend(attrs);
+                }
+                spans.extend(storage);
+                spans
+            }
+            DataLayout::Virtual => Vec::new(),
+        };
+        Ok(DyingV2Object::Collected {
+            spans,
+            child_hard_links: Vec::new(),
+        })
     }
 
     /// Appends supported complete physical allocations owned by one object.

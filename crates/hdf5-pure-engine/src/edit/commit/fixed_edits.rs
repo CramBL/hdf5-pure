@@ -21,7 +21,6 @@ use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_space::__private::{AllocationClass, FreeClass, PageType};
 
 use self::creations::{CreationPlanInputs, DatasetPayloads, PlannedCreations};
-use self::replacement::DyingTargetClassification;
 use super::fixed_header::{FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite, SwitchStage};
 use super::plan::{InvalidatedAddresses, OverwriteId, OverwritePayloads};
 use crate::chunked_write::ChunkedLayout;
@@ -40,6 +39,7 @@ use crate::edit::object_header::fixed_v2_counts::{
     PreparedV2ObjectRevision, V2ObjectRevisionPlan, V2ObjectRevisionSpec, V2ReferenceCountError,
 };
 use crate::edit::object_header::{self, OhChunk, OhRegion, TimestampUpdate, reference_count};
+use crate::edit::reclaim::DyingV2Object;
 use crate::edit::staging::{StagedEdits, StagedFixedPayloads};
 use crate::edit::{AppendBuilder, WriteEngine};
 use crate::error::{Error, FormatError};
@@ -521,11 +521,17 @@ impl WriteEngine {
                         ));
                     }
                     let region = OhRegion::from_chunks(&chunks, widths)?;
-                    match replacement::classify_dying_v2_target(self, &chunks, &region)? {
-                        DyingTargetClassification::FallbackToLegacy => {
+                    match self.collect_dying_v2_object_storage(&chunks, &region)? {
+                        DyingV2Object::SymbolTable => {
                             return Ok(FixedEditRouting::FallbackToLegacy);
                         }
-                        DyingTargetClassification::Leaf(mut spans) => {
+                        DyingV2Object::Collected {
+                            mut spans,
+                            child_hard_links,
+                        } => {
+                            if !child_hard_links.is_empty() {
+                                return Ok(FixedEditRouting::FallbackToLegacy);
+                            }
                             if !invalidates_heap_provenance {
                                 for deleted_path in &deleted_paths {
                                     if let Some(ranges) = self.vl_overwrite_heaps.get(deleted_path)
@@ -935,8 +941,8 @@ impl WriteEngine {
             (original_region, None, Vec::new())
         };
 
-        let timestamps_change =
-            timestamp_update.update_prefix(chunks[0].props()) != chunks[0].props();
+        let timestamps_change = matches!(planned_write, PlannedDatasetWrite::ContiguousInPlace(_))
+            && timestamp_update.update_prefix(chunks[0].props()) != chunks[0].props();
         let layout_changes = matches!(
             planned_write,
             PlannedDatasetWrite::CompactReady(_)
@@ -1301,9 +1307,7 @@ impl WriteEngine {
             Some(EditedAttrs::Dense(dense)) => Some(EditedAttrs::Dense(dense)),
         };
 
-        let timestamps_change =
-            timestamp_update.update_prefix(chunks[0].props()) != chunks[0].props();
-        let needs_stage_3b = has_link_changes || has_attr_edits || timestamps_change;
+        let needs_stage_3b = has_link_changes || has_attr_edits;
 
         if !needs_stage_3b && group_ops.decrement == 0 {
             return Ok(Some(None));
