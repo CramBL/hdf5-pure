@@ -1,0 +1,325 @@
+//! Ordered commit-phase execution for in-place fixed-header edits.
+
+use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+
+use hdf5_pure_core::__private::{ByteLength, FileRange};
+use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_space::__private::{Extent, FreeClass, ReturnedExtents, SessionAppendSnapshot};
+
+use super::{PublicationPurpose, PublicationState};
+use crate::edit::aggregation::AggregateSpace;
+use crate::edit::{SyncPolicy, TailPlacement, WriteEngine};
+use crate::error::{Error, FormatError};
+use crate::object_path::ObjectPathBuf;
+
+/// A nonempty byte write queued for one live-mutation stage.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::edit) struct LiveWrite {
+    range: FileRange,
+    bytes: Vec<u8>,
+}
+
+impl LiveWrite {
+    pub(in crate::edit) fn new(
+        offset: PhysicalAddress,
+        bytes: Vec<u8>,
+    ) -> Result<Self, FormatError> {
+        if bytes.is_empty() {
+            return Err(FormatError::Internal(
+                "a fixed-header live write must not be empty".into(),
+            ));
+        }
+        let range = FileRange::new(offset, bytes.len().to_u64())?;
+        Ok(Self { range, bytes })
+    }
+
+    pub(in crate::edit) fn range(&self) -> FileRange {
+        self.range
+    }
+
+    pub(in crate::edit) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+/// Ordered live-mutation stages and reclaimed extents produced by Phase 1.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(in crate::edit) struct FixedHeaderSwitches {
+    pub(in crate::edit) reference_count_increments: Vec<LiveWrite>,
+    pub(in crate::edit) scratch_pad_cache_type_clears: Vec<LiveWrite>,
+    pub(in crate::edit) scratch_pad_payload_clears: Vec<LiveWrite>,
+    pub(in crate::edit) object_and_link_switches: Vec<LiveWrite>,
+    pub(in crate::edit) unlink_switches: Vec<LiveWrite>,
+    pub(in crate::edit) reference_count_decrements: Vec<LiveWrite>,
+    pub(in crate::edit) freed: Vec<(FileRange, FreeClass)>,
+}
+
+impl FixedHeaderSwitches {
+    fn stages(&self) -> [&[LiveWrite]; 6] {
+        [
+            &self.reference_count_increments,
+            &self.scratch_pad_cache_type_clears,
+            &self.scratch_pad_payload_clears,
+            &self.object_and_link_switches,
+            &self.unlink_switches,
+            &self.reference_count_decrements,
+        ]
+    }
+}
+
+struct FixedHeaderSnapshot {
+    space: SessionAppendSnapshot,
+    aggregation: Option<AggregateSpace>,
+    fsm_dirty: bool,
+    committed: bool,
+    proved_free_of_references: bool,
+    vl_overwrite_heaps: BTreeMap<ObjectPathBuf, Vec<FileRange>>,
+    image_len: u64,
+    reused_allocations: u64,
+}
+
+impl WriteEngine {
+    /// Runs a fixed-header commit from Phase 1 writes through live switches and reclamation.
+    pub(in crate::edit) fn execute_fixed_header_commit(
+        &mut self,
+        write_content: impl FnOnce(&mut Self) -> Result<FixedHeaderSwitches, Error>,
+    ) -> Result<(), Error> {
+        self.complete_previous_attempt()?;
+        let snapshot = self.capture_fixed_header_snapshot();
+        self.publication = PublicationState::Ready;
+        self.page_publication_superblocks = None;
+        self.superseded_heaps.clear();
+        self.located.clear();
+        self.chunk_ownership.take();
+        self.resolved.clear();
+        self.committed = true;
+        self.proved_free_of_references = false;
+
+        let result = self.run_fixed_header_phases(&snapshot, write_content);
+        match result {
+            Ok(()) => {
+                self.publication = PublicationState::Ready;
+                self.page_publication_superblocks = None;
+                if let Some(aggregation) = &mut self.aggregation {
+                    aggregation.publication_confirmed = true;
+                }
+                Ok(())
+            }
+            Err(error)
+                if !self.publication.attempted()
+                    && self.context.allocations.available().is_ok() =>
+            {
+                self.rollback_fixed_header_commit(snapshot);
+                Err(error)
+            }
+            Err(error) => {
+                self.make_allocation_uncertain();
+                self.publication = PublicationState::Uncertain;
+                self.page_publication_superblocks = None;
+                Err(Error::CommitInterrupted {
+                    source: Box::new(error),
+                })
+            }
+        }
+    }
+
+    fn run_fixed_header_phases(
+        &mut self,
+        snapshot: &FixedHeaderSnapshot,
+        write_content: impl FnOnce(&mut Self) -> Result<FixedHeaderSwitches, Error>,
+    ) -> Result<(), Error> {
+        let mut switches = write_content(self)?;
+
+        let phase1_len = self.image.len();
+        self.require_live_writes_in_bounds(&switches, phase1_len)?;
+        let to_free =
+            self.resolve_freed_extents(core::mem::take(&mut switches.freed), phase1_len)?;
+
+        let eof_grew = phase1_len > snapshot.image_len;
+        let free_space_used = self.space.reused_allocations() != snapshot.reused_allocations;
+        let aggregate_used = self.aggregation != snapshot.aggregation;
+
+        if eof_grew || (self.persist.is_some() && free_space_used) {
+            self.publish_phase_two_eof_and_managers()?;
+        } else if free_space_used || aggregate_used {
+            self.barrier()?;
+        }
+
+        for stage in switches.stages() {
+            if stage.is_empty() {
+                continue;
+            }
+            if !self.publication.attempted() {
+                self.publication = PublicationState::Uncertain;
+            }
+            for write in stage {
+                self.write_at(write.range().start().get(), write.bytes())?;
+            }
+            self.barrier()?;
+        }
+
+        self.reclaim_phase_five_storage(to_free)
+    }
+
+    fn publish_phase_two_eof_and_managers(&mut self) -> Result<(), Error> {
+        self.synchronize_aggregates()?;
+        if self.persist.is_some() {
+            let current_root = self
+                .context
+                .address_map()
+                .to_physical(self.context.superblock().root_group_address())?;
+            return self.publish_persisting(
+                current_root,
+                ReturnedExtents::default(),
+                TailPlacement::Anywhere,
+                PublicationPurpose::Commit,
+            );
+        }
+        if self.fresh_page_boundary.is_some() {
+            self.pad_to_page()?;
+        }
+        let new_eof = PhysicalAddress::new(self.image.len());
+        self.barrier()?;
+        self.publish_eof_only(new_eof)
+    }
+
+    fn reclaim_phase_five_storage(&mut self, to_free: ReturnedExtents) -> Result<(), Error> {
+        if self.fresh_page_boundary.is_some() {
+            return Ok(());
+        }
+        if self.sync_policy == SyncPolicy::OnClose {
+            if !to_free.is_empty() {
+                self.space.defer_freed_batch(to_free);
+            }
+            self.maybe_sync_deferred_frees()?;
+            return Ok(());
+        }
+        if self.persist.is_some() {
+            if !to_free.is_empty() {
+                let eoa = self.end_of_allocation()?;
+                self.space.record_freed_batch(eoa, to_free);
+                self.fsm_dirty = true;
+            }
+            return Ok(());
+        }
+        if to_free.is_empty() {
+            return Ok(());
+        }
+        let mut trunc_to = self.release_freed(to_free)?;
+        if let Some(aggregation) = self.aggregation {
+            let end = self.context.address_map().to_physical(aggregation.eoa())?;
+            if end.get() < self.image.len() {
+                trunc_to = Some(end);
+            }
+        }
+        if let Some(cut) = trunc_to
+            && cut.get() < self.image.len()
+        {
+            self.publish_eof_only(cut)?;
+            self.truncate_published(cut)?;
+        }
+        Ok(())
+    }
+
+    fn capture_fixed_header_snapshot(&self) -> FixedHeaderSnapshot {
+        FixedHeaderSnapshot {
+            space: self.space.append_snapshot(),
+            aggregation: self.aggregation,
+            fsm_dirty: self.fsm_dirty,
+            committed: self.committed,
+            proved_free_of_references: self.proved_free_of_references,
+            vl_overwrite_heaps: self.vl_overwrite_heaps.clone(),
+            image_len: self.image.len(),
+            reused_allocations: self.space.reused_allocations(),
+        }
+    }
+
+    fn rollback_fixed_header_commit(&mut self, snapshot: FixedHeaderSnapshot) {
+        let FixedHeaderSnapshot {
+            space,
+            aggregation,
+            fsm_dirty,
+            committed,
+            proved_free_of_references,
+            vl_overwrite_heaps,
+            image_len,
+            reused_allocations: _,
+        } = snapshot;
+        self.image.discard_operation_writes();
+        let truncate_failed =
+            self.image.len() > image_len && self.image.truncate(image_len).is_err();
+        self.space.restore_append(space);
+        self.aggregation = aggregation;
+        self.fsm_dirty = fsm_dirty;
+        self.committed = committed;
+        self.proved_free_of_references = proved_free_of_references;
+        self.vl_overwrite_heaps = vl_overwrite_heaps;
+        self.page_publication_superblocks = None;
+        if truncate_failed {
+            self.make_allocation_uncertain();
+            self.publication = PublicationState::Uncertain;
+        } else {
+            self.publication = PublicationState::Ready;
+        }
+    }
+
+    fn require_live_writes_in_bounds(
+        &self,
+        switches: &FixedHeaderSwitches,
+        image_len: u64,
+    ) -> Result<(), Error> {
+        for stage in switches.stages() {
+            for write in stage {
+                let range = write.range();
+                self.context.require_range(range)?;
+                if range.end().get() > image_len {
+                    return Err(FormatError::UnexpectedSourceEof {
+                        expected: range.end().get(),
+                        available: image_len,
+                    }
+                    .into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn resolve_freed_extents(
+        &self,
+        mut freed: Vec<(FileRange, FreeClass)>,
+        image_len: u64,
+    ) -> Result<ReturnedExtents, Error> {
+        if freed.is_empty() {
+            return Ok(ReturnedExtents::default());
+        }
+        freed.sort_unstable_by_key(|(range, _)| range.start());
+        let addresses = self.context.address_map();
+        let mut entries = Vec::with_capacity(freed.len());
+        for (range, class) in freed {
+            if range.length() == 0 {
+                return Err(FormatError::Internal(
+                    "a fixed-header freed extent must not be empty".into(),
+                )
+                .into());
+            }
+            if range.end().get() > image_len {
+                return Err(FormatError::UnexpectedSourceEof {
+                    expected: range.end().get(),
+                    available: image_len,
+                }
+                .into());
+            }
+            let start = addresses.to_stored(range.start())?;
+            let extent = Extent::new(start, ByteLength::new(range.length())).ok_or_else(|| {
+                FormatError::Internal("a fixed-header freed extent overflows".into())
+            })?;
+            entries.push((extent, class));
+        }
+        ReturnedExtents::from_sorted(entries)
+            .map_err(|error| FormatError::Internal(error.to_string()).into())
+    }
+}
