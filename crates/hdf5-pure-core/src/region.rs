@@ -2,7 +2,7 @@
 
 use core::mem;
 
-use crate::address::PhysicalAddress;
+use crate::address::{BaseAddress, BaseAddressExt, PhysicalAddress, RelativeAddress};
 use crate::address_range::{AddressRange, AddressRangeExt};
 use crate::error::FormatError;
 use crate::metadata_bytes::MetadataBytes;
@@ -111,6 +111,18 @@ impl FileRange {
         })
     }
 
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private range helper behind #[doc(hidden)] __private"
+    )]
+    pub fn from_relative(
+        base: BaseAddress,
+        start: RelativeAddress,
+        length: u64,
+    ) -> Result<Self, FormatError> {
+        Self::new(base.resolve(start)?, length)
+    }
+
     /// Returns the inclusive start position.
     pub const fn start(self) -> PhysicalAddress {
         self.range.start()
@@ -164,6 +176,16 @@ impl FileRange {
         self.range.precedes(other.range)
     }
 
+    #[must_use]
+    pub const fn within_single_physical_sector(self) -> bool {
+        if self.length() == 0 {
+            return true;
+        }
+        let first_sector = self.start().get() / PHYSICAL_SECTOR_SIZE;
+        let last_sector = (self.end().get() - 1) / PHYSICAL_SECTOR_SIZE;
+        first_sector == last_sector
+    }
+
     /// Returns the interval with the same physical endpoints.
     pub const fn range(self) -> AddressRange<PhysicalAddress> {
         self.range
@@ -188,6 +210,8 @@ impl FileRange {
     }
 }
 
+pub const PHYSICAL_SECTOR_SIZE: u64 = 512;
+
 const _: () = {
     assert!(mem::size_of::<FileRange>() == 16);
 };
@@ -196,10 +220,13 @@ const _: () = {
 mod tests {
     use rstest::rstest;
 
+    use super::BaseAddress;
     use super::FileRange;
     use super::FileRegion;
     use super::FormatError;
+    use super::PHYSICAL_SECTOR_SIZE;
     use super::PhysicalAddress;
+    use super::RelativeAddress;
 
     #[rstest]
     #[case::zero(0, 0)]
@@ -348,5 +375,77 @@ mod tests {
         let region = FileRegion::new(range, &[1, 2]).unwrap();
         assert_eq!(region.range().start(), start);
         assert_eq!(region.subregion(range).unwrap().bytes(), &[1, 2]);
+    }
+
+    #[rstest]
+    #[case::empty_at_zero(0, 0, true)]
+    #[case::empty_at_sector_boundary(PHYSICAL_SECTOR_SIZE, 0, true)]
+    #[case::empty_at_u64_max(u64::MAX, 0, true)]
+    #[case::first_byte_of_sector(0, 1, true)]
+    #[case::last_byte_of_sector(PHYSICAL_SECTOR_SIZE - 1, 1, true)]
+    #[case::aligned_full_first_sector(0, PHYSICAL_SECTOR_SIZE, true)]
+    #[case::aligned_full_second_sector(PHYSICAL_SECTOR_SIZE, PHYSICAL_SECTOR_SIZE, true)]
+    #[case::tail_of_first_sector(1, PHYSICAL_SECTOR_SIZE - 1, true)]
+    #[case::misaligned_full_sector_length(1, PHYSICAL_SECTOR_SIZE, false)]
+    #[case::exceeds_sector_by_one(0, PHYSICAL_SECTOR_SIZE + 1, false)]
+    #[case::straddles_first_boundary_by_one(PHYSICAL_SECTOR_SIZE - 1, 2, false)]
+    #[case::straddles_second_boundary_by_one(2 * PHYSICAL_SECTOR_SIZE - 1, 2, false)]
+    #[case::last_sector_below_u64_max(u64::MAX - (PHYSICAL_SECTOR_SIZE - 1), PHYSICAL_SECTOR_SIZE - 1, true)]
+    #[case::straddles_last_sector_boundary(u64::MAX - PHYSICAL_SECTOR_SIZE, 2, false)]
+    fn physical_range_reports_single_sector_containment(
+        #[case] start: u64,
+        #[case] length: u64,
+        #[case] expected: bool,
+    ) {
+        let range = FileRange::new(PhysicalAddress::new(start), length).unwrap();
+        assert_eq!(range.within_single_physical_sector(), expected);
+    }
+
+    #[rstest]
+    #[case::aligned_userblock_full_sector(512, 0, 512, true)]
+    #[case::aligned_userblock_misaligned_full_sector(512, 1, 512, false)]
+    #[case::unaligned_base_fits_before_boundary(100, 0, 412, true)]
+    #[case::unaligned_base_straddles_boundary(100, 0, 413, false)]
+    #[case::unaligned_base_realigns_to_second_sector(100, 412, 512, true)]
+    #[case::unaligned_base_empty_range(100, 412, 0, true)]
+    fn relative_range_checks_physical_sector_after_applying_base_address(
+        #[case] base: u64,
+        #[case] relative_start: u64,
+        #[case] length: u64,
+        #[case] expected: bool,
+    ) {
+        let range = FileRange::from_relative(
+            BaseAddress::new(base),
+            RelativeAddress::new(relative_start),
+            length,
+        )
+        .unwrap();
+        assert_eq!(range.start().get(), base + relative_start);
+        assert_eq!(range.within_single_physical_sector(), expected);
+    }
+
+    #[rstest]
+    #[case::base_resolution_overflow(512, u64::MAX - 100, 1, u64::MAX - 100, 512)]
+    #[case::end_resolution_overflow(100, u64::MAX - 100, 1, u64::MAX, 1)]
+    #[case::full_sector_at_u64_max_overflow(0, u64::MAX - 511, 512, u64::MAX - 511, 512)]
+    fn relative_range_rejects_address_and_length_overflow(
+        #[case] base: u64,
+        #[case] relative_start: u64,
+        #[case] length: u64,
+        #[case] expected_offset: u64,
+        #[case] expected_length: u64,
+    ) {
+        assert_eq!(
+            FileRange::from_relative(
+                BaseAddress::new(base),
+                RelativeAddress::new(relative_start),
+                length,
+            )
+            .unwrap_err(),
+            FormatError::OffsetOverflow {
+                offset: expected_offset,
+                length: expected_length,
+            }
+        );
     }
 }

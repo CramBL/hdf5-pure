@@ -45,6 +45,7 @@ pub use crate::read_at::ReadAt;
 pub use crate::read_at::ResidentReadAt;
 pub use crate::region::FileRange;
 pub use crate::region::FileRegion;
+pub use crate::region::PHYSICAL_SECTOR_SIZE;
 pub use crate::source::MetadataCacheStatsFields;
 pub use crate::superblock::{
     SuperblockExt, SuperblockFields, SuperblockStatus, SuperblockStatusFlagsExt,
