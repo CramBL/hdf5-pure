@@ -174,13 +174,13 @@ fn build_padded_single_sector_dataset(
         .set_attr("tag", AttrValue::String("alpha_01".into()));
     builder.write(path).unwrap();
 
+    let old_addr = support::dataset_header_address(path, "data");
     let mut engine = support::open_engine(
         path,
         SyncPolicy::Always,
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
-    let old_addr = support::dataset_header_address(path, "data");
     let chunks = support::read_object_chunks(&engine, old_addr);
     let mut region = OhRegion::from_chunks(&chunks, engine.context.widths()).unwrap();
     if initial_count > 1 {
@@ -224,13 +224,13 @@ fn build_split_timestamped_dataset(
         .set_attr("tag", AttrValue::String("initial_tag".into()));
     builder.write(path).unwrap();
 
+    let old_addr = support::dataset_header_address(path, "data");
     let mut engine = support::open_engine(
         path,
         SyncPolicy::Always,
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
-    let old_addr = support::dataset_header_address(path, "data");
     let chunks = support::read_object_chunks(&engine, old_addr);
     let base_region = OhRegion::from_chunks(&chunks, engine.context.widths()).unwrap();
     let timed_prefix = ObjectHeaderPrefix {
@@ -341,6 +341,9 @@ fn single_stage_increment_option_a_has_zero_allocations_and_precedes_stage_3b(
     let addr =
         build_padded_single_sector_dataset(&path, FixtureKind::PersistentFsmAggr, initial, 32);
 
+    let slot_range = support::dataset_data_range(&path, "data");
+    let stage_3b_marker = FileRange::new(slot_range.start(), 4).unwrap();
+
     let mut engine = support::open_engine(
         &path,
         SyncPolicy::Always,
@@ -352,8 +355,6 @@ fn single_stage_increment_option_a_has_zero_allocations_and_precedes_stage_3b(
     let len_before = engine.image.len();
     let chunks = support::read_object_chunks(&engine, addr);
     let chunk0_span = chunks[0].span;
-    let slot_range = support::dataset_data_range(&path, "data");
-    let stage_3b_marker = FileRange::new(slot_range.start(), 4).unwrap();
 
     let V2ObjectRevisionPlan::Ready(revision) = V2ObjectRevisionPlan::plan(
         chunks,
@@ -413,6 +414,9 @@ fn single_stage_increment_body_and_timestamp_in_place_orders_body_before_root_ti
     let path = dir.path().join("inc_body_ts.h5");
     let (addr, body_span) = build_split_timestamped_dataset(&path, 1, 180, 32);
 
+    let slot = support::dataset_data_range(&path, "data");
+    let stage_3b_marker = FileRange::new(slot.start(), 4).unwrap();
+
     let mut engine = support::open_engine(
         &path,
         SyncPolicy::Always,
@@ -427,9 +431,6 @@ fn single_stage_increment_body_and_timestamp_in_place_orders_body_before_root_ti
     assert_eq!(chunks[1].span, body_span);
     assert!(root_span.within_single_physical_sector());
     assert!(body_span.within_single_physical_sector());
-
-    let slot = support::dataset_data_range(&path, "data");
-    let stage_3b_marker = FileRange::new(slot.start(), 4).unwrap();
 
     let V2ObjectRevisionPlan::Ready(revision) = V2ObjectRevisionPlan::plan(
         chunks,
@@ -494,6 +495,9 @@ fn single_stage_increment_first_split_and_subsequent_anchor_switch_reclaim_super
     let path = dir.path().join("inc_split_anchor.h5");
     let addr = build_padded_single_sector_dataset(&path, FixtureKind::PersistentFsmAggr, 1, 0);
 
+    let slot = support::dataset_data_range(&path, "data");
+    let stage_3b_marker = FileRange::new(slot.start(), 4).unwrap();
+
     let mut engine = support::open_engine(
         &path,
         SyncPolicy::Always,
@@ -504,8 +508,6 @@ fn single_stage_increment_first_split_and_subsequent_anchor_switch_reclaim_super
     let sb_range = support::superblock_range(&engine);
     let chunks_before = support::read_object_chunks(&engine, addr);
     let root_span = chunks_before[0].span;
-    let slot = support::dataset_data_range(&path, "data");
-    let stage_3b_marker = FileRange::new(slot.start(), 4).unwrap();
 
     let V2ObjectRevisionPlan::Ready(split_revision) = V2ObjectRevisionPlan::plan(
         chunks_before,
@@ -627,6 +629,9 @@ fn single_stage_decrement_option_a_removes_refcount_for_one_and_follows_stage_3c
     let addr =
         build_padded_single_sector_dataset(&path, FixtureKind::PersistentFsmAggr, initial, 16);
 
+    let slot = support::dataset_data_range(&path, "data");
+    let unlink_marker = FileRange::new(slot.start(), 4).unwrap();
+
     let mut engine = support::open_engine(
         &path,
         SyncPolicy::Always,
@@ -638,8 +643,6 @@ fn single_stage_decrement_option_a_removes_refcount_for_one_and_follows_stage_3c
     let len_before = engine.image.len();
     let chunks = support::read_object_chunks(&engine, addr);
     let chunk0_span = chunks[0].span;
-    let slot = support::dataset_data_range(&path, "data");
-    let unlink_marker = FileRange::new(slot.start(), 4).unwrap();
 
     let V2ObjectRevisionPlan::Ready(revision) = V2ObjectRevisionPlan::plan(
         chunks,
@@ -695,6 +698,10 @@ fn single_stage_decrement_body_and_timestamp_in_place_runs_body_before_timestamp
     let path = dir.path().join("dec_body_ts.h5");
     let (addr, body_span) = build_split_timestamped_dataset(&path, 2, 180, 16);
 
+    let slot = support::dataset_data_range(&path, "data");
+    let s3c_body = FileRange::new(slot.start(), 4).unwrap();
+    let s3c_ts = FileRange::new(slot.start().checked_add(4).unwrap(), 4).unwrap();
+
     let mut engine = support::open_engine(
         &path,
         SyncPolicy::Always,
@@ -707,10 +714,6 @@ fn single_stage_decrement_body_and_timestamp_in_place_runs_body_before_timestamp
     let chunks = support::read_object_chunks(&engine, addr);
     let root_span = chunks[0].span;
     assert_eq!(chunks[1].span, body_span);
-
-    let slot = support::dataset_data_range(&path, "data");
-    let s3c_body = FileRange::new(slot.start(), 4).unwrap();
-    let s3c_ts = FileRange::new(slot.start().checked_add(4).unwrap(), 4).unwrap();
 
     let V2ObjectRevisionPlan::Ready(revision) = V2ObjectRevisionPlan::plan(
         chunks,
@@ -777,6 +780,9 @@ fn single_stage_decrement_anchor_switch_reclaims_superseded_body_in_phase_five()
     let path = dir.path().join("dec_anchor.h5");
     let (addr, old_body_span) = build_split_timestamped_dataset(&path, 3, 620, 0);
 
+    let slot = support::dataset_data_range(&path, "data");
+    let unlink_marker = FileRange::new(slot.start(), 4).unwrap();
+
     let mut engine = support::open_engine(
         &path,
         SyncPolicy::Always,
@@ -789,9 +795,6 @@ fn single_stage_decrement_anchor_switch_reclaims_superseded_body_in_phase_five()
     let root_span = chunks[0].span;
     assert_eq!(chunks[1].span, old_body_span);
     assert!(!old_body_span.within_single_physical_sector());
-
-    let slot = support::dataset_data_range(&path, "data");
-    let unlink_marker = FileRange::new(slot.start(), 4).unwrap();
 
     let V2ObjectRevisionPlan::Ready(revision) = V2ObjectRevisionPlan::plan(
         chunks,

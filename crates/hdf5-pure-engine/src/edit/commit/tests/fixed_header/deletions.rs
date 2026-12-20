@@ -799,6 +799,7 @@ fn deletion_worklist_adds_stage_3a_increments_before_decrementing() {
     assert_eq!(planned.surviving_decrements.len(), 1);
     assert_eq!(planned.surviving_decrements[0].0, target_addr);
     assert_eq!(planned.surviving_decrements[0].1, 1);
+    drop(engine);
 }
 
 #[test]
@@ -1356,22 +1357,31 @@ fn deleting_subtree_never_reads_or_moves_untouched_siblings_or_ancestors() {
     builder.add_group(doomed.finish());
     builder.write(&path).unwrap();
 
-    let (root_addr, sibling_ranges) = {
+    let (root_addr, sibling_addrs) = {
         let f = File::open(&path).unwrap();
         let root_addr = f.superblock().root_group_address().get();
+        let addrs: Vec<_> = (0..20)
+            .map(|i| {
+                let name = format!("sib_{i:02}");
+                let addr =
+                    PhysicalAddress::new(f.dataset(&name).unwrap().header_address().unwrap());
+                (name, addr)
+            })
+            .collect();
+        drop(f);
+        (root_addr, addrs)
+    };
+    let sibling_ranges: Vec<_> = {
         let engine = open_rw_engine(&path);
-        let mut ranges = Vec::new();
-        for i in 0..20 {
-            let addr = PhysicalAddress::new(
-                f.dataset(&format!("sib_{i:02}"))
-                    .unwrap()
-                    .header_address()
-                    .unwrap(),
-            );
-            let span = support::read_object_chunks(&engine, addr)[0].span;
-            ranges.push((format!("sib_{i:02}"), addr, span));
-        }
-        (root_addr, ranges)
+        let ranges = sibling_addrs
+            .into_iter()
+            .map(|(name, addr)| {
+                let span = support::read_object_chunks(&engine, addr)[0].span;
+                (name, addr, span)
+            })
+            .collect();
+        drop(engine);
+        ranges
     };
 
     let reads: Arc<Mutex<Vec<FileRange>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1431,7 +1441,7 @@ fn surviving_hard_linked_session_local_vlen_dataset_keeps_heap() {
     assert!(!session_heaps.is_empty());
 
     let vl_addr = {
-        let f = File::open(&path).unwrap();
+        let f = File::from_bytes(engine.image.disk_bytes().unwrap()).unwrap();
         PhysicalAddress::new(f.dataset("vl").unwrap().header_address().unwrap())
     };
     let root_addr = engine
