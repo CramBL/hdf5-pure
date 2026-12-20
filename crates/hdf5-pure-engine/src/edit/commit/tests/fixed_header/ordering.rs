@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 
 use hdf5_pure_core::__private::{ByteLength, FileRange, NonZeroByteLength};
@@ -162,6 +163,7 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
                 scratch_pad_payload_clears: vec![LiveWrite::new(s3b_pad.start(), vec![0; 16])?],
                 object_and_link_switches: vec![LiveWrite::new(s3b_switch.start(), vec![0xB2; 16])?],
                 object_and_link_timestamps: vec![LiveWrite::new(s3b_times.start(), vec![0xB3; 8])?],
+                relocated_root: None,
                 unlink_switches: vec![LiveWrite::new(s3c.start(), vec![0xC3; 16])?],
                 unlink_timestamps: vec![LiveWrite::new(s3c_times.start(), vec![0xC4; 8])?],
                 reference_count_decrements: vec![LiveWrite::new(s3d.start(), vec![0xD4; 8])?],
@@ -169,6 +171,7 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
                     s3d_times.start(),
                     vec![0xD5; 8],
                 )?],
+                relocations: BTreeMap::new(),
                 freed: vec![(newly_freed, free_class)],
             })
         })
