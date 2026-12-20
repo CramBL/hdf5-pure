@@ -1,3 +1,4 @@
+mod attributes;
 mod buffering;
 mod failures;
 mod in_place;
