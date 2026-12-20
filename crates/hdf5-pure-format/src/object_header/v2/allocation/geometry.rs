@@ -8,6 +8,8 @@ use crate::object_header::v2::continuation::OCHK_SIGNATURE;
 use crate::object_header::v2::{CHECKSUM_LEN, ObjectHeaderContinuation, ObjectHeaderPrefix};
 use crate::width::{self, FormatWidths, UintWidth};
 
+use super::chunk::ChunkSpace;
+use super::encode::ObjectHeaderChunkEncoding;
 use super::records::CheckedRecords;
 
 /// Holds checked message records for planning version 2 object-header chunks.
@@ -60,6 +62,30 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// Returns the address and length widths used for chunk planning and encoding.
     pub fn widths(&self) -> FormatWidths {
         self.widths
+    }
+
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private format encoder behind #[doc(hidden)] __private"
+    )]
+    pub fn root_chunk_encoding(
+        &self,
+        chunk_len: u64,
+    ) -> Result<ObjectHeaderChunkEncoding<'_>, FormatError> {
+        if chunk_len > isize::MAX as u64 {
+            return Err(FormatError::ValueTooLargeForPlatform {
+                value: chunk_len,
+                target: "object header root chunk",
+            });
+        }
+        let (width, space) = ChunkSpace::placed_root(self, chunk_len, false)?;
+        Ok(ObjectHeaderChunkEncoding::allocation_root(
+            self,
+            width,
+            space.len(),
+            space.padding(),
+            None,
+        ))
     }
 
     /// Returns the complete chunk 0 length ranges that can represent the retained records.
