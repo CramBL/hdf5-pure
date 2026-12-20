@@ -71,25 +71,73 @@ impl FixedHeaderSwitches {
     }
 }
 
-struct FixedHeaderSnapshot {
+pub(in crate::edit) struct FixedHeaderPhaseOne<'a> {
+    engine: &'a mut WriteEngine,
+    snapshot: &'a mut FixedHeaderSnapshot,
+}
+
+impl FixedHeaderPhaseOne<'_> {
+    pub(in crate::edit) fn engine_mut(&mut self) -> &mut WriteEngine {
+        self.snapshot.capture_allocations_once(self.engine);
+        self.engine
+    }
+
+    pub(in crate::edit) fn engine(&self) -> &WriteEngine {
+        self.engine
+    }
+}
+
+struct AllocationSnapshot {
     space: SessionAppendSnapshot,
+    vl_overwrite_heaps: BTreeMap<ObjectPathBuf, Vec<FileRange>>,
+}
+
+struct FixedHeaderSnapshot {
+    allocations: Option<AllocationSnapshot>,
     aggregation: Option<AggregateSpace>,
     fsm_dirty: bool,
     committed: bool,
     proved_free_of_references: bool,
-    vl_overwrite_heaps: BTreeMap<ObjectPathBuf, Vec<FileRange>>,
     image_len: u64,
     reused_allocations: u64,
 }
 
+impl FixedHeaderSnapshot {
+    fn capture_lightweight(engine: &WriteEngine) -> Self {
+        Self {
+            allocations: None,
+            aggregation: engine.aggregation,
+            fsm_dirty: engine.fsm_dirty,
+            committed: engine.committed,
+            proved_free_of_references: engine.proved_free_of_references,
+            image_len: engine.image.len(),
+            reused_allocations: engine.space.reused_allocations(),
+        }
+    }
+
+    fn capture_allocations_once(&mut self, engine: &WriteEngine) {
+        self.allocations.get_or_insert_with(|| AllocationSnapshot {
+            space: engine.space.append_snapshot(),
+            vl_overwrite_heaps: engine.vl_overwrite_heaps.clone(),
+        });
+    }
+}
+
 impl WriteEngine {
+    pub(in crate::edit) fn execute_fixed_header_switches(
+        &mut self,
+        switches: FixedHeaderSwitches,
+    ) -> Result<(), Error> {
+        self.execute_fixed_header_commit(|_| Ok(switches))
+    }
+
     /// Runs a fixed-header commit from Phase 1 writes through live switches and reclamation.
     pub(in crate::edit) fn execute_fixed_header_commit(
         &mut self,
-        write_content: impl FnOnce(&mut Self) -> Result<FixedHeaderSwitches, Error>,
+        write_content: impl FnOnce(&mut FixedHeaderPhaseOne<'_>) -> Result<FixedHeaderSwitches, Error>,
     ) -> Result<(), Error> {
         self.complete_previous_attempt()?;
-        let snapshot = self.capture_fixed_header_snapshot();
+        let mut snapshot = FixedHeaderSnapshot::capture_lightweight(self);
         self.publication = PublicationState::Ready;
         self.page_publication_superblocks = None;
         self.superseded_heaps.clear();
@@ -99,7 +147,7 @@ impl WriteEngine {
         self.committed = true;
         self.proved_free_of_references = false;
 
-        let result = self.run_fixed_header_phases(&snapshot, write_content);
+        let result = self.run_fixed_header_phases(&mut snapshot, write_content);
         match result {
             Ok(()) => {
                 self.publication = PublicationState::Ready;
@@ -129,10 +177,16 @@ impl WriteEngine {
 
     fn run_fixed_header_phases(
         &mut self,
-        snapshot: &FixedHeaderSnapshot,
-        write_content: impl FnOnce(&mut Self) -> Result<FixedHeaderSwitches, Error>,
+        snapshot: &mut FixedHeaderSnapshot,
+        write_content: impl FnOnce(&mut FixedHeaderPhaseOne<'_>) -> Result<FixedHeaderSwitches, Error>,
     ) -> Result<(), Error> {
-        let mut switches = write_content(self)?;
+        let mut switches = {
+            let mut phase1 = FixedHeaderPhaseOne {
+                engine: self,
+                snapshot,
+            };
+            write_content(&mut phase1)?
+        };
 
         let phase1_len = self.image.len();
         self.require_live_writes_in_bounds(&switches, phase1_len)?;
@@ -142,6 +196,10 @@ impl WriteEngine {
         let eof_grew = phase1_len > snapshot.image_len;
         let free_space_used = self.space.reused_allocations() != snapshot.reused_allocations;
         let aggregate_used = self.aggregation != snapshot.aggregation;
+        debug_assert!(
+            snapshot.allocations.is_some() || (!eof_grew && !free_space_used && !aggregate_used),
+            "Phase 1 mutated file space without capturing the allocation rollback snapshot"
+        );
 
         if eof_grew || (self.persist.is_some() && free_space_used) {
             self.publish_phase_two_eof_and_managers()?;
@@ -225,39 +283,27 @@ impl WriteEngine {
         Ok(())
     }
 
-    fn capture_fixed_header_snapshot(&self) -> FixedHeaderSnapshot {
-        FixedHeaderSnapshot {
-            space: self.space.append_snapshot(),
-            aggregation: self.aggregation,
-            fsm_dirty: self.fsm_dirty,
-            committed: self.committed,
-            proved_free_of_references: self.proved_free_of_references,
-            vl_overwrite_heaps: self.vl_overwrite_heaps.clone(),
-            image_len: self.image.len(),
-            reused_allocations: self.space.reused_allocations(),
-        }
-    }
-
     fn rollback_fixed_header_commit(&mut self, snapshot: FixedHeaderSnapshot) {
         let FixedHeaderSnapshot {
-            space,
+            allocations,
             aggregation,
             fsm_dirty,
             committed,
             proved_free_of_references,
-            vl_overwrite_heaps,
             image_len,
             reused_allocations: _,
         } = snapshot;
         self.image.discard_operation_writes();
         let truncate_failed =
             self.image.len() > image_len && self.image.truncate(image_len).is_err();
-        self.space.restore_append(space);
+        if let Some(allocations) = allocations {
+            self.space.restore_append(allocations.space);
+            self.vl_overwrite_heaps = allocations.vl_overwrite_heaps;
+        }
         self.aggregation = aggregation;
         self.fsm_dirty = fsm_dirty;
         self.committed = committed;
         self.proved_free_of_references = proved_free_of_references;
-        self.vl_overwrite_heaps = vl_overwrite_heaps;
         self.page_publication_superblocks = None;
         if truncate_failed {
             self.make_allocation_uncertain();

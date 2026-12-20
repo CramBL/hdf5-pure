@@ -41,7 +41,8 @@ fn operation_buffering_under_on_close_flushes_at_every_phase_barrier_without_fsy
     let mut phase1_range = None;
     disk_log::start();
     engine
-        .execute_fixed_header_commit(|eng| {
+        .execute_fixed_header_commit(|phase1| {
+            let eng = phase1.engine_mut();
             let payload = [0x42u8; 128];
             let at = eng.alloc_or_append_typed(&payload, AllocationClass::Metadata)?;
             phase1_range = Some(FileRange::new(
@@ -116,7 +117,8 @@ fn session_buffering_retains_dirty_pages_across_barriers_and_holds_v3_crash_mark
 
     disk_log::start();
     engine
-        .execute_fixed_header_commit(|eng| {
+        .execute_fixed_header_commit(|phase1| {
+            let eng = phase1.engine_mut();
             let _ = eng.alloc_or_append_typed(&[0x71u8; 128], AllocationClass::Metadata)?;
             Ok(FixedHeaderSwitches {
                 object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0x82; 16])?],
@@ -353,7 +355,8 @@ fn pre_mutation_rollback_under_session_buffering_preserves_earlier_committed_wri
 
     let out_of_bounds = PhysicalAddress::new(len_after_first_commit + 256);
     let err = engine
-        .execute_fixed_header_commit(|eng| {
+        .execute_fixed_header_commit(|phase1| {
+            let eng = phase1.engine_mut();
             let _ = eng.append(&[0xEEu8; 128])?;
             Ok(FixedHeaderSwitches {
                 object_and_link_switches: vec![LiveWrite::new(out_of_bounds, vec![0x01; 8])?],

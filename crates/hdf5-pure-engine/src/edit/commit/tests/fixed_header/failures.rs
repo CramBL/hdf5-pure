@@ -103,7 +103,8 @@ fn fault_before_first_live_mutation_rolls_back_and_keeps_session_usable(
     let sb_range = superblock_range(&probe);
     disk_log::start();
     probe
-        .execute_fixed_header_commit(|eng| {
+        .execute_fixed_header_commit(|phase1| {
+            let eng = phase1.engine_mut();
             let _ = eng.alloc_or_append_typed(&[0xAA; 128], AllocationClass::Metadata)?;
             Ok(FixedHeaderSwitches {
                 object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0xBB; 16])?],
@@ -151,7 +152,8 @@ fn fault_before_first_live_mutation_rolls_back_and_keeps_session_usable(
     }
 
     let error = engine
-        .execute_fixed_header_commit(|eng| {
+        .execute_fixed_header_commit(|phase1| {
+            let eng = phase1.engine_mut();
             let _ = eng.alloc_or_append_typed(&[0xAA; 128], AllocationClass::Metadata)?;
             Ok(FixedHeaderSwitches {
                 object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0xBB; 16])?],
@@ -184,7 +186,8 @@ fn fault_before_first_live_mutation_rolls_back_and_keeps_session_usable(
     );
 
     engine
-        .execute_fixed_header_commit(|eng| {
+        .execute_fixed_header_commit(|phase1| {
+            let eng = phase1.engine_mut();
             let _ = eng.alloc_or_append_typed(&[0xCC; 128], AllocationClass::Metadata)?;
             Ok(FixedHeaderSwitches {
                 object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0xDD; 16])?],
@@ -261,7 +264,8 @@ fn fault_at_or_after_first_live_mutation_marks_uncertain_and_returns_commit_inte
     let sb_range = superblock_range(&probe);
     disk_log::start();
     probe
-        .execute_fixed_header_commit(|eng| {
+        .execute_fixed_header_commit(|phase1| {
+            let eng = phase1.engine_mut();
             if allocating {
                 let _ = eng.alloc_or_append_typed(&[0xAA; 128], AllocationClass::Metadata)?;
             }
@@ -316,7 +320,8 @@ fn fault_at_or_after_first_live_mutation_marks_uncertain_and_returns_commit_inte
     }
 
     let error = engine
-        .execute_fixed_header_commit(|eng| {
+        .execute_fixed_header_commit(|phase1| {
+            let eng = phase1.engine_mut();
             if allocating {
                 let _ = eng.alloc_or_append_typed(&[0xAA; 128], AllocationClass::Metadata)?;
             }
