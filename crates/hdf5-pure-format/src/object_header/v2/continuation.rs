@@ -2,8 +2,9 @@ use crate::address::RelativeAddress;
 use crate::bytes::ByteCursor;
 use crate::codec::{DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
+use crate::object_header::v2::MessageRecordLayout;
 use crate::object_header::{BorrowedBody, TypedBody};
-use crate::width::FormatWidths;
+use crate::width::{self, FormatWidths, LengthWidth, OffsetWidth};
 
 /// The stored address and byte length of an object header continuation block.
 ///
@@ -20,6 +21,38 @@ pub struct ObjectHeaderContinuation {
 }
 
 impl ObjectHeaderContinuation {
+    pub const fn body_len(widths: FormatWidths) -> usize {
+        let offsets = match widths.offsets {
+            OffsetWidth::Two => 2,
+            OffsetWidth::Four => 4,
+            OffsetWidth::Eight => 8,
+        };
+        let lengths = match widths.lengths {
+            LengthWidth::Two => 2,
+            LengthWidth::Four => 4,
+            LengthWidth::Eight => 8,
+        };
+        offsets + lengths
+    }
+
+    pub const fn record_len(layout: MessageRecordLayout, widths: FormatWidths) -> usize {
+        layout.prefix_len() + Self::body_len(widths)
+    }
+
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private format constructor behind #[doc(hidden)] __private"
+    )]
+    pub fn new(
+        address: RelativeAddress,
+        length: u64,
+        widths: FormatWidths,
+    ) -> Result<Self, FormatError> {
+        let continuation = Self { address, length };
+        continuation.require_widths(widths)?;
+        Ok(continuation)
+    }
+
     /// Decodes the continuation address and length from the start of `body`.
     ///
     /// `widths` are the offset and length widths from the superblock, and the value occupies their
@@ -90,6 +123,41 @@ impl ObjectHeaderContinuation {
     pub fn length(&self) -> u64 {
         self.length
     }
+
+    pub(super) const fn from_checked(address: RelativeAddress, length: u64) -> Self {
+        Self { address, length }
+    }
+
+    pub(super) fn require_widths(self, widths: FormatWidths) -> Result<(), FormatError> {
+        if self.address.get() > width::offset_width_max(widths.offsets) {
+            return Err(FormatError::AddressTooLarge {
+                address: self.address.get(),
+                offset_size: widths.offsets.get(),
+            });
+        }
+        if self.address.is_undefined(widths.offsets) {
+            return Err(FormatError::DefinedAddressIsUndefined {
+                address: self.address.get(),
+                offset_size: widths.offsets.get(),
+            });
+        }
+        if !width::length_width_holds(widths.lengths, self.length) {
+            return Err(FormatError::LengthTooLarge {
+                length: self.length,
+                length_size: widths.lengths.get(),
+            });
+        }
+        Ok(())
+    }
+
+    pub(super) fn encode_body_into(self, widths: FormatWidths, output: &mut [u8]) {
+        let offset_len = usize::from(widths.offsets.get());
+        let length_len = usize::from(widths.lengths.get());
+        assert_eq!(output.len(), offset_len + length_len);
+        let (address_bytes, length_bytes) = output.split_at_mut(offset_len);
+        address_bytes.copy_from_slice(&self.address.get().to_le_bytes()[..offset_len]);
+        length_bytes.copy_from_slice(&self.length.to_le_bytes()[..length_len]);
+    }
 }
 
 impl DecodePrefix<'_> for ObjectHeaderContinuation {
@@ -116,6 +184,7 @@ impl Sealed for ObjectHeaderContinuation {}
 
 /// OCHK signature for v2 continuation chunks.
 pub(super) const OCHK_SIGNATURE: [u8; 4] = *b"OCHK";
+pub(super) const MIN_CONTINUATION_CHUNK_LEN: usize = OCHK_SIGNATURE.len() + super::CHECKSUM_LEN;
 
 /// The maximum number of continuation messages accepted in one version 2 object header, across
 /// chunk 0 and its continuation blocks.

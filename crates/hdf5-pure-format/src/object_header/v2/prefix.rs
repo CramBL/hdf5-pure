@@ -114,6 +114,10 @@ impl ParsedObjectHeaderPrefix {
         self.flags
     }
 
+    pub const fn size_width(self) -> UintWidth {
+        UintWidth::from_flags(self.flags)
+    }
+
     /// Returns the Size of Chunk #0 field: the length in bytes of chunk 0 from the end of the
     /// prefix to its checksum.
     pub fn chunk0_size(self) -> u64 {
@@ -335,6 +339,10 @@ impl ObjectHeaderPrefix {
         FIXED_LEN + self.optional_len() + usize::from(width.get())
     }
 
+    pub(super) const fn flags_byte(self, width: UintWidth) -> u8 {
+        width.flag_bits() | self.header_flags()
+    }
+
     /// Writes the signature, version, flags, optional fields, and chunk size into `buf`.
     ///
     /// # Panics
@@ -345,10 +353,7 @@ impl ObjectHeaderPrefix {
         let (signature, buf) = buf.split_at_mut(OHDR_SIGNATURE.len());
         signature.copy_from_slice(&OHDR_SIGNATURE);
         let (version_flags, mut buf) = buf.split_at_mut(2);
-        version_flags.copy_from_slice(&[
-            OBJECT_HEADER_VERSION,
-            width.flag_bits() | self.header_flags(),
-        ]);
+        version_flags.copy_from_slice(&[OBJECT_HEADER_VERSION, self.flags_byte(width)]);
         if let Some(times) = self.times {
             let (field, rest) = buf.split_at_mut(ObjectTimes::LEN);
             field.copy_from_slice(&times.to_bytes());

@@ -52,3 +52,49 @@ fn an_exact_continuation_rejects_trailing_bytes() {
         }
     );
 }
+
+#[rstest]
+#[case::two_two(2, 2, 0x1234, 0x00ff)]
+#[case::four_four(4, 4, 0x1234_5678, 0x0001_0000)]
+#[case::four_eight(4, 8, 0x1234_5678, 0x0001_0000_0000)]
+#[case::eight_eight(8, 8, 0x0012_3456_789a_bcde, 0x0002_0000_0000)]
+fn continuation_new_round_trips_through_encode_and_decode(
+    #[case] offset_width: u8,
+    #[case] length_width: u8,
+    #[case] address: u64,
+    #[case] length: u64,
+) {
+    let widths = FormatWidths::from_sizes(offset_width, length_width).unwrap();
+    let continuation =
+        ObjectHeaderContinuation::new(RelativeAddress::new(address), length, widths).unwrap();
+    let mut bytes = vec![0; ObjectHeaderContinuation::body_len(widths)];
+    continuation.encode_body_into(widths, &mut bytes);
+    let decoded = codec::decode_exact::<ObjectHeaderContinuation>(&bytes, widths).unwrap();
+    assert_eq!(decoded, continuation);
+}
+
+#[test]
+fn continuation_new_rejects_undefined_and_out_of_range_fields() {
+    let widths = FormatWidths::from_sizes(2, 2).unwrap();
+    assert_eq!(
+        ObjectHeaderContinuation::new(RelativeAddress::new(0xffff), 16, widths).unwrap_err(),
+        FormatError::DefinedAddressIsUndefined {
+            address: 0xffff,
+            offset_size: 2,
+        }
+    );
+    assert_eq!(
+        ObjectHeaderContinuation::new(RelativeAddress::new(0x1_0000), 16, widths).unwrap_err(),
+        FormatError::AddressTooLarge {
+            address: 0x1_0000,
+            offset_size: 2,
+        }
+    );
+    assert_eq!(
+        ObjectHeaderContinuation::new(RelativeAddress::new(0x100), 0x1_0000, widths).unwrap_err(),
+        FormatError::LengthTooLarge {
+            length: 0x1_0000,
+            length_size: 2,
+        }
+    );
+}
