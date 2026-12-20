@@ -2,14 +2,16 @@
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::{FileSpacePageSize, FormatError, RelativeAddress};
+use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
+use hdf5_pure_core::{BaseAddress, FileSpacePageSize, FormatError, RelativeAddress};
 
 use crate::admission::TrackedSpace;
 use crate::allocation::AllocationClass;
 use crate::extent::Extent;
 use crate::list::FreeList;
 use crate::list::indexed::IndexedFreeList;
-use crate::paged::{FreeClass, PageType};
+use crate::paged::{FreeClass, PageTransition, PageType};
+use crate::sector::SectorPhase;
 use crate::session::SessionSpace;
 
 /// A nonempty allocation request with its purpose and effective PAGE type.
@@ -51,16 +53,32 @@ impl ReservationRequest {
     /// one page starts on a page boundary. These rules apply to the complete reserved length,
     /// including capacity beyond the encoded bytes.
     pub fn for_block(self) -> Self {
+        let sector_phase = match self.kind {
+            ReservationKind::Block { sector_phase } => sector_phase,
+            ReservationKind::Compound => None,
+        };
         Self {
-            kind: ReservationKind::Block,
+            kind: ReservationKind::Block { sector_phase },
+            ..self
+        }
+    }
+
+    /// Returns a block request placed within one physical sector at `base` when its length is at most one sector.
+    pub fn within_physical_sector(self, base: BaseAddress) -> Self {
+        let sector_phase =
+            (self.size.get() <= PHYSICAL_SECTOR_SIZE).then(|| SectorPhase::from_base(base));
+        Self {
+            kind: ReservationKind::Block { sector_phase },
             ..self
         }
     }
 
     /// Places the complete allocation at the earliest permitted address at or after `start`.
     ///
-    /// Applies the rules of [`Self::for_block`] when this is a block request and `page_size` is
-    /// [`Some`]. Otherwise, the allocation starts at `start`.
+    /// Applies [`Self::for_block`] rules when this is a block request and `page_size` is [`Some`], and
+    /// aligns to one physical sector when [`Self::is_single_sector`] is true. Under PAGE, a
+    /// single-sector request falls back to [`Self::for_block`] placement when neither the current nor
+    /// the next page holds a single-sector slot. Otherwise, the allocation starts at `start`.
     ///
     /// # Errors
     ///
@@ -95,18 +113,24 @@ impl ReservationRequest {
         start: RelativeAddress,
         page_size: Option<FileSpacePageSize>,
     ) -> Result<ReservationPlacement, FormatError> {
-        let start = if let Some(page_size) = page_size.filter(|_| self.is_block()) {
-            let page_size = page_size.get();
-            let remaining = page_size - start.get() % page_size;
-            if start.get() % page_size != 0
-                && (self.size.get() >= page_size || self.size.get() > remaining)
-            {
-                start.checked_add(remaining)?
-            } else {
-                start
+        let start = match (self.kind, page_size) {
+            (
+                ReservationKind::Block {
+                    sector_phase: Some(phase),
+                },
+                Some(page_size),
+            ) => place_in_page_and_sector(start, self.size.get(), page_size, phase)?,
+            (
+                ReservationKind::Block {
+                    sector_phase: Some(phase),
+                },
+                None,
+            ) => phase.align_up(start, self.size.get())?,
+            (ReservationKind::Block { sector_phase: None }, Some(page_size)) => {
+                place_in_page(start, self.size.get(), page_size)?
             }
-        } else {
-            start
+            (ReservationKind::Block { sector_phase: None }, None)
+            | (ReservationKind::Compound, _) => start,
         };
         let extent = Extent::new(start, self.size.length()).ok_or(FormatError::OffsetOverflow {
             offset: start.get(),
@@ -118,9 +142,70 @@ impl ReservationRequest {
         })
     }
 
+    /// Places the allocation at or after `cursor`, planning any PAGE transition and alignment gap.
+    pub fn place_at_eof(
+        self,
+        cursor: RelativeAddress,
+        page_size: Option<FileSpacePageSize>,
+        tail_type: Option<PageType>,
+    ) -> Result<EofPlacement, FormatError> {
+        let Some(page_size) = page_size else {
+            let placement = self.place_after(cursor, None)?;
+            let alignment_gap = Extent::between(cursor, placement.extent().start());
+            return Ok(EofPlacement {
+                placement,
+                transition: None,
+                alignment_gap,
+            });
+        };
+        let page = page_size.get();
+        let page_offset = cursor.get() % page;
+        let transition_end = if page_offset != 0 && tail_type != Some(self.page_type) {
+            cursor.checked_add(page - page_offset)?
+        } else {
+            cursor
+        };
+        let placement = self.place_after(transition_end, Some(page_size))?;
+        let alloc_start = placement.extent().start();
+        let cursor_page = cursor.get() / page;
+        let alloc_page = alloc_start.get() / page;
+        let (transition, alignment_gap) = if alloc_page > cursor_page && page_offset != 0 {
+            let old_page_end = cursor.checked_add(page - page_offset)?;
+            let old_tail = Extent::between(cursor, old_page_end)
+                .expect("a mid-page cursor has a nonempty remainder to its page boundary");
+            (
+                PageTransition::Pad {
+                    extent: old_tail,
+                    track_as: tail_type,
+                },
+                Extent::between(old_page_end, alloc_start),
+            )
+        } else {
+            (
+                PageTransition::Unchanged,
+                Extent::between(cursor, alloc_start),
+            )
+        };
+        Ok(EofPlacement {
+            placement,
+            transition: Some(transition),
+            alignment_gap,
+        })
+    }
+
     /// Returns whether this request requires placement as one complete block.
     pub fn is_block(self) -> bool {
-        self.kind == ReservationKind::Block
+        matches!(self.kind, ReservationKind::Block { .. })
+    }
+
+    /// Returns whether placement constrains the request to one physical sector.
+    pub fn is_single_sector(self) -> bool {
+        matches!(
+            self.kind,
+            ReservationKind::Block {
+                sector_phase: Some(_)
+            }
+        )
     }
 
     /// Returns the allocation length in bytes.
@@ -141,8 +226,39 @@ impl ReservationRequest {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ReservationKind {
-    Block,
+    Block { sector_phase: Option<SectorPhase> },
     Compound,
+}
+
+/// A planned end-of-file reservation with its preceding PAGE transition and alignment gap.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EofPlacement {
+    placement: ReservationPlacement,
+    transition: Option<PageTransition>,
+    alignment_gap: Option<Extent>,
+}
+
+impl EofPlacement {
+    pub fn placement(self) -> ReservationPlacement {
+        self.placement
+    }
+
+    pub fn request(self) -> ReservationRequest {
+        self.placement.request()
+    }
+
+    pub fn extent(self) -> Extent {
+        self.placement.extent()
+    }
+
+    pub fn transition(self) -> Option<PageTransition> {
+        self.transition
+    }
+
+    /// Returns the alignment gap skipped before the allocation, if any.
+    pub fn alignment_gap(self) -> Option<Extent> {
+        self.alignment_gap
+    }
 }
 
 /// A checked stored-address range for an allocation request.
@@ -288,7 +404,7 @@ impl<'a> ReservationBatch<'a> {
                     PageType::Raw => (raw, meta),
                 };
                 let extent = match kind {
-                    ReservationKind::Block => own.allocate_block(request, *page_size),
+                    ReservationKind::Block { .. } => own.allocate_block(request, *page_size),
                     ReservationKind::Compound => own.allocate(size),
                 };
                 extent.or_else(|| {
@@ -379,4 +495,38 @@ enum ReservationState<'a> {
         page_size: FileSpacePageSize,
     },
     Scalar(&'a mut SessionSpace),
+}
+
+fn place_in_page(
+    start: RelativeAddress,
+    size: u64,
+    page_size: FileSpacePageSize,
+) -> Result<RelativeAddress, FormatError> {
+    let page = page_size.get();
+    let remaining = page - start.get() % page;
+    if start.get() % page != 0 && (size >= page || size > remaining) {
+        start.checked_add(remaining)
+    } else {
+        Ok(start)
+    }
+}
+
+fn place_in_page_and_sector(
+    start: RelativeAddress,
+    size: u64,
+    page_size: FileSpacePageSize,
+    phase: SectorPhase,
+) -> Result<RelativeAddress, FormatError> {
+    let fallback = place_in_page(start, size, page_size)?;
+    let page = page_size.get();
+    let current_remaining = page - start.get() % page;
+    if let Some(found) = phase.place_within_window(start, current_remaining, size) {
+        return Ok(found);
+    }
+    if let Ok(next_page) = start.checked_add(current_remaining)
+        && let Some(found) = phase.place_within_window(next_page, page, size)
+    {
+        return Ok(found);
+    }
+    Ok(fallback)
 }

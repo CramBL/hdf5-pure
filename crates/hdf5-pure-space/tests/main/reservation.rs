@@ -1,8 +1,13 @@
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, FormatError, RelativeAddress};
+use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
+use hdf5_pure_core::{
+    BaseAddress, FileSpacePageSize, FileSpaceStrategy, FormatError, RelativeAddress,
+};
 use hdf5_pure_space::__private::{
-    AllocationClass, Extent, FreeClass, ManagerKind, PageType, ReservationRequest, SessionSpace,
+    AllocationClass, Extent, FreeClass, ManagerKind, ManagerSections, PageTransition, PageType,
+    ReservationRequest, RetainedKind, SessionSpace,
 };
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
@@ -715,4 +720,223 @@ fn request(size: u64, page_type: PageType) -> ReservationRequest {
 
 fn extent(start: u64, length: u64) -> Extent {
     Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
+}
+
+#[rstest]
+#[case::fits_zero_base(0, 100, 412, 100)]
+#[case::advances_zero_base(0, 100, 413, 512)]
+#[case::fits_unaligned_base(100, 0, 412, 0)]
+#[case::advances_unaligned_base(100, 0, 413, 412)]
+#[case::userblock_plus_37_straddles(512 + 37, 450, 64, 475)]
+#[case::full_sector_unaligned_base(512 + 37, 0, 512, 475)]
+fn single_sector_place_after_without_page_aligns_to_physical_sector(
+    #[case] base: u64,
+    #[case] start: u64,
+    #[case] size: u64,
+    #[case] expected: u64,
+) {
+    let base_addr = BaseAddress::new(base);
+    let req = request(size, PageType::Meta)
+        .for_block()
+        .within_physical_sector(base_addr);
+    assert!(req.is_single_sector());
+    let placement = req.place_after(RelativeAddress::new(start), None).unwrap();
+    assert_eq!(placement.request(), req);
+    assert_eq!(placement.extent(), extent(expected, size));
+    let physical = FileRange::from_relative(base_addr, placement.extent().start(), size).unwrap();
+    assert!(physical.within_single_physical_sector());
+}
+
+#[rstest]
+#[case::unpaged(None, 500, 513, 500)]
+#[case::paged_default(Some(4096), 4000, 513, 4096)]
+#[case::paged_aligned(Some(4096), 4096, 513, 4096)]
+fn single_sector_request_exceeding_sector_size_falls_back_to_ordinary_placement(
+    #[case] page: Option<u64>,
+    #[case] start: u64,
+    #[case] size: u64,
+    #[case] expected: u64,
+) {
+    let page_size = page.map(|p| FileSpacePageSize::try_from(p).unwrap());
+    let base = BaseAddress::new(100);
+    let req = request(size, PageType::Meta)
+        .for_block()
+        .within_physical_sector(base);
+    assert!(!req.is_single_sector());
+    assert!(size > PHYSICAL_SECTOR_SIZE);
+    let placement = req
+        .place_after(RelativeAddress::new(start), page_size)
+        .unwrap();
+    assert_eq!(placement.extent(), extent(expected, size));
+}
+
+#[rstest]
+#[case::page_512_zero_base(512, 0, 100, 412, 100, true)]
+#[case::page_512_zero_base_advances_page(512, 0, 100, 413, 512, true)]
+#[case::page_4096_zero_base(4096, 0, 500, 100, 512, true)]
+#[case::page_8192_unaligned_base(8192, 100, 0, 512, 412, true)]
+#[case::page_4096_unaligned_base_at_page_start(4096, 100, 4096, 512, 4508, true)]
+#[case::page_700_unaligned_base_same_page(700, 37, 400, 200, 475, true)]
+#[case::page_1000_unaligned_base_next_page(1000, 37, 1000, 512, 2011, true)]
+#[case::page_600_zero_base_fits_first_page(600, 0, 0, 512, 0, true)]
+#[case::page_600_zero_base_bounded_fallback(600, 0, 600, 512, 600, false)]
+#[case::page_512_unaligned_base_impossible_fallback(512, 100, 0, 450, 0, false)]
+#[case::page_512_unaligned_base_fits_tail_piece(512, 100, 400, 100, 412, true)]
+#[case::page_512_unaligned_base_advances_to_next_page_head(512, 100, 400, 101, 512, true)]
+fn single_sector_place_after_composes_with_page_size_and_caps_search(
+    #[case] page: u64,
+    #[case] base: u64,
+    #[case] start: u64,
+    #[case] size: u64,
+    #[case] expected: u64,
+    #[case] expects_single_sector: bool,
+) {
+    let page_size = FileSpacePageSize::try_from(page).unwrap();
+    let base_addr = BaseAddress::new(base);
+    let req = request(size, PageType::Meta)
+        .for_block()
+        .within_physical_sector(base_addr);
+    let placement = req
+        .place_after(RelativeAddress::new(start), Some(page_size))
+        .unwrap();
+    assert_eq!(placement.extent(), extent(expected, size));
+    assert_eq!(expected / page, (expected + size - 1) / page);
+    let physical = FileRange::from_relative(base_addr, placement.extent().start(), size).unwrap();
+    assert_eq!(
+        physical.within_single_physical_sector(),
+        expects_single_sector
+    );
+}
+
+#[test]
+fn within_physical_sector_implies_block_geometry_and_preserves_phase_across_for_block() {
+    let base = BaseAddress::new(100);
+    let direct = request(200, PageType::Meta).within_physical_sector(base);
+    assert!(direct.is_block());
+    assert!(direct.is_single_sector());
+    assert_eq!(direct.for_block(), direct);
+    assert_eq!(
+        request(200, PageType::Meta)
+            .for_block()
+            .within_physical_sector(base),
+        direct
+    );
+    let placement = direct
+        .place_after(RelativeAddress::new(4000), Some(FileSpacePageSize::DEFAULT))
+        .unwrap();
+    assert_eq!(placement.extent(), extent(4096, 200));
+    assert!(
+        FileRange::from_relative(base, placement.extent().start(), 200)
+            .unwrap()
+            .within_single_physical_sector()
+    );
+
+    let oversized = request(600, PageType::Meta).within_physical_sector(base);
+    assert!(oversized.is_block());
+    assert!(!oversized.is_single_sector());
+    let oversized_placement = oversized
+        .place_after(RelativeAddress::new(4000), Some(FileSpacePageSize::DEFAULT))
+        .unwrap();
+    assert_eq!(oversized_placement.extent(), extent(4096, 600));
+}
+
+#[test]
+fn flat_eof_placement_aligns_to_sector_and_accounts_for_gap_with_threshold() {
+    let base = BaseAddress::new(100);
+    let mut space = SessionSpace::from_strategy(
+        Some(FileSpaceStrategy::FsmAggr),
+        ByteLength::new(64),
+        FileSpacePageSize::DEFAULT,
+    );
+    let req = request(200, PageType::Meta)
+        .for_block()
+        .within_physical_sector(base);
+    let first = space
+        .plan_eof_placement(RelativeAddress::new(300), req)
+        .unwrap();
+    assert_eq!(first.extent(), extent(412, 200));
+    assert_eq!(first.transition(), None);
+    assert_eq!(first.alignment_gap(), Some(extent(300, 112)));
+    assert!(
+        FileRange::from_relative(base, first.extent().start(), first.extent().len().get())
+            .unwrap()
+            .within_single_physical_sector()
+    );
+    space.record_eof_placement(first);
+    assert_eq!(
+        space.reusable_sections().collect::<Vec<_>>(),
+        [extent(300, 112)]
+    );
+
+    let sub_threshold_req = request(200, PageType::Meta)
+        .for_block()
+        .within_physical_sector(base);
+    let second = space
+        .plan_eof_placement(RelativeAddress::new(900), sub_threshold_req)
+        .unwrap();
+    assert_eq!(second.extent(), extent(924, 200));
+    assert_eq!(second.alignment_gap(), Some(extent(900, 24)));
+    space.record_eof_placement(second);
+    assert_eq!(
+        space.reusable_sections().collect::<Vec<_>>(),
+        [extent(300, 112)]
+    );
+}
+
+#[test]
+fn paged_eof_placement_separates_old_tail_type_from_new_page_alignment_gap() {
+    let base = BaseAddress::new(37);
+    let page_size = FileSpacePageSize::try_from(1000).unwrap();
+    let mut space =
+        SessionSpace::from_strategy(Some(FileSpaceStrategy::Page), ByteLength::new(1), page_size);
+    space.record_transition(PageType::Raw, PageTransition::Unchanged);
+
+    let req = request(512, PageType::Meta)
+        .for_block()
+        .within_physical_sector(base);
+    let eof = space
+        .plan_eof_placement(RelativeAddress::new(500), req)
+        .unwrap();
+    assert_eq!(eof.extent(), extent(2011, 512));
+    assert_eq!(
+        eof.transition(),
+        Some(PageTransition::Pad {
+            extent: extent(500, 500),
+            track_as: Some(PageType::Raw),
+        })
+    );
+    assert_eq!(eof.alignment_gap(), Some(extent(1000, 1011)));
+    assert!(
+        FileRange::from_relative(base, eof.extent().start(), eof.extent().len().get())
+            .unwrap()
+            .within_single_physical_sector()
+    );
+    space.record_eof_placement(eof);
+    assert_eq!(space.paged_tail_type(), Some(Some(PageType::Meta)));
+    assert_eq!(
+        space
+            .retained_extents()
+            .map(|entry| (entry.extent(), entry.kind()))
+            .collect::<Vec<_>>(),
+        [
+            (extent(1000, 1011), RetainedKind::Padding(PageType::Meta)),
+            (extent(500, 500), RetainedKind::Padding(PageType::Raw)),
+        ]
+    );
+
+    let (post, released_eoa) = space
+        .paged_post_free(RelativeAddress::new(3000), [], [])
+        .unwrap();
+    assert_eq!(released_eoa, RelativeAddress::new(3000));
+    let sections = post.sections();
+    assert_eq!(sections.metadata(), [extent(2000, 11)]);
+    assert_eq!(sections.raw(), [extent(500, 1500)]);
+    let managers = ManagerSections::paged(&sections, page_size);
+    assert_eq!(managers.len(), 3);
+    assert_eq!(managers[0].kind(), ManagerKind::PagedSmallMetadata);
+    assert_eq!(managers[0].sections(), [extent(2000, 11)]);
+    assert_eq!(managers[1].kind(), ManagerKind::PagedSmallRaw);
+    assert_eq!(managers[1].sections(), [extent(500, 500)]);
+    assert_eq!(managers[2].kind(), ManagerKind::PagedLargeGeneric);
+    assert_eq!(managers[2].sections(), [extent(1000, 1000)]);
 }
