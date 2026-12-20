@@ -525,11 +525,15 @@ impl<'a> SliceWriter<'a> {
         self.write_bytes(&[byte]);
     }
 
+    pub(crate) fn take(&mut self, len: usize) -> &mut [u8] {
+        let (head, tail) = core::mem::take(&mut self.remaining).split_at_mut(len);
+        self.remaining = tail;
+        head
+    }
+
     /// Copies `bytes` into the remaining slice and advances past them.
     pub(crate) fn write_bytes(&mut self, bytes: &[u8]) {
-        let (head, tail) = core::mem::take(&mut self.remaining).split_at_mut(bytes.len());
-        head.copy_from_slice(bytes);
-        self.remaining = tail;
+        self.take(bytes.len()).copy_from_slice(bytes);
     }
 
     /// Writes the low `width` little-endian bytes of `value` and advances the writer.

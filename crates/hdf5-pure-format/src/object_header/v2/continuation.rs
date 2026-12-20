@@ -128,7 +128,10 @@ impl ObjectHeaderContinuation {
         Self { address, length }
     }
 
-    pub(super) fn require_widths(self, widths: FormatWidths) -> Result<(), FormatError> {
+    pub(in crate::object_header) fn require_widths(
+        self,
+        widths: FormatWidths,
+    ) -> Result<(), FormatError> {
         if self.address.get() > width::offset_width_max(widths.offsets) {
             return Err(FormatError::AddressTooLarge {
                 address: self.address.get(),
@@ -150,7 +153,11 @@ impl ObjectHeaderContinuation {
         Ok(())
     }
 
-    pub(super) fn encode_body_into(self, widths: FormatWidths, output: &mut [u8]) {
+    pub(in crate::object_header) fn encode_body_into(
+        self,
+        widths: FormatWidths,
+        output: &mut [u8],
+    ) {
         let offset_len = usize::from(widths.offsets.get());
         let length_len = usize::from(widths.lengths.get());
         assert_eq!(output.len(), offset_len + length_len);

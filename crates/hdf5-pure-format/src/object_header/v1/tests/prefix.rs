@@ -37,7 +37,7 @@ fn a_length_probe_consumes_the_fields_before_the_alignment_padding() {
 
     assert_eq!(consumed, OBJECT_HEADER_V1_PROBE_LEN);
     assert_eq!(probe.chunk_len(), header.len().to_u64());
-    assert_eq!(header.len() - records.len(), PREFIX_LEN);
+    assert_eq!(header.len() - records.len(), OBJECT_HEADER_V1_PREFIX_LEN);
     let exact =
         ObjectHeaderV1LengthProbe::decode_frame(&header[..OBJECT_HEADER_V1_PROBE_LEN], ()).unwrap();
     assert_eq!(exact.chunk_len(), header.len().to_u64());
@@ -58,7 +58,7 @@ fn a_length_probe_succeeds_where_the_complete_prefix_is_truncated(#[case] availa
     assert_eq!(
         ObjectHeaderV1Prefix::decode_prefix(&header[..available], ()).unwrap_err(),
         FormatError::UnexpectedEof {
-            expected: PREFIX_LEN,
+            expected: OBJECT_HEADER_V1_PREFIX_LEN,
             available,
         }
     );
@@ -96,5 +96,49 @@ fn a_version_1_prefix_rejects_another_version_before_its_padding() {
     assert_eq!(
         ObjectHeaderV1Prefix::decode_prefix(&header[..OBJECT_HEADER_V1_PROBE_LEN], ()).unwrap_err(),
         FormatError::InvalidObjectHeaderVersion(2)
+    );
+}
+
+#[test]
+fn reference_count_patch_targets_bytes_four_through_eight_and_updates_parsed_prefix() {
+    let mut header = v1_bytes::Header::new().reference_count(1).build();
+    let chunk = FileRange::new(PhysicalAddress::new(512), header.len().to_u64()).unwrap();
+
+    let patch = ObjectHeaderV1ReferenceCountPatch::for_chunk(chunk, 0x0102_0304).unwrap();
+
+    assert_eq!(
+        patch.range(),
+        FileRange::new(PhysicalAddress::new(516), 4).unwrap()
+    );
+    assert_eq!(patch.bytes(), &[0x04, 0x03, 0x02, 0x01]);
+    header[4..8].copy_from_slice(patch.bytes());
+    let parsed = ObjectHeaderV1Prefix::decode_prefix(&header, ())
+        .unwrap()
+        .into_value();
+    assert_eq!(parsed.reference_count(), 0x0102_0304);
+    assert_eq!(parsed.header_size(), 0);
+}
+
+#[rstest]
+#[case::empty(0)]
+#[case::before_count(4)]
+#[case::inside_count(7)]
+#[case::shorter_than_prefix(15)]
+fn reference_count_patch_for_chunk_rejects_chunks_shorter_than_prefix(#[case] length: u64) {
+    let chunk = FileRange::new(PhysicalAddress::new(64), length).unwrap();
+    assert_eq!(
+        ObjectHeaderV1ReferenceCountPatch::for_chunk(chunk, 2).unwrap_err(),
+        FormatError::InvalidObjectHeaderChunkLength { index: 0, length }
+    );
+}
+
+#[test]
+fn reference_count_patch_rejects_address_overflow() {
+    assert_eq!(
+        ObjectHeaderV1ReferenceCountPatch::new(PhysicalAddress::new(u64::MAX - 3), 2).unwrap_err(),
+        FormatError::OffsetOverflow {
+            offset: u64::MAX - 3,
+            length: OBJECT_HEADER_V1_REFERENCE_COUNT_OFFSET,
+        }
     );
 }

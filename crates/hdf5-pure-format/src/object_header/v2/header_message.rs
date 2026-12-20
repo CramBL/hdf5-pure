@@ -109,6 +109,17 @@ pub enum ShareableMessageType {
 }
 
 impl ShareableMessageType {
+    pub(in crate::object_header) const fn message_type(self) -> MessageType {
+        match self {
+            Self::Dataspace => MessageType::DATASPACE,
+            Self::Datatype => MessageType::DATATYPE,
+            Self::FillValueOld => MessageType::FILL_VALUE_OLD,
+            Self::FillValue => MessageType::FILL_VALUE,
+            Self::FilterPipeline => MessageType::FILTER_PIPELINE,
+            Self::Attribute => MessageType::ATTRIBUTE,
+        }
+    }
+
     const fn type_byte(self) -> u8 {
         match self {
             Self::Dataspace => const { RecordPrefix::type_byte(MessageType::DATASPACE) },
