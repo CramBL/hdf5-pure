@@ -39,6 +39,7 @@ pub struct FlatSpace {
     free: FreeList,
     deferred: DeferredFrees,
     threshold: ByteLength,
+    reused_allocations: u64,
 }
 
 /// Reusable-space state for the PAGE strategy.
@@ -46,6 +47,7 @@ pub struct PagedSpace {
     paged: PagedEdit,
     deferred: DeferredFrees,
     threshold: ByteLength,
+    reused_allocations: u64,
 }
 
 /// The allocation state a failed commit may restore without undoing written PAGE padding.
@@ -137,11 +139,13 @@ impl SessionSpace {
                 free: FreeList::new(),
                 deferred: DeferredFrees::new(),
                 threshold,
+                reused_allocations: 0,
             }),
             Some(FileSpaceStrategy::Page) => Self::Paged(PagedSpace {
                 paged: PagedEdit::new(page_size),
                 deferred: DeferredFrees::new(),
                 threshold,
+                reused_allocations: 0,
             }),
             Some(FileSpaceStrategy::Aggr) | Some(FileSpaceStrategy::None) | None => Self::Disabled,
         }
@@ -199,14 +203,25 @@ impl SessionSpace {
                 free: FreeList::from_sorted(sections.into_iter().map(|(_, extent)| extent))?,
                 deferred: DeferredFrees::new(),
                 threshold,
+                reused_allocations: 0,
             }),
             Some(FileSpaceStrategy::Page) => Self::Paged(PagedSpace {
                 paged: PagedEdit::from_persisted(page_size, sections)?,
                 deferred: DeferredFrees::new(),
                 threshold,
+                reused_allocations: 0,
             }),
             Some(FileSpaceStrategy::Aggr) | Some(FileSpaceStrategy::None) | None => Self::Disabled,
         })
+    }
+
+    /// Returns the number of allocations satisfied from reusable free space.
+    pub fn reused_allocations(&self) -> u64 {
+        match self {
+            Self::Disabled => 0,
+            Self::Flat(space) => space.reused_allocations,
+            Self::Paged(space) => space.reused_allocations,
+        }
     }
 
     /// Returns whether this strategy maintains reusable free space.
@@ -346,8 +361,12 @@ impl SessionSpace {
         }
         match self {
             Self::Disabled => ReservationBatch::disabled(),
-            Self::Flat(space) => ReservationBatch::flat(&mut space.free, space.threshold),
-            Self::Paged(space) => space.paged.reservation_batch(),
+            Self::Flat(space) => ReservationBatch::flat(
+                &mut space.free,
+                space.threshold,
+                &mut space.reused_allocations,
+            ),
+            Self::Paged(space) => space.paged.reservation_batch(&mut space.reused_allocations),
         }
     }
 
@@ -383,7 +402,11 @@ impl SessionSpace {
             return self.reservation_batch(requests);
         }
         match self {
-            Self::Flat(space) => ReservationBatch::flat(&mut space.free, space.threshold),
+            Self::Flat(space) => ReservationBatch::flat(
+                &mut space.free,
+                space.threshold,
+                &mut space.reused_allocations,
+            ),
             _ => self.reservation_batch(requests),
         }
     }
@@ -411,7 +434,9 @@ impl SessionSpace {
         let Self::Flat(space) = self else {
             return None;
         };
-        space.free.alloc_below(len, limit)
+        let extent = space.free.alloc_below(len, limit)?;
+        space.reused_allocations = space.reused_allocations.wrapping_add(1);
+        Some(extent)
     }
 
     /// Reserves reusable bytes with an explicit PAGE type.
@@ -455,8 +480,16 @@ impl SessionSpace {
     ) -> Option<Extent> {
         match self {
             Self::Disabled => None,
-            Self::Flat(space) => space.free.alloc(len),
-            Self::Paged(space) => space.paged.allocate(len, page_type),
+            Self::Flat(space) => {
+                let extent = space.free.alloc(len)?;
+                space.reused_allocations = space.reused_allocations.wrapping_add(1);
+                Some(extent)
+            }
+            Self::Paged(space) => {
+                let extent = space.paged.allocate(len, page_type)?;
+                space.reused_allocations = space.reused_allocations.wrapping_add(1);
+                Some(extent)
+            }
         }
     }
 
@@ -465,16 +498,25 @@ impl SessionSpace {
         match self {
             Self::Disabled => None,
             Self::Flat(space) => {
-                if let Some(phase) = request.sector_phase() {
+                let extent = if let Some(phase) = request.sector_phase() {
                     space.free.alloc_single_sector(request.size(), phase)
                 } else {
                     space.free.alloc(request.size().length())
-                }
+                }?;
+                space.reused_allocations = space.reused_allocations.wrapping_add(1);
+                Some(extent)
             }
-            Self::Paged(space) if request.is_block() => space.paged.allocate_block(request),
-            Self::Paged(space) => space
-                .paged
-                .allocate(request.size().length(), request.page_type()),
+            Self::Paged(space) => {
+                let extent = if request.is_block() {
+                    space.paged.allocate_block(request)
+                } else {
+                    space
+                        .paged
+                        .allocate(request.size().length(), request.page_type())
+                }?;
+                space.reused_allocations = space.reused_allocations.wrapping_add(1);
+                Some(extent)
+            }
         }
     }
 
@@ -680,6 +722,33 @@ impl SessionSpace {
         }
     }
 
+    /// Records a batch of retired extents under the session's admission policy.
+    pub fn record_freed_batch(
+        &mut self,
+        eoa: RelativeAddress,
+        extents: impl IntoIterator<Item = (Extent, FreeClass)>,
+    ) {
+        match self {
+            Self::Disabled => {}
+            Self::Flat(space) => {
+                drop(space.free.release_each(
+                    space.threshold,
+                    extents.into_iter().map(|(extent, _)| (extent, ())),
+                ));
+            }
+            Self::Paged(space) => {
+                let (mut post, released_eoa) =
+                    space.paged.post_free(space.threshold, eoa, extents, []);
+                if let Some(restored) = Extent::between(released_eoa, eoa).and_then(|extent| {
+                    extent.aligned_interior(ByteLength::new(space.paged.page_size().get()))
+                }) {
+                    post.track(restored, PageType::Raw.into());
+                }
+                space.paged.adopt_post_free(post, false, None);
+            }
+        }
+    }
+
     pub fn defer_freed(&mut self, extent: Extent, class: FreeClass) {
         match self {
             Self::Disabled => {}
@@ -697,35 +766,23 @@ impl SessionSpace {
     }
 
     pub fn drain_deferred(&mut self, eoa: RelativeAddress) -> bool {
-        match self {
-            Self::Disabled => false,
+        let drained = match self {
+            Self::Disabled => return false,
             Self::Flat(space) => {
                 if space.deferred.is_empty() {
                     return false;
                 }
-                let drained = space.deferred.take();
-                drop(space.free.release_each(
-                    space.threshold,
-                    drained.into_iter().map(|(extent, _)| (extent, ())),
-                ));
-                true
+                space.deferred.take()
             }
             Self::Paged(space) => {
                 if space.deferred.is_empty() {
                     return false;
                 }
-                let drained = space.deferred.take();
-                let (mut post, released_eoa) =
-                    space.paged.post_free(space.threshold, eoa, drained, []);
-                if let Some(restored) = Extent::between(released_eoa, eoa).and_then(|extent| {
-                    extent.aligned_interior(ByteLength::new(space.paged.page_size().get()))
-                }) {
-                    post.track(restored, PageType::Raw.into());
-                }
-                space.paged.adopt_post_free(post, false, None);
-                true
+                space.deferred.take()
             }
-        }
+        };
+        self.record_freed_batch(eoa, drained);
+        true
     }
 
     pub fn has_deferred_frees(&self) -> bool {
@@ -1712,6 +1769,118 @@ mod tests {
             [Extent::new(RelativeAddress::new(page), ByteLength::new(page)).unwrap()]
         );
         assert_eq!(space.paged_sections().unwrap().metadata(), [meta_fragment]);
+    }
+
+    #[test]
+    fn reused_allocations_counter_tracks_direct_and_batched_allocations() {
+        let mut flat = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::FsmAggr),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+        assert_eq!(flat.reused_allocations(), 0);
+        let first = Extent::new(RelativeAddress::new(512), ByteLength::new(128)).unwrap();
+        let second = Extent::new(RelativeAddress::new(1_024), ByteLength::new(128)).unwrap();
+        flat.record_freed_batch(
+            second.end(),
+            [(first, FreeClass::Dead), (second, FreeClass::Dead)],
+        );
+        assert_eq!(flat.reused_allocations(), 0);
+
+        assert_eq!(
+            flat.allocate(ByteLength::new(512), AllocationClass::Raw),
+            None
+        );
+        assert_eq!(flat.reused_allocations(), 0);
+
+        assert!(
+            flat.allocate(ByteLength::new(32), AllocationClass::Raw)
+                .is_some()
+        );
+        assert_eq!(flat.reused_allocations(), 1);
+
+        assert!(
+            flat.allocate_flat_below(ByteLength::new(32), RelativeAddress::new(1_024))
+                .is_some()
+        );
+        assert_eq!(flat.reused_allocations(), 2);
+
+        let mut batch = flat.reservation_batch(2);
+        let req = ReservationRequest::new(
+            NonZeroByteLength::new(32).unwrap(),
+            AllocationClass::Metadata,
+        );
+        assert!(batch.reserve(req).is_some());
+        assert!(batch.reserve(req).is_some());
+        batch.finish();
+        assert_eq!(flat.reused_allocations(), 4);
+
+        let page_size = FileSpacePageSize::DEFAULT;
+        let page = page_size.get();
+        let mut paged = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::Page),
+            ByteLength::new(1),
+            page_size,
+        );
+        paged.seed_persisted(
+            Some(ManagerKind::PagedSmallMetadata),
+            Extent::new(RelativeAddress::new(page), ByteLength::new(256)).unwrap(),
+        );
+        paged.finish_seed();
+        assert_eq!(paged.reused_allocations(), 0);
+        assert!(
+            paged
+                .allocate(ByteLength::new(64), AllocationClass::Metadata)
+                .is_some()
+        );
+        assert_eq!(paged.reused_allocations(), 1);
+        let mut batch = paged.reservation_batch(2);
+        assert!(batch.reserve(req).is_some());
+        batch.finish();
+        assert_eq!(paged.reused_allocations(), 2);
+    }
+
+    #[test]
+    fn record_freed_batch_coalesces_flat_extents_and_retains_trailing_paged_pages() {
+        let mut flat = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::FsmAggr),
+            ByteLength::new(64),
+            FileSpacePageSize::DEFAULT,
+        );
+        let first = Extent::new(RelativeAddress::new(512), ByteLength::new(64)).unwrap();
+        let second = Extent::new(first.end(), ByteLength::new(32)).unwrap();
+        flat.record_freed_batch(
+            second.end(),
+            [(first, FreeClass::Dead), (second, FreeClass::Dead)],
+        );
+        assert_eq!(
+            flat.reusable_sections().collect::<Vec<_>>(),
+            [Extent::new(first.start(), ByteLength::new(96)).unwrap()]
+        );
+
+        let page_size = FileSpacePageSize::DEFAULT;
+        let page = page_size.get();
+        let mut paged = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::Page),
+            ByteLength::new(1),
+            page_size,
+        );
+        let trailing_first =
+            Extent::new(RelativeAddress::new(page), ByteLength::new(page / 2)).unwrap();
+        let trailing_second = Extent::new(trailing_first.end(), ByteLength::new(page / 2)).unwrap();
+        let eoa = trailing_second.end();
+        paged.record_freed_batch(
+            eoa,
+            [
+                (trailing_first, FreeClass::Page(PageType::Meta)),
+                (trailing_second, FreeClass::Page(PageType::Raw)),
+            ],
+        );
+        assert_eq!(
+            paged.paged_sections().unwrap().raw(),
+            [Extent::new(RelativeAddress::new(page), ByteLength::new(page)).unwrap()]
+        );
+        assert_eq!(paged.trailing_run_start(eoa), RelativeAddress::new(page));
     }
 
     #[test]

@@ -358,11 +358,16 @@ impl<'a> ReservationBatch<'a> {
         }
     }
 
-    pub(crate) fn flat(free: &'a mut FreeList, threshold: ByteLength) -> Self {
+    pub(crate) fn flat(
+        free: &'a mut FreeList,
+        threshold: ByteLength,
+        reused_allocations: &'a mut u64,
+    ) -> Self {
         Self {
             state: ReservationState::Flat {
                 free: IndexedFreeList::new(free, None),
                 threshold,
+                reused_allocations,
             },
         }
     }
@@ -371,6 +376,7 @@ impl<'a> ReservationBatch<'a> {
         meta: &'a mut FreeList,
         raw: &'a mut FreeList,
         page_size: FileSpacePageSize,
+        reused_allocations: &'a mut u64,
     ) -> Self {
         // FileSpacePageSize construction requires at least 512 bytes.
         let alignment = NonZeroByteLength::new(page_size.get()).expect("the page size is nonzero");
@@ -379,6 +385,7 @@ impl<'a> ReservationBatch<'a> {
                 meta: IndexedFreeList::new(meta, Some(alignment)),
                 raw: IndexedFreeList::new(raw, Some(alignment)),
                 page_size,
+                reused_allocations,
             },
         }
     }
@@ -409,26 +416,39 @@ impl<'a> ReservationBatch<'a> {
         let extent = match &mut self.state {
             ReservationState::Disabled => None,
             ReservationState::Scalar(space) => space.allocate_request(request),
-            ReservationState::Flat { free, threshold: _ } => {
-                if let ReservationKind::Block {
+            ReservationState::Flat {
+                free,
+                threshold: _,
+                reused_allocations,
+            } => {
+                let allocated = if let ReservationKind::Block {
                     sector_phase: Some(phase),
                 } = kind
                 {
                     free.allocate_single_sector(size, phase)
                 } else {
                     free.allocate(size)
+                };
+                if allocated.is_some() {
+                    **reused_allocations = reused_allocations.wrapping_add(1);
                 }
+                allocated
             }
             ReservationState::Paged {
                 meta,
                 raw,
                 page_size,
+                reused_allocations,
             } => {
                 let (own, other) = match page_type {
                     PageType::Meta => (meta, raw),
                     PageType::Raw => (raw, meta),
                 };
-                reserve_paged_indexed(own, other, request, *page_size, kind)
+                let allocated = reserve_paged_indexed(own, other, request, *page_size, kind);
+                if allocated.is_some() {
+                    **reused_allocations = reused_allocations.wrapping_add(1);
+                }
+                allocated
             }
         }?;
         // Each allocation path selects a range that contains the request at its legal start.
@@ -451,7 +471,11 @@ impl<'a> ReservationBatch<'a> {
     /// builds for admitted overlaps.
     pub fn release_aggregate(&mut self, eoa: RelativeAddress, extent: Extent) -> bool {
         match &mut self.state {
-            ReservationState::Flat { free, threshold } => {
+            ReservationState::Flat {
+                free,
+                threshold,
+                reused_allocations: _,
+            } => {
                 free.release(*threshold, extent, ());
                 true
             }
@@ -473,11 +497,16 @@ impl<'a> ReservationBatch<'a> {
     fn restore(&mut self) {
         match &mut self.state {
             ReservationState::Disabled | ReservationState::Scalar(_) => {}
-            ReservationState::Flat { free, threshold: _ } => free.restore(),
+            ReservationState::Flat {
+                free,
+                threshold: _,
+                reused_allocations: _,
+            } => free.restore(),
             ReservationState::Paged {
                 meta,
                 raw,
                 page_size: _,
+                reused_allocations: _,
             } => {
                 meta.restore();
                 raw.restore();
@@ -497,11 +526,13 @@ enum ReservationState<'a> {
     Flat {
         free: IndexedFreeList<'a>,
         threshold: ByteLength,
+        reused_allocations: &'a mut u64,
     },
     Paged {
         meta: IndexedFreeList<'a>,
         raw: IndexedFreeList<'a>,
         page_size: FileSpacePageSize,
+        reused_allocations: &'a mut u64,
     },
     Scalar(&'a mut SessionSpace),
 }

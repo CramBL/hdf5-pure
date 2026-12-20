@@ -333,8 +333,16 @@ impl PagedEdit {
     }
 
     /// Borrows both reusable page-type lists for indexed reservations.
-    pub(crate) fn reservation_batch(&mut self) -> ReservationBatch<'_> {
-        ReservationBatch::paged(&mut self.meta, &mut self.raw, self.page_size)
+    pub(crate) fn reservation_batch<'a>(
+        &'a mut self,
+        reused_allocations: &'a mut u64,
+    ) -> ReservationBatch<'a> {
+        ReservationBatch::paged(
+            &mut self.meta,
+            &mut self.raw,
+            self.page_size,
+            reused_allocations,
+        )
     }
 
     /// Allocates `len` bytes that may be used for `ty`.
