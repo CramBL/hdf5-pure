@@ -5,7 +5,7 @@ mod body;
 mod filter;
 mod header;
 mod reference_count;
-mod v1;
+pub(crate) mod v1;
 pub(crate) mod v2;
 
 pub use body::{BodyOrigin, BorrowedBody, OwnedBody, TypedBody};
@@ -18,14 +18,22 @@ pub use reference_count::ObjectReferenceCountMessage;
 pub use reference_count::ObjectReferenceCountUpdate;
 pub use reference_count::ObjectReferenceCountUpdateError;
 
+pub use v1::OBJECT_HEADER_V1_MESSAGE_BODY_MAX;
 pub use v1::OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN;
+pub use v1::OBJECT_HEADER_V1_PREFIX_LEN;
 pub use v1::OBJECT_HEADER_V1_PROBE_LEN;
 pub use v1::OBJECT_HEADER_V1_REFERENCE_COUNT_OFFSET;
+pub use v1::ObjectHeaderV1Anchor;
+pub use v1::ObjectHeaderV1ChunkEncoding;
 pub use v1::ObjectHeaderV1ChunkFrame;
+pub use v1::ObjectHeaderV1ContinuationChunk;
+pub use v1::ObjectHeaderV1ContinuationMessage;
 pub use v1::ObjectHeaderV1LengthProbe;
 pub use v1::ObjectHeaderV1MessageRecord;
 pub use v1::ObjectHeaderV1MessageRecords;
 pub use v1::ObjectHeaderV1Prefix;
+pub use v1::ObjectHeaderV1ReferenceCountPatch;
+pub use v1::ObjectHeaderV1RootBlock;
 pub use v1::ObjectHeaderV1RootChunk;
 
 pub use v2::AttributePhaseChange;

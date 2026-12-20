@@ -16,7 +16,7 @@ use crate::object_header::{BorrowedBody, ObjectHeaderVersion};
 /// version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_one
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ObjectHeaderV1RootChunk<'a> {
     prefix: ObjectHeaderV1Prefix,
     frame: ObjectHeaderV1ChunkFrame<'a>,
@@ -68,7 +68,7 @@ impl Sealed for ObjectHeaderV1RootChunk<'_> {}
 /// message records alone. [`records`](Self::records) reads to the end of the chunk and reports a
 /// partial record prefix as an error. `H5O__chunk_deserialize` rejects a gap in a version 1 header
 /// (`H5Ocache.c`, HDF5 2.2.0).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ObjectHeaderV1ChunkFrame<'a> {
     bytes: &'a [u8],
     records_start: usize,
@@ -85,6 +85,10 @@ impl<'a> ObjectHeaderV1ChunkFrame<'a> {
         }
     }
 
+    pub fn chunk_len(self) -> usize {
+        self.bytes.len()
+    }
+
     /// Returns the offset of the first message record: 16 in the root chunk, 0 in a continuation
     /// block.
     pub fn records_start(self) -> usize {
@@ -94,6 +98,10 @@ impl<'a> ObjectHeaderV1ChunkFrame<'a> {
     /// Returns the bytes from the first message record to the end of the chunk.
     pub fn records_region(self) -> &'a [u8] {
         self.records
+    }
+
+    pub(super) fn bytes(self) -> &'a [u8] {
+        self.bytes
     }
 }
 
@@ -136,7 +144,7 @@ impl<'a> ObjectHeaderV1MessageRecord<'a> {
     /// Returns [`FormatError::InvalidObjectHeaderMessageSize`] if the declared body length is not
     /// a multiple of eight, and [`FormatError::UnexpectedEof`], with positions from the start of
     /// the buffer of `cursor`, if the buffer ends inside the prefix or the body.
-    fn read(cursor: &mut ByteCursor<'a>) -> Result<Self, FormatError> {
+    pub(super) fn read(cursor: &mut ByteCursor<'a>) -> Result<Self, FormatError> {
         let mut prefix = ByteCursor::new(cursor.take(OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN)?);
         let msg_type = MessageType::from_u16(prefix.u16()?);
         let body_len = prefix.u16()?;
