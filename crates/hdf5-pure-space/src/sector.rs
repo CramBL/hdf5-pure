@@ -1,5 +1,5 @@
 use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
-use hdf5_pure_core::{BaseAddress, FormatError, RelativeAddress};
+use hdf5_pure_core::{BaseAddress, FileSpacePageSize, FormatError, RelativeAddress};
 
 /// The byte offset of the address base within a 512-byte physical sector.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -38,6 +38,24 @@ impl SectorPhase {
         }
     }
 
+    /// Returns whether some page of `page_size` contains a contiguous `size`-byte range inside one physical sector.
+    pub(crate) const fn fits_in_some_page(self, page_size: FileSpacePageSize, size: u64) -> bool {
+        if size > PHYSICAL_SECTOR_SIZE {
+            return false;
+        }
+        if page_size.get() == PHYSICAL_SECTOR_SIZE && self.0 != 0 {
+            let split = PHYSICAL_SECTOR_SIZE - self.get();
+            let max_piece = if self.get() > split {
+                self.get()
+            } else {
+                split
+            };
+            size <= max_piece
+        } else {
+            true
+        }
+    }
+
     pub(crate) fn place_within_window(
         self,
         window_start: RelativeAddress,
@@ -59,12 +77,22 @@ impl SectorPhase {
         }
         None
     }
+
+    /// Returns the number of consecutive pages after which physical sector alignment repeats.
+    pub(crate) const fn page_period(page_size: FileSpacePageSize) -> u64 {
+        let shift = if page_size.get().trailing_zeros() < PHYSICAL_SECTOR_SIZE.trailing_zeros() {
+            page_size.get().trailing_zeros()
+        } else {
+            PHYSICAL_SECTOR_SIZE.trailing_zeros()
+        };
+        PHYSICAL_SECTOR_SIZE >> shift
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_core::__private::FileRange;
-    use hdf5_pure_core::{BaseAddress, FormatError, RelativeAddress};
+    use hdf5_pure_core::__private::{FileRange, PHYSICAL_SECTOR_SIZE};
+    use hdf5_pure_core::{BaseAddress, FileSpacePageSize, FormatError, RelativeAddress};
     use rstest::rstest;
 
     use super::SectorPhase;
@@ -121,5 +149,39 @@ mod tests {
                 length: 11,
             })
         );
+    }
+
+    #[rstest]
+    #[case::page_512_zero_phase(512, 0, 512, true)]
+    #[case::page_512_phase_100_fits(512, 100, 412, true)]
+    #[case::page_512_phase_100_too_large(512, 100, 413, false)]
+    #[case::page_512_phase_400_fits(512, 400, 400, true)]
+    #[case::page_512_phase_400_too_large(512, 400, 401, false)]
+    #[case::page_513_phase_100_full_sector(513, 100, 512, true)]
+    #[case::page_600_phase_37_full_sector(600, 37, 512, true)]
+    #[case::page_4096_phase_100_full_sector(4096, 100, 512, true)]
+    #[case::oversized_exceeds_sector(4096, 0, PHYSICAL_SECTOR_SIZE + 1, false)]
+    fn fits_in_some_page_identifies_impossible_512_byte_page_phases(
+        #[case] page: u64,
+        #[case] base: u64,
+        #[case] size: u64,
+        #[case] expected: bool,
+    ) {
+        let phase = SectorPhase::from_base(BaseAddress::new(base));
+        let page_size = FileSpacePageSize::try_from(page).unwrap();
+        assert_eq!(phase.fits_in_some_page(page_size, size), expected);
+    }
+
+    #[rstest]
+    #[case::page_512(512, 1)]
+    #[case::page_513(513, 512)]
+    #[case::page_600(600, 64)]
+    #[case::page_700(700, 128)]
+    #[case::page_768(768, 2)]
+    #[case::page_1000(1000, 64)]
+    #[case::page_4096(4096, 1)]
+    fn page_period_computes_exact_phase_cycle_length(#[case] page: u64, #[case] expected: u64) {
+        let page_size = FileSpacePageSize::try_from(page).unwrap();
+        assert_eq!(SectorPhase::page_period(page_size), expected);
     }
 }

@@ -460,15 +460,21 @@ impl SessionSpace {
         }
     }
 
-    /// Reserves reusable space with complete-block geometry when requested under PAGE.
+    /// Reserves reusable space under the request's block, PAGE, and physical-sector constraints.
     pub(crate) fn allocate_request(&mut self, request: ReservationRequest) -> Option<Extent> {
         match self {
+            Self::Disabled => None,
+            Self::Flat(space) => {
+                if let Some(phase) = request.sector_phase() {
+                    space.free.alloc_single_sector(request.size(), phase)
+                } else {
+                    space.free.alloc(request.size().length())
+                }
+            }
             Self::Paged(space) if request.is_block() => space.paged.allocate_block(request),
-            _ => self.allocate_with_page_type(
-                request.size().length(),
-                request.class(),
-                request.page_type(),
-            ),
+            Self::Paged(space) => space
+                .paged
+                .allocate(request.size().length(), request.page_type()),
         }
     }
 

@@ -368,6 +368,23 @@ impl PagedEdit {
             PageType::Meta => (&mut self.meta, &mut self.raw),
             PageType::Raw => (&mut self.raw, &mut self.meta),
         };
+        if let Some(phase) = request.sector_phase() {
+            if !phase.fits_in_some_page(self.page_size, request.size().get()) {
+                return self.allocate_block(request.without_sector_constraint());
+            }
+            if let Some(extent) = own.alloc_block(request, self.page_size) {
+                return Some(extent);
+            }
+            let (claimed, allocation) =
+                other.alloc_whole_unit_for_sector(self.page_size, request.size(), phase)?;
+            if let Some(head) = Extent::between(claimed.start(), allocation.start()) {
+                own.free(head);
+            }
+            if let Some(tail) = Extent::between(allocation.end(), claimed.end()) {
+                own.free(tail);
+            }
+            return Some(allocation);
+        }
         if let Some(extent) = own.alloc_block(request, self.page_size) {
             return Some(extent);
         }

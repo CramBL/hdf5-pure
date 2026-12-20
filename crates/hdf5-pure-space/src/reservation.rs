@@ -208,6 +208,21 @@ impl ReservationRequest {
         )
     }
 
+    pub(crate) fn sector_phase(self) -> Option<SectorPhase> {
+        match self.kind {
+            ReservationKind::Block { sector_phase } => sector_phase,
+            ReservationKind::Compound => None,
+        }
+    }
+
+    pub(crate) fn without_sector_constraint(self) -> Self {
+        let kind = match self.kind {
+            ReservationKind::Block { .. } => ReservationKind::Block { sector_phase: None },
+            ReservationKind::Compound => ReservationKind::Compound,
+        };
+        Self { kind, ..self }
+    }
+
     /// Returns the allocation length in bytes.
     pub fn size(self) -> NonZeroByteLength {
         self.size
@@ -370,11 +385,12 @@ impl<'a> ReservationBatch<'a> {
 
     /// Reserves bytes under the allocator's best-fit and PAGE policies.
     ///
-    /// Within the request's PAGE type, the allocator compares the largest single-page capacity
-    /// for blocks smaller than a page and the page-aligned suffix length for blocks of at least
-    /// one page. For compound requests, it compares region lengths. For whole-page claims from
-    /// the other type, it compares aligned interiors. Ties use the containing region's lowest
-    /// stored address.
+    /// Within the request's PAGE type, the allocator compares paged single-sector capacity for
+    /// achievable single-sector requests, the largest single-page capacity for other blocks
+    /// smaller than a page, and the page-aligned suffix length for blocks of at least one page.
+    /// For flat single-sector requests, it compares single-sector capacity. For compound requests,
+    /// it compares region lengths. For whole-page claims from the other type, it compares aligned
+    /// interiors. Ties use the containing region's lowest stored address.
     ///
     /// Returns [`None`] if no eligible region fits, including when the required PAGE rounding
     /// exceeds [`u64::MAX`]. Prior successful reservations remain unavailable after a failed request.
@@ -393,7 +409,16 @@ impl<'a> ReservationBatch<'a> {
         let extent = match &mut self.state {
             ReservationState::Disabled => None,
             ReservationState::Scalar(space) => space.allocate_request(request),
-            ReservationState::Flat { free, threshold: _ } => free.allocate(size),
+            ReservationState::Flat { free, threshold: _ } => {
+                if let ReservationKind::Block {
+                    sector_phase: Some(phase),
+                } = kind
+                {
+                    free.allocate_single_sector(size, phase)
+                } else {
+                    free.allocate(size)
+                }
+            }
             ReservationState::Paged {
                 meta,
                 raw,
@@ -403,23 +428,7 @@ impl<'a> ReservationBatch<'a> {
                     PageType::Meta => (meta, raw),
                     PageType::Raw => (raw, meta),
                 };
-                let extent = match kind {
-                    ReservationKind::Block { .. } => own.allocate_block(request, *page_size),
-                    ReservationKind::Compound => own.allocate(size),
-                };
-                extent.or_else(|| {
-                    let span = NonZeroByteLength::new(
-                        size.get().checked_next_multiple_of(page_size.get())?,
-                    )?;
-                    let claimed = other.allocate_whole_units(span)?;
-                    // The claimed whole-page extent is at least as long as the nonempty request.
-                    let extent = Extent::new(claimed.start(), size.length())
-                        .expect("the allocation fits inside the claimed pages");
-                    if let Some(remainder) = Extent::between(extent.end(), claimed.end()) {
-                        own.free(remainder);
-                    }
-                    Some(extent)
-                })
+                reserve_paged_indexed(own, other, request, *page_size, kind)
             }
         }?;
         // Each allocation path selects a range that contains the request at its legal start.
@@ -495,6 +504,61 @@ enum ReservationState<'a> {
         page_size: FileSpacePageSize,
     },
     Scalar(&'a mut SessionSpace),
+}
+
+fn reserve_paged_indexed(
+    own: &mut IndexedFreeList<'_>,
+    other: &mut IndexedFreeList<'_>,
+    request: ReservationRequest,
+    page_size: FileSpacePageSize,
+    kind: ReservationKind,
+) -> Option<Extent> {
+    let size = request.size();
+    match kind {
+        ReservationKind::Block {
+            sector_phase: Some(phase),
+        } => {
+            if !phase.fits_in_some_page(page_size, size.get()) {
+                return reserve_paged_indexed(
+                    own,
+                    other,
+                    request.without_sector_constraint(),
+                    page_size,
+                    ReservationKind::Block { sector_phase: None },
+                );
+            }
+            if let Some(extent) = own.allocate_block(request, page_size) {
+                return Some(extent);
+            }
+            let (claimed, allocation) =
+                other.allocate_whole_unit_for_sector(page_size, size, phase)?;
+            if let Some(head) = Extent::between(claimed.start(), allocation.start()) {
+                own.free(head);
+            }
+            if let Some(tail) = Extent::between(allocation.end(), claimed.end()) {
+                own.free(tail);
+            }
+            Some(allocation)
+        }
+        ReservationKind::Block { sector_phase: None } | ReservationKind::Compound => {
+            let extent = match kind {
+                ReservationKind::Block { .. } => own.allocate_block(request, page_size),
+                ReservationKind::Compound => own.allocate(size),
+            };
+            extent.or_else(|| {
+                let span =
+                    NonZeroByteLength::new(size.get().checked_next_multiple_of(page_size.get())?)?;
+                let claimed = other.allocate_whole_units(span)?;
+                // The claimed whole-page extent is at least as long as the nonempty request.
+                let extent = Extent::new(claimed.start(), size.length())
+                    .expect("the allocation fits inside the claimed pages");
+                if let Some(remainder) = Extent::between(extent.end(), claimed.end()) {
+                    own.free(remainder);
+                }
+                Some(extent)
+            })
+        }
+    }
 }
 
 fn place_in_page(

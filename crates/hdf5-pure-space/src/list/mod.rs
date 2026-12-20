@@ -3,12 +3,15 @@ use core::cmp::Reverse;
 use core::fmt;
 
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::{FileSpacePageSize, RelativeAddress};
 
 use super::admission::TrackedSpace;
 use super::extent::Extent;
 use super::persistence::TRAILING_RESERVE_TAILS;
 use super::reservation::ReservationRequest;
+use super::sector::SectorPhase;
 
 mod admission;
 pub(crate) mod indexed;
@@ -238,6 +241,30 @@ impl FreeList {
         Some(allocation)
     }
 
+    /// Reserves `size` bytes inside one physical sector at `phase`, retaining both edges.
+    pub(crate) fn alloc_single_sector(
+        &mut self,
+        size: NonZeroByteLength,
+        phase: SectorPhase,
+    ) -> Option<Extent> {
+        let allocation = self
+            .regions
+            .iter()
+            .filter_map(|&region| {
+                let capacity = region.single_sector_capacity(phase);
+                if capacity < size.length() {
+                    return None;
+                }
+                let start = phase.align_up(region.start(), size.get()).ok()?;
+                let allocation = Extent::new(start, size.length())?;
+                Some((capacity, allocation))
+            })
+            .min_by_key(|&(capacity, allocation)| (capacity, allocation.start()))?
+            .1;
+        self.take_range(allocation);
+        Some(allocation)
+    }
+
     /// Reserves a PAGE block from the smallest sufficient legal capacity, retaining both edges.
     ///
     /// The caller passes a block request. Ties use the lowest allocation start address.
@@ -246,6 +273,27 @@ impl FreeList {
         request: ReservationRequest,
         page_size: FileSpacePageSize,
     ) -> Option<Extent> {
+        if let Some(phase) = request.sector_phase() {
+            if !phase.fits_in_some_page(page_size, request.size().get()) {
+                return self.alloc_block(request.without_sector_constraint(), page_size);
+            }
+            let allocation = self
+                .regions
+                .iter()
+                .filter_map(|&region| {
+                    let capacity = region.paged_single_sector_capacity(page_size, phase);
+                    if capacity < request.size().length() {
+                        return None;
+                    }
+                    let allocation =
+                        region.place_in_paged_sector(request.size(), page_size, phase)?;
+                    Some((capacity, allocation))
+                })
+                .min_by_key(|&(capacity, allocation)| (capacity, allocation.start()))?
+                .1;
+            self.take_range(allocation);
+            return Some(allocation);
+        }
         let allocation = self
             .regions
             .iter()
@@ -264,6 +312,36 @@ impl FreeList {
             .1;
         self.take_range(allocation);
         Some(allocation)
+    }
+
+    /// Claims one page containing a `size`-byte single-sector slot and returns `(claimed, allocation)`.
+    pub(crate) fn alloc_whole_unit_for_sector(
+        &mut self,
+        page_size: FileSpacePageSize,
+        size: NonZeroByteLength,
+        phase: SectorPhase,
+    ) -> Option<(Extent, Extent)> {
+        let page = page_size.get();
+        if page >= 2 * PHYSICAL_SECTOR_SIZE - 1 || page == PHYSICAL_SECTOR_SIZE {
+            let claimed = self.alloc_whole_units(ByteLength::new(page), ByteLength::new(page))?;
+            let allocation = claimed
+                .place_in_paged_sector(size, page_size, phase)
+                .expect("every whole page contains a single-sector slot for this geometry");
+            return Some((claimed, allocation));
+        }
+        let (_, claimed, allocation) = self
+            .regions
+            .iter()
+            .filter_map(|&region| {
+                let interior = region.aligned_interior(ByteLength::new(page))?;
+                let allocation = interior.place_in_paged_sector(size, page_size, phase)?;
+                let page_start = RelativeAddress::new(allocation.start().get() / page * page);
+                let claimed = Extent::new(page_start, ByteLength::new(page))?;
+                Some(((interior.len(), region.start()), claimed, allocation))
+            })
+            .min_by_key(|&(key, _, _)| key)?;
+        self.take_range(claimed);
+        Some((claimed, allocation))
     }
 
     /// Reserves `len` bytes from a run of whole `align`-sized units inside a free region, returning

@@ -7,12 +7,14 @@ use core::mem;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::{FileSpacePageSize, RelativeAddress};
 
 use super::FreeList;
 use crate::admission::TrackedSpace;
 use crate::extent::Extent;
 use crate::reservation::ReservationRequest;
+use crate::sector::SectorPhase;
 
 /// A borrowed free list with address, size, and PAGE placement indexes.
 ///
@@ -26,6 +28,7 @@ pub(crate) struct IndexedFreeList<'a> {
     interiors: BTreeSet<(ByteLength, RelativeAddress)>,
     alignment: Option<NonZeroByteLength>,
     blocks: Option<Box<BlockIndex>>,
+    sector_blocks: Option<Box<SectorBlockIndex>>,
     buffer: Vec<Extent>,
     total_bytes: ByteLength,
     restored: bool,
@@ -43,6 +46,7 @@ impl<'a> IndexedFreeList<'a> {
             interiors: BTreeSet::new(),
             alignment,
             blocks: None,
+            sector_blocks: None,
             buffer: Vec::new(),
             total_bytes,
             restored: false,
@@ -75,6 +79,24 @@ impl<'a> IndexedFreeList<'a> {
         Some(allocation)
     }
 
+    /// Reserves `size` bytes inside one physical sector at `phase`, retaining both edges.
+    pub(crate) fn allocate_single_sector(
+        &mut self,
+        size: NonZeroByteLength,
+        phase: SectorPhase,
+    ) -> Option<Extent> {
+        debug_assert!(
+            self.alignment.is_none(),
+            "flat single-sector allocation runs only on unpaged free lists"
+        );
+        let start = self.ensure_sector_blocks(phase, None).find(size)?;
+        let region = self.regions.get(&start).copied()?;
+        let alloc_start = phase.align_up(region.start(), size.get()).ok()?;
+        let allocation = Extent::new(alloc_start, size.length())?;
+        self.take_from(region, allocation);
+        Some(allocation)
+    }
+
     /// Reserves a PAGE block from the smallest sufficient legal capacity, retaining both edges.
     ///
     /// The caller passes a block request and the same page size for every call on this index.
@@ -83,6 +105,18 @@ impl<'a> IndexedFreeList<'a> {
         request: ReservationRequest,
         page_size: FileSpacePageSize,
     ) -> Option<Extent> {
+        if let Some(phase) = request.sector_phase() {
+            if !phase.fits_in_some_page(page_size, request.size().get()) {
+                return self.allocate_block(request.without_sector_constraint(), page_size);
+            }
+            let start = self
+                .ensure_sector_blocks(phase, Some(page_size))
+                .find(request.size())?;
+            let region = self.regions.get(&start).copied()?;
+            let allocation = region.place_in_paged_sector(request.size(), page_size, phase)?;
+            self.take_from(region, allocation);
+            return Some(allocation);
+        }
         let blocks = self.blocks.get_or_insert_with(|| {
             let mut blocks = BlockIndex::new(page_size);
             for &extent in self.regions.values() {
@@ -96,19 +130,42 @@ impl<'a> IndexedFreeList<'a> {
             .place_after(region.start(), Some(page_size))
             .ok()?
             .extent();
-        self.remove(start);
-        if let Some(head) = Extent::between(region.start(), allocation.start()) {
-            self.insert(head);
-        }
-        if let Some(tail) = Extent::between(allocation.end(), region.end()) {
-            self.insert(tail);
-        }
-        // The selected allocation is included in the indexed free-byte total.
-        self.total_bytes = self
-            .total_bytes
-            .checked_sub(allocation.len())
-            .expect("the indexed total includes the selected allocation");
+        self.take_from(region, allocation);
         Some(allocation)
+    }
+
+    /// Claims one page containing a `size`-byte single-sector slot and returns `(claimed, allocation)`.
+    pub(crate) fn allocate_whole_unit_for_sector(
+        &mut self,
+        page_size: FileSpacePageSize,
+        size: NonZeroByteLength,
+        phase: SectorPhase,
+    ) -> Option<(Extent, Extent)> {
+        let page = page_size.get();
+        if page >= 2 * PHYSICAL_SECTOR_SIZE - 1 || page == PHYSICAL_SECTOR_SIZE {
+            let page_len = NonZeroByteLength::new(page)?;
+            let claimed = self.allocate_whole_units(page_len)?;
+            let allocation = claimed
+                .place_in_paged_sector(size, page_size, phase)
+                .expect("every whole page contains a single-sector slot for this geometry");
+            return Some((claimed, allocation));
+        }
+        let mut chosen = None;
+        for &(_, start) in &self.interiors {
+            let region = self.regions[&start];
+            let Some(interior) = region.aligned_interior(ByteLength::new(page)) else {
+                continue;
+            };
+            if let Some(allocation) = interior.place_in_paged_sector(size, page_size, phase) {
+                let page_start = RelativeAddress::new(allocation.start().get() / page * page);
+                let claimed = Extent::new(page_start, ByteLength::new(page))?;
+                chosen = Some((region, claimed, allocation));
+                break;
+            }
+        }
+        let (region, claimed, allocation) = chosen?;
+        self.take_from(region, claimed);
+        Some((claimed, allocation))
     }
 
     /// Reserves whole aligned units from the smallest sufficient aligned interior.
@@ -125,24 +182,14 @@ impl<'a> IndexedFreeList<'a> {
             .interiors
             .range((size.length(), RelativeAddress::new(0))..)
             .next()?;
-        let region = self.remove(start);
+        let region = self.regions[&start];
         // Entries in the interior index have a checked aligned interior of sufficient length.
         let interior = region
             .aligned_interior(alignment.length())
             .expect("the indexed region contains whole units");
         let allocation = Extent::new(interior.start(), size.length())
             .expect("the allocation fits inside the indexed interior");
-        if let Some(head) = Extent::between(region.start(), allocation.start()) {
-            self.insert(head);
-        }
-        if let Some(tail) = Extent::between(allocation.end(), region.end()) {
-            self.insert(tail);
-        }
-        // The selected allocation is included in the indexed free-byte total.
-        self.total_bytes = self
-            .total_bytes
-            .checked_sub(allocation.len())
-            .expect("the indexed total includes the selected allocation");
+        self.take_from(region, allocation);
         Some(allocation)
     }
 
@@ -192,6 +239,7 @@ impl<'a> IndexedFreeList<'a> {
             interiors,
             alignment: _,
             blocks,
+            sector_blocks,
             buffer,
             total_bytes,
             restored,
@@ -205,6 +253,49 @@ impl<'a> IndexedFreeList<'a> {
         sizes.clear();
         interiors.clear();
         *blocks = None;
+        *sector_blocks = None;
+    }
+
+    fn take_from(&mut self, region: Extent, taken: Extent) {
+        self.remove(region.start());
+        if let Some(head) = Extent::between(region.start(), taken.start()) {
+            self.insert(head);
+        }
+        if let Some(tail) = Extent::between(taken.end(), region.end()) {
+            self.insert(tail);
+        }
+        // The taken extent is contained in `region` and included in the indexed free-byte total.
+        self.total_bytes = self
+            .total_bytes
+            .checked_sub(taken.len())
+            .expect("the indexed total includes the taken extent");
+    }
+
+    fn ensure_sector_blocks(
+        &mut self,
+        phase: SectorPhase,
+        page_size: Option<FileSpacePageSize>,
+    ) -> &SectorBlockIndex {
+        debug_assert!(
+            self.sector_blocks
+                .as_ref()
+                .is_none_or(|index| index.page_size == page_size),
+            "an indexed free list uses one constant page size across its lifetime"
+        );
+        let rebuild = self
+            .sector_blocks
+            .as_ref()
+            .is_none_or(|index| index.phase != phase);
+        if rebuild {
+            let mut index = SectorBlockIndex::new(phase, page_size);
+            for &extent in self.regions.values() {
+                index.insert(extent);
+            }
+            self.sector_blocks = Some(Box::new(index));
+        }
+        self.sector_blocks
+            .as_deref()
+            .expect("the sector index was initialized above")
     }
 
     fn insert(&mut self, extent: Extent) {
@@ -215,12 +306,16 @@ impl<'a> IndexedFreeList<'a> {
             interiors,
             alignment,
             blocks,
+            sector_blocks,
             buffer: _,
             total_bytes: _,
             restored: _,
         } = self;
         if let Some(blocks) = blocks {
             blocks.insert(extent);
+        }
+        if let Some(sector_blocks) = sector_blocks {
+            sector_blocks.insert(extent);
         }
         regions.insert(extent.start(), extent);
         sizes.insert((extent.len(), extent.start()));
@@ -239,6 +334,7 @@ impl<'a> IndexedFreeList<'a> {
             interiors,
             alignment,
             blocks,
+            sector_blocks,
             buffer: _,
             total_bytes: _,
             restored: _,
@@ -247,6 +343,9 @@ impl<'a> IndexedFreeList<'a> {
         let extent = regions.remove(&start).expect("the indexed extent exists");
         if let Some(blocks) = blocks {
             blocks.remove(extent);
+        }
+        if let Some(sector_blocks) = sector_blocks {
+            sector_blocks.remove(extent);
         }
         sizes.remove(&(extent.len(), start));
         if let Some(interior) =
@@ -322,5 +421,46 @@ impl BlockIndex {
             extent.block_capacity(self.page_size, ByteLength::new(self.page_size.get())),
             extent.start(),
         ));
+    }
+}
+
+/// Indexes single-sector capacities by containing extent start.
+struct SectorBlockIndex {
+    phase: SectorPhase,
+    page_size: Option<FileSpacePageSize>,
+    capacities: BTreeSet<(ByteLength, RelativeAddress)>,
+}
+
+impl SectorBlockIndex {
+    fn new(phase: SectorPhase, page_size: Option<FileSpacePageSize>) -> Self {
+        Self {
+            phase,
+            page_size,
+            capacities: BTreeSet::new(),
+        }
+    }
+
+    fn find(&self, size: NonZeroByteLength) -> Option<RelativeAddress> {
+        self.capacities
+            .range((size.length(), RelativeAddress::new(0))..)
+            .next()
+            .map(|&(_, start)| start)
+    }
+
+    fn insert(&mut self, extent: Extent) {
+        self.capacities
+            .insert((self.capacity(extent), extent.start()));
+    }
+
+    fn remove(&mut self, extent: Extent) {
+        self.capacities
+            .remove(&(self.capacity(extent), extent.start()));
+    }
+
+    fn capacity(&self, extent: Extent) -> ByteLength {
+        match self.page_size {
+            Some(page_size) => extent.paged_single_sector_capacity(page_size, self.phase),
+            None => extent.single_sector_capacity(self.phase),
+        }
     }
 }

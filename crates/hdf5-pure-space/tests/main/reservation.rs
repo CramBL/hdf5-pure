@@ -940,3 +940,239 @@ fn paged_eof_placement_separates_old_tail_type_from_new_page_alignment_gap() {
     assert_eq!(managers[2].kind(), ManagerKind::PagedLargeGeneric);
     assert_eq!(managers[2].sections(), [extent(1000, 1000)]);
 }
+
+#[rstest]
+#[case::zero_base_splits_both_edges(0, 480, 200, 100, Some(512), &[(480, 32), (612, 68)])]
+#[case::unaligned_base_fits_without_split(100, 300, 200, 100, Some(300), &[(400, 100)])]
+#[case::unaligned_base_splits_at_physical_boundary(100, 350, 200, 100, Some(412), &[(350, 62), (512, 38)])]
+#[case::userblock_plus_37_splits_at_475(512 + 37, 450, 100, 64, Some(475), &[(450, 25), (539, 11)])]
+#[case::straddling_extent_too_small_on_both_sides(0, 460, 100, 60, None, &[(460, 100)])]
+#[case::oversized_falls_back_to_ordinary_flat(100, 350, 600, 513, Some(350), &[(863, 87)])]
+fn flat_single_sector_reservations_split_remainders_and_respect_base_phase(
+    #[case] base: u64,
+    #[case] start: u64,
+    #[case] available: u64,
+    #[case] size: u64,
+    #[case] expected: Option<u64>,
+    #[case] remaining: &[(u64, u64)],
+    #[values(1, 4)] count: usize,
+) {
+    let base_addr = BaseAddress::new(base);
+    let mut space = SessionSpace::from_persisted(
+        Some(FileSpaceStrategy::FsmAggr),
+        ByteLength::new(128),
+        FileSpacePageSize::DEFAULT,
+        [(None, extent(start, available)), (None, extent(10_000, 10))],
+    )
+    .unwrap();
+    let req = request(size, PageType::Meta)
+        .for_block()
+        .within_physical_sector(base_addr);
+    let mut batch = space.reservation_batch(count);
+    let reserved = batch.reserve(req);
+    assert_eq!(
+        reserved.as_ref().map(|r| r.extent()),
+        expected.map(|addr| extent(addr, size))
+    );
+    if let Some(reserved) = reserved
+        && size <= PHYSICAL_SECTOR_SIZE
+    {
+        let physical = FileRange::from_relative(
+            base_addr,
+            reserved.extent().start(),
+            reserved.extent().len().get(),
+        )
+        .unwrap();
+        assert!(physical.within_single_physical_sector());
+    }
+    batch.finish();
+    let mut expected_sections: Vec<_> = remaining
+        .iter()
+        .map(|&(addr, len)| extent(addr, len))
+        .collect();
+    expected_sections.push(extent(10_000, 10));
+    assert_eq!(
+        space.reusable_sections().collect::<Vec<_>>(),
+        expected_sections
+    );
+    assert_eq!(
+        space.reusable_bytes().unwrap(),
+        ByteLength::new(available + 10 - expected.map_or(0, |_| size))
+    );
+}
+
+#[rstest]
+#[case::scalar(1)]
+#[case::indexed(4)]
+fn paged_single_sector_cross_type_claim_splits_both_edges_under_unaligned_base(
+    #[case] count: usize,
+    #[values(4096, 8192)] page: u64,
+) {
+    let base = BaseAddress::new(100);
+    let page_size = FileSpacePageSize::try_from(page).unwrap();
+    let mut space = SessionSpace::from_persisted(
+        Some(FileSpaceStrategy::Page),
+        ByteLength::new(1),
+        page_size,
+        [(Some(ManagerKind::PagedSmallRaw), extent(page, page))],
+    )
+    .unwrap();
+    let req = request(512, PageType::Meta)
+        .for_block()
+        .within_physical_sector(base);
+    let mut batch = space.reservation_batch(count);
+    let reserved = batch.reserve(req).unwrap();
+    assert_eq!(reserved.extent(), extent(page + 412, 512));
+    assert!(
+        FileRange::from_relative(base, reserved.extent().start(), 512)
+            .unwrap()
+            .within_single_physical_sector()
+    );
+    batch.finish();
+    assert_eq!(
+        space.admitted_snapshot().sections().collect::<Vec<_>>(),
+        [
+            (extent(page, 412), FreeClass::Page(PageType::Meta)),
+            (
+                extent(page + 924, page - 924),
+                FreeClass::Page(PageType::Meta),
+            ),
+        ]
+    );
+    assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(page - 512));
+}
+
+#[rstest]
+#[case::scalar(1)]
+#[case::indexed(4)]
+fn paged_non_multiple_page_claims_only_a_page_with_a_sector_slot(#[case] count: usize) {
+    let base = BaseAddress::new(37);
+    let page_size = FileSpacePageSize::try_from(1000).unwrap();
+    let mut space = SessionSpace::from_persisted(
+        Some(FileSpaceStrategy::Page),
+        ByteLength::new(1),
+        page_size,
+        [(Some(ManagerKind::PagedSmallRaw), extent(1000, 2000))],
+    )
+    .unwrap();
+    let req = request(512, PageType::Meta)
+        .for_block()
+        .within_physical_sector(base);
+    let mut batch = space.reservation_batch(count);
+    let reserved = batch.reserve(req).unwrap();
+    assert_eq!(reserved.extent(), extent(2011, 512));
+    assert!(
+        FileRange::from_relative(base, reserved.extent().start(), 512)
+            .unwrap()
+            .within_single_physical_sector()
+    );
+    batch.finish();
+    assert_eq!(
+        space.admitted_snapshot().sections().collect::<Vec<_>>(),
+        [
+            (extent(1000, 1000), FreeClass::Page(PageType::Raw)),
+            (extent(2000, 11), FreeClass::Page(PageType::Meta)),
+            (extent(2523, 477), FreeClass::Page(PageType::Meta)),
+        ]
+    );
+}
+
+#[rstest]
+#[case::scalar(1)]
+#[case::indexed(4)]
+fn paged_impossible_512_byte_page_phase_falls_back_to_page_aligned_reuse(#[case] count: usize) {
+    let base = BaseAddress::new(100);
+    let page_size = FileSpacePageSize::MIN;
+    let mut space = SessionSpace::from_persisted(
+        Some(FileSpaceStrategy::Page),
+        ByteLength::new(1),
+        page_size,
+        [(Some(ManagerKind::PagedSmallMetadata), extent(512, 512))],
+    )
+    .unwrap();
+    let req = request(450, PageType::Meta)
+        .for_block()
+        .within_physical_sector(base);
+    let mut batch = space.reservation_batch(count);
+    let reserved = batch.reserve(req).unwrap();
+    assert_eq!(reserved.extent(), extent(512, 450));
+    batch.finish();
+    assert_eq!(
+        space.admitted_snapshot().sections().collect::<Vec<_>>(),
+        [(extent(962, 62), FreeClass::Page(PageType::Meta))]
+    );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        failure_persistence: Some(Box::new(FileFailurePersistence::Direct(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/proptest-regressions/sector_reservations.txt"
+        )))),
+        ..ProptestConfig::with_cases(64)
+    })]
+
+    #[test]
+    fn single_sector_indexed_batch_matches_scalar_across_strategies_and_bases(
+        initial in prop::collection::vec((0u64..1024, 1u64..4096, any::<bool>()), 0..20),
+        requests in prop::collection::vec((1u64..700, any::<bool>(), any::<bool>(), any::<bool>()), 0..48),
+        paged in any::<bool>(),
+        page_choice in 0usize..5,
+        base_offset in 0u64..1024,
+    ) {
+        let page_sizes = [512, 600, 700, 1000, 4096];
+        let page = page_sizes[page_choice];
+        let page_size = FileSpacePageSize::try_from(page).unwrap();
+        let strategy = if paged { FileSpaceStrategy::Page } else { FileSpaceStrategy::FsmAggr };
+        let base = BaseAddress::new(base_offset);
+        let stride = page.max(2048) * 3;
+        let entries: Vec<_> = initial.iter().enumerate().map(|(i, &(offset, length, metadata))| {
+            (
+                Some(if metadata { ManagerKind::PagedSmallMetadata } else { ManagerKind::PagedSmallRaw }),
+                extent(stride + u64::try_from(i).unwrap() * stride + offset, length),
+            )
+        }).collect();
+        let mut scalar = SessionSpace::from_persisted(Some(strategy), ByteLength::new(1), page_size, entries.iter().copied()).unwrap();
+        let mut indexed = SessionSpace::from_persisted(Some(strategy), ByteLength::new(1), page_size, entries).unwrap();
+        let mut batch = indexed.reservation_batch(requests.len().max(2));
+        for (size, metadata, block, sector) in requests {
+            let mut req = request(size, if metadata { PageType::Meta } else { PageType::Raw });
+            if block {
+                req = req.for_block();
+            }
+            if sector {
+                req = req.within_physical_sector(base);
+            }
+            let expected = scalar.reservation_batch(1).reserve(req).map(|a| a.extent());
+            let actual = batch.reserve(req).map(|a| a.extent());
+            prop_assert_eq!(actual, expected);
+            if let Some(alloc) = actual {
+                if paged && req.is_block() {
+                    let offset = alloc.start().get() % page;
+                    if size < page {
+                        prop_assert!(offset + size <= page);
+                    } else {
+                        prop_assert_eq!(offset, 0);
+                    }
+                }
+                if sector && size <= PHYSICAL_SECTOR_SIZE {
+                    let phase = base_offset % PHYSICAL_SECTOR_SIZE;
+                    let impossible_512 = paged
+                        && page == PHYSICAL_SECTOR_SIZE
+                        && phase != 0
+                        && size > phase.max(PHYSICAL_SECTOR_SIZE - phase);
+                    if !impossible_512 {
+                        let physical = FileRange::from_relative(base, alloc.start(), size).unwrap();
+                        prop_assert!(physical.within_single_physical_sector());
+                    }
+                }
+            }
+        }
+        batch.finish();
+        prop_assert_eq!(
+            indexed.admitted_snapshot().sections().collect::<Vec<_>>(),
+            scalar.admitted_snapshot().sections().collect::<Vec<_>>()
+        );
+        prop_assert_eq!(indexed.reusable_bytes().unwrap(), scalar.reusable_bytes().unwrap());
+    }
+}
