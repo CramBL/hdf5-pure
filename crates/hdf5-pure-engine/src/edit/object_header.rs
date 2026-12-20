@@ -514,6 +514,56 @@ pub struct OhChunk {
 }
 
 impl OhChunk {
+    pub(in crate::edit) fn from_root_bytes(
+        span: FileRange,
+        buf: Vec<u8>,
+    ) -> Result<Self, FormatError> {
+        if buf.len().to_u64() != span.length() {
+            return Err(FormatError::Internal(
+                "object header root chunk bytes do not match its span length".into(),
+            ));
+        }
+        let (root, consumed) = ObjectHeaderRootChunk::parse_prefix(&buf)?;
+        if consumed != buf.len() {
+            return Err(FormatError::TrailingMetadataBytes {
+                consumed,
+                frame_len: buf.len(),
+            });
+        }
+        let records = root.frame().records_range();
+        let props = root.prefix().prefix();
+        Ok(Self {
+            span,
+            buf,
+            messages_start: records.start,
+            messages_end: records.end,
+            props,
+            kind: OhChunkKind::Root,
+        })
+    }
+
+    pub(in crate::edit) fn from_continuation_bytes(
+        span: FileRange,
+        buf: Vec<u8>,
+        props: ObjectHeaderPrefix,
+    ) -> Result<Self, FormatError> {
+        if buf.len().to_u64() != span.length() {
+            return Err(FormatError::Internal(
+                "object header continuation chunk bytes do not match its span length".into(),
+            ));
+        }
+        let messages =
+            ObjectHeaderChunkFrame::parse_continuation(&buf, props.layout)?.records_range();
+        Ok(Self {
+            span,
+            buf,
+            messages_start: messages.start,
+            messages_end: messages.end,
+            props,
+            kind: OhChunkKind::Continuation,
+        })
+    }
+
     pub(in crate::edit) fn kind(&self) -> OhChunkKind {
         self.kind
     }
@@ -578,7 +628,7 @@ fn read_oh_chunk0<S: Source + ?Sized>(src: &S, addr: PhysicalAddress) -> Result<
         .min(OBJECT_HEADER_PREFIX_MAX_LEN as u64)
         .to_usize()?;
     let prefix = src.read_metadata_at(addr.get(), window)?;
-    let (region, props) = oh_region_at(&prefix, addr, PhysicalAddress::new(file_len))?;
+    let (region, _) = oh_region_at(&prefix, addr, PhysicalAddress::new(file_len))?;
     // `region` ends after `addr`, and `oh_region_at` has checked that the 4-byte
     // checksum past its end is present.
     let span = FileRange::new(
@@ -586,16 +636,7 @@ fn read_oh_chunk0<S: Source + ?Sized>(src: &S, addr: PhysicalAddress) -> Result<
         region.end().get() - addr.get() + OBJECT_HEADER_CHECKSUM_SIZE.to_u64(),
     )?;
     let buf = src.read_metadata_at(addr.get(), span.length().to_usize()?)?;
-    let (root, _) = ObjectHeaderRootChunk::parse_prefix(&buf)?;
-    let records = root.frame().records_range();
-    Ok(OhChunk {
-        span,
-        buf,
-        messages_start: records.start,
-        messages_end: records.end,
-        props,
-        kind: OhChunkKind::Root,
-    })
+    OhChunk::from_root_bytes(span, buf).map_err(Error::from)
 }
 
 /// Reads every chunk of a version 2 header, following continuation records.
@@ -737,22 +778,11 @@ impl ContinuationChunk {
     /// Reads and verifies the continuation block, returning its complete bytes and message bounds.
     fn read<S: Source + ?Sized>(self, src: &S) -> Result<OhChunk, Error> {
         let buf = src.read_metadata_at(self.span.start().get(), self.span.length().to_usize()?)?;
-        let messages = match ObjectHeaderChunkFrame::parse_continuation(&buf, self.props.layout) {
-            Ok(frame) => frame.records_range(),
-            Err(FormatError::InvalidObjectHeaderSignature) => {
-                return Err(Error::EditUnsupported(
-                    "invalid continuation block signature",
-                ));
+        OhChunk::from_continuation_bytes(self.span, buf, self.props).map_err(|err| match err {
+            FormatError::InvalidObjectHeaderSignature => {
+                Error::EditUnsupported("invalid continuation block signature")
             }
-            Err(err) => return Err(Error::Format(err)),
-        };
-        Ok(OhChunk {
-            span: self.span,
-            buf,
-            messages_start: messages.start,
-            messages_end: messages.end,
-            props: self.props,
-            kind: OhChunkKind::Continuation,
+            err => Error::Format(err),
         })
     }
 }
@@ -810,6 +840,27 @@ impl OhRegion {
             bytes,
             props,
         }
+    }
+
+    pub(in crate::edit) fn from_chunks(
+        chunks: &[OhChunk],
+        widths: FormatWidths,
+    ) -> Result<Self, Error> {
+        let root = chunks
+            .first()
+            .ok_or_else(|| FormatError::Internal("object header has no root chunk".into()))?;
+        let mut region = Self::empty(widths, root.props());
+        for chunk in chunks {
+            let (bytes, mut position) = chunk.message_region();
+            while let Some(record) = chunk.next_record(position)? {
+                let range = record.range();
+                if record.msg_type() != MessageType::OBJECT_HEADER_CONTINUATION {
+                    region.push_bytes(&bytes[range.clone()]);
+                }
+                position = range.end;
+            }
+        }
+        Ok(region)
     }
 
     /// Creates an empty region for records encoded at `widths`.

@@ -1,3 +1,5 @@
+use core::num::NonZeroU32;
+
 use hdf5_pure_format::__private::ObjectReferenceCountIssue;
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use rstest::rstest;
@@ -150,6 +152,108 @@ fn existing_count_updates_allocate_no_replacement_buffers(#[values(false, true)]
     assert_eq!(measured.bytes, 0, "{measured}");
     assert_eq!(existing.reference_count_mut().unwrap().count(), 3);
     assert_eq!(absent.reference_count_mut().unwrap().count(), 3);
+}
+
+#[rstest]
+#[case::implicit_one(vec![Message::new(MessageType::UNKNOWN, &[0xD5; 7])], 1)]
+#[case::explicit_one(records(1), 1)]
+#[case::explicit_two(records(2), 2)]
+#[case::explicit_max(records(u32::MAX), u32::MAX)]
+fn reference_count_reads_implicit_and_explicit_counts_without_mutating(
+    #[case] input: Vec<Message>,
+    #[case] expected: u32,
+    #[values(false, true)] tracked: bool,
+    #[values(0, 2)] gap: usize,
+) {
+    let region = region(&input, tracked, gap);
+    assert_eq!(region.reference_count().unwrap(), expected);
+}
+
+#[rstest]
+#[case::shared(
+    vec![Message::reference_count(7).with_flags(MessageFlags::SHARED)],
+    HeaderCountError::Unsupported(ObjectReferenceCountIssue::Shared),
+)]
+#[case::version(
+    vec![Message::new(MessageType::OBJECT_REFERENCE_COUNT, &[1, 7, 0, 0, 0])],
+    HeaderCountError::Unsupported(ObjectReferenceCountIssue::MessageVersion(1)),
+)]
+#[case::short(
+    vec![Message::new(MessageType::OBJECT_REFERENCE_COUNT, &[0, 7])],
+    HeaderCountError::Unsupported(ObjectReferenceCountIssue::BodyLength(2)),
+)]
+#[case::repeated(
+    vec![Message::reference_count(7), Message::reference_count(7)],
+    HeaderCountError::Ambiguous,
+)]
+fn reference_count_rejects_unusable_count_messages(
+    #[case] input: Vec<Message>,
+    #[case] expected: HeaderCountError,
+    #[values(false, true)] tracked: bool,
+) {
+    let region = region(&input, tracked, 2);
+    assert_eq!(region.reference_count(), Err(expected));
+}
+
+#[rstest]
+#[case::two_to_one(2)]
+#[case::five_to_one(5)]
+#[case::explicit_one_to_implicit_one(1)]
+fn set_omitting_one_removes_existing_count_record_and_preserves_other_records_and_gap(
+    #[case] initial: u32,
+    #[values(false, true)] tracked: bool,
+    #[values(0, 2)] gap: usize,
+) {
+    let mut region = region(&records(initial), tracked, gap);
+    let props = region.props();
+    region
+        .reference_count_mut()
+        .unwrap()
+        .set_omitting_one(NonZeroU32::new(1).unwrap())
+        .unwrap();
+
+    let remaining = vec![
+        Message::new(MessageType::UNKNOWN, &[0xD5; 7]).with_creation_order(11),
+        Message::nil(9),
+    ];
+    let mut expected = v2::message_records(&remaining, flags(tracked));
+    expected.extend(core::iter::repeat_n(0xA5, gap));
+    assert_eq!(&region[..], expected);
+    assert_eq!(region.props(), props);
+    assert_eq!(region.reference_count().unwrap(), 1);
+}
+
+#[rstest]
+#[case::one_to_two(None, 2)]
+#[case::one_to_five(None, 5)]
+#[case::two_to_five(Some(2), 5)]
+#[case::five_to_three(Some(5), 3)]
+#[case::implicit_one_unchanged(None, 1)]
+fn set_omitting_one_handles_insert_update_and_implicit_one_transitions(
+    #[case] initial: Option<u32>,
+    #[case] target: u32,
+    #[values(false, true)] tracked: bool,
+    #[values(0, 2)] gap: usize,
+) {
+    let mut input = vec![Message::new(MessageType::UNKNOWN, &[0xD5; 7])];
+    if let Some(count) = initial {
+        input.push(Message::reference_count(count));
+    }
+    let mut region = region(&input, tracked, gap);
+    region
+        .reference_count_mut()
+        .unwrap()
+        .set_omitting_one(NonZeroU32::new(target).unwrap())
+        .unwrap();
+
+    assert_eq!(region.reference_count().unwrap(), target);
+    let mut expected_records = vec![Message::new(MessageType::UNKNOWN, &[0xD5; 7])];
+    if target > 1 {
+        expected_records.push(Message::reference_count(target));
+    }
+    let mut expected = v2::message_records(&expected_records, flags(tracked));
+    expected.extend(core::iter::repeat_n(0xA5, gap));
+    assert_eq!(&region[..], expected);
 }
 
 fn records(count: u32) -> Vec<Message> {
