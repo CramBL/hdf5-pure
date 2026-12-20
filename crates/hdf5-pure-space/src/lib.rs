@@ -21,6 +21,7 @@ pub mod __private;
 mod admission;
 mod aggregator;
 mod allocation;
+mod deferred;
 mod extent;
 mod list;
 mod paged;
