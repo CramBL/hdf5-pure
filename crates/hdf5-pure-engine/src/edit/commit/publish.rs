@@ -26,7 +26,6 @@ use hdf5_pure_space::__private::{
 };
 
 pub(in crate::edit) use self::completion::PublishedTree;
-pub(in crate::edit) use self::storage::PublicationError;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
@@ -34,7 +33,6 @@ use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_metadata::__private::ObjectId;
 
-use super::plan::inventory::storage::{OriginalStorage, SpaceClaim};
 use super::{PublicationPurpose, PublicationState};
 use crate::edit::SyncPolicy;
 use crate::edit::analysis::ProtectedCounts;
@@ -51,7 +49,6 @@ use crate::free_space_manager::ManagerProjection;
 use crate::source::Source;
 
 mod completion;
-mod storage;
 
 /// Encoded superblock images accepted while verifying a nonpersistent PAGE publication.
 #[derive(Clone, Copy)]
@@ -137,77 +134,42 @@ impl WriteEngine {
                     .at_end(end)?
                     .with_ordered_counts(relocations)
             }
-            None => self
-                .publish_pending_tree_excluding(pending, relocations, None, |_| Ok(()))
-                .map_err(PublicationError::without_storage),
+            None => self.publish_pending_tree(pending, relocations, |_| Ok(())),
         }
     }
 
-    /// Publishes a pending tree with optional storage exclusions through completion.
-    ///
-    /// With `storage`, checks publication inputs
-    /// and passes the same exclusions through aggregate release, tail recycling, and root
-    /// reclamation. Checks final allocator ranges, adopted EOA, and physical file length before
-    /// calling `complete`. The caller establishes source qualification separately.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`PublicationError::Storage`] if an exclusion check fails. Returns
-    /// [`PublicationError::Write`] for address-conversion, publication, reference-update, or
-    /// root-reclamation errors. Returns the error from `complete` if completion fails.
-    pub(in crate::edit) fn publish_pending_tree_excluding<T>(
+    pub(in crate::edit) fn publish_pending_tree<T>(
         &mut self,
         pending: PendingRootFrees,
         relocations: BTreeMap<ObjectId, ObjectId>,
-        storage: Option<&OriginalStorage>,
-        complete: impl FnOnce(PublishedTree<'_>) -> Result<T, PublicationError>,
-    ) -> Result<T, PublicationError> {
-        let complete = |published: PublishedTree<'_>| {
-            if let Some(storage) = storage {
-                published.check_storage(storage)?;
-            }
-            complete(published)
-        };
+        complete: impl FnOnce(PublishedTree<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         let PendingRootFrees {
             root: new_root,
             batch,
         } = pending;
         let mut to_free = batch.into_stored(self.context.address_map())?;
-        if let Some(storage) = storage {
-            storage.exclude_publication(self, &to_free, TailPlacement::Anywhere)?;
-        }
         if self.persist.is_some() {
             let root_reclamation = self.plan_root_reclamation(new_root, &mut to_free)?;
-            self.commit_persisting_releasing_reserve_excluding(new_root, to_free, storage)?;
+            self.commit_persisting_releasing_reserve(new_root, to_free)?;
             if root_reclamation.is_some() {
                 self.proved_free_of_references = true;
             }
             self.repoint_stored_references(&relocations)?;
             if let Some(reclamation) = root_reclamation {
-                match storage {
-                    Some(storage) => {
-                        self.reclaim_root_metadata_excluding(reclamation, Some(storage))?
-                    }
-                    None => self.reclaim_root_metadata(reclamation)?,
-                }
+                self.reclaim_root_metadata(reclamation)?;
             }
             return complete(PublishedTree::new(self, new_root)?);
         }
 
         if self.fresh_page_boundary.is_some() {
-            if let Some(storage) = storage
-                && let Some(free_space::PageTransition::Pad { extent, .. }) =
-                    self.space.page_padding(self.end_of_allocation()?)?
-            {
-                storage.exclude_extent(self, extent, SpaceClaim::Metadata)?;
-            }
             self.pad_to_page()?;
-            self.publish_nonpersisting_excluding(new_root, None, storage)?;
+            self.publish_nonpersisting(new_root, None)?;
             return complete(PublishedTree::new(self, new_root)?);
         }
 
         if self.sync_policy == SyncPolicy::OnClose {
-            self.publish_nonpersisting_excluding(new_root, None, storage)?;
+            self.publish_nonpersisting(new_root, None)?;
             self.space.defer_freed_batch(to_free);
             self.repoint_stored_references(&relocations)?;
             return complete(PublishedTree::new(self, new_root)?);
@@ -223,7 +185,7 @@ impl WriteEngine {
                 trunc_to = Some(end);
             }
         }
-        let publication = self.publish_nonpersisting_excluding(new_root, trunc_to, storage);
+        let publication = self.publish_nonpersisting(new_root, trunc_to);
         if publication.is_err() && self.publication != PublicationState::Published {
             self.restore_free(snapshot);
         }
@@ -246,68 +208,26 @@ impl WriteEngine {
     pub(in crate::edit) fn commit_persisting_releasing_reserve(
         &mut self,
         new_root: PhysicalAddress,
-        to_free: ReturnedExtents,
-    ) -> Result<(), Error> {
-        self.commit_persisting_releasing_reserve_excluding(new_root, to_free, None)
-            .map_err(PublicationError::without_storage)
-    }
-
-    /// Publishes a persistent commit with optional exclusions through aggregate and tail release.
-    ///
-    /// With `storage`, checks publication inputs before surrendering aggregate capacity and
-    /// passes the same exclusions to each preserved, recycled, ordinary, or shrink publication.
-    /// Uses the sequence of [`Self::commit_persisting_releasing_reserve`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`PublicationError::Storage`] if an exclusion check fails. Returns
-    /// [`PublicationError::Write`] for aggregate planning, address-resolution, metadata,
-    /// publication, or truncation errors.
-    ///
-    /// # Panics
-    ///
-    /// Panics if persistence is disabled.
-    pub(in crate::edit) fn commit_persisting_releasing_reserve_excluding(
-        &mut self,
-        new_root: PhysicalAddress,
         mut to_free: ReturnedExtents,
-        storage: Option<&OriginalStorage>,
-    ) -> Result<(), PublicationError> {
-        if let Some(storage) = storage {
-            storage.exclude_publication(self, &to_free, TailPlacement::Anywhere)?;
-        }
+    ) -> Result<(), Error> {
         self.release_aggregates_for_tail(&mut to_free)?;
         if let Some(target) = self.recyclable_flat_tail() {
-            self.publish_persisting_excluding(
+            self.publish_persisting(
                 new_root,
                 ReturnedExtents::default(),
                 TailPlacement::Preserve,
                 PublicationPurpose::Commit,
-                storage,
             )?;
-            match storage {
-                Some(storage) => {
-                    self.recycle_flat_tail_excluding(new_root, to_free, target, Some(storage))?
-                }
-                None => self.recycle_flat_tail(new_root, to_free, target)?,
-            }
+            self.recycle_flat_tail(new_root, to_free, target)?;
         } else {
-            self.publish_persisting_excluding(
+            self.publish_persisting(
                 new_root,
                 to_free,
                 TailPlacement::Anywhere,
                 PublicationPurpose::Commit,
-                storage,
             )?;
         }
-        match storage {
-            Some(storage) => {
-                self.shrink_to_the_trailing_free_run_excluding(new_root, Some(storage))
-            }
-            None => self
-                .shrink_to_the_trailing_free_run(new_root)
-                .map_err(PublicationError::from),
-        }
+        self.shrink_to_the_trailing_free_run(new_root)
     }
 
     /// Relocates persistent manager blocks into earlier free space before truncating.
@@ -328,25 +248,6 @@ impl WriteEngine {
         &mut self,
         new_root: PhysicalAddress,
     ) -> Result<(), Error> {
-        self.shrink_to_the_trailing_free_run_excluding(new_root, None)
-            .map_err(PublicationError::without_storage)
-    }
-
-    /// Relocates a trailing manager allocation with optional original storage exclusions.
-    ///
-    /// Uses the eligibility and retention threshold of [`Self::shrink_to_the_trailing_free_run`].
-    /// With `storage`, passes the exclusions to the [`TailPlacement::ReuseOnly`] publication.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`PublicationError::Storage`] if an exclusion check fails. Returns
-    /// [`PublicationError::Write`] for address-resolution, metadata, publication, or truncation
-    /// errors.
-    pub(in crate::edit::commit) fn shrink_to_the_trailing_free_run_excluding(
-        &mut self,
-        new_root: PhysicalAddress,
-        storage: Option<&OriginalStorage>,
-    ) -> Result<(), PublicationError> {
         if self.sync_policy == SyncPolicy::OnClose {
             return Ok(());
         }
@@ -379,22 +280,11 @@ impl WriteEngine {
         {
             return Ok(());
         }
-        match storage {
-            Some(storage) => self.publish_persisting_excluding(
-                new_root,
-                ReturnedExtents::default(),
-                TailPlacement::ReuseOnly,
-                PublicationPurpose::Commit,
-                Some(storage),
-            ),
-            None => self
-                .commit_persisting(
-                    new_root,
-                    ReturnedExtents::default(),
-                    TailPlacement::ReuseOnly,
-                )
-                .map_err(PublicationError::from),
-        }
+        self.commit_persisting(
+            new_root,
+            ReturnedExtents::default(),
+            TailPlacement::ReuseOnly,
+        )
     }
 
     /// Verifies pending PAGE publication and clears its recovery state on success.
@@ -453,38 +343,13 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns the address-conversion, serialization, write, synchronization, or truncation error.
-    #[cfg(any(test, doc))]
     pub(in crate::edit) fn publish_nonpersisting(
         &mut self,
         new_root: PhysicalAddress,
         trunc_to: Option<PhysicalAddress>,
     ) -> Result<(), Error> {
-        self.publish_nonpersisting_excluding(new_root, trunc_to, None)
-            .map_err(PublicationError::without_storage)
-    }
-
-    /// Publishes a non-persistent root after checking optional original storage exclusions.
-    ///
-    /// With `storage`, checks allocator ranges and the proposed physical end before the content
-    /// barrier. Uses the publication and truncation order of [`Self::publish_nonpersisting`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`PublicationError::Storage`] if an allocator range overlaps protected storage
-    /// or the proposed end is below a protected range end, or if range resolution fails.
-    /// Returns [`PublicationError::Write`] for errors from [`Self::publish_nonpersisting`].
-    pub(in crate::edit::commit) fn publish_nonpersisting_excluding(
-        &mut self,
-        new_root: PhysicalAddress,
-        trunc_to: Option<PhysicalAddress>,
-        storage: Option<&OriginalStorage>,
-    ) -> Result<(), PublicationError> {
         let base = self.context.address_map();
         let new_eof = trunc_to.unwrap_or_else(|| PhysicalAddress::new(self.image.len()));
-        if let Some(storage) = storage {
-            storage.exclude_space(self)?;
-            storage.check_end(new_eof)?;
-        }
         self.barrier()?;
         if matches!(
             self.context.superblock().version(),
@@ -642,53 +507,9 @@ impl WriteEngine {
         placement: TailPlacement,
         purpose: PublicationPurpose,
     ) -> Result<(), Error> {
-        self.publish_persisting_excluding(new_root, to_free, placement, purpose, None)
-            .map_err(PublicationError::without_storage)
-    }
-
-    /// Publishes persistent managers after checking optional original storage exclusions.
-    ///
-    /// With `storage`, checks allocator ranges, pending frees, old managers, and any recycled
-    /// tail target before planning. Checks the complete metadata reservation and proposed end
-    /// before writing the metadata. The caller restores its allocation snapshot after failure
-    /// before publication. For PAGE sessions, calls [`Self::commit_persisting_paged_excluding`].
-    ///
-    /// With [`None`], uses the publication policy of [`Self::publish_persisting`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`PublicationError::Storage`] for a storage overlap, an end below protected
-    /// storage, or a range-resolution error. Returns [`PublicationError::Write`] for errors
-    /// from [`Self::publish_persisting`].
-    ///
-    /// # Panics
-    ///
-    /// Panics if persistence is disabled.
-    pub(in crate::edit) fn publish_persisting_excluding(
-        &mut self,
-        new_root: PhysicalAddress,
-        to_free: ReturnedExtents,
-        placement: TailPlacement,
-        purpose: PublicationPurpose,
-        storage: Option<&OriginalStorage>,
-    ) -> Result<(), PublicationError> {
         // PAGE uses separate managers for each page type.
         if self.space.is_paged() {
-            return match storage {
-                Some(storage) => self.commit_persisting_paged_excluding(
-                    new_root,
-                    to_free,
-                    placement,
-                    purpose,
-                    Some(storage),
-                ),
-                None => self
-                    .commit_persisting_paged(new_root, to_free, placement, purpose)
-                    .map_err(PublicationError::from),
-            };
-        }
-        if let Some(storage) = storage {
-            storage.exclude_publication(self, &to_free, placement)?;
+            return self.commit_persisting_paged(new_root, to_free, placement, purpose);
         }
         let widths = self.context.widths();
         let offset_width = widths.offsets;
@@ -803,14 +624,12 @@ impl WriteEngine {
                 return Err(Error::Format(FormatError::Internal(format!(
                     "flat free-space plan produced a {:?} manager",
                     block.kind()
-                )))
-                .into());
+                ))));
             }
             _ => {
                 return Err(Error::Format(FormatError::Internal(
                     "flat free-space plan produced more than one manager".into(),
-                ))
-                .into());
+                )));
             }
         };
 
@@ -858,10 +677,6 @@ impl WriteEngine {
                 length: tail_len,
             },
         ))?;
-        if let Some(storage) = storage {
-            storage.exclude_extent(self, region, SpaceClaim::Metadata)?;
-            storage.check_end(final_eof)?;
-        }
         let new_old_blocks = vec![region];
 
         let manager = plan.encode(region.end())?.next().transpose()?;
@@ -1074,42 +889,6 @@ impl WriteEngine {
         placement: TailPlacement,
         purpose: PublicationPurpose,
     ) -> Result<(), Error> {
-        self.commit_persisting_paged_excluding(new_root, to_free, placement, purpose, None)
-            .map_err(PublicationError::without_storage)
-    }
-
-    /// Publishes persistent PAGE managers with optional original storage exclusions.
-    ///
-    /// With `storage`, checks publication inputs and existing-page padding before padding the
-    /// file. Checks the complete planned metadata reservation, appended page suffix, and proposed
-    /// end before consuming the reservation or writing its content. Uses the publication and
-    /// adoption order of [`Self::commit_persisting_paged`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`PublicationError::Storage`] for a storage overlap, an end below protected
-    /// storage, or a range-resolution error. Returns [`PublicationError::Write`] for errors
-    /// from [`Self::commit_persisting_paged`].
-    ///
-    /// # Panics
-    ///
-    /// Panics if persistence is disabled.
-    pub(in crate::edit::commit) fn commit_persisting_paged_excluding(
-        &mut self,
-        new_root: PhysicalAddress,
-        to_free: ReturnedExtents,
-        placement: TailPlacement,
-        purpose: PublicationPurpose,
-        storage: Option<&OriginalStorage>,
-    ) -> Result<(), PublicationError> {
-        if let Some(storage) = storage {
-            storage.exclude_publication(self, &to_free, placement)?;
-            if let Some(free_space::PageTransition::Pad { extent, .. }) =
-                self.space.page_padding(self.end_of_allocation()?)?
-            {
-                storage.exclude_extent(self, extent, SpaceClaim::Metadata)?;
-            }
-        }
         let widths = self.context.widths();
         let offset_width = widths.offsets;
         let (strategy, threshold, page_size, old_blocks) = {
@@ -1218,13 +997,6 @@ impl WriteEngine {
         let physical_region =
             FileRange::new(base.to_physical(region.start())?, region.len().get())?;
         let final_eof = base.to_physical(final_eoa)?;
-        if let Some(storage) = storage {
-            storage.exclude_extent(self, region, SpaceClaim::Metadata)?;
-            if !reused && let Some(padding) = FreeExtent::between(region.end(), final_eoa) {
-                storage.exclude_extent(self, padding, SpaceClaim::Metadata)?;
-            }
-            storage.check_end(final_eof)?;
-        }
 
         if reused {
             let reserved = self

@@ -12,7 +12,6 @@ use super::SourceCountState;
 use super::SourceRemovalPlan;
 use super::added::AddedCountError;
 use crate::edit::WriteEngine;
-use crate::edit::allocation::AllocationSession;
 use crate::edit::analysis::counts::CountEvidenceError;
 use crate::edit::analysis::counts::added_users::{AddedCopyUsers, CopyUsersError};
 use crate::edit::analysis::counts::balance::{CountArithmeticError, CountBalance};
@@ -72,14 +71,6 @@ impl<'source> AnalysisPhase<'source> {
             engine.superblock().root_group_address(),
         )
         .map_err(|error| NetCountError::Association(CopyUsersError::Address(error)))?;
-        if let Some(actual) = self.root
-            && actual != root
-        {
-            return Err(NetCountError::Association(CopyUsersError::Root {
-                expected: root,
-                actual,
-            }));
-        }
         if has_deletions && self.topology().is_none() {
             return Ok(None);
         }
@@ -169,11 +160,6 @@ impl<'phase, 'source> NetCountPlan<'phase, 'source> {
         self.source.as_ref()
     }
 
-    /// Borrows the compatible removal view, or returns `None` for empty deletion input.
-    pub(in crate::edit) fn removals(&self) -> Option<&SourceRemovalPlan<'phase, 'source>> {
-        self.removals.as_ref()
-    }
-
     /// Borrows each represented target's original facts and final declared count once.
     ///
     /// Yields removal targets in topology index order, then other referenced targets in physical
@@ -221,25 +207,16 @@ impl<'phase, 'source> NetCountPlan<'phase, 'source> {
     /// plan requires no source reads or heap allocation.
     pub(in crate::edit) fn collect_storage(&self) -> CountStorage {
         let Self {
-            engine,
+            engine: _,
             source: _,
             removals,
-            referenced,
+            referenced: _,
         } = self;
         let mut allocations = Vec::new();
         if let Some(removals) = removals {
             removals.collect_storage(&mut allocations);
         }
-        let reference_roots = removals
-            .iter()
-            .flat_map(|removals| removals.retained_objects())
-            .chain(referenced.keys().copied())
-            .collect();
-        CountStorage {
-            session: engine.context.allocations.session(),
-            allocations,
-            reference_roots,
-        }
+        CountStorage { allocations }
     }
 }
 
@@ -293,42 +270,15 @@ impl From<FormatError> for NetCountError {
 /// Allocation boundaries and free classes are preserved. Source freshness, reference completeness, admission, and
 /// publication permissions require separate evidence.
 pub(in crate::edit) struct CountStorage {
-    session: AllocationSession,
     allocations: Vec<(FileRange, FreeClass)>,
-    reference_roots: Vec<ObjectId>,
 }
 
 impl CountStorage {
-    /// Separates original allocations and retained reference roots without reanalysis.
-    pub(in crate::edit) fn into_parts(self) -> (Vec<(FileRange, FreeClass)>, Vec<ObjectId>) {
-        let Self {
-            session: _,
-            allocations,
-            reference_roots,
-        } = self;
-        (allocations, reference_roots)
+    pub(in crate::edit) fn into_allocations(self) -> Vec<(FileRange, FreeClass)> {
+        self.allocations
     }
 
-    /// Returns whether the recorded allocation session matches `engine`, even for empty input.
-    ///
-    /// Session equality is independent of source freshness.
-    pub(in crate::edit) fn same_session(&self, engine: &WriteEngine) -> bool {
-        self.session.same(&engine.context.allocations.session())
-    }
-
-    /// Borrows complete physical allocations in object propagation and collector order.
-    ///
-    /// The allocation set can be incomplete when ownership of other storage is unproven. Original
-    /// boundaries and free classes are preserved without sorting or coalescing.
     pub(in crate::edit) fn allocations(&self) -> &[(FileRange, FreeClass)] {
         &self.allocations
-    }
-
-    /// Borrows each retained object once for reference analysis.
-    ///
-    /// Touched removal-view objects are in topology index order, followed by other reference
-    /// targets in physical object-header address order. Includes targets outside the topology.
-    pub(in crate::edit) fn reference_roots(&self) -> &[ObjectId] {
-        &self.reference_roots
     }
 }

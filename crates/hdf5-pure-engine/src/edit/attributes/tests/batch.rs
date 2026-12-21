@@ -56,9 +56,7 @@ fn a_compact_edit_keeps_unchanged_record_tails_and_replans_the_changed_record() 
         )
         .unwrap();
 
-    let result = batch
-        .into_compact(super::super::AttributePredecessors::default())
-        .unwrap();
+    let result = batch.into_compact().unwrap();
 
     assert_eq!(
         &*result.region,
@@ -126,9 +124,7 @@ fn compact_edits_preserve_the_attribute_info_record_metadata(#[case] width: Widt
         )
         .unwrap();
 
-    let result = batch
-        .into_compact(super::super::AttributePredecessors::default())
-        .unwrap();
+    let result = batch.into_compact().unwrap();
 
     let expected_info =
         AttributeInfo::new(width, Some(5), None, None, CreationOrderIndex::Undefined).build();
@@ -219,9 +215,7 @@ fn compact_batches_assign_creation_indices_in_operation_order(#[case] variable: 
     for (index, operation) in operations.iter().enumerate() {
         batch.apply(operation, index).unwrap();
     }
-    let result = batch
-        .into_compact(super::super::AttributePredecessors::default())
-        .unwrap();
+    let result = batch.into_compact().unwrap();
     let super::super::EditedAttrs::RebuildCompact(compact) = result.attrs else {
         panic!("expected compact storage");
     };
@@ -338,9 +332,7 @@ fn compact_batch_checks_creation_exhaustion_only_for_new_names(#[case] new_name:
         );
     } else {
         batch.apply(&operation, 0).unwrap();
-        let result = batch
-            .into_compact(super::super::AttributePredecessors::default())
-            .unwrap();
+        let result = batch.into_compact().unwrap();
         let super::super::EditedAttrs::RebuildCompact(compact) = result.attrs else {
             panic!("expected compact storage");
         };

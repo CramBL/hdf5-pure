@@ -322,69 +322,8 @@ pub(super) struct AttrEdits {
     pub(super) region: OhRegion,
     /// Attribute storage awaiting placement.
     pub(super) attrs: EditedAttrs,
-    /// Parsed original reference-bearing attributes replaced or removed by the edit.
-    pub(super) predecessors: AttributePredecessors,
     /// Whether the edit replaces dense storage named by the pre-commit header.
     pub(super) replaces_dense_storage: bool,
-}
-
-/// Parsed original attributes replaced or removed by an edit.
-///
-/// Only attributes whose datatypes can hold file addresses are retained. Each original value
-/// is retained once across repeated operations on its name. Allocation ownership and reference
-/// absence require separate proofs.
-#[derive(Default)]
-pub(super) struct AttributePredecessors {
-    attributes: Vec<AttributeMessage>,
-}
-
-impl AttributePredecessors {
-    /// Collects original compact attributes for the names in `ops`.
-    ///
-    /// Skips shared records and attributes that cannot be parsed. Retains the parsed prefix
-    /// if record traversal fails.
-    fn compact(src: &(impl OriginalSource + ?Sized), region: &OhRegion, ops: &[&AttrOp]) -> Self {
-        let resolver = SourceResolver::new(src.physical_view(), AccessMode::ReadWrite, None);
-        let names: BTreeSet<&str> = ops
-            .iter()
-            .map(|op| match op {
-                AttrOp::Set { name, .. } | AttrOp::Remove { name } => name.as_str(),
-            })
-            .collect();
-        let mut predecessors = Self::default();
-        let mut position = 0;
-        while let Ok(Some(record)) = region.next_record(position) {
-            if record.msg_type() == MessageType::ATTRIBUTE
-                && !record.flags().is_shared()
-                && let Ok(name) = AttributeMessage::parse_name(record.body())
-                && names.contains(name.value().as_str())
-                && let Ok(attribute) = hdf5_pure_metadata::__private::attribute::decode_attribute(
-                    record.body_with_origin(),
-                    AttributeContext::new(region.widths(), &resolver),
-                )
-            {
-                predecessors.push(attribute);
-            }
-            position = record.body_range().end;
-        }
-        predecessors
-    }
-
-    /// Retains `attribute` if its datatype can hold a file address.
-    fn push(&mut self, attribute: AttributeMessage) {
-        if hdf5_pure_format::__private::datatype_holds_file_address(&attribute.datatype) {
-            self.attributes.push(attribute);
-        }
-    }
-}
-
-impl IntoIterator for AttributePredecessors {
-    type Item = AttributeMessage;
-    type IntoIter = alloc::vec::IntoIter<AttributeMessage>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.attributes.into_iter()
-    }
 }
 
 /// Attribute storage prepared for commit application.
@@ -521,8 +460,6 @@ pub(super) struct DenseAttrEdit {
 /// Applies operations in staged order and reports the first operation error. Compact edits
 /// preserve records of attributes whose names are absent from `ops`. New variable-length
 /// values are placed during commit application.
-/// Retains parsed original reference-bearing values in [`AttrEdits::predecessors`] for
-/// collection analysis.
 ///
 /// Uses [`AttributePolicy`] for count transitions and defaults. For a compact set, selects
 /// dense storage when its count increases above the maximum, the maximum is zero, or a surviving
@@ -586,7 +523,7 @@ pub(super) fn plan_attr_ops_with_target(
             }
             p = end;
         }
-        return plan_v1_compact_batch(src, region, ops, target);
+        return plan_v1_compact_batch(region, ops, target);
     }
     let policy = AttributePolicy::from_prefix(region.props().attribute_phase_change)?;
     let dense_now = region_uses_dense_attrs(region)?;
@@ -607,13 +544,7 @@ pub(super) fn plan_attr_ops_with_target(
     let (mut set, mut next_index) = read_attr_slots(src, region)?;
     let previous_count = set.len();
     let tracked = region.layout().tracks_creation_order();
-    let mut predecessors = AttributePredecessors::default();
-    let mut touched = BTreeSet::new();
     for op in ops {
-        let name = match op {
-            AttrOp::Set { name, .. } | AttrOp::Remove { name } => name,
-        };
-        let first_edit = touched.insert(name.as_str());
         match op {
             AttrOp::Set { name, value } => {
                 let PreparedAttributeValue {
@@ -627,10 +558,7 @@ pub(super) fn plan_attr_ops_with_target(
                 match set.get_mut(name) {
                     // Preserve the existing creation index on replacement.
                     Some(slot) => {
-                        let original = core::mem::replace(&mut slot.attribute, attribute);
-                        if first_edit {
-                            predecessors.push(original.into_message());
-                        }
+                        slot.attribute = attribute;
                     }
                     None => {
                         let creation_index = tracked.then_some(next_index);
@@ -648,11 +576,7 @@ pub(super) fn plan_attr_ops_with_target(
                 }
             }
             AttrOp::Remove { name } => {
-                if let Some(original) = set.remove(name) {
-                    if first_edit {
-                        predecessors.push(original.attribute.into_message());
-                    }
-                } else {
+                if set.remove(name).is_none() {
                     return Err(Error::EditUnsupported("attribute to remove was not found"));
                 }
             }
@@ -663,7 +587,6 @@ pub(super) fn plan_attr_ops_with_target(
         return Ok(AttrEdits {
             region: strip_attr_messages(region)?,
             attrs: EditedAttrs::default(),
-            predecessors,
             replaces_dense_storage: dense_now,
         });
     }
@@ -672,9 +595,9 @@ pub(super) fn plan_attr_ops_with_target(
             .values()
             .all(|slot| slot.attribute.encoded_size() <= OBJECT_HEADER_MESSAGE_MAX)
     {
-        return prepare_compact_attrs(region, set, next_index, dense_now, predecessors);
+        return prepare_compact_attrs(region, set, next_index, dense_now);
     }
-    prepare_dense_attrs(region, set, next_index, dense_now, predecessors)
+    prepare_dense_attrs(region, set, next_index, dense_now)
 }
 
 /// A checked attribute value with any heap collections awaiting placement.
@@ -730,7 +653,6 @@ fn prepare_dense_attrs(
     set: BTreeMap<String, AttributeSlot>,
     next_index: u16,
     replaces_dense_storage: bool,
-    predecessors: AttributePredecessors,
 ) -> Result<AttrEdits, Error> {
     let tracked = original.layout().tracks_creation_order();
     let region = strip_attr_messages(original)?;
@@ -771,13 +693,11 @@ fn prepare_dense_attrs(
     Ok(AttrEdits {
         region,
         attrs: EditedAttrs::Dense(DenseAttrEdit { set, vl }),
-        predecessors,
         replaces_dense_storage,
     })
 }
 
 fn plan_v1_compact_batch(
-    src: &(impl OriginalSource + ?Sized),
     original: &OhRegion,
     ops: &[&AttrOp],
     target: Option<WritableTarget>,
@@ -786,7 +706,6 @@ fn plan_v1_compact_batch(
         return Ok(AttrEdits {
             region: original.clone(),
             attrs: EditedAttrs::default(),
-            predecessors: AttributePredecessors::default(),
             replaces_dense_storage: false,
         });
     }
@@ -800,8 +719,7 @@ fn plan_v1_compact_batch(
             "attribute is too large to encode in a version 1 object header",
         ));
     }
-    let predecessors = AttributePredecessors::compact(src, original, ops);
-    batch.into_compact(predecessors)
+    batch.into_compact()
 }
 
 /// Applies ordered edits before selecting storage and reconstructing compact records.
@@ -823,7 +741,6 @@ fn plan_compact_batch(
             return Ok(AttrEdits {
                 region: original.clone(),
                 attrs: EditedAttrs::default(),
-                predecessors: AttributePredecessors::default(),
                 replaces_dense_storage: false,
             });
         }
@@ -834,14 +751,13 @@ fn plan_compact_batch(
     for (order, op) in ops.iter().enumerate() {
         batch.apply(op, order)?;
     }
-    let predecessors = AttributePredecessors::compact(src, original, ops);
     if !batch.oversized
         && policy.select(AttributeStorage::Compact, previous_count, batch.count, true)
             == AttributeStorage::Compact
     {
-        return batch.into_compact(predecessors);
+        return batch.into_compact();
     }
-    batch.into_replacement(src, policy, previous_count, predecessors)
+    batch.into_replacement(src, policy, previous_count)
 }
 
 /// Original record ranges and the latest staged value of each attribute name.
@@ -1043,7 +959,7 @@ impl<'a> CompactBatch<'a> {
     /// # Errors
     ///
     /// Propagates Attribute Info record-splicing errors.
-    fn into_compact(self, predecessors: AttributePredecessors) -> Result<AttrEdits, Error> {
+    fn into_compact(self) -> Result<AttrEdits, Error> {
         let Self {
             target: _,
             original,
@@ -1130,7 +1046,6 @@ impl<'a> CompactBatch<'a> {
         Ok(AttrEdits {
             region,
             attrs: EditedAttrs::RebuildCompact(CompactAttrEdit { records, fixups }),
-            predecessors,
             replaces_dense_storage: false,
         })
     }
@@ -1146,7 +1061,6 @@ impl<'a> CompactBatch<'a> {
         src: &(impl OriginalSource + ?Sized),
         policy: AttributePolicy,
         previous_count: usize,
-        predecessors: AttributePredecessors,
     ) -> Result<AttrEdits, Error> {
         let (mut stored, original_next) = read_attr_slots(src, self.original)?;
         let mut slots: Vec<_> = self.slots.into_iter().map(Some).collect();
@@ -1177,7 +1091,6 @@ impl<'a> CompactBatch<'a> {
             return Ok(AttrEdits {
                 region: strip_attr_messages(self.original)?,
                 attrs: EditedAttrs::default(),
-                predecessors,
                 replaces_dense_storage: false,
             });
         }
@@ -1188,7 +1101,7 @@ impl<'a> CompactBatch<'a> {
                 .values()
                 .all(|slot| slot.attribute.encoded_size() <= OBJECT_HEADER_MESSAGE_MAX)
         {
-            return prepare_compact_attrs(self.original, set, next, false, predecessors);
+            return prepare_compact_attrs(self.original, set, next, false);
         }
         for slot in set.values() {
             if crate::reference_patch::attribute_references_are_repointable(
@@ -1199,7 +1112,7 @@ impl<'a> CompactBatch<'a> {
                 ));
             }
         }
-        prepare_dense_attrs(self.original, set, next, false, predecessors)
+        prepare_dense_attrs(self.original, set, next, false)
     }
 }
 
@@ -1448,7 +1361,6 @@ fn prepare_compact_attrs(
     slots: BTreeMap<String, AttributeSlot>,
     next: u16,
     replaces_dense_storage: bool,
-    predecessors: AttributePredecessors,
 ) -> Result<AttrEdits, Error> {
     let layout = original.layout();
     let mut records = Vec::new();
@@ -1512,7 +1424,6 @@ fn prepare_compact_attrs(
     Ok(AttrEdits {
         region,
         attrs: EditedAttrs::RebuildCompact(CompactAttrEdit { records, fixups }),
-        predecessors,
         replaces_dense_storage,
     })
 }

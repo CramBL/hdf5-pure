@@ -3,7 +3,6 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicU64;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
@@ -340,38 +339,6 @@ pub(super) fn open_engine(path: &Path) -> WriteEngine {
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap()
-}
-
-/// Opens an engine without metadata caching and counts image reads.
-pub(in crate::edit) fn open_counted_engine(path: &Path) -> (WriteEngine, Arc<AtomicU64>) {
-    open_counted_engine_with_bytes(path, Arc::default())
-}
-
-/// Opens a fixture with read-byte accounting and requests [`FileLocking::Enabled`].
-///
-/// Adds requested image-read lengths to `bytes`, including failed requests. Returns the engine
-/// and its shared read-call counter. Disables metadata caching and counts reads during opening.
-///
-/// # Panics
-///
-/// Panics if the fixture cannot be opened for editing.
-pub(in crate::edit) fn open_counted_engine_with_bytes(
-    path: &Path,
-    bytes: Arc<AtomicU64>,
-) -> (WriteEngine, Arc<AtomicU64>) {
-    let calls = Arc::new(AtomicU64::new(0));
-    let engine = WriteEngine::open_imaged(path, FileLocking::Enabled, |handle, len| {
-        Ok(Box::new(
-            CountingImage::new(
-                WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled()),
-                bytes,
-                Arc::default(),
-            )
-            .with_read_calls(Arc::clone(&calls)),
-        ))
-    })
-    .unwrap();
-    (engine, calls)
 }
 
 /// Opens a fixture without metadata caching and records requested image-read ranges.

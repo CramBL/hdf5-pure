@@ -30,8 +30,6 @@ use super::ProtectedCounts;
 use crate::edit::WriteEngine;
 use crate::edit::analysis::counts::CountObservation;
 use crate::edit::commit::JournalScope;
-use crate::edit::commit::OriginalStorage;
-use crate::edit::commit::PublicationError;
 use crate::edit::commit::PublishedTree;
 use crate::edit::retirement::PendingRootFrees;
 use crate::error::Error;
@@ -135,39 +133,14 @@ impl CountPublicationBounds<'_> {
         self,
         relocations: BTreeMap<ObjectId, ObjectId>,
     ) -> Result<(), Error> {
-        let mut storage = OriginalStorage::from_counts(&self.phase.counts);
-        self.with_ordered_counts_excluding(relocations, &mut storage, |_| Ok(()))
-            .map_err(|error| match error {
-                PublicationError::Write(error) => error,
-                PublicationError::Storage(_) => allocation_conflict(),
-            })
-    }
-
-    /// Publishes between count increases and decreases with combined storage exclusions and rollback.
-    ///
-    /// # Errors
-    ///
-    /// Returns source-association, count-preparation, exclusion, publication or completion errors.
-    pub(in crate::edit) fn with_ordered_counts_excluding<T>(
-        self,
-        relocations: BTreeMap<ObjectId, ObjectId>,
-        storage: &mut OriginalStorage,
-        complete: impl FnOnce(PublishedTree<'_>) -> Result<T, Error>,
-    ) -> Result<T, PublicationError> {
         let Self { phase } = self;
         let CountPublicationPhase {
             engine,
             counts,
             retirement,
         } = phase;
-        storage.include_counts(engine, &counts)?;
         if counts.updates().is_empty() {
-            return engine.publish_pending_tree_excluding(
-                retirement,
-                relocations,
-                Some(storage),
-                |published| complete(published).map_err(Into::into),
-            );
+            return engine.publish_pending_tree(retirement, relocations, |_| Ok(()));
         }
         let increases = counts.current_updates(engine, Ordering::Greater)?;
         for update in &increases {
@@ -176,8 +149,7 @@ impl CountPublicationBounds<'_> {
             }
         }
         let root = retirement.root;
-        engine.publish_pending_tree_excluding(retirement, relocations, Some(storage), |published| {
-            let requested = published.requested_root();
+        engine.publish_pending_tree(retirement, relocations, |published| {
             let scope = CountWriteScope::after_publication(published, root, &counts)?;
             let decreases = scope.counts.current_updates(scope.engine, Ordering::Less)?;
             let result = JournalScope::run(scope.engine, |journal| {
@@ -191,8 +163,7 @@ impl CountPublicationBounds<'_> {
             if matches!(&result, Err(Error::CommitPartiallyApplied { .. })) {
                 scope.engine.make_allocation_uncertain();
             }
-            result?;
-            complete(PublishedTree::new(scope.engine, requested)?).map_err(Into::into)
+            result
         })
     }
 }

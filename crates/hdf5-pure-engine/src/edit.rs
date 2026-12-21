@@ -230,10 +230,11 @@
 //! group version 2 B-tree indexes are reclaimed when their owning storage becomes dead. The editor
 //! also reclaims their fractal heaps where complete ownership is proven, including managed-space
 //! manager headers, complete allocated section lists, and filtered huge-object allocations.
-//! Logical sections within the heap are excluded from file-space reclamation. The editor reclaims
-//! a global heap collection that only
-//! the objects a delete removes refer to, and keeps every collection when it cannot read each
-//! object that can refer to one. Storage whose allocations cannot be enumerated exhaustively, such
+//! Logical sections within the heap are excluded from file-space reclamation. Unless a copy or
+//! raw-bytes address write cleared session heap tracking, the editor reclaims session-local global
+//! heap collections superseded by dataset overwrites and, on fixed-header commits, collections
+//! placed for deleted or replaced datasets once their last hard link is removed. Pre-session
+//! collections remain allocated. Storage whose allocations cannot be enumerated exhaustively, such
 //! as a managed heap block with an active filter this crate does not decode, is
 //! left as dead bytes. This avoids freeing a region that may still be in use. Under-reclaiming only
 //! wastes space. Over-reclaiming could corrupt the file.

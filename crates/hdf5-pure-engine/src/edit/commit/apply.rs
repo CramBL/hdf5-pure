@@ -11,14 +11,12 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_space::__private::{FreeClass, PageType};
 
-use super::plan::inventory::dispositions::ReconstructionDispositions;
 use super::plan::{
     self, ChildLink, CommitPlan, CopyDestination, GroupHeaders, InPlaceWrite, Node,
     OverwritePayloads, PreparedCommit, PreparedGroup, PreparedReference, PreparedTree,
     PreparedTreeCounts, ReferenceTarget, RelocatedDataset, ReplacedHeader,
 };
 use super::publish::AppliedTree;
-use crate::edit::analysis::AnalysisPhase;
 use crate::edit::analysis::PlannedDeletion;
 use crate::edit::dataset::{FlatDataset, MovingWrite};
 use crate::edit::group;
@@ -87,30 +85,6 @@ impl WriteEngine {
         tree: PreparedTree,
         staged: StagedApply,
     ) -> Result<AppliedTree, Error> {
-        self.apply_tree_recording(overwrites, tree, staged, None, None)
-    }
-
-    /// Places prepared objects and optionally records group and relocated-dataset placements.
-    ///
-    /// Records each event after successful placement. The caller reconciles the events against
-    /// the returned tree after all placements and value writes succeed.
-    ///
-    /// Consumes captured reclamation spans when supplied. The caller passes spans collected
-    /// from this tree's original inputs. Otherwise, collects them before placement.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`Self::apply_tree`], including [`FormatError::Internal`] if a
-    /// superseded group has no successful placement.
-    pub(super) fn apply_tree_recording(
-        &mut self,
-        overwrites: &mut OverwritePayloads,
-        tree: PreparedTree,
-        staged: StagedApply,
-        mut dispositions: Option<&mut ReconstructionDispositions>,
-        reclamation: Option<Vec<(FileRange, FreeClass)>>,
-    ) -> Result<AppliedTree, Error> {
-        let inherited_heaps = reclamation.as_ref().map(|_| self.superseded_heaps.len());
         let PreparedTree {
             counts,
             mut groups,
@@ -118,7 +92,6 @@ impl WriteEngine {
             cross_copies,
             inplace_writes,
             deleted_free,
-            collection_candidates,
             mut references,
         } = tree;
         let GroupHeaders {
@@ -152,10 +125,7 @@ impl WriteEngine {
                 .copies
                 .push((leaf, tree));
         }
-        let mut to_free = match reclamation {
-            Some(reclamation) => reclamation,
-            None => self.prepare_reclamation(&groups, deleted_free)?,
-        };
+        let mut to_free = self.prepare_reclamation(&groups, deleted_free)?;
         let mut tail_allocations = Vec::new();
         let base = self.context.address_map();
         let mut path_addr: BTreeMap<ObjectPathBuf, ObjectId> = BTreeMap::new();
@@ -164,7 +134,7 @@ impl WriteEngine {
             let PreparedGroup {
                 mut region,
                 dense_links,
-                replaces,
+                replaces: _,
                 deletes,
                 copies,
                 writes,
@@ -244,7 +214,7 @@ impl WriteEngine {
             );
 
             for RelocatedDataset {
-                link,
+                link: _,
                 source,
                 mut write,
             } in writes
@@ -262,9 +232,6 @@ impl WriteEngine {
                 let new_header = self.write_moving(overwrites, write)?;
                 tail_allocations.extend(tail_allocation);
                 patches.patch_next(base.to_stored(new_header.header_address())?)?;
-                if let Some(dispositions) = dispositions.as_mut() {
-                    dispositions.record(&key.join(&link), Some(old_header), new_header);
-                }
                 relocations.insert(old_header, new_header);
             }
 
@@ -288,9 +255,6 @@ impl WriteEngine {
 
             let oh = object_header::build_v2_object_header(&region)?;
             let addr = self.place_object_header(&oh)?;
-            if let Some(dispositions) = dispositions.as_mut() {
-                dispositions.record(key, replaces.as_ref().map(ReplacedHeader::object), addr);
-            }
             path_addr.insert(key.clone(), addr);
         }
 
@@ -303,31 +267,10 @@ impl WriteEngine {
             relocations.insert(old, new);
         }
         let new_root = path_addr[&ObjectPathBuf::root()];
-        let (counts, retained_roots) = match counts {
-            Some(PreparedTreeCounts::Complete {
-                protected,
-                retained_roots,
-                ..
-            }) => (Some(protected), retained_roots),
-            Some(PreparedTreeCounts::Captured(protected)) => (Some(protected), Vec::new()),
-            Some(PreparedTreeCounts::Unavailable) | None => (None, Vec::new()),
+        let counts = match counts {
+            Some(PreparedTreeCounts::Complete(protected)) => Some(protected),
+            Some(PreparedTreeCounts::Unavailable) | None => None,
         };
-        let mut prospective = AnalysisPhase::prospective(self, new_root.header_address());
-        to_free.extend(if retained_roots.is_empty() {
-            prospective.unreferenced_collection_spans(collection_candidates)
-        } else {
-            prospective.unreferenced_collection_spans_with_roots(
-                collection_candidates,
-                retained_roots
-                    .into_iter()
-                    .map(|object| relocations.get(&object).copied().unwrap_or(object)),
-            )
-        });
-        if let Some(inherited) = inherited_heaps {
-            // Captured parent decisions own retirement of heaps superseded by this application.
-            // Preserve requests inherited from earlier operations in the session.
-            self.superseded_heaps.truncate(inherited);
-        }
         to_free.extend(
             self.superseded_heaps
                 .drain(..)

@@ -26,7 +26,6 @@ use crate::{File, FileLocking, PersistedFreeSpacePolicy};
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 mod allocation;
 mod batch;
-mod predecessors;
 
 #[rstest]
 #[case::zero_maximum(0, 1)]
@@ -201,13 +200,7 @@ fn compact_rebuild_rejects_invalid_creation_metadata(
             )
         })
         .collect();
-    let Err(error) = super::prepare_compact_attrs(
-        &region,
-        slots,
-        next,
-        true,
-        super::AttributePredecessors::default(),
-    ) else {
+    let Err(error) = super::prepare_compact_attrs(&region, slots, next, true) else {
         panic!("invalid creation metadata was accepted");
     };
     let Error::Format(actual) = error else {

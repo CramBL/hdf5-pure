@@ -1,7 +1,6 @@
 //! Collects the storage a commit frees, with the [`FreeClass`] of each span.
 //!
-//! A commit frees an object's storage when it deletes the object's last hard link, a global heap
-//! collection when the objects it deletes are the only ones that refer to the collection, and the
+//! A commit frees an object's storage when it deletes the object's last hard link and the
 //! storage of a dense attribute set or a chunk index when it replaces one. The walk returns a span
 //! only once it accounts for every allocation of the structure the span belongs to, and leaves a
 //! structure it cannot account for in full allocated.
@@ -50,8 +49,6 @@ use hdf5_pure_space::__private::PageClassEvidence;
 use hdf5_pure_space::__private::PageType;
 
 use super::GlobalHeapLiveness;
-#[cfg(doc)]
-use super::analysis::AnalysisPhase;
 use super::analysis::CompleteTopology;
 use super::copy::ObjModel;
 use super::group;
@@ -522,8 +519,7 @@ impl WriteEngine {
     /// publication conditions.
     ///
     /// Uses [`Self::collect_object_storage`] for each eligible object's physical allocations and
-    /// free classes. The caller screens shared global heap collections separately through
-    /// [`AnalysisPhase::unreferenced_collection_spans`].
+    /// free classes.
     pub(super) fn collect_free_spans(
         &self,
         addr: ObjectId,
@@ -1908,37 +1904,12 @@ fn physical_ranges_disjoint_in_bounds(ranges: &mut [FileRange], length: u64) -> 
     ranges.windows(2).all(|pair| pair[0].precedes(pair[1]))
 }
 
-/// Returns the PAGE free-space class of a global heap collection of `len` bytes at the stored
-/// address `stored` that a delete frees.
-///
-/// A collection is raw data. On a paged file, a collection with a byte in page 0 or of a page or
-/// more is [dead](FreeClass::Dead).
-///
-/// `H5HG_remove` (`H5HG.c`, libhdf5 2.2.0) frees a collection whole once its last object is
-/// removed, as `H5FD_MEM_GHEAP` space, which the `H5FD_FLMAP_DICHOTOMY` free-list map
-/// (`H5FDdevelop.h`) files with raw data. On a paged file, `H5MF_xfree` (`H5MF.c`, libhdf5 2.2.0)
-/// files freed space of a page or more in the generic large manager by its size alone, whatever
-/// its type.
-pub(super) fn collection_free_class(
-    page_size: Option<FileSpacePageSize>,
-    stored: RelativeAddress,
-    len: u64,
-) -> FreeClass {
-    let len = ByteLength::new(len);
-    match page_size {
-        Some(page_size) if touches_page_zero(page_size, [(stored, len)]) => FreeClass::Dead,
-        Some(page_size) if len >= ByteLength::new(page_size.get()) => FreeClass::Dead,
-        _ => FreeClass::Page(PageType::Raw),
-    }
-}
-
 /// Returns whether any byte of `spans`, in stored addresses, lies in page 0 of a paged file.
 ///
 /// Page 0 begins at the base address with the superblock, so it is a metadata page.
 ///
 /// [`WriteEngine::whole_index_is_eligible_for_raw`], whose doc gives the reasoning, screens a chunk
-/// index with it. [`huge_object_free_class`] screens a run of huge objects with it, and
-/// [`collection_free_class`] a global heap collection.
+/// index with it, and [`huge_object_free_class`] screens a run of huge objects with it.
 pub(super) fn touches_page_zero(
     page_size: FileSpacePageSize,
     spans: impl IntoIterator<Item = (RelativeAddress, ByteLength)>,
@@ -2159,27 +2130,6 @@ mod tests {
                 (RelativeAddress::new(0x1000), ByteLength::new(0x100), META),
                 (RelativeAddress::new(0x1100), ByteLength::new(0x80), RAW)
             ]
-        );
-    }
-
-    #[rstest]
-    #[case::without_pages(None, 0x0800, 0x1000, RAW)]
-    #[case::below_a_page(Some(0x2000), 0x2000, 0x1000, RAW)]
-    #[case::a_page_or_more_off_a_page_boundary(Some(0x1000), 0x1800, 0x1000, FreeClass::Dead)]
-    #[case::a_page_or_more_on_a_page_boundary(Some(0x1000), 0x1000, 0x1000, FreeClass::Dead)]
-    #[case::in_page_zero(Some(0x2000), 0x0800, 0x1000, FreeClass::Dead)]
-    #[case::across_the_end_of_page_zero(Some(0x2000), 0x1f00, 0x1000, FreeClass::Dead)]
-    fn a_collection_is_raw_data_below_a_page_and_outside_page_zero(
-        #[case] page_size: Option<u64>,
-        #[case] stored: u64,
-        #[case] len: u64,
-        #[case] expected: FreeClass,
-    ) {
-        let page_size = page_size.map(|size| FileSpacePageSize::try_from(size).unwrap());
-
-        assert_eq!(
-            collection_free_class(page_size, RelativeAddress::new(stored), len),
-            expected
         );
     }
 

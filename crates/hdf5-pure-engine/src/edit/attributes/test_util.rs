@@ -5,7 +5,7 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_format::__private::{Encode, write};
 
-use super::{AttrOp, AttributePredecessors, CompactBatch, EditedAttrs, parse_compact_attr_name};
+use super::{AttrOp, CompactBatch, EditedAttrs, parse_compact_attr_name};
 use crate::attribute_request::AttributeName;
 use crate::edit::object_header::OhRegion;
 use crate::error::{Error, FormatError, OBJECT_HEADER_MESSAGE_MAX};
@@ -25,7 +25,7 @@ pub(in crate::edit) fn edit_compact_region(
     for (order, operation) in ops.iter().enumerate() {
         batch.apply(operation, order)?;
     }
-    let mut edit = batch.into_compact(AttributePredecessors::default())?;
+    let mut edit = batch.into_compact()?;
     let EditedAttrs::RebuildCompact(compact) = edit.attrs else {
         return Err(FormatError::Internal("a compact batch returned dense storage".into()).into());
     };

@@ -19,7 +19,7 @@ use crate::edit::analysis::counts::CountEvidence;
 use crate::edit::analysis::counts::CountEvidenceError;
 use crate::error::FormatError;
 
-pub(in crate::edit) use net::original::{OriginalOwnerFacts, OriginalOwnerInventory};
+pub(in crate::edit) use net::original::OriginalOwnerFacts;
 pub(in crate::edit) use net::{NetCountError, NetCountPlan};
 pub(in crate::edit) use ownership::inventory::CountPreflight;
 pub(in crate::edit) use ownership::inventory::CountPreflightError;
@@ -158,21 +158,6 @@ impl<'topology, 'source> SourceRemovalPlan<'topology, 'source> {
             .map(|&index| CountedZeroObject { topology, index })
     }
 
-    /// Returns touched objects lacking an ordinary subject or two zero remainders.
-    ///
-    /// Objects are in topology index order.
-    pub(in crate::edit) fn retained_objects(&self) -> impl Iterator<Item = ObjectId> + '_ {
-        let LinkRemovalPlan {
-            topology,
-            remaining,
-            zero: _,
-        } = &self.plan;
-        remaining
-            .iter()
-            .filter(|(_, state)| !state.reaches_zero())
-            .map(|(&index, _)| topology.graph.object(index).value.id)
-    }
-
     /// Appends supported complete allocations from each eligible object once.
     ///
     /// Uses propagation order and preserves the collector's allocation boundaries and free
@@ -248,15 +233,5 @@ impl<'source> SourceCountState<'source> {
             graph,
             declared,
         })
-    }
-
-    /// Returns whether both remainders are zero and the subject is ordinary.
-    fn reaches_zero(&self) -> bool {
-        let Self {
-            evidence,
-            graph,
-            declared,
-        } = self;
-        *graph == 0 && *declared == Some(0) && matches!(evidence, Some(CountEvidence::Ordinary(_)))
     }
 }

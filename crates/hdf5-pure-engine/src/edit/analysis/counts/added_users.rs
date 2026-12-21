@@ -49,14 +49,9 @@ impl<'source> AnalysisPhase<'source> {
     }
 
     fn copy_user_root(&self) -> Result<ObjectId, FormatError> {
-        self.root.map_or_else(
-            || {
-                ObjectId::resolve(
-                    self.engine.address_map(),
-                    self.engine.superblock().root_group_address(),
-                )
-            },
-            Ok,
+        ObjectId::resolve(
+            self.engine.address_map(),
+            self.engine.superblock().root_group_address(),
         )
     }
 }
