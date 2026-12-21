@@ -96,7 +96,7 @@ impl V2HeaderBlock {
         &mut self,
         records: OhRegion,
     ) -> Result<(), FormatError> {
-        if records.widths() != self.widths || records.layout() != self.prefix.layout {
+        if records.widths() != self.widths || records.v2_layout() != Some(self.prefix.layout) {
             return Err(FormatError::Internal(
                 "replacement records do not match the object header block layout".into(),
             ));

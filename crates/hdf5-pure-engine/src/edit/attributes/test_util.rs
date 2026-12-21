@@ -3,6 +3,7 @@
 use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::MessageType;
+use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::{Encode, write};
 
 use super::{AttrOp, CompactBatch, EditedAttrs, parse_compact_attr_name};
@@ -50,7 +51,10 @@ pub(in crate::edit) fn attr_creation_index(
     region: &OhRegion,
     name: &str,
 ) -> Result<Option<u16>, Error> {
-    if !region.layout().tracks_creation_order() {
+    if !region
+        .v2_layout()
+        .is_some_and(MessageRecordLayout::tracks_creation_order)
+    {
         return Ok(None);
     }
     let mut p = 0;

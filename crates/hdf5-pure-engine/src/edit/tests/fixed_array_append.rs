@@ -187,7 +187,8 @@ fn data_block(engine: &WriteEngine) -> FileRange {
     let mut position = 0;
     let layout = loop {
         let record = region
-            .layout()
+            .v2_layout()
+            .unwrap()
             .next_message(&region, position)
             .unwrap()
             .unwrap();

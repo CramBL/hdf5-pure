@@ -64,7 +64,7 @@ fn dense_reversion_preserves_encoded_records_and_prefix() {
         engine.context.widths(),
     )
     .unwrap();
-    assert!(region.props().times.is_some());
+    assert!(region.v2_prefix().unwrap().times.is_some());
     let (info_start, info_body, info) = attributes::find_attribute_info(&region).unwrap().unwrap();
     let mut bodies = BTreeMap::new();
     attribute::visit_dense_attribute_messages_from_source(
@@ -99,7 +99,7 @@ fn dense_reversion_preserves_encoded_records_and_prefix() {
     let mut prepared =
         attributes::plan_attr_ops(&engine.opened_source(), &region, &operations).unwrap();
     assert!(prepared.replaces_dense_storage);
-    assert_eq!(prepared.region.props(), region.props());
+    assert_eq!(prepared.region.v2_prefix(), region.v2_prefix());
     engine
         .place_edited_attrs(&mut prepared.region, prepared.attrs)
         .unwrap();

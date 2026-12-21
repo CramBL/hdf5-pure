@@ -142,7 +142,7 @@ fn write_compact_attribute(
     let mut updated = if region.is_v1() {
         OhRegion::empty_v1(widths)
     } else {
-        OhRegion::empty(widths, region.props())
+        OhRegion::empty(widths, region.v2_prefix().unwrap())
     };
     let mut pos = 0;
     let mut replaced = false;

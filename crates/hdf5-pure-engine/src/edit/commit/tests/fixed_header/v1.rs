@@ -850,7 +850,7 @@ fn v1_power_loss_multi_stage_increment_edit_unlink_decrement_maintains_stored_co
     root_stage_3b
         .push_raw_record(MessageType::LINK, MessageFlags::NONE, 0, &alias_link)
         .unwrap();
-    let mut root_stage_3c = OhRegion::empty(WIDTHS, root_stage_3b.props());
+    let mut root_stage_3c = root_stage_3b.empty_like();
     let mut pos = 0;
     while let Some(record) = root_stage_3b.next_record(pos).unwrap() {
         let range = record.range();

@@ -3469,7 +3469,11 @@ fn anchor_retention_for_region(region: &OhRegion, widths: FormatWidths) -> Ancho
 fn placeholder_dense_attribute_info(
     region: &OhRegion,
 ) -> Result<AttributeInfoMessage, FormatError> {
-    let layout = region.layout();
+    let layout = region.v2_layout().ok_or_else(|| {
+        FormatError::Internal(
+            "dense attribute placeholder requires a version 2 object header".into(),
+        )
+    })?;
     let tracked = layout.tracks_creation_order();
     let max_creation_index = tracked.then_some(0);
     let creation_order_index = if tracked && layout.indexes_creation_order() {

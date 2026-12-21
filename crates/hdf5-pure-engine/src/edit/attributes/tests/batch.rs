@@ -140,7 +140,7 @@ fn compact_edits_preserve_the_attribute_info_record_metadata(#[case] width: Widt
         flags,
     );
     assert_eq!(&*result.region, expected);
-    assert_eq!(result.region.props(), props);
+    assert_eq!(result.region.v2_prefix(), Some(props));
     assert_eq!(result.region.widths(), widths);
     let first = layout.next_message(&result.region, 0).unwrap().unwrap();
     let rewritten = layout

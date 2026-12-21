@@ -699,7 +699,12 @@ fn assert_reference_attribute_storage(file: &File, bytes: &[u8], site: Reference
     let mut position = 0;
     let mut compact = 0;
     let mut info = None;
-    while let Some(record) = region.layout().next_message(&region, position).unwrap() {
+    while let Some(record) = region
+        .v2_layout()
+        .unwrap()
+        .next_message(&region, position)
+        .unwrap()
+    {
         match record.msg_type() {
             MessageType::ATTRIBUTE => compact += 1,
             MessageType::ATTRIBUTE_INFO => {
@@ -838,7 +843,12 @@ fn assert_dense(file: &File, dense: bool) {
     let mut position = 0;
     let mut links = None;
     let mut attributes = None;
-    while let Some(record) = region.layout().next_message(&region, position).unwrap() {
+    while let Some(record) = region
+        .v2_layout()
+        .unwrap()
+        .next_message(&region, position)
+        .unwrap()
+    {
         match record.msg_type() {
             MessageType::LINK_INFO => {
                 links = Some(

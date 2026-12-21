@@ -281,14 +281,13 @@ fn assert_index(path: &Path, index: FiniteChunkIndex, allocated: bool) {
     let mut position = 0;
     let message = loop {
         let record = region
-            .layout()
-            .next_message(&region, position)
+            .next_record(position)
             .unwrap()
             .expect("finite fixture has a layout");
         if record.msg_type() == MessageType::DATA_LAYOUT {
             break record.body();
         }
-        position = record.body_range().end;
+        position = record.range().end;
     };
     let DataLayout::Chunked { index: actual, .. } = DataLayout::decode_prefix(message, widths)
         .unwrap()

@@ -52,9 +52,11 @@ impl CopyTree {
                 }
             }
             let region = node.region();
+            let Some(layout) = region.v2_layout() else {
+                return Ok(None);
+            };
             let mut pos = 0;
-            while let Some(record) = region
-                .layout()
+            while let Some(record) = layout
                 .next_message(region, pos)
                 .map_err(object_header::record_error)?
             {

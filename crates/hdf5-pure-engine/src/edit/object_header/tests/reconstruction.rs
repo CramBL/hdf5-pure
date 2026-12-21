@@ -160,7 +160,7 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
     )
     .unwrap();
     assert_eq!(&prepared.region[..], &fixture.records);
-    assert_eq!(prepared.region.props(), fixture.props);
+    assert_eq!(prepared.region.v2_prefix(), Some(fixture.props));
     assert!(prepared.region.bytes.capacity() < fixture.records.len() * 2);
     assert_eq!(source.calls.get(), u64::try_from(chunks + 1).unwrap());
     assert_eq!(source.bytes.get(), fixture.read_bytes);
@@ -190,7 +190,7 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
         .unwrap();
     let replacement = prepared.rewrite(&placeholder).unwrap();
     assert_eq!(&replacement[..], &expected_records(&body));
-    assert_eq!(replacement.props(), fixture.props);
+    assert_eq!(replacement.v2_prefix(), Some(fixture.props));
     let final_info = file_space_info::persistent_managers(
         FileSpaceStrategy::Page,
         ByteLength::new(9),
@@ -209,7 +209,7 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
     assert_ne!(body, final_body);
     let replacement = prepared.rewrite(&final_info).unwrap();
     assert_eq!(&replacement[..], &expected_records(&final_body));
-    assert_eq!(replacement.props(), fixture.props);
+    assert_eq!(replacement.v2_prefix(), Some(fixture.props));
     let allocation = Extent::new(RelativeAddress::new(1_024), ByteLength::new(262_144)).unwrap();
     let header = NormalizedHeader::new(&replacement).unwrap();
     let encoded = header

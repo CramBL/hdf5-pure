@@ -73,7 +73,7 @@ fn link_batches_preserve_other_fields_and_repeated_request_order(
     patches.patch_next(RelativeAddress::new(29)).unwrap();
     drop(patches);
     assert_eq!(*region, *expected);
-    assert_eq!(region.layout(), expected.layout());
+    assert_eq!(region.v2_layout(), expected.v2_layout());
 }
 
 #[rstest]

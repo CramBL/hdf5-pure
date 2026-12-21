@@ -486,7 +486,7 @@ impl PostAnchorState {
         updated_messages: &OhRegion,
         retention: AnchorRetention,
     ) -> Result<(), Error> {
-        if updated_messages.layout() != self.new_prefix.layout {
+        if updated_messages.v2_layout() != Some(self.new_prefix.layout) {
             return Err(FormatError::Internal(
                 "updated messages do not match the object header record layout".into(),
             )
@@ -577,7 +577,7 @@ fn require_valid_existing_chunks<'a>(
             FormatError::Internal("first object header chunk must be a root chunk".into()).into(),
         );
     }
-    if updated_messages.layout() != root.layout() {
+    if updated_messages.v2_layout() != Some(root.layout()) {
         return Err(FormatError::Internal(
             "updated messages do not match the object header record layout".into(),
         )

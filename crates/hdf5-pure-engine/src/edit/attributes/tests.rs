@@ -116,7 +116,7 @@ fn compact_overwrite_preserves_storage_above_the_stored_maximum() {
     .unwrap();
     assert_eq!(changed.name, "changed");
     assert_eq!(changed.raw_data, 9i64.to_le_bytes());
-    assert_eq!(result_region.props(), region.props());
+    assert_eq!(result_region.v2_prefix(), region.v2_prefix());
 }
 
 #[rstest]
@@ -221,8 +221,13 @@ fn bulk_attribute_edits_reject_unknown_required_messages(#[case] flags: MessageF
         crate::file_writer::WIDTHS,
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     );
-    let record =
-        edit_test_util::fixture_record(region.layout(), MessageType::from_u16(0xff), flags, 0, &[]);
+    let record = edit_test_util::fixture_record(
+        region.v2_layout().unwrap(),
+        MessageType::from_u16(0xff),
+        flags,
+        0,
+        &[],
+    );
     region.push_bytes(&record);
     let operation = AttrOp::Set {
         name: "large".into(),

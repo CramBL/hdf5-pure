@@ -106,9 +106,13 @@ impl HeaderCount<'_> {
                     )
                     .into());
                 }
+                let layout = region.v2_layout().ok_or_else(|| {
+                    FormatError::Internal(
+                        "version 1 object headers store reference counts in the prefix".into(),
+                    )
+                })?;
                 let record =
-                    HeaderMessage::new(region.layout(), MessageFlags::NONE, 0, replacement)?
-                        .to_bytes()?;
+                    HeaderMessage::new(layout, MessageFlags::NONE, 0, replacement)?.to_bytes()?;
                 region.bytes.splice(position..position, record);
             }
             CountPlace::Record {
@@ -207,9 +211,14 @@ fn parse_count_record(
 fn scan_reference_count(
     region: &OhRegion,
 ) -> Result<(ObjectReferenceCountMessage, CountPlace), HeaderCountError> {
+    let layout = region.v2_layout().ok_or_else(|| {
+        FormatError::Internal(
+            "version 1 object headers store reference counts in the prefix".into(),
+        )
+    })?;
     let mut found = None;
     let mut position = 0;
-    while let Some(record) = region.layout().next_message(region, position)? {
+    while let Some(record) = layout.next_message(region, position)? {
         position = record.range().end;
         if record.msg_type() != MessageType::OBJECT_REFERENCE_COUNT {
             continue;
