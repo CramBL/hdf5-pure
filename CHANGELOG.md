@@ -261,11 +261,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `File::commit` reclaims only session-local global-heap collections placed or superseded by
   datasets and leaves pre-session collections and variable-length attribute collections allocated.
   `repack` reclaims dead pre-session heap space ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
-- `File::commit` updates anchor-sized version 1 and version 2 object headers at their existing
-  addresses across all staged edits, including same-file and cross-file copies and non-persistent
-  paged files, without rebuilding untouched ancestors or walking the full object topology.
-  Relocations remain limited to undersized single-link headers, symbol-table link conversions
-  require a single hard link, and copying version 1 objects remains unsupported
+- `File::commit` updates version 1 and version 2 object headers whose chunk 0 is large enough
+  for an Object Header Continuation message at their existing addresses across all staged edits,
+  including same-file and cross-file copies and non-persistent paged files, without rebuilding
+  untouched ancestors or walking the full object topology. Relocations remain limited to
+  undersized single-link headers, symbol-table link conversions require a single hard link, and
+  copying version 1 objects remains unsupported
   ([#1608](https://github.com/CramBL/hdf5-pure/pull/1608),
   [#1609](https://github.com/CramBL/hdf5-pure/pull/1609),
   [#1610](https://github.com/CramBL/hdf5-pure/pull/1610),
@@ -368,9 +369,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Fixed `File::commit` relocating anchor-sized object headers on edits, which broke stored
-  object references in chunked datasets, dense attributes, and variable-length reference
-  attributes ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
+- Fixed `File::commit` relocating object headers whose chunk 0 is large enough for an Object
+  Header Continuation message on edits, which broke stored object references in chunked datasets,
+  dense attributes, and variable-length reference attributes
+  ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
 - Fixed `File::commit` walking and buffering the entire file object graph on non-root edits and
   deletions ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
 - Fixed `File::commit` rejecting staged edits on datasets with version 1 object headers

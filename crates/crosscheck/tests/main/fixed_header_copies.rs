@@ -104,7 +104,7 @@ fn cross_file_copy_keeps_destination_headers_fixed_sector_aligned_and_editable_b
     };
 
     for addr in &copied_addrs {
-        assert_v2_header_sector_and_anchor_ready(&dst_path, *addr);
+        assert_v2_header_sector_and_continuation_ready(&dst_path, *addr);
     }
 
     {
@@ -287,7 +287,7 @@ fn cross_file_copy_into_symbol_table_and_dense_destination_parents_is_editable_b
             .unwrap();
         drop(sym);
         native.close().unwrap();
-        assert_v2_header_sector_and_anchor_ready(&sym_dst_path, imported_addr);
+        assert_v2_header_sector_and_continuation_ready(&sym_dst_path, imported_addr);
     }
 
     let sym_reopened = File::open(&sym_dst_path).unwrap();
@@ -462,7 +462,7 @@ fn cross_file_copy_replaces_existing_path_atomically_for_libhdf5() {
             .write_raw(&[42_i32])
             .unwrap();
         native.close().unwrap();
-        assert_v2_header_sector_and_anchor_ready(&dst_path, new_slot_addr);
+        assert_v2_header_sector_and_continuation_ready(&dst_path, new_slot_addr);
     }
 
     let reopened = File::open(&dst_path).unwrap();
@@ -578,7 +578,7 @@ fn same_file_copy_updates_committed_datatype_count_and_keeps_headers_fixed_for_l
         native.close().unwrap();
         copied_addr
     };
-    assert_v2_header_sector_and_anchor_ready(&path, copied_addr);
+    assert_v2_header_sector_and_continuation_ready(&path, copied_addr);
 
     let after_unlink = File::open(&path).unwrap();
     assert_eq!(
@@ -682,7 +682,7 @@ fn same_file_copy_into_symbol_table_and_dense_parents_and_atomic_replacement_is_
         native.close().unwrap();
         copied_addr
     };
-    assert_v2_header_sector_and_anchor_ready(&sym_path, sym_copied_addr);
+    assert_v2_header_sector_and_continuation_ready(&sym_path, sym_copied_addr);
 
     let sym_reopened = File::open(&sym_path).unwrap();
     assert_eq!(
@@ -794,8 +794,8 @@ fn same_file_copy_into_symbol_table_and_dense_parents_and_atomic_replacement_is_
         native.close().unwrap();
         (dense_copied_addr, replaced_slot_addr)
     };
-    assert_v2_header_sector_and_anchor_ready(&dense_path, dense_copied_addr);
-    assert_v2_header_sector_and_anchor_ready(&dense_path, replaced_slot_addr);
+    assert_v2_header_sector_and_continuation_ready(&dense_path, dense_copied_addr);
+    assert_v2_header_sector_and_continuation_ready(&dense_path, replaced_slot_addr);
 
     let dense_reopened = File::open(&dense_path).unwrap();
     assert_eq!(
@@ -817,7 +817,7 @@ fn same_file_copy_into_symbol_table_and_dense_parents_and_atomic_replacement_is_
     dense_reopened.close().unwrap();
 }
 
-fn assert_v2_header_sector_and_anchor_ready(path: &Path, header_addr: u64) {
+fn assert_v2_header_sector_and_continuation_ready(path: &Path, header_addr: u64) {
     let bytes = fs::read(path).unwrap();
     let located = superblock::read(bytes.as_slice()).unwrap();
     let widths = located.widths;
@@ -832,7 +832,7 @@ fn assert_v2_header_sector_and_anchor_ready(path: &Path, header_addr: u64) {
     let min_len = ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, 0).unwrap();
     assert!(
         span.length() >= min_len as u64,
-        "copied header chunk 0 length {} is below minimum anchor length {min_len}",
+        "copied header chunk 0 length {} is below minimum continuation-capable chunk 0 length {min_len}",
         span.length()
     );
 }
