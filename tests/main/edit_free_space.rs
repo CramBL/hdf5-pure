@@ -1646,6 +1646,7 @@ fn a_paged_tail_conserves_free_space_across_layouts() {
 #[test]
 fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
     const FILLER: usize = 18;
+    const KEEP_LEN: usize = 20;
 
     let path = temp::temp_path("hdf5_pure_fs_flat_tail_allocated_suffix.h5");
     let mut builder = FileBuilder::new();
@@ -1658,7 +1659,7 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
             .with_data::<i32>(&vec![7i32; len + FILLER]);
         builder
             .create_dataset(&format!("keep{index}"))
-            .with_data::<i32>(&[9i32; 4]);
+            .with_data::<i32>(&[9i32; KEEP_LEN]);
     }
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.write(&path).unwrap();
@@ -1749,7 +1750,7 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
                 .unwrap()
                 .read::<i32>()
                 .unwrap(),
-            vec![9, 9, 9, 9]
+            vec![9; KEEP_LEN]
         );
         let path = format!("scratch{index}");
         let err = final_reader.dataset(&path).unwrap_err();

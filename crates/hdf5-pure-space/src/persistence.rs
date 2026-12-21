@@ -147,7 +147,8 @@ impl ManagerSections {
 ///
 /// The nonempty pieces are ordered, disjoint, and cover the original extent. Each edge is
 /// contained in one page, and the interior is page aligned at both ends.
-pub(super) struct PageParts {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PageParts {
     leading: Option<Extent>,
     interior: Option<Extent>,
     trailing: Option<Extent>,
@@ -155,7 +156,7 @@ pub(super) struct PageParts {
 
 impl PageParts {
     /// Splits `extent` into at most two partial edges and one complete aligned interior.
-    pub(super) fn new(extent: Extent, page_size: FileSpacePageSize) -> Self {
+    pub fn new(extent: Extent, page_size: FileSpacePageSize) -> Self {
         if let Some(interior) = extent.aligned_interior(ByteLength::new(page_size.get())) {
             return Self {
                 leading: Extent::between(extent.start(), interior.start()),
@@ -175,8 +176,23 @@ impl PageParts {
         }
     }
 
+    /// Returns the leading partial-page extent, if any.
+    pub fn leading(self) -> Option<Extent> {
+        self.leading
+    }
+
+    /// Returns the page-aligned whole-page interior, if any.
+    pub fn interior(self) -> Option<Extent> {
+        self.interior
+    }
+
+    /// Returns the trailing partial-page extent, if any.
+    pub fn trailing(self) -> Option<Extent> {
+        self.trailing
+    }
+
     /// Returns the nonempty partial edges in stored-address order.
-    pub(super) fn edges(self) -> impl Iterator<Item = Extent> {
+    pub fn edges(self) -> impl Iterator<Item = Extent> {
         let Self {
             leading,
             interior: _,

@@ -1,10 +1,11 @@
 //! Stored-address allocation for new files.
 
+use alloc::vec::Vec;
+
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpacePageSize;
-use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
@@ -16,18 +17,22 @@ use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::AggregationError;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ClassicAggregators;
-use hdf5_pure_space::__private::SessionSpace;
+use hdf5_pure_space::__private::Extent;
+use hdf5_pure_space::__private::IndexedFlatSpace;
+use hdf5_pure_space::__private::PageParts;
+use hdf5_pure_space::__private::PageTransition;
+use hdf5_pure_space::__private::PageType;
+use hdf5_pure_space::__private::ReservationRequest;
 
 use crate::error::FormatError;
 use crate::free_space_manager::EncodedManager;
 
-/// Reserves stored-address ranges by direct append or through metadata and raw aggregates.
+/// Reserves stored-address ranges directly, through metadata and raw aggregates, or in pages.
 pub struct FileAllocation {
     widths: FormatWidths,
     base: BaseAddress,
     end: RelativeAddress,
-    aggregates: Option<ClassicAggregators>,
-    space: SessionSpace,
+    mode: AllocationMode,
 }
 
 impl FileAllocation {
@@ -43,12 +48,10 @@ impl FileAllocation {
             },
             base: BaseAddress::ZERO,
             end,
-            aggregates: aggregated.then(ClassicAggregators::new),
-            space: SessionSpace::from_strategy(
-                threshold.map(|_| FileSpaceStrategy::FsmAggr),
-                threshold.unwrap_or(ByteLength::new(0)),
-                FileSpacePageSize::DEFAULT,
-            ),
+            mode: AllocationMode::Classic {
+                aggregates: aggregated.then(ClassicAggregators::new),
+                space: threshold.map(IndexedFlatSpace::new),
+            },
         }
     }
 
@@ -74,6 +77,27 @@ impl FileAllocation {
         Ok(allocation)
     }
 
+    /// Starts paged allocation with selected widths at `end` for `page_size`.
+    pub(crate) fn paged(
+        widths: FormatWidths,
+        base: BaseAddress,
+        end: RelativeAddress,
+        page_size: FileSpacePageSize,
+    ) -> Result<Self, FormatError> {
+        let allocation = Self {
+            widths,
+            base,
+            end,
+            mode: AllocationMode::Paged {
+                page_size,
+                metadata_gaps: Vec::new(),
+                large_gaps: Vec::new(),
+            },
+        };
+        allocation.require_end(end)?;
+        Ok(allocation)
+    }
+
     /// Checks a recorded EOA in stored and physical coordinates against the address width.
     ///
     /// # Errors
@@ -82,8 +106,16 @@ impl FileAllocation {
     /// [`FormatError::DefinedAddressIsUndefined`] if it equals that width's undefined marker, or
     /// [`FormatError::OffsetOverflow`] if resolving the physical address exceeds [`u64::MAX`].
     pub fn require_end(&self, end: RelativeAddress) -> Result<(), FormatError> {
-        Self::require_address(self.widths, end.get())?;
-        Self::require_address(self.widths, self.base.resolve(end)?.get())
+        Self::require_end_for(self.widths, self.base, end)
+    }
+
+    fn require_end_for(
+        widths: FormatWidths,
+        base: BaseAddress,
+        end: RelativeAddress,
+    ) -> Result<(), FormatError> {
+        Self::require_address(widths, end.get())?;
+        Self::require_address(widths, base.resolve(end)?.get())
     }
 
     /// Checks a defined address at the selected offset width.
@@ -130,34 +162,122 @@ impl FileAllocation {
         let Some(length) = length.nonzero() else {
             return Ok(self.end);
         };
-        if let Some(extent) = self.space.allocate(length.length(), class) {
-            return Ok(extent.start());
+        self.reserve_request(ReservationRequest::new(length, class))
+    }
+
+    /// Reserves `length` bytes for `class` inside one 512-byte physical sector when `length` fits,
+    /// falling back to single-page placement when neither the current nor the next page holds a
+    /// single-sector slot.
+    pub(crate) fn reserve_in_physical_sector(
+        &mut self,
+        length: ByteLength,
+        class: AllocationClass,
+    ) -> Result<RelativeAddress, FormatError> {
+        let Some(length) = length.nonzero() else {
+            return Ok(self.end);
+        };
+        self.reserve_request(
+            ReservationRequest::new(length, class)
+                .for_block()
+                .within_physical_sector(self.base),
+        )
+    }
+
+    /// Returns and clears the recorded metadata and generic-large free sections from paged allocation.
+    pub(crate) fn take_paged_sections(&mut self) -> (Vec<FreeSection>, Vec<FreeSection>) {
+        match &mut self.mode {
+            AllocationMode::Classic { .. } => (Vec::new(), Vec::new()),
+            AllocationMode::Paged {
+                page_size: _,
+                metadata_gaps,
+                large_gaps,
+            } => (core::mem::take(metadata_gaps), core::mem::take(large_gaps)),
         }
-        if let Some(mut aggregates) = self.aggregates {
-            let allocation = aggregates
-                .allocate(self.end, length, class)
-                .map_err(|error| match error {
-                    AggregationError::OffsetOverflow { offset, length } => {
-                        FormatError::OffsetOverflow { offset, length }
+    }
+
+    fn reserve_request(
+        &mut self,
+        request: ReservationRequest,
+    ) -> Result<RelativeAddress, FormatError> {
+        match &mut self.mode {
+            AllocationMode::Classic { aggregates, space } => {
+                if let Some(extent) = space
+                    .as_mut()
+                    .and_then(|space| space.allocate_request(request))
+                {
+                    return Ok(extent.start());
+                }
+                if let Some(mut next_aggregates) = *aggregates {
+                    let allocation = next_aggregates
+                        .allocate_request(self.end, request)
+                        .map_err(|error| match error {
+                            AggregationError::OffsetOverflow { offset, length } => {
+                                FormatError::OffsetOverflow { offset, length }
+                            }
+                            AggregationError::EndOfAllocationTooSmall { .. } => {
+                                FormatError::Internal(
+                                    "aggregate reservation exceeds the writer EOA".into(),
+                                )
+                            }
+                        })?;
+                    let end = allocation.end_of_allocation();
+                    Self::require_end_for(self.widths, self.base, end)?;
+                    *aggregates = Some(next_aggregates);
+                    self.end = end;
+                    if let Some(end) = space.as_mut().and_then(|space| {
+                        space.release_freed(self.end, allocation.released_extents())
+                    }) {
+                        self.end = end;
                     }
-                    AggregationError::EndOfAllocationTooSmall { .. } => {
-                        FormatError::Internal("aggregate reservation exceeds the writer EOA".into())
+                    Ok(allocation.extent().start())
+                } else {
+                    let placement = request.place_at_eof(self.end, None, None)?;
+                    let end = placement.extent().end();
+                    Self::require_end_for(self.widths, self.base, end)?;
+                    self.end = end;
+                    if let Some(end) = space
+                        .as_mut()
+                        .and_then(|space| space.release_freed(self.end, placement.alignment_gap()))
+                    {
+                        self.end = end;
                     }
-                })?;
-            let end = allocation.end_of_allocation();
-            self.require_end(end)?;
-            self.aggregates = Some(aggregates);
-            self.end = end;
-            if let Some(end) = self.space.release_freed(self.end, allocation.released()) {
-                self.end = end;
+                    Ok(placement.extent().start())
+                }
             }
-            Ok(allocation.extent().start())
-        } else {
-            let address = self.end;
-            let end = self.end.checked_add(length.get())?;
-            self.require_end(end)?;
-            self.end = end;
-            Ok(address)
+            AllocationMode::Paged {
+                page_size,
+                metadata_gaps,
+                large_gaps,
+            } => {
+                let placement =
+                    request.place_at_eof(self.end, Some(*page_size), Some(PageType::Meta))?;
+                let extent = placement.extent();
+                let mut next_end = extent.end();
+                let large_tail = if request.is_block() && request.size().get() >= page_size.get() {
+                    let page = page_size.get();
+                    let aligned = next_end.checked_add((page - next_end.get() % page) % page)?;
+                    let tail = Extent::between(next_end, aligned);
+                    next_end = aligned;
+                    tail
+                } else {
+                    None
+                };
+                Self::require_end_for(self.widths, self.base, next_end)?;
+                if let Some(PageTransition::Pad { extent: gap, .. }) = placement.transition() {
+                    record_paged_gap(gap, *page_size, metadata_gaps, large_gaps);
+                }
+                if let Some(gap) = placement.alignment_gap() {
+                    record_paged_gap(gap, *page_size, metadata_gaps, large_gaps);
+                }
+                if let Some(tail) = large_tail {
+                    large_gaps.push(FreeSection {
+                        addr: tail.start(),
+                        size: tail.len().get(),
+                    });
+                }
+                self.end = next_end;
+                Ok(extent.start())
+            }
         }
     }
 
@@ -191,10 +311,22 @@ impl FileAllocation {
         mut self,
     ) -> Result<(RelativeAddress, Option<EncodedManager>), FormatError> {
         self.settle(true)?;
-        let sections = self.space.reusable_sections().map(|extent| FreeSection {
-            addr: extent.start(),
-            size: extent.len().get(),
-        });
+        let AllocationMode::Classic {
+            aggregates: _,
+            space,
+        } = &self.mode
+        else {
+            return Err(FormatError::Internal(
+                "paged file allocation must finalize through PagedLayout".into(),
+            ));
+        };
+        let sections = space
+            .iter()
+            .flat_map(IndexedFlatSpace::reusable_sections)
+            .map(|extent| FreeSection {
+                addr: extent.start(),
+                size: extent.len().get(),
+            });
         let prepared = write::FreeSpaceManager::new(self.widths, sections, SECTION_CLASS_SIMPLE)?;
         if prepared.section_count() == 0 {
             return Ok((self.end, None));
@@ -213,7 +345,10 @@ impl FileAllocation {
     }
 
     fn settle(&mut self, persist: bool) -> Result<(), FormatError> {
-        if let Some(aggregates) = &mut self.aggregates {
+        let AllocationMode::Classic { aggregates, space } = &mut self.mode else {
+            return Ok(());
+        };
+        if let Some(aggregates) = aggregates {
             let released = aggregates.reset(self.end).map_err(|error| match error {
                 AggregationError::OffsetOverflow { offset, length } => {
                     FormatError::OffsetOverflow { offset, length }
@@ -223,12 +358,14 @@ impl FileAllocation {
                 }
             })?;
             self.end = released.end_of_allocation();
-            if let Some(end) = self.space.release_freed(
-                self.end,
-                [AllocationClass::Metadata, AllocationClass::Raw]
-                    .into_iter()
-                    .filter_map(|class| persist.then(|| released.released(class)).flatten()),
-            ) {
+            if let Some(end) = space.as_mut().and_then(|space| {
+                space.release_freed(
+                    self.end,
+                    [AllocationClass::Metadata, AllocationClass::Raw]
+                        .into_iter()
+                        .filter_map(|class| persist.then(|| released.released(class)).flatten()),
+                )
+            }) {
                 self.end = end;
             }
         }
@@ -236,19 +373,78 @@ impl FileAllocation {
     }
 }
 
+fn record_paged_gap(
+    gap: Extent,
+    page_size: FileSpacePageSize,
+    metadata_gaps: &mut Vec<FreeSection>,
+    large_gaps: &mut Vec<FreeSection>,
+) {
+    let parts = PageParts::new(gap, page_size);
+    if let Some(leading) = parts.leading() {
+        metadata_gaps.push(FreeSection {
+            addr: leading.start(),
+            size: leading.len().get(),
+        });
+    }
+    if let Some(interior) = parts.interior() {
+        large_gaps.push(FreeSection {
+            addr: interior.start(),
+            size: interior.len().get(),
+        });
+    }
+    if let Some(trailing) = parts.trailing() {
+        metadata_gaps.push(FreeSection {
+            addr: trailing.start(),
+            size: trailing.len().get(),
+        });
+    }
+}
+
+enum AllocationMode {
+    Classic {
+        aggregates: Option<ClassicAggregators>,
+        space: Option<IndexedFlatSpace>,
+    },
+    Paged {
+        page_size: FileSpacePageSize,
+        metadata_gaps: Vec<FreeSection>,
+        large_gaps: Vec<FreeSection>,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
+    use hdf5_pure_core::__private::FileRange;
+    use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
     use hdf5_pure_core::BaseAddress;
+    use hdf5_pure_core::FileSpacePageSize;
     use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_format::__private::FreeSection;
     use hdf5_pure_format::__private::FreeSpaceManagerHeader;
     use hdf5_pure_space::__private::AllocationClass;
+    use hdf5_pure_space::__private::ClassicAggregators;
     use rstest::rstest;
 
-    use super::FileAllocation;
+    use super::{AllocationMode, FileAllocation};
     use crate::error::FormatError;
+
+    fn reusable_count(allocation: &FileAllocation) -> usize {
+        match &allocation.mode {
+            AllocationMode::Classic {
+                space: Some(space), ..
+            } => space.reusable_sections().count(),
+            AllocationMode::Classic { space: None, .. } | AllocationMode::Paged { .. } => 0,
+        }
+    }
+
+    fn classic_aggregates(allocation: &FileAllocation) -> Option<ClassicAggregators> {
+        match &allocation.mode {
+            AllocationMode::Classic { aggregates, .. } => *aggregates,
+            AllocationMode::Paged { .. } => None,
+        }
+    }
 
     #[rstest]
     #[case::below(1_983, true)]
@@ -275,7 +471,7 @@ mod tests {
         allocation
             .reserve(ByteLength::new(32), AllocationClass::Raw)
             .unwrap();
-        assert_eq!(allocation.space.reusable_sections().count(), 0);
+        assert_eq!(reusable_count(&allocation), 0);
         let (end, manager) = allocation.finish_persisted().unwrap();
         assert_eq!(manager.is_some(), has_manager);
         if let Some(manager) = manager {
@@ -516,7 +712,7 @@ mod tests {
                 .get(),
             2_096
         );
-        assert_eq!(allocation.space.reusable_sections().count(), 0);
+        assert_eq!(reusable_count(&allocation), 0);
         assert_eq!(
             allocation
                 .reserve(ByteLength::new(2_000), class)
@@ -739,7 +935,7 @@ mod tests {
             Some(ByteLength::new(1)),
         )
         .unwrap();
-        let before = allocation.aggregates;
+        let before = classic_aggregates(&allocation);
         assert_eq!(
             allocation.reserve(ByteLength::new(1), AllocationClass::Metadata),
             Err(FormatError::AddressTooLarge {
@@ -748,6 +944,367 @@ mod tests {
             })
         );
         assert_eq!(allocation.end().get(), start);
-        assert_eq!(allocation.aggregates, before);
+        assert_eq!(classic_aggregates(&allocation), before);
+    }
+
+    #[rstest]
+    #[case::direct_zero_base(false, None, 0, 480, 64, 512)]
+    #[case::direct_userblock(false, None, 4_096, 480, 64, 512)]
+    #[case::direct_unaligned_base(false, None, 100, 380, 64, 412)]
+    #[case::aggr_zero_base(true, None, 0, 480, 64, 512)]
+    #[case::fsm_aggr_zero_base(true, Some(1), 0, 480, 64, 512)]
+    #[case::fsm_aggr_unaligned_base(true, Some(1), 100, 380, 64, 412)]
+    fn sector_reservation_aligns_straddling_blocks_to_physical_sectors(
+        #[case] aggregated: bool,
+        #[case] threshold: Option<u64>,
+        #[case] base: u64,
+        #[case] start: u64,
+        #[case] len: u64,
+        #[case] expected_start: u64,
+    ) {
+        let base_addr = BaseAddress::new(base);
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let mut allocation = FileAllocation::with_widths(
+            widths,
+            base_addr,
+            RelativeAddress::new(start),
+            aggregated,
+            threshold.map(ByteLength::new),
+        )
+        .unwrap();
+        let placed = allocation
+            .reserve_in_physical_sector(ByteLength::new(len), AllocationClass::Metadata)
+            .unwrap();
+        assert_eq!(placed, RelativeAddress::new(expected_start));
+        let range = FileRange::from_relative(base_addr, placed, len).unwrap();
+        assert!(range.within_single_physical_sector());
+    }
+
+    #[rstest]
+    #[case::below_threshold(33, false)]
+    #[case::at_threshold(32, true)]
+    #[case::minimum_threshold(1, true)]
+    fn fsm_aggr_tracks_and_persists_sector_alignment_gaps_by_threshold(
+        #[case] threshold: u64,
+        #[case] tracked: bool,
+    ) {
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let mut allocation = FileAllocation::with_widths(
+            widths,
+            BaseAddress::ZERO,
+            RelativeAddress::new(480),
+            true,
+            Some(ByteLength::new(threshold)),
+        )
+        .unwrap();
+        let placed = allocation
+            .reserve_in_physical_sector(ByteLength::new(64), AllocationClass::Metadata)
+            .unwrap();
+        assert_eq!(placed, RelativeAddress::new(512));
+        let (_, manager) = allocation.finish_persisted().unwrap();
+        assert_eq!(manager.is_some(), tracked);
+        if let Some(manager) = manager {
+            let header = FreeSpaceManagerHeader::parse(widths, manager.header()).unwrap();
+            let sections = hdf5_pure_format::__private::parse_section_info(
+                widths,
+                manager.section_list(),
+                manager.header_address,
+                &header,
+            )
+            .unwrap();
+            assert_eq!(
+                sections,
+                [FreeSection {
+                    addr: RelativeAddress::new(480),
+                    size: 32,
+                }]
+            );
+        }
+    }
+
+    #[test]
+    fn fsm_aggr_reuses_sector_alignment_gap_for_smaller_single_sector_header() {
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let mut allocation = FileAllocation::with_widths(
+            widths,
+            BaseAddress::ZERO,
+            RelativeAddress::new(450),
+            true,
+            Some(ByteLength::new(1)),
+        )
+        .unwrap();
+        let first = allocation
+            .reserve_in_physical_sector(ByteLength::new(80), AllocationClass::Metadata)
+            .unwrap();
+        assert_eq!(first, RelativeAddress::new(512));
+        let reused = allocation
+            .reserve_in_physical_sector(ByteLength::new(40), AllocationClass::Metadata)
+            .unwrap();
+        assert_eq!(reused, RelativeAddress::new(450));
+        let (_, manager) = allocation.finish_persisted().unwrap();
+        let manager = manager.unwrap();
+        let header = FreeSpaceManagerHeader::parse(widths, manager.header()).unwrap();
+        let sections = hdf5_pure_format::__private::parse_section_info(
+            widths,
+            manager.section_list(),
+            manager.header_address,
+            &header,
+        )
+        .unwrap();
+        assert_eq!(
+            sections,
+            [FreeSection {
+                addr: RelativeAddress::new(490),
+                size: 22,
+            }]
+        );
+    }
+
+    #[rstest]
+    #[case::direct(false, None)]
+    #[case::aggr(true, None)]
+    #[case::fsm_aggr(true, Some(1))]
+    fn headers_larger_than_one_sector_reserve_without_sector_padding(
+        #[case] aggregated: bool,
+        #[case] threshold: Option<u64>,
+    ) {
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let mut allocation = FileAllocation::with_widths(
+            widths,
+            BaseAddress::ZERO,
+            RelativeAddress::new(480),
+            aggregated,
+            threshold.map(ByteLength::new),
+        )
+        .unwrap();
+        let placed = allocation
+            .reserve_in_physical_sector(
+                ByteLength::new(PHYSICAL_SECTOR_SIZE + 1),
+                AllocationClass::Metadata,
+            )
+            .unwrap();
+        assert_eq!(placed, RelativeAddress::new(480));
+        assert_eq!(reusable_count(&allocation), 0);
+    }
+
+    #[test]
+    fn paged_sector_reservation_records_intra_page_and_page_boundary_gaps() {
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let page_size = FileSpacePageSize::try_from(4_096).unwrap();
+        let mut allocation = FileAllocation::paged(
+            widths,
+            BaseAddress::ZERO,
+            RelativeAddress::new(480),
+            page_size,
+        )
+        .unwrap();
+        let first = allocation
+            .reserve_in_physical_sector(ByteLength::new(64), AllocationClass::Metadata)
+            .unwrap();
+        assert_eq!(first, RelativeAddress::new(512));
+        let filler = allocation
+            .reserve(ByteLength::new(3_504), AllocationClass::Metadata)
+            .unwrap();
+        assert_eq!(filler, RelativeAddress::new(576));
+        assert_eq!(allocation.end(), RelativeAddress::new(4_080));
+        let second = allocation
+            .reserve_in_physical_sector(ByteLength::new(64), AllocationClass::Metadata)
+            .unwrap();
+        assert_eq!(second, RelativeAddress::new(4_096));
+        let (metadata_gaps, large_gaps) = allocation.take_paged_sections();
+        assert_eq!(
+            metadata_gaps,
+            [
+                FreeSection {
+                    addr: RelativeAddress::new(480),
+                    size: 32,
+                },
+                FreeSection {
+                    addr: RelativeAddress::new(4_080),
+                    size: 16,
+                },
+            ]
+        );
+        assert!(large_gaps.is_empty());
+    }
+
+    #[test]
+    fn paged_large_header_records_preceding_metadata_gap_and_trailing_large_tail() {
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let page_size = FileSpacePageSize::try_from(512).unwrap();
+        let mut allocation = FileAllocation::paged(
+            widths,
+            BaseAddress::ZERO,
+            RelativeAddress::new(48),
+            page_size,
+        )
+        .unwrap();
+        let placed = allocation
+            .reserve_in_physical_sector(ByteLength::new(600), AllocationClass::Metadata)
+            .unwrap();
+        assert_eq!(placed, RelativeAddress::new(512));
+        assert_eq!(allocation.end(), RelativeAddress::new(1_536));
+        let (metadata_gaps, large_gaps) = allocation.take_paged_sections();
+        assert_eq!(
+            metadata_gaps,
+            [FreeSection {
+                addr: RelativeAddress::new(48),
+                size: 464,
+            }]
+        );
+        assert_eq!(
+            large_gaps,
+            [FreeSection {
+                addr: RelativeAddress::new(1_112),
+                size: 424,
+            }]
+        );
+    }
+
+    #[test]
+    fn paged_non_512_page_size_records_both_old_page_tail_and_new_page_sector_gap() {
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let page_size = FileSpacePageSize::try_from(1_000).unwrap();
+        let mut allocation = FileAllocation::paged(
+            widths,
+            BaseAddress::ZERO,
+            RelativeAddress::new(990),
+            page_size,
+        )
+        .unwrap();
+        let placed = allocation
+            .reserve_in_physical_sector(ByteLength::new(100), AllocationClass::Metadata)
+            .unwrap();
+        assert_eq!(placed, RelativeAddress::new(1_024));
+        let range = FileRange::from_relative(BaseAddress::ZERO, placed, 100).unwrap();
+        assert!(range.within_single_physical_sector());
+        assert_eq!(placed.get() / 1_000, (placed.get() + 99) / 1_000);
+        let (metadata_gaps, large_gaps) = allocation.take_paged_sections();
+        assert_eq!(
+            metadata_gaps,
+            [
+                FreeSection {
+                    addr: RelativeAddress::new(990),
+                    size: 10,
+                },
+                FreeSection {
+                    addr: RelativeAddress::new(1_000),
+                    size: 24,
+                },
+            ]
+        );
+        assert!(large_gaps.is_empty());
+    }
+
+    #[rstest]
+    #[case::page_600_cursor_1200_size_350(600, 1_200, 350, 2_048, 1_200, 600, 1_800, 248)]
+    #[case::page_600_cursor_2400_size_470(600, 2_400, 470, 3_072, 2_400, 600, 3_000, 72)]
+    fn paged_page_aligned_next_page_sector_skip_classifies_whole_page_as_large(
+        #[case] page: u64,
+        #[case] start: u64,
+        #[case] len: u64,
+        #[case] expected_placed: u64,
+        #[case] expected_large_addr: u64,
+        #[case] expected_large_len: u64,
+        #[case] expected_meta_addr: u64,
+        #[case] expected_meta_len: u64,
+    ) {
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let page_size = FileSpacePageSize::try_from(page).unwrap();
+        let mut allocation = FileAllocation::paged(
+            widths,
+            BaseAddress::ZERO,
+            RelativeAddress::new(start),
+            page_size,
+        )
+        .unwrap();
+        let placed = allocation
+            .reserve_in_physical_sector(ByteLength::new(len), AllocationClass::Metadata)
+            .unwrap();
+        assert_eq!(placed, RelativeAddress::new(expected_placed));
+        let range = FileRange::from_relative(BaseAddress::ZERO, placed, len).unwrap();
+        assert!(range.within_single_physical_sector());
+        assert_eq!(placed.get() / page, (placed.get() + len - 1) / page);
+
+        let (metadata_gaps, large_gaps) = allocation.take_paged_sections();
+        assert_eq!(
+            large_gaps,
+            [FreeSection {
+                addr: RelativeAddress::new(expected_large_addr),
+                size: expected_large_len,
+            }]
+        );
+        assert_eq!(
+            metadata_gaps,
+            [FreeSection {
+                addr: RelativeAddress::new(expected_meta_addr),
+                size: expected_meta_len,
+            }]
+        );
+        for section in &metadata_gaps {
+            assert!(section.size < page);
+            assert_eq!(
+                section.addr.get() / page,
+                (section.addr.get() + section.size - 1) / page
+            );
+        }
+    }
+
+    #[test]
+    fn indexed_classic_allocation_retains_and_reuses_many_sector_alignment_gaps() {
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let mut allocation = FileAllocation::with_widths(
+            widths,
+            BaseAddress::ZERO,
+            RelativeAddress::new(48),
+            true,
+            Some(ByteLength::new(1)),
+        )
+        .unwrap();
+        for _ in 0..500 {
+            let addr = allocation
+                .reserve_in_physical_sector(ByteLength::new(96), AllocationClass::Metadata)
+                .unwrap();
+            let range = FileRange::from_relative(BaseAddress::ZERO, addr, 96).unwrap();
+            assert!(range.within_single_physical_sector());
+        }
+        let retained_before = reusable_count(&allocation);
+        assert!(retained_before >= 80);
+        let reused = allocation
+            .reserve_in_physical_sector(ByteLength::new(31), AllocationClass::Metadata)
+            .unwrap();
+        assert_eq!(reused, RelativeAddress::new(992));
+        let in_memory: Vec<_> = match &allocation.mode {
+            AllocationMode::Classic {
+                space: Some(space), ..
+            } => space.reusable_sections().collect(),
+            _ => panic!("expected indexed flat space"),
+        };
+        assert!(in_memory.windows(2).all(|w| w[0].end() < w[1].start()));
+        let (_, manager) = allocation.finish_persisted().unwrap();
+        let manager = manager.unwrap();
+        let header = FreeSpaceManagerHeader::parse(widths, manager.header()).unwrap();
+        let mut sections = hdf5_pure_format::__private::parse_section_info(
+            widths,
+            manager.section_list(),
+            manager.header_address,
+            &header,
+        )
+        .unwrap();
+        sections.sort_by_key(|section| section.addr);
+        assert_eq!(sections.len(), in_memory.len());
+        assert!(
+            sections
+                .windows(2)
+                .all(|w| w[0].addr.get() + w[0].size < w[1].addr.get())
+        );
+        assert!(sections.contains(&FreeSection {
+            addr: RelativeAddress::new(432),
+            size: 80,
+        }));
+        assert!(sections.contains(&FreeSection {
+            addr: RelativeAddress::new(1_023),
+            size: 1,
+        }));
     }
 }

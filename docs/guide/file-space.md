@@ -769,9 +769,15 @@ They use these allocation units:
 Buffered and streaming output use the same final addresses. Streaming providers supply one chunk
 or block at a time.
 
-Under `FsmAggr`, placement tries unused space left in earlier aggregate blocks before reserving
-another block, subject to the free-section threshold. With persistence enabled, remaining reusable
-aggregate space is recorded after the reservations are released.
+Each emitted group, dataset, and committed-datatype object header chunk 0 is padded to at least
+the minimum size required to hold an Object Header Continuation message. Those of at most 512
+bytes are placed within one 512-byte physical sector, falling back to single-page placement under
+`Page` when neither the current nor the next page holds a single-sector slot. Under `FsmAggr`,
+placement tries tracked reusable regions, including alignment gaps and unused space from earlier
+aggregate blocks, before reserving another block, subject to the free-section threshold. With
+persistence enabled, remaining reusable space is recorded after the reservations are released.
+Under `Page`, the writer records sector-alignment gaps in the metadata or generic-large
+free-space manager when persistence is enabled.
 
 Manager allocations are excluded from their own sections. If the section list is empty after tail
 release and threshold admission, the writer records persistence with undefined manager addresses.

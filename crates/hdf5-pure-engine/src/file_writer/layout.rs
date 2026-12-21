@@ -46,6 +46,18 @@ impl Allocation {
         let address = allocation.reserve(length, class)?;
         Ok(Self { address, length })
     }
+
+    /// Reserves a region within one 512-byte physical sector when `length` fits, falling back to
+    /// single-page placement when neither the current nor the next page holds a single-sector slot.
+    fn reserve_in_physical_sector(
+        allocation: &mut FileAllocation,
+        length: ByteLength,
+        class: AllocationClass,
+    ) -> Result<Self, FormatError> {
+        let address = allocation.reserve_in_physical_sector(length, class)?;
+        Ok(Self { address, length })
+    }
+
     /// Resolves the complete allocation to a physical output range.
     ///
     /// # Errors
@@ -82,7 +94,7 @@ impl ObjectMeasure {
     ///
     /// # Errors
     ///
-    /// Propagates errors from [`FileAllocation::reserve`].
+    /// Propagates errors from [`FileAllocation::reserve_in_physical_sector`] and [`FileAllocation::reserve`].
     pub(super) fn reserve(
         self,
         allocation: &mut FileAllocation,
@@ -92,7 +104,8 @@ impl ObjectMeasure {
             attributes,
             links,
         } = self;
-        let header = Allocation::reserve(allocation, header, AllocationClass::Metadata)?;
+        let header =
+            Allocation::reserve_in_physical_sector(allocation, header, AllocationClass::Metadata)?;
         let attributes = attributes
             .map(|length| Allocation::reserve(allocation, length, AllocationClass::Metadata))
             .transpose()?;

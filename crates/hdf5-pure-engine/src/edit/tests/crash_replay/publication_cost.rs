@@ -108,9 +108,11 @@ impl PublicationCost {
         }
     }
 
-    /// Returns whether the dimension publication crosses the first gather-page boundary.
+    /// Returns whether the dimension publication crosses a gather-page boundary.
     pub(super) fn crosses_page(&self) -> bool {
-        self.dimension.start().get() < GATHER_PAGE && self.dimension.end().get() > GATHER_PAGE
+        let start = self.dimension.start().get();
+        let end = self.dimension.end().get();
+        end > start && start / GATHER_PAGE != (end - 1) / GATHER_PAGE
     }
 
     /// Returns the number of manager metadata ranges and new payload allocations.

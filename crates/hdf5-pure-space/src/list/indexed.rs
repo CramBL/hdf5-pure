@@ -1,8 +1,9 @@
-//! Address and size indexes borrowed from a canonical free list.
+//! Address and size indexes over canonical free extents.
 
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
+use core::cmp::Reverse;
 use core::mem;
 
 use hdf5_pure_core::__private::ByteLength;
@@ -11,10 +12,78 @@ use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::{FileSpacePageSize, RelativeAddress};
 
 use super::FreeList;
-use crate::admission::TrackedSpace;
+use crate::admission::{Release, TrackedSpace};
 use crate::extent::Extent;
 use crate::reservation::ReservationRequest;
 use crate::sector::SectorPhase;
+
+/// Tracks reusable unpaged free extents by address, size, and single-sector capacity.
+pub struct IndexedFlatSpace {
+    threshold: ByteLength,
+    indexed: IndexedRegions,
+}
+
+impl IndexedFlatSpace {
+    /// Creates an empty tracker that admits freed extents of at least `threshold` bytes or merging into tracked space.
+    pub fn new(threshold: ByteLength) -> Self {
+        Self {
+            threshold,
+            indexed: IndexedRegions::new(None),
+        }
+    }
+
+    /// Reserves `request.size()` bytes from the best-fitting tracked extent, selecting by
+    /// single-sector capacity when requested.
+    pub fn allocate_request(&mut self, request: ReservationRequest) -> Option<Extent> {
+        if let Some(phase) = request.sector_phase() {
+            self.indexed.allocate_single_sector(request.size(), phase)
+        } else {
+            self.indexed.allocate(request.size())
+        }
+    }
+
+    /// Admits freed extents through the threshold policy and returns a shorter end of allocation when trailing space reaches `eof`.
+    pub fn release_freed(
+        &mut self,
+        eof: RelativeAddress,
+        extents: impl IntoIterator<Item = Extent>,
+    ) -> Option<RelativeAddress> {
+        let mut iter = extents.into_iter();
+        let first = iter.next()?;
+        let mut eoa = if let Some(second) = iter.next() {
+            let mut dropped = self.indexed.release_each(
+                self.threshold,
+                [first, second]
+                    .into_iter()
+                    .chain(iter)
+                    .map(|extent| (extent, ())),
+            );
+            dropped.sort_unstable_by_key(|&(extent, ())| Reverse(extent.start()));
+            dropped.into_iter().fold(eof, |eoa, (extent, ())| {
+                if extent.end() == eoa {
+                    extent.start()
+                } else {
+                    eoa
+                }
+            })
+        } else if self.indexed.release(self.threshold, first, ()) == Release::Drop
+            && first.end() == eof
+        {
+            first.start()
+        } else {
+            eof
+        };
+        if let Some(trailing) = self.indexed.take_trailing(eoa) {
+            eoa = trailing;
+        }
+        (eoa < eof).then_some(eoa)
+    }
+
+    /// Iterates over tracked reusable extents in ascending start-address order.
+    pub fn reusable_sections(&self) -> impl Iterator<Item = Extent> + '_ {
+        self.indexed.reusable_sections()
+    }
+}
 
 /// A borrowed free list with address, size, and PAGE placement indexes.
 ///
@@ -23,14 +92,8 @@ use crate::sector::SectorPhase;
 /// The PAGE block indexes are built on the first block request.
 pub(crate) struct IndexedFreeList<'a> {
     owner: &'a mut FreeList,
-    regions: BTreeMap<RelativeAddress, Extent>,
-    sizes: BTreeSet<(ByteLength, RelativeAddress)>,
-    interiors: BTreeSet<(ByteLength, RelativeAddress)>,
-    alignment: Option<NonZeroByteLength>,
-    blocks: Option<Box<BlockIndex>>,
-    sector_blocks: Option<Box<SectorBlockIndex>>,
+    indexed: IndexedRegions,
     buffer: Vec<Extent>,
-    total_bytes: ByteLength,
     restored: bool,
 }
 
@@ -39,27 +102,144 @@ impl<'a> IndexedFreeList<'a> {
     pub(crate) fn new(owner: &'a mut FreeList, alignment: Option<NonZeroByteLength>) -> Self {
         let mut buffer = mem::take(&mut owner.regions);
         let total_bytes = mem::replace(&mut owner.total_bytes, ByteLength::new(0));
-        let mut indexed = Self {
+        let mut indexed = IndexedRegions::new(alignment);
+        indexed.total_bytes = total_bytes;
+        for extent in buffer.drain(..) {
+            indexed.insert(extent);
+        }
+        Self {
             owner,
+            indexed,
+            buffer,
+            restored: false,
+        }
+    }
+
+    /// Reserves a prefix of the smallest sufficient extent, retaining any remainder.
+    pub(crate) fn allocate(&mut self, size: NonZeroByteLength) -> Option<Extent> {
+        self.indexed.allocate(size)
+    }
+
+    /// Reserves `size` bytes inside one physical sector at `phase`, retaining both edges.
+    pub(crate) fn allocate_single_sector(
+        &mut self,
+        size: NonZeroByteLength,
+        phase: SectorPhase,
+    ) -> Option<Extent> {
+        self.indexed.allocate_single_sector(size, phase)
+    }
+
+    /// Reserves a PAGE block from the smallest sufficient legal capacity, retaining both edges.
+    ///
+    /// The caller passes a block request and the same page size for every call on this index.
+    pub(crate) fn allocate_block(
+        &mut self,
+        request: ReservationRequest,
+        page_size: FileSpacePageSize,
+    ) -> Option<Extent> {
+        self.indexed.allocate_block(request, page_size)
+    }
+
+    /// Claims one page containing a `size`-byte single-sector slot and returns `(claimed, allocation)`.
+    pub(crate) fn allocate_whole_unit_for_sector(
+        &mut self,
+        page_size: FileSpacePageSize,
+        size: NonZeroByteLength,
+        phase: SectorPhase,
+    ) -> Option<(Extent, Extent)> {
+        self.indexed
+            .allocate_whole_unit_for_sector(page_size, size, phase)
+    }
+
+    /// Reserves whole aligned units from the smallest sufficient aligned interior.
+    ///
+    /// Returns [`None`] if alignment was not configured or no interior fits.
+    ///
+    /// # Panics
+    ///
+    /// Panics in debug builds if `size` is not a multiple of the configured alignment.
+    pub(crate) fn allocate_whole_units(&mut self, size: NonZeroByteLength) -> Option<Extent> {
+        self.indexed.allocate_whole_units(size)
+    }
+
+    /// Inserts an allocation remainder, merging adjacent free extents.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `extent` overlaps recorded free space.
+    pub(crate) fn free(&mut self, extent: Extent) {
+        self.indexed.free(extent);
+    }
+
+    /// Returns the unused extents and cached total to the owner once.
+    pub(crate) fn restore(&mut self) {
+        if self.restored {
+            return;
+        }
+        let Self {
+            owner,
+            indexed,
+            buffer,
+            restored,
+        } = self;
+        let IndexedRegions {
+            regions,
+            sizes,
+            interiors,
+            alignment: _,
+            blocks,
+            sector_blocks,
+            total_bytes,
+        } = indexed;
+        for extent in mem::take(regions).into_values() {
+            buffer.push(extent);
+        }
+        *restored = true;
+        owner.regions = mem::take(buffer);
+        owner.total_bytes = mem::replace(total_bytes, ByteLength::new(0));
+        sizes.clear();
+        interiors.clear();
+        *blocks = None;
+        *sector_blocks = None;
+    }
+}
+
+impl TrackedSpace for IndexedFreeList<'_> {
+    type Class = ();
+
+    fn merges(&self, extent: Extent) -> bool {
+        self.indexed.merges(extent)
+    }
+
+    fn track(&mut self, extent: Extent, (): ()) {
+        self.indexed.track(extent, ());
+    }
+}
+
+struct IndexedRegions {
+    regions: BTreeMap<RelativeAddress, Extent>,
+    sizes: BTreeSet<(ByteLength, RelativeAddress)>,
+    interiors: BTreeSet<(ByteLength, RelativeAddress)>,
+    alignment: Option<NonZeroByteLength>,
+    blocks: Option<Box<BlockIndex>>,
+    sector_blocks: Option<Box<SectorBlockIndex>>,
+    total_bytes: ByteLength,
+}
+
+impl IndexedRegions {
+    fn new(alignment: Option<NonZeroByteLength>) -> Self {
+        Self {
             regions: BTreeMap::new(),
             sizes: BTreeSet::new(),
             interiors: BTreeSet::new(),
             alignment,
             blocks: None,
             sector_blocks: None,
-            buffer: Vec::new(),
-            total_bytes,
-            restored: false,
-        };
-        for extent in buffer.drain(..) {
-            indexed.insert(extent);
+            total_bytes: ByteLength::new(0),
         }
-        indexed.buffer = buffer;
-        indexed
     }
 
-    /// Reserves a prefix of the smallest sufficient extent, retaining any remainder.
-    pub(crate) fn allocate(&mut self, size: NonZeroByteLength) -> Option<Extent> {
+    fn allocate(&mut self, size: NonZeroByteLength) -> Option<Extent> {
         let &(_, start) = self
             .sizes
             .range((size.length(), RelativeAddress::new(0))..)
@@ -79,8 +259,7 @@ impl<'a> IndexedFreeList<'a> {
         Some(allocation)
     }
 
-    /// Reserves `size` bytes inside one physical sector at `phase`, retaining both edges.
-    pub(crate) fn allocate_single_sector(
+    fn allocate_single_sector(
         &mut self,
         size: NonZeroByteLength,
         phase: SectorPhase,
@@ -89,6 +268,9 @@ impl<'a> IndexedFreeList<'a> {
             self.alignment.is_none(),
             "flat single-sector allocation runs only on unpaged free lists"
         );
+        if self.regions.is_empty() {
+            return None;
+        }
         let start = self.ensure_sector_blocks(phase, None).find(size)?;
         let region = self.regions.get(&start).copied()?;
         let alloc_start = phase.align_up(region.start(), size.get()).ok()?;
@@ -97,14 +279,14 @@ impl<'a> IndexedFreeList<'a> {
         Some(allocation)
     }
 
-    /// Reserves a PAGE block from the smallest sufficient legal capacity, retaining both edges.
-    ///
-    /// The caller passes a block request and the same page size for every call on this index.
-    pub(crate) fn allocate_block(
+    fn allocate_block(
         &mut self,
         request: ReservationRequest,
         page_size: FileSpacePageSize,
     ) -> Option<Extent> {
+        if self.regions.is_empty() {
+            return None;
+        }
         if let Some(phase) = request.sector_phase() {
             if !phase.fits_in_some_page(page_size, request.size().get()) {
                 return self.allocate_block(request.without_sector_constraint(), page_size);
@@ -134,8 +316,7 @@ impl<'a> IndexedFreeList<'a> {
         Some(allocation)
     }
 
-    /// Claims one page containing a `size`-byte single-sector slot and returns `(claimed, allocation)`.
-    pub(crate) fn allocate_whole_unit_for_sector(
+    fn allocate_whole_unit_for_sector(
         &mut self,
         page_size: FileSpacePageSize,
         size: NonZeroByteLength,
@@ -168,14 +349,7 @@ impl<'a> IndexedFreeList<'a> {
         Some((claimed, allocation))
     }
 
-    /// Reserves whole aligned units from the smallest sufficient aligned interior.
-    ///
-    /// Returns [`None`] if alignment was not configured or no interior fits.
-    ///
-    /// # Panics
-    ///
-    /// Panics in debug builds if `size` is not a multiple of the configured alignment.
-    pub(crate) fn allocate_whole_units(&mut self, size: NonZeroByteLength) -> Option<Extent> {
+    fn allocate_whole_units(&mut self, size: NonZeroByteLength) -> Option<Extent> {
         let alignment = self.alignment?;
         debug_assert_eq!(size.get() % alignment.get(), 0);
         let &(_, start) = self
@@ -193,12 +367,7 @@ impl<'a> IndexedFreeList<'a> {
         Some(allocation)
     }
 
-    /// Inserts an allocation remainder, merging adjacent free extents.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `extent` overlaps recorded free space.
-    pub(crate) fn free(&mut self, extent: Extent) {
+    fn free(&mut self, extent: Extent) {
         let mut start = extent.start();
         let mut end = extent.end();
         if let Some((&previous, region)) = self.regions.range(..start).next_back() {
@@ -227,33 +396,21 @@ impl<'a> IndexedFreeList<'a> {
             .expect("disjoint free extents fit in the address space");
     }
 
-    /// Returns the unused extents and cached total to the owner once.
-    pub(crate) fn restore(&mut self) {
-        if self.restored {
-            return;
+    fn take_trailing(&mut self, eoa: RelativeAddress) -> Option<RelativeAddress> {
+        let (&start, &last) = self.regions.last_key_value()?;
+        if last.end() != eoa {
+            return None;
         }
-        let Self {
-            owner,
-            regions,
-            sizes,
-            interiors,
-            alignment: _,
-            blocks,
-            sector_blocks,
-            buffer,
-            total_bytes,
-            restored,
-        } = self;
-        for extent in mem::take(regions).into_values() {
-            buffer.push(extent);
-        }
-        *restored = true;
-        owner.regions = mem::take(buffer);
-        owner.total_bytes = mem::replace(total_bytes, ByteLength::new(0));
-        sizes.clear();
-        interiors.clear();
-        *blocks = None;
-        *sector_blocks = None;
+        self.remove(start);
+        self.total_bytes = self
+            .total_bytes
+            .checked_sub(last.len())
+            .expect("the indexed total includes the trailing extent");
+        Some(start)
+    }
+
+    fn reusable_sections(&self) -> impl Iterator<Item = Extent> + '_ {
+        self.regions.values().copied()
     }
 
     fn take_from(&mut self, region: Extent, taken: Extent) {
@@ -300,16 +457,13 @@ impl<'a> IndexedFreeList<'a> {
 
     fn insert(&mut self, extent: Extent) {
         let Self {
-            owner: _,
             regions,
             sizes,
             interiors,
             alignment,
             blocks,
             sector_blocks,
-            buffer: _,
             total_bytes: _,
-            restored: _,
         } = self;
         if let Some(blocks) = blocks {
             blocks.insert(extent);
@@ -328,16 +482,13 @@ impl<'a> IndexedFreeList<'a> {
 
     fn remove(&mut self, start: RelativeAddress) -> Extent {
         let Self {
-            owner: _,
             regions,
             sizes,
             interiors,
             alignment,
             blocks,
             sector_blocks,
-            buffer: _,
             total_bytes: _,
-            restored: _,
         } = self;
         // Every start in either lookup index has an entry in the address map.
         let extent = regions.remove(&start).expect("the indexed extent exists");
@@ -357,7 +508,7 @@ impl<'a> IndexedFreeList<'a> {
     }
 }
 
-impl TrackedSpace for IndexedFreeList<'_> {
+impl TrackedSpace for IndexedRegions {
     type Class = ();
 
     fn merges(&self, extent: Extent) -> bool {
@@ -462,5 +613,90 @@ impl SectorBlockIndex {
             Some(page_size) => extent.paged_single_sector_capacity(page_size, self.phase),
             None => extent.single_sector_capacity(self.phase),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use hdf5_pure_core::__private::{ByteLength, NonZeroByteLength};
+    use hdf5_pure_core::{BaseAddress, RelativeAddress};
+
+    use super::IndexedFlatSpace;
+    use crate::allocation::AllocationClass;
+    use crate::extent::Extent;
+    use crate::reservation::ReservationRequest;
+
+    fn extent(start: u64, len: u64) -> Extent {
+        Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()
+    }
+
+    #[test]
+    fn indexed_flat_space_applies_threshold_merges_and_shrinks_trailing_eoa() {
+        let mut space = IndexedFlatSpace::new(ByteLength::new(32));
+        assert_eq!(
+            space.release_freed(RelativeAddress::new(1_000), [extent(200, 16)]),
+            None
+        );
+        assert_eq!(space.reusable_sections().count(), 0);
+
+        assert_eq!(
+            space.release_freed(
+                RelativeAddress::new(1_000),
+                [extent(300, 40), extent(340, 16), extent(980, 20)],
+            ),
+            Some(RelativeAddress::new(980))
+        );
+        assert_eq!(
+            space.reusable_sections().collect::<Vec<_>>(),
+            [extent(300, 56)]
+        );
+
+        assert_eq!(
+            space.release_freed(RelativeAddress::new(980), [extent(920, 60)]),
+            Some(RelativeAddress::new(920))
+        );
+        assert_eq!(
+            space.reusable_sections().collect::<Vec<_>>(),
+            [extent(300, 56)]
+        );
+    }
+
+    #[test]
+    fn indexed_flat_space_selects_best_fit_single_sector_and_retains_remainders() {
+        let mut space = IndexedFlatSpace::new(ByteLength::new(1));
+        let empty_req = ReservationRequest::new(
+            NonZeroByteLength::new(32).unwrap(),
+            AllocationClass::Metadata,
+        )
+        .for_block()
+        .within_physical_sector(BaseAddress::ZERO);
+        assert_eq!(space.allocate_request(empty_req), None);
+        assert!(space.indexed.sector_blocks.is_none());
+
+        assert_eq!(
+            space.release_freed(
+                RelativeAddress::new(4_096),
+                [extent(480, 64), extent(1_000, 80), extent(2_000, 200)],
+            ),
+            None
+        );
+        let req = ReservationRequest::new(
+            NonZeroByteLength::new(48).unwrap(),
+            AllocationClass::Metadata,
+        )
+        .for_block()
+        .within_physical_sector(BaseAddress::ZERO);
+        assert_eq!(space.allocate_request(req), Some(extent(1_024, 48)));
+        assert_eq!(
+            space.reusable_sections().collect::<Vec<_>>(),
+            [
+                extent(480, 64),
+                extent(1_000, 24),
+                extent(1_072, 8),
+                extent(2_000, 200),
+            ]
+        );
     }
 }

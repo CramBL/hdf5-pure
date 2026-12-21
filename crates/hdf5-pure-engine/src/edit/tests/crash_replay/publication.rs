@@ -132,7 +132,8 @@ fn publishing_a_dimension_in_a_wide_header_survives_a_crash_at_every_write() {
 #[case::unpadded(0, false)]
 #[case::narrow(2_000, false)]
 #[case::near_boundary(3_800, false)]
-#[case::crossing(3_900, true)]
+#[case::aligned_to_next_page(3_900, false)]
+#[case::crossing(4_000, true)]
 #[case::wide(4_200, true)]
 #[case::two_pages(8_300, true)]
 fn publication_writes_stay_complete_across_gather_pages(
