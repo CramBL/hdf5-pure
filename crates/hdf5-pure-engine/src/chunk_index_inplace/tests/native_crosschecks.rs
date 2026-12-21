@@ -40,7 +40,7 @@ fn ea_publication_preserves_native_values_and_recorded_widths(
     let mut expected = initial;
     for end in [5, 21, 331] {
         let address = dataset_address(&store);
-        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+        let mut state = edit::locate_dataset_state(&store, address).unwrap();
         assert_eq!(state.index.current_dim(), u64::try_from(expected).unwrap());
         assert_eq!(state.index.chunk_elems(), chunk);
         assert_eq!(state.pipeline.is_some(), filtered);
@@ -491,7 +491,7 @@ fn fixed_array_appends_preserve_native_values_pages_and_widths(
         maximum,
     );
     let address = dataset_address(&store);
-    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -763,7 +763,7 @@ fn single_chunk_appends_preserve_native_values_and_widths(
         matches!(source, SingleSource::Empty | SingleSource::Unallocated)
     );
     assert_eq!(filter_fields.is_some(), filtered);
-    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&store, address).unwrap();
     assert_eq!(state.pipeline.is_some(), filtered);
     assert_eq!(state.index.maximum(), MaxExtent::fixed(4).unwrap());
     while expected.len() < 4 {
@@ -816,7 +816,7 @@ fn single_chunk_appends_preserve_native_values_and_widths(
             expected
         );
         reopened.close().unwrap();
-        let located = edit::locate_dataset_state(&mut store, address).unwrap();
+        let located = edit::locate_dataset_state(&store, address).unwrap();
         assert!(matches!(located.index, AppendIndex::Single(_)));
     }
     let before = store.data.clone();
@@ -844,6 +844,72 @@ fn single_chunk_appends_preserve_native_values_and_widths(
     assert_eq!(store.data, before);
     assert_eq!(store.retired, retired);
     directory.close().unwrap();
+}
+
+#[rstest]
+fn hard_linked_finite_datasets_append_in_place_and_match_libhdf5(
+    #[values(FiniteChunkIndex::Single, FiniteChunkIndex::Fixed)] index: FiniteChunkIndex,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("hard_linked_native.h5");
+    let maximum = usize::try_from(index.maximum()).unwrap();
+    let native = file::libhdf5_create_v110(&path);
+    let dataset = native
+        .new_dataset_builder()
+        .empty_as(ByteOrder::LittleEndian.i32_datatype())
+        .shape((maximum..=maximum,))
+        .chunk((4,))
+        .create("d")
+        .unwrap();
+    dataset.resize((1,)).unwrap();
+    dataset.write_raw(&[10_i32]).unwrap();
+    drop(dataset);
+    native.link_hard("d", "alias").unwrap();
+    native.close().unwrap();
+
+    let file = PureFile::open_rw(&path).unwrap();
+    let expected_index = match index {
+        FiniteChunkIndex::Single => crate::ChunkIndex::SingleChunk,
+        FiniteChunkIndex::Fixed => crate::ChunkIndex::FixedArray,
+    };
+    assert_eq!(
+        file.dataset("d").unwrap().chunk_index().unwrap(),
+        Some(expected_index)
+    );
+    let mut primary = file.dataset("d").unwrap();
+    primary.append(&[20_i32, 30]).unwrap();
+    drop(primary);
+    let mut alias = file.dataset("alias").unwrap();
+    let second_batch: Vec<i32> = match index {
+        FiniteChunkIndex::Single => vec![40],
+        FiniteChunkIndex::Fixed => vec![40, 50, 60],
+    };
+    alias.append(&second_batch).unwrap();
+    drop(alias);
+    file.close().unwrap();
+
+    let expected: Vec<i32> = [10, 20, 30].into_iter().chain(second_batch).collect();
+    let native = file::libhdf5_open(&path);
+    assert_eq!(
+        native.dataset("d").unwrap().read_raw::<i32>().unwrap(),
+        expected
+    );
+    assert_eq!(
+        native.dataset("alias").unwrap().read_raw::<i32>().unwrap(),
+        expected
+    );
+    native.close().unwrap();
+
+    let reopened = PureFile::open(&path).unwrap();
+    assert_eq!(
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
+        expected
+    );
+    assert_eq!(
+        reopened.dataset("alias").unwrap().read::<i32>().unwrap(),
+        expected
+    );
+    reopened.close().unwrap();
 }
 
 #[rstest]

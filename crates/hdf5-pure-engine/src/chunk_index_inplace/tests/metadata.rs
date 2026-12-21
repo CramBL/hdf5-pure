@@ -33,7 +33,7 @@ fn allocated_index_acceptance_rejects_invalid_framing_and_checksums(
     let before = fixture.store.data.clone();
     fixture.store.reset_counters();
     let address = dataset_address(&fixture.store);
-    let error = match Located::locate_at(&mut fixture.store, address, Error::AppendUnsupported) {
+    let error = match Located::locate_at(&fixture.store, address, Error::AppendUnsupported) {
         Ok(_) => panic!("invalid {role:?}/{damage:?} was accepted"),
         Err(error) => error,
     };
@@ -100,7 +100,7 @@ fn complete_index_allocations_must_fit_the_published_extent(#[case] role: Role) 
         .superblock
         .set_eof_address(EofAddress::new(complete.end().get() - 1));
     let address = dataset_address(&fixture.store);
-    let error = match Located::locate_at(&mut fixture.store, address, Error::AppendUnsupported) {
+    let error = match Located::locate_at(&fixture.store, address, Error::AppendUnsupported) {
         Ok(_) => panic!("an allocation beyond EOF was accepted"),
         Err(error) => error,
     };
@@ -124,11 +124,8 @@ fn complete_index_allocations_must_fit_the_physical_source(#[case] role: Role) {
         .store
         .data
         .truncate(usize::try_from(available).unwrap());
-    let error = match Located::locate_at(
-        &mut fixture.store,
-        fixture.dataset,
-        Error::AppendUnsupported,
-    ) {
+    let error = match Located::locate_at(&fixture.store, fixture.dataset, Error::AppendUnsupported)
+    {
         Ok(_) => panic!("a truncated index allocation was accepted"),
         Err(error) => error,
     };
@@ -200,7 +197,7 @@ fn large_secondary_blocks_are_verified_in_fixed_windows() {
     store.data[end - 1] ^= 1;
     store.reset_counters();
     let address = dataset_address(&store);
-    let error = match Located::locate_at(&mut store, address, Error::AppendUnsupported) {
+    let error = match Located::locate_at(&store, address, Error::AppendUnsupported) {
         Ok(_) => panic!("a corrupt large secondary block was accepted"),
         Err(error) => error,
     };

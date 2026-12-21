@@ -379,7 +379,6 @@ mod dataset;
 mod free_snapshot;
 #[cfg(feature = "fs")]
 mod fs;
-mod global_heap_liveness;
 mod group;
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
@@ -457,12 +456,6 @@ const REFERENCE_TO_A_MOVED_OBJECT: &str = "a reference this commit writes holds 
 const SHARED_MESSAGE_INDEX_NAMES_A_MOVED_OBJECT: &str = "this file's shared-message (SOHM) index names an object header this commit \
      removes or rewrites elsewhere, and the index cannot be updated in place; \
      rewrite the file with `repack` instead";
-
-/// Upper bound on the number of object headers walked when counting hard links
-/// across the file (issue #77 / reclaim safety). Far beyond any real file; a
-/// graph larger than this aborts the count, and the commit then leaves deleted
-/// objects unreclaimed (a safe leak) rather than risk an unbounded walk.
-const MAX_LINK_GRAPH_NODES: u32 = 1 << 24;
 
 /// A live [`BufferedAppender`](crate::BufferedAppender)'s hold on a dataset.
 ///
@@ -544,6 +537,9 @@ pub struct WriteEngine {
     /// [`commit`](Self::commit) rewrites the on-disk free-space managers so the
     /// free list survives close/reopen.
     persist: Option<PersistState>,
+    /// Physical ranges of the opened superblock extension chunks when not tracked in `persist`,
+    /// cleared on manager publication.
+    extension_chunks: Vec<FileRange>,
     /// The first stored page boundary available to a non-persistent PAGE session.
     ///
     /// Set at open at or beyond both the recorded EOA and the physical extent. Such a session
@@ -557,8 +553,6 @@ pub struct WriteEngine {
     /// [`commit`](Self::commit), since a commit can update or relocate a cached header or
     /// free the region it points into (see `commit`).
     located: SessionCache<ObjectId, Box<LocatedState>>,
-    /// Complete source-ownership proof for finite chunk retirement, cached until a commit begins.
-    chunk_ownership: Option<Box<reclaim::ExclusiveChunkOwners>>,
     /// Physical ranges of global heap collections placed by this session for variable-length
     /// overwrites, keyed by the dataset's physical object-header address.
     ///
@@ -1041,6 +1035,8 @@ struct OpeningExtension {
     ///
     /// Empty when persistence is absent or disabled.
     allocations: Result<Vec<FileRange>, Error>,
+    /// Observed physical ranges of the superblock extension chunks.
+    extension_ranges: self::object_header::ExtensionRanges,
     /// The first Shared Message Table message, or its independent decoding error.
     shared_table: Result<Option<SharedMessageTableMessage>, FormatError>,
 }
@@ -1072,14 +1068,16 @@ impl OpeningExtension {
             },
         };
         let info = info?.map(|(address, info)| (address.get(), info));
-        let allocations = if info.as_ref().is_some_and(|(_, info)| info.persist()) {
-            allocations.finish()
-        } else {
-            Ok(Vec::new())
-        };
+        let (extension_ranges, allocations) =
+            if info.as_ref().is_some_and(|(_, info)| info.persist()) {
+                allocations.finish()
+            } else {
+                (allocations.into_observed_ranges(), Ok(Vec::new()))
+            };
         Ok(Self {
             info,
             allocations,
+            extension_ranges,
             shared_table,
         })
     }
@@ -1364,6 +1362,7 @@ impl WriteEngine {
         let OpeningExtension {
             info: file_space_info,
             allocations,
+            extension_ranges,
             shared_table,
         } = match policy {
             PersistedFreeSpacePolicy::Strict => {
@@ -1445,9 +1444,9 @@ impl WriteEngine {
             aggregation: None,
             append_allocator: allocation::AppendAllocator::new(),
             persist: None,
+            extension_chunks: Vec::new(),
             fresh_page_boundary,
             located: SessionCache::new(),
-            chunk_ownership: None,
             vl_overwrite_heaps: BTreeMap::new(),
             superseded_heaps: Vec::new(),
             swmr_mode: false,
@@ -1468,7 +1467,12 @@ impl WriteEngine {
         };
         // If the file persists its free space, seed the free list from the
         // on-disk managers and arm persistence for future commits.
-        session.load_persisted_free_space(file_space_info, recovered, extension_allocations)?;
+        session.load_persisted_free_space(
+            file_space_info,
+            recovered,
+            extension_allocations,
+            extension_ranges,
+        )?;
         if buffering == OpeningBuffering::OperationGathered {
             let page_size = session.gather_page_size();
             session
@@ -1618,8 +1622,10 @@ impl WriteEngine {
         file_space_info: Option<(u64, FileSpaceInfo)>,
         recovered: Option<PersistedRecovery>,
         extension_allocations: Option<Vec<FileRange>>,
+        extension_ranges: self::object_header::ExtensionRanges,
     ) -> Result<(), Error> {
         let Some((_, info)) = file_space_info else {
+            self.extension_chunks = extension_ranges.into_vec();
             if let Ok(eoa) = self.end_of_allocation() {
                 self.aggregation = Some(AggregateSpace::new(eoa));
             }
@@ -1637,6 +1643,10 @@ impl WriteEngine {
         let paged = space.is_paged();
         if !info.persist() || !space.is_enabled() {
             self.space = space;
+            self.extension_chunks = recovered
+                .map(|recovered| recovered.extension)
+                .or_else(|| extension_allocations.filter(|spans| !spans.is_empty()))
+                .unwrap_or_else(|| extension_ranges.into_vec());
             return Ok(());
         }
         if let Some(recovered) = recovered {
@@ -1645,6 +1655,9 @@ impl WriteEngine {
         let widths = self.context.widths();
         let Ok(eoa) = self.end_of_allocation() else {
             self.space = space;
+            self.extension_chunks = extension_allocations
+                .filter(|spans| !spans.is_empty())
+                .unwrap_or_else(|| extension_ranges.into_vec());
             return Ok(());
         };
         let managers: Vec<(
@@ -1727,9 +1740,12 @@ impl WriteEngine {
         if let Some(spans) = extension_allocations {
             old_blocks.extend(
                 spans
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .filter_map(|range| self.stored_extent(range)),
             );
+        } else {
+            self.extension_chunks = extension_ranges.into_vec();
         }
         for (_, manager, read) in &managers {
             match read {

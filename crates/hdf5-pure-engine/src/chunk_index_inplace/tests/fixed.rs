@@ -11,9 +11,7 @@ use test_util::filtered_chunks::PipelinePattern;
 use test_util::superblock::v2 as superblock_bytes;
 
 use super::*;
-use crate::ContiguousStorage;
 use crate::File;
-use crate::Layout;
 use crate::edit::LocatedState;
 
 #[rstest]
@@ -48,7 +46,7 @@ fn fixed_array_appends_preserve_finite_values_and_widths(
     }
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
     let address = dataset_address(&store);
-    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&store, address).unwrap();
     let values = (i32::try_from(initial.len()).unwrap()..6).collect::<Vec<_>>();
     append(&mut store, &mut state, &values);
     append(&mut store, &mut state, &[6, 7, 8]);
@@ -78,7 +76,7 @@ fn fixed_array_initializes_page_bits_in_one_bounded_batch(#[case] pages: usize) 
         2,
     );
     let address = dataset_address(&store);
-    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -239,7 +237,7 @@ fn fixed_array_barrier_failures_preserve_live_allocations(#[case] barrier: usize
         FixedSource::Allocated,
     );
     let address = dataset_address(&store);
-    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -286,7 +284,7 @@ fn fixed_array_barrier_failures_preserve_live_allocations(#[case] barrier: usize
 
 #[test]
 fn fixed_array_plans_reject_a_different_session_before_io() {
-    let mut store = fixture(
+    let store = fixture(
         FormatWidths {
             offsets: OffsetWidth::Eight,
             lengths: LengthWidth::Eight,
@@ -295,7 +293,7 @@ fn fixed_array_plans_reject_a_different_session_before_io() {
         FixedSource::Allocated,
     );
     let address = dataset_address(&store);
-    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -313,7 +311,7 @@ fn fixed_array_plans_reject_a_different_session_before_io() {
         .unwrap();
     let mut other = WindowProbeStore::open(store.data.clone());
     let address = dataset_address(&other);
-    let mut other_state = edit::locate_dataset_state(&mut other, address).unwrap();
+    let mut other_state = edit::locate_dataset_state(&other, address).unwrap();
     let AppendIndex::Fixed(other_index) = &mut other_state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -333,76 +331,174 @@ fn fixed_array_plans_reject_a_different_session_before_io() {
     assert_eq!(other.retired, []);
 }
 
+#[test]
+fn fixed_array_apply_rechecks_predecessor_after_space_mutation() {
+    let mut store = fixture(
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+        false,
+        FixedSource::Allocated,
+    );
+    let address = dataset_address(&store);
+    let mut state = edit::locate_dataset_state(&store, address).unwrap();
+    let AppendIndex::Fixed(index) = &mut state.index else {
+        panic!("expected a Fixed Array index")
+    };
+    let plan = index
+        .plan(
+            &store,
+            &state.datatype,
+            &state.spatial,
+            None,
+            LossyTailReencoding::Reject,
+            &i32_bytes(&[1]),
+            NonZeroU64::new(1).unwrap(),
+            state.fill.pattern(state.element_size),
+        )
+        .unwrap();
+    let file = File::from_bytes(store.data.clone()).unwrap();
+    let chunks = file.dataset("d").unwrap().chunks().unwrap();
+    let chunk_start = chunks[0].address().get();
+    let chunk_len = chunks[0].storage_size();
+    file.close().unwrap();
+
+    store.free = Some((chunk_start, chunk_len));
+    let before = store.data.clone();
+    store.reset_counters();
+    let error = index.apply(&mut store, plan).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::InvalidSpaceOwnershipExtent {
+                address,
+                length,
+                previous_end,
+                ..
+            } if address == chunk_start
+                && length == chunk_len
+                && previous_end == chunk_start + chunk_len
+        ),
+        "{error:?}"
+    );
+    assert_eq!(store.data, before);
+    assert_eq!(*store.allocations.borrow(), []);
+    assert_eq!(store.retired, []);
+}
+
 #[rstest]
-#[case::root(HiddenOverlap::Root)]
-#[case::shared_chunk(HiddenOverlap::SharedChunk)]
-#[case::other_payload(HiddenOverlap::OtherPayload)]
-fn hidden_fixed_array_records_require_exclusive_ownership(#[case] overlap: HiddenOverlap) {
+#[case::beyond_eof(PredecessorFailure::BeyondEof)]
+#[case::object_header_root(PredecessorFailure::ObjectHeaderRoot)]
+#[case::object_header_continuation(PredecessorFailure::ObjectHeaderContinuation)]
+#[case::fixed_array_header(PredecessorFailure::FixedArrayHeader)]
+#[case::fixed_array_data_block(PredecessorFailure::FixedArrayDataBlock)]
+#[case::aliased_window_entry(PredecessorFailure::AliasedWindowEntry)]
+#[case::overlapping_window_entry(PredecessorFailure::OverlappingWindowEntry)]
+fn fixed_array_rejects_captured_predecessor_overlap_or_eof_overflow(
+    #[case] failure: PredecessorFailure,
+) {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("d")
         .with_data::<i32>(&[0])
         .with_maxshape(&[MaxExtent::fixed(12).unwrap()])
         .with_chunks(&[4]);
-    builder
-        .create_dataset("other")
-        .with_data::<i32>(&[7, 8, 9, 10]);
-    let mut store = WindowProbeStore::open(builder.finish().unwrap());
-    let header = header(&store);
-    let block = header.data_block().unwrap();
-    let prefix = block.prefix_range().unwrap();
-    let bytes = store
+    let base_store = WindowProbeStore::open(builder.finish().unwrap());
+    let base_header = header(&base_store);
+    let base_block = base_header.data_block().unwrap();
+    let prefix = base_block.prefix_range().unwrap();
+    let prefix_bytes = base_store
         .read_bytes(prefix.start(), prefix.length().to_usize().unwrap())
         .unwrap();
-    let window = block
-        .parse_unpaged_prefix(FileRegion::new(prefix, &bytes).unwrap())
+    let window = base_block
+        .parse_unpaged_prefix(FileRegion::new(prefix, &prefix_bytes).unwrap())
         .unwrap()
         .window(0, NonZeroUsize::new(3).unwrap())
         .unwrap()
         .unwrap();
     let range = window.parse_range();
-    let bytes = store
+    let entry_bytes = base_store
         .read_bytes(range.start(), range.length().to_usize().unwrap())
         .unwrap();
     let (_, original) = window
-        .parse(FileRegion::new(range, &bytes).unwrap())
+        .parse(FileRegion::new(range, &entry_bytes).unwrap())
         .unwrap()
         .records(16)
         .next()
         .unwrap()
         .unwrap();
-    let root = store.superblock.root_group_address().get();
-    let (address, previous_end) = match overlap {
-        HiddenOverlap::Root => {
-            let walk =
-                walk_v2_object_header(&store, PhysicalAddress::new(root), store.widths()).unwrap();
-            (root + 1, walk.messages[0].chunk_msg_end + EA_CHECKSUM_SIZE)
+
+    let mut image = Image::starting_with(&base_store.data);
+    let base_walk = walk_v2_object_header(
+        &base_store,
+        dataset_address(&base_store).header_address(),
+        base_store.widths(),
+    )
+    .unwrap();
+    let base_messages = base_walk
+        .messages
+        .into_iter()
+        .map(|message| {
+            let body = base_store
+                .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+                .unwrap();
+            Message::new(RecordType(message.msg_type.to_u16()), &body)
+        })
+        .collect::<Vec<_>>();
+    let cont_bytes = v2_bytes::continuation_chunk(
+        &[Message::reference_count(1)],
+        v2_bytes::HeaderFlags::default(),
+    );
+    let cont_addr = image.append(&cont_bytes);
+    let dataset_header_addr = image.append(
+        &v2_bytes::Header::new()
+            .messages(base_messages)
+            .continuation(cont_addr, &cont_bytes, Widths::EIGHT)
+            .build(),
+    );
+    let root_addr = image.append(
+        &v2_bytes::Header::new()
+            .message(Message::new(
+                RecordType::LINK,
+                &test_util::link_message::HardLink::new("d", dataset_header_addr as u64)
+                    .build(Widths::EIGHT),
+            ))
+            .build(),
+    );
+    let fresh_chunk_addr = image.append(&[0u8; 32]) as u64;
+    let logical_size = image.as_bytes().len() as u64;
+    let superblock = superblock_bytes::Superblock::new(Widths::EIGHT)
+        .version(3)
+        .root_header_address(root_addr as u64)
+        .eof_address(logical_size)
+        .build();
+    image.place(0, &superblock);
+    let mut data = image.build();
+
+    let (slot0_addr, slot1_addr) = match failure {
+        PredecessorFailure::BeyondEof => (original.address.get(), logical_size + 64),
+        PredecessorFailure::ObjectHeaderRoot => {
+            (original.address.get(), dataset_header_addr as u64)
         }
-        HiddenOverlap::SharedChunk => (original.address.get(), original.address.get() + 16),
-        HiddenOverlap::OtherPayload => {
-            let file = File::from_bytes(store.data.clone()).unwrap();
-            let dataset = file.dataset("other").unwrap();
-            let Layout::Contiguous {
-                storage: ContiguousStorage::Allocated(address),
-                size,
-            } = dataset.layout().unwrap()
-            else {
-                panic!("expected contiguous storage")
-            };
-            assert_eq!(size, 16);
-            drop(dataset);
-            file.close().unwrap();
-            (address.get(), address.get() + 16)
+        PredecessorFailure::ObjectHeaderContinuation => (original.address.get(), cont_addr as u64),
+        PredecessorFailure::FixedArrayHeader => {
+            (original.address.get(), base_header.range().start().get())
         }
+        PredecessorFailure::FixedArrayDataBlock => {
+            (original.address.get(), base_block.range().start().get())
+        }
+        PredecessorFailure::AliasedWindowEntry => (original.address.get(), original.address.get()),
+        PredecessorFailure::OverlappingWindowEntry => (fresh_chunk_addr, fresh_chunk_addr + 4),
     };
     let records = [
         Some(test_util::fixed_array::Entry {
-            address: original.address.get(),
+            address: slot0_addr,
             stored_size: 16,
             filter_mask: 0,
         }),
         Some(test_util::fixed_array::Entry {
-            address,
+            address: slot1_addr,
             stored_size: 16,
             filter_mask: 0,
         }),
@@ -411,40 +507,290 @@ fn hidden_fixed_array_records_require_exclusive_ownership(#[case] overlap: Hidde
     let replacement = test_util::fixed_array::data_block(
         Widths::EIGHT,
         test_util::fixed_array::Client::Unfiltered,
-        header.page_bits(),
+        base_header.page_bits(),
         &records,
-        header.range().start().get(),
+        base_header.range().start().get(),
     );
-    assert_eq!(replacement.len().to_u64(), block.range().length());
-    let start = block.range().start().get().to_usize().unwrap();
-    store.data[start..start + replacement.len()].copy_from_slice(&replacement);
-    let file = File::from_bytes(store.data.clone()).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [0]);
-    file.close().unwrap();
-    let before = store.data;
+    assert_eq!(replacement.len().to_u64(), base_block.range().length());
+    let start = base_block.range().start().get().to_usize().unwrap();
+    data[start..start + replacement.len()].copy_from_slice(&replacement);
+
+    let before = data;
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("hidden.h5");
+    let path = directory.path().join("fixed_overlap.h5");
     std::fs::write(&path, &before).unwrap();
     let file = File::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
-    let error = dataset.append(&[1_i32]).unwrap_err();
+    let error = dataset.append(&[1_i32, 2, 3, 4]).unwrap_err();
+    match failure {
+        PredecessorFailure::BeyondEof => assert!(
+            matches!(
+                error,
+                Error::InvalidSpaceOwnershipExtent {
+                    address,
+                    length: 16,
+                    previous_end: 0,
+                    logical_size: actual_size,
+                } if address == slot1_addr && actual_size == logical_size
+            ),
+            "{error:?}"
+        ),
+        PredecessorFailure::ObjectHeaderRoot | PredecessorFailure::ObjectHeaderContinuation => {
+            assert!(
+                matches!(
+                    error,
+                    Error::AppendInPlaceUnsupported(
+                        "chunk storage overlaps its dataset's object header"
+                    )
+                ),
+                "{error:?}"
+            );
+        }
+        PredecessorFailure::FixedArrayHeader | PredecessorFailure::FixedArrayDataBlock => assert!(
+            matches!(
+                error,
+                Error::AppendInPlaceUnsupported("chunk storage overlaps its fixed-array index")
+            ),
+            "{error:?}"
+        ),
+        PredecessorFailure::AliasedWindowEntry | PredecessorFailure::OverlappingWindowEntry => {
+            assert!(
+                matches!(
+                    error,
+                    Error::AppendInPlaceUnsupported(
+                        "fixed-array entries overlap in the append window"
+                    )
+                ),
+                "{error:?}"
+            );
+        }
+    }
+    assert_eq!(file.disk_bytes().unwrap(), before);
+    drop(dataset);
+    file.close().unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(reopened.dataset("d").unwrap().read::<i32>().unwrap(), [0]);
+    reopened.close().unwrap();
+}
+
+#[test]
+fn fixed_array_rejects_aliased_predecessors_across_pages() {
+    let mut store = fixture_with_geometry(
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+        false,
+        FixedSource::SparsePages,
+        8,
+        2,
+    );
+    let address = dataset_address(&store);
+    let mut state = edit::locate_dataset_state(&store, address).unwrap();
+    let values = (3..13_i32).collect::<Vec<_>>();
+    append(&mut store, &mut state, &values);
+
+    let array = header(&store);
+    let block = array.data_block().unwrap();
+    let page0 = block.page_for_slot(3).unwrap().unwrap();
+    let page1 = block.page_for_slot(4).unwrap().unwrap();
+    let slot3_window = page0
+        .window(3, NonZeroUsize::new(1).unwrap())
+        .unwrap()
+        .unwrap();
+    let slot3_range = slot3_window.parse_range();
+    let slot3_bytes = store
+        .read_bytes(
+            slot3_range.start(),
+            slot3_range.length().to_usize().unwrap(),
+        )
+        .unwrap();
+    let (_, slot3_record) = slot3_window
+        .parse(FileRegion::new(slot3_range, &slot3_bytes).unwrap())
+        .unwrap()
+        .records(16)
+        .next()
+        .unwrap()
+        .unwrap();
+
+    let page1_bytes = test_util::fixed_array::page(
+        Widths::EIGHT,
+        test_util::fixed_array::Client::Unfiltered,
+        &[
+            Some(test_util::fixed_array::Entry {
+                address: slot3_record.address.get(),
+                stored_size: 16,
+                filter_mask: 0,
+            }),
+            None,
+            None,
+            None,
+        ],
+    );
+    let page1_start = page1.parse_range().start().get().to_usize().unwrap();
+    store.data[page1_start..page1_start + page1_bytes.len()].copy_from_slice(&page1_bytes);
+    let (bitmap_range, mask) = block.page_bitmap_byte(4).unwrap().unwrap();
+    store.data[bitmap_range.start().get().to_usize().unwrap()] |= mask.get();
+    let block_prefix = block.parse_range().unwrap();
+    checksum::restamp(
+        &mut store.data,
+        block_prefix.start().get().to_usize().unwrap(),
+        block_prefix.length().to_usize().unwrap(),
+    );
+
+    let before = store.data;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("cross_page_alias.h5");
+    std::fs::write(&path, &before).unwrap();
+    let file = File::open_rw(&path).unwrap();
+    let mut dataset = file.dataset("d").unwrap();
+    let error = dataset.append(&[13_i32, 14, 15, 16]).unwrap_err();
     assert!(
-        matches!(error, Error::InvalidSpaceOwnershipExtent {
-        address: actual, length: 16, previous_end: actual_end, logical_size,
-    } if actual == address && actual_end == previous_end && logical_size == before.len().to_u64()),
+        matches!(
+            error,
+            Error::AppendInPlaceUnsupported("fixed-array entries overlap in the append window")
+        ),
         "{error:?}"
     );
     assert_eq!(file.disk_bytes().unwrap(), before);
     drop(dataset);
     file.close().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), before);
-    let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), [0]);
-    assert_eq!(
-        file.dataset("other").unwrap().read::<i32>().unwrap(),
-        [7, 8, 9, 10]
+}
+
+#[rstest]
+#[case::header_overlaps_object_header(IndexOverlap::HeaderInObject)]
+#[case::block_overlaps_object_header(IndexOverlap::BlockInObject)]
+#[case::block_overlaps_header(IndexOverlap::BlockInIndexHeader)]
+fn fixed_array_rejects_index_overlapping_header_or_self(#[case] overlap: IndexOverlap) {
+    let base_store = fixture(
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+        false,
+        FixedSource::Allocated,
     );
-    file.close().unwrap();
+    let base_header = header(&base_store);
+    let base_block = base_header.data_block().unwrap();
+    let mut image = Image::starting_with(&base_store.data);
+    let mut header_addr = base_header.range().start().get();
+    let mut block_addr = base_block.range().start().get();
+    let mut dataset_header_addr = dataset_address(&base_store).header_address().get();
+
+    match overlap {
+        IndexOverlap::HeaderInObject => {
+            let fake_fa_header = test_util::fixed_array::header(
+                Widths::EIGHT,
+                test_util::fixed_array::Client::Unfiltered,
+                base_header.page_bits(),
+                base_header.entries(),
+                Some(block_addr),
+            );
+            let padded_cont = v2_bytes::continuation_chunk(
+                &[
+                    Message::reference_count(1),
+                    Message::new(RecordType::OBJECT_COMMENT, &fake_fa_header),
+                ],
+                v2_bytes::HeaderFlags::default(),
+            );
+            let fa_offset_in_cont = padded_cont
+                .windows(fake_fa_header.len())
+                .position(|window| window == fake_fa_header.as_slice())
+                .unwrap();
+            let embedded_cont_addr = image.append(&padded_cont);
+            header_addr = (embedded_cont_addr + fa_offset_in_cont) as u64;
+            let walk = walk_v2_object_header(
+                &base_store,
+                dataset_address(&base_store).header_address(),
+                base_store.widths(),
+            )
+            .unwrap();
+            let layout_body = test_util::data_layout::array_chunk(
+                Widths::EIGHT,
+                test_util::data_layout::ArrayIndex::Fixed {
+                    page_bits: base_header.page_bits(),
+                },
+                Some(header_addr),
+            );
+            let messages = walk.messages.into_iter().map(|message| {
+                let body = if message.msg_type == MessageType::DATA_LAYOUT {
+                    layout_body.clone()
+                } else {
+                    base_store
+                        .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+                        .unwrap()
+                };
+                Message::new(RecordType(message.msg_type.to_u16()), &body)
+            });
+            dataset_header_addr = image.append(
+                &v2_bytes::Header::new()
+                    .messages(messages)
+                    .continuation(embedded_cont_addr, &padded_cont, Widths::EIGHT)
+                    .build(),
+            ) as u64;
+        }
+        IndexOverlap::BlockInObject => {
+            block_addr = dataset_header_addr;
+            let replacement_header = test_util::fixed_array::header(
+                Widths::EIGHT,
+                test_util::fixed_array::Client::Unfiltered,
+                base_header.page_bits(),
+                base_header.entries(),
+                Some(block_addr),
+            );
+            image.place(header_addr.to_usize().unwrap(), &replacement_header);
+        }
+        IndexOverlap::BlockInIndexHeader => {
+            block_addr = header_addr;
+            let replacement_header = test_util::fixed_array::header(
+                Widths::EIGHT,
+                test_util::fixed_array::Client::Unfiltered,
+                base_header.page_bits(),
+                base_header.entries(),
+                Some(block_addr),
+            );
+            image.place(header_addr.to_usize().unwrap(), &replacement_header);
+        }
+    }
+
+    let root_addr = image.append(
+        &v2_bytes::Header::new()
+            .message(Message::new(
+                RecordType::LINK,
+                &test_util::link_message::HardLink::new("d", dataset_header_addr)
+                    .build(Widths::EIGHT),
+            ))
+            .build(),
+    );
+    let superblock = superblock_bytes::Superblock::new(Widths::EIGHT)
+        .version(3)
+        .root_header_address(root_addr as u64)
+        .eof_address(image.as_bytes().len() as u64)
+        .build();
+    image.place(0, &superblock);
+    let before = image.build();
+
+    let store = WindowProbeStore::open(before.clone());
+    let error = match edit::locate_dataset_state(&store, dataset_address(&store)) {
+        Ok(_) => panic!("overlapping Fixed Array metadata was accepted"),
+        Err(error) => error,
+    };
+    let expected = match overlap {
+        IndexOverlap::HeaderInObject => "fixed-array header overlaps its dataset's object header",
+        IndexOverlap::BlockInObject => {
+            "fixed-array data block overlaps its dataset's object header"
+        }
+        IndexOverlap::BlockInIndexHeader => {
+            "fixed-array data block overlaps its fixed-array header"
+        }
+    };
+    assert!(
+        matches!(error, Error::AppendUnsupported(reason) if reason == expected),
+        "{error:?}"
+    );
+    assert_eq!(store.data, before);
 }
 
 fn header(store: &WindowProbeStore) -> FixedArrayHeader {
@@ -489,10 +835,21 @@ fn header(store: &WindowProbeStore) -> FixedArrayHeader {
 }
 
 #[derive(Clone, Copy)]
-enum HiddenOverlap {
-    OtherPayload,
-    Root,
-    SharedChunk,
+enum PredecessorFailure {
+    AliasedWindowEntry,
+    BeyondEof,
+    FixedArrayDataBlock,
+    FixedArrayHeader,
+    ObjectHeaderContinuation,
+    ObjectHeaderRoot,
+    OverlappingWindowEntry,
+}
+
+#[derive(Clone, Copy)]
+enum IndexOverlap {
+    BlockInIndexHeader,
+    BlockInObject,
+    HeaderInObject,
 }
 
 #[rstest]
@@ -517,7 +874,7 @@ fn fixed_array_plans_reject_changed_source_fields(#[case] stale: Stale) {
     );
     let address = dataset_address(&store);
     let array = header(&store);
-    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -690,7 +1047,7 @@ fn fixed_array_filtered_lengths_fail_before_allocating_payloads() {
     let start = block.range().start().get().to_usize().unwrap();
     store.data[start..start + new_block.len()].copy_from_slice(&new_block);
     let address = dataset_address(&store);
-    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -736,7 +1093,7 @@ fn fixed_array_address_overflow_preserves_published_storage() {
     store.data.resize(65_534, 0);
     store.patch_superblock_eof().unwrap();
     let address = dataset_address(&store);
-    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };

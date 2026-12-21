@@ -1,5 +1,6 @@
 //! Prepared replacement chunks and ordered publication for finite Single Chunk appends.
 
+use alloc::boxed::Box;
 use alloc::vec;
 use core::num::NonZeroU64;
 
@@ -18,7 +19,6 @@ use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::SingleChunkField;
-use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
 use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;
 use hdf5_pure_space::__private::AllocationClass;
@@ -28,6 +28,7 @@ use super::FiniteGeometry;
 use super::ObjectHeaderField;
 use super::RetiredChunk;
 use super::Store;
+use super::TargetHeader;
 use super::WalkedMessage;
 use super::metadata;
 use crate::chunked_read;
@@ -40,11 +41,12 @@ use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
 use crate::source::PhysicalView;
 
-/// A located Single Chunk reference with checked geometry and source ownership.
+/// A located Single Chunk reference with checked geometry and local overlap checks.
 ///
-/// The writer retains the encoded reference to reject stale plans. Allocation ownership is
-/// confirmed separately before publishing each replacement.
+/// The writer retains the encoded reference to reject stale plans and confirms allocation
+/// publication separately before publishing each replacement.
 pub(crate) struct SingleIndex {
+    header_chunks: Box<[FileRange]>,
     pub(super) geometry: FiniteGeometry,
     field: SingleChunkField,
     reference: ObjectHeaderField,
@@ -53,16 +55,16 @@ pub(crate) struct SingleIndex {
 }
 
 impl SingleIndex {
-    /// Checks local reference ranges and requires complete, reachable source ownership.
+    /// Checks local reference ranges, target reference count, and disjoint storage.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::InvalidChunkGeometry`] if the maximum spans more than one chunk,
-    /// or [`Error::AppendUnsupported`] if chunk storage overlaps its object header, ownership is
-    /// incomplete, or the header is unreachable. Propagates field, range, and metadata errors.
+    /// or [`Error::AppendUnsupported`] if the stored reference count is zero or unsupported or
+    /// chunk storage overlaps its object header. Propagates range, overlap, and metadata errors.
     pub(super) fn new(
-        file: &mut impl Store,
-        header: ObjectId,
+        file: &impl Store,
+        header: TargetHeader,
         geometry: FiniteGeometry,
         message: &WalkedMessage,
         field: SingleChunkField,
@@ -79,8 +81,12 @@ impl SingleIndex {
             FormatError::Internal("a single-chunk reference lies outside its layout".into())
         })?)?;
         let reference = ObjectHeaderField::new(message, field.range())?;
-        metadata::require_range(file, reference.chunk)?;
+        debug_assert!(header.contains_chunk(reference.chunk));
+        debug_assert!(header.contains_chunk(geometry.dimension.chunk));
+        header.require_ranges(file)?;
+        let header_chunks = header.into_live_chunks()?;
         let index = Self {
+            header_chunks,
             geometry,
             field,
             reference,
@@ -90,7 +96,6 @@ impl SingleIndex {
         if let Some(record) = record {
             index.capture(file, record)?;
         }
-        file.require_exclusive_chunk_storage(header)?;
         Ok(index)
     }
 
@@ -275,6 +280,12 @@ impl SingleIndex {
             ));
         }
         self.require_current(file)?;
+        for &chunk in &self.header_chunks {
+            file.require_disjoint_storage(chunk)?;
+        }
+        if let Some(predecessor) = &predecessor {
+            file.require_disjoint_storage(predecessor.range())?;
+        }
         let allocation = file.allocate(chunk.bytes(), AllocationClass::Raw)?;
         let completion = completed
             .as_ref()
@@ -375,24 +386,25 @@ impl SingleIndex {
         Ok(())
     }
 
-    /// Captures an in-bounds predecessor range disjoint from the dataset's metadata chunks.
-    ///
-    /// Complete ownership analysis is required when locating the index.
+    /// Captures an in-bounds predecessor range disjoint from the target header and system space.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::AppendUnsupported`] if the range overlaps either metadata chunk.
-    /// Propagates address-conversion and range errors.
+    /// Returns [`Error::AppendUnsupported`] if the range overlaps any target header chunk.
+    /// Propagates address-conversion, range, and overlap-check errors.
     fn capture(&self, file: &impl Store, record: ChunkRecord) -> Result<ChunkAllocation, Error> {
         let allocation = ChunkAllocation::capture(file.address_map(), &self.chunk(record))?;
         metadata::require_range(file, allocation.range())?;
-        if allocation.range().overlaps(self.reference.chunk)
-            || allocation.range().overlaps(self.geometry.dimension.chunk)
+        if self
+            .header_chunks
+            .iter()
+            .any(|&chunk| allocation.range().overlaps(chunk))
         {
             return Err(Error::AppendUnsupported(
                 "chunk storage overlaps its dataset's object header",
             ));
         }
+        file.require_disjoint_storage(allocation.range())?;
         Ok(allocation)
     }
 

@@ -23,6 +23,7 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_data::__private::PaddingFill;
 use hdf5_pure_data::__private::PrimitiveBytes;
 use hdf5_pure_data::__private::StoredElement;
+use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DataLayout;
@@ -39,6 +40,7 @@ use hdf5_pure_format::__private::read;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_space::__private::AllocationClass;
+use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::ReservationRequest;
 use hdf5_pure_space::__private::{PageTransition, PageType};
 
@@ -331,8 +333,10 @@ impl WriteEngine {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::AppendInPlaceUnsupported`] for an unsupported file or dataset, or a
-    /// conflicting staged edit. Returns metadata read and parse errors.
+    /// Returns [`Error::AppendInPlaceUnsupported`] for an unsupported file or dataset or a
+    /// conflicting staged edit, or [`Error::AppendUnsupported`] when finite-index inspection
+    /// rejects the stored reference count or a local metadata overlap. Returns metadata read and
+    /// parse errors.
     pub(crate) fn append_geometry(
         &mut self,
         target: AppendTarget<'_>,
@@ -372,9 +376,10 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::AppendInPlaceUnsupported`] for conflicting element types, incompatible
-    /// bytes, an unsupported target, or conflicting staged edits. Returns
-    /// [`Error::SwmrAppendUnsupported`] for filtered or unaligned SWMR appends. Returns metadata,
-    /// allocation, encoding, and I/O errors.
+    /// bytes, an unsupported target, or conflicting staged edits, or [`Error::AppendUnsupported`]
+    /// when finite-index inspection rejects the stored reference count or a local metadata
+    /// overlap. Returns [`Error::SwmrAppendUnsupported`] for filtered or unaligned SWMR appends.
+    /// Returns metadata, allocation, encoding, and I/O errors.
     /// Returns [`Error::AllocationPublicationUncertain`] if an earlier editing outcome
     /// is uncertain.
     pub(crate) fn append_inplace_gathered(
@@ -401,10 +406,11 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::AppendInPlaceUnsupported`] for incompatible input, an unsupported
-    /// target, or conflicting staged edits. Returns [`Error::SwmrAppendUnsupported`] for
-    /// filtered or unaligned SWMR appends, or [`Error::AllocationPublicationUncertain`] if an
-    /// earlier editing outcome is uncertain. Propagates metadata, allocation, encoding, and
-    /// I/O errors.
+    /// target, or conflicting staged edits, or [`Error::AppendUnsupported`] when finite-index
+    /// inspection rejects the stored reference count or a local metadata overlap. Returns
+    /// [`Error::SwmrAppendUnsupported`] for filtered or unaligned SWMR appends, or
+    /// [`Error::AllocationPublicationUncertain`] if an earlier editing outcome is uncertain.
+    /// Propagates metadata, allocation, encoding, and I/O errors.
     pub(crate) fn append_inplace_bytes(
         &mut self,
         target: AppendTarget<'_>,
@@ -632,6 +638,100 @@ impl WriteEngine {
         chunk_index_inplace::initialize_ea_index(&mut self.store(), oh_addr, index, initialization)
     }
 
+    /// Rejects `range` if it overlaps the superblock, superblock extension, persisted free-space
+    /// manager blocks, session free space, or unused classic aggregates.
+    fn require_disjoint_storage(&self, range: FileRange) -> Result<(), Error> {
+        let logical_size = self.context.superblock().eof_address().get();
+        let superblock_len = format::superblock_encoded_len(
+            self.context.superblock().version(),
+            self.context.widths(),
+        )
+        .to_u64();
+        let superblock_end = self
+            .context
+            .signature()
+            .get()
+            .checked_add(superblock_len)
+            .ok_or(FormatError::OffsetOverflow {
+                offset: self.context.signature().get(),
+                length: superblock_len,
+            })?;
+        let superblock_range = FileRange::new(PhysicalAddress::ZERO, superblock_end)?;
+        if range.overlaps(superblock_range) {
+            return Err(Error::InvalidSpaceOwnershipExtent {
+                address: range.start().get(),
+                length: range.length(),
+                previous_end: superblock_range.end().get(),
+                logical_size,
+            });
+        }
+        if let Some(conflict) = self
+            .extension_chunks
+            .iter()
+            .copied()
+            .find(|chunk| chunk.overlaps(range))
+        {
+            return Err(Error::InvalidSpaceOwnershipExtent {
+                address: range.start().get(),
+                length: range.length(),
+                previous_end: conflict.end().get(),
+                logical_size,
+            });
+        }
+        let stored_start = self.context.address_map().to_stored(range.start())?;
+        let Some(extent) = Extent::new(stored_start, ByteLength::new(range.length())) else {
+            return Ok(());
+        };
+        if let Some(persist) = &self.persist
+            && let Some(conflict) = persist
+                .old_blocks
+                .iter()
+                .copied()
+                .find(|block| block.overlaps(extent))
+        {
+            let previous_end = self
+                .context
+                .address_map()
+                .to_physical(conflict.end())?
+                .get();
+            return Err(Error::InvalidSpaceOwnershipExtent {
+                address: range.start().get(),
+                length: range.length(),
+                previous_end,
+                logical_size,
+            });
+        }
+        if let Some(conflict) = self.space.overlapping_tracked_or_deferred(extent) {
+            let previous_end = self
+                .context
+                .address_map()
+                .to_physical(conflict.end())?
+                .get();
+            return Err(Error::InvalidSpaceOwnershipExtent {
+                address: range.start().get(),
+                length: range.length(),
+                previous_end,
+                logical_size,
+            });
+        }
+        if let Some(aggregation) = &self.aggregation
+            && let Some(conflict) = aggregation.unused().find(|unused| unused.overlaps(extent))
+        {
+            let previous_end = self
+                .context
+                .address_map()
+                .to_physical(conflict.end())?
+                .get();
+            return Err(Error::InvalidSpaceOwnershipExtent {
+                address: range.start().get(),
+                length: range.length(),
+                previous_end,
+                logical_size,
+            });
+        }
+        Ok(())
+    }
+
     /// Resolves an eligible append target and caches its metadata.
     ///
     /// The cache key is the object-header address, shared by every hard link to the dataset.
@@ -639,7 +739,9 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::AppendInPlaceUnsupported`] for a userblock, non-persistent PAGE storage,
-    /// conflicting staged edits, or an unsupported dataset. Returns metadata read and parse errors.
+    /// conflicting staged edits, or an unsupported dataset, or [`Error::AppendUnsupported`] when
+    /// finite-index inspection rejects the stored reference count or a local metadata overlap.
+    /// Returns metadata read and parse errors.
     pub(super) fn append_prepare(&mut self, target: AppendTarget<'_>) -> Result<ObjectId, Error> {
         if !self.context.superblock().base_address().is_zero() {
             return Err(Error::AppendInPlaceUnsupported(
@@ -696,8 +798,8 @@ impl WriteEngine {
         };
 
         if !self.located.contains_key(&oh_addr) {
-            let mut store = self.store();
-            let state = locate_dataset_state(&mut store, oh_addr)?;
+            let store = self.store();
+            let state = locate_dataset_state(&store, oh_addr)?;
             self.located.insert(oh_addr, Box::new(state));
         }
         Ok(oh_addr)
@@ -1181,15 +1283,8 @@ impl Store for EditStore<'_> {
         self.engine.context.superblock().eof_address().get()
     }
 
-    fn require_exclusive_chunk_storage(&mut self, header: ObjectId) -> Result<(), Error> {
-        let owners = match self.engine.chunk_ownership.as_deref() {
-            Some(owners) => owners,
-            None => {
-                let owners = self.engine.exclusive_chunk_owners()?;
-                self.engine.chunk_ownership.insert(Box::new(owners))
-            }
-        };
-        owners.require(header)
+    fn require_disjoint_storage(&self, range: FileRange) -> Result<(), Error> {
+        self.engine.require_disjoint_storage(range)
     }
 
     fn retire(&mut self, retirement: RetiredChunk) {
@@ -1399,17 +1494,19 @@ pub(super) fn datatypes_match(stored: &Datatype, input: &Datatype) -> bool {
 /// The dataset must be rank one with an unlimited Extensible Array or a finite Single Chunk
 /// or Fixed Array index. An empty array may have an undefined index-header address. The filter
 /// pipeline must be
-/// re-encodable. Finite-index lookup also requires complete storage ownership.
+/// re-encodable. Finite-index lookup also requires a nonzero stored reference count on the
+/// dataset's object header and local ranges disjoint from system metadata and session free space.
 /// Unreadable fill metadata is rejected only when padding is needed. File storage remains
 /// unchanged during lookup.
 ///
 /// # Errors
 ///
-/// Returns [`Error::AppendInPlaceUnsupported`] for unsupported geometry, filters, or storage.
-/// Returns [`Error::Format`] for malformed chunk geometry or inconsistent element sizes, and
-/// metadata read and parse errors.
+/// Returns [`Error::AppendInPlaceUnsupported`] for unsupported geometry or filters,
+/// [`Error::AppendUnsupported`] for finite-index reference-count or local metadata-overlap
+/// rejections, [`Error::Format`] for malformed chunk geometry or inconsistent element sizes,
+/// and metadata read and parse errors.
 pub(crate) fn locate_dataset_state<F: Store>(
-    file: &mut F,
+    file: &F,
     oh_addr: ObjectId,
 ) -> Result<LocatedState, Error> {
     let result = Located::locate_at(file, oh_addr, Error::AppendInPlaceUnsupported)?;

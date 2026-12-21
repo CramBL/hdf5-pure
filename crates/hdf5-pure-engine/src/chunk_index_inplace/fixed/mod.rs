@@ -1,5 +1,6 @@
 //! Finite Fixed Array append planning, storage initialization, and ordered publication.
 
+use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
@@ -26,7 +27,6 @@ use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::IndexAddressField;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_metadata::__private::AddressMap;
-use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
 use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;
 use hdf5_pure_space::__private::AllocationClass;
@@ -36,6 +36,7 @@ use super::ConfirmedChunk;
 use super::FiniteGeometry;
 use super::ObjectHeaderField;
 use super::Store;
+use super::TargetHeader;
 use super::WalkedMessage;
 use super::metadata;
 use crate::chunked_read;
@@ -54,10 +55,11 @@ mod entries;
 
 /// A located finite index with retained source encoding, field ranges, and session identity.
 ///
-/// The writer checks current metadata before preparing or publishing an append. Complete source
-/// ownership is required when locating the index.
+/// The writer checks current metadata before preparing or publishing an append and requires a
+/// nonzero target reference count and disjoint local and system storage.
 pub(crate) struct FixedIndex {
     session: AllocationSession,
+    header_chunks: Box<[FileRange]>,
     pub(super) geometry: FiniteGeometry,
     reference: ObjectHeaderField,
     field: IndexAddressField,
@@ -67,17 +69,18 @@ pub(crate) struct FixedIndex {
 }
 
 impl FixedIndex {
-    /// Checks the source header against the layout, maximum extent, and complete ownership proof.
+    /// Checks the target header, stored reference count, layout, and disjoint index ranges.
     ///
     /// Retains the source entry size and page bits even when its data block is unallocated.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::AppendUnsupported`] for inconsistent geometry or incomplete/unreachable
-    /// ownership. Propagates header, range, encoding, and storage-analysis errors.
+    /// Returns [`Error::AppendUnsupported`] for inconsistent geometry, a zero or unsupported
+    /// reference count, or overlapping index ranges. Propagates header, range, encoding, and
+    /// overlap-check errors.
     pub(super) fn new(
-        file: &mut impl Store,
-        owner: ObjectId,
+        file: &impl Store,
+        target_header: TargetHeader,
         geometry: FiniteGeometry,
         message: &WalkedMessage,
         field: IndexAddressField,
@@ -86,7 +89,9 @@ impl FixedIndex {
         filtered: bool,
     ) -> Result<Self, Error> {
         let reference = ObjectHeaderField::new(message, field.range())?;
-        metadata::require_range(file, reference.chunk)?;
+        debug_assert!(target_header.contains_chunk(reference.chunk));
+        debug_assert!(target_header.contains_chunk(geometry.dimension.chunk));
+        target_header.require_ranges(file)?;
         let entries = geometry.maximum.div_ceil(geometry.chunk_elems);
         let header = address
             .map(|address| read_header(file, address))
@@ -101,8 +106,25 @@ impl FixedIndex {
                         "fixed-array header differs from the dataset's layout or maximum extent",
                     ));
                 }
+                if target_header.overlaps(header.range()) {
+                    return Err(Error::AppendUnsupported(
+                        "fixed-array header overlaps its dataset's object header",
+                    ));
+                }
+                file.require_disjoint_storage(header.range())?;
                 if let Some(block) = header.data_block() {
                     metadata::require_range(file, block.range())?;
+                    if target_header.overlaps(block.range()) {
+                        return Err(Error::AppendUnsupported(
+                            "fixed-array data block overlaps its dataset's object header",
+                        ));
+                    }
+                    if block.range().overlaps(header.range()) {
+                        return Err(Error::AppendUnsupported(
+                            "fixed-array data block overlaps its fixed-array header",
+                        ));
+                    }
+                    file.require_disjoint_storage(block.range())?;
                 }
                 header.initialization_plan()?
             }
@@ -114,9 +136,10 @@ impl FixedIndex {
             )?
             .with_page_bits(page_bits)?,
         };
-        file.require_exclusive_chunk_storage(owner)?;
+        let header_chunks = target_header.into_live_chunks()?;
         Ok(Self {
             session: file.allocation_publication().session(),
+            header_chunks,
             geometry,
             reference,
             field,
@@ -185,10 +208,20 @@ impl FixedIndex {
         }
         let first_slot = geometry.current_dim / geometry.chunk_elems;
         let end_slot = new_dimension.div_ceil(geometry.chunk_elems);
-        let (patches, tail) = match self.header.and_then(|header| header.data_block()) {
-            Some(block) => {
-                let (patches, tail) =
-                    EntryPatch::read(file, block, geometry, first_slot, end_slot)?;
+        let (patches, tail) = match self
+            .header
+            .and_then(|header| header.data_block().map(|block| (header.range(), block)))
+        {
+            Some((header_range, block)) => {
+                let (patches, tail) = EntryPatch::read(
+                    file,
+                    block,
+                    geometry,
+                    &self.header_chunks,
+                    header_range,
+                    first_slot,
+                    end_slot,
+                )?;
                 (Some(patches), tail)
             }
             None => (None, None),
@@ -322,9 +355,19 @@ impl FixedIndex {
             ));
         }
         self.require_current(file)?;
+        for &chunk in &self.header_chunks {
+            file.require_disjoint_storage(chunk)?;
+        }
+        if let Some(header) = self.header {
+            file.require_disjoint_storage(header.range())?;
+            if let Some(block) = header.data_block() {
+                file.require_disjoint_storage(block.range())?;
+            }
+        }
         if let Some(patches) = &patches {
             for patch in patches {
                 patch.require_current(file)?;
+                patch.require_disjoint_predecessors(file)?;
             }
         }
         let allocations = chunks
@@ -352,13 +395,22 @@ impl FixedIndex {
         let patches = match patches {
             Some(patches) => patches,
             None => {
-                let block = self
+                let (header_range, block) = self
                     .header
-                    .and_then(|header| header.data_block())
+                    .and_then(|header| header.data_block().map(|block| (header.range(), block)))
                     .ok_or_else(|| {
                         FormatError::Internal("initialized fixed-array data block is absent".into())
                     })?;
-                EntryPatch::read(file, block, &self.geometry, first_slot, end_slot)?.0
+                EntryPatch::read(
+                    file,
+                    block,
+                    &self.geometry,
+                    &self.header_chunks,
+                    header_range,
+                    first_slot,
+                    end_slot,
+                )?
+                .0
             }
         };
         publish_patches(file, patches, first_slot, &records)?;
@@ -368,14 +420,22 @@ impl FixedIndex {
         file.sync()?;
         self.geometry.current_dim = new_dimension;
         if let Some(record) = completion {
-            let block = self
+            let (header_range, block) = self
                 .header
-                .and_then(|header| header.data_block())
+                .and_then(|header| header.data_block().map(|block| (header.range(), block)))
                 .ok_or_else(|| {
                     FormatError::Internal("completed fixed-array data block is absent".into())
                 })?;
-            let patches =
-                EntryPatch::read(file, block, &self.geometry, first_slot, first_slot + 1)?.0;
+            let patches = EntryPatch::read(
+                file,
+                block,
+                &self.geometry,
+                &self.header_chunks,
+                header_range,
+                first_slot,
+                first_slot + 1,
+            )?
+            .0;
             publish_patches(file, patches, first_slot, &[record])?;
         }
         Ok(())

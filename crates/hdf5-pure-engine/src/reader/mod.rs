@@ -5709,8 +5709,13 @@ impl Dataset {
     /// A read-only file returns
     /// [`Error::ReadOnly`]. The target must be chunked and rank one, with either an unlimited
     /// Extensible Array index or a finite Single Chunk or Fixed Array index. A Single Chunk maximum
-    /// must fit within one chunk. Both finite paths require complete, disjoint storage ownership.
-    /// An unsupported target returns [`Error::AppendInPlaceUnsupported`]. A missing path returns
+    /// must fit within one chunk. Both finite paths require a nonzero stored reference count on
+    /// the dataset's object header and header, index, and affected chunk ranges that lie within
+    /// EOF and do not overlap one another, the superblock, the superblock extension, persisted
+    /// free-space manager blocks, or session free space.
+    /// An unsupported target returns [`Error::AppendInPlaceUnsupported`], or
+    /// [`Error::AppendUnsupported`] when finite-index inspection rejects the stored reference count
+    /// or a local metadata overlap. A missing path returns
     /// [`Error::Format`] with [`FormatError::PathNotFound`], and a header message
     /// that does not read or parse returns [`Error::Format`] with the failure the
     /// read or the parse produced.
@@ -5786,8 +5791,10 @@ impl Dataset {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::ReadOnly`] if the file is read-only, or [`Error::AppendInPlaceUnsupported`]
-    /// if the dataset or input is unsupported or conflicts with staged edits. Returns
+    /// Returns [`Error::ReadOnly`] if the file is read-only, [`Error::AppendInPlaceUnsupported`]
+    /// if the dataset or input is unsupported or conflicts with staged edits, or
+    /// [`Error::AppendUnsupported`] if finite-index inspection rejects the stored reference count
+    /// or a local metadata overlap. Returns
     /// [`Error::SwmrAppendUnsupported`] for filtered or unaligned SWMR appends. Propagates
     /// metadata, allocation, encoding, and I/O errors. Returns
     /// [`Error::InvalidSpaceOwnershipExtent`] if identified storage overlaps or exceeds the logical
@@ -5801,8 +5808,8 @@ impl Dataset {
     /// chunk encoding and storage. Bounded sessions limit the full-chunk portion of each
     /// batch, allowing at least one chunk and space to complete an existing partial tail.
     /// ASCII and numeric inputs are encoded into a temporary buffer per batch.
-    /// For finite-index appends, the editor analyzes reachable storage on first use and caches
-    /// reachable object-header identities until a commit. The writer retains one logical chunk
+    /// For finite-index appends, the editor checks only the target dataset's object header,
+    /// index, and affected chunks locally without walking the file. The writer retains one logical chunk
     /// for Single Chunk appends and the prepared batch chunks for Fixed Arrays. When completing an
     /// unfiltered edge under lossy filters, it retains an additional encoded version.
     ///
@@ -5905,9 +5912,10 @@ impl Dataset {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::ReadOnly`] if the file is read-only, or
-    /// [`Error::AppendInPlaceUnsupported`] if the dataset or input is unsupported, lossy-tail
-    /// re-encoding is forbidden, or the append conflicts with staged edits. Returns
+    /// Returns [`Error::ReadOnly`] if the file is read-only, [`Error::AppendInPlaceUnsupported`]
+    /// if the dataset or input is unsupported, lossy-tail re-encoding is forbidden, or the
+    /// append conflicts with staged edits, or [`Error::AppendUnsupported`] if finite-index
+    /// inspection rejects the stored reference count or a local metadata overlap. Returns
     /// [`Error::SwmrAppendUnsupported`] for filtered or unaligned SWMR appends. Propagates
     /// metadata, allocation, encoding, and I/O errors.
     pub fn append_with_options<T: H5Element>(
@@ -5952,9 +5960,10 @@ impl Dataset {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::ReadOnly`] if the file is read-only, or
-    /// [`Error::AppendInPlaceUnsupported`] if the bytes, datatype, or dataset are unsupported,
-    /// lossy-tail re-encoding is forbidden, or the append conflicts with staged edits. Returns
+    /// Returns [`Error::ReadOnly`] if the file is read-only, [`Error::AppendInPlaceUnsupported`]
+    /// if the bytes, datatype, or dataset are unsupported, lossy-tail re-encoding is forbidden, or
+    /// the append conflicts with staged edits, or [`Error::AppendUnsupported`] if finite-index
+    /// inspection rejects the stored reference count or a local metadata overlap. Returns
     /// [`Error::SwmrAppendUnsupported`] for filtered or unaligned SWMR appends. Propagates
     /// metadata, allocation, encoding, and I/O errors.
     pub fn append_raw_with_options(
@@ -6022,8 +6031,10 @@ impl Dataset {
     /// # Errors
     ///
     /// Returns [`Error::ReadOnly`] if the file is read-only, [`Error::SwmrAppendUnsupported`]
-    /// if it is a SWMR session, or [`Error::AppendInPlaceUnsupported`] if the file or dataset
-    /// is unsupported or a filtered lossy partial tail requires re-encoding without permission.
+    /// if it is a SWMR session, [`Error::AppendInPlaceUnsupported`] if the file or dataset is
+    /// unsupported or a filtered lossy partial tail requires re-encoding without permission, or
+    /// [`Error::AppendUnsupported`] if finite-index inspection rejects the stored reference count
+    /// or a local metadata overlap.
     /// Returns [`Error::EditUnsupported`] if another appender conflicts with this one.
     /// Propagates file-state and metadata errors.
     pub fn buffered_appender_with_options(
@@ -6064,8 +6075,10 @@ impl Dataset {
     /// # Errors
     ///
     /// Returns [`Error::ReadOnly`] if the file is read-only, [`Error::SwmrAppendUnsupported`]
-    /// if it is a SWMR session, or [`Error::AppendInPlaceUnsupported`] if the file or dataset
-    /// is unsupported or a filtered lossy partial tail requires re-encoding without permission.
+    /// if it is a SWMR session, [`Error::AppendInPlaceUnsupported`] if the file or dataset is
+    /// unsupported or a filtered lossy partial tail requires re-encoding without permission, or
+    /// [`Error::AppendUnsupported`] if finite-index inspection rejects the stored reference count
+    /// or a local metadata overlap.
     /// Returns [`Error::EditUnsupported`] if another appender conflicts with this one.
     /// Propagates file-state and metadata errors. The dataset is consumed even on error.
     pub fn into_buffered_appender_with_options(

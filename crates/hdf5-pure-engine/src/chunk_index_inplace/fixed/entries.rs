@@ -51,18 +51,23 @@ impl EntryPatch {
         file.sync()
     }
 
-    /// Reads affected entry windows and captures existing predecessor ranges.
+    /// Reads affected entry windows and captures disjoint existing predecessor ranges.
     ///
-    /// Verifies checksummed bodies and retains original bytes only for initialized windows.
-    /// The caller establishes complete source ownership before using captured retirements.
+    /// Verifies checksummed bodies, retains original bytes only for initialized windows, and
+    /// checks captured chunks against EOF, one another, the target header, the index blocks, and
+    /// system and session free space.
     ///
     /// # Errors
     ///
-    /// Propagates source, range, checksum, entry, and allocation-capture errors.
+    /// Returns [`Error::AppendUnsupported`] if captured chunks overlap each other, the target
+    /// header, or the Fixed Array index. Propagates source, range, checksum, overlap, and
+    /// allocation-capture errors.
     pub(super) fn read(
         file: &impl Store,
         block: FixedArrayDataBlockRef,
         geometry: &FiniteGeometry,
+        header_chunks: &[FileRange],
+        header_range: FileRange,
         first: u64,
         end: u64,
     ) -> Result<(Vec<Self>, Option<ChunkRecord>), Error> {
@@ -77,6 +82,7 @@ impl EntryPatch {
             .map(|_| block.parse_unpaged_prefix(FileRegion::new(prefix, &bytes)?))
             .transpose()?;
         let mut patches = Vec::new();
+        let mut captured_ranges = Vec::new();
         let mut slot = first;
         let mut tail = None;
         while slot < end {
@@ -145,7 +151,23 @@ impl EntryPatch {
                         file.address_map(),
                         &super::chunk_info(record, entry, geometry)?,
                     )?;
-                    metadata::require_range(file, allocation.range())?;
+                    let chunk_range = allocation.range();
+                    metadata::require_range(file, chunk_range)?;
+                    if header_chunks
+                        .iter()
+                        .any(|&chunk| chunk.overlaps(chunk_range))
+                    {
+                        return Err(Error::AppendUnsupported(
+                            "chunk storage overlaps its dataset's object header",
+                        ));
+                    }
+                    if chunk_range.overlaps(header_range) || chunk_range.overlaps(block.range()) {
+                        return Err(Error::AppendUnsupported(
+                            "chunk storage overlaps its fixed-array index",
+                        ));
+                    }
+                    file.require_disjoint_storage(chunk_range)?;
+                    captured_ranges.push(chunk_range);
                     predecessors.push(allocation);
                 }
                 bytes
@@ -160,6 +182,17 @@ impl EntryPatch {
                 predecessors,
             });
             slot = window.end_slot();
+        }
+        if captured_ranges.len() > 1 {
+            captured_ranges.sort_unstable_by_key(|range| range.start());
+            if captured_ranges
+                .windows(2)
+                .any(|pair| pair[0].overlaps(pair[1]))
+            {
+                return Err(Error::AppendUnsupported(
+                    "fixed-array entries overlap in the append window",
+                ));
+            }
         }
         Ok((patches, tail))
     }
@@ -195,6 +228,13 @@ impl EntryPatch {
                 }
             }
             Target::Initialize { bitmap, .. } => bitmap.require_current(file, false)?,
+        }
+        Ok(())
+    }
+
+    pub(super) fn require_disjoint_predecessors(&self, file: &impl Store) -> Result<(), Error> {
+        for allocation in &self.predecessors {
+            file.require_disjoint_storage(allocation.range())?;
         }
         Ok(())
     }
@@ -513,7 +553,6 @@ mod tests {
     use hdf5_pure_format::__private as format;
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_metadata::__private::AddressMap;
-    use hdf5_pure_metadata::__private::ObjectId;
     use hdf5_pure_space::__private::AllocationClass;
     use rstest::rstest;
 
@@ -628,7 +667,7 @@ mod tests {
             self.bytes.len() as u64
         }
 
-        fn require_exclusive_chunk_storage(&mut self, _header: ObjectId) -> Result<(), Error> {
+        fn require_disjoint_storage(&self, _range: FileRange) -> Result<(), Error> {
             Ok(())
         }
 

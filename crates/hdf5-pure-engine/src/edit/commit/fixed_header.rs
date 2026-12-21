@@ -213,7 +213,6 @@ impl WriteEngine {
         self.publication = PublicationState::Ready;
         self.superseded_heaps.clear();
         self.located.clear();
-        self.chunk_ownership.take();
         self.resolved.clear();
         self.committed = true;
 

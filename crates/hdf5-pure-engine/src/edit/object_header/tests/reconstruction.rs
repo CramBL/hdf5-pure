@@ -412,11 +412,29 @@ fn opening_extension_retains_the_editor_chunk_limit(#[case] chunks: usize, #[cas
             panic!("expected EditUnsupported, got {error:?}");
         };
         assert_eq!(reason, "object header has too many continuation chunks");
+        let observed = facts.extension_ranges.into_vec();
+        assert_eq!(observed.len(), chunks);
+        assert_eq!(observed[0].start().get(), fixture.root);
     } else {
         let allocations = facts.allocations.unwrap();
         assert_eq!(allocations.len(), chunks);
         assert_eq!(allocations[0].start().get(), fixture.root);
+        assert!(facts.extension_ranges.into_vec().is_empty());
     }
+}
+
+#[test]
+fn opening_non_persistent_extension_retains_chunks_past_editor_limit() {
+    let message = Message::new(
+        WireType::FILE_SPACE_INFO,
+        &info_bytes::non_persistent_version_1(Widths::EIGHT, info_bytes::PAGE, 9, 4_096),
+    );
+    let fixture = OpeningFixture::new(NonZeroUsize::new(257).unwrap(), Some(message));
+    let source = BytesSource::new(&fixture.bytes);
+    let facts = OpeningExtension::read(&source, &fixture.context).unwrap();
+    assert!(!facts.info.unwrap().1.persist());
+    assert!(facts.allocations.unwrap().is_empty());
+    assert_eq!(facts.extension_ranges.into_vec(), fixture.ranges);
 }
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -624,6 +642,7 @@ fn previous_opening_extension(source: &impl Source, context: &FileContext) -> Op
     OpeningExtension {
         info: info.map(|info| (address, info)),
         allocations,
+        extension_ranges: ExtensionRanges::Empty,
         shared_table: Ok(None),
     }
 }

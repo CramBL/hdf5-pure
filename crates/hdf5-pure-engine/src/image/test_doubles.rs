@@ -11,8 +11,6 @@ use crate::error::Error;
 
 use super::{BufferedStorage, EditImage, FileImage, StorageBackend, StorageError, WriteBuffering};
 
-type ReadFault = dyn Fn(FileRange) -> Result<(), FormatError> + Send + Sync;
-
 /// Counts requested read bytes and synchronization calls through a wrapped image.
 ///
 /// The reader uses the default [`Source`] metadata methods, which call [`Source::read_at`].
@@ -32,7 +30,6 @@ pub(crate) struct CountingImage {
     syncs: Arc<AtomicU64>,
     /// Optional requested read ranges, recorded before the inner read.
     reads: Option<Arc<Mutex<Vec<FileRange>>>>,
-    read_fault: Option<Box<ReadFault>>,
 }
 
 impl CountingImage {
@@ -48,7 +45,6 @@ impl CountingImage {
             read_peak: None,
             syncs,
             reads: None,
-            read_fault: None,
         }
     }
 
@@ -71,15 +67,6 @@ impl CountingImage {
     /// Records ranges before the inner read, including failed and empty reads.
     pub(crate) fn with_read_ranges(mut self, reads: Arc<Mutex<Vec<FileRange>>>) -> Self {
         self.reads = Some(reads);
-        self
-    }
-
-    /// Checks a requested range before reading through the wrapped image.
-    pub(crate) fn with_read_fault(
-        mut self,
-        fault: impl Fn(FileRange) -> Result<(), FormatError> + Send + Sync + 'static,
-    ) -> Self {
-        self.read_fault = Some(Box::new(fault));
         self
     }
 
@@ -107,12 +94,6 @@ impl Source for CountingImage {
             .fetch_add(buf.len() as u64, Ordering::Relaxed);
         if let Some(read_calls) = &self.read_calls {
             read_calls.fetch_add(1, Ordering::Relaxed);
-        }
-        if let Some(fault) = &self.read_fault {
-            fault(FileRange::new(
-                PhysicalAddress::new(offset),
-                buf.len() as u64,
-            )?)?;
         }
         self.inner.read_at(offset, buf)
     }
