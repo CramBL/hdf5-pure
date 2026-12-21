@@ -918,7 +918,7 @@ fn a_rewrapped_shared_message_keeps_its_flag() {
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     );
     region.push_bytes(&edit_test_util::fixture_record(
-        region.layout(),
+        region.v2_layout().unwrap(),
         MessageType::ATTRIBUTE,
         MessageFlags::SHARED,
         0,
@@ -1246,7 +1246,7 @@ fn an_attribute_info_rewrite_preserves_record_metadata_and_unrelated_bytes(
     )
     .unwrap();
 
-    assert_eq!(out.props(), props);
+    assert_eq!(out.v2_prefix(), Some(props));
     assert_eq!(
         &out[..],
         &[
@@ -1415,7 +1415,7 @@ fn rebuild_compact_layout_replaces_only_the_first_layout(
     .unwrap();
 
     assert_eq!(
-        (out.props(), &out[..]),
+        (out.v2_prefix().unwrap(), &out[..]),
         (props, &region(&[9, 8, 7, 6, 5])[..])
     );
 }
@@ -1491,7 +1491,10 @@ fn replace_layout_message_replaces_only_the_first_layout_record(
         dataspace_record(record_layout),
         edit_test_util::fixture_message(record_layout, MessageType::DATA_LAYOUT, &body),
     );
-    assert_eq!((out.props(), &out[..]), (region.props(), &expected[..]));
+    assert_eq!(
+        (out.v2_prefix(), &out[..]),
+        (region.v2_prefix(), &expected[..])
+    );
 }
 
 #[rstest]
@@ -1516,7 +1519,10 @@ fn replace_dataspace_message_replaces_only_the_first_dataspace_record(
         edit_test_util::fixture_message(record_layout, MessageType::DATASPACE, &body),
         compact_layout_record(record_layout, &[1, 2, 3, 4]),
     );
-    assert_eq!((out.props(), &out[..]), (region.props(), &expected[..]));
+    assert_eq!(
+        (out.v2_prefix(), &out[..]),
+        (region.v2_prefix(), &expected[..])
+    );
 }
 
 #[rstest]

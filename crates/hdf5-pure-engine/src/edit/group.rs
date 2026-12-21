@@ -757,7 +757,7 @@ mod tests {
             .collect::<Vec<_>>();
         let after = super::remove_links_from_region(&before, &deleted).unwrap();
         assert_eq!(*after, *expected);
-        assert_eq!(after.layout(), expected.layout());
+        assert_eq!(after.v2_layout(), expected.v2_layout());
     }
 
     #[test]
@@ -811,7 +811,7 @@ mod tests {
             .push_link("child", RelativeAddress::new(100), None)
             .unwrap();
         let record = edit_test_util::fixture_record(
-            region.layout(),
+            region.v2_layout().unwrap(),
             MessageType::FILTER_PIPELINE,
             flags,
             0,

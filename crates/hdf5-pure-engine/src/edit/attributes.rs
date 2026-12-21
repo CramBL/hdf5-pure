@@ -18,6 +18,7 @@ use hdf5_pure_format::__private::AttributeInspection;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFlags;
+use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::OBJECT_HEADER_V1_MESSAGE_BODY_MAX;
 use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageV1};
@@ -510,7 +511,7 @@ pub(super) fn plan_attr_ops_with_target(
     ops: &[&AttrOp],
     target: Option<WritableTarget>,
 ) -> Result<AttrEdits, Error> {
-    if region.is_v1() {
+    let Some(prefix) = region.v2_prefix() else {
         // H5Oattribute.c (`H5O_attr_create`, `H5O__attr_open`, etc.), HDF5 1.8.23–2.2.0, checks
         // `oh->version > H5O_VERSION_1` before reading or writing Attribute Info / dense storage,
         // so version 1 headers store all attributes inline and cannot use dense attribute storage.
@@ -525,8 +526,8 @@ pub(super) fn plan_attr_ops_with_target(
             p = end;
         }
         return plan_v1_compact_batch(region, ops, target);
-    }
-    let policy = AttributePolicy::from_prefix(region.props().attribute_phase_change)?;
+    };
+    let policy = AttributePolicy::from_prefix(prefix.attribute_phase_change)?;
     let dense_now = region_uses_dense_attrs(region)?;
     let current = if dense_now {
         AttributeStorage::Dense
@@ -544,7 +545,7 @@ pub(super) fn plan_attr_ops_with_target(
 
     let (mut set, mut next_index) = read_attr_slots(src, region)?;
     let previous_count = set.len();
-    let tracked = region.layout().tracks_creation_order();
+    let tracked = prefix.layout.tracks_creation_order();
     for op in ops {
         match op {
             AttrOp::Set { name, value } => {
@@ -655,7 +656,10 @@ fn prepare_dense_attrs(
     next_index: u16,
     replaces_dense_storage: bool,
 ) -> Result<AttrEdits, Error> {
-    let tracked = original.layout().tracks_creation_order();
+    let layout = original.v2_layout().ok_or_else(|| {
+        FormatError::Internal("dense attribute storage requires a version 2 object header".into())
+    })?;
+    let tracked = layout.tracks_creation_order();
     let region = strip_attr_messages(original)?;
     let mut attrs = Vec::with_capacity(set.len());
     let mut indices = Vec::with_capacity(set.len());
@@ -678,7 +682,7 @@ fn prepare_dense_attrs(
         DenseAttrCreationOrder::Tracked {
             indices,
             max: next_index,
-            indexed: region.layout().indexes_creation_order(),
+            indexed: layout.indexes_creation_order(),
         }
     } else {
         DenseAttrCreationOrder::Untracked
@@ -902,8 +906,10 @@ impl<'a> CompactBatch<'a> {
                 };
                 self.oversized |= attribute.encoded_size > max_body;
                 if slot.count == 0
-                    && !self.original.is_v1()
-                    && self.original.layout().tracks_creation_order()
+                    && self
+                        .original
+                        .v2_layout()
+                        .is_some_and(MessageRecordLayout::tracks_creation_order)
                 {
                     let derived = self
                         .indices
@@ -974,7 +980,6 @@ impl<'a> CompactBatch<'a> {
             count: _,
             tail,
         } = self;
-        let layout = original.layout();
         let mut region = original.with_bytes(Vec::with_capacity(original.len()));
         let mut has_info = false;
         for CompactRecord {
@@ -996,7 +1001,11 @@ impl<'a> CompactBatch<'a> {
             {
                 let mut info = parsed.into_value();
                 info.set_max_creation_index(counter);
-                if layout.indexes_creation_order() && !info.indexes_creation_order() {
+                if original
+                    .v2_layout()
+                    .is_some_and(MessageRecordLayout::indexes_creation_order)
+                    && !info.indexes_creation_order()
+                {
                     info.set_creation_order_index(AttributeCreationOrderIndex::Undefined)?;
                 }
                 region.push_replaced_body(&original[range], info)?;
@@ -1040,7 +1049,9 @@ impl<'a> CompactBatch<'a> {
             let info = AttributeInfoMessage::compact(
                 original.widths().offsets,
                 counter,
-                layout.indexes_creation_order(),
+                original
+                    .v2_layout()
+                    .is_some_and(MessageRecordLayout::indexes_creation_order),
             );
             region.push_message(info, MessageFlags::NONE, 0)?;
         }
@@ -1354,7 +1365,9 @@ fn prepare_compact_attrs(
     next: u16,
     replaces_dense_storage: bool,
 ) -> Result<AttrEdits, Error> {
-    let layout = original.layout();
+    let layout = original.v2_layout().ok_or_else(|| {
+        FormatError::Internal("compact attribute rebuild requires a version 2 object header".into())
+    })?;
     let mut records = Vec::new();
     let mut fixups = Vec::new();
     let mut indices = BTreeSet::new();
@@ -1544,7 +1557,9 @@ pub(super) fn dense_attr_set(
     region: &OhRegion,
     stored: Vec<hdf5_pure_metadata::__private::attribute::StoredAttribute>,
 ) -> Result<StoredAttrSet, Error> {
-    let layout = region.layout();
+    let layout = region.v2_layout().ok_or_else(|| {
+        FormatError::Internal("dense attribute sets require a version 2 object header".into())
+    })?;
     if !layout.tracks_creation_order() {
         return Ok(StoredAttrSet {
             attrs: stored.into_iter().map(|a| a.message).collect(),
@@ -1669,7 +1684,9 @@ pub(super) fn find_attribute_info(
 /// Returns [`Error::EditUnsupported`] if a record extends past the region or the next creation
 /// index cannot be represented.
 fn compact_attribute_info(region: &OhRegion) -> Result<AttributeInfoMessage, Error> {
-    let layout = region.layout();
+    let layout = region.v2_layout().ok_or_else(|| {
+        FormatError::Internal("compact attribute info requires a version 2 object header".into())
+    })?;
     Ok(AttributeInfoMessage::compact(
         region.widths().offsets,
         layout

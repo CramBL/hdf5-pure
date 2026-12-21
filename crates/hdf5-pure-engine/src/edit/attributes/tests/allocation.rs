@@ -59,7 +59,8 @@ fn compact_batches_copy_unrelated_records_a_bounded_number_of_times(
     };
     assert!(compact.fixups.is_empty());
     let (kind, body, end) = region
-        .layout()
+        .v2_layout()
+        .unwrap()
         .next_message(&compact.records, 0)
         .unwrap()
         .map(|record| {

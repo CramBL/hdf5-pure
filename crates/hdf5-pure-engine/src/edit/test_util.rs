@@ -104,7 +104,11 @@ impl object_header::OhRegion {
     ///
     /// Panics if the message type or body length exceeds the limits of [`fixture_record`].
     pub(in crate::edit) fn push_fixture_message(&mut self, message_type: MessageType, body: &[u8]) {
-        self.push_bytes(&fixture_message(self.layout(), message_type, body));
+        self.push_bytes(&fixture_message(
+            self.v2_layout().unwrap(),
+            message_type,
+            body,
+        ));
     }
 }
 
@@ -687,7 +691,7 @@ pub(in crate::edit) fn assert_extension_records(source: &impl Source) {
 
     let rewritten = object_header::rewrite_extension_region_bytes(&region, &info).unwrap();
 
-    assert_eq!(rewritten.props(), region.props());
+    assert_eq!(rewritten.v2_prefix(), region.v2_prefix());
     assert_eq!(&rewritten[..], &region[..]);
 }
 

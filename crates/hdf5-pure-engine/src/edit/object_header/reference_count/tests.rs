@@ -36,7 +36,7 @@ fn explicit_count_projection_preserves_record_geometry_and_unrelated_bytes(
     let flags = flags(tracked);
     let initial = records(0x1234_5678);
     let mut region = region(&initial, tracked, gap);
-    let props = region.props();
+    let props = region.v2_prefix();
     let capacity = region.bytes.capacity();
     let projection = region.reference_count_mut().unwrap();
     assert_eq!(projection.count(), 0x1234_5678);
@@ -44,9 +44,9 @@ fn explicit_count_projection_preserves_record_geometry_and_unrelated_bytes(
     let mut expected = v2::message_records(&records(count), flags);
     expected.extend(core::iter::repeat_n(0xA5, gap));
     assert_eq!(&region[..], expected);
-    assert_eq!(region.props(), props);
+    assert_eq!(region.v2_prefix(), props);
     assert_eq!(region.bytes.capacity(), capacity);
-    let encoded = props.encode_header(&region);
+    let encoded = props.unwrap().encode_header(&region);
     let checksum_at = encoded.len() - checksum::CHECKSUM;
     assert_eq!(
         &encoded[checksum_at..],
@@ -69,7 +69,7 @@ fn absent_counts_are_inserted_before_a_trailing_gap_only_when_needed(
         vec![]
     };
     let mut region = region(&records, tracked, 2);
-    let props = region.props();
+    let props = region.v2_prefix();
     let projection = region.reference_count_mut().unwrap();
     assert_eq!(projection.count(), 1);
     projection.set(count).unwrap();
@@ -79,7 +79,7 @@ fn absent_counts_are_inserted_before_a_trailing_gap_only_when_needed(
     let mut expected = v2::message_records(&records, flags(tracked));
     expected.extend_from_slice(&[0xA5; 2]);
     assert_eq!(&region[..], expected);
-    assert_eq!(region.props(), props);
+    assert_eq!(region.v2_prefix(), props);
 }
 
 #[rstest]
@@ -111,7 +111,7 @@ fn unusable_count_projections_leave_the_owned_region_unchanged(
     };
     assert_eq!(error, expected);
     assert_eq!(&region[..], &original[..]);
-    assert_eq!(region.props(), original.props());
+    assert_eq!(region.v2_prefix(), original.v2_prefix());
 }
 
 #[rstest]
@@ -136,7 +136,7 @@ fn a_count_projection_requires_complete_local_framing(#[values(false, true)] tra
         })
     );
     assert_eq!(&region[..], &original[..]);
-    assert_eq!(region.props(), original.props());
+    assert_eq!(region.v2_prefix(), original.v2_prefix());
 }
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -212,7 +212,7 @@ fn set_omitting_one_removes_existing_count_record_and_preserves_other_records_an
     #[values(0, 2)] gap: usize,
 ) {
     let mut region = region(&records(initial), tracked, gap);
-    let props = region.props();
+    let props = region.v2_prefix();
     region
         .reference_count_mut()
         .unwrap()
@@ -226,7 +226,7 @@ fn set_omitting_one_removes_existing_count_record_and_preserves_other_records_an
     let mut expected = v2::message_records(&remaining, flags(tracked));
     expected.extend(core::iter::repeat_n(0xA5, gap));
     assert_eq!(&region[..], expected);
-    assert_eq!(region.props(), props);
+    assert_eq!(region.v2_prefix(), props);
     assert_eq!(region.reference_count().unwrap(), 1);
 }
 

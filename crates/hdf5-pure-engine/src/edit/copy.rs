@@ -237,7 +237,7 @@ impl WriteEngine {
         let mut has_link_info = false;
         let mut has_links = false;
         let mut links = Vec::new();
-        let mut kept = OhRegion::empty(region.widths(), region.props());
+        let mut kept = region.empty_like();
 
         let mut p = 0;
         while let Some((msg_type, body, body_end)) = region.next_message(p)? {
@@ -481,14 +481,16 @@ impl CopyTree {
                 target.require_chunked_storage()?;
             }
             let region = node.region();
+            let layout = region.v2_layout().ok_or_else(|| {
+                FormatError::Internal("copied object header must use version 2".into())
+            })?;
             let resolver = hdf5_pure_metadata::__private::shared_message::SourceResolver::new(
                 source.physical_view(),
                 AccessMode::ReadWrite,
                 None,
             );
             let mut position = 0;
-            while let Some(record) = region
-                .layout()
+            while let Some(record) = layout
                 .next_message(region, position)
                 .map_err(super::object_header::record_error)?
             {
@@ -1468,14 +1470,16 @@ fn require_copy_reference_widths(
     if widths.offsets == OffsetWidth::Eight {
         return Ok(());
     }
+    let layout = region
+        .v2_layout()
+        .ok_or_else(|| FormatError::Internal("copied object header must use version 2".into()))?;
     let resolver = hdf5_pure_metadata::__private::shared_message::SourceResolver::new(
         source.physical_view(),
         AccessMode::ReadWrite,
         None,
     );
     let mut position = 0;
-    while let Some(record) = region
-        .layout()
+    while let Some(record) = layout
         .next_message(region, position)
         .map_err(super::object_header::record_error)?
     {

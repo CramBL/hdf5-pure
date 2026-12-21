@@ -90,7 +90,12 @@ fn native_header_reconstruction_preserves_independent_widths(
         let mut data = None;
         let mut attributes = 0;
         let mut retained = Vec::new();
-        while let Some(record) = region.layout().next_message(&region, position).unwrap() {
+        while let Some(record) = region
+            .v2_layout()
+            .unwrap()
+            .next_message(&region, position)
+            .unwrap()
+        {
             if record.msg_type() == MessageType::LINK {
                 let link = LinkMessage::parse(record.body(), offsets).unwrap();
                 if link.name == "data" {

@@ -78,7 +78,7 @@ fn add_hard_link_record(region: &mut OhRegion, link_name: &str, target_stored: R
 
 fn remove_link_record(region: &OhRegion, link_name: &str) -> OhRegion {
     let widths = region.widths();
-    let mut updated = OhRegion::new(widths, Vec::new(), region.props());
+    let mut updated = region.empty_like();
     let mut pos = 0;
     let mut removed = false;
     while let Some(record) = region.next_record(pos).unwrap() {

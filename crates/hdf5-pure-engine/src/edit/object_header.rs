@@ -200,7 +200,7 @@ impl NormalizedHeader {
     pub(super) fn new(region: &OhRegion) -> Result<Self, Error> {
         let records = normalized_header(region)?;
         Ok(Self {
-            prefix: stamped_prefix(&records),
+            prefix: stamped_prefix(&records)?,
             records,
         })
     }
@@ -453,7 +453,9 @@ impl<'a> HeaderRewrite<'a> {
     /// Returns [`Error::Format`] if `body` exceeds the message size limit.
     fn replace_bodies<B: MessageBody>(&self, body: &B) -> Result<Option<OhRegion>, Error> {
         let region = self.region;
-        let layout = region.layout();
+        let layout = region
+            .v2_layout()
+            .ok_or(Error::EditUnsupported(VERSION_TWO_REQUIRED))?;
         let mut out = Vec::with_capacity(region.len());
         let mut msg_start = 0;
         let mut replaced = false;
@@ -1187,8 +1189,7 @@ pub(in crate::edit) fn read_header_chunks<S: Source + ?Sized>(
 pub(crate) struct OhRegion {
     widths: FormatWidths,
     bytes: Vec<u8>,
-    props: ObjectHeaderPrefix,
-    version: ObjectHeaderVersion,
+    format: HeaderRegionFormat,
 }
 
 impl OhRegion {
@@ -1197,8 +1198,7 @@ impl OhRegion {
         Self {
             widths,
             bytes,
-            props,
-            version: ObjectHeaderVersion::Two,
+            format: HeaderRegionFormat::V2(props),
         }
     }
 
@@ -1206,8 +1206,7 @@ impl OhRegion {
         Self {
             widths,
             bytes,
-            props: ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
-            version: ObjectHeaderVersion::One,
+            format: HeaderRegionFormat::V1,
         }
     }
 
@@ -1264,28 +1263,38 @@ impl OhRegion {
         Self::new(widths, Vec::new(), props)
     }
 
+    pub(super) fn empty_like(&self) -> Self {
+        Self {
+            widths: self.widths,
+            bytes: Vec::new(),
+            format: self.format,
+        }
+    }
+
     /// Creates a region with replacement bytes and the same file widths and prefix properties.
     pub(super) fn with_bytes(&self, bytes: Vec<u8>) -> Self {
         Self {
             widths: self.widths,
             bytes,
-            props: self.props,
-            version: self.version,
+            format: self.format,
         }
     }
 
     pub(in crate::edit) fn is_v1(&self) -> bool {
-        self.version == ObjectHeaderVersion::One
+        matches!(self.format, HeaderRegionFormat::V1)
     }
 
     pub(in crate::edit) fn version(&self) -> ObjectHeaderVersion {
-        self.version
+        match self.format {
+            HeaderRegionFormat::V1 => ObjectHeaderVersion::One,
+            HeaderRegionFormat::V2(_) => ObjectHeaderVersion::Two,
+        }
     }
 
     pub(in crate::edit) fn record_format(&self) -> HeaderRecordFormat {
-        match self.version {
-            ObjectHeaderVersion::One => HeaderRecordFormat::V1,
-            ObjectHeaderVersion::Two => HeaderRecordFormat::V2(self.props.layout),
+        match self.format {
+            HeaderRegionFormat::V1 => HeaderRecordFormat::V1,
+            HeaderRegionFormat::V2(props) => HeaderRecordFormat::V2(props.layout),
         }
     }
 
@@ -1294,14 +1303,15 @@ impl OhRegion {
         self.widths
     }
 
-    /// Returns the layout used to parse and serialize this region.
-    pub(crate) fn layout(&self) -> MessageRecordLayout {
-        self.props.layout
+    pub(crate) fn v2_prefix(&self) -> Option<ObjectHeaderPrefix> {
+        match self.format {
+            HeaderRegionFormat::V1 => None,
+            HeaderRegionFormat::V2(props) => Some(props),
+        }
     }
 
-    /// Returns the prefix properties used to rebuild the header.
-    pub(crate) fn props(&self) -> ObjectHeaderPrefix {
-        self.props
+    pub(crate) fn v2_layout(&self) -> Option<MessageRecordLayout> {
+        self.v2_prefix().map(|prefix| prefix.layout)
     }
 
     /// Returns the type and body range of the record at `msg_start`.
@@ -1325,12 +1335,11 @@ impl OhRegion {
     ///
     /// Returns [`Error::EditUnsupported`] if the record extends past the region.
     pub(crate) fn next_record(&self, msg_start: usize) -> Result<Option<RegionRecord<'_>>, Error> {
-        match self.version {
-            ObjectHeaderVersion::One => {
+        match self.format {
+            HeaderRegionFormat::V1 => {
                 Ok(v1::next_v1_record(&self.bytes, msg_start)?.map(RegionRecord::from_v1))
             }
-            ObjectHeaderVersion::Two => Ok(self
-                .props
+            HeaderRegionFormat::V2(props) => Ok(props
                 .layout
                 .next_message(&self.bytes, msg_start)
                 .map_err(record_error)?
@@ -1348,12 +1357,12 @@ impl OhRegion {
         &self,
         msg_type: MessageType,
     ) -> Result<Option<RegionSplice<'_>>, Error> {
-        match self.version {
-            ObjectHeaderVersion::One => Ok(v1::V1RecordSplice::first(&self.bytes, msg_type)
+        match self.format {
+            HeaderRegionFormat::V1 => Ok(v1::V1RecordSplice::first(&self.bytes, msg_type)
                 .map_err(record_error)?
                 .map(RegionSplice::V1)),
-            ObjectHeaderVersion::Two => {
-                Ok(RecordSplice::first(self.layout(), &self.bytes, msg_type)
+            HeaderRegionFormat::V2(props) => {
+                Ok(RecordSplice::first(props.layout, &self.bytes, msg_type)
                     .map_err(record_error)?
                     .map(RegionSplice::V2))
             }
@@ -1362,9 +1371,9 @@ impl OhRegion {
 
     /// Returns a record's attribute creation index, or `None` if it is not stored.
     pub(super) fn creation_index(&self, msg_start: usize) -> Option<u16> {
-        match self.version {
-            ObjectHeaderVersion::One => None,
-            ObjectHeaderVersion::Two => self.props.layout.creation_index(&self.bytes, msg_start),
+        match self.format {
+            HeaderRegionFormat::V1 => None,
+            HeaderRegionFormat::V2(props) => props.layout.creation_index(&self.bytes, msg_start),
         }
     }
 
@@ -1386,12 +1395,10 @@ impl OhRegion {
         flags: MessageFlags,
         creation_index: u16,
     ) -> Result<(), FormatError> {
-        match self.version {
-            ObjectHeaderVersion::One => {
-                HeaderMessageV1::new(flags, body)?.append_to(&mut self.bytes)
-            }
-            ObjectHeaderVersion::Two => {
-                HeaderMessage::new(self.layout(), flags, creation_index, body)?
+        match self.format {
+            HeaderRegionFormat::V1 => HeaderMessageV1::new(flags, body)?.append_to(&mut self.bytes),
+            HeaderRegionFormat::V2(props) => {
+                HeaderMessage::new(props.layout, flags, creation_index, body)?
                     .append_to(&mut self.bytes)
             }
         }
@@ -1413,12 +1420,12 @@ impl OhRegion {
         creation_index: u16,
         body: &[u8],
     ) -> Result<(), FormatError> {
-        match self.version {
-            ObjectHeaderVersion::One => {
+        match self.format {
+            HeaderRegionFormat::V1 => {
                 HeaderMessageV1::raw(flags, msg_type, body)?.append_to(&mut self.bytes)
             }
-            ObjectHeaderVersion::Two => {
-                HeaderMessage::raw(self.layout(), flags, creation_index, msg_type, body)?
+            HeaderRegionFormat::V2(props) => {
+                HeaderMessage::raw(props.layout, flags, creation_index, msg_type, body)?
                     .append_to(&mut self.bytes)
             }
         }
@@ -1437,8 +1444,8 @@ impl OhRegion {
         source: &[u8],
         body: B,
     ) -> Result<(), FormatError> {
-        match self.version {
-            ObjectHeaderVersion::One => {
+        match self.format {
+            HeaderRegionFormat::V1 => {
                 let splice =
                     v1::V1RecordSplice::first(source, B::MESSAGE_TYPE)?.ok_or_else(|| {
                         FormatError::Internal(
@@ -1447,8 +1454,8 @@ impl OhRegion {
                     })?;
                 splice.replace_typed_body_into(&mut self.bytes, body)
             }
-            ObjectHeaderVersion::Two => {
-                let splice = RecordSplice::first(self.layout(), source, B::MESSAGE_TYPE)?
+            HeaderRegionFormat::V2(props) => {
+                let splice = RecordSplice::first(props.layout, source, B::MESSAGE_TYPE)?
                     .ok_or_else(|| {
                         FormatError::Internal(
                             "the replacement record is absent from its source range".into(),
@@ -1478,6 +1485,12 @@ impl core::ops::Deref for OhRegion {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum HeaderRegionFormat {
+    V1,
+    V2(ObjectHeaderPrefix),
+}
+
 /// Builds a single-chunk version 2 header with normalized attribute information.
 ///
 /// Calls [`super::attributes::ensure_attribute_info`] before serializing the prefix, records,
@@ -1490,7 +1503,7 @@ impl core::ops::Deref for OhRegion {
 /// Returns [`Error::EditUnsupported`] if a record extends past the region. Propagates other
 /// errors from [`super::attributes::ensure_attribute_info`].
 pub(crate) fn build_v2_object_header(region: &OhRegion) -> Result<Vec<u8>, Error> {
-    Ok(build_v2_object_header_verbatim(&normalized_header(region)?))
+    build_v2_object_header_verbatim(&normalized_header(region)?)
 }
 
 pub(super) fn build_v2_object_header_anchor_sized(
@@ -1498,7 +1511,10 @@ pub(super) fn build_v2_object_header_anchor_sized(
     timestamp_update: TimestampUpdate,
 ) -> Result<Vec<u8>, Error> {
     let normalized = normalized_header(region)?;
-    let prefix = timestamp_update.update_prefix(normalized.props());
+    let props = normalized
+        .v2_prefix()
+        .ok_or(Error::EditUnsupported(VERSION_TWO_REQUIRED))?;
+    let prefix = timestamp_update.update_prefix(props);
     let widths = normalized.widths();
     let min_len = ObjectHeaderAnchor::minimum_chunk_len(prefix, widths, 0)?;
     let encoded = prefix.encode_header(&normalized);
@@ -1532,8 +1548,8 @@ fn normalized_header(region: &OhRegion) -> Result<OhRegion, Error> {
 ///
 /// Preserves access and birth times, and the optional attribute phase-change thresholds.
 /// Preserves all timestamps if the system clock is unavailable.
-fn build_v2_object_header_verbatim(region: &OhRegion) -> Vec<u8> {
-    stamped_prefix(region).encode_header(region)
+fn build_v2_object_header_verbatim(region: &OhRegion) -> Result<Vec<u8>, Error> {
+    Ok(stamped_prefix(region)?.encode_header(region))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1566,8 +1582,11 @@ impl TimestampUpdate {
 /// Returns prefix properties with existing modification and change times updated.
 ///
 /// Preserves access and birth times, and all timestamps if the system clock is unavailable.
-fn stamped_prefix(region: &OhRegion) -> ObjectHeaderPrefix {
-    TimestampUpdate::CurrentTime.update_prefix(region.props())
+fn stamped_prefix(region: &OhRegion) -> Result<ObjectHeaderPrefix, Error> {
+    region
+        .v2_prefix()
+        .map(|props| TimestampUpdate::CurrentTime.update_prefix(props))
+        .ok_or(Error::EditUnsupported(VERSION_TWO_REQUIRED))
 }
 
 /// Returns the current Unix time, saturated to the timestamp field's maximum.
@@ -1747,7 +1766,7 @@ mod tests {
 
         let rewritten = rewrite_extension_region_bytes(&source, &info).unwrap();
 
-        assert_eq!(rewritten.props(), props);
+        assert_eq!(rewritten.v2_prefix(), Some(props));
         assert_eq!(&rewritten[..], &region_bytes(&body));
 
         let allocation =
@@ -1777,12 +1796,13 @@ mod tests {
                 .without_nil()
                 .unwrap();
         assert_eq!(&actual[..], &rewritten.without_nil().unwrap()[..]);
-        assert_eq!(actual.props().layout, props.layout);
+        let actual_props = actual.v2_prefix().unwrap();
+        assert_eq!(actual_props.layout, props.layout);
         assert_eq!(
-            actual.props().attribute_phase_change,
+            actual_props.attribute_phase_change,
             props.attribute_phase_change
         );
-        let times = actual.props().times.unwrap();
+        let times = actual_props.times.unwrap();
         assert_eq!((times.access, times.birth), (1, 4));
         assert!(times.modification >= 2);
         assert!(times.change >= 3);
