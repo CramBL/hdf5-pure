@@ -12,10 +12,9 @@ use super::super::header;
 use super::super::message::version::{DATATYPE_VERSION_ONE, DATATYPE_VERSION_THREE};
 use super::super::read;
 use super::super::references;
-use super::super::semantic;
 
 #[test]
-fn class_predicate_admits_reference_holding_datatypes() {
+fn datatype_holds_object_address_recognizes_nested_reference_datatypes() {
     let object_ref = || {
         Datatype::Reference(ReferenceType::new(
             const { NonZeroU32::new(8).unwrap() },
@@ -83,13 +82,6 @@ fn class_predicate_admits_reference_holding_datatypes() {
             references::datatype_holds_object_address(&dt),
             "{what} holds an object address"
         );
-        let encoded = semantic::serialize_datatype(&dt).unwrap();
-        assert!(
-            references::class_may_hold_object_address(encoded[0]),
-            "{what} encodes as class {}, which the gate rejects — a walk would \
-             never parse it and would pass over the address inside it",
-            encoded[0] & 0x0F
-        );
     }
 }
 
@@ -128,11 +120,10 @@ fn object_address_checks_recognize_enumerations_with_reference_bases() {
         )]
     );
     assert!(references::datatype_holds_object_address(&datatype));
-    assert!(references::class_may_hold_object_address(bytes[0]));
 }
 
 #[test]
-fn class_predicate_admits_compounds_with_integer_members() {
+fn datatype_holds_object_address_returns_false_for_compound_of_integers() {
     let ints = Datatype::Compound(
         CompoundType::new(
             const { NonZeroU32::new(8).unwrap() },
@@ -147,10 +138,6 @@ fn class_predicate_admits_compounds_with_integer_members() {
         .unwrap(),
     );
     assert!(!references::datatype_holds_object_address(&ints));
-    assert!(
-        references::class_may_hold_object_address(semantic::serialize_datatype(&ints).unwrap()[0]),
-        "a compound of integers is admitted by the class gate and holds no address"
-    );
 }
 
 #[test]

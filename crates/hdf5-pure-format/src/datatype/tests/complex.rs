@@ -253,9 +253,6 @@ fn native_complex_contains_no_file_addresses() {
         ))
         .unwrap(),
     );
-    assert!(!references::class_may_hold_object_address(
-        semantic::serialize_datatype(&datatype).unwrap()[0]
-    ));
     assert!(!references::datatype_holds_object_address(&datatype));
     assert!(!references::datatype_holds_file_address(&datatype));
     assert!(

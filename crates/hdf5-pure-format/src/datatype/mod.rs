@@ -3,9 +3,7 @@
 pub(crate) use hdf5_pure_core::{CharacterSet, Datatype};
 
 pub use self::legacy_member::CompoundV1Shape;
-pub use self::references::{
-    class_may_hold_object_address, datatype_holds_file_address, datatype_holds_object_address,
-};
+pub use self::references::{datatype_holds_file_address, datatype_holds_object_address};
 pub use self::semantic::{serialize_datatype, serialize_datatype_with_offset_width};
 pub use self::slots::{EmbeddedReferenceSlots, embedded_reference_slots};
 pub use self::stored_size::{stored_element_size, stored_element_size_usize};

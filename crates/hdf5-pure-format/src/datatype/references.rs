@@ -1,25 +1,8 @@
 use hdf5_pure_core::{Datatype, ReferenceKind, ReferenceType};
 
-use super::header::{
-    ARRAY_CLASS, COMPOUND_CLASS, DATATYPE_CLASS_MASK, ENUMERATION_CLASS, Header, REFERENCE_CLASS,
-    VARIABLE_LENGTH_CLASS,
-};
+use super::header::Header;
 use super::stored_size;
 use crate::error::FormatError;
-
-/// Returns `true` if a datatype of this encoded class can hold an object
-/// address, based only on the first byte of a datatype message.
-///
-/// A `false` result lets the caller skip parsing the datatype.
-/// For `true`, use [`datatype_holds_object_address`] after parsing to determine whether
-/// the datatype contains a reference. For example, a compound of two integers returns `true`
-/// here and `false` after parsing.
-pub fn class_may_hold_object_address(class_and_version: u8) -> bool {
-    matches!(
-        class_and_version & DATATYPE_CLASS_MASK,
-        COMPOUND_CLASS | REFERENCE_CLASS | ENUMERATION_CLASS | VARIABLE_LENGTH_CLASS | ARRAY_CLASS
-    )
-}
 
 /// Returns `true` if `dt` contains an object address anywhere in its structure.
 ///
