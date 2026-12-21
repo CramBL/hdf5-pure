@@ -984,7 +984,7 @@ fn phase_zero_rejects_mismatches_groups_earlier_invalid_overwrites_and_sohm_with
     assert!(matches!(
         err,
         Error::EditUnsupported(
-            "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)"
+            "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)"
         )
     ));
     assert!(engine.generation_discarded(gen_shape));

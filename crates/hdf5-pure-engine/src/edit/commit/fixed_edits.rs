@@ -8,9 +8,7 @@ use core::cmp::Reverse;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::{DataspaceExt, FileRange};
-use hdf5_pure_core::{
-    DataspaceType, DecodedRelativeAddress, MessageType, PhysicalAddress, RelativeAddress,
-};
+use hdf5_pure_core::{DecodedRelativeAddress, MessageType, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
     AccessMode, AttributeCreationOrderIndex, AttributeInfoMessage, ChunkRecord, ChunkedLayoutFlags,
     DataLayout, DataLayoutInspection, DataspaceRecord, FormatWidths, LayoutVersion, MessageFlags,
@@ -2380,15 +2378,7 @@ impl WriteEngine {
                             .insert(OverwriteHeaderInspection::parse(original_region, widths)?),
                     };
                     if let Some(current) = grown_dim {
-                        insp.require_datatype_compatible(values)?;
-                        if values.ds.space_type() != DataspaceType::Simple
-                            || values.ds.dimensions() != [current]
-                        {
-                            return Err(Error::EditUnsupported(
-                                "write_dataset shape does not match the on-disk dataset \
-                                 (overwrite, not reshape)",
-                            ));
-                        }
+                        insp.require_compatible_with_dim(values, current)?;
                     } else {
                         insp.require_compatible(values)?;
                     }

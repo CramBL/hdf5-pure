@@ -2663,7 +2663,7 @@ fn write_dataset_resize_keeping_shape_is_a_reshape_and_refused() {
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             err,
-            "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)",
+            "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
         );
     }
     assert_eq!(
@@ -2755,7 +2755,7 @@ fn write_dataset_rejects_shape_mismatch() {
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             err,
-            "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)",
+            "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
         );
     }
     assert_eq!(
@@ -6351,7 +6351,7 @@ fn a_commit_after_a_rejection_leaves_the_file_unchanged() {
 
     test_util_hdf5::assertion::edit_unsupported(
         session.commit().unwrap_err(),
-        "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)",
+        "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
     );
     session.commit().unwrap();
 
@@ -6812,7 +6812,7 @@ fn a_rejected_commit_places_no_collection_for_a_staged_vlen_overwrite() {
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             err,
-            "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)",
+            "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
         );
         assert!(!session.has_staged_edits());
     }

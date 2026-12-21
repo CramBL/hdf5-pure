@@ -22,7 +22,7 @@ use test_util_hdf5::assertion;
         .unwrap(),
     |error| assertion::edit_unsupported(
         error,
-        "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)",
+        "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
     )
 )]
 fn unrelated_edits_commit_after_a_rejected_commit(

@@ -653,7 +653,7 @@ fn staged_append_followed_by_overwrite_checks_grown_shape() {
     assert!(matches!(
         err,
         Error::EditUnsupported(
-            "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)"
+            "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)"
         )
     ));
     assert_eq!(engine.image.disk_bytes().unwrap(), before);
