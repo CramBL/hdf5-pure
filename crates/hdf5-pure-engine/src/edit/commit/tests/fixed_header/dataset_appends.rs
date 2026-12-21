@@ -3,6 +3,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
+use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 #[cfg(feature = "deflate")]
@@ -19,8 +20,10 @@ use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderContinuationChunk;
 use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
 use hdf5_pure_format::__private::write;
+use hdf5_pure_metadata::__private::ObjectId;
 use rstest::rstest;
 use test_util::disk_log::{self, IoEvent, Synchronization};
+use test_util::extensible_array;
 use test_util::object_header::v2 as v2_header;
 use test_util::object_header::{Message, MessageType as RecordType};
 use test_util::power_loss::{PowerLossConfig, PowerLossTrace};
@@ -1599,4 +1602,333 @@ fn phase_zero_rejects_shared_fill_value_on_partial_staged_append_with_zero_write
     engine.close_session(false).unwrap();
     drop(engine);
     assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+#[rstest]
+#[case::without_userblock(None)]
+#[case::with_userblock(Some(UserblockSize::MIN))]
+fn staged_append_on_multi_block_extensible_array_reclaims_index_and_partial_tail(
+    #[case] userblock: Option<UserblockSize>,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ea_multi_block_reclaim.h5");
+    let fixture = build_multi_block_extensible_array_fixture(&path, 502, 4, userblock);
+
+    let mut engine = support::open_engine(
+        &path,
+        SyncPolicy::Always,
+        None,
+        MetadataCacheConfig::disabled(),
+    );
+    stage_i32_append(&mut engine, "data", &[502, 503, 504, 505, 506, 507]);
+    engine.commit().unwrap();
+
+    for &span in &fixture.index_spans {
+        assert!(
+            reusable_contains(&engine, span),
+            "old ExtensibleArray index span {span:?} was not reclaimed"
+        );
+    }
+    assert!(
+        reusable_contains(&engine, fixture.tail_range),
+        "replaced partial tail {:?} was not reclaimed",
+        fixture.tail_range
+    );
+    engine.close_session(false).unwrap();
+    drop(engine);
+
+    let reopened = File::open(&path).unwrap();
+    let ds = reopened.dataset("data").unwrap();
+    assert_eq!(ds.read::<i32>().unwrap(), (0..508).collect::<Vec<_>>());
+    let new_chunks = ds.chunks().unwrap();
+    for (index, &kept) in fixture.kept_ranges.iter().enumerate() {
+        assert_eq!(new_chunks[index].address(), kept.start());
+    }
+    reopened.close().unwrap();
+}
+
+#[rstest]
+#[case::base_address_overflow(KeptChunkOverflowKind::BaseAddress)]
+#[case::range_end_overflow(KeptChunkOverflowKind::RangeEnd)]
+fn staged_append_skips_reclamation_when_kept_chunk_physical_range_overflows(
+    #[case] kind: KeptChunkOverflowKind,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kept_chunk_overflow.h5");
+    let userblock = match kind {
+        KeptChunkOverflowKind::BaseAddress => Some(UserblockSize::MIN),
+        KeptChunkOverflowKind::RangeEnd => None,
+    };
+    let fixture = build_multi_block_extensible_array_fixture(&path, 502, 4, userblock);
+    let base_offset = userblock.map_or(0, UserblockSize::get);
+    let old_stored = fixture.kept_ranges[0].start().get() - base_offset;
+    let overflowing_stored = match kind {
+        KeptChunkOverflowKind::BaseAddress => u64::MAX - (base_offset / 2),
+        KeptChunkOverflowKind::RangeEnd => u64::MAX - (fixture.kept_ranges[0].length() / 2),
+    };
+    patch_inline_ea_chunk_address(&path, &fixture.index_spans, old_stored, overflowing_stored);
+
+    let mut engine = support::open_engine(
+        &path,
+        SyncPolicy::Always,
+        None,
+        MetadataCacheConfig::disabled(),
+    );
+    stage_i32_append(&mut engine, "data", &[502, 503, 504, 505]);
+    engine.commit().unwrap();
+
+    for &span in &fixture.index_spans {
+        assert!(
+            !reusable_overlaps(&engine, span),
+            "old index span {span:?} must not be reclaimed when a kept chunk overflows"
+        );
+    }
+    assert!(
+        !reusable_overlaps(&engine, fixture.tail_range),
+        "old partial tail {:?} must not be reclaimed when a kept chunk overflows",
+        fixture.tail_range
+    );
+    engine.close_session(false).unwrap();
+    drop(engine);
+}
+
+#[rstest]
+#[case::first(IndexSpanPosition::First)]
+#[case::middle(IndexSpanPosition::Middle)]
+#[case::last(IndexSpanPosition::Last)]
+fn staged_append_skips_index_reclamation_when_kept_chunk_overlaps_index_span(
+    #[case] position: IndexSpanPosition,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kept_chunk_overlaps_index.h5");
+    let fixture = build_multi_block_extensible_array_fixture(&path, 502, 4, None);
+    let target_span = match position {
+        IndexSpanPosition::First => fixture.index_spans[0],
+        IndexSpanPosition::Middle => fixture.index_spans[fixture.index_spans.len() / 2],
+        IndexSpanPosition::Last => *fixture.index_spans.last().unwrap(),
+    };
+    let patched_kept =
+        FileRange::new(target_span.start(), fixture.kept_ranges[0].length()).unwrap();
+    assert!(!patched_kept.overlaps(fixture.tail_range));
+    patch_inline_ea_chunk_address(
+        &path,
+        &fixture.index_spans,
+        fixture.kept_ranges[0].start().get(),
+        target_span.start().get(),
+    );
+
+    let mut engine = support::open_engine(
+        &path,
+        SyncPolicy::Always,
+        None,
+        MetadataCacheConfig::disabled(),
+    );
+    stage_i32_append(&mut engine, "data", &[502, 503, 504, 505]);
+    engine.commit().unwrap();
+
+    for &span in &fixture.index_spans {
+        assert!(
+            !reusable_overlaps(&engine, span),
+            "old index span {span:?} must not be reclaimed when a kept chunk overlaps {position:?}"
+        );
+    }
+    assert!(
+        reusable_contains(&engine, fixture.tail_range),
+        "disjoint partial tail {:?} should still be reclaimed",
+        fixture.tail_range
+    );
+    engine.close_session(false).unwrap();
+    drop(engine);
+}
+
+#[test]
+fn staged_append_skips_tail_reclamation_when_kept_chunk_overlaps_partial_tail() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kept_chunk_overlaps_tail.h5");
+    let fixture = build_multi_block_extensible_array_fixture(&path, 502, 4, None);
+    let patched_kept =
+        FileRange::new(fixture.tail_range.start(), fixture.kept_ranges[0].length()).unwrap();
+    assert!(
+        fixture
+            .index_spans
+            .iter()
+            .all(|span| !span.overlaps(patched_kept))
+    );
+    patch_inline_ea_chunk_address(
+        &path,
+        &fixture.index_spans,
+        fixture.kept_ranges[0].start().get(),
+        fixture.tail_range.start().get(),
+    );
+
+    let mut engine = support::open_engine(
+        &path,
+        SyncPolicy::Always,
+        None,
+        MetadataCacheConfig::disabled(),
+    );
+    stage_i32_append(&mut engine, "data", &[502, 503, 504, 505]);
+    engine.commit().unwrap();
+
+    assert!(
+        !reusable_overlaps(&engine, fixture.tail_range),
+        "partial tail {:?} must not be reclaimed when a kept chunk overlaps it",
+        fixture.tail_range
+    );
+    for &span in &fixture.index_spans {
+        assert!(
+            reusable_contains(&engine, span),
+            "disjoint index span {span:?} should still be reclaimed"
+        );
+    }
+    engine.close_session(false).unwrap();
+    drop(engine);
+}
+
+#[derive(Clone, Copy, Debug)]
+enum KeptChunkOverflowKind {
+    BaseAddress,
+    RangeEnd,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum IndexSpanPosition {
+    First,
+    Last,
+    Middle,
+}
+
+struct MultiBlockAppendFixture {
+    index_spans: Vec<FileRange>,
+    kept_ranges: Vec<FileRange>,
+    tail_range: FileRange,
+}
+
+fn reusable_contains(engine: &WriteEngine, range: FileRange) -> bool {
+    let stored = engine
+        .context
+        .address_map()
+        .to_stored(range.start())
+        .unwrap();
+    let end = stored.get() + range.length();
+    engine
+        .space
+        .reusable_sections()
+        .any(|section| section.start().get() <= stored.get() && end <= section.end().get())
+}
+
+fn reusable_overlaps(engine: &WriteEngine, range: FileRange) -> bool {
+    let stored = engine
+        .context
+        .address_map()
+        .to_stored(range.start())
+        .unwrap();
+    let end = stored.get() + range.length();
+    engine
+        .space
+        .reusable_sections()
+        .any(|section| section.start().get() < end && stored.get() < section.end().get())
+}
+
+fn build_multi_block_extensible_array_fixture(
+    path: &Path,
+    initial_len: i32,
+    chunk_elems: u64,
+    userblock: Option<UserblockSize>,
+) -> MultiBlockAppendFixture {
+    let initial: Vec<i32> = (0..initial_len).collect();
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_threshold(1));
+    if let Some(size) = userblock {
+        builder.with_userblock(size);
+    }
+    builder.with_libver_bounds(LibVer::V110, LibVer::V114);
+    builder
+        .create_dataset("data")
+        .with_data::<i32>(&initial)
+        .with_shape(&[initial.len() as u64])
+        .with_chunks(&[chunk_elems])
+        .with_maxshape(&[MaxExtent::unlimited()]);
+    builder.write(path).unwrap();
+
+    let header_addr = support::dataset_header_address(path, "data");
+    let chunk_ranges: Vec<FileRange> = {
+        let file = File::open(path).unwrap();
+        let ranges = file
+            .dataset("data")
+            .unwrap()
+            .chunks()
+            .unwrap()
+            .into_iter()
+            .map(|chunk| FileRange::new(chunk.address(), chunk.storage_size()).unwrap())
+            .collect();
+        file.close().unwrap();
+        ranges
+    };
+    let index_spans = {
+        let mut engine = support::open_engine(
+            path,
+            SyncPolicy::Always,
+            None,
+            MetadataCacheConfig::disabled(),
+        );
+        let spans = engine
+            .chunked_index_spans(ObjectId::new(header_addr))
+            .unwrap();
+        engine.close_session(false).unwrap();
+        spans
+    };
+    assert!(
+        index_spans.len() >= 5,
+        "expected multi-block ExtensibleArray index, got {} spans",
+        index_spans.len()
+    );
+    assert!(index_spans.windows(2).all(|pair| pair[0].precedes(pair[1])));
+    let (&tail_range, kept_slice) = chunk_ranges.split_last().unwrap();
+    MultiBlockAppendFixture {
+        index_spans,
+        kept_ranges: kept_slice.to_vec(),
+        tail_range,
+    }
+}
+
+fn patch_inline_ea_chunk_address(
+    path: &Path,
+    index_spans: &[FileRange],
+    old_stored_address: u64,
+    new_stored_address: u64,
+) {
+    let mut bytes = fs::read(path).unwrap();
+    let eaib_span = index_spans
+        .iter()
+        .copied()
+        .find(|span| {
+            let start = usize::try_from(span.start().get()).unwrap();
+            let end = usize::try_from(span.end().get()).unwrap();
+            bytes[start..end].starts_with(extensible_array::INDEX_SIGNATURE)
+                && end - start
+                    > extensible_array::INDEX_SIGNATURE.len() + extensible_array::CHECKSUM_BYTES
+        })
+        .expect("ExtensibleArray index must contain an EAIB block");
+    let block_start = usize::try_from(eaib_span.start().get()).unwrap();
+    let block_end = usize::try_from(eaib_span.end().get()).unwrap();
+    let checksum_start = block_end - extensible_array::CHECKSUM_BYTES;
+    let old_bytes = old_stored_address.to_le_bytes();
+    let payload = &bytes[block_start..checksum_start];
+    let matches: Vec<usize> = payload
+        .windows(old_bytes.len())
+        .enumerate()
+        .filter_map(|(offset, window)| (window == old_bytes).then_some(offset))
+        .collect();
+    assert_eq!(
+        matches.len(),
+        1,
+        "expected unique stored chunk address {old_stored_address:#x} in EAIB, found {matches:?}"
+    );
+    let patch_pos = block_start + matches[0];
+    bytes[patch_pos..patch_pos + old_bytes.len()]
+        .copy_from_slice(&new_stored_address.to_le_bytes());
+    let checksum = format::jenkins_lookup3(&bytes[block_start..checksum_start]);
+    bytes[checksum_start..block_end].copy_from_slice(&checksum.to_le_bytes());
+    fs::write(path, &bytes).unwrap();
 }

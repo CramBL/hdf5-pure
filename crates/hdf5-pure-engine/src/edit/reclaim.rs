@@ -1086,6 +1086,16 @@ fn physical_ranges_disjoint_in_bounds(ranges: &mut [FileRange], length: u64) -> 
     ranges.windows(2).all(|pair| pair[0].precedes(pair[1]))
 }
 
+pub(super) fn any_sorted_range_overlaps(sorted_ranges: &[FileRange], range: FileRange) -> bool {
+    if range.length() == 0 {
+        return false;
+    }
+    let index = sorted_ranges.partition_point(|span| span.end() <= range.start());
+    sorted_ranges
+        .get(index)
+        .is_some_and(|span| span.overlaps(range))
+}
+
 /// Returns whether any byte of `spans`, in stored addresses, lies in page 0 of a paged file.
 ///
 /// Page 0 begins at the base address with the superblock, so it is a metadata page.
@@ -1328,6 +1338,48 @@ mod tests {
         #[case] class: AllocationClass,
     ) {
         assert_eq!(fractal_heap_allocation_class(kind), class);
+    }
+
+    #[rstest]
+    #[case::empty_sorted_list(&[], (10, 10), false)]
+    #[case::empty_candidate_inside_span(&[(10, 10), (30, 10), (50, 10)], (15, 0), false)]
+    #[case::disjoint_before_first(&[(10, 10), (30, 10), (50, 10)], (0, 5), false)]
+    #[case::disjoint_between_spans(&[(10, 10), (30, 10), (50, 10)], (22, 6), false)]
+    #[case::disjoint_after_last(&[(10, 10), (30, 10), (50, 10)], (70, 10), false)]
+    #[case::touching_before_first(&[(10, 10), (30, 10), (50, 10)], (5, 5), false)]
+    #[case::touching_after_first(&[(10, 10), (30, 10), (50, 10)], (20, 5), false)]
+    #[case::touching_both_sides_of_gap(&[(10, 10), (30, 10), (50, 10)], (20, 10), false)]
+    #[case::touching_after_last(&[(10, 10), (30, 10), (50, 10)], (60, 10), false)]
+    #[case::partial_overlap_left_of_first(&[(10, 10), (30, 10), (50, 10)], (5, 6), true)]
+    #[case::partial_overlap_right_of_first(&[(10, 10), (30, 10), (50, 10)], (19, 6), true)]
+    #[case::partial_overlap_left_of_middle(&[(10, 10), (30, 10), (50, 10)], (25, 6), true)]
+    #[case::partial_overlap_right_of_middle(&[(10, 10), (30, 10), (50, 10)], (39, 6), true)]
+    #[case::partial_overlap_left_of_last(&[(10, 10), (30, 10), (50, 10)], (45, 6), true)]
+    #[case::partial_overlap_right_of_last(&[(10, 10), (30, 10), (50, 10)], (59, 6), true)]
+    #[case::contained_inside_middle(&[(10, 10), (30, 10), (50, 10)], (32, 4), true)]
+    #[case::containing_middle(&[(10, 10), (30, 10), (50, 10)], (25, 20), true)]
+    #[case::containing_all_spans(&[(10, 10), (30, 10), (50, 10)], (0, 100), true)]
+    #[case::exact_match_first(&[(10, 10), (30, 10), (50, 10)], (10, 10), true)]
+    #[case::exact_match_middle(&[(10, 10), (30, 10), (50, 10)], (30, 10), true)]
+    #[case::exact_match_last(&[(10, 10), (30, 10), (50, 10)], (50, 10), true)]
+    #[case::adjacent_spans_overlap_second(&[(10, 10), (20, 10)], (20, 5), true)]
+    #[case::adjacent_spans_straddle_boundary(&[(10, 10), (20, 10)], (19, 2), true)]
+    #[case::near_u64_max_overlap(&[(u64::MAX - 20, 10)], (u64::MAX - 15, 10), true)]
+    #[case::near_u64_max_touching(&[(u64::MAX - 20, 10)], (u64::MAX - 10, 10), false)]
+    fn any_sorted_range_overlaps_checks_sorted_disjoint_ranges(
+        #[case] sorted: &[(u64, u64)],
+        #[case] candidate: (u64, u64),
+        #[case] expected: bool,
+    ) {
+        let sorted_ranges: Vec<FileRange> = sorted
+            .iter()
+            .map(|&(start, len)| FileRange::new(PhysicalAddress::new(start), len).unwrap())
+            .collect();
+        let candidate = FileRange::new(PhysicalAddress::new(candidate.0), candidate.1).unwrap();
+        assert_eq!(
+            any_sorted_range_overlaps(&sorted_ranges, candidate),
+            expected
+        );
     }
 
     const HEADER: FractalHeapAllocation = FractalHeapAllocation::Header;
