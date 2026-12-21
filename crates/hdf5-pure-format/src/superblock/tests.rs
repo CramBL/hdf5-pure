@@ -678,6 +678,23 @@ fn build(version: SuperblockVersion, offsets: OffsetWidth, lengths: LengthWidth)
     }
 }
 
+#[rstest]
+fn superblock_encoded_len_matches_built_superblocks_for_all_versions(
+    #[values(
+        SuperblockVersion::Zero,
+        SuperblockVersion::One,
+        SuperblockVersion::Two,
+        SuperblockVersion::Three
+    )]
+    version: SuperblockVersion,
+    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+) {
+    let widths = FormatWidths { offsets, lengths };
+    let bytes = build(version, offsets, lengths);
+    assert_eq!(superblock_encoded_len(version, widths), bytes.len());
+}
+
 // EOF, driver information and link name precede the root header: sections
 // `subsec_fmt4_boot_super` and `subsec_fmt4_infra_symboltableentry`, version 4.0.
 const LEGACY_ROOT_FIELDS_AFTER_EOF: usize = 3;

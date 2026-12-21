@@ -308,6 +308,11 @@ impl DecodeFrame<'_> for Superblock {
 
 impl Sealed for Superblock {}
 
+/// Returns the encoded byte length of a version 0, 1, 2, or 3 superblock for `widths`.
+pub fn superblock_encoded_len(version: SuperblockVersion, widths: FormatWidths) -> usize {
+    SuperblockCandidateFields { version, widths }.encoded_len()
+}
+
 /// The version and the two widths of a superblock, which a candidate's range contains and which
 /// fix the superblock's length.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

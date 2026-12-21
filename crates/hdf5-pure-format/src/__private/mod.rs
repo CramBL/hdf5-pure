@@ -430,6 +430,7 @@ pub use crate::superblock::SuperblockCandidateRead;
 pub use crate::superblock::SuperblockLocator;
 pub use crate::superblock::SuperblockRef;
 pub use crate::superblock::SuperblockSignature;
+pub use crate::superblock::superblock_encoded_len;
 pub use crate::symbol_table::SymbolTableEntriesRef;
 pub use crate::symbol_table::SymbolTableEntry;
 pub use crate::symbol_table::SymbolTableMessage;
