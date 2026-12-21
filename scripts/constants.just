@@ -25,6 +25,8 @@ WORKSPACE_FULL := f"{{ WORKSPACE }} {{ FULL_PUBLIC }}"
 PUBLISHED_FULL := f"{{ PUBLISHED }} {{ FULL_PUBLIC }}"
 # Arguments that select packages themselves, in place of a recipe's default selection.
 SELECTS := '(^|\s)(-p|--package|--workspace)(\s|=|$)'
+# Disable the progress bar on dumb terminals outside CI, where it hides nextest output.
+export NEXTEST_SHOW_PROGRESS := env("NEXTEST_SHOW_PROGRESS", if env("TERM", "") == "dumb" { if env("CI", "") == "" { "none" } else { "auto" } } else { "auto" })
 
 # `COMMAND` with `ARGS`, over `DEFAULT` unless `ARGS` select packages.
 [private]
