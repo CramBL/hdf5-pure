@@ -8,7 +8,6 @@ use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::Encode;
-use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageType;
 use rstest::rstest;
@@ -19,13 +18,16 @@ use test_util_hdf5::global_heap_fixture::Fixture;
 use test_util_hdf5::global_heap_fixture::Form;
 use test_util_hdf5::userblock;
 
-use super::ObjectStorageKind;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::File;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::FileBuilder;
+use crate::edit::WriteEngine;
 use crate::edit::group;
+use crate::edit::object_header;
+use crate::edit::reclaim::DyingObject;
 use crate::edit::test_util as edit_test_util;
+use crate::error::Error;
 use crate::file_writer;
 
 #[rstest]
@@ -42,13 +44,10 @@ fn one_object_retains_complete_header_allocations_and_stored_page_classes(#[case
     let base = u64::try_from(base).unwrap();
     let engine = edit_test_util::open_engine(&path);
     let before = engine.space.reusable_sections().collect::<Vec<_>>();
-    let mut storage = Vec::new();
+    let dying = collect_dying(&engine, 512 + base).unwrap();
+    assert!(dying.child_hard_links.is_empty());
     assert_eq!(
-        engine.collect_object_storage(id(512 + base), &mut storage),
-        Some(ObjectStorageKind::Dataset)
-    );
-    assert_eq!(
-        storage,
+        dying.spans,
         [
             (range(512 + base, 268), FreeClass::Page(PageType::Meta)),
             (range(1_536 + base, 4_158), FreeClass::Dead),
@@ -61,7 +60,7 @@ fn one_object_retains_complete_header_allocations_and_stored_page_classes(#[case
 }
 
 #[test]
-fn group_storage_excludes_children_and_aliases_prevent_retirement() {
+fn group_storage_lists_children_separately_from_own_spans() {
     let path = test_util::temp::temp_path("group-object-storage.h5");
     let mut fixture = Fixture::new();
     let data = u64::try_from(fixture.image.as_bytes().len()).unwrap();
@@ -87,40 +86,28 @@ fn group_storage_excludes_children_and_aliases_prevent_retirement() {
     fixture.link("second", owner);
     fixture.write(&path);
     let engine = edit_test_util::open_engine(&path);
-    let topology = engine.count_incoming_hard_links().unwrap();
-    assert_eq!(topology.incoming(id(owner)), Some(2));
-    assert_eq!(topology.incoming(id(value)), Some(1));
-    let mut own_storage = Vec::new();
+    let own = collect_dying(&engine, owner).unwrap();
     assert_eq!(
-        engine.collect_object_storage(id(owner), &mut own_storage),
-        Some(ObjectStorageKind::Group)
-    );
-    assert_eq!(
-        own_storage,
+        own.spans,
         [(range(owner, owner_len), FreeClass::Page(PageType::Meta))]
     );
-    let mut child_storage = Vec::new();
+    assert_eq!(own.child_hard_links, [PhysicalAddress::new(value)]);
+    let child = collect_dying(&engine, value).unwrap();
     assert_eq!(
-        engine.collect_object_storage(id(value), &mut child_storage),
-        Some(ObjectStorageKind::Dataset)
-    );
-    assert_eq!(
-        child_storage,
+        child.spans,
         [
             (range(value, value_len), FreeClass::Page(PageType::Meta)),
             (range(data, 8), FreeClass::Page(PageType::Raw)),
         ]
     );
-    let mut retirement = Vec::new();
-    topology.collect_free_spans(id(owner), 0, &mut retirement);
-    assert!(retirement.is_empty());
+    assert!(child.child_hard_links.is_empty());
 }
 
 #[rstest]
 #[case::absent(ObjectFailure::Absent)]
 #[case::continuation(ObjectFailure::Continuation)]
 #[case::unsupported(ObjectFailure::Unsupported)]
-fn unaccounted_objects_append_no_owned_allocations(#[case] failure: ObjectFailure) {
+fn unaccounted_objects_return_no_reclaimed_storage(#[case] failure: ObjectFailure) {
     let path = test_util::temp::temp_path("unsupported-object-storage.h5");
     let address = match failure {
         ObjectFailure::Absent => {
@@ -144,13 +131,16 @@ fn unaccounted_objects_append_no_owned_allocations(#[case] failure: ObjectFailur
         }
     };
     let engine = edit_test_util::open_engine(&path);
-    let sentinel = (range(1, 1), FreeClass::Dead);
-    let mut storage = vec![sentinel];
-    assert_eq!(
-        engine.collect_object_storage(id(address), &mut storage),
-        None
-    );
-    assert_eq!(storage, [sentinel]);
+    match failure {
+        ObjectFailure::Absent | ObjectFailure::Continuation => {
+            let _ = collect_dying(&engine, address).unwrap_err();
+        }
+        ObjectFailure::Unsupported => {
+            let dying = collect_dying(&engine, address).unwrap();
+            assert!(dying.spans.is_empty());
+            assert!(dying.child_hard_links.is_empty());
+        }
+    }
 }
 
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -179,15 +169,13 @@ fn chunk_storage_uses_encoded_lengths_and_keeps_index_allocations(#[case] filter
     }
     drop(reader);
     let engine = edit_test_util::open_engine(&path);
-    let mut storage = Vec::new();
-    assert_eq!(
-        engine.collect_object_storage(id(address), &mut storage),
-        Some(ObjectStorageKind::Dataset)
-    );
-    assert_eq!(storage.len(), 7);
+    let dying = collect_dying(&engine, address).unwrap();
+    assert!(dying.child_hard_links.is_empty());
+    assert_eq!(dying.spans.len(), 7);
     for chunk in chunks {
         assert_eq!(
-            storage
+            dying
+                .spans
                 .iter()
                 .filter(|&&(range, class)| {
                     range.start() == chunk.address()
@@ -207,8 +195,15 @@ enum ObjectFailure {
     Unsupported,
 }
 
-fn id(address: u64) -> ObjectId {
-    ObjectId::new(PhysicalAddress::new(address))
+fn collect_dying(engine: &WriteEngine, address: u64) -> Result<DyingObject, Error> {
+    let chunks = object_header::read_header_chunks(
+        &engine.image(),
+        PhysicalAddress::new(address),
+        engine.address_map(),
+        engine.widths(),
+    )?;
+    let region = chunks.to_region(engine.widths())?;
+    engine.collect_dying_object_storage(&chunks, &region)
 }
 
 fn range(address: u64, length: u64) -> FileRange {

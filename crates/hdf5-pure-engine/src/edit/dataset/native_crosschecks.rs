@@ -33,7 +33,6 @@ use rstest::rstest;
 use test_util_hdf5::numeric::ByteOrder;
 use test_util_hdf5::{attr, dataset, file};
 
-use super::MovingWrite;
 use crate::dataset_request::PreparedFill;
 use crate::edit::AppendBuilder;
 use crate::edit::WriteEngine;
@@ -178,10 +177,39 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
             widths,
         )
         .unwrap();
-        let plan = WriteEngine::prepare_append(&opened, dataset_addr, &builder, widths).unwrap();
-        let MovingWrite::AppendedChunks { kept_chunks, .. } = &plan else {
-            panic!("append must prepare chunk storage");
-        };
+        let inspection = super::AppendHeaderInspection::parse(&region, widths).unwrap();
+        let new_elems = inspection.validate_builder(&builder).unwrap();
+        let current_dim0 = inspection.current_dim0();
+        let new_dim0 = inspection
+            .checked_grown_dim(current_dim0, new_elems)
+            .unwrap();
+        inspection
+            .require_consistent_index(&opened, widths)
+            .unwrap();
+        let (kept_chunks, partial_tail) = inspection
+            .plan_dense_existing_chunks(&opened, widths)
+            .unwrap();
+        inspection
+            .require_partial_tail_allowed(current_dim0, builder.options())
+            .unwrap();
+        let index = inspection.plan_index(widths, new_dim0).unwrap();
+        let chunk_dims_u32 = inspection.chunk_dims_u32().unwrap();
+        let new_dataspace_body = inspection.new_dataspace_body(widths, new_dim0).unwrap();
+        let flags = inspection.flags();
+        let element_size = inspection.element_size();
+        let raw_size = inspection.raw_size();
+        let has_filters = inspection.has_filters();
+        let partial_info = partial_tail.map(|tail| tail.chunk);
+        let encoder = inspection.into_encoder();
+        let new_chunks = encoder
+            .encode_chunks(
+                &opened,
+                partial_info.as_ref(),
+                current_dim0,
+                new_dim0,
+                builder.raw(),
+            )
+            .unwrap();
         assert_eq!(kept_chunks.len(), index_case.initial() / 4);
         assert_eq!(
             kept_chunks
@@ -194,9 +222,20 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
                 .map(|chunk| chunk.address)
                 .collect::<Vec<_>>()
         );
-        plan
+        (
+            region,
+            new_dataspace_body,
+            flags,
+            chunk_dims_u32,
+            element_size,
+            raw_size,
+            has_filters,
+            index,
+            kept_chunks,
+            new_chunks,
+        )
     };
-    let MovingWrite::AppendedChunks {
+    let (
         region,
         new_dataspace_body,
         flags,
@@ -207,11 +246,7 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
         index,
         mut kept_chunks,
         new_chunks,
-        ..
-    } = plan
-    else {
-        panic!("append must prepare chunk storage");
-    };
+    ) = plan;
     for chunk in new_chunks {
         let address = append_checked(&mut bytes, widths, addresses, chunk.bytes());
         kept_chunks.push(ChunkRecord {
@@ -417,14 +452,22 @@ fn finite_append_rejects_growth_beyond_native_maximum(
     };
     let mut builder = AppendBuilder::new();
     builder.append(&[4_u32, 5]);
-    let error = WriteEngine::prepare_append(
-        &OpenedSource::from_source(&source, ImageFormat::new(widths, addresses)),
-        ObjectId::resolve(addresses, object_header_address).unwrap(),
-        &builder,
+    let opened = OpenedSource::from_source(&source, ImageFormat::new(widths, addresses));
+    let dataset_region = WriteEngine::gather_oh_messages(
+        &opened,
+        ObjectId::resolve(addresses, object_header_address)
+            .unwrap()
+            .header_address(),
+        addresses,
         widths,
     )
-    .err()
     .unwrap();
+    let inspection = super::AppendHeaderInspection::parse(&dataset_region, widths).unwrap();
+    let new_elems = inspection.validate_builder(&builder).unwrap();
+    let error = inspection
+        .checked_grown_dim(inspection.current_dim0(), new_elems)
+        .err()
+        .unwrap();
     assert!(
         matches!(
             error,

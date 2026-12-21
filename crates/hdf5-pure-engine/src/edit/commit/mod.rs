@@ -2,28 +2,21 @@
 //!
 //! A commit takes the staged edits from the session, so a failed commit leaves none staged.
 //! Planning borrows the staged edits. Application consumes them after preparation succeeds.
-//! Rollback restores values recorded in the undo journal and allocator state only before
-//! publication is attempted.
+//! Rollback restores allocator state and file length only before live publication or mutation
+//! begins.
 //! Publication and recovery use [`PublicationState`] to preserve that boundary after I/O errors.
 
 use hdf5_pure_space::__private::ReturnedExtents;
 
-use self::fixed_edits::FixedEditRouting;
-pub(in crate::edit) use self::plan::CountProjectionError;
-pub(in crate::edit) use self::plan::CountProjectionProof;
-pub(in crate::edit) use self::publish::PagePublicationSuperblocks;
-pub(super) use self::publish::PublishedTree;
-use self::rollback::FreeSnapshot;
-pub(super) use self::rollback::scoped::JournalScope;
+pub(in crate::edit) use self::fixed_edits::InvalidatedAddresses;
+#[cfg(test)]
+pub(in crate::edit) use self::fixed_edits::ReferenceTarget;
 use super::SyncPolicy;
 use super::WriteEngine;
-use super::staging::StagedEdits;
 use crate::error::Error;
 
-mod apply;
-mod fixed_edits;
+pub(in crate::edit) mod fixed_edits;
 pub(in crate::edit) mod fixed_header;
-pub(super) mod plan;
 mod publish;
 mod rollback;
 
@@ -59,18 +52,14 @@ impl PublicationState {
 }
 
 impl WriteEngine {
-    /// Issues pending writes, synchronizes the file, completes pending PAGE publication, and drains
-    /// deferred frees.
+    /// Issues pending writes, synchronizes the file, and drains deferred frees.
     ///
-    /// The synchronization barrier is durable under every [`SyncPolicy`]. Publication recovery
-    /// verifies issued bytes before adopting the superblock and leaves later staged edits pending.
-    /// Outside recoverable nonpersistent PAGE publication, the editor discards queued writes and
-    /// marks the session uncertain after a failed synchronization.
+    /// The synchronization barrier is durable under every [`SyncPolicy`]. The editor discards
+    /// queued writes and marks the session uncertain after a failed synchronization.
     ///
     /// # Errors
     ///
-    /// Returns the image error if writing or synchronization fails. Returns the publication
-    /// recovery error if the issued superblock cannot be read or verified.
+    /// Returns the image error if writing or synchronization fails.
     /// Returns [`Error::AllocationPublicationUncertain`] if an earlier editing outcome
     /// is uncertain.
     /// Returns [`hdf5_pure_core::FormatError::Internal`] if an allocation batch remains provisional.
@@ -81,11 +70,8 @@ impl WriteEngine {
 
     pub(in crate::edit) fn sync_durable_superblock(&mut self) -> Result<(), Error> {
         self.context.allocations.before_reference()?;
-        let result = self
-            .image
-            .sync_all()
-            .and_then(|()| self.complete_page_publication());
-        if result.is_err() && self.fresh_page_boundary.is_none() {
+        let result = self.image.sync_all();
+        if result.is_err() {
             self.make_allocation_uncertain();
         }
         result?;
@@ -121,7 +107,7 @@ impl WriteEngine {
     /// finalization. Pending immediate retirements require manager publication even when EOF is
     /// unchanged.
     /// After a failed publication attempt, the editor discards queued writes and marks the session
-    /// uncertain, except for recoverable nonpersistent PAGE publication.
+    /// uncertain.
     ///
     /// # Errors
     ///
@@ -132,162 +118,39 @@ impl WriteEngine {
     /// Returns [`hdf5_pure_core::FormatError::Internal`] if an allocation batch remains provisional.
     pub(crate) fn finalize_persist(&mut self) -> Result<(), Error> {
         self.context.allocations.before_reference()?;
-        if self.fresh_page_boundary.is_none() {
-            self.publication = PublicationState::Ready;
-        }
+        self.publication = PublicationState::Ready;
         let result = self.finalize_persist_inner();
-        if result.is_err() && self.publication.attempted() && self.fresh_page_boundary.is_none() {
+        if result.is_err() && self.publication.attempted() {
             self.make_allocation_uncertain();
         }
         result
     }
 
-    /// Applies staged edits using the session's file-space strategy and synchronization policy.
-    ///
-    /// [`commit`](Self::commit) routes staged edits without copies over version 1 and version 2
-    /// object headers through the fixed-header path (excluding creations, deletions, and
-    /// undersized relocations under non-persistent `Page` allocation). The editor updates
-    /// anchor-sized headers at their existing addresses without rebuilding untouched ancestor groups,
-    /// converts symbol-table groups on link changes behind their existing headers when
-    /// single-linked (clearing cached symbol-table entries in parent symbol-table nodes or version
-    /// 0/1 superblock root entries before the switch and reclaiming superseded B-tree, local-heap, and `SNOD` spans), and relocates only undersized single-link
-    /// headers along with their parent links. Chunked overwrites and staged appends write new
-    /// chunks and chunk indexes before updating dataspace and layout messages, and same-length
-    /// contiguous overwrites write directly into the existing allocation during live mutation without
-    /// an undo journal. Hard-link deletions unlink removed links, decrement surviving reference
-    /// counts after live switches, and reclaim dying objects' storage and session-local global heap
-    /// collections. A failure before live publication or mutation begins rolls back allocator state
-    /// and truncates file growth.
-    ///
-    /// For commits with copies, or creations, deletions, or undersized relocations under
-    /// non-persistent `Page` allocation, the editor falls back to rebuilding affected headers along
-    /// the edited path and publishing the new root through the superblock. Dataset value writes on
-    /// that path update existing contiguous storage with an undo journal. On success, the staged
-    /// set is cleared. With no staged edits, finalizes pending manager changes from immediate tail
-    /// retirement. Same-file copies and legacy hard-link deletions use checked count planning,
-    /// writing reference count increases before publication and decreases after publication.
-    ///
-    /// A failed attempt clears the staged edits, whether planning rejected them or application
-    /// consumed them. Writes into reusable or newly allocated space may remain unreferenced after
-    /// a failure.
-    ///
-    /// On a relocating commit that fails before root publication is attempted, the editor restores
-    /// allocator state and attempts to restore prior values from the undo journal. Rollback is
-    /// disabled once publication is attempted because a failed publication write may already have
-    /// changed the file.
-    ///
-    /// After publication, reference patching, source reference count decreases, or optional
-    /// root-header reclamation can fail. The committed tree retains the batch's values, including
-    /// its in-place overwrites.
-    /// Outside recoverable nonpersistent PAGE publication, the editor discards queued writes and
-    /// marks the session uncertain if an operation fails after attempted publication.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if an edit or an encountered file structure cannot
-    /// be reproduced. Returns [`Error::InconsistentReferenceCount`] before applying staged edits if
-    /// an original declared count is below its known reference minimum. Other preparation and I/O
-    /// errors propagate from planning, writing, or synchronizing the file.
-    /// Returns [`Error::CommitInterrupted`] if a fixed-header commit fails after live publication
-    /// or in-place mutation begins.
-    /// Returns [`Error::CommitPartiallyApplied`] if restoring prior
-    /// values from the undo journal fails, with both the original failure and the restore error.
-    /// Returns [`Error::AllocationPublicationUncertain`] if an earlier editing outcome
-    /// is uncertain.
-    /// Returns [`hdf5_pure_core::FormatError::Internal`] if an allocation batch remains provisional.
     pub fn commit(&mut self) -> Result<(), Error> {
         self.complete_previous_attempt()
             .inspect_err(|_| self.discard_staged_edits())?;
-        if self.staged.is_fixed_header_eligible() {
-            match self.plan_fixed_header_edits() {
-                Ok(FixedEditRouting::FixedHeader(plan)) => {
-                    let staged = core::mem::take(&mut self.staged);
-                    return self.commit_fixed_header_edits(*plan, staged);
-                }
-                Ok(FixedEditRouting::FallbackToLegacy) => {}
-                Err(error) => {
-                    self.discard_staged_edits();
-                    return Err(error);
-                }
+        if self.staged.is_empty() {
+            if self.fsm_dirty {
+                self.finalize_persist()?;
             }
+            self.staged_generation += 1;
+            self.maybe_sync_deferred_frees()?;
+            return Ok(());
         }
-        let snapshot = self.snapshot_free();
-        self.publication = PublicationState::Ready;
-        self.page_publication_superblocks = None;
-        self.inplace_undo.clear();
-        let staged = core::mem::take(&mut self.staged);
-        let outcome = self.commit_inner(staged);
-        self.finish_commit(snapshot, outcome)
-    }
-
-    /// Completes the publication of an earlier attempt before a commit begins.
-    ///
-    /// Checks that allocation is permitted, completes the publication barrier and PAGE recovery of
-    /// an attempted publication, and synchronizes the aggregate state. [`commit`](Self::commit)
-    /// discards the staged edits if this fails.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::AllocationPublicationUncertain`] if an earlier editing outcome is
-    /// uncertain, or the error from the barrier, the publication recovery, or the aggregate
-    /// synchronization. Returns [`hdf5_pure_core::FormatError::Internal`] if an allocation batch
-    /// remains provisional.
-    fn complete_previous_attempt(&mut self) -> Result<(), Error> {
-        self.context.allocations.before_reference()?;
-        if self.fresh_page_boundary.is_some() && self.publication.attempted() {
-            self.barrier()?;
-            self.complete_page_publication()?;
-        }
-        self.synchronize_aggregates()
-    }
-
-    /// Finalizes an attempt according to its publication outcome and current allocation state.
-    ///
-    /// Rolls back failures before publication, which discards the staged edits. Marks allocation
-    /// state uncertain for failures after attempted publication, except for recoverable
-    /// nonpersistent PAGE publication.
-    ///
-    /// # Errors
-    ///
-    /// Returns the operation or allocation-publication error. Returns
-    /// [`Error::CommitPartiallyApplied`] if pre-publication rollback fails.
-    fn finish_commit(
-        &mut self,
-        snapshot: FreeSnapshot,
-        outcome: Result<(), Error>,
-    ) -> Result<(), Error> {
-        let result = match outcome {
-            Err(error) if !self.publication.attempted() => {
-                Err(self.rollback_commit(snapshot, error))
-            }
-            result => {
-                self.staged_generation += 1;
-                result
+        let plan = match self.plan_fixed_header_edits() {
+            Ok(plan) => plan,
+            Err(error) => {
+                self.discard_staged_edits();
+                return Err(error);
             }
         };
-        if self.publication.attempted()
-            && let Some(aggregation) = &mut self.aggregation
-        {
-            aggregation.publication_confirmed = result.is_ok();
-        }
-        self.inplace_undo.clear();
-        if self.fresh_page_boundary.is_some() && self.publication.attempted() {
-            if result.is_ok() {
-                self.publication = PublicationState::Ready;
-                self.page_publication_superblocks = None;
-            } else {
-                // A failed barrier can leave the new root on disk. Pending writes and uncertain
-                // bytes remain owned until a later commit completes the barrier and recovery.
-                self.recover_page_publication().ok();
-            }
-        }
-        if result.is_err() && self.publication.attempted() && self.fresh_page_boundary.is_none() {
-            self.make_allocation_uncertain();
-        }
-        if result.is_ok() {
-            self.maybe_sync_deferred_frees()?;
-        }
-        result
+        let staged = core::mem::take(&mut self.staged);
+        self.commit_fixed_header_edits(plan, staged)
+    }
+
+    fn complete_previous_attempt(&mut self) -> Result<(), Error> {
+        self.context.allocations.before_reference()?;
+        self.synchronize_aggregates()
     }
 
     /// Publishes pending manager state or releases unused aggregate tails.
@@ -311,31 +174,6 @@ impl WriteEngine {
                 .to_physical(self.context.superblock().root_group_address())?,
             ReturnedExtents::default(),
         )
-    }
-
-    /// Prepares edits and transfers their ownership to application after planning succeeds.
-    fn commit_inner(&mut self, staged: StagedEdits) -> Result<(), Error> {
-        if staged.is_empty() {
-            return if self.fsm_dirty {
-                self.finalize_persist()
-            } else {
-                Ok(())
-            };
-        }
-        self.begin_commit(&staged);
-        let prepared = self.prepare_commit(staged)?;
-        self.apply_commit(prepared)
-    }
-
-    /// Clears attempt state and cached append geometry.
-    fn begin_commit(&mut self, staged: &StagedEdits) {
-        self.superseded_heaps.clear();
-        self.invalidate_heap_provenance(staged);
-
-        self.located.clear();
-        self.chunk_ownership.take();
-        self.resolved.clear();
-        self.committed = true;
     }
 }
 

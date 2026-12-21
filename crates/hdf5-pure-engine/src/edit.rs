@@ -1,45 +1,38 @@
-//! In-place editing of an existing HDF5 file (issue #32, Group C).
+//! In-place editing of an existing HDF5 file.
 //!
 //! The in-place edit engine opens an existing file and adds objects, overwrites dataset
-//! values, or edits compact group attributes **in place**:
-//! new data and object headers are allocated according to the file-space strategy, and
-//! the object headers of the touched groups and their ancestors are rewritten so the
-//! superblock points at the new root header. Nothing already in the file is moved, so the cost is
-//! proportional to what you add, not to the file size — unlike the
-//! read-everything-then-rebuild path through [`FileBuilder`](crate::FileBuilder).
+//! values, copies subtrees, deletes links, or edits attributes **in place**:
+//! new data, new objects, continuation chunks, and relocated undersized headers are allocated
+//! according to the file-space strategy, while anchor-sized version 1 and version 2 object headers
+//! update at their existing addresses without rebuilding untouched ancestors or siblings.
 //!
-//! Both new datasets, new (sub)groups, and group attribute edits are supported,
-//! at any existing group path. Adding into a nested group `/a/b` rewrites `b`'s
-//! header (with the new link), then `a`'s header (repointing its link to `b`'s
-//! new location), then the root's — "relocation up the tree". This is always
-//! safe for *additions* because no surviving object is relocated except the
-//! groups on the path being edited, and those are reachable only through links
-//! this same commit rewrites (the root through the superblock); absolute
-//! object-reference addresses to other objects stay valid.
+//! Staged additions and group attribute edits work at any existing group path. When an edited or
+//! link-updated object has an undersized first block that cannot hold an anchor, the editor
+//! relocates only that header to an anchor-sized header of the same version and updates its
+//! parent link (cascading through undersized ancestors, or updating the superblock if the root
+//! itself is relocated).
 //!
-//! Deletion ([`Group::delete`](crate::Group::delete), the HDF5 `H5Ldelete`) is the mirror image:
-//! the parent group's header is rebuilt without the removed link, relocated up
-//! the tree the same way, and the unlinked object (and its subtree) is freed —
-//! its blocks are returned to a session-local free list (see below). A deletion
-//! and an addition at the *same* path in one commit is a **replacement** (issue
-//! #305): the link is removed from the rebuilt parent before the new object's is
-//! appended, and the one superblock write publishes both, so a rotating store
-//! expresses a rotation as one commit and the path is never momentarily absent.
-//! The original storage remains live until the superblock repoint. Under a strategy with
+//! Deletion ([`Group::delete`](crate::Group::delete), the HDF5 `H5Ldelete`) removes the target
+//! link from the parent group's header, decrements surviving hard-linked objects' reference
+//! counts after live switches, and reclaims dying objects' headers, data storage, chunk indexes,
+//! dense storage, symbol-table storage, and session-local variable-length global heap
+//! collections. A deletion and an addition at the same path in one commit replace the object:
+//! the removal is applied before the addition, and a single link switch on the parent group
+//! publishes both, so a rotating store expresses a rotation as one commit and the path is never
+//! absent. The original storage stays live until the link switch, and under a strategy with
 //! free-space managers, a later commit can reuse or truncate the released storage.
+//!
 //! Object copy ([`File::copy`](crate::File::copy), the HDF5 `H5Ocopy`) deep-copies
-//! a source subtree. The engine allocates fresh copies of every object, repoints internal
-//! links and contiguous data addresses, and links the copy like an addition. The headers
-//! are reproduced from their verbatim message bytes, so
-//! datatypes, dataspaces, and attributes stay byte-exact. A chunked (and filtered)
-//! dataset is copied with its chunk payloads and filter pipeline preserved
-//! byte-for-byte, its index rebuilt at the new location. The same machinery,
-//! [`File::copy_from`](crate::File::copy_from), copies an object **across two open files** — the
-//! source being a separate [`File`](crate::File) reader rather than the file being
-//! edited. Because the copy is byte-for-byte, the cross-file path refuses anything
-//! that embeds a source-file absolute address (variable-length or reference data,
-//! a committed datatype), which an in-file copy keeps valid by sharing the source
-//! file's heaps and objects.
+//! a source subtree. The editor allocates fresh copies of every object as sector-aligned
+//! anchor-sized version 2 headers, repoints internal links and contiguous data addresses,
+//! increments reference counts on copied shared datatypes, and links the copy into the parent
+//! group. The headers are reproduced from their retained message records, so datatypes,
+//! dataspaces, and attributes stay byte-exact. A chunked (and filtered) dataset is copied with
+//! its chunk payloads and filter pipeline preserved byte-for-byte, its index rebuilt at the new
+//! location. [`File::copy_from`](crate::File::copy_from) copies an object across two open files,
+//! rejecting datatypes that embed a source-file address (variable-length or reference data, or a
+//! committed datatype), which an in-file copy keeps valid by sharing the source file's heaps and
+//! objects.
 //!
 //! Value overwrite ([`Dataset::write`](crate::Dataset::write), the HDF5 `H5Dwrite`) replaces
 //! an existing dataset's values. The replacement's datatype and shape must
@@ -52,58 +45,48 @@
 //! updates the inline data-layout message, and an unallocated or mismatched-length contiguous
 //! overwrite allocates new storage and updates the data-layout message.
 //!
-//! When a commit stages edits without copies over version 1 or version 2 object headers
-//! (excluding creations, deletions, and undersized relocations under non-persistent
-//! [`FileSpaceStrategy::Page`]), each anchor-sized header updates at its existing address,
-//! supporting targets with multiple hard links. Link edits on a symbol-table group require a
-//! single hard link and convert its storage behind its header. Undersized single-link headers
-//! relocate only themselves and repoint their parent links. Commits with copies, or creations,
-//! deletions, or undersized headers under non-persistent `Page` allocation, relocate edited
-//! headers and rebuild ancestors up to the root, which rejects non-root targets with multiple hard
-//! links.
+//! Anchor-sized version 1 and version 2 object headers update at their existing addresses across
+//! all staged edits, supporting targets with multiple hard links. Link edits on a symbol-table
+//! group require a single hard link and convert its storage behind its header. Undersized
+//! single-link headers relocate only themselves and repoint their parent links, while undersized
+//! headers with multiple hard links are rejected.
 //!
 //! # Scope
 //!
-//! Nonpersistent PAGE sessions support staged editing with bounded positioned I/O. Fixed-header
-//! commits update headers at their existing addresses, write same-length contiguous overwrites
-//! in place, and place new chunks, indexes, contiguous blocks, continuations, and dense storage
-//! in fresh typed pages. Relocating commits append in fresh typed pages and relocate value
-//! replacements, requiring supported attribute storage and a complete tree proved free of object
-//! references. Nonpersistent PAGE sessions retain all old bytes except for superblock
-//! publication, leave freed extents unavailable for reuse or truncation, and preserve the File
-//! Space Info message. Immediate append, SWMR writing, and page buffering are unsupported.
-//! Space reuse applies to other sessions.
+//! Nonpersistent PAGE sessions support staged editing with bounded positioned I/O on the same
+//! fixed-header path, including creations, deletions, copies, dense attributes, and
+//! reference-bearing trees. The editor places new data, new headers, continuation chunks, dense
+//! storage, and relocated undersized headers in fresh typed pages, writes same-length contiguous
+//! overwrites in place, and pads EOF to a page boundary before publishing EOF. Nonpersistent PAGE
+//! sessions retain all old bytes except for live header switches and EOF publication, leave freed
+//! extents unavailable for reuse or truncation, and preserve the File Space Info message.
+//! Immediate append, SWMR writing, and page buffering are unsupported. Space reuse applies to
+//! other sessions.
 //!
-//! It is deliberately strict: rather than silently produce a degraded file, it
-//! refuses with [`Error::EditUnsupported`] any case it cannot reproduce
+//! The editor rejects with [`Error::EditUnsupported`] any case it cannot reproduce
 //! faithfully. Requirements:
 //!
 //! - Address and length widths are independently 2, 4, or 8 bytes and remain unchanged during
 //!   editing. A **userblock** (non-zero base address, as every MATLAB
 //!   v7.3 `.mat` file has) is supported: addresses are read and written relative to the base and
-//!   the userblock bytes are preserved verbatim. The engine applies every staged edit to a file
+//!   the userblock bytes are preserved verbatim. The editor applies every staged edit to a file
 //!   with a userblock, paged or not: value overwrites, additions of contiguous and
-//!   chunked/filtered datasets, in-place and relocating overwrites of every layout (with the old
+//!   chunked/filtered datasets, in-place and allocating overwrites of every layout (with the old
 //!   storage reclaimed), object deletion (with base-aware subtree reclaim), in-file copy,
-//!   cross-file copy into a userblock destination, group creation, compact attributes, and
-//!   free-space reuse. The engine counts a paged file's pages from the base address, so page 0
+//!   cross-file copy into a userblock destination, group creation, compact and dense attributes,
+//!   and free-space reuse. The engine counts a paged file's pages from the base address, so page 0
 //!   holds the superblock. A cross-file copy requires a source without a userblock (see
 //!   [`copy_from`](crate::File::copy_from)).
-//!   Any superblock version (0–3) is accepted. On the fixed-header path, a symbol-table group
+//!   Any superblock version (0–3) is accepted. A symbol-table group
 //!   keeps its symbol-table storage across attribute-only edits and converts to compact or dense
 //!   link storage behind its header when its links change (requiring a single hard link), clearing
-//!   any cached parent entry metadata and reclaiming the old symbol-table storage. On the
-//!   relocating fallback path, a symbol-table group on the edited path is
-//!   converted to a version 2 header and the superblock's root symbol-table entry is repointed.
+//!   any cached parent entry metadata and reclaiming the old symbol-table storage.
 //! - A group on an edited path may store links compactly or densely in an unfiltered
 //!   managed fractal heap. Dense links are limited to 4096-byte encoded messages and seven-byte
 //!   heap IDs. Link names must be valid UTF-8. The editor selects compact or dense storage from the
 //!   final link count and the group's phase-change thresholds. It preserves link targets and name
-//!   encodings across transitions. Continuation chunks are collapsed when the relocating path
-//!   rewrites a header, while fixed-header edits preserve the header version and update or add
-//!   continuations behind an anchor. On the relocating path, a version 1 group is converted to a
-//!   version 2 header with its links and attributes, other group messages are omitted, and
-//!   attributes the conversion cannot reproduce are rejected.
+//!   encodings across transitions. Fixed-header edits preserve the header version and update or
+//!   add continuations behind an anchor. Copying an existing version 1 object is rejected.
 //! - An object that tracks **attribute creation order** is edited like any other: its 6-byte
 //!   message records are walked and re-emitted, a new attribute takes the
 //!   object's next creation index, an overwrite keeps the one it had, and a
@@ -132,8 +115,8 @@
 //!   still writing (an ancestor group, a same-depth sibling group ordered
 //!   later in the same commit, a copy destination or its interior, a
 //!   `write_dataset` target, or an object this commit deletes) — targeting
-//!   one of those is refused, up front and before any byte of the commit is
-//!   written, rather than resolved to a stale or wrong address; a path that
+//!   one of those is rejected, up front and before any byte of the commit is
+//!   written, so the reference cannot resolve to a stale or wrong address. A path that
 //!   resolves nowhere at all becomes an undefined reference, matching the
 //!   whole-file writer. Every
 //!   added dataset must have a fixed-size datatype. Group, root, and **dataset**
@@ -194,8 +177,8 @@
 //! freed by an *earlier*, already-durable commit (never space the current commit
 //! is mid-way through freeing), and truncation happens only after the superblock
 //! recording the smaller end-of-file is itself durable. A commit that fails
-//! before its repoint gives back what it drew, so a failed attempt costs the
-//! session nothing.
+//! before live publication or in-place mutation gives back what it drew, so a failed attempt
+//! costs the session nothing.
 //!
 //! Immediate [`Dataset::append`](crate::Dataset::append) allocates provisional chunk and index
 //! storage through [`crate::chunk_index_inplace::Store::allocate`]. In a persistent session, the
@@ -333,15 +316,10 @@ use hdf5_pure_space::__private::{
 };
 
 use self::aggregation::AggregateSpace;
-use self::commit::PagePublicationSuperblocks;
+use self::commit::InvalidatedAddresses;
 use self::commit::PublicationState;
-use self::commit::plan::InvalidatedAddresses;
-#[cfg(all(test, feature = "std"))]
-use self::commit::plan::Node;
 use self::context::FileContext;
 use self::dataset::FlatDataset;
-#[cfg(doc)]
-use self::dataset::{MovingWrite, WritePlan};
 use self::free_snapshot::FreeSpaceSnapshot;
 #[cfg(all(test, feature = "std"))]
 use self::group::LinkCreationOrder;
@@ -385,7 +363,6 @@ use self::block::{BlockRequest, EncodingDependency, PlannedBlock};
 
 mod aggregation;
 pub(crate) mod allocation;
-mod analysis;
 mod append;
 mod array;
 pub(crate) mod attributes;
@@ -433,7 +410,6 @@ pub(crate) use self::append::LocatedState;
 pub use self::append::{AppendBuilder, LossyTailReencoding};
 #[cfg(all(test, feature = "std"))]
 pub(crate) use self::append::{datatype_is_raw_appendable, locate_dataset_state};
-pub(crate) use global_heap_liveness::GlobalHeapLiveness;
 
 /// An undefined on-disk address (all bits set), HDF5's "no address" sentinel.
 const UNDEF: u64 = u64::MAX;
@@ -441,12 +417,12 @@ const UNDEF: u64 = u64::MAX;
 /// The refusal both address-side reference screens report: an object reference
 /// this commit writes names an object the same commit removes.
 ///
-/// One constant because the screens differ only in where the address came from
-/// — [`WriteEngine::resolve_reference_target`] takes it from a builder's
-/// [`ObjectRefTarget::Raw`], [`screen_resolved_references`] reads it out of a
-/// dataset's or an attribute's element bytes — and a caller must not be able to
-/// tell them apart by the message. It is the address-side twin of the by-name refusal
-/// `resolve_reference_target` reports for a path, and shares its second clause.
+/// One constant because the screens differ only in where the address came from.
+/// Fixed-header creation planning takes it from a builder's
+/// [`ObjectRefTarget::Raw`], and [`screen_resolved_references`] reads it from a
+/// dataset's or an attribute's element bytes, so a caller cannot tell them apart
+/// by the message. It is the address-side twin of the by-name rejection reported
+/// for a path, and shares its second clause.
 const REFERENCE_INTO_RECLAIMED_SPACE: &str = "a reference this commit writes holds the address of an object this commit deletes, or of \
      one under it; the reference would be left pointing at storage the delete can reclaim";
 
@@ -457,10 +433,8 @@ const REFERENCE_INTO_RECLAIMED_SPACE: &str = "a reference this commit writes hol
 /// exists, so a path names it. Whether the path *works* depends on which half of
 /// [`InvalidatedAddresses::moved`] the target came from, which is why the message
 /// names separate commits as well rather than promising the first.
-/// [`WriteEngine::resolve_reference_target`] resolves a **dirty group** once this
-/// commit has placed it, and reports "still writing" until then; a **relocating
-/// dataset write** it refuses outright, by exact match against `write_targets`,
-/// with no later point at which that changes.
+/// Reference target resolution resolves newly created paths and anchor-sized parent
+/// groups, and rejects modified, relocated, or overwritten existing paths.
 const REFERENCE_TO_A_MOVED_OBJECT: &str = "a reference this commit writes holds the pre-commit address of an object this commit \
      rewrites elsewhere; name the target by path (`with_path_references`) so it resolves to \
      where the object lands, or use separate commits";
@@ -569,12 +543,12 @@ pub struct WriteEngine {
     /// Set at open at or beyond both the recorded EOA and the physical extent. Such a session
     /// appends every allocation, retains freed extents, and publishes only through the superblock.
     fresh_page_boundary: Option<RelativeAddress>,
-    /// Per-dataset geometry cache for the immediate O(1) in-place append
+    /// Per-dataset geometry cache for immediate O(1) in-place appends
     /// ([`append_inplace_gathered`](Self::append_inplace_gathered)), keyed by the dataset's resolved
     /// **object-header address** (not its path, so two hard links to one dataset
     /// share one entry). Populated on the first append to a dataset and maintained
-    /// across appends; cleared wholesale at the entry of every non-trivial
-    /// [`commit`](Self::commit), since a commit can relocate a cached header or
+    /// across appends, and cleared at the entry of every non-trivial
+    /// [`commit`](Self::commit), since a commit can update or relocate a cached header or
     /// free the region it points into (see `commit`).
     located: SessionCache<ObjectId, Box<LocatedState>>,
     /// Complete source-ownership proof for finite chunk retirement, cached until a commit begins.
@@ -583,64 +557,25 @@ pub struct WriteEngine {
     /// overwrites, keyed by dataset path.
     ///
     /// A later overwrite can reclaim these collections while their ownership remains exclusive.
-    /// [`invalidate_heap_provenance`](Self::invalidate_heap_provenance) clears the recorded
-    /// ownership before an operation could share them. Collections present at open remain
-    /// allocated during overwrites.
+    /// Commits that can alias heap references clear the recorded ownership. Collections present
+    /// at open remain allocated during overwrites.
     vl_overwrite_heaps: BTreeMap<ObjectPathBuf, Vec<FileRange>>,
     /// Heap collections superseded by a value overwrite this commit is applying,
-    /// freed once the commit's superblock repoint has landed — never before, so
-    /// a mid-commit crash leaves the prior root reaching bytes that are still
-    /// there. Drained into the commit's `to_free` list; cleared at commit entry,
-    /// so an attempt that fails partway frees nothing on the next one.
+    /// freed once the commit's switches have landed.
     superseded_heaps: Vec<FileRange>,
-    /// The bytes each same-length in-place overwrite of the commit in flight
-    /// wrote over, so a commit that fails before its linearization point can put
-    /// the dataset's values back (issue #344).
-    ///
-    /// Everything else a commit places is written where nothing reaches it until
-    /// the superblock is repointed, so an attempt that stops short of the
-    /// repoint is invisible. A same-length value overwrite is the exception:
-    /// [`WritePlan::InPlace`] writes straight over the dataset's existing data
-    /// block, which the *current* root already reaches, so there is no repoint
-    /// to withhold and the new values are live the moment they land. This
-    /// journal is how they are withheld anyway.
-    ///
-    /// Prior bytes are appended by [`write_inplace_journaled`](Self::write_inplace_journaled).
-    /// Whole rollback through [`undo_inplace_writes`](Self::undo_inplace_writes) restores every
-    /// entry. Scoped completion releases or restores its suffix while preserving earlier entries.
-    /// Every [`commit`](Self::commit) that returns leaves it empty, and one that
-    /// unwinds does not, which is why the next commit clears it on entry rather
-    /// than trusting it.
-    ///
-    /// **It costs a full copy of every value being replaced, read back off the
-    /// file first.** Measured on the bounded backing, whose contract is not to
-    /// hold the file in memory: a same-length overwrite of a 4 MB dataset made
-    /// its commit read 4,000,197 bytes where the same commit without the
-    /// journal read 197, and held the 4 MB until the commit ended. That is the
-    /// price of the guarantee and it is charged on the success path too, since
-    /// whether the bytes will be needed is not known until the attempt ends.
-    /// `a_bounded_commit_reads_the_value_it_is_replacing` states the rule so
-    /// the number is in the repository rather than a surprise.
-    ///
-    /// The alternative — planning a same-length overwrite as a relocating write,
-    /// as a variable-length one already is — would cost nothing here and was
-    /// rejected for a harder reason than cost: a relocating write is refused for
-    /// a dataset with more than one hard link (`count_incoming_hard_links`), so it
-    /// would start refusing overwrites this engine accepts today.
-    inplace_undo: Vec<(PhysicalAddress, Vec<u8>)>,
     /// True when this engine was opened for SWMR writing
     /// ([`open_swmr_writer`](Self::open_swmr_writer)): the append engine then
     /// enforces the SWMR subset (unfiltered, chunk-aligned) so a concurrent
     /// reader never observes a torn view. `false` for an ordinary edit session.
     swmr_mode: bool,
-    /// Set by the first [`commit`](Self::commit) that does any work. A commit can
-    /// relocate an object header, and nothing on disk distinguishes a relocated
-    /// header from the intact bytes it vacated — the old header still parses, and
+    /// Set by the first [`commit`](Self::commit) that executes staged edits. A commit can
+    /// update or relocate an undersized object header, and nothing on disk distinguishes a
+    /// relocated header from the intact bytes it vacated: the old header still parses, and
     /// its data-layout message still points at the live chunk index. An
     /// [`AppendTarget::Header`] captured before that commit would therefore append
-    /// successfully *into the dead header*, growing its dataspace while the live
+    /// successfully into the dead header, growing its dataspace while the live
     /// dataset stayed put, and report `Ok`. A path is re-resolved on every append
-    /// and so survives a commit; a raw address does not, so it is refused once one
+    /// and so survives a commit, while a raw address does not, so it is rejected once one
     /// has run. A commit rolled back before publication restores the value this
     /// had, since it moves no header.
     committed: bool,
@@ -690,8 +625,6 @@ pub struct WriteEngine {
     /// Explicit synchronization performs the same verification. Other publishers reset the
     /// state when beginning a new attempt.
     publication: PublicationState,
-    /// Expected superblock encodings for an unresolved nonpersistent PAGE publication.
-    page_publication_superblocks: Option<PagePublicationSuperblocks>,
     /// Whether a [`stage_atomically`](Self::stage_atomically) batch is open, so
     /// [`refuse_mid_batch`](Self::refuse_mid_batch) can keep
     /// [`StagedEdits::rewind`]'s truncation an exact undo.
@@ -1510,7 +1443,6 @@ impl WriteEngine {
             chunk_ownership: None,
             vl_overwrite_heaps: BTreeMap::new(),
             superseded_heaps: Vec::new(),
-            inplace_undo: Vec::new(),
             swmr_mode: false,
             committed: false,
             resolved: SessionCache::new(),
@@ -1519,7 +1451,6 @@ impl WriteEngine {
             fsm_len: len,
             fsm_dirty: false,
             publication: PublicationState::Ready,
-            page_publication_superblocks: None,
             staging_batch: false,
             staged_generation: 0,
             discarded_generations: BTreeSet::new(),
@@ -1531,9 +1462,6 @@ impl WriteEngine {
         // If the file persists its free space, seed the free list from the
         // on-disk managers and arm persistence for future commits.
         session.load_persisted_free_space(file_space_info, recovered, extension_allocations)?;
-        if session.fresh_page_boundary.is_some() {
-            session.check_space_ownership()?;
-        }
         if buffering == OpeningBuffering::OperationGathered {
             let page_size = session.gather_page_size();
             session
@@ -2137,8 +2065,8 @@ impl WriteEngine {
 
     /// Returns this session's committed superblock with addresses in their encoded coordinates.
     ///
-    /// A relocating commit updates the stored root address. A clone taken before that commit
-    /// holds the previous root address.
+    /// Relocating an undersized root header updates the stored root address. A clone taken before
+    /// that commit holds the previous root address.
     pub(crate) fn superblock(&self) -> &Superblock {
         self.context.superblock()
     }
@@ -2825,60 +2753,6 @@ impl WriteEngine {
             })
             .collect()
     }
-
-    /// Forget every heap collection this session recorded as exclusively one
-    /// dataset's, because `staged` contains an edit that could name one of them
-    /// a second time (issue #321).
-    ///
-    /// The provenance in [`vl_overwrite_heaps`](Self::vl_overwrite_heaps) says a
-    /// collection was named once *when it was placed*. Two staged edits can
-    /// falsify that afterwards, and both do it by re-emitting element bytes
-    /// somebody else's references live in:
-    ///
-    /// - a **copy**, in-file or cross-file, which duplicates a dataset's element
-    ///   references verbatim. This is not hypothetical: an in-file copy of a
-    ///   variable-length dataset is exactly how two datasets come to name one
-    ///   collection.
-    /// - a **raw-bytes write** over a datatype that reaches a heap address
-    ///   ([`datatype::datatype_holds_file_address`]). `with_raw_data` hands the engine
-    ///   element bytes it does not interpret, so a caller that read them from
-    ///   one dataset and wrote them to another has aliased whatever they named —
-    ///   the same unscreened door issue #317 recorded for object references.
-    ///
-    /// Wholesale rather than per-path: what a copy's source references is not
-    /// known without decoding it, and a proof that has to be argued per edit is
-    /// the kind that goes stale. Reclaim is an optimization, and giving all of
-    /// it up on a rare edit costs a leak, where keeping one entry too long costs
-    /// a freed collection somebody still reads.
-    fn invalidate_heap_provenance(&mut self, staged: &StagedEdits) {
-        if self.vl_overwrite_heaps.is_empty() {
-            return;
-        }
-        let aliasing_edit = !staged.copies().is_empty()
-            || !staged.cross_copies().is_empty()
-            // A dataset staged with element bytes of its own (`with_raw_data`)
-            // rather than staging its strings here, whether it is being created
-            // or overwritten.
-            || staged.datasets()
-                .iter()
-                .any(|(_, fd)| {
-                    !fd.storage.has_staged_vl_references()
-                        && datatype::datatype_holds_file_address(&fd.dt)
-                })
-            || staged.writes().iter().any(|entry| {
-                entry.op.elements_resolved() && datatype::datatype_holds_file_address(&entry.op.dt)
-            });
-        if aliasing_edit {
-            self.vl_overwrite_heaps.clear();
-            return;
-        }
-        // A deleted dataset's record would otherwise outlive it and be applied
-        // to whatever later takes its path.
-        for path in staged.deletes() {
-            self.vl_overwrite_heaps
-                .retain(|recorded, _| !recorded.overlaps(path));
-        }
-    }
 }
 
 /// Returns whether the physical ranges are nonempty, disjoint, and end at or before `eof`.
@@ -2961,22 +2835,18 @@ fn screen_shared_message_records(
     Ok(())
 }
 
-/// Reject a staged dataset whose element bytes already hold *resolved* object
-/// references naming space this commit reclaims (issue #317).
+/// Rejects a staged dataset whose element bytes hold resolved object references
+/// naming space this commit vacates or relocates.
 ///
-/// This is the address-side half of the rule
-/// [`WriteEngine::resolve_reference_target`] enforces on the path side. A target
-/// named as a path is screened there, by name. A target supplied as an address -
-/// `DatasetBuilder::with_reference_data`, or `with_raw_data` over a datatype that
-/// holds a reference - never reaches that function at all, and before this screen
-/// existed it was written straight through to disk.
+/// This is the address-side check matching path-based reference target resolution. A target named
+/// as a path is screened there by name, while a target supplied as an address through
+/// `DatasetBuilder::with_reference_data` or `with_raw_data` over a reference datatype is screened
+/// here by address.
 ///
-/// Element bytes still carrying placeholders are unaffected: an unresolved slot
-/// holds zero, which [`InvalidatedAddresses::refusal`] passes, and the target
-/// that replaces it is screened by `resolve_reference_target` - by name
-/// for a path, by address for a raw one. So this runs over every staged
-/// dataset's `raw` without inspecting which builder filled it: the rule inspects the
-/// serialized reference bytes directly, regardless of which builder method populated them.
+/// Element bytes carrying unresolved placeholders pass because an unresolved slot holds zero,
+/// which [`InvalidatedAddresses::refusal`] permits, and the target that replaces the placeholder
+/// is screened during target resolution. This function inspects the serialized reference bytes
+/// of every staged dataset directly, regardless of which builder method populated them.
 fn screen_resolved_references(
     dt: &Datatype,
     raw: &[u8],

@@ -1,14 +1,10 @@
-//! Allocation ownership and retirement through replacement publication.
-
-use alloc::string::ToString;
-use alloc::vec::Vec;
+//! Captured chunk allocations for retirement after replacement publication.
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
-use hdf5_pure_space::__private::{Extent, FreeClass, PageType, ReturnedExtents};
+use hdf5_pure_space::__private::{Extent, FreeClass, PageType};
 
 use crate::error::FormatError;
 
@@ -61,94 +57,6 @@ impl ChunkAllocation {
     }
 }
 
-/// Superseded chunk allocations associated with a replacement root.
-///
-/// The publisher consumes these allocations into pending free spans before root publication.
-pub(super) struct RootRetirement {
-    root: PhysicalAddress,
-    chunks: Vec<ChunkAllocation>,
-}
-
-impl RootRetirement {
-    /// Associates captured predecessor allocations with the replacement root.
-    pub(super) fn new(root: PhysicalAddress, chunks: Vec<ChunkAllocation>) -> Self {
-        Self { root, chunks }
-    }
-
-    /// Consumes predecessor ownership into the associated root's pending free spans.
-    ///
-    /// Combines the chunk allocations with `spans`, excluding empty or overlapping ranges and
-    /// ranges beyond `eof`. The publisher must preserve the prior ownership until root publication
-    /// succeeds.
-    pub(super) fn into_pending_frees(
-        self,
-        mut spans: Vec<(FileRange, FreeClass)>,
-        eof: u64,
-    ) -> PendingRootFrees {
-        let Self { root, chunks } = self;
-        spans.extend(chunks.into_iter().map(
-            |ChunkAllocation {
-                 range,
-                 extent: _,
-                 class,
-             }| { (range, class) },
-        ));
-        super::retain_disjoint_in_bounds(&mut spans, eof);
-        PendingRootFrees {
-            root,
-            batch: ProvenRetirementBatch { spans },
-        }
-    }
-}
-
-/// A replacement root and the physical spans awaiting its publication.
-pub(super) struct PendingRootFrees {
-    pub(super) root: PhysicalAddress,
-    pub(super) batch: ProvenRetirementBatch,
-}
-
-/// Nonempty, disjoint physical allocations selected for retirement.
-///
-/// The editor proves ownership and eligibility for retirement before constructing the batch.
-/// The editor retains each complete allocation length and class until threshold admission.
-pub(super) struct ProvenRetirementBatch {
-    spans: Vec<(FileRange, FreeClass)>,
-}
-
-impl ProvenRetirementBatch {
-    /// Borrows complete physical allocation ranges with their original free-space classes.
-    ///
-    /// Preserves each allocation boundary without conversion or coalescing.
-    pub(super) fn entries(&self) -> &[(FileRange, FreeClass)] {
-        &self.spans
-    }
-
-    /// Converts physical allocations to stored extents, preserving boundaries and classes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::AddressBelowBase`] if an allocation starts below the effective base,
-    /// or [`FormatError::Internal`] if a batch invariant is violated.
-    pub(super) fn into_stored(self, addresses: AddressMap) -> Result<ReturnedExtents, FormatError> {
-        let entries = self
-            .spans
-            .into_iter()
-            .map(|(range, class)| {
-                let start = addresses.to_stored(range.start())?;
-                let extent =
-                    Extent::new(start, ByteLength::new(range.length())).ok_or_else(|| {
-                        FormatError::Internal(
-                            "a proven retirement allocation is empty or overflowing".into(),
-                        )
-                    })?;
-                Ok((extent, class))
-            })
-            .collect::<Result<Vec<_>, FormatError>>()?;
-        ReturnedExtents::from_sorted(entries)
-            .map_err(|error| FormatError::Internal(error.to_string()))
-    }
-}
-
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
@@ -177,8 +85,6 @@ mod tests {
     use test_util_hdf5::file_space;
 
     use super::ChunkAllocation;
-    use super::RootRetirement;
-    use crate::edit::dataset::MovingWrite;
     use crate::edit::test_util as edit_test_util;
     use crate::edit::{AppendTarget, WriteEngine};
     use crate::error::{Error, FormatError};
@@ -188,112 +94,11 @@ mod tests {
     use crate::{AppendBuilder, File, FileBuilder};
 
     #[rstest]
-    #[case::zero_base(0)]
-    #[case::userblock(512)]
-    #[case::high_base(u64::from(u32::MAX) + 512)]
-    fn retirement_conversion_preserves_complete_allocations(#[case] base: u64) {
-        let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
-        let spans = vec![
-            (
-                FileRange::new(PhysicalAddress::new(base + 120), 30).unwrap(),
-                FreeClass::Page(PageType::Raw),
-            ),
-            (
-                FileRange::new(PhysicalAddress::new(base + 100), 20).unwrap(),
-                FreeClass::Page(PageType::Meta),
-            ),
-        ];
-        let pending = RootRetirement::new(PhysicalAddress::new(base + 8), Vec::new())
-            .into_pending_frees(spans, base + 150);
-        assert_eq!(pending.root, PhysicalAddress::new(base + 8));
-        let batch = pending.batch.into_stored(addresses).unwrap();
-        assert_eq!(
-            batch.entries(),
-            [
-                (
-                    Extent::new(RelativeAddress::new(100), ByteLength::new(20)).unwrap(),
-                    FreeClass::Page(PageType::Meta)
-                ),
-                (
-                    Extent::new(RelativeAddress::new(120), ByteLength::new(30)).unwrap(),
-                    FreeClass::Page(PageType::Raw)
-                ),
-            ]
-        );
-    }
-
-    #[test]
-    fn retirement_conversion_rejects_physical_addresses_below_the_base() {
-        let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
-        let pending = RootRetirement::new(PhysicalAddress::new(520), Vec::new())
-            .into_pending_frees(
-                vec![(
-                    FileRange::new(PhysicalAddress::new(511), 1).unwrap(),
-                    FreeClass::Dead,
-                )],
-                600,
-            );
-        assert_eq!(
-            pending.batch.into_stored(addresses).unwrap_err(),
-            FormatError::AddressBelowBase {
-                address: 511,
-                base: 512
-            }
-        );
-    }
-
-    #[test]
-    fn retirement_batch_retains_disjoint_nonempty_ranges_within_eof() {
-        let pending = RootRetirement::new(PhysicalAddress::new(8), Vec::new()).into_pending_frees(
-            vec![
-                (
-                    FileRange::new(PhysicalAddress::new(100), 20).unwrap(),
-                    FreeClass::Dead,
-                ),
-                (
-                    FileRange::new(PhysicalAddress::new(110), 20).unwrap(),
-                    FreeClass::Dead,
-                ),
-                (
-                    FileRange::new(PhysicalAddress::new(120), 0).unwrap(),
-                    FreeClass::Dead,
-                ),
-                (
-                    FileRange::new(PhysicalAddress::new(120), 20).unwrap(),
-                    FreeClass::Page(PageType::Raw),
-                ),
-                (
-                    FileRange::new(PhysicalAddress::new(140), 21).unwrap(),
-                    FreeClass::Dead,
-                ),
-            ],
-            160,
-        );
-        assert_eq!(
-            pending
-                .batch
-                .into_stored(AddressMap::from_effective_base(BaseAddress::new(0)))
-                .unwrap()
-                .entries(),
-            [
-                (
-                    Extent::new(RelativeAddress::new(100), ByteLength::new(20)).unwrap(),
-                    FreeClass::Dead
-                ),
-                (
-                    Extent::new(RelativeAddress::new(120), ByteLength::new(20)).unwrap(),
-                    FreeClass::Page(PageType::Raw)
-                ),
-            ]
-        );
-    }
-
-    #[rstest]
     #[case::unfiltered(512, 4096, 0)]
     #[case::filtered(0, 31, 0)]
     #[case::exempt_filtered_record(512, 4096, u32::MAX)]
     #[case::large(0, u64::from(u32::MAX) + 1, 0)]
-    fn root_retirement_preserves_the_complete_raw_allocation(
+    fn chunk_allocation_captures_complete_raw_extent(
         #[case] base: u64,
         #[case] stored_size: u64,
         #[case] filter_mask: u32,
@@ -308,15 +113,12 @@ mod tests {
         let allocation = ChunkAllocation::capture(addresses, &chunk).unwrap();
         assert_eq!(allocation.range().start().get(), base + 64);
         assert_eq!(allocation.range().length(), stored_size);
-        let root = PhysicalAddress::new(base + 8);
-        let range = allocation.range();
-        let retirement = RootRetirement::new(root, vec![allocation]);
-        let pending = retirement.into_pending_frees(Vec::new(), base + 64 + stored_size);
-        assert_eq!(pending.root, root);
+        let (extent, class) = allocation.into_extent();
         assert_eq!(
-            pending.batch.spans,
-            vec![(range, FreeClass::Page(PageType::Raw))]
+            extent,
+            Extent::new(RelativeAddress::new(64), ByteLength::new(stored_size)).unwrap()
         );
+        assert_eq!(class, FreeClass::Page(PageType::Raw));
     }
 
     #[rstest]
@@ -375,6 +177,12 @@ mod tests {
     ) {
         let path = test_util::temp::temp_path("failed-retirement.h5");
         create_partial_tail(&path, false, persistent);
+        let predecessor = {
+            let file = File::open(&path).unwrap();
+            let chunks = file.dataset("d").unwrap().chunks().unwrap();
+            let tail = chunks.last().unwrap();
+            FileRange::new(tail.address(), tail.storage_size()).unwrap()
+        };
         let mut engine = if root {
             WriteEngine::open_torn_writes(&path, 0..48).unwrap()
         } else {
@@ -384,30 +192,8 @@ mod tests {
             .set_write_buffering(WriteBuffering::Unbuffered)
             .unwrap();
         let dataset_path = ObjectPathBuf::parse("d");
-        let address = group_v2::resolve_path_any(
-            engine.opened_source().physical_view(),
-            AccessMode::ReadWrite,
-            engine.superblock(),
-            &ObjectPath::parse("d"),
-        )
-        .unwrap();
         let mut append = AppendBuilder::new();
         append.append::<i32>(&[3]);
-        let write = WriteEngine::prepare_append(
-            &engine.opened_source(),
-            ObjectId::new(PhysicalAddress::new(address)),
-            &append,
-            engine.widths(),
-        )
-        .unwrap();
-        let MovingWrite::AppendedChunks {
-            old_tail_allocation: Some(allocation),
-            ..
-        } = write
-        else {
-            panic!("expected a partial tail replacement");
-        };
-        let predecessor = allocation.range();
         engine
             .stage_dataset_append_pending(&dataset_path, append)
             .unwrap();

@@ -11,7 +11,6 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::COMPACT_DATA_OFFSET;
-use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LAYOUT_CLASS_COMPACT;
@@ -32,9 +31,6 @@ use hdf5_pure_format::__private::ObjectHeaderRootChunk;
 use hdf5_pure_format::__private::ObjectHeaderV1Anchor;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::RecordSplice;
-use hdf5_pure_format::__private::ShareableMessageType;
-use hdf5_pure_format::__private::SharedLocation;
-use hdf5_pure_format::__private::SharedMessageRef;
 use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageV1};
 use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use hdf5_pure_metadata::__private::AddressMap;
@@ -72,6 +68,7 @@ impl WriteEngine {
     ///
     /// Returns [`FormatError::Internal`] if `bytes` is empty. Propagates reservation and write
     /// errors from [`reserve_request`](Self::reserve_request) and [`place`](Self::place).
+    #[cfg(test)]
     pub(super) fn place_object_header(&mut self, bytes: &[u8]) -> Result<ObjectId, Error> {
         let size = NonZeroByteLength::new(bytes.len() as u64)
             .ok_or_else(|| FormatError::Internal("an object header is empty".into()))?;
@@ -1408,6 +1405,7 @@ impl OhRegion {
     ///
     /// Propagates preparation and append errors from [`HeaderMessage::raw`] and
     /// [`HeaderMessage::append_to`].
+    #[cfg(test)]
     pub(super) fn push_raw_record(
         &mut self,
         msg_type: MessageType,
@@ -1423,37 +1421,6 @@ impl OhRegion {
                 HeaderMessage::raw(self.layout(), flags, creation_index, msg_type, body)?
                     .append_to(&mut self.bytes)
             }
-        }
-    }
-
-    /// Appends a record that holds `reference` in place of a message of type `message_type`.
-    ///
-    /// Adds [`MessageFlags::SHARED`] to `flags`, and writes the creation index when the layout
-    /// tracks creation order.
-    ///
-    /// # Errors
-    ///
-    /// Propagates preparation and append errors from [`HeaderMessage::shared`] and
-    /// [`HeaderMessage::append_to`].
-    pub(super) fn push_shared_record(
-        &mut self,
-        message_type: ShareableMessageType,
-        flags: MessageFlags,
-        creation_index: u16,
-        reference: write::SharedReference,
-    ) -> Result<(), FormatError> {
-        match self.version {
-            ObjectHeaderVersion::One => {
-                HeaderMessageV1::shared(flags, message_type, reference)?.append_to(&mut self.bytes)
-            }
-            ObjectHeaderVersion::Two => HeaderMessage::shared(
-                self.layout(),
-                flags,
-                creation_index,
-                message_type,
-                reference,
-            )?
-            .append_to(&mut self.bytes),
         }
     }
 
@@ -1509,30 +1476,6 @@ impl core::ops::Deref for OhRegion {
     fn deref(&self) -> &[u8] {
         &self.bytes
     }
-}
-
-/// Prepares the shared-message reference in `body` for a version 2 object header.
-///
-/// Preserves the referenced object address or shared-message heap ID.
-///
-/// # Errors
-///
-/// Returns [`Error::Format`] if the reference is truncated or has an unsupported version.
-pub(super) fn modernize_shared_reference(
-    body: &[u8],
-    widths: FormatWidths,
-) -> Result<write::SharedReference, Error> {
-    Ok(
-        match SharedMessageRef::decode_prefix(body, widths)?
-            .into_value()
-            .location
-        {
-            SharedLocation::ObjectHeader(addr) => {
-                write::SharedReference::object_header(widths.offsets, addr)?
-            }
-            SharedLocation::SohmHeap(id) => write::SharedReference::heap(id),
-        },
-    )
 }
 
 /// Builds a single-chunk version 2 header with normalized attribute information.

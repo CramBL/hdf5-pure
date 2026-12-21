@@ -439,6 +439,7 @@ impl DenseAttrSet {
     }
 
     /// Returns whether the set requires no attribute heap.
+    #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
         self.attrs.is_empty()
     }

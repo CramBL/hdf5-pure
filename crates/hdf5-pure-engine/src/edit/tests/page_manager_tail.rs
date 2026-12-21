@@ -199,12 +199,6 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
     drop(engine);
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine
-        .copy(
-            &ObjectPathBuf::parse("keep"),
-            &ObjectPathBuf::parse("legacy_trigger"),
-        )
-        .unwrap();
-    engine
         .set_group_attr(
             &ObjectPathBuf::parse("/"),
             "large",
@@ -212,8 +206,23 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
         )
         .unwrap();
     engine.commit().unwrap();
-    let root = engine.context.superblock().root_group_address();
-    assert!((tail.start()..tail.end()).contains(&root));
+    let root = engine
+        .context
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address())
+        .unwrap();
+    let chunks = engine.oh_chunk_spans(root).unwrap();
+    assert!(
+        chunks.iter().any(|range| {
+            let stored = engine
+                .context
+                .address_map()
+                .to_stored(range.start())
+                .unwrap();
+            (tail.start()..tail.end()).contains(&stored)
+        }),
+        "expected a continuation chunk in {tail:?}, got {chunks:?}"
+    );
     assert_manager_allocations_owned(&engine);
     drop(engine);
     let file = File::open(&path).unwrap();
@@ -337,8 +346,19 @@ fn manager_metadata_failures_preserve_ownership_and_reopen_the_issued_state(
         },
     );
     let error = engine.commit().unwrap_err();
-    let Error::Io(error) = error else {
-        panic!("expected an injected write error, got {error:?}");
+    let error = if publication {
+        let Error::CommitInterrupted { source } = error else {
+            panic!("expected CommitInterrupted wrapping injected write error, got {error:?}");
+        };
+        let Error::Io(error) = *source else {
+            panic!("expected an injected write error, got {source:?}");
+        };
+        error
+    } else {
+        let Error::Io(error) = error else {
+            panic!("expected an injected write error, got {error:?}");
+        };
+        error
     };
     assert_eq!(error.kind(), ErrorKind::Other);
     assert_eq!(error.to_string(), "injected disk write failure");
@@ -389,19 +409,35 @@ fn manager_metadata_failures_preserve_ownership_and_reopen_the_issued_state(
         file.dataset("keep").unwrap().read::<u8>().unwrap(),
         [7; 100]
     );
-    assert_eq!(
-        file.dataset("replace").unwrap().read::<u8>().unwrap(),
-        [17; 100]
-    );
-    assert_eq!(
-        file.dataset("added").unwrap().read::<u8>().unwrap(),
-        [9; 100]
-    );
-    let error = file.dataset("remove").unwrap_err();
-    assert!(
-        matches!(error, Error::Format(FormatError::PathNotFound(ref path)) if path == "remove"),
-        "{error:?}"
-    );
+    if publication {
+        assert_eq!(
+            file.dataset("replace").unwrap().read::<u8>().unwrap(),
+            [3; 100]
+        );
+        assert_eq!(
+            file.dataset("remove").unwrap().read::<u8>().unwrap(),
+            [5; 100]
+        );
+        let error = file.dataset("added").unwrap_err();
+        assert!(
+            matches!(error, Error::Format(FormatError::PathNotFound(ref path)) if path == "added"),
+            "{error:?}"
+        );
+    } else {
+        assert_eq!(
+            file.dataset("replace").unwrap().read::<u8>().unwrap(),
+            [17; 100]
+        );
+        assert_eq!(
+            file.dataset("added").unwrap().read::<u8>().unwrap(),
+            [9; 100]
+        );
+        let error = file.dataset("remove").unwrap_err();
+        assert!(
+            matches!(error, Error::Format(FormatError::PathNotFound(ref path)) if path == "remove"),
+            "{error:?}"
+        );
+    }
     let expected = file.reusable_free_sections().unwrap();
     file.close().unwrap();
     let file = File::open_rw(&path).unwrap();
@@ -420,12 +456,6 @@ fn stage_batch(engine: &mut WriteEngine) {
         .stage_dataset_write(&ObjectPathBuf::parse("replace"), dataset)
         .unwrap();
     engine.delete(&ObjectPathBuf::parse("remove")).unwrap();
-    engine
-        .copy(
-            &ObjectPathBuf::parse("keep"),
-            &ObjectPathBuf::parse("legacy_trigger"),
-        )
-        .unwrap();
 }
 
 fn issued_bytes(engine: &WriteEngine) -> Vec<u8> {

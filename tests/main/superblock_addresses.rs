@@ -92,7 +92,7 @@ fn root_relocation_stores_relative_address_in_userblock_image(#[case] libver: Li
         );
     }
     let encoded = std::fs::read(&path).unwrap();
-    assert_ne!(superblock::root_header_address(&encoded, 512), before);
+    assert_eq!(superblock::root_header_address(&encoded, 512), before);
     assert_eq!(&encoded[..512], vec![0; 512]);
     let file = File::open(&path).unwrap();
     assert_eq!(
@@ -108,6 +108,61 @@ fn root_relocation_stores_relative_address_in_userblock_image(#[case] libver: Li
     );
     assert_eq!(
         file.root().dataset("added").unwrap().read::<i32>().unwrap(),
+        [7, 8, 9]
+    );
+    file.close().unwrap();
+
+    let undersized_path = dir.path().join("undersized-root-relocation.h5");
+    let widths = test_util::widths::Widths::new(2, 8);
+    let userblock_size = 512_u64;
+    let sb_len = superblock::v2::Superblock::new(widths).build().len() as u64;
+    let link_info = [0u8, 0, 0xFF, 0xFF, 0xFF, 0xFF];
+    let root_header = test_util::object_header::v2::Header::new()
+        .message(test_util::object_header::Message::new(
+            test_util::object_header::MessageType::LINK_INFO,
+            &link_info,
+        ))
+        .build();
+    let eof = sb_len + root_header.len() as u64;
+    let sb_bytes = superblock::v2::Superblock::new(widths)
+        .version(if matches!(libver, LibVer::V18) { 2 } else { 3 })
+        .base_address(userblock_size)
+        .root_header_address(sb_len)
+        .eof_address(eof)
+        .build();
+    let mut raw = vec![0u8; usize::try_from(userblock_size).unwrap()];
+    raw.extend_from_slice(&sb_bytes);
+    raw.extend_from_slice(&root_header);
+    std::fs::write(&undersized_path, &raw).unwrap();
+    let undersized_before =
+        superblock::root_header_address(&raw, usize::try_from(userblock_size).unwrap());
+    {
+        let file = File::open_rw(&undersized_path).unwrap();
+        file.root()
+            .create_dataset("added", |builder| {
+                builder.with_data::<i32>(&[7, 8, 9]);
+            })
+            .unwrap();
+        file.commit().unwrap();
+    }
+    let relocated_bytes = std::fs::read(&undersized_path).unwrap();
+    let relocated_root =
+        superblock::root_header_address(&relocated_bytes, usize::try_from(userblock_size).unwrap());
+    assert_ne!(relocated_root, undersized_before);
+    assert_eq!(&relocated_bytes[..512], vec![0; 512]);
+    let reopened = File::open(&undersized_path).unwrap();
+    assert_eq!(reopened.superblock().base_address().get(), userblock_size);
+    assert_eq!(
+        reopened.superblock().root_group_address().get(),
+        relocated_root
+    );
+    assert_eq!(
+        reopened
+            .root()
+            .dataset("added")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
         [7, 8, 9]
     );
 }

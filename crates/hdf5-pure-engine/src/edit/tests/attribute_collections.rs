@@ -70,15 +70,6 @@ fn attribute_retirement_preserves_shared_and_unresolved_collections(#[case] surv
         engine.image().read_exact_at(collection, length).unwrap(),
         before
     );
-    let liveness = engine.global_heap_liveness().unwrap();
-    assert_eq!(
-        liveness.analysis_complete,
-        !matches!(survivor, Survivor::Unknown)
-    );
-    assert_eq!(
-        liveness.referenced_collections.contains(&collection),
-        !matches!(survivor, Survivor::Unknown)
-    );
     drop(engine);
     let file = File::open(&path).unwrap();
     let target = file.dataset("target").unwrap();
@@ -126,7 +117,6 @@ fn incomplete_attribute_liveness_preserves_exclusive_dataset_overwrite_retiremen
     engine.commit().unwrap();
     let exclusive = engine.vl_overwrite_heaps[&dataset].clone();
     assert_eq!(exclusive.len(), 1);
-    assert!(!engine.global_heap_liveness().unwrap().analysis_complete);
     let mut replacement = DatasetBuilder::new("");
     replacement.with_vlen_strings(&["second"]);
     engine.stage_dataset_write(&dataset, replacement).unwrap();
@@ -138,7 +128,6 @@ fn incomplete_attribute_liveness_preserves_exclusive_dataset_overwrite_retiremen
         )
         .unwrap();
     engine.commit().unwrap();
-    assert!(!engine.global_heap_liveness().unwrap().analysis_complete);
     let retired = exclusive[0];
     assert!(engine.reusable_ranges().any(|range| {
         let range = range.unwrap();

@@ -17,7 +17,6 @@ use test_util::widths::Widths;
 use super::LinkPatches;
 use crate::edit::group;
 use crate::edit::object_header::OhRegion;
-use crate::edit::test_util as edit_test_util;
 use crate::error::{Error, FormatError};
 use crate::object_path::LinkNameBuf;
 
@@ -140,7 +139,7 @@ fn link_batches_defer_later_framing_errors_until_the_requested_operation() {
 }
 
 #[test]
-fn link_batches_resolve_after_deletion_and_preserve_fields_across_appends() {
+fn link_batches_resolve_after_deletion() {
     let mut region = mixed_region(HeaderFlags::default(), 11);
     region = group::remove_links_from_region(&region, [&LinkNameBuf::new("untouched").unwrap()])
         .unwrap();
@@ -148,14 +147,7 @@ fn link_batches_resolve_after_deletion_and_preserve_fields_across_appends() {
     expected =
         group::remove_links_from_region(&expected, [&LinkNameBuf::new("untouched").unwrap()])
             .unwrap();
-    let appended = edit_test_util::fixture_message(
-        region.layout(),
-        MessageType::LINK,
-        &HardLink::new("added", 37).build(Widths::EIGHT),
-    );
-    expected.push_bytes(&appended);
     let mut patches = LinkPatches::new(&mut region, ["changed", "changed"]);
-    patches.push_bytes(&appended);
     patches.patch_next(RelativeAddress::new(23)).unwrap();
     patches.patch_next(RelativeAddress::new(31)).unwrap();
     drop(patches);

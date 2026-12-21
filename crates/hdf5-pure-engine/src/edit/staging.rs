@@ -373,36 +373,6 @@ impl StagedEdits {
             .max(self.appends.last().map_or(0, |entry| entry.order + 1))
     }
 
-    /// Transfers creations, cross-file copies, and replacement values to commit application.
-    ///
-    /// Value replacements retain their staging order. Other operations have been prepared into
-    /// commit-local plans and are discarded.
-    pub(super) fn into_apply(self) -> (StagedApply, Vec<(ObjectPathBuf, ValueOverwrite)>) {
-        let Self {
-            datasets,
-            writes,
-            appends: _,
-            groups: _,
-            group_attrs: _,
-            dataset_attrs: _,
-            deletes: _,
-            copies: _,
-            cross_copies,
-            dataset_at: _,
-            group_at: _,
-        } = self;
-        (
-            StagedApply {
-                datasets,
-                cross_copies,
-            },
-            writes
-                .into_iter()
-                .map(|entry| (entry.path, entry.op))
-                .collect(),
-        )
-    }
-
     pub(super) fn into_fixed_header_payloads(self) -> StagedFixedPayloads {
         let Self {
             datasets,
@@ -484,67 +454,9 @@ impl StagedEdits {
         &self.cross_copies
     }
 
-    /// Classifies the pending operations for selection of the commit path.
-    ///
-    /// Dataset value writes, appends, and dataset attribute edits can use the dataset-only
-    /// commit path when their prepared plans do not require relocation.
-    pub(super) fn scope(&self) -> StagedScope {
-        let Self {
-            datasets,
-            writes: _,
-            appends: _,
-            groups,
-            group_attrs,
-            dataset_attrs: _,
-            deletes,
-            copies,
-            cross_copies,
-            dataset_at: _,
-            group_at: _,
-        } = self;
-        if datasets.is_empty()
-            && groups.is_empty()
-            && group_attrs.is_empty()
-            && deletes.is_empty()
-            && copies.is_empty()
-            && cross_copies.is_empty()
-        {
-            StagedScope::Datasets
-        } else {
-            StagedScope::Tree
-        }
-    }
-
     /// Returns whether every staged operation count is zero.
     pub(super) fn is_empty(&self) -> bool {
         self.mark() == StagedMark::default()
-    }
-
-    pub(super) fn is_fixed_header_eligible(&self) -> bool {
-        let Self {
-            datasets,
-            writes,
-            appends,
-            groups,
-            group_attrs,
-            dataset_attrs,
-            deletes,
-            copies,
-            cross_copies,
-            dataset_at: _,
-            group_at: _,
-        } = self;
-        if !copies.is_empty() {
-            return false;
-        }
-        !datasets.is_empty()
-            || !groups.is_empty()
-            || !group_attrs.is_empty()
-            || !dataset_attrs.is_empty()
-            || !writes.is_empty()
-            || !appends.is_empty()
-            || !deletes.is_empty()
-            || !cross_copies.is_empty()
     }
 
     /// Stages a prepared dataset creation and indexes its full path.
@@ -876,23 +788,6 @@ pub(super) enum StagedOp {
     EditDatasetAttribute(ObjectPathBuf, AttrOp),
     EditGroupAttribute(ObjectPathBuf, AttrOp),
     WriteDataset(ObjectPathBuf, ValueOverwrite),
-}
-
-/// Owned inputs not already represented by the prepared commit plans.
-pub(super) struct StagedApply {
-    /// Parent paths and prepared datasets to place.
-    pub(super) datasets: Vec<(ObjectPathBuf, FlatDataset)>,
-    /// Destination paths and prepared subtrees to place.
-    pub(super) cross_copies: Vec<(ObjectPathBuf, CopyTree)>,
-}
-
-/// The operation scope used to select a commit path after dataset preparation.
-#[derive(Eq, PartialEq)]
-pub(super) enum StagedScope {
-    /// Only value writes, dataset appends, or dataset attribute edits are staged.
-    Datasets,
-    /// Operations requiring tree reconstruction are staged.
-    Tree,
 }
 
 /// Operation counts recorded before an append-only staging batch.

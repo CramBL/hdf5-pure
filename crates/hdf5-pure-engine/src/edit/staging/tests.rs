@@ -5,7 +5,7 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::MaxExtent;
 use rstest::rstest;
 
-use super::{StagedEdits, StagedKind};
+use super::StagedKind;
 use crate::edit::{AppendBuilder, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::file_lock::FileLocking;
@@ -13,13 +13,6 @@ use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::writer::FileBuilder;
-
-impl StagedEdits {
-    /// Returns the operation counts for equality checks in editor tests.
-    pub(in crate::edit) fn snapshot(&self) -> impl Eq + use<> {
-        self.mark()
-    }
-}
 
 #[test]
 fn failed_batch_restores_every_staged_operation() {

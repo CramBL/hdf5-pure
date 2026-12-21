@@ -454,9 +454,7 @@ Without persistence, the editor supports staged edits through bounded positioned
 | Reuse of old allocations or tails | Unsupported |
 | Reclamation and truncation | Unsupported |
 
-A commit requires supported attribute storage and a complete tree proved free of object references.
-Dense attributes and storage the editor cannot inspect for references are rejected before writing
-or consuming staged edits.
+Staged commits support dense attributes, reference-bearing trees, creations, deletions, and copies on the same fixed-header path used for other files.
 
 New allocations start at or beyond the first page boundary covering both the stored EOA and the
 physical extent, converted relative to the effective base. Old allocations, apparent holes, and
@@ -476,7 +474,7 @@ The editor preserves the File Space Info message with persistence disabled and n
 It retains the existing superblock extension and other old allocations. Each reopened session starts
 with an empty reuse state.
 
-The commit writes new content before publishing the root and EOA through the superblock.
+The commit writes new allocations and pads EOF to a page boundary before publishing EOF and applying live header updates.
 Barriers follow the selected [synchronization policy](crate::_guide::editing#choosing-the-fsync-cadence).
 
 ### Userblocks

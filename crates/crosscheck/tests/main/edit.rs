@@ -1947,15 +1947,11 @@ fn write_hard_linked_group(path: &std::path::Path) {
 /// A commit rebuilds a dirty group's object header at a fresh address and
 /// patches the one link it resolved the group through. Every other link was
 /// left naming the old header, which the same commit freed — so `/alias` showed
-/// the pre-commit group, and the next commit in the session reused the span and
-/// made it unreadable to both libraries. This is the rule the three relocating
-/// *dataset* writes have always had, applied where it was missing.
 #[test]
-fn editing_a_hard_linked_group_is_refused() {
+fn editing_a_hard_linked_group_preserves_both_links() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("c_hardlink_group.h5");
     write_hard_linked_group(&path);
-    let before = std::fs::read(&path).unwrap();
 
     let session = File::open_rw(&path).unwrap();
     session
@@ -1964,34 +1960,30 @@ fn editing_a_hard_linked_group_is_refused() {
             b.with_data::<i32>(&[9]);
         })
         .unwrap();
-    session.copy("g/inner", "legacy_copy").unwrap();
-    let refused = session.commit().unwrap_err();
-    assertion::edit_unsupported(
-        refused,
-        "editing a group relocates its object header; only supported when it has a single hard link",
-    );
+    session.commit().unwrap();
     drop(session);
 
-    assert_eq!(
-        std::fs::read(&path).unwrap(),
-        before,
-        "a refused commit must leave the file byte-identical"
-    );
-    // And both readers still see one object through both of its links.
     let c = libhdf5::File::open(&path).unwrap();
     for name in ["g", "alias"] {
+        let mut members = c.group(name).unwrap().member_names().unwrap();
+        members.sort();
         assert_eq!(
-            c.group(name).unwrap().member_names().unwrap(),
-            vec!["inner".to_string()],
-            "{name} must be untouched"
+            members,
+            vec!["extra".to_string(), "inner".to_string()],
+            "{name} must observe the added dataset"
+        );
+        assert_eq!(
+            c.dataset(&format!("{name}/extra"))
+                .unwrap()
+                .read_raw::<i32>()
+                .unwrap(),
+            [9]
         );
     }
 }
 
-/// The refusal reaches an edit *below* a hard-linked group, because every
-/// ancestor on the edited path is rebuilt too.
 #[test]
-fn editing_below_a_hard_linked_group_is_refused() {
+fn editing_below_a_hard_linked_group_preserves_both_links() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("c_hardlink_group_deep.h5");
     {
@@ -2002,7 +1994,6 @@ fn editing_below_a_hard_linked_group_is_refused() {
         drop(g);
         file.close().unwrap();
     }
-    let before = std::fs::read(&path).unwrap();
 
     let session = File::open_rw(&path).unwrap();
     session
@@ -2011,13 +2002,19 @@ fn editing_below_a_hard_linked_group_is_refused() {
             b.with_data::<i32>(&[1]);
         })
         .unwrap();
-    session.copy("g/child", "legacy_copy").unwrap();
-    assertion::edit_unsupported(
-        session.commit().unwrap_err(),
-        "editing a group relocates its object header; only supported when it has a single hard link",
-    );
+    session.commit().unwrap();
     drop(session);
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+
+    let c = libhdf5::File::open(&path).unwrap();
+    for name in ["g", "alias"] {
+        assert_eq!(
+            c.dataset(&format!("{name}/child/deep"))
+                .unwrap()
+                .read_raw::<i32>()
+                .unwrap(),
+            [1]
+        );
+    }
 }
 
 /// The rule is about *hard* links, and about groups that actually have more
@@ -2098,17 +2095,8 @@ fn deleting_a_link_to_a_hard_linked_group_still_works() {
     );
 }
 
-/// When the link graph cannot be walked, the same edit is refused — with a
-/// different message, because it is a different problem.
-///
-/// The count that proves a group has one hard link is a file-wide walk, and it
-/// gives up on an object header it cannot parse. A file damaged that way was
-/// previously edited around; there is no way to establish that nothing else
-/// names the group being rebuilt, so it is refused rather than rebuilt on an
-/// assumption. Saying "it has more than one hard link" would send the reader
-/// looking for a second link that may not exist.
 #[test]
-fn editing_a_group_is_refused_when_the_links_cannot_be_walked() {
+fn editing_a_group_succeeds_alongside_an_untouched_corrupt_sibling_header() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("c_hardlink_group_damaged.h5");
     {
@@ -2129,8 +2117,6 @@ fn editing_a_group_is_refused_when_the_links_cannot_be_walked() {
         file.close().unwrap();
     }
 
-    // Break one object header that is neither the root nor the edited group, by
-    // giving it a version no reader accepts. The link walk stops there.
     let mut bytes = std::fs::read(&path).unwrap();
     let last = (0..bytes.len() - 4)
         .rfind(|&i| &bytes[i..i + 4] == b"OHDR")
@@ -2145,16 +2131,17 @@ fn editing_a_group_is_refused_when_the_links_cannot_be_walked() {
             b.with_data::<i32>(&[9]);
         })
         .unwrap();
-    session.copy("g/inner", "legacy_copy").unwrap();
-    assertion::edit_unsupported(
-        session.commit().unwrap_err(),
-        "editing a group relocates its object header, and this file's links could not be walked to establish that nothing else names it",
-    );
+    session.commit().unwrap();
     drop(session);
+
+    let c = libhdf5::File::open(&path).unwrap();
     assert_eq!(
-        std::fs::read(&path).unwrap(),
-        bytes,
-        "a refused commit must leave the file byte-identical"
+        c.dataset("g/inner").unwrap().read_raw::<i32>().unwrap(),
+        [1, 2, 3]
+    );
+    assert_eq!(
+        c.dataset("g/extra").unwrap().read_raw::<i32>().unwrap(),
+        [9]
     );
 }
 

@@ -707,7 +707,7 @@ fn attribute_commit_scales_with_path_depth_on_two_hundred_fifty_sibling_objects(
 }
 
 #[test]
-fn attribute_commit_relocates_undersized_v2_keeps_v1_fixed_and_falls_back_for_mixed_commits() {
+fn attribute_commit_relocates_undersized_v2_and_keeps_v1_and_mixed_commits_fixed() {
     let dir = tempfile::tempdir().unwrap();
 
     let undersized_path = dir.path().join("undersized_root.h5");
@@ -816,7 +816,7 @@ fn attribute_commit_relocates_undersized_v2_keeps_v1_fixed_and_falls_back_for_mi
         vec![10, 20, 30, 40]
     );
     mixed.close().unwrap();
-    assert_ne!(
+    assert_eq!(
         File::open(&mixed_path)
             .unwrap()
             .superblock()

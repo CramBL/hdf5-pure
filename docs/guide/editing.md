@@ -2,15 +2,11 @@
 Owned [`Dataset`](crate::Dataset) and [`Group`](crate::Group) handles reach objects by name to add,
 copy, delete, or overwrite them and edit their attributes.
 
-New data, new objects, and any rebuilt object headers are allocated according to the file-space
-strategy. For commits without copies over version 1 and version 2 object headers (except
-creations, deletions, and undersized relocations under non-persistent
-[`FileSpaceStrategy::Page`](crate::FileSpaceStrategy::Page)), the editor updates anchor-sized
-headers at their existing addresses without rebuilding untouched ancestors, converts symbol-table
-groups on link changes when single-linked, and relocates only undersized single-link headers. For
-commits with copies, or creations, deletions, or undersized headers under non-persistent `Page`
-allocation, the editor publishes the rebuilt path through the superblock after writing its
-content.
+New data, new objects, continuation chunks, and any relocated undersized headers are allocated
+according to the file-space strategy. On every staged commit, [`File::commit`](crate::File::commit)
+updates anchor-sized version 1 and version 2 object headers at their existing addresses without
+rebuilding untouched ancestors, converts symbol-table groups on link changes when single-linked,
+and relocates only undersized single-link headers along with their parent links.
 Failure and interruption guarantees depend on
 [publication ordering](crate::_guide::file_space#allocation-publication) and the selected
 [synchronization policy](#choosing-the-fsync-cadence).
@@ -34,9 +30,9 @@ The writer checks addresses and complete allocations against the offset width an
 against the length width. At 2- and 4-byte lengths, it stores an unlimited maximum extent as the
 largest length the width holds.
 
-The editor allocates according to the file-space strategy and publishes rebuilt trees through the
-superblock. Tail truncation and hole reuse depend on the allocation strategy: under persistent
-managers, tail truncation and manager rewriting coexist.
+The editor allocates according to the file-space strategy, updates headers at existing addresses,
+and relocates only undersized headers. Tail truncation and hole reuse depend on the allocation
+strategy: under persistent managers, tail truncation and manager rewriting coexist.
 Nonpersistent [`Aggr`](crate::FileSpaceStrategy::Aggr) and [`None`](crate::FileSpaceStrategy::None)
 discard freed interior space without truncation.
 
@@ -60,11 +56,11 @@ The file's file-space strategy gates which edit operations a session supports:
 | [`Page`](crate::FileSpaceStrategy::Page) with `persist = true` | Yes: page-aware commit, per-page-type managers rewritten | Yes: appends stay page-homogeneous |
 | [`Page`](crate::FileSpaceStrategy::Page) with `persist = false` | Yes, in fresh typed pages, with the restrictions below | Rejected |
 
-With PAGE persistence disabled, [`File::open_rw`](crate::File::open_rw) supports staged edits through bounded positioned I/O. Before writing or consuming staged edits, a relocating commit (creations, deletions, copies, or undersized object headers) requires compact attribute storage and a complete tree proved free of object references, rejecting dense attributes. For commits staging only attribute edits, dataset overwrites, and staged dataset appends on version 1 or version 2 object headers with anchor-sized first blocks, the editor updates headers at their existing addresses, writes same-length contiguous overwrites in place, places new data and header blocks in fresh typed pages, and supports dense attributes and reference-bearing trees. Immediate append, SWMR writing, and page buffering are unsupported.
+With PAGE persistence disabled, [`File::open_rw`](crate::File::open_rw) supports staged edits through bounded positioned I/O. The editor updates anchor-sized version 1 and version 2 headers at their existing addresses, writes same-length contiguous overwrites in place, places new data, new headers, continuation chunks, dense storage, and relocated undersized headers in fresh typed pages, and supports dense attributes and reference-bearing trees across all staged operations, including creations, deletions, and copies. Immediate append, SWMR writing, and page buffering are unsupported.
 
-The editor appends allocations in typed pages at or beyond the first page boundary covering both the original EOA and physical extent, computed in relative addresses. All existing pages, holes, and tails remain unavailable for allocation. Deletion and replacement retain old bytes, including across repeated commits and reopen. The editor preserves the File Space Info message with `persist = false`, keeps the manager address list empty, and leaves the userblock unchanged. It writes new content before publishing the root and EOA through the superblock, using the selected synchronization policy. This mode can grow the file on each commit.
+The editor appends allocations in typed pages at or beyond the first page boundary covering both the original EOA and physical extent, computed in relative addresses, and pads EOF to a page boundary before publishing EOF through the superblock. All existing pages, holes, and tails remain unavailable for allocation. Deletion and replacement retain old bytes, including across repeated commits and reopen. The editor preserves the File Space Info message with `persist = false`, keeps the manager address list empty, and leaves the userblock unchanged. It uses the selected synchronization policy and can grow the file on each commit.
 
-An I/O error can occur after the complete batch is published. While PAGE publication recovery is unresolved, session reads are insufficient to determine the publication outcome. A subsequent commit first drains retained writes under the selected synchronization policy and verifies the issued superblock against the accepted image and expected framing. Explicit [`File::sync`](crate::File::sync) performs that verification after a durable synchronization barrier. Successful recovery adopts the verified root. A recovery failure in a commit discards the staged edits, and one in [`File::sync`](crate::File::sync) leaves them pending. Byte or framing mismatches return [`Error::EditUnsupported`](crate::Error::EditUnsupported) and require closing and reopening the file. An interrupted file can fail to reopen.
+If an I/O failure occurs after live publication or in-place mutation begins, the commit returns [`Error::CommitInterrupted`](crate::Error::CommitInterrupted) and marks the session uncertain until close and reopen. An interrupted file can fail to reopen.
 
 PAGE separates raw-data allocations from metadata allocations. An array chunk index allocated beside its chunk data shares that raw-data allocation. Version 2 B-tree chunk indexes remain metadata. A paged commit also page-aligns the end of allocation, so libhdf5 reopens the result as a paged file. With persistence enabled, a free hole belongs to the page type of the page it sits in, and an allocation draws only on holes of its own type. A page holding nothing at all belongs to neither, so either type may open one. The page types are set out in the [file-space strategy](crate::_guide::file_space) guide.
 
@@ -109,7 +105,7 @@ After a successful [`commit()`](crate::File::commit), the staged set is cleared 
 
 ### Handles across a commit
 
-[`Dataset`](crate::Dataset) and [`Group`](crate::Group) handles stay usable across [`commit()`](crate::File::commit). Relocating commits and undersized header relocations move edited object headers, while fixed-header updates on anchor-sized version 1 and version 2 object headers update each edited header at its existing address. In both cases, each path-based handle looks its object up again by path on its next use, so a handle held in a struct or a cache reads the committed state of the file. An edit made through *another* handle to the same object reaches it the same way. Both types are `Clone`.
+[`Dataset`](crate::Dataset) and [`Group`](crate::Group) handles stay usable across [`commit()`](crate::File::commit). Fixed-header updates on anchor-sized version 1 and version 2 object headers keep each edited header at its existing address, while undersized header relocations move only the undersized headers. In both cases, each path-based handle looks its object up again by path on its next use, so a handle held in a struct or a cache reads the committed state of the file. An edit made through *another* handle to the same object reaches it the same way. Both types are `Clone`.
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -134,7 +130,7 @@ assert_eq!(signal.attrs()?["units"], AttrValue::AsciiString("V".into())); // sam
 Three cases return an error:
 
 - **Reading** through a handle onto an object the commit **deleted** fails the way opening it by name would ([`FormatError::PathNotFound`](crate::FormatError::PathNotFound)). Onto one the commit **replaced with an object of a different kind**, it is [`Error::NotADataset`](crate::Error::NotADataset) or [`Error::NotAGroup`](crate::Error::NotAGroup). The bytes a deleted object leaves behind still parse as the object that left them, so reading them would return data the file no longer holds. Its write methods address the file by path, so they still stage, and the commit rejects them.
-- A handle reached by **object reference** ([`Dataset::dereference`](crate::Dataset::dereference)) stores an object-header address. It returns [`Error::StaleHandle`](crate::Error::StaleHandle) after a commit, staging an edit, closing the file, or publication recovery that changes the root. Dereference again from a fresh read after these operations. Ordinary [`sync`](crate::File::sync) and immediate [`append`](crate::Dataset::append) preserve the handle when the root stays unchanged.
+- A handle reached by **object reference** ([`Dataset::dereference`](crate::Dataset::dereference)) stores an object-header address. It returns [`Error::StaleHandle`](crate::Error::StaleHandle) after staging an edit, committing, or closing the file. Dereference again from a fresh read after these operations. [`File::sync`](crate::File::sync) and immediate [`Dataset::append`](crate::Dataset::append) preserve the handle.
 - A handle onto an object the session has **staged** and not yet committed returns [`Error::NotCommitted`](crate::Error::NotCommitted) for anything that reads bytes, and serves everything else. The commit is what turns it into an ordinary handle. See [Staged objects are addressable straight away](#staged-objects-are-addressable-straight-away).
 
 ## Operations
@@ -198,9 +194,9 @@ The [`create_group_with`](crate::Group::create_group_with) / [`create_dataset`](
 
 [`set_attr`](crate::Group::set_attr) takes an [`AttrValue`](crate::AttrValue), fixed-size or variable-length. [`File::root()`](crate::File::root) returns the root group. Attributes stay inline in the object header while they fit the compact threshold (eight attributes by default, or the header's attribute phase-change settings) and the object-header message size limit. Past that, the whole set moves to a fractal heap, and an object already storing its attributes in one rebuilds the heap on edit, returning to compact storage if the count drops below the dense minimum (six by default) and every remaining message fits inline ([#102](https://github.com/CramBL/hdf5-pure/issues/102)). A rebuilt heap re-encodes the attributes it carries over: name, datatype, dataspace, and value survive, with the name encoded as ASCII or UTF-8 according to its content, and the edit reclaims the heap it replaces when complete ownership and supported metadata are established. An object that tracks attribute creation order keeps it across the rebuild, creation-order index and all ([#416](https://github.com/CramBL/hdf5-pure/issues/416)). A dataset or group *created* in place may carry a dense set the same way.
 
-When a commit stages edits without [`copy`](crate::File::copy) or [`copy_from`](crate::File::copy_from) over version 1 or version 2 object headers (excluding creations, deletions, and undersized relocations under non-persistent [`FileSpaceStrategy::Page`](crate::FileSpaceStrategy::Page)), the editor updates anchor-sized headers at their existing addresses without rebuilding untouched ancestor groups or siblings. Edits staged to the same object through distinct hard links are merged at that object's header: overwrites and staged appends on one dataset execute in staging order, with an overwrite replacing prior values and trailing appends extending the result, and repeated overwrites validate every staged value before writing the final one. If the updated messages fit in a single-block header within one 512-byte physical sector, the editor rewrites that block in place without allocating a new header block, performing zero file allocations when no new data, dense attribute storage, or variable-length heap placement is needed. If the header outgrows its first block or already uses continuations, the editor writes new continuation chunks (retaining an extensible chunked dataset's dataspace message in chunk 0 when it fits so immediate [`Dataset::append`](crate::Dataset::append) can update chunk 0 directly) and switches the first block in place into an anchor, or updates an existing continuation body in place when it fits.
+When a commit stages edits over version 1 or version 2 object headers, the editor updates anchor-sized headers at their existing addresses without rebuilding untouched ancestor groups or siblings. Edits staged to the same object through distinct hard links are merged at that object's header: overwrites and staged appends on one dataset execute in staging order, with an overwrite replacing prior values and trailing appends extending the result, and repeated overwrites validate every staged value before writing the final one. If the updated messages fit in a single-block header within one 512-byte physical sector, the editor rewrites that block in place without allocating a new header block, performing zero file allocations when no new data, dense attribute storage, or variable-length heap placement is needed. If the header outgrows its first block or already uses continuations, the editor writes new continuation chunks (retaining an extensible chunked dataset's dataspace message in chunk 0 when it fits so immediate [`Dataset::append`](crate::Dataset::append) can update chunk 0 directly) and switches the first block in place into an anchor, or updates an existing continuation body in place when it fits.
 
-For dataset overwrites on that fixed-header path, a same-length contiguous overwrite writes directly into the existing data allocation without pre-reading prior bytes, without touching the header when no attribute edits or header timestamps require it, and without writing the superblock when no allocation or EOF change occurs. Mismatched-length or unallocated contiguous overwrites and chunked overwrites write new storage before updating the dataset's layout message at its existing header address: chunked overwrites always encode new chunks and a new chunk index, keeping previous chunks untouched until the header updates, while compact overwrites rewrite the inline layout message directly in the object header. For staged appends on that fixed-header path, the editor writes new and rewritten partial-tail chunks and the rebuilt chunk index before updating the dataspace and layout messages at the existing header address. For creations and replacements, the editor places new datasets and groups as sector-aligned anchor-sized version 2 headers before updating parent group links at their existing addresses. When a link change targets a symbol-table group, the editor requires a single hard link, clears any cached symbol-table entry in the parent symbol-table node or version 0/1 superblock root entry before switching the header, converts the group to compact or dense link storage (or relocates it if undersized), and reclaims the superseded symbol-table storage. Attribute-only edits on a symbol-table group keep its symbol-table storage. For hard-link deletions, the editor removes the target link, decrements surviving hard-linked objects' reference counts after live switches, and reclaims dying version 1 and version 2 objects' headers, data storage, chunk indexes, dense attribute, link, and symbol-table storage (local heap, version 1 B-tree, and symbol-table nodes), and session-local variable-length global heap collections without scanning pre-session global heap collections. Superseded chunks, replaced partial tail chunks, chunk indexes, contiguous allocations, continuation chunks, excess tail space, and replaced dense attribute and link storage are reclaimed under the session's space rules. When an edited or link-updated object has an undersized first block that cannot hold an anchor, the editor relocates only that header as an anchor-sized header of the same version and repoints its parent link, cascading only through undersized ancestors (or relocating the root when the root itself is undersized), and rejects undersized headers with multiple hard links. For commits with [`copy`](crate::File::copy) or [`copy_from`](crate::File::copy_from), or creations, deletions, or undersized headers under non-persistent `Page` allocation, the editor falls back to the relocating path, which converts version 1 group headers to version 2 and returns [`Error::EditUnsupported`](crate::Error::EditUnsupported) for version 1 dataset headers.
+For dataset overwrites, a same-length contiguous overwrite writes directly into the existing data allocation without pre-reading prior bytes, without touching the header when no attribute edits or header timestamps require it, and without writing the superblock when no allocation or EOF change occurs. Mismatched-length or unallocated contiguous overwrites and chunked overwrites write new storage before updating the dataset's layout message at its existing header address: chunked overwrites always encode new chunks and a new chunk index, keeping previous chunks untouched until the header updates, while compact overwrites rewrite the inline layout message directly in the object header. For staged appends, the editor writes new and rewritten partial-tail chunks and the rebuilt chunk index before updating the dataspace and layout messages at the existing header address. For creations, replacements, and copies, the editor places new datasets, groups, and copied subtrees as sector-aligned anchor-sized version 2 headers (incrementing reference counts on copied shared datatypes for same-file copies) before updating parent group links at their existing addresses. When a link change targets a symbol-table group, the editor requires a single hard link, clears any cached symbol-table entry in the parent symbol-table node or version 0/1 superblock root entry before switching the header, converts the group to compact or dense link storage (or relocates it if undersized), and reclaims the superseded symbol-table storage. Attribute-only edits on a symbol-table group keep its symbol-table storage. For hard-link deletions, the editor removes the target link, decrements surviving hard-linked objects' reference counts after live switches, and reclaims dying version 1 and version 2 objects' headers, data storage, chunk indexes, dense attribute, link, and symbol-table storage (local heap, version 1 B-tree, and symbol-table nodes), and session-local variable-length global heap collections without scanning pre-session global heap collections. Superseded chunks, replaced partial tail chunks, chunk indexes, contiguous allocations, continuation chunks, excess tail space, and replaced dense attribute and link storage are reclaimed under the session's space rules. When an edited or link-updated object has an undersized first block that cannot hold an anchor, the editor relocates only that header as an anchor-sized header of the same version and repoints its parent link, cascading only through undersized ancestors (or relocating the root when the root itself is undersized), and rejects undersized headers with multiple hard links. Copying an existing version 1 object returns [`Error::EditUnsupported`](crate::Error::EditUnsupported).
 
 An object that tracks **attribute creation order** is edited like any other ([#416](https://github.com/CramBL/hdf5-pure/issues/416)). A new attribute takes the object's next creation index, overwriting one keeps the index it had, and deleting one leaves a gap and renumbers nothing, so an iteration by creation order reads the same afterwards. A group that tracks **link** creation order works the same way: a dataset or group created inside it takes the next link creation index (several added in one commit take consecutive ones, in the order they are placed), a deletion leaves a gap without lowering the group's counter, and copying the group keeps the order it had. A group *created* that way is a plain group and does not itself track the order, since the tracking is a property of the group whose links are being numbered. Storage transitions preserve the tracking and indexing policy, per-link indexes, and counter. Dense groups have a creation-order index when their policy enables indexing.
 
@@ -241,7 +237,7 @@ Cross-file copies reject variable-length and reference datasets and attributes, 
 
 ### Replacing an object
 
-Deleting a path and creating something new at that same path in one commit replaces it. The removal is applied before the addition, and a single link switch on the parent group (or the commit's single superblock write on a relocating commit) publishes both, so a rotating store, a ring buffer of tables or a rolling window of daily datasets, expresses a rotation as one commit, and the path is never momentarily absent:
+Deleting a path and creating something new at that same path in one commit replaces it. The removal is applied before the addition, and a single link switch on the parent group publishes both (relocating only an undersized parent), so a rotating store, a ring buffer of tables or a rolling window of daily datasets, expresses a rotation as one commit, and the path is never momentarily absent:
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -276,7 +272,7 @@ Everything the commit adds *below* a replaced path lands in the replacement, wha
 
 A source that is deleted but *not* replaced is unambiguous, since that is a move, and stays allowed.
 
-The new object's storage is placed before the link update runs, and the original's bytes stay where they are until the parent group's header switch (or the superblock repoint on a relocating commit) publishes the replacement. The space the deletion released is therefore reclaimed in the same commit's cleanup phase for a *later* commit to draw on, by the two mechanisms [Space reuse and truncation](#space-reuse-and-truncation) describes: reuse for an interior region, truncation for one that reaches the end of the file. A rotation loop in one session reaches a steady file size.
+The new object's storage is placed before the link update runs, and the original's bytes stay where they are until the parent group's header switch publishes the replacement. The space the deletion released is therefore reclaimed in the same commit's cleanup phase for a *later* commit to draw on, by the two mechanisms [Space reuse and truncation](#space-reuse-and-truncation) describes: reuse for an interior region, truncation for one that reaches the end of the file. A rotation loop in one session reaches a steady file size.
 
 ## Staged objects are addressable straight away
 
@@ -364,11 +360,11 @@ file.commit()?;
 
 Complete chunks retain their addresses. The writer encodes appended chunks and a partial trailing chunk when present, then rebuilds the index from their records. Growth is limited by the maximum first dimension, and the datatype, fill value, filter pipeline, and attributes are preserved.
 
-On anchor-sized version 2 object headers without creations, deletions, or copies in the same commit, [`File::commit`](crate::File::commit) writes new and rewritten partial-tail chunks and the rebuilt chunk index before updating the dataspace and layout messages at the dataset's existing header address. Relocating commits write replacement storage before publishing the grown dataset through the root. Publication uses the file's exclusive lock.
+On anchor-sized version 1 and version 2 object headers, [`File::commit`](crate::File::commit) writes new and rewritten partial-tail chunks and the rebuilt chunk index before updating the dataspace and layout messages at the dataset's existing header address, and relocates only undersized single-link headers. Publication uses the file's exclusive lock.
 
 ### Eligibility
 
-The engine supports single-chunk, Fixed Array, and Extensible Array indexes on rank-1 datasets. Multiple hard links are supported on fixed-header commits over anchor-sized version 2 object headers, while relocating commits require a single hard link. Unsupported indexes, incompatible filters, sparse chunk grids, and growth beyond that maximum return [`Error::AppendUnsupported`](crate::Error::AppendUnsupported) before publication. Inspect storage with [`is_chunked`](crate::Dataset::is_chunked), [`maxshape`](crate::Dataset::maxshape), [`chunk_shape`](crate::Dataset::chunk_shape), and [`filters`](crate::Dataset::filters) before staging an append. The [reading guide](crate::_guide::reading#chunking-filters-and-append-eligibility) lists these accessors.
+The engine supports single-chunk, Fixed Array, and Extensible Array indexes on rank-1 datasets. Multiple hard links are supported on anchor-sized version 1 and version 2 object headers, while undersized headers require a single hard link. Unsupported indexes, incompatible filters, sparse chunk grids, and growth beyond that maximum return [`Error::AppendUnsupported`](crate::Error::AppendUnsupported) before publication. Inspect storage with [`is_chunked`](crate::Dataset::is_chunked), [`maxshape`](crate::Dataset::maxshape), [`chunk_shape`](crate::Dataset::chunk_shape), and [`filters`](crate::Dataset::filters) before staging an append. The [reading guide](crate::_guide::reading#chunking-filters-and-append-eligibility) lists these accessors.
 
 Typed appends require compatible datatypes and preserve the stored datatype. Fixed byte arrays
 require matching dimensions and base types, with byte order ignored for one-byte fixed-point
@@ -387,14 +383,11 @@ This section mirrors [`examples/append_dataset.rs`](https://github.com/CramBL/hd
 ### Streaming appends
 
 [`append_staged`](crate::Dataset::append_staged) rebuilds the dataset's chunk index on each
-[`commit`](crate::File::commit) and updates an anchor-sized version 2 header at its existing
-address (while the editor relocates the header for undersized single-link version 2 headers,
-copies, or creations, deletions, or undersized headers under non-persistent `Page` allocation). For
-version 1 dataset headers, the editor falls back to the relocating path and returns
-[`Error::EditUnsupported`](crate::Error::EditUnsupported). For repeated immediate writes,
+[`commit`](crate::File::commit) and updates an anchor-sized version 1 or version 2 header at its
+existing address, relocating only undersized single-link headers. For repeated immediate writes,
 open the file once with [`File::open_rw`](crate::File::open_rw) and append through a
 [`Dataset`](crate::Dataset) handle, which works on single-block and continuation-backed version
-2 headers whether the dataspace message resides in chunk 0 or a continuation block. For an unlimited Extensible Array, the writer extends the index without rebuilding it and
+1 and version 2 headers whether the dataspace message resides in chunk 0 or a continuation block. For an unlimited Extensible Array, the writer extends the index without rebuilding it and
 reads the affected blocks and trailing chunk. For a finite Single Chunk index, the writer prepares
 the whole chunk and replaces it separately from its predecessor.
 
@@ -583,31 +576,15 @@ The metadata cache is **off** by default, which is why a bounded session's resid
 
 ## How it works
 
-For commits without copies over version 1 and version 2 object headers (excluding creations, deletions, and undersized relocations under non-persistent [`FileSpaceStrategy::Page`](crate::FileSpaceStrategy::Page)), [`commit()`](crate::File::commit) plans each edited object and touched parent group without reading or rewriting untouched ancestors or siblings. It writes any new datasets, new groups, relocated headers for undersized single-link objects, new chunks, chunk indexes, contiguous allocations, continuation chunks, global heap collections, or dense attribute and link storage first, publishes any EOF growth or updated free-space managers, clears any cached symbol-table entry in the parent symbol-table node or version 0/1 superblock root entry before switching a converted group, writes the live header updates, same-length contiguous overwrites, and new or replaced links (followed by any relocated root superblock write, link removals, and reference-count decrements), updates supported stored references to relocated headers, and finally reclaims dying storage, superseded chunks, chunk indexes, replaced partial tail chunks, contiguous extents, continuations, dense storage, symbol-table storage, and session-local variable-length global heap collections. On a failure before live publication or in-place mutation begins, the editor rolls back allocator state and truncates any growth. On a failure after live publication or in-place mutation begins, it returns [`Error::CommitInterrupted`](crate::Error::CommitInterrupted) and marks the editing session uncertain until close and reopen.
+[`commit()`](crate::File::commit) plans each edited object, touched parent group, and deleted subtree without reading or rewriting untouched ancestors or siblings. It writes any new datasets, new groups, copied subtrees, relocated headers for undersized single-link objects, new chunks, chunk indexes, contiguous allocations, continuation chunks, global heap collections, or dense attribute and link storage first, publishes any EOF growth or updated free-space managers, increments reference counts on copied shared datatypes, clears any cached symbol-table entry in the parent symbol-table node or version 0/1 superblock root entry before switching a converted group, writes the live header updates, same-length contiguous overwrites, and new or replaced links (followed by any relocated root superblock write, link removals, and reference-count decrements), and finally reclaims dying storage, superseded chunks, chunk indexes, replaced partial tail chunks, contiguous extents, continuations, dense storage, symbol-table storage, and session-local variable-length global heap collections. On a failure before live publication or in-place mutation begins, the editor rolls back allocator state, discards pending writes, and truncates any growth, leaving the session usable. On a failure after live publication or in-place mutation begins, it returns [`Error::CommitInterrupted`](crate::Error::CommitInterrupted) and marks the editing session uncertain until close and reopen. In that interrupted state, the commit may have written partial live header, link, or contiguous-data updates, and closing and reopening the file is required before editing again. An interrupted file can fail to reopen.
 
-For commits with copies, or creations, deletions, or undersized headers under non-persistent `Page` allocation, [`commit()`](crate::File::commit) falls back to the relocating path: it appends each new dataset (its data blob and object header) and each new group, then appends rewritten object headers for every touched group and its ancestors up to the root (omitting any deleted links), and finally repoints the superblock at the new root.
-
-With persistent [`FsmAggr`](crate::FileSpaceStrategy::FsmAggr), the editor can reuse the original
-root-header allocation when it is below the free-section threshold and both headers occupy one
-chunk of the same size. It first publishes the replacement root, then copies that header into
-the reserved original extent and publishes its location. This requires a tree proved free of
-object references and an original root without an incoming hard link. Other object headers
-follow ordinary threshold admission.
-
-Without an explicit page buffer, the editor writes and `fsync`s each replacement before publishing
-its address in the superblock. A failure before the first publication leaves the previous root
-readable. During root-header reclamation under [`SyncPolicy::Always`](crate::SyncPolicy::Always),
-the committed replacement root remains readable while the editor copies it into the reserved
-original extent. Under [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose), the editor orders
-writes against process failures, defers synchronization until explicit sync or close, and holds
-freed space back from reuse, manager updates, and truncation until a durability barrier runs.
-See [Choosing the fsync cadence](#choosing-the-fsync-cadence).
+Without an explicit page buffer, the editor writes and `fsync`s each phase before the live switches begin under [`SyncPolicy::Always`](crate::SyncPolicy::Always). A failure before live publication or mutation leaves the previous tree readable. Under [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose), the editor orders writes against process failures, defers synchronization until explicit sync or close, and holds freed space back from reuse, manager updates, and truncation until a durability barrier runs. See [Choosing the fsync cadence](#choosing-the-fsync-cadence).
 
 Staged commits can reorder writes across publication barriers when using an
 [explicit page buffer](#letting-pages-live-longer). Immediate appends drain pending writes at
 allocation and reference publication boundaries.
 
-**Edit validation runs before the first content write.** A validation error leaves the file on disk untouched. In a non-persistent PAGE session recovering from a publication error, the editor first drains pending writes from the preceding attempt.
+**Edit validation runs before the first content write.** A validation error leaves the file on disk untouched.
 
 A rejected [`commit()`](crate::File::commit) leaves the file as it found it and discards the staged set: [`has_staged_edits()`](crate::File::has_staged_edits) returns `false`, and a later commit applies none of the rejected batch. A staging call that returns an error stages nothing, a [`create_group_with`](crate::Group::create_group_with) whose closure had already recorded several edits included.
 
@@ -622,7 +599,7 @@ Overwriting the same dataset again reclaims the collection the previous overwrit
 ## Choosing the fsync cadence
 
 By default, the editor calls `fsync` at every durability barrier and at
-[`File::close`](crate::File::close). Recycling root or manager metadata can require several
+[`File::close`](crate::File::close). Recycling manager metadata can require several
 publications in one commit, each with barriers before and after the superblock write. A caller
 configures the cadence with [`SyncPolicy`](crate::SyncPolicy) through
 [`FileAccessProperties`](crate::FileAccessProperties).
@@ -660,7 +637,7 @@ system under either policy. Immediate appends also drain explicit page buffers a
 boundaries. Staged commits can retain page-buffered writes after returning.
 [Write gathering](#write-gathering) describes these boundaries. Because
 [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose) holds freed space back from reuse until
-synchronization and skips root-header reclamation and flat manager tail recycling during ordinary
+synchronization and skips flat manager tail recycling during ordinary
 commits, the resulting file layout can differ from [`SyncPolicy::Always`](crate::SyncPolicy::Always)
 while holding the same objects and values.
 
@@ -691,8 +668,6 @@ New staged edits remain pending for [`commit()`](crate::File::commit), and eleme
 [`BufferedAppender`](crate::BufferedAppender) require its [`flush()`](crate::BufferedAppender::flush)
 first.
 
-In a non-persistent PAGE session, a successful sync also verifies and adopts pending publication. If recovery changes the root, existing dataset and group handles opened by path resolve their objects again on their next read. Address-only handles return [`Error::StaleHandle`](crate::Error::StaleHandle). An ordinary sync with no root change preserves handle revisions.
-
 Successful [`close()`](crate::File::close) applies staged edits, finalizes free-space managers and
 tail truncation with durability barriers, and synchronizes the final writes under either policy.
 When deferred freed space is pending under [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose),
@@ -700,9 +675,7 @@ teardown first synchronizes pending writes and releases that freed space before 
 Dropping the last handle discards staged edits and attempts the same finalization and
 synchronization without reporting errors. The editor excludes
 discarded writes from teardown in sessions rejected with
-[`Error::AllocationPublicationUncertain`](crate::Error::AllocationPublicationUncertain). In
-nonpersistent PAGE sessions, the editor verifies pending publication through its separate
-recovery path.
+[`Error::AllocationPublicationUncertain`](crate::Error::AllocationPublicationUncertain).
 
 Clearing the SWMR-write flags requires a barrier at teardown. If the clear is lost, plain
 opens return [`Error::FileMarkedInUse`](crate::Error::FileMarkedInUse) until
@@ -797,14 +770,14 @@ pending writes and requests durability.
 Contiguous and chunked datasets (with any filter the whole-file writer supports), compact-link groups, and dense-link groups are supported. The editor accepts the following formats:
 
 - Version 0, 1, 2, and 3 superblocks.
-- Single- and multi-chunk object headers. Relocating rewrites collapse multi-chunk headers into a single chunk, while fixed-header updates on anchor-sized version 1 and version 2 headers rewrite single-block headers in place or switch between single-chunk and continuation-backed layouts at the existing header address.
-- A symbol-table group keeps its symbol-table storage across attribute-only edits on the fixed-header path and converts to compact or dense link storage behind its header when its links change (requiring a single hard link). On the relocating fallback path, a version 1 group converts to a version 2 header. Adding and deleting are supported on these older files, and copying a version-1 object is not.
+- Single- and multi-chunk object headers. Fixed-header updates on anchor-sized version 1 and version 2 headers rewrite single-block headers in place or switch between single-chunk and continuation-backed layouts at the existing header address, while undersized single-link headers relocate to anchor-sized headers of the same version.
+- A symbol-table group keeps its symbol-table storage across attribute-only edits and converts to compact or dense link storage behind its header when its links change (requiring a single hard link). Adding and deleting are supported on these older files, and copying a version-1 object is not.
 
 The editor rejects anything it cannot reproduce faithfully, with [`Error::EditUnsupported`](crate::Error::EditUnsupported), and never degrades a file silently:
 
 - A file whose superblock is not located at its base address, a relocated or malformed userblock layout. (A canonical userblock, such as a MATLAB v7.3 `.mat` file's 512-byte userblock, is supported: addresses are read and written relative to the base and the userblock bytes are preserved.)
 - Dense link storage with heap filters, huge or tiny heap objects, heap IDs other than seven bytes, or Link messages longer than 4096 bytes. Link names must be valid UTF-8 for the editor's paths.
-- Editing a **group with more than one hard link**, or one whose link count cannot be established because the file's links cannot be walked, on a relocating commit. A relocating commit rebuilds a dirty group's object header at a fresh address and repoints the link it resolved the group through, and every other link would be left pointing at the old header, which the same commit frees. The rejection reaches an edit *below* such a group too, since every ancestor on the edited path is rebuilt. The same rule governs a relocating dataset write, append, or attribute edit. On commits without copies over anchor-sized version 1 and version 2 object headers (excluding creations, deletions, and undersized relocations under non-persistent `Page` allocation), the editor updates headers at their existing addresses without rebuilding ancestors, so multi-hard-linked groups and datasets remain editable unless an undersized header requires relocation or a symbol-table group converts its links. The root group is exempt, since the superblock addresses it and no link does. Deleting a link is unaffected, since it relocates nothing.
+- Editing an **undersized object header with more than one hard link**, or converting a symbol-table group's links when it has more than one hard link. Anchor-sized version 1 and version 2 headers with multiple hard links support attribute edits, dataset overwrites, staged dataset appends, and link updates at their existing addresses without rebuilding ancestors. Only undersized header relocations and symbol-table group link conversions require a single hard link. The root group is exempt from parent-link relocation since the superblock addresses it directly. Deleting a link updates only the parent group and the target's reference count, and reclaims the target when its last hard link is removed.
 - Copying an existing version-1 object.
 - Across files ([`copy_from`](crate::File::copy_from)): variable-length or reference datasets and attributes, and shared (committed/SOHM) header messages, which cannot be reproduced verbatim in another file.
 - Editing the attributes of an object whose attribute message is a **shared (SOHM) record**, and moving or removing an object header the file's shared-message index lists. A file that shares messages is read and edited otherwise. What a commit cannot do is change the table's reference count or repoint the index, so it rejects the two edits that would need to. [`repack`](crate::repack()) rewrites such a file with every message stored inline ([#417](https://github.com/CramBL/hdf5-pure/issues/417)).
@@ -814,26 +787,12 @@ The editor rejects anything it cannot reproduce faithfully, with [`Error::EditUn
 
 ## Object references the file already stores
 
-Non-persistent PAGE commits require a tree proved free of object references. The reference updates described below apply to other editing sessions.
-
 An object reference is an object-header address stored in a dataset element or an attribute value.
-On fixed-header commits over anchor-sized version 1 and version 2 object headers, the editor keeps each edited header at its existing
-address, so stored references to those objects remain valid without repointing. When a fixed-header
-commit relocates an undersized version 1 or version 2 header, or when a relocating commit rebuilds dirty object headers
-at fresh addresses and updates their hard links, the editor walks
-the committed tree after publication and updates supported stored references to the relocated objects. Fixed-header
-commits clear the session's reference-free proof so a subsequent relocating commit or undersized-header relocation checks for
-stored references.
+On anchor-sized version 1 and version 2 object headers, [`File::commit`](crate::File::commit) updates each edited header at its existing address, so stored object references to those objects remain valid without a repointing pass. This covers references in contiguous, compact, and chunked datasets as well as inline, dense, and variable-length reference attributes (such as `DIMENSION_LIST`). Attribute edits can also promote a reference-bearing attribute from compact to dense storage without invalidating stored references.
 
-Two things decide what the repointing walk reaches. **Where the bytes are**: a contiguous or compact dataset's elements, and an attribute held in the object header, and none of a chunked dataset's chunks, a dense (fractal-heap) attribute, or one held as a shared (SOHM) record. A version 1 object header is read by a different parser that reaches element data and stops short of an attribute's value. Version 1 is the format libhdf5 and h5py write by default, so this is the common case, and not a legacy corner. And **what the datatype is**: an 8-byte object reference, an array of them, a compound holding one, and any nesting of those two, and none of an object reference wider than 8 bytes, a dataset-region reference, a variable-length reference (how the dimension-scale attribute `DIMENSION_LIST` is encoded), or an enumeration over one.
+When a commit deletes an object or relocates an **undersized** single-link header, existing stored references elsewhere in the file that store the old address are not rewritten. A reference whose target the commit deletes keeps its stored value as well, since HDF5 defines no automatic nullification on unlink and libhdf5 behaves the same way.
 
-Everything outside that is left exactly as it was, since rejecting it would ban editing such a file at all, because every relocating commit rebuilds its root group ([#324](https://github.com/CramBL/hdf5-pure/issues/324)).
-
-That argument covers what a file already is, and not what an edit makes it. An attribute edit that would move an attribute holding a *repointable* reference out of the object header, where this walk reaches it, into a heap, where it would not, is **rejected** ([#102](https://github.com/CramBL/hdf5-pure/issues/102)): a later relocating commit could no longer repoint that reference when its target moves. The rejection costs one edit, and the file stays editable. An attribute whose references this walk never repointed anyway, a `DIMENSION_LIST`, a region reference, one wider than 8 bytes, moves freely, and an object the file already stored densely is rebuilt as it is.
-
-A reference whose target the commit **deletes** is left alone too, and for a different reason: the object is gone, and HDF5 has no rule that turns a reference to it into something else. libhdf5 behaves the same way.
-
-The cost is one pass over the file's objects per commit, so it scales with the object count and not with the file's size. A session that proves a file is free of references skips the pass on every later commit, until it stages something that could introduce one.
+Before writing a byte, [`File::commit`](crate::File::commit) screens newly written object references in the same commit (staged dataset creations via `with_path_references`, `with_reference_data`, or `with_raw_data`, staged dataset overwrites, and same-file copies) against addresses the same commit deletes or relocates, returning [`Error::EditUnsupported`](crate::Error::EditUnsupported) (or [`Error::CopyScreenUnreadable`](crate::Error::CopyScreenUnreadable) when a copied message cannot be decoded) so the commit never writes a dangling address. The shared-message (SOHM) index is screened the same way against modified, relocated, and deleted headers.
 
 ## Space reuse and truncation
 
@@ -855,7 +814,7 @@ Two things stay behind. A file that persists its free space rewrites its free-sp
 
 With persistence enabled under PAGE, or under `FsmAggr`, everything a commit writes can go into freed space: object headers, contiguous data, a chunked dataset's chunk data and index, and a dense attribute heap. Each needs a region large enough to hold it whole, so a dataset larger than every free region is written past the end of the file, never split across two holes.
 
-Contiguous and chunked datasets (chunk index plus chunk data) and whole group subtrees, with compact or dense link storage, are reclaimed. Version 2 B-tree chunk indexes are reclaimed with their raw chunk allocations. Dense attribute and link storage that becomes dead is reclaimed: its name index, its optional creation-order index, and its fractal heap. On a paged file all of these B-tree blocks remain metadata, while dataset chunks remain raw data. For global heap collections that hold variable-length data, unless a copy or raw-bytes address write cleared session heap tracking, the editor reclaims session-local collections superseded by dataset overwrites and, on fixed-header commits, collections placed for deleted or replaced datasets once their last hard link is removed. Pre-session global heap collections remain allocated, and [`repack`](crate::repack()) reclaims dead pre-session heap space. Reclaim is best-effort: storage whose blocks cannot be enumerated exhaustively, such as a managed heap block with an active filter this crate does not decode, is left as dead bytes, which never risks freeing a region still in use. Supported huge objects and fractal heaps with their own free-space managers are reclaimed when complete ownership and valid metadata are established.
+Contiguous and chunked datasets (chunk index plus chunk data) and whole group subtrees, with compact or dense link storage, are reclaimed. Version 2 B-tree chunk indexes are reclaimed with their raw chunk allocations. Dense attribute and link storage that becomes dead is reclaimed: its name index, its optional creation-order index, and its fractal heap. On a paged file all of these B-tree blocks remain metadata, while dataset chunks remain raw data. For global heap collections that hold variable-length data, unless a copy or raw-bytes address write cleared session heap tracking, the editor reclaims session-local collections superseded by dataset overwrites and collections placed for deleted or replaced datasets once their last hard link is removed. Pre-session global heap collections remain allocated, and [`repack`](crate::repack()) reclaims dead pre-session heap space. Reclaim is best-effort: storage whose blocks cannot be enumerated exhaustively, such as a managed heap block with an active filter this crate does not decode, is left as dead bytes, which never risks freeing a region still in use. Supported huge objects and fractal heaps with their own free-space managers are reclaimed when complete ownership and valid metadata are established.
 
 For a fractal heap with a managed-space free-space manager, reclamation includes the manager
 header and the complete allocated section list, including reserved capacity. The editor
@@ -960,4 +919,4 @@ assert_eq!(missing, "sensors/pressure");
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-For background on the append-and-repoint design, see the [crate documentation](crate).
+For background on the in-place editing design, see the [crate documentation](crate).

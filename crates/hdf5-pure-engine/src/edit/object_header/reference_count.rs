@@ -158,6 +158,7 @@ impl HeaderCount<'_> {
     }
 
     /// Returns the parsed local count, or one when the region has no count message.
+    #[cfg(test)]
     pub(in crate::edit) fn count(&self) -> u32 {
         self.message.count()
     }

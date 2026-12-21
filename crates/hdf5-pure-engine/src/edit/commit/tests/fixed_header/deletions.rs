@@ -24,8 +24,7 @@ use test_util::superblock::v2 as v2_superblock;
 use test_util::widths::Widths;
 
 use super::support::{self, FixtureKind};
-use crate::edit::commit::fixed_edits::FixedEditRouting;
-use crate::edit::commit::fixed_edits::deletions::{self, DeletionWorklistOutcome};
+use crate::edit::commit::fixed_edits::deletions;
 use crate::edit::object_header::{self, OhRegion, reference_count};
 use crate::edit::{
     self, REFERENCE_INTO_RECLAIMED_SPACE, SHARED_MESSAGE_INDEX_NAMES_A_MOVED_OBJECT, WriteEngine,
@@ -291,11 +290,7 @@ fn deleting_nested_subtree_with_dense_and_chunked_storage_reclaims_contiguous_st
 
     let mut engine = open_rw_engine(&path);
     engine.delete(&ObjectPathBuf::parse("subtree")).unwrap();
-    assert!(engine.staged.is_fixed_header_eligible());
-    assert!(matches!(
-        engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FixedHeader(_)
-    ));
+    let _ = engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert!(extent_is_reusable(&engine, contig_range));
     engine.finalize_persist().unwrap();
@@ -374,10 +369,7 @@ fn deleting_internal_diamond_dag_reclaims_shared_target_once() {
 
     let mut engine = open_rw_engine(&path);
     engine.delete(&ObjectPathBuf::parse("top")).unwrap();
-    assert!(matches!(
-        engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FixedHeader(_)
-    ));
+    let _ = engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert!(extent_is_reusable(&engine, shared_raw));
     drop(engine);
@@ -440,10 +432,7 @@ fn deleting_partially_external_diamond_dag_decrements_shared_target_by_two_and_k
 
     let mut engine = open_rw_engine(&path);
     engine.delete(&ObjectPathBuf::parse("top")).unwrap();
-    assert!(matches!(
-        engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FixedHeader(_)
-    ));
+    let _ = engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert!(!extent_overlaps_reusable(&engine, shared_raw));
     let shared_chunks = support::read_object_chunks(&engine, PhysicalAddress::new(shared_addr));
@@ -564,10 +553,7 @@ fn deleting_parent_link_to_hard_link_cycle_terminates_and_keeps_cycle_live(
 
     let mut engine = open_rw_engine(&path);
     engine.delete(&ObjectPathBuf::parse("cycle")).unwrap();
-    assert!(matches!(
-        engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FixedHeader(_)
-    ));
+    let _ = engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert!(!extent_overlaps_reusable(&engine, cycle_entry_span));
     let chunks = support::read_object_chunks(&engine, PhysicalAddress::new(cycle_entry_addr));
@@ -623,10 +609,7 @@ fn same_commit_replacement_of_non_empty_group_publishes_atomically_and_reclaims_
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("box/new_leaf"), fresh)
         .unwrap();
-    assert!(matches!(
-        engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FixedHeader(_)
-    ));
+    let _ = engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     let recording = disk_log::finish();
     assert!(extent_is_reusable(&engine, old_leaf_range));
@@ -717,10 +700,7 @@ fn deletion_merges_stage_3d_decrement_with_edits_to_surviving_shared_dataset_and
         .stage_created_dataset(&ObjectPathBuf::parse("fresh"), root_added)
         .unwrap();
 
-    assert!(matches!(
-        engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FixedHeader(_)
-    ));
+    let _ = engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert_eq!(
         reference_count::reference_count_in_chunks(&support::read_object_chunks(
@@ -782,7 +762,7 @@ fn deletion_worklist_adds_stage_3a_increments_before_decrementing() {
 
     let mut stage_3a = BTreeMap::new();
     stage_3a.insert(target_addr, 1);
-    let outcome = deletions::plan_deleted_subtrees(
+    let planned = deletions::plan_deleted_subtrees(
         &engine,
         root_addr,
         &[target_addr],
@@ -791,9 +771,6 @@ fn deletion_worklist_adds_stage_3a_increments_before_decrementing() {
         |_| None,
     )
     .unwrap();
-    let DeletionWorklistOutcome::Planned(planned) = outcome else {
-        panic!("expected fixed-header deletion plan");
-    };
     assert!(planned.dying_objects.is_empty());
     assert!(planned.dying_spans.is_empty());
     assert_eq!(planned.surviving_decrements.len(), 1);
@@ -1255,10 +1232,7 @@ fn deleting_v2_group_containing_v1_child_runs_on_fixed_header_path() {
 
     let mut engine = open_rw_engine(&path);
     engine.delete(&ObjectPathBuf::parse("doomed")).unwrap();
-    assert!(matches!(
-        engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FixedHeader(_)
-    ));
+    let _ = engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
 

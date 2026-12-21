@@ -85,7 +85,7 @@ fn chunked_public_copy_bounds_header_allocations(
             4 * 1024,
             1024,
             9 * header + 20 * 1024,
-            4 * header + 12 * 1024,
+            4 * header + 8 * 1024,
         ),
         CopySource::OtherFile | CopySource::OtherFileStreaming => (
             4 * header + 8 * 1024,

@@ -1,7 +1,4 @@
 //! Global heap references in object contents.
-//!
-//! Collectors pass decoded [`GlobalHeapId`] values to a [`HeapReferenceSink`], which retains
-//! collection addresses.
 
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
@@ -35,71 +32,21 @@ use hdf5_pure_format::__private::{
     self as format, AttributeContext, BorrowedBody, DecodePrefix, EmbeddedVlenSlots, Parsed,
     VariableLengthDescriptor,
 };
-use hdf5_pure_metadata::__private::ObjectId;
-use hdf5_pure_metadata::__private::global_heap::GlobalHeapId;
 use hdf5_pure_metadata::__private::global_heap::GlobalHeapReference;
 
 use super::WriteEngine;
-use super::analysis::AnalysisPhase;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
 use crate::source::OriginalSource;
 
-/// The global heap collections that the objects reachable from a set of object headers, such as
-/// the root group's, refer to.
-///
-/// The editor follows the hard links of each group and reads the variable-length elements of
-/// each attribute, compact, contiguous, or chunked dataset, and fill value, including the
-/// variable-length members of compound and array elements. The analysis is incomplete if it
-/// reaches a shared message, an attribute with a shared datatype or dataspace, a virtual dataset,
-/// a chunk it cannot read or decode, a datatype that holds a reference or a variable-length type
-/// nested in another variable-length type, a datatype too small for its variable-length members,
-/// a message of a type it does not recognize, or a traversal limit.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct GlobalHeapLiveness {
-    /// The absolute file offset of each collection, counted from byte 0 and including any
-    /// userblock.
-    pub(crate) referenced_collections: BTreeSet<u64>,
-    /// Whether the editor read every reachable structure that can refer to a collection.
-    ///
-    /// A collection outside [`referenced_collections`](Self::referenced_collections) can still be
-    /// live when this is `false`. Completeness covers the supplied root set. Logical ownership
-    /// outside that set and retirement permission require separate evidence.
-    pub(crate) analysis_complete: bool,
+pub(super) struct GlobalHeapLiveness {
+    pub(super) referenced_collections: BTreeSet<u64>,
+    pub(super) analysis_complete: bool,
 }
 
 impl WriteEngine {
-    /// Returns the global heap collections that the objects reachable from the root group refer
-    /// to.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Format`] if the metadata of a reachable object or one of its
-    /// variable-length elements is malformed, and [`Error::MissingMessage`] if a dataset lacks its
-    /// datatype or dataspace message.
-    pub(crate) fn global_heap_liveness(&self) -> Result<GlobalHeapLiveness, Error> {
-        self.collections_reachable_from([ObjectId::resolve(
-            self.context.address_map(),
-            self.context.superblock().root_group_address(),
-        )?])
-    }
-
-    /// Returns the global heap collections that the objects reachable from the object headers in
-    /// `roots` refer to.
-    ///
-    /// [`global_heap_liveness`](Self::global_heap_liveness) passes the root group alone.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`global_heap_liveness`](Self::global_heap_liveness).
-    pub(super) fn collections_reachable_from(
-        &self,
-        roots: impl IntoIterator<Item = ObjectId>,
-    ) -> Result<GlobalHeapLiveness, Error> {
-        AnalysisPhase::new(self).collections_reachable_from(roots)
-    }
-
     /// Collects global heap references from an object's content.
     ///
     /// Returns `false` if the object has a shared message, a message of a type the analysis does
@@ -113,7 +60,7 @@ impl WriteEngine {
     pub(super) fn collect_object_collections(
         &self,
         header: &ObjectHeader,
-        referenced: &mut impl HeapReferenceSink,
+        referenced: &mut BTreeSet<u64>,
     ) -> Result<bool, HeapReferenceError> {
         let mut complete = true;
         for (
@@ -172,7 +119,7 @@ impl WriteEngine {
     pub(super) fn collect_parsed_attribute_collections(
         &self,
         attribute: &AttributeMessage,
-        referenced: &mut impl HeapReferenceSink,
+        referenced: &mut BTreeSet<u64>,
     ) -> Result<bool, FormatError> {
         Ok(
             match HeapReferences::of(&attribute.datatype, self.widths().offsets)? {
@@ -207,7 +154,7 @@ impl WriteEngine {
     fn collect_dataset_collections(
         &self,
         messages: &[HeaderMessage],
-        referenced: &mut impl HeapReferenceSink,
+        referenced: &mut BTreeSet<u64>,
     ) -> Result<bool, HeapReferenceError> {
         let find = |msg_type| messages.iter().find(|m| m.msg_type == msg_type);
         let Some(layout) = find(MessageType::DATA_LAYOUT) else {
@@ -269,7 +216,7 @@ impl WriteEngine {
         &self,
         spec: RawReadSpec<'_>,
         slots: &ReferenceSlots,
-        referenced: &mut impl HeapReferenceSink,
+        referenced: &mut BTreeSet<u64>,
     ) -> Result<bool, HeapReferenceError> {
         Ok(match spec.storage() {
             RawReadStorage::Compact { data } => {
@@ -302,7 +249,7 @@ impl WriteEngine {
         &self,
         messages: &[HeaderMessage],
         slots: &ReferenceSlots,
-        referenced: &mut impl HeapReferenceSink,
+        referenced: &mut BTreeSet<u64>,
     ) -> Result<(), FormatError> {
         for HeaderMessage {
             msg_type,
@@ -334,7 +281,7 @@ impl WriteEngine {
         address: RelativeAddress,
         len: u64,
         slots: &ReferenceSlots,
-        referenced: &mut impl HeapReferenceSink,
+        referenced: &mut BTreeSet<u64>,
     ) -> Result<(), FormatError> {
         let start = self.context.address_map().to_physical(address)?;
         let element_size = NonZeroU64::from(slots.element_size);
@@ -378,7 +325,7 @@ impl WriteEngine {
         &self,
         spec: RawReadSpec<'_>,
         slots: &ReferenceSlots,
-        referenced: &mut impl HeapReferenceSink,
+        referenced: &mut BTreeSet<u64>,
     ) -> Result<bool, FormatError> {
         let element_size = u64::from(slots.element_size.get());
         let mut complete = true;
@@ -415,7 +362,7 @@ impl WriteEngine {
     fn collect_dense_attribute_collections(
         &self,
         data: &[u8],
-        referenced: &mut impl HeapReferenceSink,
+        referenced: &mut BTreeSet<u64>,
     ) -> Result<bool, FormatError> {
         let info = AttributeInfoMessage::decode_prefix(data, self.widths().offsets)?.into_value();
         let Some(heap) = info.fractal_heap_address() else {
@@ -457,7 +404,7 @@ impl WriteEngine {
     fn collect_attribute_collections(
         &self,
         body: BorrowedBody<'_>,
-        referenced: &mut impl HeapReferenceSink,
+        referenced: &mut BTreeSet<u64>,
     ) -> Result<bool, FormatError> {
         let attribute = match hdf5_pure_metadata::__private::attribute::decode_attribute(
             body,
@@ -488,7 +435,7 @@ impl WriteEngine {
             element_size,
             vlen_slots,
         }: &ReferenceSlots,
-        referenced: &mut impl HeapReferenceSink,
+        referenced: &mut BTreeSet<u64>,
     ) -> Result<(), FormatError> {
         let element_size = NonZeroU64::from(*element_size);
         let stride = element_size.get().to_usize()?;
@@ -513,7 +460,7 @@ impl WriteEngine {
                 if let Some(id) =
                     GlobalHeapReference::resolve(parsed, self.context.address_map())?.id()
                 {
-                    referenced.record(id);
+                    referenced.insert(id.collection.get());
                 }
             }
         }
@@ -578,16 +525,6 @@ impl From<HeapReferenceError> for Error {
             HeapReferenceError::Format(error) => error.into(),
             HeapReferenceError::MissingMessage(message) => Self::MissingMessage(message),
         }
-    }
-}
-
-pub(in crate::edit) trait HeapReferenceSink {
-    fn record(&mut self, id: GlobalHeapId);
-}
-
-impl HeapReferenceSink for BTreeSet<u64> {
-    fn record(&mut self, id: GlobalHeapId) {
-        self.insert(id.collection.get());
     }
 }
 

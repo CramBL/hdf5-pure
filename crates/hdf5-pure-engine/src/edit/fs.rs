@@ -17,8 +17,6 @@ use std::sync::atomic::AtomicU64;
 use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 use hdf5_pure_core::SuperblockStatusFlags;
 use hdf5_pure_core::SuperblockVersion;
-#[cfg(test)]
-use hdf5_pure_metadata::__private::superblock;
 
 use super::OpeningBuffering;
 use super::OpeningSession;
@@ -35,14 +33,8 @@ use crate::image::CountingImage;
 use crate::image::LoggedStore;
 #[cfg(test)]
 use crate::image::TornWriteImage;
-#[cfg(test)]
-use crate::image::WriteBuffering;
 use crate::image::{BufferedStorage, EditImage, FileBackend};
-#[cfg(test)]
-use crate::page_publication_failure::{PagePublicationFailure, PublicationFailureImage};
 use crate::source::MetadataCacheConfig;
-#[cfg(test)]
-use crate::source::SourceReader;
 
 impl WriteEngine {
     /// Opens an existing HDF5 file for in-place editing under an explicit
@@ -97,44 +89,6 @@ impl WriteEngine {
                 ))
             },
         )
-    }
-
-    /// Opens a handle-backed PAGE session configured to inject one publication error.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] unless the file uses nonpersistent PAGE allocation.
-    /// Returns the opening or buffering error if the session cannot be configured.
-    #[cfg(test)]
-    pub(crate) fn open_page_publication_failure(
-        path: &Path,
-        failure: PagePublicationFailure,
-        gathered: bool,
-    ) -> Result<Self, Error> {
-        let mut session = Self::open_imaged(path, FileLocking::Enabled, |handle, len| {
-            let inner = BufferedStorage::new(
-                LoggedStore::new(handle),
-                len,
-                MetadataCacheConfig::disabled(),
-            );
-            let publication_offset = superblock::read(&SourceReader::new(&inner))?.address.get();
-            Ok(Box::new(PublicationFailureImage::new(
-                inner,
-                publication_offset,
-                failure,
-            )))
-        })?;
-        if session.fresh_page_boundary.is_none() {
-            return Err(Error::EditUnsupported(
-                "publication failure crosschecks require non-persistent PAGE allocation",
-            ));
-        }
-        if !gathered {
-            session
-                .image
-                .set_write_buffering(WriteBuffering::Unbuffered)?;
-        }
-        Ok(session)
     }
 
     /// Opens a locked session behind a [`TornWriteImage`] that fails writes overlapping `fails`.

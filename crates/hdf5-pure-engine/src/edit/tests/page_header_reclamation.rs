@@ -16,7 +16,6 @@ use test_util_hdf5::userblock;
 
 use crate::FileLocking;
 use crate::edit::WriteEngine;
-use crate::edit::retirement::RootRetirement;
 use crate::error::FormatError;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
@@ -74,14 +73,11 @@ fn header_classification_uses_stored_alignment_and_preserves_physical_extents(
         .unwrap();
     assert_eq!(spans, [(range(physical, length), expected)]);
     assert_eq!(
-        RootRetirement::new(PhysicalAddress::new(physical), Vec::new())
-            .into_pending_frees(spans, physical + length)
-            .batch
-            .into_stored(engine.context.address_map())
+        engine
+            .context
+            .address_map()
+            .to_stored(spans[0].0.start())
             .unwrap()
-            .entries()[0]
-            .0
-            .start()
             .get(),
         stored
     );

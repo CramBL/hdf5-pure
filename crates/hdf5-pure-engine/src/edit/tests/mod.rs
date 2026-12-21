@@ -9,8 +9,6 @@ mod dataset;
 #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod fixed_array_append;
 #[cfg(feature = "std")]
-mod global_heap_liveness;
-#[cfg(feature = "std")]
 mod group_links;
 #[cfg(feature = "std")]
 mod object;

@@ -101,8 +101,9 @@
 //! Open an existing file for reading **and** writing with [`File::open_rw`] and
 //! reach every object by name through owned [`Dataset`] and [`Group`] handles
 //! that add, delete, copy, or overwrite objects without rewriting the file from
-//! scratch. New data and rebuilt object headers are allocated according to the
-//! file-space strategy and the superblock is repointed last. It edits files
+//! scratch. New data, new objects, continuation chunks, and relocated undersized
+//! headers are allocated according to the file-space strategy, while anchor-sized
+//! object headers update at their existing addresses. It edits files
 //! written by this crate, the reference HDF5 C library, and h5py across all of
 //! their on-disk formats. [`File::open_rw`] selects bounded positioned I/O by default for every
 //! file supported for editing, including files with a pre-v2 superblock, a userblock, or
@@ -402,14 +403,10 @@
 //! drops the barriers, leaving durability to `File::sync`). Every other edit is staged and applied
 //! by one [`File::commit`]: the editor appends new data, new object headers, and metadata blocks
 //! at the end of the file (or places them into space freed by earlier commits). On version 1 and
-//! version 2 object headers without copies (excluding creations, deletions, and undersized
-//! relocations under non-persistent [`FileSpaceStrategy::Page`] allocation), the editor updates
-//! anchor-sized headers at their existing addresses without rebuilding ancestor groups, converts
-//! symbol-table groups on link changes behind their existing headers when single-linked, and
-//! relocates only undersized single-link headers along with their parent links. For commits with
-//! copies, or creations, deletions, or undersized headers under non-persistent
-//! [`FileSpaceStrategy::Page`] allocation, the editor falls back to appending rewritten headers
-//! along the edited path and repointing the superblock at the new root **last**.
+//! version 2 object headers, the editor updates anchor-sized headers at their existing addresses
+//! without rebuilding ancestor groups, converts symbol-table groups on link changes behind their
+//! existing headers when single-linked, and relocates only undersized single-link headers along
+//! with their parent links (updating the superblock when the root itself is relocated).
 //! For a same-length contiguous overwrite, it writes into the existing data allocation in place.
 //! Space freed by deletions, overwrites, and relocations goes to a session free list for reuse. A
 //! freed run reaching the end of the file is truncated, and on a file that persists its free space
@@ -418,14 +415,11 @@
 //!
 //! **The editor never re-serializes the whole file on commit.** The cost of a commit scales with
 //! the edit, not with the file size: a staged append re-encodes at most the trailing partial chunk
-//! and copies kept chunk records into the rebuilt index by metadata alone, and a fixed-header
-//! commit leaves untouched siblings and ancestors unread. A failure before live publication or
-//! in-place mutation begins rolls back allocator state and truncates file growth, leaving the
-//! existing object tree in place. On a relocating commit, structural changes become visible at the
-//! superblock repoint (and a same-length contiguous overwrite restores prior bytes from an undo
-//! journal on pre-publication failure). On a fixed-header commit, a failure after live
-//! publication or in-place mutation begins returns [`Error::CommitInterrupted`] and marks the
-//! session uncertain until close and reopen.
+//! and copies kept chunk records into the rebuilt index by metadata alone, and a commit leaves
+//! untouched siblings and ancestors unread. A failure before live publication or in-place
+//! mutation begins rolls back allocator state and truncates file growth, leaving the existing
+//! object tree in place. A failure after live publication or in-place mutation begins returns
+//! [`Error::CommitInterrupted`] and marks the session uncertain until close and reopen.
 //!
 //! Reads use positioned I/O through bounded caches (the read-write sibling of [`File::open`]),
 //! `Dataset::append` reads and patches only the metadata windows it touches with the same

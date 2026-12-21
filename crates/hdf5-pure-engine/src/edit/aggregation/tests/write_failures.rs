@@ -111,25 +111,19 @@ fn failed_publish_keeps_consumed_aggregate_space(
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("/values"), dataset)
         .unwrap();
-    engine
-        .copy(
-            &ObjectPathBuf::parse("/keep"),
-            &ObjectPathBuf::parse("/legacy_copy"),
-        )
-        .unwrap();
     let error = engine.commit().unwrap_err();
-    let Error::Io(error) = error else {
-        panic!("expected device write failure, got {error:?}");
+    let Error::CommitInterrupted { source } = error else {
+        panic!("expected CommitInterrupted after superblock write failure, got {error:?}");
+    };
+    let Error::Io(error) = *source else {
+        panic!("expected device write failure, got {source:?}");
     };
     assert_eq!(error.kind(), ErrorKind::Other);
     assert!(engine.publication.attempted());
     assert_ne!(engine.aggregation, original);
     drop(engine);
     let file = File::open(&path).unwrap();
-    assert_eq!(
-        file.dataset("values").unwrap().read::<i32>().unwrap(),
-        [13; 16]
-    );
+    assert_eq!(file.root().datasets().unwrap(), vec!["keep"]);
 }
 
 #[rstest]
@@ -163,20 +157,18 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
+    let initial_eof = engine.context.superblock().eof_address();
     let mut dataset = DatasetBuilder::new("");
     dataset.with_data::<i32>(&[37; 16]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("/values"), dataset)
         .unwrap();
-    engine
-        .copy(
-            &ObjectPathBuf::parse("/keep"),
-            &ObjectPathBuf::parse("/legacy_copy"),
-        )
-        .unwrap();
     let error = engine.commit().unwrap_err();
-    let Error::Io(error) = error else {
-        panic!("expected transient publication failure, got {error:?}");
+    let Error::CommitInterrupted { source } = error else {
+        panic!("expected CommitInterrupted after superblock write failure, got {error:?}");
+    };
+    let Error::Io(error) = *source else {
+        panic!("expected transient publication failure, got {source:?}");
     };
     assert_eq!(error.kind(), ErrorKind::Other);
     assert!(engine.publication.attempted());
@@ -187,18 +179,12 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
             .unwrap(),
     )
     .unwrap();
-    let expected = if applied {
-        vec!["keep", "legacy_copy", "values"]
-    } else {
-        vec!["keep"]
-    };
-    assert_eq!(published.root().datasets().unwrap(), expected);
     if applied {
-        assert_eq!(
-            published.dataset("values").unwrap().read::<i32>().unwrap(),
-            [37; 16]
-        );
+        assert!(published.superblock().eof_address() > initial_eof);
+    } else {
+        assert_eq!(published.superblock().eof_address(), initial_eof);
     }
+    assert_eq!(published.root().datasets().unwrap(), vec!["keep"]);
     assert!(!engine.aggregation.unwrap().publication_confirmed);
     let physical_size = engine.image.len();
     let issued = engine.disk_bytes().unwrap();
@@ -219,14 +205,8 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     let after_cleanup = engine.image.len();
     drop(engine);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().datasets().unwrap(), expected);
+    assert_eq!(file.root().datasets().unwrap(), vec!["keep"]);
     assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [41]);
-    if applied {
-        assert_eq!(
-            file.dataset("values").unwrap().read::<i32>().unwrap(),
-            [37; 16]
-        );
-    }
     assert_eq!(after_cleanup, physical_size);
 }
 
