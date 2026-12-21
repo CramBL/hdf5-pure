@@ -26,4 +26,4 @@ pub use self::inspect::libhdf5_free_sections;
 pub use self::inspect::{
     assert_eof_matches_physical_size, contiguous_extent, raw_extents, serialized_manager_padding,
 };
-pub use self::settings::build_settings;
+pub use self::settings::{FileSpaceConfiguration, build_settings};
