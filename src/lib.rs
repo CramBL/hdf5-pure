@@ -401,15 +401,15 @@
 //! is durable and crash-atomic before the call returns (`SyncPolicy::OnClose` keeps the order and
 //! drops the barriers, leaving durability to `File::sync`). Every other edit is staged and applied
 //! by one [`File::commit`]: the editor appends new data, new object headers, and metadata blocks
-//! at the end of the file (or places them into space freed by earlier commits). On version 2 object
-//! headers without copies (excluding creations, deletions, and undersized relocations under
-//! non-persistent [`FileSpaceStrategy::Page`] allocation, and version 2 symbol-table groups), the
-//! editor updates anchor-sized headers at their existing addresses without rebuilding ancestor
-//! groups, and relocates only undersized single-link headers along with their parent links. For
-//! commits with copies, version 1 headers, version 2 symbol-table groups, or creations, deletions, or
-//! undersized headers under non-persistent [`FileSpaceStrategy::Page`] allocation, the editor
-//! falls back to appending rewritten headers along the edited path and repointing the superblock
-//! at the new root **last**.
+//! at the end of the file (or places them into space freed by earlier commits). On version 1 and
+//! version 2 object headers without copies (excluding creations, deletions, and undersized
+//! relocations under non-persistent [`FileSpaceStrategy::Page`] allocation), the editor updates
+//! anchor-sized headers at their existing addresses without rebuilding ancestor groups, converts
+//! symbol-table groups on link changes behind their existing headers when single-linked, and
+//! relocates only undersized single-link headers along with their parent links. For commits with
+//! copies, or creations, deletions, or undersized headers under non-persistent
+//! [`FileSpaceStrategy::Page`] allocation, the editor falls back to appending rewritten headers
+//! along the edited path and repointing the superblock at the new root **last**.
 //! For a same-length contiguous overwrite, it writes into the existing data allocation in place.
 //! Space freed by deletions, overwrites, and relocations goes to a session free list for reuse. A
 //! freed run reaching the end of the file is truncated, and on a file that persists its free space

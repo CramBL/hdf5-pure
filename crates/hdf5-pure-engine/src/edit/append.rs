@@ -640,9 +640,8 @@ impl WriteEngine {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::AppendInPlaceUnsupported`] for a userblock, an older superblock,
-    /// non-persistent PAGE storage, conflicting staged edits, or an unsupported dataset. Returns
-    /// metadata read and parse errors.
+    /// Returns [`Error::AppendInPlaceUnsupported`] for a userblock, non-persistent PAGE storage,
+    /// conflicting staged edits, or an unsupported dataset. Returns metadata read and parse errors.
     pub(super) fn append_prepare(&mut self, target: AppendTarget<'_>) -> Result<ObjectId, Error> {
         if !self.context.superblock().base_address().is_zero() {
             return Err(Error::AppendInPlaceUnsupported(

@@ -421,12 +421,11 @@ impl WriteEngine {
         });
         let end = self.context.address_map().to_physical(aggregation.eoa)?;
         if end.get() < self.image.len() {
-            let root = self
-                .context
-                .address_map()
-                .to_physical(self.context.superblock().root_group_address())?;
             self.publication = PublicationState::Ready;
-            let result = self.publish_nonpersisting(root, Some(end));
+            let result = self
+                .barrier()
+                .and_then(|()| self.publish_eof_only(end))
+                .and_then(|()| self.truncate_published(end));
             if result.is_ok() || self.publication.attempted() {
                 aggregation.publication_confirmed = result.is_ok();
                 self.aggregation = Some(aggregation);

@@ -52,11 +52,15 @@
 //! updates the inline data-layout message, and an unallocated or mismatched-length contiguous
 //! overwrite allocates new storage and updates the data-layout message.
 //!
-//! When a commit stages only attribute edits and dataset overwrites over anchor-sized version 2
-//! object headers, each header updates at its existing address, supporting targets with multiple
-//! hard links. Version 1 headers, undersized version 2 headers, and commits combining those
-//! edits with creations, deletions, appends, or copies relocate edited headers and rebuild
-//! ancestors up to the root, which rejects non-root targets with multiple hard links.
+//! When a commit stages edits without copies over version 1 or version 2 object headers
+//! (excluding creations, deletions, and undersized relocations under non-persistent
+//! [`FileSpaceStrategy::Page`]), each anchor-sized header updates at its existing address,
+//! supporting targets with multiple hard links. Link edits on a symbol-table group require a
+//! single hard link and convert its storage behind its header. Undersized single-link headers
+//! relocate only themselves and repoint their parent links. Commits with copies, or creations,
+//! deletions, or undersized headers under non-persistent `Page` allocation, relocate edited
+//! headers and rebuild ancestors up to the root, which rejects non-root targets with multiple hard
+//! links.
 //!
 //! # Scope
 //!
@@ -85,17 +89,21 @@
 //!   free-space reuse. The engine counts a paged file's pages from the base address, so page 0
 //!   holds the superblock. A cross-file copy requires a source without a userblock (see
 //!   [`copy_from`](crate::File::copy_from)).
-//!   Any superblock version (0–3) is accepted: a version 0/1
-//!   (symbol-table) file is edited by converting each group on the edited path
-//!   to the latest format and repointing the superblock's root symbol-table
-//!   entry.
+//!   Any superblock version (0–3) is accepted. On the fixed-header path, a symbol-table group
+//!   keeps its symbol-table storage across attribute-only edits and converts to compact or dense
+//!   link storage behind its header when its links change (requiring a single hard link), clearing
+//!   any cached parent entry metadata and reclaiming the old symbol-table storage. On the
+//!   relocating fallback path, a symbol-table group on the edited path is
+//!   converted to a version 2 header and the superblock's root symbol-table entry is repointed.
 //! - A group on an edited path may store links compactly or densely in an unfiltered
 //!   managed fractal heap. Dense links are limited to 4096-byte encoded messages and seven-byte
 //!   heap IDs. Link names must be valid UTF-8. The editor selects compact or dense storage from the
 //!   final link count and the group's phase-change thresholds. It preserves link targets and name
-//!   encodings across transitions. Continuation chunks are collapsed when a header is rewritten.
-//!   A version 1 group is converted to a version 2 header with its links and attributes. Other
-//!   group messages are omitted, and attributes the conversion cannot reproduce are rejected.
+//!   encodings across transitions. Continuation chunks are collapsed when the relocating path
+//!   rewrites a header, while fixed-header edits preserve the header version and update or add
+//!   continuations behind an anchor. On the relocating path, a version 1 group is converted to a
+//!   version 2 header with its links and attributes, other group messages are omitted, and
+//!   attributes the conversion cannot reproduce are rejected.
 //! - An object that tracks **attribute creation order** is edited like any other: its 6-byte
 //!   message records are walked and re-emitted, a new attribute takes the
 //!   object's next creation index, an overwrite keeps the one it had, and a
@@ -137,8 +145,8 @@
 //!   After a count decrease below the stored minimum, the editor returns dense attributes to
 //!   compact storage if every remaining message fits. An omitted minimum defaults to six.
 //!   The editor retains dense storage by count when the minimum is zero
-//!   ([`attributes::plan_attr_ops`]). A dataset attribute edit relocates the dataset header and
-//!   so requires a single hard link.
+//!   ([`attributes::plan_attr_ops`]). Dataset attribute edits update anchor-sized headers in place
+//!   with multiple hard links supported, and relocate only undersized single-link headers.
 //! - A new group's parent must already exist or be created in the same session
 //!   (each level created explicitly); intermediate groups are not auto-created.
 //! - Rows can be appended to an existing chunked, unlimited, Extensible-Array

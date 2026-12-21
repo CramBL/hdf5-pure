@@ -1272,7 +1272,7 @@ fn non_symbol_table_v1_group_supports_creations_replacements_and_deletions_on_fi
 }
 
 #[test]
-fn symbol_table_v1_group_routes_attribute_edits_fixed_and_link_mutations_or_deletions_to_legacy() {
+fn symbol_table_v1_group_routes_attribute_edits_link_mutations_and_deletions_fixed() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v1_symbol_table_routing.h5");
     let mut image = Image::new();
@@ -1365,9 +1365,25 @@ fn symbol_table_v1_group_routes_attribute_edits_fixed_and_link_mutations_or_dele
         .unwrap();
     assert!(matches!(
         engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FallbackToLegacy
+        FixedEditRouting::FixedHeader(_)
     ));
+    engine.commit().unwrap();
     drop(engine);
+
+    assert_eq!(
+        support::group_header_address(&path, "legacy_group").get(),
+        sym_group_addr
+    );
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .dataset("legacy_group/child")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        [1]
+    );
+    reopened.close().unwrap();
 
     let mut engine = support::open_engine(
         &path,
@@ -1380,9 +1396,17 @@ fn symbol_table_v1_group_routes_attribute_edits_fixed_and_link_mutations_or_dele
         .unwrap();
     assert!(matches!(
         engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FallbackToLegacy
+        FixedEditRouting::FixedHeader(_)
     ));
+    engine.commit().unwrap();
     drop(engine);
+
+    let reopened = File::open(&path).unwrap();
+    assert!(matches!(
+        reopened.group("legacy_group"),
+        Err(Error::Format(FormatError::PathNotFound(_)))
+    ));
+    reopened.close().unwrap();
 
     let mut leaf_image = Image::new();
     let sb_len = v0_superblock::Superblock::new(Widths::EIGHT).build().len();

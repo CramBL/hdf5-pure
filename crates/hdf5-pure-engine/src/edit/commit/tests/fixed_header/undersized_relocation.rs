@@ -421,17 +421,18 @@ fn cascading_undersized_child_parent_and_root_all_relocate_in_one_commit() {
 }
 
 #[test]
-fn undersized_v2_child_under_v1_symbol_table_parent_falls_back_to_legacy() {
+fn undersized_v2_child_under_v1_symbol_table_parent_relocates_child_and_converts_parent() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v1_parent_undersized_child.h5");
+    let widths = Widths::new(4, 8);
     let mut image = Image::new();
-    let placeholder_sb = v0_superblock::Superblock::new(Widths::EIGHT).build();
+    let placeholder_sb = v0_superblock::Superblock::new(widths).build();
     image.append(&vec![0u8; placeholder_sb.len()]);
 
     let child_bytes = v2_header::Header::new()
-        .message(group_info_message())
+        .message(compact_link_info_message(LinkInfoWidth::Four))
         .build();
-    assert!(child_bytes.len() < 31);
+    assert!(child_bytes.len() < 27);
     let child_addr = image.append(&child_bytes) as u64;
 
     let mut heap_segment = LocalHeapSegment::of_names(0, &["", "child"]);
@@ -439,13 +440,13 @@ fn undersized_v2_child_under_v1_symbol_table_parent_falls_back_to_legacy() {
         .bytes
         .resize(heap_segment.bytes.len().next_multiple_of(8), 0);
     heap_segment.at = image.append_aligned(&heap_segment.bytes, 8) as u64;
-    let heap_addr = image.append_aligned(&heap_segment.header(Widths::EIGHT), 8) as u64;
+    let heap_addr = image.append_aligned(&heap_segment.header(widths), 8) as u64;
     let snod = symbol_table::node(
         &[symbol_table::Entry::new(
             heap_segment.offset_of(1),
             child_addr,
         )],
-        Widths::EIGHT,
+        widths,
     );
     let snod_addr = image.append_aligned(&snod, 8) as u64;
     let tree = btree_v1::node_with_group_keys(
@@ -453,21 +454,23 @@ fn undersized_v2_child_under_v1_symbol_table_parent_falls_back_to_legacy() {
         0,
         &[0, heap_segment.offset_of(1)],
         &[snod_addr],
-        Widths::EIGHT,
+        widths,
     );
     let btree_addr = image.append_aligned(&tree, 8) as u64;
-    let mut sym_body = Vec::with_capacity(16);
-    sym_body.extend_from_slice(&btree_addr.to_le_bytes());
-    sym_body.extend_from_slice(&heap_addr.to_le_bytes());
+    let mut sym_body = Vec::with_capacity(8);
+    sym_body.extend_from_slice(&(btree_addr as u32).to_le_bytes());
+    sym_body.extend_from_slice(&(heap_addr as u32).to_le_bytes());
 
     let root_v1 = v1_header::Header::new()
         .reference_count(1)
         .message(Message::new(RecordType::SYMBOL_TABLE, &sym_body))
+        .message(Message::new(RecordType::NIL, &[]))
         .build();
+    assert_eq!(root_v1.len(), 40);
     let root_addr = image.append_aligned(&root_v1, 8) as u64;
 
     let eof = image.as_bytes().len() as u64;
-    let sb = v0_superblock::Superblock::new(Widths::EIGHT)
+    let sb = v0_superblock::Superblock::new(widths)
         .root_group(0, root_addr)
         .eof_address(eof)
         .build();
@@ -480,9 +483,20 @@ fn undersized_v2_child_under_v1_symbol_table_parent_falls_back_to_legacy() {
         .unwrap();
     assert!(matches!(
         engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FallbackToLegacy
+        FixedEditRouting::FixedHeader(_)
     ));
+    engine.commit().unwrap();
     drop(engine);
+
+    let f = File::open(&path).unwrap();
+    assert_eq!(f.root().header_address().unwrap(), root_addr);
+    let new_child_addr = f.group("child").unwrap().header_address().unwrap();
+    assert_ne!(new_child_addr, child_addr);
+    assert_eq!(
+        f.group("child").unwrap().attrs().unwrap()["tag"],
+        AttrValue::I32(1)
+    );
+    f.close().unwrap();
 }
 
 #[rstest]
