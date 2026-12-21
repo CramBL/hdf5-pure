@@ -1,11 +1,16 @@
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::{FormatError, RelativeAddress};
+use hdf5_pure_core::{AddressRange, FormatError, RelativeAddress};
 use hdf5_pure_format::__private::{BTreeV1Node, FormatWidths, Narrow};
 
 use super::visit::{AdmittedV1Node, V1InternalNode, V1NodeLevel, V1TreeVisitState};
 use crate::view::PhysicalBytes;
+
+pub(crate) struct SymbolTableTree {
+    pub(crate) btree_spans: Vec<AddressRange<RelativeAddress>>,
+    pub(crate) snod_addresses: Vec<RelativeAddress>,
+}
 
 /// Returns the stored symbol table node addresses in B-tree traversal order.
 ///
@@ -40,6 +45,7 @@ pub(crate) fn collect_symbol_table_nodes(
         },
         widths,
         btree_address,
+        None,
     )
 }
 
@@ -66,18 +72,74 @@ pub(crate) fn collect_symbol_table_nodes_from_source(
         |address| BTreeV1Node::parse_from_source(source, address, widths),
         widths,
         btree_address,
+        None,
     )
+}
+
+pub(crate) fn collect_symbol_table_tree(
+    physical: PhysicalBytes<'_>,
+    btree_address: RelativeAddress,
+    widths: FormatWidths,
+) -> Result<SymbolTableTree, FormatError> {
+    let mut btree_spans = Vec::new();
+    let snod_addresses = collect_group_nodes(
+        |address| {
+            BTreeV1Node::parse_at(
+                physical.bytes(),
+                physical
+                    .address_map()
+                    .to_physical(address)?
+                    .get()
+                    .to_usize()?,
+                widths,
+            )
+        },
+        widths,
+        btree_address,
+        Some(&mut btree_spans),
+    )?;
+    Ok(SymbolTableTree {
+        btree_spans,
+        snod_addresses,
+    })
+}
+
+pub(crate) fn collect_symbol_table_tree_from_source(
+    source: &(impl ReadAt<RelativeAddress> + ?Sized),
+    btree_address: RelativeAddress,
+    widths: FormatWidths,
+) -> Result<SymbolTableTree, FormatError> {
+    let mut btree_spans = Vec::new();
+    let snod_addresses = collect_group_nodes(
+        |address| BTreeV1Node::parse_from_source(source, address, widths),
+        widths,
+        btree_address,
+        Some(&mut btree_spans),
+    )?;
+    Ok(SymbolTableTree {
+        btree_spans,
+        snod_addresses,
+    })
 }
 
 fn collect_group_nodes(
     mut read: impl FnMut(RelativeAddress) -> Result<BTreeV1Node, FormatError>,
     widths: FormatWidths,
     root: RelativeAddress,
+    mut btree_spans: Option<&mut Vec<AddressRange<RelativeAddress>>>,
 ) -> Result<Vec<RelativeAddress>, FormatError> {
     let mut visits = V1TreeVisitState::new(root, widths.offsets);
     let mut result = Vec::new();
     while let Some(admitted) = visits.next()? {
-        let node = GroupNode::parse(read(admitted.address())?, admitted)?;
+        let address = admitted.address();
+        let raw = read(address)?;
+        if let Some(spans) = &mut btree_spans {
+            spans.push(AddressRange::new(
+                address,
+                raw.stored_len(widths)?.to_u64(),
+            )?);
+        }
+        let node = GroupNode::parse(raw, admitted)?;
         match node {
             GroupNode::Internal { level, children } => {
                 visits.push_children(level, children.into_iter().map(Ok))?;
