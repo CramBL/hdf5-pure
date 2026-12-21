@@ -221,6 +221,11 @@ package(hdf5-pure-crosscheck) & (
 '''
 test-group = "compat"
 
+# Allow 4 minutes for the free-space endurance churn test's 1,024 fsync commits.
+[[profile.extended.overrides]]
+filter = 'package(hdf5-pure) & test(/^edit_free_space_endurance::extended_small_file_churn_plateaus_only_with_persistent_free_space::/)'
+slow-timeout = { period = "60s", terminate-after = 4 }
+
 # Allow 4 minutes for the endurance checkpoint oracle's 1,024 fsync commits.
 [[profile.extended-interop.overrides]]
 filter = 'package(hdf5-pure-crosscheck) & test(/^file_space_oracle::extended_endurance_checkpoints_match_libhdf5::/)'
