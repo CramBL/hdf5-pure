@@ -104,10 +104,7 @@ impl ProtectedCounts {
                 .range()
                 .overlaps(pair[1].allocation.range())
             {
-                return Err(CountProtectionError::Overlap {
-                    first: pair[0].allocation.range(),
-                    second: pair[1].allocation.range(),
-                });
+                return Err(CountProtectionError::Overlap);
             }
         }
         if updates.is_empty() {
@@ -120,31 +117,6 @@ impl ProtectedCounts {
             source: Some(source),
             updates,
         })
-    }
-
-    pub(in crate::edit) fn check_association(
-        &self,
-        engine: &WriteEngine,
-        source: Option<&ReconstructionSource>,
-    ) -> Result<(), CountProtectionError> {
-        let Some(origin) = &self.source else {
-            return Ok(());
-        };
-        origin.reconstructions(engine, [])?;
-        if let Some(source) = source {
-            if origin.root != source.object() {
-                return Err(CountProtectionError::Root {
-                    expected: origin.root,
-                    actual: source.object(),
-                });
-            }
-            if !Arc::ptr_eq(&origin.identity, &source.identity) {
-                return Err(CountProtectionError::Phase {
-                    object: source.object(),
-                });
-            }
-        }
-        Ok(())
     }
 
     /// Borrows positive count changes in complete-allocation address order.
@@ -184,11 +156,8 @@ impl ProtectedCounts {
             .flat_map(|space| space.unused())
         {
             let spare = resolve(extent).map_err(CountProtectionError::Source)?;
-            if let Some(update) = self.overlapping(spare) {
-                return Err(CountProtectionError::Aggregate {
-                    allocation: update.allocation.range(),
-                    spare,
-                });
+            if self.overlapping(spare).is_some() {
+                return Err(CountProtectionError::Aggregate);
             }
         }
         Ok(())
@@ -209,11 +178,8 @@ impl ProtectedCounts {
         }
         for entry in retained {
             let retained = entry.map_err(CountProtectionError::Source)?;
-            if let Some(update) = self.overlapping(retained) {
-                return Err(CountProtectionError::Retained {
-                    allocation: update.allocation.range(),
-                    retained,
-                });
+            if self.overlapping(retained).is_some() {
+                return Err(CountProtectionError::Retained);
             }
         }
         Ok(())
@@ -257,10 +223,7 @@ impl ProtectedCounts {
                     continue;
                 }
                 if range.overlaps(allocation) {
-                    return Err(CountProtectionError::Reusable {
-                        allocation,
-                        reusable: range,
-                    });
+                    return Err(CountProtectionError::Reusable);
                 }
                 break;
             }
@@ -342,10 +305,7 @@ impl CountSource {
         )
         .map_err(CountProtectionError::Source)?;
         if actual != *root {
-            return Err(CountProtectionError::Root {
-                expected: *root,
-                actual,
-            });
+            return Err(CountProtectionError::Root);
         }
         engine
             .context
@@ -356,10 +316,10 @@ impl CountSource {
         for origin in reconstructed {
             let object = origin.object();
             if !Arc::ptr_eq(identity, &origin.identity) {
-                return Err(CountProtectionError::Phase { object });
+                return Err(CountProtectionError::Phase);
             }
             if !replaced.insert(object) {
-                return Err(CountProtectionError::Repeated { object });
+                return Err(CountProtectionError::Repeated);
             }
         }
         Ok(replaced)
@@ -370,54 +330,23 @@ impl CountSource {
 #[derive(Debug)]
 pub(in crate::edit) enum CountProtectionError {
     /// Aggregate spare intersecting a complete original allocation.
-    Aggregate {
-        /// The complete original header allocation.
-        allocation: FileRange,
-        /// The allocator's unconsumed aggregate range.
-        spare: FileRange,
-    },
+    Aggregate,
     /// Missing complete allocation geometry for an original count field.
     Allocation,
     /// Intersecting complete allocations associated with distinct source objects.
-    Overlap {
-        /// The first complete original allocation.
-        first: FileRange,
-        /// The second complete original allocation.
-        second: FileRange,
-    },
+    Overlap,
     /// A reconstruction identity from a different source phase.
-    Phase {
-        /// The physical identity of the reconstructed object.
-        object: ObjectId,
-    },
+    Phase,
     /// Unavailable allocation publication.
     Publication(Error),
     /// A repeated reconstruction identity.
-    Repeated {
-        /// The physical identity supplied more than once.
-        object: ObjectId,
-    },
+    Repeated,
     /// An exact retained PAGE claim intersecting a complete original allocation.
-    Retained {
-        /// The complete original header allocation.
-        allocation: FileRange,
-        /// The exact recorded retained PAGE range.
-        retained: FileRange,
-    },
+    Retained,
     /// A reusable range intersecting a complete original allocation.
-    Reusable {
-        /// The complete original header allocation.
-        allocation: FileRange,
-        /// The intersecting reusable range.
-        reusable: FileRange,
-    },
+    Reusable,
     /// A physical superblock root different from the original topology root.
-    Root {
-        /// The original topology root.
-        expected: ObjectId,
-        /// The root resolved from the engine's superblock context.
-        actual: ObjectId,
-    },
+    Root,
     /// An engine from a different allocation session.
     Session,
     /// An error resolving a root or allocator range into physical coordinates.

@@ -22,7 +22,6 @@ use hdf5_pure_space::__private::FreeClass;
 
 use crate::dataset_request::ValueOverwrite;
 use crate::edit::analysis::AnalysisPhase;
-use crate::edit::analysis::CollectionCandidates;
 use crate::edit::analysis::PlannedDeletion;
 use crate::edit::analysis::ReconstructionSource;
 use crate::edit::attributes::{self, AttrOp, EditedAttrs};
@@ -48,8 +47,6 @@ pub(super) use counts::PreparedTreeCounts;
 use counts::{CountedPreparation, TreeCountInputs};
 
 mod counts;
-
-pub(super) mod inventory;
 
 /// A commit plan paired with owned application inputs from the same staged set.
 ///
@@ -116,8 +113,6 @@ struct DatasetEdits {
     inplace_writes: Vec<InPlaceWrite>,
     moving_writes: Vec<DatasetRelocation>,
     write_targets: Vec<ObjectPathBuf>,
-    /// Collection candidates from original dataset attributes.
-    collections: CollectionCandidates,
 }
 
 /// Associates a relocating dataset edit with its parent group.
@@ -162,8 +157,6 @@ pub(super) struct PreparedTree {
     pub(super) inplace_writes: Vec<InPlaceWrite>,
     /// Absolute spans whose ownership was established while planning deletions.
     pub(super) deleted_free: Vec<(FileRange, FreeClass)>,
-    /// Attribute and deletion candidates awaiting reference analysis from the replacement root.
-    pub(super) collection_candidates: CollectionCandidates,
     /// Prepared element-reference patches, indexed by the containing dataset's path.
     pub(super) references: BTreeMap<ObjectPathBuf, Vec<PreparedReference>>,
 }
@@ -264,11 +257,6 @@ pub(super) enum ReplacedHeader {
 }
 
 impl ReplacedHeader {
-    /// Returns the identity of the superseded group.
-    pub(super) fn object(&self) -> ObjectId {
-        self.source().object()
-    }
-
     /// Borrows the source-phase association and physical identity of the superseded header.
     pub(super) fn source(&self) -> &ReconstructionSource {
         match self {
@@ -301,7 +289,6 @@ pub(super) enum ChildLink {
 /// Stores screened reference targets and storage affected by deletions.
 struct TreeReferences {
     deleted_free: Vec<(FileRange, FreeClass)>,
-    deleted_collections: CollectionCandidates,
     references: BTreeMap<ObjectPathBuf, Vec<PreparedReference>>,
     invalidates_reference_proof: bool,
 }
@@ -346,18 +333,19 @@ impl WriteEngine {
         Ok(())
     }
 
-    /// Prepares edits and collects original storage evidence when heap parents are known.
-    ///
-    /// Copy and deletion plans project local counts and check original retirement constraints.
-    /// In-place-only edits skip tree preparation.
-    ///
-    /// # Errors
-    ///
-    /// Returns planning, source-read, and [`CountedPreparation::prepare`] errors.
-    fn plan_commit(
-        &mut self,
-        staged: &StagedEdits,
-    ) -> Result<(CommitPlan, Option<inventory::OriginalPreparation>), Error> {
+    pub(super) fn prepare_commit(&mut self, staged: StagedEdits) -> Result<PreparedCommit, Error> {
+        let mut plan = self.plan_commit(&staged)?;
+        let (staged, writes) = staged.into_apply();
+        let mut overwrites = OverwritePayloads { writes };
+        plan.release_chunk_inputs(&mut overwrites);
+        Ok(PreparedCommit {
+            plan,
+            staged,
+            overwrites,
+        })
+    }
+
+    fn plan_commit(&mut self, staged: &StagedEdits) -> Result<CommitPlan, Error> {
         let counted = !staged.deletes().is_empty() || !staged.copies().is_empty();
         self.check_libver_admits(staged.datasets().iter().map(|(_, dataset)| dataset))?;
         self.preflight_narrow_references()?;
@@ -366,7 +354,6 @@ impl WriteEngine {
             inplace_writes: Vec::new(),
             moving_writes: Vec::new(),
             write_targets: Vec::new(),
-            collections: CollectionCandidates::default(),
         };
         self.prepare_value_writes(staged, &mut edits, &mut analysis)?;
         self.prepare_appends(staged, &mut edits, &mut analysis)?;
@@ -375,12 +362,10 @@ impl WriteEngine {
             inplace_writes,
             moving_writes,
             write_targets,
-            mut collections,
         } = edits;
         if moving_writes.is_empty() && staged.scope() == StagedScope::Datasets {
-            return Ok((CommitPlan::InPlace(inplace_writes), None));
+            return Ok(CommitPlan::InPlace(inplace_writes));
         }
-        collections.extend(analysis.overwrite_collections(staged)?)?;
         let mut moved_headers = moving_writes
             .iter()
             .map(|relocation| relocation.edit.source.object().header_address())
@@ -390,8 +375,7 @@ impl WriteEngine {
             add_targets,
             cross_copies,
         } = self.plan_dirty_groups(staged, moving_writes, &write_targets, &mut analysis)?;
-        let headers =
-            self.prepare_group_headers(staged, &mut nodes, &mut analysis, &mut collections)?;
+        let mut headers = self.prepare_group_headers(staged, &mut nodes, &mut analysis)?;
         moved_headers.extend(
             headers
                 .superseded_addrs
@@ -403,7 +387,6 @@ impl WriteEngine {
             .transpose()?;
         let TreeReferences {
             deleted_free,
-            deleted_collections,
             references,
             invalidates_reference_proof,
         } = self.prepare_tree_references(
@@ -416,50 +399,26 @@ impl WriteEngine {
             counts.as_ref(),
             &mut analysis,
         )?;
-        collections.extend(deleted_collections)?;
-        let targets = analysis
-            .removed_links(nodes.values().flat_map(|node| &node.prepared.deletes))?
-            .targets();
-        collections.extend(analysis.deleted_collections(&targets))?;
-        let capture = collections.has_known_parents();
-        let mut headers = headers;
         headers.keys.sort_by_key(|path| Reverse(path.len()));
-        let (counts, original_counts, deleted_free) = match counts {
+        let (counts, deleted_free) = match counts {
             Some(counts) => {
-                let TreeCountInputs {
-                    counts,
-                    original,
-                    retirement,
-                } = counts.into_tree(capture);
-                (Some(counts), original, retirement)
+                let TreeCountInputs { counts, retirement } = counts.into_tree();
+                (Some(counts), retirement)
             }
-            None => (None, None, deleted_free),
+            None => (None, deleted_free),
         };
-        let mut tree = PreparedTree {
+        if invalidates_reference_proof {
+            self.proved_free_of_references = false;
+        }
+        Ok(CommitPlan::Tree(PreparedTree {
             counts,
             groups: nodes,
             headers,
             cross_copies,
             inplace_writes,
             deleted_free,
-            collection_candidates: collections,
             references,
-        };
-        let inventory = capture
-            .then(|| {
-                inventory::OriginalPreparation::collect(
-                    self,
-                    &mut analysis,
-                    &mut tree,
-                    staged,
-                    original_counts,
-                )
-            })
-            .transpose()?;
-        if invalidates_reference_proof {
-            self.proved_free_of_references = false;
-        }
-        Ok((CommitPlan::Tree(tree), inventory))
+        }))
     }
     fn prepare_value_writes(
         &self,
@@ -635,9 +594,6 @@ impl WriteEngine {
                     &ops,
                     self.libver_target,
                 )?;
-                edits
-                    .collections
-                    .extend(analysis.attribute_collections(addr, attributes.predecessors)?)?;
 
                 edits.moving_writes.push(DatasetRelocation {
                     parent,
@@ -844,7 +800,6 @@ impl WriteEngine {
         staged: &StagedEdits,
         nodes: &mut BTreeMap<ObjectPathBuf, Node>,
         analysis: &mut AnalysisPhase<'_>,
-        collections: &mut CollectionCandidates,
     ) -> Result<GroupHeaders, Error> {
         let keys: Vec<ObjectPathBuf> = nodes.keys().cloned().collect();
         let mut superseded_addrs: Vec<(ObjectPathBuf, ObjectId)> = Vec::new();
@@ -903,11 +858,6 @@ impl WriteEngine {
                     ops,
                     self.libver_target,
                 )?;
-                if let Some(replaced) = &node.prepared.replaces {
-                    collections.extend(
-                        analysis.attribute_collections(replaced.object(), edits.predecessors)?,
-                    )?;
-                }
                 node.prepared.region = edits.region;
                 node.prepared.attrs = edits.attrs;
                 if edits.replaces_dense_storage {
@@ -968,23 +918,17 @@ impl WriteEngine {
         );
         self.check_group_additions(nodes, keys, children, &datasets_by_group)?;
         let delete_targets = staged.deletes();
-        let (deleted_free, deleted_collections) = match counts {
-            Some(CountedPreparation::Complete { original, .. }) => (
-                Cow::Borrowed(original.storage().allocations()),
-                analysis.deleted_collections(original.eligible_owners()),
-            ),
-            Some(CountedPreparation::Unavailable) => {
-                (Cow::Borrowed(&[][..]), CollectionCandidates::default())
+        let deleted_free = match counts {
+            Some(CountedPreparation::Complete { original, .. }) => {
+                Cow::Borrowed(original.storage().allocations())
             }
+            Some(CountedPreparation::Unavailable) => Cow::Borrowed(&[][..]),
             None => {
                 let mut deleted_free = Vec::new();
-                let deleted_targets = analysis
+                analysis
                     .removed_links(nodes.values().flat_map(|node| &node.prepared.deletes))?
                     .collect_free_spans(&mut deleted_free);
-                (
-                    Cow::Owned(deleted_free),
-                    analysis.deleted_collections(&deleted_targets),
-                )
+                Cow::Owned(deleted_free)
             }
         };
         let for_copied = InvalidatedAddresses {
@@ -1062,7 +1006,6 @@ impl WriteEngine {
                 Cow::Borrowed(_) => Vec::new(),
                 Cow::Owned(retirement) => retirement,
             },
-            deleted_collections,
             references,
             invalidates_reference_proof,
         })

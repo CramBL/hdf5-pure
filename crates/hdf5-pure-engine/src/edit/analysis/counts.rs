@@ -23,7 +23,6 @@ use hdf5_pure_metadata::__private::ImageFormat;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::ObjectIndex;
 
-use super::AnalysisPhase;
 use super::CompleteTopology;
 use super::deletions::TopologyIdentity;
 
@@ -33,49 +32,6 @@ pub(super) mod added_users;
 pub(super) mod balance;
 pub(in crate::edit) mod changes;
 pub(super) mod referenced;
-
-impl<'source> AnalysisPhase<'source> {
-    /// Returns a positive declared count consistent with this topology's reference minimum.
-    ///
-    /// Requires complete topology and an object within it. Returns `None` for missing applicable
-    /// topology, outside objects, and ambiguous or unsupported observations. Includes the
-    /// superblock reference in the root's minimum and returns [`CountEvidence::Retained`] for
-    /// the root. Preserves excess counts and the original physical field, when present.
-    /// Header-subject classification remains separate from the numeric bound.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`CountEvidenceError::Contradiction`] if the observed count is below the applicable
-    /// minimum, [`CountEvidenceError::Topology`] if a discovered non-root object
-    /// lacks a positive incoming count, or [`CountEvidenceError::Source`] for errors from
-    /// [`CountQueries::summary`].
-    pub(in crate::edit) fn count_evidence(
-        &mut self,
-        object: ObjectId,
-    ) -> Result<Option<CountEvidence<'source>>, CountEvidenceError> {
-        self.topology();
-        let Self {
-            engine,
-            identity: _,
-            topology,
-            counts,
-            ownership: _,
-            physical: _,
-            claims: _,
-            associations: _,
-            budget: _,
-            root: _,
-            links: _,
-            references: _,
-            value_references: _,
-            liveness: _,
-            allocations: _,
-            collection_envelopes: _,
-        } = self;
-        CountQueries::new(engine, counts, topology.as_ref().and_then(Option::as_ref))
-            .evidence(object)
-    }
-}
 
 /// Lazy count queries borrowing the observation cache separately from the phase topology.
 ///
@@ -107,14 +63,15 @@ impl<'cache, 'source> CountQueries<'cache, 'source> {
 
     /// Checks a source count against the original reference minimum and subject classification.
     ///
-    /// Uses the numeric and applicability requirements of [`AnalysisPhase::count_evidence`].
     /// Engine identity is checked before producing evidence. Source-content validity remains
     /// the caller's responsibility.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`AnalysisPhase::count_evidence`], or
-    /// [`CountEvidenceError::Topology`] if an applicable topology belongs to another engine.
+    /// Returns [`CountEvidenceError::Contradiction`] if the observed count is below the applicable
+    /// minimum, [`CountEvidenceError::Source`] for errors from [`Self::summary`], or
+    /// [`CountEvidenceError::Topology`] if an applicable topology belongs to another engine or a
+    /// discovered non-root object lacks a positive incoming count.
     pub(in crate::edit) fn evidence(
         &mut self,
         object: ObjectId,

@@ -5,43 +5,27 @@ use alloc::format;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_space::__private::FreeClass;
 
 use super::OwnedCountProjection;
 use crate::edit::WriteEngine;
-use crate::edit::analysis::counts::{CopyUsersError, CountEvidenceError};
+use crate::edit::analysis::counts::{CopyUsersError, CopyUsersUnion, CountEvidenceError};
 use crate::edit::analysis::{
-    AnalysisPhase, CountPreflightError, CountProtectionError, NetCountError, OriginalOwnerFacts,
-    ProtectedCounts,
+    AnalysisPhase, CountHandoffError, CountPreflightError, CountProtectionError, NetCountError,
+    OriginalOwnerFacts, ProtectedCounts,
 };
 use crate::edit::commit::plan::Node;
-use crate::edit::commit::plan::inventory::{EditInputError, OriginalEdits};
 use crate::edit::staging::StagedEdits;
 use crate::error::{Error, FormatError};
 use crate::object_path::ObjectPathBuf;
 
-/// Original count outcomes and storage inputs for a prepared tree.
-///
-/// The editor applies local count projections before constructing a complete result. Original
-/// source fields remain unchanged. Source freshness and publication permission are separate
-/// requirements.
 pub(in crate::edit::commit) enum PreparedTreeCounts {
-    /// Complete numeric count planning with local projections applied.
-    Complete {
-        /// Checked updates to count fields outside reconstructed objects.
-        protected: ProtectedCounts,
-        /// Original objects retained for collection-reference analysis.
-        retained_roots: Vec<ObjectId>,
-    },
-    /// Checked updates paired with original facts retained by captured application.
-    Captured(ProtectedCounts),
-    /// Incomplete count evidence, with deletion allocations and collection candidates withheld.
+    Complete(ProtectedCounts),
     Unavailable,
 }
 
 impl PreparedTreeCounts {
-    pub(in crate::edit::commit) fn input_error(error: EditInputError) -> Error {
+    fn input_error(error: EditInputError) -> Error {
         match error {
             EditInputError::Copy(error) => error,
             EditInputError::Users(CopyUsersError::Address(error))
@@ -72,30 +56,22 @@ impl PreparedTreeCounts {
     }
 }
 
-/// Joint original facts and source permissions after matching local projection completes.
 pub(in crate::edit::commit::plan) enum CountedPreparation {
-    /// Complete checked inputs from one source phase and allocation session.
     Complete {
         original: OriginalOwnerFacts,
         protected: ProtectedCounts,
     },
-    /// Incomplete count evidence, with count-derived retirement withheld.
     Unavailable,
 }
 
 impl CountedPreparation {
-    /// Prepares original facts and applies their checked local projections once.
-    ///
-    /// # Errors
-    ///
-    /// Returns original contradictions, count overflow, invalid associations, or projection errors.
     pub(in crate::edit::commit::plan) fn prepare(
         engine: &WriteEngine,
         phase: &mut AnalysisPhase<'_>,
         groups: &mut BTreeMap<ObjectPathBuf, Node>,
         staged: &StagedEdits,
     ) -> Result<Self, Error> {
-        let facts = match OriginalEdits::count_inputs(engine, phase, groups, staged) {
+        let facts = match count_inputs(engine, phase, groups, staged) {
             Ok(facts) => facts,
             Err(EditInputError::IncompleteCounts) => return Ok(Self::Unavailable),
             Err(error) => return Err(PreparedTreeCounts::input_error(error)),
@@ -138,47 +114,66 @@ impl CountedPreparation {
         })
     }
 
-    /// Separates application updates from original facts only after selecting the route.
-    pub(in crate::edit::commit::plan) fn into_tree(self, capture: bool) -> TreeCountInputs {
+    pub(in crate::edit::commit::plan) fn into_tree(self) -> TreeCountInputs {
         match self {
             Self::Complete {
                 original,
                 protected,
-            } if capture => {
-                let retirement = original.storage().allocations().to_vec();
-                TreeCountInputs {
-                    counts: PreparedTreeCounts::Captured(protected),
-                    original: Some(Ok(original)),
-                    retirement,
-                }
-            }
-            Self::Complete {
-                original,
-                protected,
             } => {
-                let storage = original.into_storage();
-                let (retirement, retained_roots) = storage.into_parts();
+                let retirement = original.into_storage().into_allocations();
                 TreeCountInputs {
-                    counts: PreparedTreeCounts::Complete {
-                        protected,
-                        retained_roots,
-                    },
-                    original: None,
+                    counts: PreparedTreeCounts::Complete(protected),
                     retirement,
                 }
             }
             Self::Unavailable => TreeCountInputs {
                 counts: PreparedTreeCounts::Unavailable,
-                original: capture.then_some(Err(EditInputError::IncompleteCounts)),
                 retirement: Vec::new(),
             },
         }
     }
 }
 
-/// Count application, captured facts, and complete retirement allocations for one selected route.
 pub(in crate::edit::commit::plan) struct TreeCountInputs {
     pub(in crate::edit::commit::plan) counts: PreparedTreeCounts,
-    pub(in crate::edit::commit::plan) original: Option<Result<OriginalOwnerFacts, EditInputError>>,
     pub(in crate::edit::commit::plan) retirement: Vec<(FileRange, FreeClass)>,
+}
+
+fn count_inputs(
+    engine: &WriteEngine,
+    phase: &mut AnalysisPhase<'_>,
+    groups: &BTreeMap<ObjectPathBuf, Node>,
+    staged: &StagedEdits,
+) -> Result<OriginalOwnerFacts, EditInputError> {
+    for (_, copy) in staged.cross_copies() {
+        copy.require_foreign_datatype_users_absent()
+            .map_err(EditInputError::Copy)?;
+    }
+    let mut added = CopyUsersUnion::new();
+    for (_, copy) in groups.values().flat_map(|node| &node.prepared.copies) {
+        let users = phase.copy_users(copy).map_err(EditInputError::Copy)?;
+        added = added
+            .add(phase, users.as_ref())
+            .map_err(EditInputError::Users)?
+            .ok_or(EditInputError::IncompleteCopy)?;
+    }
+    phase
+        .net_count_plan(
+            groups.values().flat_map(|node| &node.prepared.deletes),
+            &added.finish(),
+        )
+        .map_err(EditInputError::Counts)?
+        .ok_or(EditInputError::IncompleteCounts)?
+        .original_owners(engine)
+        .map_err(EditInputError::Handoff)
+}
+
+#[derive(Debug)]
+enum EditInputError {
+    Copy(Error),
+    Counts(NetCountError),
+    Handoff(CountHandoffError),
+    IncompleteCopy,
+    IncompleteCounts,
+    Users(CopyUsersError),
 }

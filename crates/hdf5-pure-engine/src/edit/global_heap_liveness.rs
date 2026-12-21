@@ -1,7 +1,7 @@
 //! Global heap references in object contents.
 //!
-//! Collectors pass decoded [`GlobalHeapId`](hdf5_pure_metadata::__private::global_heap::GlobalHeapId) values to a
-//! [`HeapReferenceSink`], which retains collection addresses or complete member identities.
+//! Collectors pass decoded [`GlobalHeapId`] values to a [`HeapReferenceSink`], which retains
+//! collection addresses.
 
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
@@ -36,13 +36,11 @@ use hdf5_pure_format::__private::{
     VariableLengthDescriptor,
 };
 use hdf5_pure_metadata::__private::ObjectId;
+use hdf5_pure_metadata::__private::global_heap::GlobalHeapId;
 use hdf5_pure_metadata::__private::global_heap::GlobalHeapReference;
 
 use super::WriteEngine;
 use super::analysis::AnalysisPhase;
-use super::analysis::ObjectReferences;
-use super::analysis::heap::HeapReferenceError;
-use super::analysis::heap::HeapReferenceSink;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
@@ -117,24 +115,6 @@ impl WriteEngine {
         header: &ObjectHeader,
         referenced: &mut impl HeapReferenceSink,
     ) -> Result<bool, HeapReferenceError> {
-        self.collect_cached_object_collections(header, referenced, None)
-    }
-
-    /// Collects object references, reusing dataset-value facts from the same source phase.
-    ///
-    /// Reads attributes and fill values separately. If `values` is present, fills an empty slot
-    /// when collecting dataset elements, or reuses its identities, completeness, and failure.
-    /// The caller supplies cached facts for this object from the same unchanged source phase.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`Self::collect_object_collections`].
-    pub(super) fn collect_cached_object_collections(
-        &self,
-        header: &ObjectHeader,
-        referenced: &mut impl HeapReferenceSink,
-        values: Option<&mut Option<ObjectReferences>>,
-    ) -> Result<bool, HeapReferenceError> {
         let mut complete = true;
         for (
             HeaderMessage {
@@ -174,12 +154,7 @@ impl WriteEngine {
                 _ => complete = false,
             }
         }
-        complete &= self.collect_dataset_collections(
-            &header.messages,
-            DatasetReferenceScope::ValuesAndFill,
-            referenced,
-            values,
-        )?;
+        complete &= self.collect_dataset_collections(&header.messages, referenced)?;
         Ok(complete)
     }
 
@@ -216,10 +191,7 @@ impl WriteEngine {
         )
     }
 
-    /// Collects global heap references from dataset elements and the fill value selected by `scope`.
-    ///
-    /// Uses the dataset-value cache in `values` as described by
-    /// [`Self::collect_cached_object_collections`].
+    /// Collects global heap references from dataset elements and fill values.
     ///
     /// Returns `true` for an object without a data layout message, and `false` if the layout,
     /// datatype, dataspace, or filter pipeline message is shared or the layout is virtual. For a
@@ -232,12 +204,10 @@ impl WriteEngine {
     /// Returns [`HeapReferenceError::MissingMessage`] if the object has a data layout message and
     /// lacks its datatype or dataspace message, and [`HeapReferenceError::Format`] if a message,
     /// the chunk index, or an element is malformed, or a source read fails.
-    pub(super) fn collect_dataset_collections(
+    fn collect_dataset_collections(
         &self,
         messages: &[HeaderMessage],
-        scope: DatasetReferenceScope,
         referenced: &mut impl HeapReferenceSink,
-        values: Option<&mut Option<ObjectReferences>>,
     ) -> Result<bool, HeapReferenceError> {
         let find = |msg_type| messages.iter().find(|m| m.msg_type == msg_type);
         let Some(layout) = find(MessageType::DATA_LAYOUT) else {
@@ -267,9 +237,7 @@ impl WriteEngine {
             HeapReferences::Located(slots) => slots,
             HeapReferences::Unsupported => return Ok(false),
         };
-        if matches!(scope, DatasetReferenceScope::ValuesAndFill) {
-            self.collect_fill_value_collections(messages, &slots, referenced)?;
-        }
+        self.collect_fill_value_collections(messages, &slots, referenced)?;
         let dataspace = Dataspace::from_record(&dataspace.data, self.widths().lengths)?;
         let pipeline = pipeline
             .map(|m| {
@@ -286,21 +254,6 @@ impl WriteEngine {
             FillPattern::ZERO,
             self.widths().offsets,
         )?;
-        if let Some(values) = values {
-            if values.is_none() {
-                let mut facts = ObjectReferences::default();
-                let outcome = self.collect_dataset_elements(spec, &slots, &mut facts);
-                facts.record_outcome(outcome);
-                *values = Some(facts);
-            }
-            let facts = values.as_ref().ok_or_else(|| {
-                FormatError::Internal("dataset value references were not recorded".into())
-            })?;
-            for &id in facts.objects() {
-                referenced.record(id);
-            }
-            return facts.error().cloned().map_or(Ok(facts.is_complete()), Err);
-        }
         self.collect_dataset_elements(spec, &slots, referenced)
     }
 
@@ -607,12 +560,35 @@ impl HeapReferences {
     }
 }
 
-/// The dataset content selected for global heap reference collection.
-pub(super) enum DatasetReferenceScope {
-    /// Stored elements, excluding the fill value.
-    Values,
-    /// Stored elements and the fill value.
-    ValuesAndFill,
+#[derive(Clone, Debug)]
+pub(in crate::edit) enum HeapReferenceError {
+    Format(FormatError),
+    MissingMessage(MessageType),
+}
+
+impl From<FormatError> for HeapReferenceError {
+    fn from(error: FormatError) -> Self {
+        Self::Format(error)
+    }
+}
+
+impl From<HeapReferenceError> for Error {
+    fn from(error: HeapReferenceError) -> Self {
+        match error {
+            HeapReferenceError::Format(error) => error.into(),
+            HeapReferenceError::MissingMessage(message) => Self::MissingMessage(message),
+        }
+    }
+}
+
+pub(in crate::edit) trait HeapReferenceSink {
+    fn record(&mut self, id: GlobalHeapId);
+}
+
+impl HeapReferenceSink for BTreeSet<u64> {
+    fn record(&mut self, id: GlobalHeapId) {
+        self.insert(id.collection.get());
+    }
 }
 
 /// The positions of the variable-length references in an element of a datatype.

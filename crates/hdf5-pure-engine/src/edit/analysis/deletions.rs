@@ -1,7 +1,7 @@
 //! Deletion names and physical edges bound to one complete topology instance.
 //!
-//! Edge identity and target identity are retained separately. Allocation collection uses the
-//! phase's reclamation policy, and collection-reference analysis uses the distinct target set.
+//! Edge identity and target identity are retained separately, and allocation collection uses
+//! the phase's reclamation policy.
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -25,7 +25,7 @@ pub(in crate::edit) use counts::CountProjectionIdentity;
 pub(in crate::edit) use counts::{CountPreflightError, CountProtectionError, ProtectedCounts};
 
 pub(in crate::edit) use counts::{
-    CountHandoffError, NetCountError, NetCountPlan, OriginalOwnerFacts, OriginalOwnerInventory,
+    CountHandoffError, NetCountError, NetCountPlan, OriginalOwnerFacts,
 };
 
 mod counts;
@@ -123,24 +123,7 @@ impl<'topology, 'source> RemovedLinks<'topology, 'source> {
 }
 
 impl RemovedLinks<'_, '_> {
-    /// Returns distinct physical deletion targets independently of retirement eligibility.
-    pub(in crate::edit) fn targets(self) -> Vec<ObjectId> {
-        let mut targets = self
-            .edges
-            .into_iter()
-            .map(|(_, object)| object)
-            .chain(self.unresolved)
-            .collect::<Vec<_>>();
-        targets.sort_unstable();
-        targets.dedup();
-        targets
-    }
-
     /// Appends allocations selected by reclamation policy and returns distinct physical targets.
-    ///
-    /// With complete topology, calls [`CompleteTopology::collect_free_spans`] once per target
-    /// using the original incoming-link counts. Without it, appends no allocations. Returns
-    /// targets in address order for separate collection-candidate discovery by the caller.
     pub(in crate::edit) fn collect_free_spans(
         self,
         out: &mut Vec<(FileRange, FreeClass)>,
@@ -170,7 +153,7 @@ impl<'source> AnalysisPhase<'source> {
     /// Binds deletion records to this phase's topology, retaining each physical edge once.
     ///
     /// Discovers topology only for nonempty input. Retains targets resolved without an edge
-    /// identity for separate candidate discovery, even if topology is unavailable.
+    /// identity even if topology is unavailable.
     ///
     /// # Errors
     ///
@@ -209,18 +192,9 @@ impl<'source> AnalysisPhase<'source> {
             identity: _,
             topology,
             counts,
-            ownership: _,
-            physical: _,
-            claims: _,
-            associations: _,
             budget: _,
-            root: _,
             links: _,
             references: _,
-            value_references: _,
-            liveness: _,
-            allocations: _,
-            collection_envelopes: _,
         } = self;
         let topology = if has_deletions {
             topology.as_ref().and_then(Option::as_ref)

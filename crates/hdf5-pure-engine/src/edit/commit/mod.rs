@@ -9,15 +9,9 @@
 use hdf5_pure_space::__private::ReturnedExtents;
 
 use self::fixed_edits::FixedEditRouting;
-use self::heap::{HeapMutationFailure, HeapMutationState};
 pub(in crate::edit) use self::plan::CountProjectionError;
 pub(in crate::edit) use self::plan::CountProjectionProof;
-pub(in crate::edit) use self::plan::inventory::storage::{
-    OriginalStorage, SpaceClaim, StorageConflict,
-};
-use self::plan::inventory::{InventoryPreparation, PreparedEditInventory};
 pub(in crate::edit) use self::publish::PagePublicationSuperblocks;
-pub(in crate::edit) use self::publish::PublicationError;
 pub(super) use self::publish::PublishedTree;
 use self::rollback::FreeSnapshot;
 pub(super) use self::rollback::scoped::JournalScope;
@@ -29,7 +23,6 @@ use crate::error::Error;
 mod apply;
 mod fixed_edits;
 pub(in crate::edit) mod fixed_header;
-pub(in crate::edit) mod heap;
 pub(super) mod plan;
 mod publish;
 mod rollback;
@@ -65,14 +58,6 @@ impl PublicationState {
     }
 }
 
-/// Distinguishes a completed tree publication from other commit results.
-enum CommitOutcome {
-    /// Planning failed, application consumed the staged inputs, or the staged set was empty.
-    Applied(Result<(), Error>),
-    /// A completed tree publication and its independent collection-completion result.
-    Published(Result<(), HeapMutationFailure>),
-}
-
 impl WriteEngine {
     /// Issues pending writes, synchronizes the file, completes pending PAGE publication, and drains
     /// deferred frees.
@@ -86,8 +71,6 @@ impl WriteEngine {
     ///
     /// Returns the image error if writing or synchronization fails. Returns the publication
     /// recovery error if the issued superblock cannot be read or verified.
-    /// Returns [`Error::HeapCompactionFailed`] with the completed collection prefix and restoration
-    /// state if member compaction fails. Failed restoration prevents subsequent allocation.
     /// Returns [`Error::AllocationPublicationUncertain`] if an earlier editing outcome
     /// is uncertain.
     /// Returns [`hdf5_pure_core::FormatError::Internal`] if an allocation batch remains provisional.
@@ -193,11 +176,9 @@ impl WriteEngine {
     /// disabled once publication is attempted because a failed publication write may already have
     /// changed the file.
     ///
-    /// After publication, reference patching, source reference count decreases, optional
-    /// root-header reclamation, or heap-member compaction can fail. Each collection is compacted
-    /// with a separate undo checkpoint. A failed collection is restored before later editing is
-    /// allowed. Completed collections and published values are preserved.
-    /// The committed tree retains the batch's values, including its in-place overwrites.
+    /// After publication, reference patching, source reference count decreases, or optional
+    /// root-header reclamation can fail. The committed tree retains the batch's values, including
+    /// its in-place overwrites.
     /// Outside recoverable nonpersistent PAGE publication, the editor discards queued writes and
     /// marks the session uncertain if an operation fails after attempted publication.
     ///
@@ -262,69 +243,36 @@ impl WriteEngine {
 
     /// Finalizes an attempt according to its publication outcome and current allocation state.
     ///
-    /// Rolls back failures before publication, which discards the staged edits. Preserves
-    /// published values after a collection failure. Keeps aggregate and PAGE publication confirmed
-    /// for a checked [`CommitOutcome::Published`] with successful or restored compaction
-    /// and available allocation publication. Marks allocation state uncertain for other failures
-    /// after attempted publication, except for recoverable nonpersistent PAGE publication.
+    /// Rolls back failures before publication, which discards the staged edits. Marks allocation
+    /// state uncertain for failures after attempted publication, except for recoverable
+    /// nonpersistent PAGE publication.
     ///
     /// # Errors
     ///
     /// Returns the operation or allocation-publication error. Returns
-    /// [`Error::HeapCompactionFailed`] for a failed collection operation, with uncertain state if
-    /// allocation permission is unavailable. Returns [`Error::CommitPartiallyApplied`] if
-    /// pre-publication rollback fails.
+    /// [`Error::CommitPartiallyApplied`] if pre-publication rollback fails.
     fn finish_commit(
         &mut self,
         snapshot: FreeSnapshot,
-        outcome: CommitOutcome,
+        outcome: Result<(), Error>,
     ) -> Result<(), Error> {
-        let completed = matches!(
-            &outcome,
-            CommitOutcome::Published(Ok(()))
-                | CommitOutcome::Published(Err(HeapMutationFailure {
-                    state: HeapMutationState::Restored,
-                    ..
-                }))
-        ) && self.context.allocations.available().is_ok();
         let result = match outcome {
-            CommitOutcome::Applied(Err(error)) if !self.publication.attempted() => {
+            Err(error) if !self.publication.attempted() => {
                 Err(self.rollback_commit(snapshot, error))
             }
-            CommitOutcome::Applied(result) => {
+            result => {
                 self.staged_generation += 1;
                 result
-            }
-            CommitOutcome::Published(mut result) => {
-                let permission = self.context.allocations.available();
-                if permission.is_err() {
-                    if let Err(failure) = &mut result {
-                        failure.state = HeapMutationState::Uncertain;
-                    }
-                }
-                if permission.is_err()
-                    || matches!(
-                        &result,
-                        Err(HeapMutationFailure {
-                            state: HeapMutationState::Uncertain,
-                            ..
-                        })
-                    )
-                {
-                    self.make_allocation_uncertain();
-                }
-                self.staged_generation += 1;
-                result.map_err(Error::from).and(permission)
             }
         };
         if self.publication.attempted()
             && let Some(aggregation) = &mut self.aggregation
         {
-            aggregation.publication_confirmed = result.is_ok() || completed;
+            aggregation.publication_confirmed = result.is_ok();
         }
         self.inplace_undo.clear();
         if self.fresh_page_boundary.is_some() && self.publication.attempted() {
-            if result.is_ok() || completed {
+            if result.is_ok() {
                 self.publication = PublicationState::Ready;
                 self.page_publication_superblocks = None;
             } else {
@@ -333,11 +281,7 @@ impl WriteEngine {
                 self.recover_page_publication().ok();
             }
         }
-        if result.is_err()
-            && !completed
-            && self.publication.attempted()
-            && self.fresh_page_boundary.is_none()
-        {
+        if result.is_err() && self.publication.attempted() && self.fresh_page_boundary.is_none() {
             self.make_allocation_uncertain();
         }
         if result.is_ok() {
@@ -370,28 +314,17 @@ impl WriteEngine {
     }
 
     /// Prepares edits and transfers their ownership to application after planning succeeds.
-    fn commit_inner(&mut self, staged: StagedEdits) -> CommitOutcome {
+    fn commit_inner(&mut self, staged: StagedEdits) -> Result<(), Error> {
         if staged.is_empty() {
-            return CommitOutcome::Applied(if self.fsm_dirty {
+            return if self.fsm_dirty {
                 self.finalize_persist()
             } else {
                 Ok(())
-            });
+            };
         }
         self.begin_commit(&staged);
-        match PreparedEditInventory::prepare(self, staged) {
-            Err(error) => CommitOutcome::Applied(Err(error)),
-            Ok(InventoryPreparation::Direct(prepared)) => {
-                CommitOutcome::Applied(self.apply_commit(prepared))
-            }
-            Ok(InventoryPreparation::Tree(prepared)) => match prepared.apply_excluding(self) {
-                Ok(pending) => match pending.publish_compacting_members() {
-                    Ok(mutation) => CommitOutcome::Published(mutation),
-                    Err(error) => CommitOutcome::Applied(Err(error)),
-                },
-                Err(error) => CommitOutcome::Applied(Err(error)),
-            },
-        }
+        let prepared = self.prepare_commit(staged)?;
+        self.apply_commit(prepared)
     }
 
     /// Clears attempt state and cached append geometry.
