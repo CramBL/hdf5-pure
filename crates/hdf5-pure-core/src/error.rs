@@ -1190,10 +1190,11 @@ pub enum FormatError {
     InvalidObjectHeaderSignature,
     /// Invalid object header version.
     InvalidObjectHeaderVersion(u8),
-    /// An HDF5 object reference (`H5R_OBJECT`) could not be resolved to an
-    /// object: the stored address is null or undefined (`HADDR_UNDEF`), or it
-    /// does not point at a group or dataset object header. The payload is the
-    /// stored (base-relative) address, preserved for diagnostics.
+    /// An HDF5 object reference (`H5R_OBJECT`) is invalid or targets neither a group nor a dataset.
+    ///
+    /// Contains the stored base-relative address when it is zero, at or above the file's
+    /// undefined address (`HADDR_UNDEF`), or when the object header at that address is neither a
+    /// group nor a dataset.
     InvalidObjectReference(u64),
     /// Invalid offset size (must be 2, 4, or 8).
     InvalidOffsetSize(u8),

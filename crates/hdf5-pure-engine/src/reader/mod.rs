@@ -8,7 +8,7 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
-use core::num::{NonZeroU64, NonZeroUsize};
+use core::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use core::ops::{Range, RangeBounds};
 
 use hdf5_pure_core::__private::DataspaceExt;
@@ -34,6 +34,7 @@ use hdf5_pure_core::Hyperslab;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::MetadataBytes;
+use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::RelativeAddress;
@@ -2012,26 +2013,18 @@ impl FileInner {
         }
     }
 
-    /// Resolve a base-relative object-header address (the value stored in an
-    /// HDF5 `H5R_OBJECT` reference element) to the [`Object`] it points at.
-    ///
-    /// The reader applies the opened image's effective base to the stored address.
-    /// A null (`0`) or undefined (`HADDR_UNDEF`) address, or one whose object header is neither
-    /// a dataset nor a group, yields [`FormatError::InvalidObjectReference`].
+    /// Resolves a base-relative object-header address to a [`Dataset`] or [`Group`].
     fn object_at_relative(
         file: &Shared<FileInner>,
         revisions: Revisions,
-        rel_addr: u64,
+        rel_addr: RelativeAddress,
     ) -> Result<Object, Error> {
-        // HADDR_UNDEF and the null address never name a real object. (Relative
-        // address 0 is where the superblock sits, not an object header.)
-        if rel_addr == u64::MAX || rel_addr == 0 {
-            return Err(FormatError::InvalidObjectReference(rel_addr).into());
+        if rel_addr == RelativeAddress::ZERO
+            || rel_addr >= RelativeAddress::undefined(file.widths.offsets)
+        {
+            return Err(FormatError::InvalidObjectReference(rel_addr.get()).into());
         }
-        let abs = file
-            .address_map()
-            .to_physical(RelativeAddress::new(rel_addr))?
-            .get();
+        let abs = file.address_map().to_physical(rel_addr)?.get();
         let at = revisions.at(abs);
         let hdr = file.parse_header(abs)?;
         if hdr.has_message(MessageType::DATA_LAYOUT) {
@@ -2047,7 +2040,7 @@ impl FileInner {
         } else if hdr.is_group() {
             Ok(Object::Group(Group::new(file.clone(), at, None)))
         } else {
-            Err(FormatError::InvalidObjectReference(rel_addr).into())
+            Err(FormatError::InvalidObjectReference(rel_addr.get()).into())
         }
     }
 
@@ -8555,21 +8548,48 @@ the same commit to replace it",
         self.read_strings_from_raw(&raw, &datatype)
     }
 
-    /// Interpret this dataset as an array of HDF5 object references
-    /// (`H5R_OBJECT`) and resolve each, in storage order, to the [`Object`] it
-    /// points at.
+    /// Resolves each HDF5 object reference (`H5R_OBJECT`) in this dataset, in storage order, to
+    /// an [`Object`].
     ///
-    /// MATLAB cell arrays and the `#subsystem#` machinery store their members
-    /// this way: the dataset holds one object-header address per element, each
-    /// naming an object elsewhere in the file (conventionally under the hidden
-    /// `#refs#` group).
+    /// Each element stores a base-relative object-header address as defined in "Reference Encoding
+    /// (Backward Compatibility)" of the [format specification, version 4.0][spec]. The reader
+    /// decodes elements at the superblock's offset width (`2`, `4`, or `8` bytes), and also decodes
+    /// 8-byte `H5T_STD_REF_OBJ` elements as written by HDF5 1.10 regardless of offset width.
     ///
     /// # Errors
     ///
-    /// - [`FormatError::TypeMismatch`] if this dataset's datatype is not an
-    ///   object reference.
-    /// - [`FormatError::InvalidObjectReference`] if an element is a null or
-    ///   undefined reference, or does not point at a group or dataset.
+    /// Returns [`FormatError::TypeMismatch`] through [`Error::Format`] if the dataset's datatype
+    /// is not an object reference or its element width is neither the file's offset width nor
+    /// 8 bytes. Returns [`FormatError::DataSizeMismatch`] if the raw data length is not a
+    /// multiple of the element width. Returns [`FormatError::InvalidObjectReference`] if an
+    /// element is zero, at or above the file's undefined address (`HADDR_UNDEF`), or if the
+    /// object header at that address is neither a [`Group`] nor a [`Dataset`]. Propagates errors
+    /// from reading the dataset's metadata, raw data, or target object headers.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("refs.h5");
+    /// # let mut builder = hdf5_pure_engine::FileBuilder::new();
+    /// # builder.create_dataset("values").with_data(&[1_i32, 2, 3]);
+    /// # builder.create_dataset("refs").with_path_references(&["values"]);
+    /// # builder.write(&path)?;
+    /// use hdf5_pure_engine::{File, Object};
+    ///
+    /// let file = File::open(&path)?;
+    /// let objects = file.dataset("refs")?.dereference()?;
+    /// match &objects[0] {
+    ///     Object::Dataset(dataset) => assert_eq!(dataset.read::<i32>()?, [1, 2, 3]),
+    ///     Object::Group(_) => unreachable!(),
+    ///     _ => unreachable!(),
+    /// }
+    /// # drop(objects);
+    /// # drop(file);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixd_encodedp
     pub fn dereference(&self) -> Result<Vec<Object>, Error> {
         let dt = self.datatype()?;
         let Datatype::Reference(reference) = dt else {
@@ -8579,23 +8599,26 @@ the same commit to replace it",
             }
             .into());
         };
-        if reference.kind() != ReferenceKind::Object {
-            return Err(FormatError::TypeMismatch {
-                expected: "object reference",
-                actual: "non-reference datatype",
+        match reference.kind() {
+            ReferenceKind::Object => {}
+            ReferenceKind::DatasetRegion => {
+                return Err(FormatError::TypeMismatch {
+                    expected: "object reference",
+                    actual: "dataset region reference",
+                }
+                .into());
             }
-            .into());
-        }
-        // An object reference stores an 8-byte object-header address. Refuse a
-        // sub-address-width element rather than read a truncated address.
-        let elem_size = reference.size().get().to_usize()?;
-        if elem_size < 8 {
-            return Err(FormatError::TypeMismatch {
-                expected: "8-byte object reference",
-                actual: "object reference narrower than 8 bytes",
+            _ => {
+                return Err(FormatError::TypeMismatch {
+                    expected: "object reference",
+                    actual: "non-object reference",
+                }
+                .into());
             }
-            .into());
         }
+        let reference_width =
+            resolve_object_reference_width(reference.size(), self.file.widths.offsets)?;
+        let elem_size = usize::from(reference_width.get());
         let raw = self.read_raw()?;
         if raw.is_empty() {
             return Ok(Vec::new());
@@ -8614,7 +8637,11 @@ the same commit to replace it",
         let revisions = self.file.revisions();
         let mut out = Vec::with_capacity(raw.len() / elem_size);
         for chunk in raw.chunks_exact(elem_size) {
-            let addr = u64::from_le_bytes(chunk[..8].try_into().expect("chunk has >= 8 bytes"));
+            let addr = RelativeAddress::new(hdf5_pure_format::__private::read_offset_width(
+                chunk,
+                0,
+                reference_width,
+            )?);
             out.push(FileInner::object_at_relative(&self.file, revisions, addr)?);
         }
         Ok(out)
@@ -8860,6 +8887,32 @@ fn repack_link_error(error: LinkStorageError) -> Error {
 /// handle reached by object reference, which has no path.
 fn reported_path(path: Option<&ObjectPathBuf>) -> String {
     path.map_or_else(String::new, ObjectPathBuf::to_string)
+}
+
+// "Reference Encoding (Backward Compatibility)" of the format specification, version 4.0, defines
+// an `H5R_OBJECT1` element as having the superblock's offset width (`H5T__ref_set_loc` in
+// `H5Tref.c`, HDF5 1.12.3). `H5T__init_package` and `H5T_set_loc` in `H5T.c`, HDF5 1.10.11, keep
+// `H5T_STD_REF_OBJ` at `sizeof(haddr_t)` (8 bytes) regardless of the offset width.
+fn resolve_object_reference_width(
+    element_size: NonZeroU32,
+    file_offset_width: OffsetWidth,
+) -> Result<OffsetWidth, FormatError> {
+    let size = element_size.get();
+    if size == u32::from(file_offset_width.get()) {
+        Ok(file_offset_width)
+    } else if size == u32::from(OffsetWidth::Eight.get()) {
+        Ok(OffsetWidth::Eight)
+    } else {
+        let expected = match file_offset_width {
+            OffsetWidth::Two => "2-byte or 8-byte object reference",
+            OffsetWidth::Four => "4-byte or 8-byte object reference",
+            OffsetWidth::Eight => "8-byte object reference",
+        };
+        Err(FormatError::TypeMismatch {
+            expected,
+            actual: "object reference with unsupported width",
+        })
+    }
 }
 
 /// Internal source-borrowing operations of [`File`] shared across workspace crates.

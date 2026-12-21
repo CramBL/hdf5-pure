@@ -90,6 +90,7 @@ mod named_datatypes;
 mod native_complex;
 mod object_header_continuation;
 mod object_path;
+mod object_references;
 mod opaque_tags;
 mod overwrite;
 mod owned_append;
