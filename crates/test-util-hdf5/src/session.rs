@@ -4,9 +4,15 @@
 //! synchronization and synchronizes when the session closes. Tests of durability semantics select
 //! [`SyncPolicy::Always`] explicitly through [`File::open_rw_with_options`].
 
+use std::fs;
 use std::path::Path;
 
 use hdf5_pure_engine::{Error, File, FileAccessProperties, FileLocking, SyncPolicy};
+
+pub fn open_rw_copy(path: &Path, template: &[u8]) -> Result<File, Error> {
+    fs::write(path, template)?;
+    open_rw(path)
+}
 
 /// Opens a file for editing with [`SyncPolicy::OnClose`].
 ///

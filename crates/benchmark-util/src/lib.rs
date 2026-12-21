@@ -10,6 +10,8 @@ pub use criterion;
 #[doc(hidden)]
 pub use mimalloc;
 use test_util_hdf5::dataset::Pipeline;
+use test_util_hdf5::file_builder::MultiObjectTree;
+use test_util_hdf5::file_space::FileSpaceConfiguration;
 
 /// One dimension along which a benchmark's cases vary, such as the filter pipeline.
 pub trait WorkloadAxis: Copy + 'static {
@@ -27,6 +29,68 @@ impl WorkloadAxis for Pipeline {
         match self {
             Self::Unfiltered => "unfiltered",
             Self::ShuffleDeflate => "shuffle_deflate",
+        }
+    }
+}
+
+impl WorkloadAxis for FileSpaceConfiguration {
+    const VARIANTS: &'static [Self] = &Self::ALL;
+
+    fn case_label(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::FsmAggrPersistent => "fsm_aggr_persistent",
+            Self::PagePersistent => "page_persistent",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ObjectScale {
+    Objects512,
+    Objects64,
+}
+
+impl ObjectScale {
+    pub const fn group_count(self) -> usize {
+        match self {
+            Self::Objects64 => Self::OBJECTS_64_GROUP_COUNT,
+            Self::Objects512 => Self::OBJECTS_512_GROUP_COUNT,
+        }
+    }
+
+    pub const fn datasets_per_group(self) -> usize {
+        Self::DATASETS_PER_GROUP
+    }
+
+    pub const fn dataset_count(self) -> usize {
+        self.group_count() * self.datasets_per_group()
+    }
+
+    pub const fn object_count(self) -> usize {
+        self.group_count() + self.dataset_count()
+    }
+
+    pub const fn multi_object_tree(self, dataset_values: &[f64]) -> MultiObjectTree<'_> {
+        MultiObjectTree::new(
+            self.group_count(),
+            self.datasets_per_group(),
+            dataset_values,
+        )
+    }
+
+    const OBJECTS_64_GROUP_COUNT: usize = 8;
+    const OBJECTS_512_GROUP_COUNT: usize = 64;
+    const DATASETS_PER_GROUP: usize = 7;
+}
+
+impl WorkloadAxis for ObjectScale {
+    const VARIANTS: &'static [Self] = &[Self::Objects64, Self::Objects512];
+
+    fn case_label(self) -> &'static str {
+        match self {
+            Self::Objects64 => "64_objects",
+            Self::Objects512 => "512_objects",
         }
     }
 }

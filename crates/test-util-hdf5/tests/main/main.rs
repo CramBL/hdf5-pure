@@ -2,6 +2,7 @@ use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 use hdf5_pure_core::SuperblockStatusFlags;
 use test_util_hdf5::assertion::StatusOpen;
 
+mod file_builder;
 mod locking_environment;
 mod reader;
 
