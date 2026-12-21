@@ -4,3 +4,4 @@ mod anchor;
 mod edits;
 mod links;
 mod malformed;
+mod symbol_table;

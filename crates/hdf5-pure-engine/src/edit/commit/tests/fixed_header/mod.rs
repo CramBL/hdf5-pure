@@ -12,5 +12,6 @@ mod ordering;
 mod reference_counts;
 mod splits;
 mod support;
+mod symbol_table;
 mod undersized_relocation;
 mod v1;

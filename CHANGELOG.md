@@ -257,17 +257,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
-- `File::commit` updates anchor-sized version 2 object headers at their existing addresses across
-  attribute edits, dataset overwrites, staged dataset appends, group and dataset creations,
-  object replacements, and hard-link deletions, including on objects with multiple hard links and
-  across compact and dense storage transitions, relocating only undersized single-link version 2
-  headers and their parent links. Commits with copies, version 1 headers, version 2 symbol-table
-  groups, or creations, deletions, or undersized headers under non-persistent paged allocation fall
-  back to relocating headers and rebuilding ancestors, and version 1 dataset headers return
-  `Error::EditUnsupported`
+- `File::commit` updates anchor-sized version 1 and version 2 object headers at their existing
+  addresses across attribute edits, dataset overwrites, staged dataset appends, group and dataset
+  creations, object replacements, and hard-link deletions, including on objects with multiple hard
+  links and across compact, dense, and symbol-table group transitions. Relocations remain limited to
+  undersized single-link headers and their parent links, symbol-table link conversions require a
+  single hard link, and commits with copies, or creations, deletions, or undersized headers under
+  non-persistent paged allocation fall back to relocating headers and rebuilding ancestors
   ([#1608](https://github.com/CramBL/hdf5-pure/pull/1608),
   [#1609](https://github.com/CramBL/hdf5-pure/pull/1609),
-  [#1610](https://github.com/CramBL/hdf5-pure/pull/1610)).
+  [#1610](https://github.com/CramBL/hdf5-pure/pull/1610),
+  [#1611](https://github.com/CramBL/hdf5-pure/pull/1611)).
+- `Dataset::append` and the buffered append methods support files with version 0 or version 1
+  superblocks and version 1 object headers on files without a userblock or non-persistent paged
+  allocation ([#1611](https://github.com/CramBL/hdf5-pure/pull/1611)).
 - `FileBuilder::with_libver_bounds` writes the format of the lower bound, where it wrote the
   newest one the bounds allow. Newer content such as a chunked dataset uses its own format while
   the upper bound allows it, and the other writers follow the same rule
@@ -358,6 +361,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `File::commit` rejecting staged edits on datasets with version 1 object headers
+  ([#1611](https://github.com/CramBL/hdf5-pure/pull/1611)).
 - Fixed `Dataset::write` and the staged dataset overwrite method modifying chunk payloads and
   chunk indexes in place, which could leave torn chunk storage after an interrupted commit.
   Chunked overwrites write new chunks and a new chunk index before updating the dataset layout
