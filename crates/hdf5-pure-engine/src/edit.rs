@@ -554,12 +554,13 @@ pub struct WriteEngine {
     /// Complete source-ownership proof for finite chunk retirement, cached until a commit begins.
     chunk_ownership: Option<Box<reclaim::ExclusiveChunkOwners>>,
     /// Physical ranges of global heap collections placed by this session for variable-length
-    /// overwrites, keyed by dataset path.
+    /// overwrites, keyed by the dataset's physical object-header address.
     ///
-    /// A later overwrite can reclaim these collections while their ownership remains exclusive.
+    /// A later overwrite or final hard-link deletion can reclaim these collections while their
+    /// ownership remains exclusive, and undersized-header relocations update the address key.
     /// Commits that can alias heap references clear the recorded ownership. Collections present
     /// at open remain allocated during overwrites.
-    vl_overwrite_heaps: BTreeMap<ObjectPathBuf, Vec<FileRange>>,
+    vl_overwrite_heaps: BTreeMap<PhysicalAddress, Vec<FileRange>>,
     /// Heap collections superseded by a value overwrite this commit is applying,
     /// freed once the commit's switches have landed.
     superseded_heaps: Vec<FileRange>,

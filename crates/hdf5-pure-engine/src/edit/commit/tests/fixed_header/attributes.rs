@@ -194,15 +194,14 @@ fn option_a_compact_attribute_commit_skips_allocation_snapshot_with_populated_fr
             );
         }
         for index in 0..heap_count {
-            let heap_path = ObjectPathBuf::parse(&format!("dataset_{index}"));
             engine.vl_overwrite_heaps.insert(
-                heap_path,
+                PhysicalAddress::new(index * 64),
                 vec![FileRange::new(PhysicalAddress::new(index * 64), 32).unwrap()],
             );
         }
     };
     populate(&mut small, 4, 2);
-    populate(&mut large, 512, 64);
+    populate(&mut large, 512, 128);
 
     let len_before = large.image.len();
     let reused_before = large.space.reused_allocations();

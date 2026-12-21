@@ -4,11 +4,11 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_space::__private::SessionSpaceSnapshot;
 
 use crate::edit::WriteEngine;
 use crate::edit::aggregation::AggregateSpace;
-use crate::object_path::ObjectPathBuf;
 
 /// A saved allocator state for rollback or retention after uncertain publication.
 pub(in crate::edit) struct FreeSnapshot {
@@ -20,7 +20,7 @@ pub(in crate::edit) struct FreeSnapshot {
     /// the rolled-back commit can append unless the session committed earlier.
     committed: bool,
     /// Heap collections recorded for variable-length value replacements in this session.
-    vl_overwrite_heaps: BTreeMap<ObjectPathBuf, Vec<FileRange>>,
+    vl_overwrite_heaps: BTreeMap<PhysicalAddress, Vec<FileRange>>,
 }
 
 impl WriteEngine {

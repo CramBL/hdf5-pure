@@ -896,9 +896,17 @@ fn replacing_session_local_vl_dataset_reclaims_global_heap_collection() {
         .stage_created_dataset(&ObjectPathBuf::parse("vl"), vl)
         .unwrap();
     engine.commit().unwrap();
+    let vl_addr = PhysicalAddress::new(
+        File::from_bytes(engine.image.disk_bytes().unwrap())
+            .unwrap()
+            .dataset("vl")
+            .unwrap()
+            .header_address()
+            .unwrap(),
+    );
     let vl_heaps = engine
         .vl_overwrite_heaps
-        .get(&ObjectPathBuf::parse("vl"))
+        .get(&vl_addr)
         .cloned()
         .expect("newly created vl dataset must record session-local global heap ranges");
     assert!(!vl_heaps.is_empty());

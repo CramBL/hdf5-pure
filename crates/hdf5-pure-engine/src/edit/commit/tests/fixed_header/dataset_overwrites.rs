@@ -606,7 +606,7 @@ fn vlen_string_contiguous_overwrite_places_heap_in_phase_one_before_stage_3b_wri
     assert_eq!(data_writes.len(), 1);
     assert!(sb_writes[0] < data_writes[0]);
 
-    let first_heaps = engine.vl_overwrite_heaps[&ObjectPathBuf::parse("labels")].clone();
+    let first_heaps = engine.vl_overwrite_heaps[&header_addr].clone();
     assert!(!first_heaps.is_empty());
 
     let mut second = DatasetBuilder::new("");

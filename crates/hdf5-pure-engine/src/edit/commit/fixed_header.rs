@@ -14,7 +14,6 @@ use super::{PublicationPurpose, PublicationState};
 use crate::edit::aggregation::AggregateSpace;
 use crate::edit::{SyncPolicy, TailPlacement, WriteEngine};
 use crate::error::{Error, FormatError};
-use crate::object_path::ObjectPathBuf;
 
 /// A nonempty byte write queued for one live-mutation stage.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -155,7 +154,7 @@ impl FixedHeaderPhaseOne<'_> {
 
 struct AllocationSnapshot {
     space: SessionAppendSnapshot,
-    vl_overwrite_heaps: BTreeMap<ObjectPathBuf, Vec<FileRange>>,
+    vl_overwrite_heaps: BTreeMap<PhysicalAddress, Vec<FileRange>>,
 }
 
 struct FixedHeaderSnapshot {
