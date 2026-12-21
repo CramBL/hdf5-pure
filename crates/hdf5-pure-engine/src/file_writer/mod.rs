@@ -162,15 +162,21 @@ impl DatasetHeaderDraft {
         })
     }
 
-    pub(crate) fn anchor_sized_len(&self, widths: FormatWidths) -> Result<usize, FormatError> {
+    pub(crate) fn continuation_capable_len(
+        &self,
+        widths: FormatWidths,
+    ) -> Result<usize, FormatError> {
         self.writer.continuation_capable_len(widths)
     }
 
-    pub(crate) fn finish_anchor_sized(self, widths: FormatWidths) -> Result<Vec<u8>, FormatError> {
+    pub(crate) fn finish_continuation_capable(
+        self,
+        widths: FormatWidths,
+    ) -> Result<Vec<u8>, FormatError> {
         self.writer.serialize_continuation_capable(widths)
     }
 
-    pub(crate) fn finish_anchor_sized_with_layout(
+    pub(crate) fn finish_continuation_capable_with_layout(
         mut self,
         layout: write::DataLayout<'_>,
         widths: FormatWidths,

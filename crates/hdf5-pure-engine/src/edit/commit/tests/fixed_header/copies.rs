@@ -175,7 +175,7 @@ fn same_file_copy_reproduces_layouts_vlen_dense_attrs_and_nested_subtrees_with_s
         };
 
         for (name, addr) in &copied_addrs {
-            assert_header_sector_and_anchor_ready(&engine, *addr);
+            assert_header_sector_and_continuation_ready(&engine, *addr);
             assert_eq!(stored_reference_count(&engine, *addr), 1, "{name}");
         }
         for (name, old_addr, old_rc) in &before_addrs.2 {
@@ -436,7 +436,7 @@ fn copy_preserves_external_alias_counts_and_internal_hard_link_sharing() {
         addr
     };
     assert_eq!(stored_reference_count(&engine, copied_shared_addr), 1);
-    assert_header_sector_and_anchor_ready(&engine, copied_shared_addr);
+    assert_header_sector_and_continuation_ready(&engine, copied_shared_addr);
 
     let mut diamond_builder = CopyTreeBuilder::default();
     let leaf_region = WriteEngine::gather_oh_messages(
@@ -539,7 +539,7 @@ fn copy_preserves_external_alias_counts_and_internal_hard_link_sharing() {
     };
     assert_eq!(a_addr, b_addr);
     assert_eq!(stored_reference_count(&engine, a_addr), 2);
-    assert_header_sector_and_anchor_ready(&engine, a_addr);
+    assert_header_sector_and_continuation_ready(&engine, a_addr);
 
     let before_repeated = fs::read(&path).unwrap();
     disk_log::start();
@@ -1713,7 +1713,7 @@ fn open_engine_rw(path: &Path) -> WriteEngine {
     .unwrap()
 }
 
-fn assert_header_sector_and_anchor_ready(engine: &WriteEngine, addr: PhysicalAddress) {
+fn assert_header_sector_and_continuation_ready(engine: &WriteEngine, addr: PhysicalAddress) {
     let chunks = support::read_object_chunks(engine, addr);
     assert!(!chunks.is_empty());
     let span = chunks[0].span;
@@ -1729,7 +1729,7 @@ fn assert_header_sector_and_anchor_ready(engine: &WriteEngine, addr: PhysicalAdd
     .unwrap();
     assert!(
         span.length() >= min_len as u64,
-        "chunk 0 length {} is below minimum anchor length {min_len}",
+        "chunk 0 length {} is below minimum continuation-capable chunk 0 length {min_len}",
         span.length()
     );
 }

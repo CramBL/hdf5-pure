@@ -20,7 +20,7 @@ use test_util::widths::Widths;
 use super::{
     V2ObjectRevisionPlan, V2ObjectRevisionSpec, V2ReferenceCountError, V2ReferenceCountTransition,
 };
-use crate::edit::object_header::fixed_v2::AnchorRetention;
+use crate::edit::object_header::fixed_v2::ChunkZeroRetention;
 use crate::edit::object_header::reference_count::HeaderCountError;
 use crate::edit::object_header::{self, OhChunk, OhRegion, TimestampUpdate};
 use crate::error::Error;
@@ -196,7 +196,7 @@ fn plan_rejects_overflow_underflow_and_unusable_count_messages_in_phase_zero() {
         max_chunks,
         widths,
         V2ObjectRevisionSpec::increment_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -219,7 +219,7 @@ fn plan_rejects_overflow_underflow_and_unusable_count_messages_in_phase_zero() {
         one_chunks,
         widths,
         V2ObjectRevisionSpec::decrement_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -243,7 +243,7 @@ fn plan_rejects_overflow_underflow_and_unusable_count_messages_in_phase_zero() {
         repeated_chunks,
         widths,
         V2ObjectRevisionSpec::increment_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -263,7 +263,7 @@ fn plan_rejects_overflow_underflow_and_unusable_count_messages_in_phase_zero() {
         shared_chunks,
         widths,
         V2ObjectRevisionSpec::increment_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -293,7 +293,7 @@ fn plan_rejects_overflow_underflow_and_unusable_count_messages_in_phase_zero() {
             zero_chunks,
             widths,
             spec,
-            AnchorRetention::None,
+            ChunkZeroRetention::None,
             TimestampUpdate::Preserve,
         )
         .unwrap_err();
@@ -344,7 +344,7 @@ fn plan_without_count_changes_skips_untouched_count_inspection(#[case] count_msg
         V2ObjectRevisionSpec::default()
             .with_stage_3b(stage_3b)
             .with_stage_3c(stage_3c),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap();
@@ -359,8 +359,8 @@ fn plan_without_count_changes_skips_untouched_count_inspection(#[case] count_msg
 #[test]
 fn plan_stage_3b_and_3d_reads_stored_count_directly_across_chunks() {
     let widths = FormatWidths::EIGHT;
-    let body_rel = 1_024u64;
-    let body = independent::continuation_chunk(
+    let continuation_rel = 1_024u64;
+    let continuation_bytes = independent::continuation_chunk(
         &[
             Message::new(RecordType::DATATYPE, &[1; 8]),
             Message::new(RecordType::ATTRIBUTE, &[2; 16]),
@@ -371,12 +371,17 @@ fn plan_stage_3b_and_3d_reads_stored_count_directly_across_chunks() {
     );
     let root = independent::Header::new()
         .message(Message::continuation(
-            body_rel,
-            body.len() as u64,
+            continuation_rel,
+            continuation_bytes.len() as u64,
             Widths::EIGHT,
         ))
         .build();
-    let chunks = build_chunks(64, widths, &root, &[(body_rel, &body)]);
+    let chunks = build_chunks(
+        64,
+        widths,
+        &root,
+        &[(continuation_rel, &continuation_bytes)],
+    );
     let stage_3b = region_with_records(
         widths,
         chunks[0].props(),
@@ -391,7 +396,7 @@ fn plan_stage_3b_and_3d_reads_stored_count_directly_across_chunks() {
         V2ObjectRevisionSpec::default()
             .with_stage_3b(stage_3b)
             .with_decrement(1),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap();
@@ -405,7 +410,7 @@ fn plan_stage_3b_and_3d_reads_stored_count_directly_across_chunks() {
     assert_eq!(prepared.stage_count(), 2);
     assert!(prepared.all_stages_in_place());
 
-    let zero_body = independent::continuation_chunk(
+    let zero_continuation = independent::continuation_chunk(
         &[
             Message::new(RecordType::DATATYPE, &[1; 8]),
             Message::reference_count(0),
@@ -414,12 +419,17 @@ fn plan_stage_3b_and_3d_reads_stored_count_directly_across_chunks() {
     );
     let zero_root = independent::Header::new()
         .message(Message::continuation(
-            body_rel,
-            zero_body.len() as u64,
+            continuation_rel,
+            zero_continuation.len() as u64,
             Widths::EIGHT,
         ))
         .build();
-    let zero_chunks = build_chunks(64, widths, &zero_root, &[(body_rel, &zero_body)]);
+    let zero_chunks = build_chunks(
+        64,
+        widths,
+        &zero_root,
+        &[(continuation_rel, &zero_continuation)],
+    );
     let stage_3b_zero = region_with_records(
         widths,
         zero_chunks[0].props(),
@@ -431,7 +441,7 @@ fn plan_stage_3b_and_3d_reads_stored_count_directly_across_chunks() {
         V2ObjectRevisionSpec::default()
             .with_stage_3b(stage_3b_zero)
             .with_decrement(1),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -458,19 +468,19 @@ fn plan_reports_undersized_first_block_for_increment_overflowing_chunk_zero() {
         chunks,
         widths,
         V2ObjectRevisionSpec::increment_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap();
     let V2ObjectRevisionPlan::UndersizedFirstBlock {
         span,
-        minimum_anchor_len,
+        minimum_chunk_zero_len,
     } = outcome
     else {
         panic!("expected UndersizedFirstBlock, got {outcome:?}");
     };
     assert_eq!(span, expected_span);
-    assert_eq!(minimum_anchor_len, expected_min);
+    assert_eq!(minimum_chunk_zero_len, expected_min);
 }
 
 #[test]
@@ -505,7 +515,7 @@ fn multi_stage_in_place_plan_keeps_all_three_stages_in_place_on_single_sector_ch
             .with_increment(1)
             .with_stage_3b(stage_3b)
             .with_decrement(1),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Touch(999),
     )
     .unwrap();
@@ -524,8 +534,8 @@ fn multi_stage_in_place_plan_keeps_all_three_stages_in_place_on_single_sector_ch
 fn multi_stage_split_timestamped_header_updates_root_timestamp_once_and_keeps_all_stages_in_place()
 {
     let widths = FormatWidths::EIGHT;
-    let body_rel = 1_024u64;
-    let body = independent::continuation_chunk(
+    let continuation_rel = 1_024u64;
+    let continuation_bytes = independent::continuation_chunk(
         &[
             Message::new(RecordType::DATATYPE, &[1; 8]),
             Message::new(RecordType::ATTRIBUTE, &[2; 16]),
@@ -541,12 +551,17 @@ fn multi_stage_split_timestamped_header_updates_root_timestamp_once_and_keeps_al
             birth: SAMPLE_TIMES.birth,
         })
         .message(Message::continuation(
-            body_rel,
-            body.len() as u64,
+            continuation_rel,
+            continuation_bytes.len() as u64,
             Widths::EIGHT,
         ))
         .build();
-    let chunks = build_chunks(64, widths, &root, &[(body_rel, &body)]);
+    let chunks = build_chunks(
+        64,
+        widths,
+        &root,
+        &[(continuation_rel, &continuation_bytes)],
+    );
 
     let stage_3b = region_with_records(
         widths,
@@ -563,7 +578,7 @@ fn multi_stage_split_timestamped_header_updates_root_timestamp_once_and_keeps_al
             .with_increment(2)
             .with_stage_3b(stage_3b)
             .with_decrement(1),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Touch(1_500),
     )
     .unwrap();

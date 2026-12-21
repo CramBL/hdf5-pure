@@ -153,16 +153,16 @@ fn append_dense_undersized_v2_group(
     (header_addr, header_bytes.len() as u64)
 }
 
-fn assert_sector_contained_and_anchor_sized(engine: &WriteEngine, addr: PhysicalAddress) {
+fn assert_sector_contained_and_continuation_capable(engine: &WriteEngine, addr: PhysicalAddress) {
     let chunks = support::read_object_chunks(engine, addr);
     let root_chunk = &chunks[0];
-    let min_anchor = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
+    let min_chunk_zero = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
         root_chunk.props(),
         engine.context.widths(),
         0,
     )
     .unwrap();
-    assert!(root_chunk.span.length() >= min_anchor as u64);
+    assert!(root_chunk.span.length() >= min_chunk_zero as u64);
     if root_chunk.span.length() <= PHYSICAL_SECTOR_SIZE {
         let start = root_chunk.span.start().get();
         let last = root_chunk.span.end().get() - 1;
@@ -193,7 +193,7 @@ fn undersized_non_root_v2_header_with_single_link_relocates_reclaims_old_chunk_a
             hard_link_message(OffsetWidth::Two, "target", old_child_addr),
         ])
         .build();
-    assert!(root_bytes.len() >= 25, "root must be anchor-sized");
+    assert!(root_bytes.len() >= 25, "root must be continuation-capable");
     let root_addr = image.append(&root_bytes) as u64;
 
     let eof = image.as_bytes().len() as u64;
@@ -222,7 +222,7 @@ fn undersized_non_root_v2_header_with_single_link_relocates_reclaims_old_chunk_a
         PhysicalAddress::new(f.group("target").unwrap().header_address().unwrap())
     };
     assert_ne!(relocated_addr.get(), old_child_addr);
-    assert_sector_contained_and_anchor_sized(&engine, relocated_addr);
+    assert_sector_contained_and_continuation_capable(&engine, relocated_addr);
     let old_range = FileRange::new(PhysicalAddress::new(old_child_addr), old_child_len).unwrap();
     assert!(
         engine.space.reusable_sections().any(|section| {
@@ -386,7 +386,7 @@ fn cascading_undersized_child_parent_and_root_all_relocate_in_one_commit() {
     assert_ne!(new_parent.get(), old_parent_addr);
     assert_ne!(new_child.get(), old_child_addr);
     for addr in [new_root, new_parent, new_child] {
-        assert_sector_contained_and_anchor_sized(&engine, addr);
+        assert_sector_contained_and_continuation_capable(&engine, addr);
     }
 
     engine
@@ -567,7 +567,7 @@ fn undersized_v2_root_header_relocates_through_superblock_survives_power_loss_an
         PhysicalAddress::new(f.root().header_address().unwrap())
     };
     assert_ne!(new_root.get(), old_root_phys);
-    assert_sector_contained_and_anchor_sized(&engine, new_root);
+    assert_sector_contained_and_continuation_capable(&engine, new_root);
 
     let old_root_stored = RelativeAddress::new(old_root_rel);
     assert!(
@@ -682,7 +682,10 @@ fn undersized_child_relocation_preserves_edits_on_hard_linked_dense_parent_at_de
         .message(dense_group_info)
         .message(parent_link_info)
         .build();
-    assert!(parent_bytes.len() >= 25, "parent must be anchor-sized");
+    assert!(
+        parent_bytes.len() >= 25,
+        "parent must be continuation-capable"
+    );
     let parent_addr = image.append(&parent_bytes) as u64;
     let parent_span =
         FileRange::new(PhysicalAddress::new(parent_addr), parent_bytes.len() as u64).unwrap();
@@ -797,7 +800,7 @@ fn undersized_child_relocation_preserves_edits_on_hard_linked_dense_parent_at_de
         );
         PhysicalAddress::new(child_via_a)
     };
-    assert_sector_contained_and_anchor_sized(&engine, new_child_addr);
+    assert_sector_contained_and_continuation_capable(&engine, new_child_addr);
     let old_child_span =
         FileRange::new(PhysicalAddress::new(old_child_addr), old_child_len).unwrap();
     assert!(
@@ -1014,7 +1017,7 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
         .build();
     assert!(
         parent_bytes.len() >= expected_min,
-        "parent must be anchor-sized"
+        "parent must be continuation-capable"
     );
     let parent_addr = image.append(&parent_bytes) as u64;
 
@@ -1161,7 +1164,7 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
         }
     };
     assert_ne!(new_child_addr.get(), old_child_addr);
-    assert_sector_contained_and_anchor_sized(&engine, new_child_addr);
+    assert_sector_contained_and_continuation_capable(&engine, new_child_addr);
     let old_child_span =
         FileRange::new(PhysicalAddress::new(old_child_addr), old_child_len).unwrap();
     assert!(

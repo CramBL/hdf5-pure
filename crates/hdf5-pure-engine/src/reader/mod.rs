@@ -2650,12 +2650,13 @@ impl File {
     /// Requires a read-write file (`File::open_rw`). A read-only file returns
     /// [`Error::ReadOnly`].
     ///
-    /// Updates anchor-sized version 1 and version 2 object headers at their existing addresses
-    /// without relocating them or rebuilding untouched ancestor groups across all staged edits,
-    /// covering attribute edits, dataset overwrites, staged dataset appends, group and dataset
-    /// creations, object replacements, same-file and cross-file copies, and hard-link deletions.
-    /// Multi-hard-linked anchor-sized targets remain supported, and stored object references to
-    /// those headers remain valid. Symbol-table groups keep their symbol-table storage across
+    /// Updates version 1 and version 2 object headers whose chunk 0 is large enough for an Object
+    /// Header Continuation message at their existing addresses without relocating them or
+    /// rebuilding untouched ancestor groups across all staged edits, covering attribute edits,
+    /// dataset overwrites, staged dataset appends, group and dataset creations, object
+    /// replacements, same-file and cross-file copies, and hard-link deletions. Multi-hard-linked
+    /// targets with a chunk 0 of at least that size remain supported, and stored object references
+    /// to those headers remain valid. Symbol-table groups keep their symbol-table storage across
     /// attribute-only edits and convert to compact or dense link storage on link changes when
     /// single-linked, clearing any cached symbol-table entry in the parent symbol-table node or
     /// version 0/1 superblock root entry before switching and reclaiming the superseded
@@ -2664,18 +2665,19 @@ impl File {
     /// reclaim the previous chunks and index. Staged dataset appends encode new and rewritten
     /// partial-tail chunks and a rebuilt chunk index, update the dataspace and layout messages at
     /// the existing header address (retaining an extensible chunked dataset's dataspace message in
-    /// chunk 0 when it fits across an anchor switch), and reclaim superseded index blocks and
-    /// replaced partial tail chunks. Hard-link deletions unlink the target from its parent group,
-    /// decrement surviving reference counts, and reclaim dying version 1 and version 2 objects'
-    /// headers, data storage, chunk indexes, dense attribute, link, and symbol-table storage, and
-    /// session-local variable-length global heap collections without scanning pre-session global
-    /// heap collections.
+    /// chunk 0 when it fits while updating chunk 0 in place to point to a continuation chunk), and
+    /// reclaim superseded index blocks and replaced partial tail chunks. Hard-link deletions unlink
+    /// the target from its parent group, decrement surviving reference counts, and reclaim dying
+    /// version 1 and version 2 objects' headers, data storage, chunk indexes, dense attribute, link,
+    /// and symbol-table storage, and session-local variable-length global heap collections without
+    /// scanning pre-session global heap collections.
     ///
     /// For undersized single-link version 1 or version 2 headers, the editor relocates only the
-    /// undersized headers as anchor-sized headers of the same version and updates their parent
-    /// links (cascading through undersized ancestors to the root when needed), while undersized
-    /// headers with multiple hard links return [`Error::EditUnsupported`]. Copying an existing
-    /// version 1 object also returns [`Error::EditUnsupported`].
+    /// undersized headers as same-version headers whose chunk 0 is large enough for an Object
+    /// Header Continuation message and updates their parent links (cascading through undersized
+    /// ancestors to the root when needed), while undersized headers with multiple hard links
+    /// return [`Error::EditUnsupported`]. Copying an existing version 1 object also returns
+    /// [`Error::EditUnsupported`].
     ///
     /// Outstanding [`Dataset`] and [`Group`] handles stay usable: each path-based handle resolves
     /// its object again by path on its next use, so a long-lived handle reads the file the
@@ -5129,8 +5131,9 @@ impl Group {
     /// Works on both committed and staged groups, including [`File::root`]. Use
     /// [`remove_attr`](Self::remove_attr) to remove an attribute.
     ///
-    /// Updates anchor-sized version 1 and version 2 object headers at their existing addresses
-    /// without relocating headers or rebuilding ancestor groups, supporting groups with multiple
+    /// Updates version 1 and version 2 object headers whose chunk 0 is large enough for an Object
+    /// Header Continuation message at their existing addresses without relocating headers or
+    /// rebuilding ancestor groups, supporting groups with multiple
     /// hard links (including attribute-only edits on symbol-table groups). Undersized single-link
     /// headers relocate only themselves and repoint their parent links, while undersized headers
     /// with multiple hard links return [`Error::EditUnsupported`].
@@ -6220,10 +6223,10 @@ impl Dataset {
     /// On [`File::commit`], a same-length contiguous overwrite writes directly into the existing
     /// data allocation, whereas mismatched-length contiguous and chunked overwrites allocate new
     /// storage (new chunks and a new chunk index for chunked datasets) and update the layout
-    /// message, and compact overwrites rewrite the inline layout message. Over anchor-sized
-    /// version 1 or version 2 object headers, the commit updates the dataset header at its existing
-    /// address without rebuilding ancestor groups, and relocates only undersized single-link
-    /// headers.
+    /// message, and compact overwrites rewrite the inline layout message. Over version 1 or
+    /// version 2 object headers whose chunk 0 is large enough for an Object Header Continuation
+    /// message, the commit updates the dataset header at its existing address without rebuilding
+    /// ancestor groups, and relocates only undersized single-link headers.
     ///
     /// # Errors
     ///
@@ -6259,10 +6262,10 @@ impl Dataset {
     /// On [`File::commit`], a same-length contiguous overwrite writes directly into the existing
     /// allocation, while mismatched-length contiguous and chunked overwrites write new storage
     /// (new chunks and a new chunk index for chunked datasets) and update the layout message, and
-    /// compact overwrites rewrite the inline layout message. Over anchor-sized version 1 or
-    /// version 2 object headers, the commit updates the dataset header at its existing address,
-    /// supporting multiple hard links and keeping stored object references valid, and relocates
-    /// only undersized single-link headers.
+    /// compact overwrites rewrite the inline layout message. Over version 1 or version 2 object
+    /// headers whose chunk 0 is large enough for an Object Header Continuation message, the commit
+    /// updates the dataset header at its existing address, supporting multiple hard links and
+    /// keeping stored object references valid, and relocates only undersized single-link headers.
     ///
     /// This overwrites element bytes and nothing else, so a builder asking for
     /// more than that is rejected by this call before anything is staged:
@@ -6354,9 +6357,10 @@ impl Dataset {
     /// finite or unlimited. [`File::commit`] returns [`Error::AppendUnsupported`] if these
     /// requirements are not met.
     ///
-    /// Over anchor-sized version 1 or version 2 object headers, [`File::commit`] writes new and
-    /// rewritten partial-tail chunks and the rebuilt chunk index, updates the dataspace and layout
-    /// messages at the dataset's existing header address, and reclaims superseded index blocks and
+    /// Over version 1 or version 2 object headers whose chunk 0 is large enough for an Object
+    /// Header Continuation message, [`File::commit`] writes new and rewritten partial-tail chunks
+    /// and the rebuilt chunk index, updates the dataspace and layout messages at the dataset's
+    /// existing header address, and reclaims superseded index blocks and
     /// replaced partial tail chunks, supporting multiple hard links and keeping stored object
     /// references valid. Undersized single-link version 1 or version 2 headers relocate only the
     /// dataset header and repoint its parent link, while undersized headers with multiple hard
@@ -6461,8 +6465,9 @@ impl Dataset {
     /// staging a new dataset. Staged attribute edits are discarded if every handle to the file is
     /// dropped before [`File::commit`].
     ///
-    /// Updates anchor-sized version 1 and version 2 object headers at their existing addresses
-    /// without relocating headers or rebuilding ancestor groups, supporting datasets with multiple
+    /// Updates version 1 and version 2 object headers whose chunk 0 is large enough for an Object
+    /// Header Continuation message at their existing addresses without relocating headers or
+    /// rebuilding ancestor groups, supporting datasets with multiple
     /// hard links. Undersized single-link headers relocate only themselves and repoint their parent
     /// links, while undersized headers with multiple hard links return [`Error::EditUnsupported`].
     /// Compact and dense attribute storage follow the same threshold rules as [`Group::set_attr`].

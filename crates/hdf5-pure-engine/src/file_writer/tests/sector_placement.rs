@@ -83,7 +83,7 @@ use crate::{
         .build(),
     4_096
 )]
-fn file_builder_places_all_headers_anchor_sized_and_within_sectors(
+fn file_builder_places_all_headers_continuation_capable_and_within_sectors(
     #[case] settings: FileSpaceSettings,
     #[case] userblock: u64,
 ) {
@@ -116,7 +116,7 @@ fn file_builder_places_all_headers_anchor_sized_and_within_sectors(
 fn file_builder_places_headers_within_sectors_across_offset_and_length_widths(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[case] expected_min_anchor: u64,
+    #[case] expected_min_chunk_zero: u64,
     #[values(0, 512, 4_096)] userblock: u64,
     #[values(
         FileSpaceStrategy::None,
@@ -144,8 +144,8 @@ fn file_builder_places_headers_within_sectors_across_offset_and_length_widths(
     let observed = inspect_object_headers(&path, &paths, page_size);
     for &(_, len) in &observed {
         assert!(
-            len >= expected_min_anchor,
-            "len={len} < {expected_min_anchor}"
+            len >= expected_min_chunk_zero,
+            "len={len} < {expected_min_chunk_zero}"
         );
     }
 }
@@ -161,7 +161,9 @@ fn file_builder_places_headers_within_sectors_across_offset_and_length_widths(
         .build()
 )]
 #[case::page_4096(FileSpaceSettings::page().with_persistence(true).build())]
-fn repack_places_all_headers_anchor_sized_and_within_sectors(#[case] settings: FileSpaceSettings) {
+fn repack_places_all_headers_continuation_capable_and_within_sectors(
+    #[case] settings: FileSpaceSettings,
+) {
     let dir = tempfile::tempdir().unwrap();
     let source_path = dir.path().join("source.h5");
     let output_path = dir.path().join("repacked.h5");
@@ -188,7 +190,7 @@ fn repack_places_all_headers_anchor_sized_and_within_sectors(#[case] settings: F
 }
 
 #[test]
-fn repack_upgrades_undersized_v1_root_to_anchor_sized_single_sector_v2_header() {
+fn repack_upgrades_undersized_v1_root_to_continuation_capable_single_sector_v2_header() {
     let dir = tempfile::tempdir().unwrap();
     let source_path = dir.path().join("v1_undersized.h5");
     let output_path = dir.path().join("repacked_v1.h5");
@@ -406,18 +408,18 @@ fn editing_file_builder_objects_performs_zero_relocations_and_single_sector_firs
             object_header::read_oh_chunks(&source, addr_after, address_map, widths).unwrap();
         assert!(
             chunks.len() >= 2,
-            "object {object_path:?} should have split into anchor and body"
+            "object {object_path:?} should have split into chunk 0 and continuation chunk"
         );
-        let anchor = chunks[0].span;
+        let chunk_zero = chunks[0].span;
         assert!(
-            anchor.within_single_physical_sector(),
-            "anchor of {object_path:?} straddles a 512-byte sector: {anchor:?}"
+            chunk_zero.within_single_physical_sector(),
+            "chunk 0 of {object_path:?} straddles a 512-byte sector: {chunk_zero:?}"
         );
         for continuation in &chunks[1..] {
             if continuation.span.length() <= PHYSICAL_SECTOR_SIZE {
                 assert!(
                     continuation.span.within_single_physical_sector(),
-                    "body of {object_path:?} straddles a 512-byte sector: {:?}",
+                    "continuation chunk of {object_path:?} straddles a 512-byte sector: {:?}",
                     continuation.span
                 );
             }
@@ -555,15 +557,15 @@ fn inspect_object_headers(
         let chunks = object_header::read_oh_chunks(&source, phys, address_map, widths).unwrap();
         assert_eq!(chunks.len(), 1, "expected single chunk for {object_path:?}");
         let span = chunks[0].span;
-        let min_anchor = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
+        let min_chunk_zero = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
             chunks[0].props(),
             widths,
             0,
         )
         .unwrap() as u64;
         assert!(
-            span.length() >= min_anchor,
-            "{object_path:?} header length {} < minimum anchor {min_anchor}",
+            span.length() >= min_chunk_zero,
+            "{object_path:?} header length {} < minimum continuation-capable chunk 0 length {min_chunk_zero}",
             span.length()
         );
         if span.length() <= PHYSICAL_SECTOR_SIZE {

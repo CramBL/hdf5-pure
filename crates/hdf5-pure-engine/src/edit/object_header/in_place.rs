@@ -248,7 +248,7 @@ fn encode_block_in_place(
                 records,
                 next,
             ) {
-                Ok(anchor) => finish_in_place_encoding(span, anchor),
+                Ok(chunk_zero) => finish_in_place_encoding(span, chunk_zero),
                 Err(FormatError::InvalidObjectHeaderChunkLength { index: 0, .. }) => {
                     Ok(InPlaceOutcome::Declined(InPlaceDecline::ExceedsBlockLength))
                 }

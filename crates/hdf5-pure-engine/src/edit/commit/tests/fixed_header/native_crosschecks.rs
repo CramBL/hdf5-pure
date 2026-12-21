@@ -218,12 +218,12 @@ fn fixed_header_staged_append_with_hard_links_and_attrs_matches_libhdf5(
 #[case::fixed_filtered(Some(16), true)]
 #[case::extensible_unfiltered(None, false)]
 #[case::extensible_filtered(None, true)]
-fn immediate_append_on_split_anchor_dataspace_from_empty_matches_libhdf5(
+fn immediate_append_on_split_chunk_zero_dataspace_from_empty_matches_libhdf5(
     #[case] max_elems: Option<usize>,
     #[case] filtered: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("split_anchor_empty_interop.h5");
+    let path = dir.path().join("split_chunk_zero_empty_interop.h5");
     {
         let native = file::libhdf5_create_v110(&path);
         let base = native
@@ -311,10 +311,12 @@ fn immediate_append_on_split_anchor_dataspace_from_empty_matches_libhdf5(
 #[case::single(MaxExtent::fixed(4).unwrap())]
 #[case::fixed(MaxExtent::fixed(16).unwrap())]
 #[case::extensible(MaxExtent::unlimited())]
-fn immediate_append_on_body_dataspace_fallback_matches_libhdf5(#[case] max_extent: MaxExtent) {
+fn immediate_append_on_continuation_chunk_dataspace_fallback_matches_libhdf5(
+    #[case] max_extent: MaxExtent,
+) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("body_dataspace_interop.h5");
-    dataset_appends::write_tight_anchor_appendable_file(&path, &[], 4, max_extent, true);
+    let path = dir.path().join("continuation_dataspace_interop.h5");
+    dataset_appends::write_tight_chunk_zero_appendable_file(&path, &[], 4, max_extent, true);
 
     let expected: Vec<i32> = if max_extent.size() == Some(4) {
         vec![10, 20, 30, 40]

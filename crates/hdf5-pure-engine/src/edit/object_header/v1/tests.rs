@@ -28,51 +28,55 @@ fn read_oh_v1_chunks_walks_continuation_chain_and_preserves_prefix_and_records()
     let widths = FormatWidths::EIGHT;
     let base = address_map_zero();
 
-    let mut body_records = Vec::new();
+    let mut continuation_records = Vec::new();
     HeaderMessageV1::raw(MessageFlags::NONE, MessageType::NIL, &[])
         .unwrap()
-        .append_to(&mut body_records)
+        .append_to(&mut continuation_records)
         .unwrap();
     HeaderMessageV1::new(
         MessageFlags::NONE,
         write::DataLayout::compact(LayoutVersion::Three, &[1, 2, 3, 4]).unwrap(),
     )
     .unwrap()
-    .append_to(&mut body_records)
+    .append_to(&mut continuation_records)
     .unwrap();
-    let body_chunk = ObjectHeaderV1ContinuationChunk::new(widths, &body_records).unwrap();
-    let body_bytes = body_chunk.to_bytes().unwrap();
+    let continuation_chunk =
+        ObjectHeaderV1ContinuationChunk::new(widths, &continuation_records).unwrap();
+    let continuation_bytes = continuation_chunk.to_bytes().unwrap();
 
-    let body_addr = 128u64;
+    let continuation_addr = 128u64;
     let continuation = ObjectHeaderContinuation::new(
-        RelativeAddress::new(body_addr),
-        body_bytes.len() as u64,
+        RelativeAddress::new(continuation_addr),
+        continuation_bytes.len() as u64,
         widths,
     )
     .unwrap();
-    let anchor = ObjectHeaderV1ContinuedChunkZero::with_minimum_len(
+    let chunk_zero = ObjectHeaderV1ContinuedChunkZero::with_minimum_len(
         3,
         widths,
         &[],
         continuation,
-        body_chunk.message_count(),
+        continuation_chunk.message_count(),
     )
     .unwrap();
-    let anchor_bytes = anchor.to_bytes().unwrap();
+    let chunk_zero_bytes = chunk_zero.to_bytes().unwrap();
 
-    let mut image = vec![0u8; body_addr as usize + body_bytes.len()];
-    image[..anchor_bytes.len()].copy_from_slice(&anchor_bytes);
-    image[body_addr as usize..].copy_from_slice(&body_bytes);
+    let mut image = vec![0u8; continuation_addr as usize + continuation_bytes.len()];
+    image[..chunk_zero_bytes.len()].copy_from_slice(&chunk_zero_bytes);
+    image[continuation_addr as usize..].copy_from_slice(&continuation_bytes);
 
     let src = BytesSource::new(image);
     let chunks = read_oh_v1_chunks(&src, PhysicalAddress::new(0), base, widths).unwrap();
     assert_eq!(chunks.len(), 2);
     assert_eq!(chunks[0].span.start(), PhysicalAddress::new(0));
-    assert_eq!(chunks[0].span.length(), anchor_bytes.len() as u64);
+    assert_eq!(chunks[0].span.length(), chunk_zero_bytes.len() as u64);
     assert_eq!(chunks[0].prefix().unwrap().reference_count(), 3);
     assert_eq!(chunks[0].prefix().unwrap().message_count(), 2);
-    assert_eq!(chunks[1].span.start(), PhysicalAddress::new(body_addr));
-    assert_eq!(chunks[1].span.length(), body_bytes.len() as u64);
+    assert_eq!(
+        chunks[1].span.start(),
+        PhysicalAddress::new(continuation_addr)
+    );
+    assert_eq!(chunks[1].span.length(), continuation_bytes.len() as u64);
     assert_eq!(chunks[1].record_count(), 1);
 
     let detected =
@@ -153,7 +157,7 @@ fn read_oh_v1_chunks_rejects_reference_count_message_and_fail_if_unknown_for_wri
 }
 
 #[test]
-fn v1_oh_region_splices_compact_layout_and_builds_anchor_sized_header() {
+fn v1_oh_region_splices_compact_layout_and_builds_continuation_capable_header() {
     let widths = FormatWidths::EIGHT;
     let mut region = OhRegion::empty_v1(widths);
     region
@@ -170,9 +174,9 @@ fn v1_oh_region_splices_compact_layout_and_builds_anchor_sized_header() {
     assert_eq!(&record.body()[4..9], &[9, 8, 7, 6, 5]);
 
     let empty = OhRegion::empty_v1(widths);
-    let encoded = build_v1_object_header_anchor_sized(&empty, 1).unwrap();
-    let min_anchor = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, 0).unwrap();
-    assert_eq!(encoded.len(), min_anchor);
+    let encoded = build_v1_object_header_continuation_capable(&empty, 1).unwrap();
+    let min_chunk_zero = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, 0).unwrap();
+    assert_eq!(encoded.len(), min_chunk_zero);
     let parsed = ObjectHeaderV1RootChunk::decode_frame(&encoded, ()).unwrap();
     assert_eq!(parsed.prefix().reference_count(), 1);
 }
@@ -291,7 +295,7 @@ fn v1_prepared_hard_link_and_link_patches_preserve_eight_byte_alignment() {
         }
     );
 
-    let root_bytes = build_v1_object_header_anchor_sized(&region, 1).unwrap();
+    let root_bytes = build_v1_object_header_continuation_capable(&region, 1).unwrap();
     let chunk = OhV1Chunk::from_root_bytes(
         FileRange::new(PhysicalAddress::new(0), root_bytes.len() as u64).unwrap(),
         root_bytes,

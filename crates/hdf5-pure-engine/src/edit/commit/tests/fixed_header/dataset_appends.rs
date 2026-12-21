@@ -116,7 +116,7 @@ fn chunk_message_types(chunk: &object_header::OhChunk) -> Vec<MessageType> {
     types
 }
 
-pub(super) fn write_tight_anchor_appendable_file(
+pub(super) fn write_tight_chunk_zero_appendable_file(
     path: &Path,
     initial: &[i32],
     chunk_elems: u64,
@@ -143,7 +143,7 @@ pub(super) fn write_tight_anchor_appendable_file(
 
     let header_addr = support::dataset_header_address(path, "data");
     let mut bytes = fs::read(path).unwrap();
-    let (widths, base_map, root_addr, body_bytes, prefix) = {
+    let (widths, base_map, root_addr, continuation_messages, prefix) = {
         let engine = support::open_engine(
             path,
             SyncPolicy::Always,
@@ -172,24 +172,25 @@ pub(super) fn write_tight_anchor_appendable_file(
         (widths, base_map, root_addr, all_msgs, prefix)
     };
 
-    let body_chunk = ObjectHeaderContinuationChunk::new(prefix.layout, widths, &body_bytes)
-        .unwrap()
-        .to_bytes()
-        .unwrap();
-    let body_offset = bytes.len() as u64;
-    bytes.extend_from_slice(&body_chunk);
+    let continuation_chunk =
+        ObjectHeaderContinuationChunk::new(prefix.layout, widths, &continuation_messages)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+    let continuation_offset = bytes.len() as u64;
+    bytes.extend_from_slice(&continuation_chunk);
 
     let cont = ObjectHeaderContinuation::new(
         base_map
-            .to_stored(PhysicalAddress::new(body_offset))
+            .to_stored(PhysicalAddress::new(continuation_offset))
             .unwrap(),
-        body_chunk.len() as u64,
+        continuation_chunk.len() as u64,
         widths,
     )
     .unwrap();
     let min_empty_len =
         ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, 0).unwrap();
-    let tight_anchor = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
+    let tight_chunk_zero = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
         min_empty_len as u64,
@@ -201,7 +202,7 @@ pub(super) fn write_tight_anchor_appendable_file(
     .to_bytes()
     .unwrap();
     let tight_offset = bytes.len() as u64;
-    bytes.extend_from_slice(&tight_anchor);
+    bytes.extend_from_slice(&tight_chunk_zero);
 
     let root_chunks =
         object_header::read_oh_chunks(&BytesSource::new(&bytes), root_addr, base_map, widths)
@@ -771,12 +772,12 @@ fn staged_append_with_userblock_keeps_header_fixed_and_reads_back() {
 #[case::fixed_filtered(AppendIndexCase::FixedArrayFiltered, true)]
 #[case::extensible_unfiltered(AppendIndexCase::ExtensibleArrayUnfiltered, false)]
 #[case::extensible_filtered(AppendIndexCase::ExtensibleArrayFiltered, true)]
-fn immediate_append_and_buffered_appender_on_split_anchor_dataspace_update_chunk_zero(
+fn immediate_append_and_buffered_appender_on_split_chunk_zero_dataspace_update_chunk_zero(
     #[case] case: AppendIndexCase,
     #[case] filtered: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("split_anchor_immediate_append.h5");
+    let path = dir.path().join("split_chunk_zero_immediate_append.h5");
     let chunk_elems = 4_u64;
     build_appendable_file(
         &path,
@@ -936,13 +937,15 @@ fn immediate_append_and_buffered_appender_on_split_anchor_dataspace_update_chunk
 #[case::fixed_filtered(MaxExtent::fixed(20).unwrap(), true)]
 #[case::extensible_unfiltered(MaxExtent::unlimited(), false)]
 #[case::extensible_filtered(MaxExtent::unlimited(), true)]
-fn immediate_append_and_buffered_appender_work_when_dataspace_lives_in_ochk_body(
+fn immediate_append_and_buffered_appender_work_when_dataspace_lives_in_ochk_continuation(
     #[case] max_extent: MaxExtent,
     #[case] filtered: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("body_dataspace_immediate_append.h5");
-    write_tight_anchor_appendable_file(&path, &[], 4, max_extent, filtered);
+    let path = dir
+        .path()
+        .join("continuation_dataspace_immediate_append.h5");
+    write_tight_chunk_zero_appendable_file(&path, &[], 4, max_extent, filtered);
     let header_addr = support::dataset_header_address(&path, "data");
 
     {

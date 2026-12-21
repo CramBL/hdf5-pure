@@ -24,7 +24,7 @@ use test_util::object_header::v2::{self as independent, HeaderFlags, Timestamps}
 use test_util::object_header::{Message, MessageType as RecordType};
 use test_util::widths::Widths;
 
-use super::{AnchorRetention, PreparedV2HeaderUpdate, V2HeaderUpdatePlan};
+use super::{ChunkZeroRetention, PreparedV2HeaderUpdate, V2HeaderUpdatePlan};
 use crate::edit::object_header::{self, OhChunk, OhRegion, TimestampUpdate};
 use crate::error::{Error, FormatError};
 use crate::source::BytesSource;
@@ -112,7 +112,7 @@ fn single_sector_single_chunk_header_fitting_in_place_plans_option_a() {
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Touch(999),
     )
     .unwrap();
@@ -154,18 +154,19 @@ fn single_chunk_header_growing_past_chunk_zero_plans_first_split() {
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap();
 
-    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(switch_plan)) = plan else {
-        panic!("expected anchor switch plan, got {plan:?}");
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(switch_plan)) = plan
+    else {
+        panic!("expected continuation switch plan, got {plan:?}");
     };
-    assert_eq!(switch_plan.anchor_span(), chunks[0].span);
+    assert_eq!(switch_plan.chunk_zero_span(), chunks[0].span);
     assert_eq!(switch_plan.reclaimed_tail(), None);
-    assert!(!switch_plan.retains_anchor_message());
-    assert_eq!(switch_plan.body_chunk_count(), 1);
+    assert!(!switch_plan.retains_chunk_zero_message());
+    assert_eq!(switch_plan.continuation_chunk_count(), 1);
     assert!(switch_plan.superseded_continuations().is_empty());
 }
 
@@ -199,27 +200,27 @@ fn undersized_chunk_zero_returns_undersized_outcome(
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::CurrentTime,
     )
     .unwrap();
 
     let V2HeaderUpdatePlan::UndersizedFirstBlock {
         span,
-        minimum_anchor_len,
+        minimum_chunk_zero_len,
     } = plan
     else {
         panic!("expected UndersizedFirstBlock, got {plan:?}");
     };
     assert_eq!(span, chunks[0].span);
-    assert_eq!(minimum_anchor_len, expected_min);
+    assert_eq!(minimum_chunk_zero_len, expected_min);
 }
 
 #[test]
-fn already_split_header_takes_body_option_a_when_chunk_zero_is_unchanged() {
+fn already_split_header_updates_continuation_chunk_in_place_when_chunk_zero_is_unchanged() {
     let widths = FormatWidths::EIGHT;
-    let body_rel = 1_024u64;
-    let body_bytes = independent::continuation_chunk(
+    let continuation_rel = 1_024u64;
+    let continuation_bytes = independent::continuation_chunk(
         &[
             Message::new(RecordType::DATATYPE, &[1; 8]),
             Message::new(RecordType::ATTRIBUTE, &[2; 24]),
@@ -228,12 +229,18 @@ fn already_split_header_takes_body_option_a_when_chunk_zero_is_unchanged() {
     );
     let root_bytes = independent::Header::new()
         .message(Message::continuation(
-            body_rel,
-            body_bytes.len() as u64,
+            continuation_rel,
+            continuation_bytes.len() as u64,
             Widths::EIGHT,
         ))
         .build();
-    let chunks = build_chunks(0, 64, widths, &root_bytes, &[(body_rel, &body_bytes)]);
+    let chunks = build_chunks(
+        0,
+        64,
+        widths,
+        &root_bytes,
+        &[(continuation_rel, &continuation_bytes)],
+    );
     assert_eq!(chunks.len(), 2);
 
     let updated = region_with_records(
@@ -247,22 +254,23 @@ fn already_split_header_takes_body_option_a_when_chunk_zero_is_unchanged() {
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::CurrentTime,
     )
     .unwrap();
 
     let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::InPlace(write)) = plan else {
-        panic!("expected body-only Option A plan, got {plan:?}");
+        panic!("expected continuation-chunk in-place plan, got {plan:?}");
     };
     assert_eq!(write.range(), chunks[1].span);
 }
 
 #[test]
-fn single_sector_split_header_with_timestamp_update_plans_body_and_root_timestamp_in_place() {
+fn single_sector_split_header_with_timestamp_update_plans_continuation_chunk_and_root_timestamp_in_place()
+ {
     let widths = FormatWidths::EIGHT;
-    let body_rel = 1_024u64;
-    let body_bytes = independent::continuation_chunk(
+    let continuation_rel = 1_024u64;
+    let continuation_bytes = independent::continuation_chunk(
         &[Message::new(RecordType::ATTRIBUTE, &[2; 24])],
         HeaderFlags::default(),
     );
@@ -274,12 +282,18 @@ fn single_sector_split_header_with_timestamp_update_plans_body_and_root_timestam
             birth: SAMPLE_TIMES.birth,
         })
         .message(Message::continuation(
-            body_rel,
-            body_bytes.len() as u64,
+            continuation_rel,
+            continuation_bytes.len() as u64,
             Widths::EIGHT,
         ))
         .build();
-    let chunks = build_chunks(0, 64, widths, &root_bytes, &[(body_rel, &body_bytes)]);
+    let chunks = build_chunks(
+        0,
+        64,
+        widths,
+        &root_bytes,
+        &[(continuation_rel, &continuation_bytes)],
+    );
     assert!(chunks[0].span.within_single_physical_sector());
     assert!(chunks[1].span.within_single_physical_sector());
 
@@ -291,19 +305,21 @@ fn single_sector_split_header_with_timestamp_update_plans_body_and_root_timestam
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Touch(999),
     )
     .unwrap();
 
-    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::BodyAndTimestampInPlace {
-        body,
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationChunkAndTimestampInPlace {
+        continuation_chunk,
         root_timestamp,
     }) = plan
     else {
-        panic!("expected two-write body and root timestamp in-place plan, got {plan:?}");
+        panic!(
+            "expected two-write continuation chunk and root timestamp in-place plan, got {plan:?}"
+        );
     };
-    assert_eq!(body.range(), chunks[1].span);
+    assert_eq!(continuation_chunk.range(), chunks[1].span);
     assert_eq!(root_timestamp.range(), chunks[0].span);
     let (parsed_root, consumed) =
         ObjectHeaderRootChunk::parse_prefix(root_timestamp.bytes()).unwrap();
@@ -319,11 +335,11 @@ fn single_sector_split_header_with_timestamp_update_plans_body_and_root_timestam
 }
 
 #[test]
-fn split_header_with_timestamp_update_plans_anchor_switch_when_root_or_body_straddles_or_overflows()
+fn split_header_with_timestamp_update_plans_continuation_switch_when_chunk_straddles_or_overflows()
 {
     let widths = FormatWidths::EIGHT;
-    let body_rel = 1_024u64;
-    let body_bytes = independent::continuation_chunk(
+    let continuation_rel = 1_024u64;
+    let continuation_bytes = independent::continuation_chunk(
         &[Message::new(RecordType::ATTRIBUTE, &[2; 24])],
         HeaderFlags::default(),
     );
@@ -335,13 +351,19 @@ fn split_header_with_timestamp_update_plans_anchor_switch_when_root_or_body_stra
             birth: SAMPLE_TIMES.birth,
         })
         .message(Message::continuation(
-            body_rel,
-            body_bytes.len() as u64,
+            continuation_rel,
+            continuation_bytes.len() as u64,
             Widths::EIGHT,
         ))
         .build();
 
-    let straddling_root = build_chunks(0, 500, widths, &root_bytes, &[(body_rel, &body_bytes)]);
+    let straddling_root = build_chunks(
+        0,
+        500,
+        widths,
+        &root_bytes,
+        &[(continuation_rel, &continuation_bytes)],
+    );
     assert!(!straddling_root[0].span.within_single_physical_sector());
     assert!(straddling_root[1].span.within_single_physical_sector());
     let smaller_updated = region_with_records(
@@ -352,12 +374,13 @@ fn split_header_with_timestamp_update_plans_anchor_switch_when_root_or_body_stra
     let plan = V2HeaderUpdatePlan::plan(
         &straddling_root,
         &smaller_updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Touch(999),
     )
     .unwrap();
-    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(switch_plan)) = plan else {
-        panic!("expected anchor switch when chunk 0 straddles, got {plan:?}");
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(switch_plan)) = plan
+    else {
+        panic!("expected continuation switch when chunk 0 straddles, got {plan:?}");
     };
     assert_eq!(
         switch_plan.new_prefix.times,
@@ -368,8 +391,8 @@ fn split_header_with_timestamp_update_plans_anchor_switch_when_root_or_body_stra
         &[straddling_root[1].span]
     );
 
-    let straddling_body_rel = 1_016u64;
-    let straddling_body_root = independent::Header::new()
+    let straddling_continuation_rel = 1_016u64;
+    let straddling_continuation_root = independent::Header::new()
         .timestamps(Timestamps {
             access: SAMPLE_TIMES.access,
             modification: SAMPLE_TIMES.modification,
@@ -377,36 +400,50 @@ fn split_header_with_timestamp_update_plans_anchor_switch_when_root_or_body_stra
             birth: SAMPLE_TIMES.birth,
         })
         .message(Message::continuation(
-            straddling_body_rel,
-            body_bytes.len() as u64,
+            straddling_continuation_rel,
+            continuation_bytes.len() as u64,
             Widths::EIGHT,
         ))
         .build();
-    let straddling_body = build_chunks(
+    let straddling_continuation = build_chunks(
         0,
         64,
         widths,
-        &straddling_body_root,
-        &[(straddling_body_rel, &body_bytes)],
+        &straddling_continuation_root,
+        &[(straddling_continuation_rel, &continuation_bytes)],
     );
-    assert!(straddling_body[0].span.within_single_physical_sector());
-    assert!(!straddling_body[1].span.within_single_physical_sector());
+    assert!(
+        straddling_continuation[0]
+            .span
+            .within_single_physical_sector()
+    );
+    assert!(
+        !straddling_continuation[1]
+            .span
+            .within_single_physical_sector()
+    );
     let plan = V2HeaderUpdatePlan::plan(
-        &straddling_body,
+        &straddling_continuation,
         &smaller_updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Touch(999),
     )
     .unwrap();
     assert!(
         matches!(
             plan,
-            V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(_))
+            V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(_))
         ),
-        "expected anchor switch when body straddles, got {plan:?}"
+        "expected continuation switch when continuation chunk straddles, got {plan:?}"
     );
 
-    let single_sector = build_chunks(0, 64, widths, &root_bytes, &[(body_rel, &body_bytes)]);
+    let single_sector = build_chunks(
+        0,
+        64,
+        widths,
+        &root_bytes,
+        &[(continuation_rel, &continuation_bytes)],
+    );
     let overflowing_updated = region_with_records(
         widths,
         single_sector[0].props(),
@@ -415,16 +452,16 @@ fn split_header_with_timestamp_update_plans_anchor_switch_when_root_or_body_stra
     let plan = V2HeaderUpdatePlan::plan(
         &single_sector,
         &overflowing_updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Touch(999),
     )
     .unwrap();
     assert!(
         matches!(
             plan,
-            V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(_))
+            V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(_))
         ),
-        "expected anchor switch when body overflows, got {plan:?}"
+        "expected continuation switch when continuation chunk overflows, got {plan:?}"
     );
 }
 
@@ -432,8 +469,8 @@ fn split_header_with_timestamp_update_plans_anchor_switch_when_root_or_body_stra
 fn single_sector_split_header_with_retained_dataspace_and_timestamp_update_rewrites_in_place_until_dataspace_changes()
  {
     let widths = FormatWidths::EIGHT;
-    let body_rel = 1_024u64;
-    let body_bytes = independent::continuation_chunk(
+    let continuation_rel = 1_024u64;
+    let continuation_bytes = independent::continuation_chunk(
         &[
             Message::new(RecordType::DATATYPE, &[1; 8]),
             Message::new(RecordType::ATTRIBUTE, &[2; 24]),
@@ -449,12 +486,18 @@ fn single_sector_split_header_with_retained_dataspace_and_timestamp_update_rewri
         })
         .message(Message::new(RecordType::DATASPACE, &[0x11; 16]))
         .message(Message::continuation(
-            body_rel,
-            body_bytes.len() as u64,
+            continuation_rel,
+            continuation_bytes.len() as u64,
             Widths::EIGHT,
         ))
         .build();
-    let chunks = build_chunks(0, 64, widths, &root_bytes, &[(body_rel, &body_bytes)]);
+    let chunks = build_chunks(
+        0,
+        64,
+        widths,
+        &root_bytes,
+        &[(continuation_rel, &continuation_bytes)],
+    );
 
     let unchanged_dataspace = region_with_records(
         widths,
@@ -468,20 +511,20 @@ fn single_sector_split_header_with_retained_dataspace_and_timestamp_update_rewri
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &unchanged_dataspace,
-        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
         TimestampUpdate::Touch(999),
     )
     .unwrap();
-    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::BodyAndTimestampInPlace {
-        body,
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationChunkAndTimestampInPlace {
+        continuation_chunk,
         root_timestamp,
     }) = plan
     else {
         panic!(
-            "expected BodyAndTimestampInPlace when retained DATASPACE is unchanged, got {plan:?}"
+            "expected ContinuationChunkAndTimestampInPlace when retained DATASPACE is unchanged, got {plan:?}"
         );
     };
-    assert_eq!(body.range(), chunks[1].span);
+    assert_eq!(continuation_chunk.range(), chunks[1].span);
     assert_eq!(root_timestamp.range(), chunks[0].span);
 
     let changed_dataspace = region_with_records(
@@ -496,24 +539,25 @@ fn single_sector_split_header_with_retained_dataspace_and_timestamp_update_rewri
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &changed_dataspace,
-        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
         TimestampUpdate::Touch(999),
     )
     .unwrap();
     assert!(
         matches!(
             plan,
-            V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(_))
+            V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(_))
         ),
-        "expected AnchorSwitch when retained DATASPACE changes, got {plan:?}"
+        "expected ContinuationSwitch when retained DATASPACE changes, got {plan:?}"
     );
 }
 
 #[test]
-fn already_split_header_with_retained_dataspace_uses_body_option_a_until_dataspace_changes() {
+fn already_split_header_with_retained_dataspace_rewrites_continuation_chunk_in_place_until_dataspace_changes()
+ {
     let widths = FormatWidths::EIGHT;
-    let body_rel = 1_024u64;
-    let body_bytes = independent::continuation_chunk(
+    let continuation_rel = 1_024u64;
+    let continuation_bytes = independent::continuation_chunk(
         &[
             Message::new(RecordType::DATATYPE, &[1; 8]),
             Message::new(RecordType::ATTRIBUTE, &[2; 24]),
@@ -523,12 +567,18 @@ fn already_split_header_with_retained_dataspace_uses_body_option_a_until_dataspa
     let root_bytes = independent::Header::new()
         .message(Message::new(RecordType::DATASPACE, &[0x11; 16]))
         .message(Message::continuation(
-            body_rel,
-            body_bytes.len() as u64,
+            continuation_rel,
+            continuation_bytes.len() as u64,
             Widths::EIGHT,
         ))
         .build();
-    let chunks = build_chunks(0, 64, widths, &root_bytes, &[(body_rel, &body_bytes)]);
+    let chunks = build_chunks(
+        0,
+        64,
+        widths,
+        &root_bytes,
+        &[(continuation_rel, &continuation_bytes)],
+    );
 
     let unchanged_dataspace = region_with_records(
         widths,
@@ -542,12 +592,14 @@ fn already_split_header_with_retained_dataspace_uses_body_option_a_until_dataspa
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &unchanged_dataspace,
-        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
         TimestampUpdate::Preserve,
     )
     .unwrap();
     let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::InPlace(write)) = plan else {
-        panic!("expected body Option A when retained DATASPACE is unchanged, got {plan:?}");
+        panic!(
+            "expected continuation-chunk in-place update when retained DATASPACE is unchanged, got {plan:?}"
+        );
     };
     assert_eq!(write.range(), chunks[1].span);
 
@@ -563,19 +615,20 @@ fn already_split_header_with_retained_dataspace_uses_body_option_a_until_dataspa
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &changed_dataspace,
-        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
         TimestampUpdate::Preserve,
     )
     .unwrap();
-    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(switch_plan)) = plan else {
-        panic!("expected anchor switch when retained DATASPACE changes, got {plan:?}");
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(switch_plan)) = plan
+    else {
+        panic!("expected continuation switch when retained DATASPACE changes, got {plan:?}");
     };
-    assert!(switch_plan.retains_anchor_message());
+    assert!(switch_plan.retains_chunk_zero_message());
     assert_eq!(switch_plan.superseded_continuations(), &[chunks[1].span]);
 }
 
 #[test]
-fn retained_dataspace_stays_in_anchor_when_room_permits_and_moves_to_body_otherwise() {
+fn retained_dataspace_stays_in_chunk_zero_when_room_permits_and_moves_to_continuation_otherwise() {
     let widths = FormatWidths::EIGHT;
 
     let spacious_root = independent::Header::new()
@@ -595,15 +648,15 @@ fn retained_dataspace_stays_in_anchor_when_room_permits_and_moves_to_body_otherw
     let plan = V2HeaderUpdatePlan::plan(
         &spacious_chunks,
         &updated,
-        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
         TimestampUpdate::Preserve,
     )
     .unwrap();
-    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(spacious_plan)) = plan
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(spacious_plan)) = plan
     else {
-        panic!("expected anchor switch");
+        panic!("expected continuation switch");
     };
-    assert!(spacious_plan.retains_anchor_message());
+    assert!(spacious_plan.retains_chunk_zero_message());
 
     let tight_root = independent::Header::new()
         .message(Message::new(RecordType::DATASPACE, &[0x11; 20]))
@@ -629,18 +682,19 @@ fn retained_dataspace_stays_in_anchor_when_room_permits_and_moves_to_body_otherw
     let plan = V2HeaderUpdatePlan::plan(
         &tight_chunks,
         &tight_updated,
-        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
         TimestampUpdate::Preserve,
     )
     .unwrap();
-    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(tight_plan)) = plan else {
-        panic!("expected anchor switch");
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(tight_plan)) = plan
+    else {
+        panic!("expected continuation switch");
     };
-    assert!(!tight_plan.retains_anchor_message());
+    assert!(!tight_plan.retains_chunk_zero_message());
 }
 
 #[test]
-fn oversized_chunk_zero_shrinks_to_single_sector_anchor_and_schedules_tail_reclamation() {
+fn oversized_chunk_zero_shrinks_to_single_sector_chunk_zero_and_schedules_tail_reclamation() {
     let widths = FormatWidths::EIGHT;
     let root_bytes = independent::Header::new()
         .flags(HeaderFlags(1))
@@ -661,24 +715,29 @@ fn oversized_chunk_zero_shrinks_to_single_sector_anchor_and_schedules_tail_recla
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &updated,
-        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
         TimestampUpdate::Preserve,
     )
     .unwrap();
 
-    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(switch_plan)) = plan else {
-        panic!("expected anchor switch for oversized chunk 0");
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(switch_plan)) = plan
+    else {
+        panic!("expected continuation switch for oversized chunk 0");
     };
-    assert!(switch_plan.retains_anchor_message());
-    assert!(switch_plan.anchor_span().within_single_physical_sector());
+    assert!(switch_plan.retains_chunk_zero_message());
+    assert!(
+        switch_plan
+            .chunk_zero_span()
+            .within_single_physical_sector()
+    );
     let tail = switch_plan.reclaimed_tail().unwrap();
-    assert_eq!(tail.start(), switch_plan.anchor_span().end());
+    assert_eq!(tail.start(), switch_plan.chunk_zero_span().end());
     assert_eq!(tail.end(), chunks[0].span.end());
     assert!(switch_plan.superseded_continuations().is_empty());
 }
 
 #[test]
-fn straddling_chunk_zero_near_sector_end_keeps_anchor_extent() {
+fn straddling_chunk_zero_near_sector_end_keeps_chunk_zero_extent() {
     let widths = FormatWidths::EIGHT;
     let root_bytes = independent::Header::new()
         .message(Message::new(RecordType::DATATYPE, &[0x11; 32]))
@@ -699,15 +758,16 @@ fn straddling_chunk_zero_near_sector_end_keeps_anchor_extent() {
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap();
 
-    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(switch_plan)) = plan else {
-        panic!("expected anchor switch for straddling chunk 0");
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(switch_plan)) = plan
+    else {
+        panic!("expected continuation switch for straddling chunk 0");
     };
-    assert_eq!(switch_plan.anchor_span(), chunks[0].span);
+    assert_eq!(switch_plan.chunk_zero_span(), chunks[0].span);
     assert_eq!(switch_plan.reclaimed_tail(), None);
 }
 
@@ -736,14 +796,15 @@ fn two_byte_length_width_chains_multiple_continuation_chunks_on_record_boundarie
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap();
-    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(switch_plan)) = plan else {
-        panic!("expected chained anchor switch");
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(switch_plan)) = plan
+    else {
+        panic!("expected chained continuation switch");
     };
-    assert_eq!(switch_plan.body_chunk_count(), 2);
+    assert_eq!(switch_plan.continuation_chunk_count(), 2);
 }
 
 #[test]
@@ -778,13 +839,14 @@ fn multi_continuation_header_schedules_all_superseded_continuations_for_reclamat
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap();
 
-    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::AnchorSwitch(switch_plan)) = plan else {
-        panic!("expected consolidating anchor switch");
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(switch_plan)) = plan
+    else {
+        panic!("expected consolidating continuation switch");
     };
     assert_eq!(
         switch_plan.superseded_continuations(),
@@ -799,7 +861,7 @@ fn plan_rejects_empty_chunks_mismatched_layout_overlapping_chunks_and_continuati
     let err = V2HeaderUpdatePlan::plan(
         &[],
         &empty_region,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -817,7 +879,7 @@ fn plan_rejects_empty_chunks_mismatched_layout_overlapping_chunks_and_continuati
     let err = V2HeaderUpdatePlan::plan(
         &chunks,
         &mismatched_layout,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -841,7 +903,7 @@ fn plan_rejects_empty_chunks_mismatched_layout_overlapping_chunks_and_continuati
     let err = V2HeaderUpdatePlan::plan(
         &chunks,
         &with_continuation,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -881,7 +943,7 @@ fn plan_rejects_empty_chunks_mismatched_layout_overlapping_chunks_and_continuati
     let err = V2HeaderUpdatePlan::plan(
         &overlapping,
         &valid_updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -952,7 +1014,7 @@ fn classify_reclaimed_root_tail_preserves_page_type_homogeneity(
 
 #[cfg(feature = "std")]
 #[test]
-fn write_phase_one_splits_header_into_single_sector_body_and_rewrites_body_in_place() {
+fn write_phase_one_splits_header_into_single_sector_continuation_chunk_and_rewrites_in_place() {
     use hdf5_pure_core::FileSpaceSettings;
     use hdf5_pure_core::PhysicalAddress;
     use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
@@ -999,7 +1061,7 @@ fn write_phase_one_splits_header_into_single_sector_body_and_rewrites_body_in_pl
     let V2HeaderUpdatePlan::Ready(prepared) = V2HeaderUpdatePlan::plan(
         &chunks,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -1024,11 +1086,11 @@ fn write_phase_one_splits_header_into_single_sector_body_and_rewrites_body_in_pl
     let V2HeaderUpdatePlan::Ready(in_place_prepared) = V2HeaderUpdatePlan::plan(
         &after,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
-        panic!("expected ready in-place body plan");
+        panic!("expected ready in-place continuation chunk plan");
     };
     assert!(in_place_prepared.is_in_place());
     engine

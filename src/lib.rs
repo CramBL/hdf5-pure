@@ -102,8 +102,9 @@
 //! reach every object by name through owned [`Dataset`] and [`Group`] handles
 //! that add, delete, copy, or overwrite objects without rewriting the file from
 //! scratch. New data, new objects, continuation chunks, and relocated undersized
-//! headers are allocated according to the file-space strategy, while anchor-sized
-//! object headers update at their existing addresses. It edits files
+//! headers are allocated according to the file-space strategy, while object headers
+//! whose chunk 0 is large enough for an Object Header Continuation message are updated at
+//! their existing addresses. It edits files
 //! written by this crate, the reference HDF5 C library, and h5py across all of
 //! their on-disk formats. [`File::open_rw`] selects bounded positioned I/O by default for every
 //! file supported for editing, including files with a pre-v2 superblock, a userblock, or
@@ -403,8 +404,9 @@
 //! drops the barriers, leaving durability to `File::sync`). Every other edit is staged and applied
 //! by one [`File::commit`]: the editor appends new data, new object headers, and metadata blocks
 //! at the end of the file (or places them into space freed by earlier commits). On version 1 and
-//! version 2 object headers, the editor updates anchor-sized headers at their existing addresses
-//! without rebuilding ancestor groups, converts symbol-table groups on link changes behind their
+//! version 2 object headers, the editor updates headers whose chunk 0 is large enough for an
+//! Object Header Continuation message at their existing addresses without rebuilding ancestor
+//! groups, converts symbol-table groups on link changes behind their
 //! existing headers when single-linked, and relocates only undersized single-link headers along
 //! with their parent links (updating the superblock when the root itself is relocated).
 //! For a same-length contiguous overwrite, it writes into the existing data allocation in place.

@@ -53,7 +53,7 @@ pub(in crate::edit) mod v1;
 
 pub(crate) use self::v1::OBJECT_HEADER_V1_VERSION;
 pub(in crate::edit) use self::v1::{
-    OhV1Chunk, V1_MESSAGE_ALIGNMENT, build_v1_object_header_anchor_sized,
+    OhV1Chunk, V1_MESSAGE_ALIGNMENT, build_v1_object_header_continuation_capable,
 };
 
 impl WriteEngine {
@@ -1138,18 +1138,18 @@ impl ObjectHeaderChunks {
                 let Some(first) = chunks.first() else {
                     return Ok(false);
                 };
-                let min_anchor_len =
+                let min_chunk_zero_len =
                     ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, 0)?.to_u64();
-                Ok(first.span.length() < min_anchor_len)
+                Ok(first.span.length() < min_chunk_zero_len)
             }
             Self::V2(chunks) => {
                 let Some(first) = chunks.first() else {
                     return Ok(false);
                 };
-                let min_anchor_len =
+                let min_chunk_zero_len =
                     ObjectHeaderContinuedChunkZero::minimum_chunk_len(first.props(), widths, 0)?
                         .to_u64();
-                Ok(first.span.length() < min_anchor_len)
+                Ok(first.span.length() < min_chunk_zero_len)
             }
         }
     }
@@ -1508,7 +1508,7 @@ pub(crate) fn build_v2_object_header(region: &OhRegion) -> Result<Vec<u8>, Error
     build_v2_object_header_verbatim(&normalized_header(region)?)
 }
 
-pub(super) fn build_v2_object_header_anchor_sized(
+pub(super) fn build_v2_object_header_continuation_capable(
     region: &OhRegion,
     timestamp_update: TimestampUpdate,
 ) -> Result<Vec<u8>, Error> {
