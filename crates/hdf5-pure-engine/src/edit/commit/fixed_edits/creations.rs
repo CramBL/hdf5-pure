@@ -426,8 +426,10 @@ impl PlannedCreations {
                     engine.place_edited_attrs(&mut region, attrs)?;
                 }
                 engine.place_group_links(&mut region, dense_links)?;
-                let oh =
-                    object_header::build_v2_object_header_anchor_sized(&region, timestamp_update)?;
+                let oh = object_header::build_v2_object_header_continuation_capable(
+                    &region,
+                    timestamp_update,
+                )?;
                 let group_id = engine.place_sector_aligned_object_header(&oh)?;
                 placed_paths.insert(key, group_id);
             }

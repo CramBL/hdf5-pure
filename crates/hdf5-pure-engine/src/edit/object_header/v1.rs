@@ -373,7 +373,7 @@ pub(super) fn next_v1_record(
     next_v1_record_raw(region, msg_start).map_err(record_error)
 }
 
-pub(in crate::edit) fn build_v1_object_header_anchor_sized(
+pub(in crate::edit) fn build_v1_object_header_continuation_capable(
     region: &OhRegion,
     reference_count: u32,
 ) -> Result<Vec<u8>, Error> {
@@ -385,8 +385,8 @@ pub(in crate::edit) fn build_v1_object_header_anchor_sized(
     }
     let widths = region.widths();
     let minimal = ObjectHeaderV1RootBlock::with_minimum_len(reference_count, region)?;
-    let min_anchor_len = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, 0)?;
-    let target_len = minimal.encoded_len().max(min_anchor_len);
+    let min_chunk_zero_len = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, 0)?;
+    let target_len = minimal.encoded_len().max(min_chunk_zero_len);
     let block = if target_len == minimal.encoded_len() {
         minimal
     } else {

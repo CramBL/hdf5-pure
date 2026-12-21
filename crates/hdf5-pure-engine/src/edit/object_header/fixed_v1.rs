@@ -29,7 +29,7 @@ use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::ReservationRequest;
 
 use super::fixed_v2::{
-    self, AnchorRetention, ScannedMessages, classify_reclaimed_root_tail, length_width_max,
+    self, ChunkZeroRetention, ScannedMessages, classify_reclaimed_root_tail, length_width_max,
 };
 use super::fixed_v2_counts::{V2ReferenceCountError, V2ReferenceCountTransition};
 use super::v1::{self, OhV1Chunk, V1_MESSAGE_ALIGNMENT};
@@ -53,7 +53,7 @@ pub(in crate::edit) enum V1ObjectRevisionPlan {
             not(test),
             expect(dead_code, reason = "inspected by unit tests in this crate")
         )]
-        minimum_anchor_len: u64,
+        minimum_chunk_zero_len: u64,
     },
 }
 
@@ -62,7 +62,7 @@ impl V1ObjectRevisionPlan {
         mut existing_chunks: Vec<OhV1Chunk>,
         widths: FormatWidths,
         spec: V1ObjectRevisionSpec,
-        retention: AnchorRetention,
+        retention: ChunkZeroRetention,
     ) -> Result<Self, V2ReferenceCountError> {
         let V1ObjectRevisionSpec {
             increment,
@@ -127,18 +127,20 @@ impl V1ObjectRevisionPlan {
                     match V1HeaderUpdatePlan::plan(&chunks, &region, stage_rc, retention)? {
                         V1HeaderUpdatePlan::UndersizedFirstBlock {
                             span,
-                            minimum_anchor_len,
+                            minimum_chunk_zero_len,
                         } => {
                             return Ok(Self::UndersizedFirstBlock {
                                 span,
-                                minimum_anchor_len,
+                                minimum_chunk_zero_len,
                             });
                         }
                         V1HeaderUpdatePlan::Ready(prepared) => {
                             virtual_chunks = if has_more {
                                 match prepared.advance_in_place_chunks(chunks)? {
                                     Ok(next_chunks) => V1VirtualChunks::Exact(next_chunks),
-                                    Err(post_anchor) => V1VirtualChunks::AfterAnchor(post_anchor),
+                                    Err(post_split) => {
+                                        V1VirtualChunks::AfterContinuationSwitch(post_split)
+                                    }
                                 }
                             } else {
                                 V1VirtualChunks::Exact(Vec::new())
@@ -147,10 +149,11 @@ impl V1ObjectRevisionPlan {
                         }
                     }
                 }
-                V1VirtualChunks::AfterAnchor(post_anchor) => {
-                    post_anchor.validate_stage(&region, widths, retention)?;
-                    planned_stages.push(PlannedV1Stage::DeferredAfterAnchor { stage, region });
-                    virtual_chunks = V1VirtualChunks::AfterAnchor(post_anchor);
+                V1VirtualChunks::AfterContinuationSwitch(post_split) => {
+                    post_split.validate_stage(&region, widths, retention)?;
+                    planned_stages
+                        .push(PlannedV1Stage::DeferredAfterContinuationSwitch { stage, region });
+                    virtual_chunks = V1VirtualChunks::AfterContinuationSwitch(post_split);
                 }
             }
         }
@@ -193,7 +196,7 @@ pub(in crate::edit) struct PreparedV1ObjectRevision {
     )]
     counts: Option<V2ReferenceCountTransition>,
     stage_rc: u32,
-    retention: AnchorRetention,
+    retention: ChunkZeroRetention,
     stage_3a_write: Option<LiveWrite>,
     stages: Vec<PlannedV1Stage>,
     stage_3d_write: Option<LiveWrite>,
@@ -220,7 +223,7 @@ impl PreparedV1ObjectRevision {
         while let Some(planned) = iter.next() {
             let next_is_deferred = matches!(
                 iter.peek(),
-                Some(PlannedV1Stage::DeferredAfterAnchor { .. })
+                Some(PlannedV1Stage::DeferredAfterContinuationSwitch { .. })
             );
             match planned {
                 PlannedV1Stage::Ready { stage, prepared } => {
@@ -235,7 +238,7 @@ impl PreparedV1ObjectRevision {
                             .extend_switches(stage, switches);
                     }
                 }
-                PlannedV1Stage::DeferredAfterAnchor { stage, region } => {
+                PlannedV1Stage::DeferredAfterContinuationSwitch { stage, region } => {
                     let chunks = live_chunks.take().ok_or_else(|| {
                         FormatError::Internal(
                             "a deferred v1 header revision is missing its preceding chunks".into(),
@@ -246,7 +249,7 @@ impl PreparedV1ObjectRevision {
                             V1HeaderUpdatePlan::Ready(prepared) => prepared,
                             V1HeaderUpdatePlan::UndersizedFirstBlock { .. } => {
                                 return Err(FormatError::Internal(
-                                    "a post-anchor v1 header revision unexpectedly became \
+                                    "a post-split v1 header revision unexpectedly became \
                                      undersized"
                                         .into(),
                                 )
@@ -276,7 +279,7 @@ impl PreparedV1ObjectRevision {
             .iter()
             .filter_map(|stage| match stage {
                 PlannedV1Stage::Ready {
-                    prepared: PreparedV1HeaderUpdate::AnchorSwitch(plan),
+                    prepared: PreparedV1HeaderUpdate::ContinuationSwitch(plan),
                     ..
                 } => Some(
                     plan.superseded_continuations()
@@ -348,7 +351,7 @@ pub(in crate::edit) enum V1HeaderUpdatePlan {
     Ready(PreparedV1HeaderUpdate),
     UndersizedFirstBlock {
         span: FileRange,
-        minimum_anchor_len: u64,
+        minimum_chunk_zero_len: u64,
     },
 }
 
@@ -357,7 +360,7 @@ impl V1HeaderUpdatePlan {
         existing_chunks: &[OhV1Chunk],
         updated_messages: &OhRegion,
         reference_count: u32,
-        retention: AnchorRetention,
+        retention: ChunkZeroRetention,
     ) -> Result<Self, Error> {
         let root = require_valid_existing_v1_chunks(existing_chunks, updated_messages)?;
         let widths = updated_messages.widths();
@@ -394,50 +397,53 @@ impl V1HeaderUpdatePlan {
         }
 
         let retained_len = scanned.retained_range.as_ref().map(Range::len);
-        let anchor_sizing = choose_v1_anchor_layout(root.span, widths, retained_len)?;
+        let chunk_zero_sizing = choose_v1_chunk_zero_layout(root.span, widths, retained_len)?;
 
-        if let Some(prepared) = try_v1_body_in_place(
+        if let Some(prepared) = try_v1_continuation_chunk_in_place(
             existing_chunks,
             reference_count,
             widths,
             &scanned,
             retention,
-            &anchor_sizing,
+            &chunk_zero_sizing,
         )? {
             return Ok(Self::Ready(prepared));
         }
 
-        let layout = match anchor_sizing {
-            V1AnchorSizing::Undersized { minimum_anchor_len } => {
+        let layout = match chunk_zero_sizing {
+            V1ChunkZeroSizing::Undersized {
+                minimum_chunk_zero_len,
+            } => {
                 return Ok(Self::UndersizedFirstBlock {
                     span: root.span,
-                    minimum_anchor_len,
+                    minimum_chunk_zero_len,
                 });
             }
-            V1AnchorSizing::Sized(layout) => layout,
+            V1ChunkZeroSizing::Sized(layout) => layout,
         };
 
-        let (retained_bytes, body_bytes) = if layout.keep_retained {
+        let (retained_bytes, continuation_bytes) = if layout.keep_retained {
             scanned.split_retained()
         } else {
             (Vec::new(), scanned.non_nil.into_owned())
         };
-        let body_chunk_ranges = partition_v1_body_chunks(widths, &body_bytes)?;
+        let continuation_chunk_ranges =
+            partition_v1_continuation_chunks(widths, &continuation_bytes)?;
         let superseded_continuations = existing_chunks[1..]
             .iter()
             .map(|chunk| chunk.span)
             .collect();
 
-        Ok(Self::Ready(PreparedV1HeaderUpdate::AnchorSwitch(
-            V1AnchorSwitchPlan {
+        Ok(Self::Ready(PreparedV1HeaderUpdate::ContinuationSwitch(
+            V1ContinuationSwitchPlan {
                 root_span: root.span,
-                anchor_span: layout.anchor_span,
+                chunk_zero_span: layout.chunk_zero_span,
                 previous_root_bytes: root.raw_bytes().to_vec(),
                 reference_count,
                 widths,
                 retained_bytes,
-                body_bytes,
-                body_chunk_ranges,
+                continuation_bytes,
+                continuation_chunk_ranges,
                 reclaimed_tail: layout.reclaimed_tail,
                 superseded_continuations,
             },
@@ -447,7 +453,7 @@ impl V1HeaderUpdatePlan {
 
 #[derive(Debug)]
 pub(in crate::edit) enum PreparedV1HeaderUpdate {
-    AnchorSwitch(V1AnchorSwitchPlan),
+    ContinuationSwitch(V1ContinuationSwitchPlan),
     InPlace(Option<LiveWrite>),
 }
 
@@ -461,7 +467,9 @@ impl PreparedV1HeaderUpdate {
                 live_write,
                 freed: Vec::new(),
             }),
-            Self::AnchorSwitch(plan) => plan.write_body_and_encode_switch(phase_one.engine_mut()),
+            Self::ContinuationSwitch(plan) => {
+                plan.write_continuation_chunks_and_encode_switch(phase_one.engine_mut())
+            }
         }
     }
 
@@ -484,8 +492,8 @@ impl PreparedV1HeaderUpdate {
                     next_chunks,
                 ))
             }
-            Self::AnchorSwitch(plan) => {
-                plan.write_body_and_encode_switch_with_chunks(phase_one.engine_mut())
+            Self::ContinuationSwitch(plan) => {
+                plan.write_continuation_chunks_and_encode_switch_with_chunks(phase_one.engine_mut())
             }
         }
     }
@@ -493,34 +501,34 @@ impl PreparedV1HeaderUpdate {
     fn advance_in_place_chunks(
         &self,
         existing_chunks: Vec<OhV1Chunk>,
-    ) -> Result<Result<Vec<OhV1Chunk>, V1PostAnchorState>, Error> {
+    ) -> Result<Result<Vec<OhV1Chunk>, V1PostSplitChunkZeroState>, Error> {
         match self {
             Self::InPlace(Some(write)) => {
                 Ok(Ok(apply_v1_in_place_to_chunks(existing_chunks, write)?))
             }
             Self::InPlace(None) => Ok(Ok(existing_chunks)),
-            Self::AnchorSwitch(plan) => Ok(Err(V1PostAnchorState {
-                anchor_span: plan.anchor_span,
+            Self::ContinuationSwitch(plan) => Ok(Err(V1PostSplitChunkZeroState {
+                chunk_zero_span: plan.chunk_zero_span,
             })),
         }
     }
 }
 
 #[derive(Debug)]
-pub(in crate::edit) struct V1AnchorSwitchPlan {
+pub(in crate::edit) struct V1ContinuationSwitchPlan {
     root_span: FileRange,
-    anchor_span: FileRange,
+    chunk_zero_span: FileRange,
     previous_root_bytes: Vec<u8>,
     reference_count: u32,
     widths: FormatWidths,
     retained_bytes: Vec<u8>,
-    body_bytes: Vec<u8>,
-    body_chunk_ranges: Vec<Range<usize>>,
+    continuation_bytes: Vec<u8>,
+    continuation_chunk_ranges: Vec<Range<usize>>,
     reclaimed_tail: Option<FileRange>,
     superseded_continuations: Vec<FileRange>,
 }
 
-impl V1AnchorSwitchPlan {
+impl V1ContinuationSwitchPlan {
     pub(in crate::edit) fn reclaimed_tail(&self) -> Option<FileRange> {
         self.reclaimed_tail
     }
@@ -529,26 +537,27 @@ impl V1AnchorSwitchPlan {
         &self.superseded_continuations
     }
 
-    fn write_body_and_encode_switch(
+    fn write_continuation_chunks_and_encode_switch(
         self,
         engine: &mut WriteEngine,
     ) -> Result<V1HeaderUpdateOutput, Error> {
-        self.write_body_and_encode_switch_inner(engine, false)
+        self.write_continuation_chunks_and_encode_switch_inner(engine, false)
             .map(|(output, _)| output)
     }
 
-    fn write_body_and_encode_switch_with_chunks(
+    fn write_continuation_chunks_and_encode_switch_with_chunks(
         self,
         engine: &mut WriteEngine,
     ) -> Result<(V1HeaderUpdateOutput, Vec<OhV1Chunk>), Error> {
-        let (output, next_chunks) = self.write_body_and_encode_switch_inner(engine, true)?;
+        let (output, next_chunks) =
+            self.write_continuation_chunks_and_encode_switch_inner(engine, true)?;
         let chunks = next_chunks.ok_or_else(|| {
-            FormatError::Internal("v1 anchor switch did not return post-switch chunks".into())
+            FormatError::Internal("v1 continuation switch did not return post-switch chunks".into())
         })?;
         Ok((output, chunks))
     }
 
-    fn write_body_and_encode_switch_inner(
+    fn write_continuation_chunks_and_encode_switch_inner(
         self,
         engine: &mut WriteEngine,
         retain_chunks: bool,
@@ -559,11 +568,11 @@ impl V1AnchorSwitchPlan {
 
         let mut next_continuation: Option<ObjectHeaderContinuation> = None;
         let mut total_continuation_messages = 0u16;
-        let mut placed_body_chunks =
-            retain_chunks.then(|| Vec::with_capacity(self.body_chunk_ranges.len()));
+        let mut placed_continuation_chunks =
+            retain_chunks.then(|| Vec::with_capacity(self.continuation_chunk_ranges.len()));
 
-        for range in self.body_chunk_ranges.iter().rev() {
-            let slice = &self.body_bytes[range.clone()];
+        for range in self.continuation_chunk_ranges.iter().rev() {
+            let slice = &self.continuation_bytes[range.clone()];
             let chunk = match next_continuation {
                 None => ObjectHeaderV1ContinuationChunk::new(self.widths, slice)?,
                 Some(next) => {
@@ -607,30 +616,32 @@ impl V1AnchorSwitchPlan {
                 encoded_len,
                 self.widths,
             )?);
-            if let Some(body_chunks) = &mut placed_body_chunks {
+            if let Some(continuation_chunks) = &mut placed_continuation_chunks {
                 let span = FileRange::new(physical, encoded_len)?;
-                body_chunks.push(OhV1Chunk::from_continuation_bytes(span, encoded)?);
+                continuation_chunks.push(OhV1Chunk::from_continuation_bytes(span, encoded)?);
             }
         }
 
         let first_continuation = next_continuation.ok_or_else(|| {
-            FormatError::Internal("a v1 anchor switch requires at least one body chunk".into())
+            FormatError::Internal(
+                "a v1 continuation switch requires at least one continuation chunk".into(),
+            )
         })?;
         let continuation_count = NonZeroU16::new(total_continuation_messages).ok_or_else(|| {
-            FormatError::Internal("a v1 anchor switch has zero continuation messages".into())
+            FormatError::Internal("a v1 continuation switch has zero continuation messages".into())
         })?;
-        let anchor = ObjectHeaderV1ContinuedChunkZero::new(
+        let chunk_zero = ObjectHeaderV1ContinuedChunkZero::new(
             self.reference_count,
             self.widths,
-            self.anchor_span.length(),
+            self.chunk_zero_span.length(),
             &self.retained_bytes,
             first_continuation,
             continuation_count,
         )?;
 
         let previous_root = ObjectHeaderV1RootChunk::decode_frame(&self.previous_root_bytes, ())?;
-        let mut encoded_anchor = vec![0u8; anchor.encoded_len()];
-        let switch = anchor.encode_switch_into(previous_root, &mut encoded_anchor)?;
+        let mut encoded_chunk_zero = vec![0u8; chunk_zero.encoded_len()];
+        let switch = chunk_zero.encode_switch_into(previous_root, &mut encoded_chunk_zero)?;
         let live_write = if switch.is_empty() {
             None
         } else {
@@ -640,17 +651,18 @@ impl V1AnchorSwitchPlan {
             )?;
             Some(LiveWrite::new(
                 switch_range.start(),
-                encoded_anchor[switch].to_vec(),
+                encoded_chunk_zero[switch].to_vec(),
             )?)
         };
 
-        let next_chunks = match placed_body_chunks {
-            Some(mut body_chunks) => {
-                body_chunks.reverse();
-                let root_chunk = OhV1Chunk::from_root_bytes(self.anchor_span, encoded_anchor)?;
-                let mut chunks = Vec::with_capacity(1 + body_chunks.len());
+        let next_chunks = match placed_continuation_chunks {
+            Some(mut continuation_chunks) => {
+                continuation_chunks.reverse();
+                let root_chunk =
+                    OhV1Chunk::from_root_bytes(self.chunk_zero_span, encoded_chunk_zero)?;
+                let mut chunks = Vec::with_capacity(1 + continuation_chunks.len());
                 chunks.push(root_chunk);
-                chunks.extend(body_chunks);
+                chunks.extend(continuation_chunks);
                 Some(chunks)
             }
             None => None,
@@ -699,16 +711,16 @@ impl V1HeaderUpdateOutput {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct V1PostAnchorState {
-    anchor_span: FileRange,
+struct V1PostSplitChunkZeroState {
+    chunk_zero_span: FileRange,
 }
 
-impl V1PostAnchorState {
+impl V1PostSplitChunkZeroState {
     fn validate_stage(
         self,
         updated_messages: &OhRegion,
         widths: FormatWidths,
-        retention: AnchorRetention,
+        retention: ChunkZeroRetention,
     ) -> Result<(), Error> {
         if !updated_messages.is_v1() {
             return Err(FormatError::Internal(
@@ -718,33 +730,34 @@ impl V1PostAnchorState {
         }
         let scanned = fixed_v2::scan_updated_messages(updated_messages, retention)?;
         let retained_len = scanned.retained_range.as_ref().map(Range::len);
-        let layout = match choose_v1_anchor_layout(self.anchor_span, widths, retained_len)? {
-            V1AnchorSizing::Sized(layout) => layout,
-            V1AnchorSizing::Undersized { .. } => {
+        let layout = match choose_v1_chunk_zero_layout(self.chunk_zero_span, widths, retained_len)?
+        {
+            V1ChunkZeroSizing::Sized(layout) => layout,
+            V1ChunkZeroSizing::Undersized { .. } => {
                 return Err(FormatError::Internal(
-                    "an already-sized v1 anchor unexpectedly became undersized".into(),
+                    "an already-sized v1 chunk 0 unexpectedly became undersized".into(),
                 )
                 .into());
             }
         };
-        let (_, body_bytes) = if layout.keep_retained {
+        let (_, continuation_bytes) = if layout.keep_retained {
             scanned.split_retained()
         } else {
             (Vec::new(), scanned.non_nil.into_owned())
         };
-        let _ = partition_v1_body_chunks(widths, &body_bytes)?;
+        let _ = partition_v1_continuation_chunks(widths, &continuation_bytes)?;
         Ok(())
     }
 }
 
 enum V1VirtualChunks {
-    AfterAnchor(V1PostAnchorState),
+    AfterContinuationSwitch(V1PostSplitChunkZeroState),
     Exact(Vec<OhV1Chunk>),
 }
 
 #[derive(Debug)]
 enum PlannedV1Stage {
-    DeferredAfterAnchor {
+    DeferredAfterContinuationSwitch {
         stage: SwitchStage,
         region: OhRegion,
     },
@@ -754,13 +767,13 @@ enum PlannedV1Stage {
     },
 }
 
-enum V1AnchorSizing {
-    Sized(V1AnchorLayout),
-    Undersized { minimum_anchor_len: u64 },
+enum V1ChunkZeroSizing {
+    Sized(V1ChunkZeroLayout),
+    Undersized { minimum_chunk_zero_len: u64 },
 }
 
-struct V1AnchorLayout {
-    anchor_span: FileRange,
+struct V1ChunkZeroLayout {
+    chunk_zero_span: FileRange,
     keep_retained: bool,
     reclaimed_tail: Option<FileRange>,
 }
@@ -815,15 +828,15 @@ fn require_disjoint_v1_chunks(chunks: &[OhV1Chunk]) -> Result<(), Error> {
     }
 }
 
-fn try_v1_body_in_place(
+fn try_v1_continuation_chunk_in_place(
     existing_chunks: &[OhV1Chunk],
     reference_count: u32,
     widths: FormatWidths,
     scanned: &ScannedMessages<'_>,
-    retention: AnchorRetention,
-    anchor_sizing: &V1AnchorSizing,
+    retention: ChunkZeroRetention,
+    chunk_zero_sizing: &V1ChunkZeroSizing,
 ) -> Result<Option<PreparedV1HeaderUpdate>, Error> {
-    let [root, body] = existing_chunks else {
+    let [root, continuation_chunk] = existing_chunks else {
         return Ok(None);
     };
     let root_prefix = root.prefix().ok_or_else(|| {
@@ -832,26 +845,28 @@ fn try_v1_body_in_place(
     if root_prefix.reference_count() != reference_count {
         return Ok(None);
     }
-    if !body.span.within_single_physical_sector() || v1_chunk_has_continuation(body)? {
+    if !continuation_chunk.span.within_single_physical_sector()
+        || v1_chunk_has_continuation(continuation_chunk)?
+    {
         return Ok(None);
     }
 
     let (existing_root_records, existing_root_has_target) =
         extract_v1_root_non_continuation_records(root, retention)?;
-    let anchor_wants_retained = matches!(
-        anchor_sizing,
-        V1AnchorSizing::Sized(V1AnchorLayout {
+    let chunk_zero_wants_retained = matches!(
+        chunk_zero_sizing,
+        V1ChunkZeroSizing::Sized(V1ChunkZeroLayout {
             keep_retained: true,
             ..
         })
     );
 
-    let remaining_body: Cow<'_, [u8]> = if anchor_wants_retained {
+    let remaining_messages: Cow<'_, [u8]> = if chunk_zero_wants_retained {
         let Some(retained_slice) = scanned.retained_slice() else {
             return Ok(None);
         };
         if existing_root_records.as_slice() == retained_slice {
-            Cow::Owned(scanned.body_without_retained())
+            Cow::Owned(scanned.messages_without_retained())
         } else if existing_root_has_target
             && let Some(suffix) = scanned
                 .non_nil
@@ -872,28 +887,31 @@ fn try_v1_body_in_place(
         return Ok(None);
     };
 
-    let new_body = match ObjectHeaderV1ContinuationChunk::with_length(
+    let new_continuation = match ObjectHeaderV1ContinuationChunk::with_length(
         widths,
-        body.span.length(),
-        &remaining_body,
+        continuation_chunk.span.length(),
+        &remaining_messages,
     ) {
         Ok(chunk) => chunk,
         Err(FormatError::InvalidObjectHeaderChunkLength { index: 1, .. }) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    if new_body.message_count().get() != body.record_count() {
+    if new_continuation.message_count().get() != continuation_chunk.record_count() {
         return Ok(None);
     }
 
-    let len = new_body.encoded_len();
+    let len = new_continuation.encoded_len();
     let mut encoded = [0u8; PHYSICAL_SECTOR_BYTES];
-    new_body
+    new_continuation
         .encode_into(&mut encoded[..len])
         .map_err(FormatError::from)?;
-    let live_write = if &encoded[..len] == body.raw_bytes() {
+    let live_write = if &encoded[..len] == continuation_chunk.raw_bytes() {
         None
     } else {
-        Some(LiveWrite::new(body.span.start(), encoded[..len].to_vec())?)
+        Some(LiveWrite::new(
+            continuation_chunk.span.start(),
+            encoded[..len].to_vec(),
+        )?)
     };
     Ok(Some(PreparedV1HeaderUpdate::InPlace(live_write)))
 }
@@ -910,11 +928,11 @@ fn v1_chunk_has_continuation(chunk: &OhV1Chunk) -> Result<bool, Error> {
 
 fn extract_v1_root_non_continuation_records(
     root: &OhV1Chunk,
-    retention: AnchorRetention,
+    retention: ChunkZeroRetention,
 ) -> Result<(Vec<u8>, bool), Error> {
     let target = match retention {
-        AnchorRetention::FirstMessage(msg_type) => Some(msg_type),
-        AnchorRetention::None => None,
+        ChunkZeroRetention::FirstMessage(msg_type) => Some(msg_type),
+        ChunkZeroRetention::None => None,
     };
     let region = root.frame()?.records_region();
     let mut records = Vec::new();
@@ -936,16 +954,16 @@ fn extract_v1_root_non_continuation_records(
     Ok((records, has_target))
 }
 
-fn choose_v1_anchor_layout(
+fn choose_v1_chunk_zero_layout(
     root_span: FileRange,
     widths: FormatWidths,
     candidate_retained_len: Option<usize>,
-) -> Result<V1AnchorSizing, FormatError> {
+) -> Result<V1ChunkZeroSizing, FormatError> {
     let old_len = root_span.length();
     let min_empty_len = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, 0)?.to_u64();
     if old_len < min_empty_len {
-        return Ok(V1AnchorSizing::Undersized {
-            minimum_anchor_len: min_empty_len,
+        return Ok(V1ChunkZeroSizing::Undersized {
+            minimum_chunk_zero_len: min_empty_len,
         });
     }
 
@@ -957,74 +975,74 @@ fn choose_v1_anchor_layout(
 
     if old_len <= sector_remaining {
         let keep_retained = min_retained_len.is_some_and(|min_ret| min_ret <= old_len);
-        return Ok(V1AnchorSizing::Sized(V1AnchorLayout {
-            anchor_span: root_span,
+        return Ok(V1ChunkZeroSizing::Sized(V1ChunkZeroLayout {
+            chunk_zero_span: root_span,
             keep_retained,
             reclaimed_tail: None,
         }));
     }
 
     if min_empty_len <= sector_remaining {
-        let (keep_retained, anchor_len) = match min_retained_len {
+        let (keep_retained, chunk_zero_len) = match min_retained_len {
             Some(min_ret) if min_ret <= sector_remaining => (true, min_ret),
             _ => (false, min_empty_len),
         };
-        return Ok(V1AnchorSizing::Sized(shrunk_v1_anchor_layout(
+        return Ok(V1ChunkZeroSizing::Sized(shrunk_v1_chunk_zero_layout(
             root_span,
-            anchor_len,
+            chunk_zero_len,
             keep_retained,
         )?));
     }
 
     if old_len <= PHYSICAL_SECTOR_SIZE {
         let keep_retained = min_retained_len.is_some_and(|min_ret| min_ret <= old_len);
-        return Ok(V1AnchorSizing::Sized(V1AnchorLayout {
-            anchor_span: root_span,
+        return Ok(V1ChunkZeroSizing::Sized(V1ChunkZeroLayout {
+            chunk_zero_span: root_span,
             keep_retained,
             reclaimed_tail: None,
         }));
     }
 
-    let (keep_retained, anchor_len) = match min_retained_len {
+    let (keep_retained, chunk_zero_len) = match min_retained_len {
         Some(min_ret) if min_ret <= PHYSICAL_SECTOR_SIZE => (true, min_ret),
         _ => (false, min_empty_len),
     };
-    Ok(V1AnchorSizing::Sized(shrunk_v1_anchor_layout(
+    Ok(V1ChunkZeroSizing::Sized(shrunk_v1_chunk_zero_layout(
         root_span,
-        anchor_len,
+        chunk_zero_len,
         keep_retained,
     )?))
 }
 
-fn shrunk_v1_anchor_layout(
+fn shrunk_v1_chunk_zero_layout(
     root_span: FileRange,
-    anchor_len: u64,
+    chunk_zero_len: u64,
     keep_retained: bool,
-) -> Result<V1AnchorLayout, FormatError> {
-    let anchor_span = FileRange::new(root_span.start(), anchor_len)?;
-    let tail_len = root_span.length() - anchor_len;
+) -> Result<V1ChunkZeroLayout, FormatError> {
+    let chunk_zero_span = FileRange::new(root_span.start(), chunk_zero_len)?;
+    let tail_len = root_span.length() - chunk_zero_len;
     let reclaimed_tail = (tail_len > 0)
-        .then(|| FileRange::new(anchor_span.end(), tail_len))
+        .then(|| FileRange::new(chunk_zero_span.end(), tail_len))
         .transpose()?;
-    Ok(V1AnchorLayout {
-        anchor_span,
+    Ok(V1ChunkZeroLayout {
+        chunk_zero_span,
         keep_retained,
         reclaimed_tail,
     })
 }
 
-fn partition_v1_body_chunks(
+fn partition_v1_continuation_chunks(
     widths: FormatWidths,
-    body_bytes: &[u8],
+    continuation_bytes: &[u8],
 ) -> Result<Vec<Range<usize>>, Error> {
     let max_chunk_len = length_width_max(widths.lengths) & !(V1_MESSAGE_ALIGNMENT.to_u64() - 1);
-    let single_len = if body_bytes.is_empty() {
+    let single_len = if continuation_bytes.is_empty() {
         OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN.to_u64()
     } else {
-        body_bytes.len().to_u64()
+        continuation_bytes.len().to_u64()
     };
     if single_len <= max_chunk_len {
-        return Ok(core::iter::once(0..body_bytes.len()).collect());
+        return Ok(core::iter::once(0..continuation_bytes.len()).collect());
     }
 
     let cont_record_len = ObjectHeaderV1ContinuationMessage::record_len(widths).to_u64();
@@ -1038,14 +1056,14 @@ fn partition_v1_body_chunks(
 
     let mut chunks = Vec::new();
     let mut start = 0usize;
-    while start < body_bytes.len() {
-        let remaining = (body_bytes.len() - start).to_u64();
+    while start < continuation_bytes.len() {
+        let remaining = (continuation_bytes.len() - start).to_u64();
         if remaining <= max_chunk_len {
-            chunks.push(start..body_bytes.len());
+            chunks.push(start..continuation_bytes.len());
             break;
         }
         let mut end = start;
-        while let Some(record) = v1::next_v1_record(body_bytes, end)? {
+        while let Some(record) = v1::next_v1_record(continuation_bytes, end)? {
             let next_end = record.range().end;
             if (next_end - start).to_u64() > max_continued_payload {
                 break;
@@ -1053,7 +1071,7 @@ fn partition_v1_body_chunks(
             end = next_end;
         }
         if end == start {
-            let record_len = v1::next_v1_record(body_bytes, start)?
+            let record_len = v1::next_v1_record(continuation_bytes, start)?
                 .map_or(0, |record| record.range().len().to_u64());
             return Err(FormatError::LengthTooLarge {
                 length: cont_record_len + record_len,
@@ -1088,14 +1106,17 @@ fn apply_v1_in_place_to_chunks(
             *root = root.with_patched_range(write_range.start(), write.bytes())?;
             Ok(chunks)
         }
-        [_root, body] => {
-            if write_range.start() < body.span.start() || write_range.end() > body.span.end() {
+        [_root, continuation_chunk] => {
+            if write_range.start() < continuation_chunk.span.start()
+                || write_range.end() > continuation_chunk.span.end()
+            {
                 return Err(FormatError::Internal(
                     "in-place v1 continuation write extends outside chunk 1 span".into(),
                 )
                 .into());
             }
-            *body = body.with_patched_range(write_range.start(), write.bytes())?;
+            *continuation_chunk =
+                continuation_chunk.with_patched_range(write_range.start(), write.bytes())?;
             Ok(chunks)
         }
         _ => Err(FormatError::Internal(

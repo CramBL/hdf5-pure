@@ -859,8 +859,10 @@ impl CopyNode {
         if let Some(plan) = self.dense_attrs().clone().into_plan()? {
             region.push_message(engine.place_dense_attrs(plan)?, MessageFlags::NONE, 0)?;
         }
-        let header =
-            super::object_header::build_v2_object_header_anchor_sized(&region, timestamp_update)?;
+        let header = super::object_header::build_v2_object_header_continuation_capable(
+            &region,
+            timestamp_update,
+        )?;
         let address = engine.place_sector_aligned_object_header(&header)?;
         Ok(engine
             .context

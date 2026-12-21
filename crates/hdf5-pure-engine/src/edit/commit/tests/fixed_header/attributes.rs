@@ -1155,7 +1155,7 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
 }
 
 #[test]
-fn attribute_commit_split_preserves_dataspace_in_anchor_and_allows_immediate_append() {
+fn attribute_commit_split_preserves_dataspace_in_chunk_zero_and_allows_immediate_append() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("extensible_split_append.h5");
     let mut builder = FileBuilder::new();

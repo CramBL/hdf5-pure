@@ -911,7 +911,7 @@ fn nested_symbol_table_clears_parent_snod_scratch_pad_before_switch_and_survives
                     if *offset >= child_addr && *offset < child_addr + 40
             )
         })
-        .expect("child anchor switch must be recorded");
+        .expect("child continuation switch must be recorded");
     assert!(snod_clear_pos < child_switch_pos);
     assert!(
         recording.events[snod_clear_pos + 1..child_switch_pos]
@@ -1152,7 +1152,7 @@ fn sector_straddling_snod_entry_clears_cache_type_then_barrier_then_scratch_pad_
                     if *offset >= child_addr && *offset < child_addr + 40
             )
         })
-        .expect("child anchor switch must be recorded");
+        .expect("child continuation switch must be recorded");
 
     assert!(cache_type_pos < pad_pos);
     assert!(pad_pos < switch_pos);
@@ -1166,7 +1166,7 @@ fn sector_straddling_snod_entry_clears_cache_type_then_barrier_then_scratch_pad_
         recording.events[pad_pos + 1..switch_pos]
             .iter()
             .any(|event| matches!(event, IoEvent::Synchronize { .. })),
-        "a barrier must separate scratch_pad = 0 from child anchor switch"
+        "a barrier must separate scratch_pad = 0 from child continuation switch"
     );
 
     let trace = PowerLossTrace::parse(base_bytes, &recording).unwrap();
@@ -1773,7 +1773,7 @@ fn undersized_v1_child_under_multi_link_symbol_table_parent_rejects_in_phase_zer
 }
 
 #[test]
-fn v2_object_header_with_symbol_table_converts_behind_fixed_v2_anchor() {
+fn v2_object_header_with_symbol_table_converts_at_fixed_v2_chunk_zero() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v2_with_stab.h5");
     let mut image = Image::new();

@@ -32,7 +32,7 @@ use super::support;
 use crate::attribute_request::AttributeName;
 use crate::edit::commit::fixed_header::FixedHeaderSwitches;
 use crate::edit::object_header::fixed_v1::{V1ObjectRevisionPlan, V1ObjectRevisionSpec};
-use crate::edit::object_header::fixed_v2::AnchorRetention;
+use crate::edit::object_header::fixed_v2::ChunkZeroRetention;
 use crate::edit::object_header::fixed_v2_counts::{V2ObjectRevisionPlan, V2ObjectRevisionSpec};
 use crate::edit::object_header::{self, ObjectHeaderChunks, OhRegion, TimestampUpdate};
 use crate::error::{Error, FormatError};
@@ -214,54 +214,67 @@ fn build_split_v1_contiguous_dataset_image(
     let dl = contiguous_layout_bytes(data_addr, raw.len() as u64);
     let tag_bytes = attr_bytes("tag", &AttrValue::String(tag.into()));
 
-    let mut body_region = OhRegion::empty_v1(WIDTHS);
-    body_region
+    let mut continuation_region = OhRegion::empty_v1(WIDTHS);
+    continuation_region
         .push_raw_record(MessageType::DATATYPE, MessageFlags::NONE, 0, &dt)
         .unwrap();
-    body_region
+    continuation_region
         .push_raw_record(MessageType::DATASPACE, MessageFlags::NONE, 0, &ds)
         .unwrap();
-    body_region
+    continuation_region
         .push_raw_record(MessageType::DATA_LAYOUT, MessageFlags::NONE, 0, &dl)
         .unwrap();
-    body_region
+    continuation_region
         .push_raw_record(MessageType::ATTRIBUTE, MessageFlags::NONE, 0, &tag_bytes)
         .unwrap();
 
-    let body_chunk =
-        ObjectHeaderV1ContinuationChunk::with_length(WIDTHS, 256, &body_region).unwrap();
-    let body_bytes = body_chunk.to_bytes().unwrap();
-    let body_addr = image.append_aligned(&body_bytes, 512) as u64;
-    let body_span =
-        FileRange::new(PhysicalAddress::new(body_addr), body_bytes.len() as u64).unwrap();
+    let continuation_chunk =
+        ObjectHeaderV1ContinuationChunk::with_length(WIDTHS, 256, &continuation_region).unwrap();
+    let continuation_bytes = continuation_chunk.to_bytes().unwrap();
+    let continuation_addr = image.append_aligned(&continuation_bytes, 512) as u64;
+    let continuation_span = FileRange::new(
+        PhysicalAddress::new(continuation_addr),
+        continuation_bytes.len() as u64,
+    )
+    .unwrap();
 
-    let cont =
-        ObjectHeaderContinuation::new(RelativeAddress::new(body_addr), body_span.length(), WIDTHS)
-            .unwrap();
-    let anchor = ObjectHeaderV1ContinuedChunkZero::with_minimum_len(
+    let cont = ObjectHeaderContinuation::new(
+        RelativeAddress::new(continuation_addr),
+        continuation_span.length(),
+        WIDTHS,
+    )
+    .unwrap();
+    let chunk_zero = ObjectHeaderV1ContinuedChunkZero::with_minimum_len(
         1,
         WIDTHS,
         &[],
         cont,
-        body_chunk.message_count(),
+        continuation_chunk.message_count(),
     )
     .unwrap();
-    let anchor_bytes = anchor.to_bytes().unwrap();
-    let anchor_addr = image.append_aligned(&anchor_bytes, 512) as u64;
-    let anchor_span =
-        FileRange::new(PhysicalAddress::new(anchor_addr), anchor_bytes.len() as u64).unwrap();
+    let chunk_zero_bytes = chunk_zero.to_bytes().unwrap();
+    let chunk_zero_addr = image.append_aligned(&chunk_zero_bytes, 512) as u64;
+    let chunk_zero_span = FileRange::new(
+        PhysicalAddress::new(chunk_zero_addr),
+        chunk_zero_bytes.len() as u64,
+    )
+    .unwrap();
 
     let root_bytes = build_v2_header_bytes(
         vec![
             Message::new(RecordType::LINK_INFO, &compact_link_info_bytes()),
             Message::new(RecordType::GROUP_INFO, &group_info_bytes()),
-            Message::new(RecordType::LINK, &hard_link_bytes("data", anchor_addr)),
+            Message::new(RecordType::LINK, &hard_link_bytes("data", chunk_zero_addr)),
         ],
         128,
     );
     let root_addr = image.append_aligned(&root_bytes, 512) as u64;
     write_v2_root_file(path, image, root_addr);
-    (PhysicalAddress::new(anchor_addr), anchor_span, body_span)
+    (
+        PhysicalAddress::new(chunk_zero_addr),
+        chunk_zero_span,
+        continuation_span,
+    )
 }
 
 fn read_v1_reference_count(bytes: &[u8], addr: PhysicalAddress) -> Result<u32, String> {
@@ -363,10 +376,11 @@ fn v1_single_sector_root_option_a_skips_allocations_and_survives_power_loss() {
 }
 
 #[test]
-fn v1_split_body_option_a_matches_count_and_falls_back_to_anchor_switch_when_count_changes() {
+fn v1_split_continuation_chunk_in_place_matches_count_and_falls_back_to_continuation_switch_when_count_changes()
+ {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("v1_split_body_option_a.h5");
-    let (ds_addr, anchor_span, body_span) =
+    let path = dir.path().join("v1_split_continuation_in_place.h5");
+    let (ds_addr, chunk_zero_span, continuation_span) =
         build_split_v1_contiguous_dataset_image(&path, &[5, 6, 7], "aa");
 
     let mut engine = support::open_engine(
@@ -390,9 +404,10 @@ fn v1_split_body_option_a_matches_count_and_falls_back_to_anchor_switch_when_cou
 
     assert!(support::resize_event_indices(&recording).is_empty());
     assert!(support::write_event_indices_overlapping(&recording, sb_range).is_empty());
-    assert!(support::write_event_indices_overlapping(&recording, anchor_span).is_empty());
-    let body_writes = support::write_event_indices_overlapping(&recording, body_span);
-    assert_eq!(body_writes.len(), 1);
+    assert!(support::write_event_indices_overlapping(&recording, chunk_zero_span).is_empty());
+    let continuation_writes =
+        support::write_event_indices_overlapping(&recording, continuation_span);
+    assert_eq!(continuation_writes.len(), 1);
 
     let mut engine = support::open_engine(
         &path,
@@ -409,7 +424,9 @@ fn v1_split_body_option_a_matches_count_and_falls_back_to_anchor_switch_when_cou
     let switch_recording = disk_log::finish();
     drop(engine);
 
-    assert!(!support::write_event_indices_overlapping(&switch_recording, anchor_span).is_empty());
+    assert!(
+        !support::write_event_indices_overlapping(&switch_recording, chunk_zero_span).is_empty()
+    );
     assert_eq!(support::dataset_header_address(&path, "data"), ds_addr);
 
     let trace = PowerLossTrace::parse(base_bytes, &switch_recording).unwrap();
@@ -435,7 +452,7 @@ fn v1_split_body_option_a_matches_count_and_falls_back_to_anchor_switch_when_cou
         seen_extra.insert(extra);
         Ok(())
     });
-    report.assert_clean("v1-anchor-switch");
+    report.assert_clean("v1-continuation-switch");
     assert_eq!(seen_extra, BTreeSet::from([None, Some(42)]));
 }
 
@@ -594,16 +611,16 @@ fn v1_first_split_and_chunked_overwrite_survive_power_loss() {
 }
 
 #[rstest]
-#[case::anchor_retained_dataspace(true)]
-#[case::body_block_dataspace(false)]
+#[case::chunk_zero_retained_dataspace(true)]
+#[case::continuation_chunk_dataspace(false)]
 fn immediate_append_on_split_v1_header_updates_in_place_and_survives_power_loss(
-    #[case] retain_dataspace_in_anchor: bool,
+    #[case] retain_dataspace_in_chunk_zero: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v1_split_immediate_append.h5");
     let ds_addr = build_v1_chunked_dataset_image(&path, 160, &[1, 2, 3, 4], &[4], true, false);
 
-    if retain_dataspace_in_anchor {
+    if retain_dataspace_in_chunk_zero {
         let file = File::open_rw(&path).unwrap();
         file.dataset("data")
             .unwrap()
@@ -637,10 +654,10 @@ fn immediate_append_on_split_v1_header_updates_in_place_and_survives_power_loss(
             v1_chunks,
             WIDTHS,
             V1ObjectRevisionSpec::default().with_stage_3b(region),
-            AnchorRetention::None,
+            ChunkZeroRetention::None,
         )
         .unwrap() else {
-            panic!("expected Ready body-block split plan");
+            panic!("expected Ready continuation-chunk split plan");
         };
         engine
             .execute_fixed_header_commit(|phase_one| {
@@ -668,7 +685,7 @@ fn immediate_append_on_split_v1_header_updates_in_place_and_survives_power_loss(
         .unwrap()
         .records()
         .any(|entry| entry.unwrap().msg_type() == MessageType::DATASPACE);
-    assert_eq!(chunk0_has_dataspace, retain_dataspace_in_anchor);
+    assert_eq!(chunk0_has_dataspace, retain_dataspace_in_chunk_zero);
 
     let mut engine = support::open_engine(
         &path,
@@ -836,7 +853,7 @@ fn v1_power_loss_multi_stage_increment_edit_unlink_decrement_maintains_stored_co
             .with_increment(1)
             .with_stage_3b(edited_dataset)
             .with_decrement(1),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
     )
     .unwrap() else {
         panic!("expected Ready multi-stage v1 revision");
@@ -874,7 +891,7 @@ fn v1_power_loss_multi_stage_increment_edit_unlink_decrement_maintains_stored_co
         V2ObjectRevisionSpec::default()
             .with_stage_3b(root_stage_3b)
             .with_stage_3c(root_stage_3c),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -945,7 +962,8 @@ fn undersized_v1_non_root_relocates_once_under_v2_parent_and_rejects_multi_link_
     let dir = tempfile::tempdir().unwrap();
     let narrow_widths = FormatWidths::from_sizes(2, 8).unwrap();
     let narrow_tu = Widths::new(2, 8);
-    let min_anchor = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(narrow_widths, 0).unwrap();
+    let min_chunk_zero =
+        ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(narrow_widths, 0).unwrap();
     let narrow_link_info = LinkInfoMessage::compact(OffsetWidth::Two, None, false)
         .to_bytes()
         .unwrap();
@@ -972,7 +990,7 @@ fn undersized_v1_non_root_relocates_once_under_v2_parent_and_rejects_multi_link_
             &pad_v1(narrow_link_info.clone()),
         ))
         .build();
-    assert!(child_bytes.len() < min_anchor);
+    assert!(child_bytes.len() < min_chunk_zero);
     let child_addr = image.append_aligned(&child_bytes, 8) as u64;
     let root_bytes = build_v2_header_bytes(
         vec![
@@ -1038,7 +1056,7 @@ fn undersized_v1_non_root_relocates_once_under_v2_parent_and_rejects_multi_link_
                 &pad_v1(narrow_link_info.clone()),
             ))
             .build();
-        assert!(child_bytes.len() < min_anchor);
+        assert!(child_bytes.len() < min_chunk_zero);
         let child_addr = image.append_aligned(&child_bytes, 8) as u64;
         let mut root_msgs = vec![
             Message::new(RecordType::LINK_INFO, &narrow_link_info),
@@ -1093,7 +1111,7 @@ fn undersized_v1_root_relocates_once_and_stays_fixed(#[case] version: Superblock
     let path = dir
         .path()
         .join(format!("undersized_v1_root_{version:?}.h5"));
-    let min_anchor = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(WIDTHS, 0).unwrap();
+    let min_chunk_zero = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(WIDTHS, 0).unwrap();
 
     let mut image = Image::new();
     let sb_len = match version {
@@ -1115,7 +1133,7 @@ fn undersized_v1_root_relocates_once_and_stays_fixed(#[case] version: Superblock
             &pad_v1(group_info_bytes()),
         ))
         .build();
-    assert!(root_bytes.len() < min_anchor);
+    assert!(root_bytes.len() < min_chunk_zero);
     let old_root_addr = image.append_aligned(&root_bytes, 8) as u64;
     let eof = image.as_bytes().len() as u64;
     let sb = match version {

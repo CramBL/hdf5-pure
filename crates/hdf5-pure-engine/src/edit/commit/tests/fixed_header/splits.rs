@@ -19,7 +19,7 @@ use test_util::widths::Widths;
 use super::support::{self, FixtureKind};
 use crate::edit::WriteEngine;
 use crate::edit::commit::fixed_header::SwitchStage;
-use crate::edit::object_header::fixed_v2::{AnchorRetention, V2HeaderUpdatePlan};
+use crate::edit::object_header::fixed_v2::{ChunkZeroRetention, V2HeaderUpdatePlan};
 use crate::edit::object_header::{self, OhChunk, OhRegion, TimestampUpdate};
 use crate::image::WriteBuffering;
 use crate::source::{BytesSource, MetadataCacheConfig, Source};
@@ -77,7 +77,7 @@ fn commit_v2_header_update(
     engine: &mut WriteEngine,
     addr: PhysicalAddress,
     updated: &OhRegion,
-    retention: AnchorRetention,
+    retention: ChunkZeroRetention,
     timestamp_update: TimestampUpdate,
 ) -> bool {
     let chunks = support::read_object_chunks(engine, addr);
@@ -130,7 +130,7 @@ fn build_timestamped_dataset_file(
         ..orig_chunks[0].props()
     };
     let timed_bytes = timed_prefix.encode_header(&records);
-    let min_timed_anchor =
+    let min_timed_chunk_zero =
         ObjectHeaderContinuedChunkZero::minimum_chunk_len(timed_prefix, widths, 0).unwrap();
 
     let target_offset = if straddling {
@@ -150,7 +150,7 @@ fn build_timestamped_dataset_file(
         assert!(!span.within_single_physical_sector());
         assert!(
             PHYSICAL_SECTOR_SIZE - (span.start().get() % PHYSICAL_SECTOR_SIZE)
-                < min_timed_anchor as u64
+                < min_timed_chunk_zero as u64
         );
         phys
     } else {
@@ -244,7 +244,7 @@ fn require_disjoint_from_torn_writes(
             let op_range =
                 FileRange::new(PhysicalAddress::new(*offset), bytes.len() as u64).unwrap();
             if op_range.overlaps(range) {
-                return Err(format!("single-sector anchor switch tore: {torn:?}"));
+                return Err(format!("single-sector continuation switch tore: {torn:?}"));
             }
         }
     }
@@ -319,7 +319,7 @@ fn assert_all_ordered_prefix_kills_valid(
 #[case::persistent_fsm_aggr(FixtureKind::PersistentFsmAggr, 0)]
 #[case::persistent_page(FixtureKind::PersistentPage, 0)]
 #[case::persistent_fsm_aggr_userblock_512(FixtureKind::PersistentFsmAggr, 512)]
-fn first_split_allocates_single_sector_body_orders_phases_and_parses_cleanly(
+fn first_split_allocates_single_sector_continuation_chunk_orders_phases_and_parses_cleanly(
     #[case] kind: FixtureKind,
     #[case] userblock: u64,
 ) {
@@ -347,7 +347,7 @@ fn first_split_allocates_single_sector_body_orders_phases_and_parses_cleanly(
         &mut engine,
         addr,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     );
     let recording = disk_log::finish();
@@ -356,45 +356,46 @@ fn first_split_allocates_single_sector_body_orders_phases_and_parses_cleanly(
     let after_chunks = support::read_object_chunks(&engine, addr);
     assert_eq!(after_chunks.len(), 2);
     assert_eq!(after_chunks[0].span, root_span);
-    let body_span = after_chunks[1].span;
-    assert!(body_span.length() <= PHYSICAL_SECTOR_SIZE);
+    let continuation_span = after_chunks[1].span;
+    assert!(continuation_span.length() <= PHYSICAL_SECTOR_SIZE);
     assert!(
-        body_span.within_single_physical_sector(),
-        "new body OCHK must fit within one 512-byte sector: {body_span:?}"
+        continuation_span.within_single_physical_sector(),
+        "new continuation OCHK must fit within one 512-byte sector: {continuation_span:?}"
     );
 
-    let body_writes = support::write_event_indices_overlapping(&recording, body_span);
+    let continuation_writes =
+        support::write_event_indices_overlapping(&recording, continuation_span);
     let sb_writes = support::write_event_indices_overlapping(&recording, sb_range);
-    let anchor_writes = support::write_event_indices_overlapping(&recording, root_span);
+    let chunk_zero_writes = support::write_event_indices_overlapping(&recording, root_span);
     let syncs = support::sync_event_indices(&recording, Synchronization::All);
 
-    assert!(!body_writes.is_empty());
+    assert!(!continuation_writes.is_empty());
     assert!(!sb_writes.is_empty());
-    assert_eq!(anchor_writes.len(), 1);
-    let body_last = *body_writes.last().unwrap();
+    assert_eq!(chunk_zero_writes.len(), 1);
+    let continuation_last = *continuation_writes.last().unwrap();
     let sb_first = sb_writes[0];
     let sb_last = *sb_writes.last().unwrap();
-    let anchor_idx = anchor_writes[0];
+    let chunk_zero_idx = chunk_zero_writes[0];
 
     let barrier_before_sb = syncs
         .iter()
         .copied()
-        .find(|&idx| idx > body_last && idx < sb_first);
-    let barrier_before_anchor = syncs
+        .find(|&idx| idx > continuation_last && idx < sb_first);
+    let barrier_before_chunk_zero = syncs
         .iter()
         .copied()
-        .find(|&idx| idx > sb_last && idx < anchor_idx);
-    let barrier_after_anchor = syncs.iter().copied().find(|&idx| idx > anchor_idx);
+        .find(|&idx| idx > sb_last && idx < chunk_zero_idx);
+    let barrier_after_chunk_zero = syncs.iter().copied().find(|&idx| idx > chunk_zero_idx);
     assert!(
         barrier_before_sb.is_some(),
         "missing Phase 1 -> Phase 2 barrier: {recording:?}"
     );
     assert!(
-        barrier_before_anchor.is_some(),
+        barrier_before_chunk_zero.is_some(),
         "missing Phase 2 -> Stage 3b barrier: {recording:?}"
     );
     assert!(
-        barrier_after_anchor.is_some(),
+        barrier_after_chunk_zero.is_some(),
         "missing Stage 3b -> Phase 5 barrier: {recording:?}"
     );
 
@@ -413,7 +414,7 @@ fn first_split_allocates_single_sector_body_orders_phases_and_parses_cleanly(
 }
 
 #[test]
-fn subsequent_switches_use_body_option_a_when_fitting_and_reclaim_old_body_when_growing_or_straddling()
+fn subsequent_switches_update_continuation_chunk_in_place_when_fitting_and_reclaim_superseded_chunk_when_growing_or_straddling()
  {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("subsequent_switches.h5");
@@ -437,14 +438,14 @@ fn subsequent_switches_use_body_option_a_when_fitting_and_reclaim_old_body_when_
         &mut engine,
         addr,
         &split_region,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     ));
     let split_chunks = support::read_object_chunks(&engine, addr);
     assert_eq!(split_chunks.len(), 2);
     let root_span = split_chunks[0].span;
-    let body1_span = split_chunks[1].span;
-    assert!(body1_span.within_single_physical_sector());
+    let cont1_span = split_chunks[1].span;
+    assert!(cont1_span.within_single_physical_sector());
 
     let mut fitting_region = gather_messages(&engine, addr);
     support::set_compact_attribute(
@@ -460,7 +461,7 @@ fn subsequent_switches_use_body_option_a_when_fitting_and_reclaim_old_body_when_
         &mut engine,
         addr,
         &fitting_region,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     );
     let option_a_recording = disk_log::finish();
@@ -470,7 +471,7 @@ fn subsequent_switches_use_body_option_a_when_fitting_and_reclaim_old_body_when_
     assert!(support::write_event_indices_overlapping(&option_a_recording, root_span).is_empty());
     assert!(support::write_event_indices_overlapping(&option_a_recording, sb_range).is_empty());
     assert_eq!(
-        support::write_event_indices_overlapping(&option_a_recording, body1_span).len(),
+        support::write_event_indices_overlapping(&option_a_recording, cont1_span).len(),
         1
     );
     assert_eq!(
@@ -491,7 +492,7 @@ fn subsequent_switches_use_body_option_a_when_fitting_and_reclaim_old_body_when_
         &mut engine,
         addr,
         &grown_region,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     );
     let grow_recording = disk_log::finish();
@@ -499,11 +500,11 @@ fn subsequent_switches_use_body_option_a_when_fitting_and_reclaim_old_body_when_
 
     let grown_chunks = support::read_object_chunks(&engine, addr);
     assert_eq!(grown_chunks.len(), 2);
-    let body2_span = grown_chunks[1].span;
-    assert_ne!(body2_span.start(), body1_span.start());
-    assert!(body2_span.within_single_physical_sector());
+    let cont2_span = grown_chunks[1].span;
+    assert_ne!(cont2_span.start(), cont1_span.start());
+    assert!(cont2_span.within_single_physical_sector());
 
-    let anchor_writes: Vec<_> = grow_recording
+    let chunk_zero_writes: Vec<_> = grow_recording
         .events
         .iter()
         .filter_map(|event| match *event {
@@ -516,21 +517,21 @@ fn subsequent_switches_use_body_option_a_when_fitting_and_reclaim_old_body_when_
             _ => None,
         })
         .collect();
-    assert_eq!(anchor_writes.len(), 1);
+    assert_eq!(chunk_zero_writes.len(), 1);
     assert_eq!(
-        anchor_writes[0].length(),
+        chunk_zero_writes[0].length(),
         ObjectHeaderContinuation::body_len(engine.context.widths()) as u64
             + object_header::OBJECT_HEADER_CHECKSUM_SIZE as u64
     );
     assert!(
-        space_covers_range(&engine, body1_span),
-        "Phase 5 must reclaim old body1 ({body1_span:?}) into SessionSpace"
+        space_covers_range(&engine, cont1_span),
+        "Phase 5 must reclaim old continuation chunk ({cont1_span:?}) into SessionSpace"
     );
 
     let widths = engine.context.widths();
     let addresses = engine.context.address_map();
     let current_msgs = gather_messages(&engine, addr);
-    let straddle_body =
+    let straddle_continuation =
         ObjectHeaderContinuationChunk::new(grown_chunks[0].layout(), widths, &current_msgs)
             .unwrap()
             .to_bytes()
@@ -545,8 +546,8 @@ fn subsequent_switches_use_body_option_a_when_fitting_and_reclaim_old_body_when_
     if pad > 0 {
         let _ = engine.append(&vec![0u8; pad as usize]).unwrap();
     }
-    let straddle_phys = PhysicalAddress::new(engine.append(&straddle_body).unwrap());
-    let straddle_span = FileRange::new(straddle_phys, straddle_body.len() as u64).unwrap();
+    let straddle_phys = PhysicalAddress::new(engine.append(&straddle_continuation).unwrap());
+    let straddle_span = FileRange::new(straddle_phys, straddle_continuation.len() as u64).unwrap();
     assert!(!straddle_span.within_single_physical_sector());
     let straddle_cont = ObjectHeaderContinuation::new(
         addresses.to_stored(straddle_phys).unwrap(),
@@ -555,7 +556,7 @@ fn subsequent_switches_use_body_option_a_when_fitting_and_reclaim_old_body_when_
     )
     .unwrap();
     let prev_root = grown_chunks[0].root_chunk().unwrap();
-    let anchor = ObjectHeaderContinuedChunkZero::new(
+    let chunk_zero = ObjectHeaderContinuedChunkZero::new(
         grown_chunks[0].props(),
         widths,
         prev_root.prefix().size_width(),
@@ -565,7 +566,7 @@ fn subsequent_switches_use_body_option_a_when_fitting_and_reclaim_old_body_when_
     )
     .unwrap();
     engine
-        .write_at(root_span.start().get(), &anchor.to_bytes().unwrap())
+        .write_at(root_span.start().get(), &chunk_zero.to_bytes().unwrap())
         .unwrap();
     engine
         .publish_eof_only(PhysicalAddress::new(engine.image.len()))
@@ -581,7 +582,7 @@ fn subsequent_switches_use_body_option_a_when_fitting_and_reclaim_old_body_when_
         &mut engine,
         addr,
         &after_straddle_region,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     );
     assert!(!took_option_a);
@@ -674,7 +675,7 @@ fn multi_continuation_header_consolidates_and_reclaims_all_superseded_continuati
         widths,
     )
     .unwrap();
-    let anchor = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
+    let chunk_zero = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         props,
         widths,
         root_span.length(),
@@ -683,7 +684,7 @@ fn multi_continuation_header_consolidates_and_reclaims_all_superseded_continuati
     )
     .unwrap();
     engine
-        .write_at(root_span.start().get(), &anchor.to_bytes().unwrap())
+        .write_at(root_span.start().get(), &chunk_zero.to_bytes().unwrap())
         .unwrap();
     engine
         .publish_eof_only(PhysicalAddress::new(engine.image.len()))
@@ -705,7 +706,7 @@ fn multi_continuation_header_consolidates_and_reclaims_all_superseded_continuati
         &mut engine,
         addr,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     );
     assert!(!took_option_a);
@@ -736,7 +737,7 @@ fn multi_continuation_header_consolidates_and_reclaims_all_superseded_continuati
 }
 
 #[test]
-fn retained_dataspace_stays_in_anchor_when_room_permits_and_moves_to_body_when_tight() {
+fn retained_dataspace_stays_in_chunk_zero_when_room_permits_and_moves_to_continuation_when_tight() {
     let dir = tempfile::tempdir().unwrap();
     let spacious_path = dir.path().join("retain_dataspace.h5");
     let addr = build_dataset_file(&spacious_path, FixtureKind::NonPersistentNone, 0, "initial");
@@ -754,7 +755,7 @@ fn retained_dataspace_stays_in_anchor_when_room_permits_and_moves_to_body_when_t
         &mut engine,
         addr,
         &updated,
-        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
         TimestampUpdate::Preserve,
     ));
     let after_split = support::read_object_chunks(&engine, addr);
@@ -765,14 +766,18 @@ fn retained_dataspace_stays_in_anchor_when_room_permits_and_moves_to_body_when_t
     );
     assert!(!chunk_message_types(&after_split[1]).contains(&MessageType::DATASPACE));
 
-    let mut body_edit = gather_messages(&engine, addr);
-    support::set_compact_attribute(&mut body_edit, "tag", &AttrValue::String("y".repeat(180)));
+    let mut continuation_edit = gather_messages(&engine, addr);
+    support::set_compact_attribute(
+        &mut continuation_edit,
+        "tag",
+        &AttrValue::String("y".repeat(180)),
+    );
     disk_log::start();
     let took_option_a = commit_v2_header_update(
         &mut engine,
         addr,
-        &body_edit,
-        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        &continuation_edit,
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
         TimestampUpdate::Preserve,
     );
     let recording = disk_log::finish();
@@ -824,25 +829,26 @@ fn retained_dataspace_stays_in_anchor_when_room_permits_and_moves_to_body_when_t
         ObjectHeaderContinuedChunkZero::minimum_chunk_len(orig[0].props(), widths, ds_len).unwrap();
     assert!(min_empty < min_with_ds);
 
-    let body_bytes = ObjectHeaderContinuationChunk::new(orig[0].layout(), widths, &orig_msgs)
-        .unwrap()
-        .to_bytes()
-        .unwrap();
-    let body_phys = PhysicalAddress::new(engine.append(&body_bytes).unwrap());
+    let continuation_bytes =
+        ObjectHeaderContinuationChunk::new(orig[0].layout(), widths, &orig_msgs)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+    let continuation_phys = PhysicalAddress::new(engine.append(&continuation_bytes).unwrap());
     let cont = ObjectHeaderContinuation::new(
-        addresses.to_stored(body_phys).unwrap(),
-        body_bytes.len() as u64,
+        addresses.to_stored(continuation_phys).unwrap(),
+        continuation_bytes.len() as u64,
         widths,
     )
     .unwrap();
-    let tight_anchor =
+    let tight_chunk_zero =
         ObjectHeaderContinuedChunkZero::with_minimum_len(orig[0].props(), widths, &[], cont)
             .unwrap()
             .to_bytes()
             .unwrap();
-    assert_eq!(tight_anchor.len(), min_empty);
+    assert_eq!(tight_chunk_zero.len(), min_empty);
     engine
-        .write_at(orig[0].span.start().get(), &tight_anchor)
+        .write_at(orig[0].span.start().get(), &tight_chunk_zero)
         .unwrap();
     engine
         .publish_eof_only(PhysicalAddress::new(engine.image.len()))
@@ -854,7 +860,7 @@ fn retained_dataspace_stays_in_anchor_when_room_permits_and_moves_to_body_when_t
         &mut engine,
         tight_addr,
         &grown,
-        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
         TimestampUpdate::Preserve,
     ));
     let tight_after = support::read_object_chunks(&engine, tight_addr);
@@ -876,7 +882,7 @@ fn retained_dataspace_stays_in_anchor_when_room_permits_and_moves_to_body_when_t
 }
 
 #[test]
-fn oversized_chunk_zero_shrinks_to_single_sector_anchor_and_reclaims_tail_into_session_space() {
+fn oversized_chunk_zero_shrinks_to_single_sector_chunk_zero_and_reclaims_tail_into_session_space() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("oversized_chunk0.h5");
     let initial_big = "M".repeat(640);
@@ -893,13 +899,13 @@ fn oversized_chunk_zero_shrinks_to_single_sector_anchor_and_reclaims_tail_into_s
     let old_span = before[0].span;
     assert!(old_span.length() > PHYSICAL_SECTOR_SIZE);
     let sector_remaining = PHYSICAL_SECTOR_SIZE - (old_span.start().get() % PHYSICAL_SECTOR_SIZE);
-    let min_anchor = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
+    let min_chunk_zero = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
         before[0].props(),
         engine.context.widths(),
         0,
     )
     .unwrap() as u64;
-    assert!(sector_remaining >= min_anchor);
+    assert!(sector_remaining >= min_chunk_zero);
 
     let mut updated = gather_messages(&engine, addr);
     support::set_compact_attribute(
@@ -913,7 +919,7 @@ fn oversized_chunk_zero_shrinks_to_single_sector_anchor_and_reclaims_tail_into_s
         &mut engine,
         addr,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     );
     let recording = disk_log::finish();
@@ -921,20 +927,20 @@ fn oversized_chunk_zero_shrinks_to_single_sector_anchor_and_reclaims_tail_into_s
 
     let after = support::read_object_chunks(&engine, addr);
     assert_eq!(after.len(), 2);
-    let new_anchor_span = after[0].span;
-    assert_eq!(new_anchor_span.start(), old_span.start());
-    assert_eq!(new_anchor_span.length(), min_anchor);
-    assert!(new_anchor_span.within_single_physical_sector());
+    let new_chunk_zero_span = after[0].span;
+    assert_eq!(new_chunk_zero_span.start(), old_span.start());
+    assert_eq!(new_chunk_zero_span.length(), min_chunk_zero);
+    assert!(new_chunk_zero_span.within_single_physical_sector());
     assert!(after[1].span.within_single_physical_sector());
 
-    let expected_tail_len = old_span.length() - new_anchor_span.length();
-    let tail_range = FileRange::new(new_anchor_span.end(), expected_tail_len).unwrap();
+    let expected_tail_len = old_span.length() - new_chunk_zero_span.length();
+    let tail_range = FileRange::new(new_chunk_zero_span.end(), expected_tail_len).unwrap();
     assert!(
         space_covers_range(&engine, tail_range),
         "Phase 5 must reclaim the chunk-0 tail ({tail_range:?}) into SessionSpace"
     );
 
-    let anchor_writes: Vec<_> = recording
+    let chunk_zero_writes: Vec<_> = recording
         .events
         .iter()
         .filter_map(|event| match *event {
@@ -947,9 +953,9 @@ fn oversized_chunk_zero_shrinks_to_single_sector_anchor_and_reclaims_tail_into_s
             _ => None,
         })
         .collect();
-    assert_eq!(anchor_writes.len(), 1);
-    assert!(anchor_writes[0].within_single_physical_sector());
-    assert!(anchor_writes[0].end() <= new_anchor_span.end());
+    assert_eq!(chunk_zero_writes.len(), 1);
+    assert!(chunk_zero_writes[0].within_single_physical_sector());
+    assert!(chunk_zero_writes[0].end() <= new_chunk_zero_span.end());
 
     let reuse_req = ReservationRequest::new(
         NonZeroByteLength::new(300).unwrap(),
@@ -1059,19 +1065,19 @@ fn persistent_page_oversized_chunk_zero_shrink_keeps_partial_tail_edges_out_of_s
         &mut engine,
         addr,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     );
     assert!(!took_option_a);
 
     let after = support::read_object_chunks(&engine, addr);
     assert_eq!(after.len(), 2);
-    let anchor_span = after[0].span;
-    assert_eq!(anchor_span.start(), old_span.start());
-    assert!(anchor_span.within_single_physical_sector());
+    let chunk_zero_span = after[0].span;
+    assert_eq!(chunk_zero_span.start(), old_span.start());
+    assert!(chunk_zero_span.within_single_physical_sector());
     assert!(after[1].span.within_single_physical_sector());
 
-    let tail_start = addresses.to_stored(anchor_span.end()).unwrap().get();
+    let tail_start = addresses.to_stored(chunk_zero_span.end()).unwrap().get();
     let tail_end = addresses.to_stored(old_span.end()).unwrap().get();
     let interior_start = tail_start.div_ceil(page_size) * page_size;
     let interior_end = (tail_end / page_size) * page_size;
@@ -1190,7 +1196,7 @@ fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
         &mut engine,
         addr,
         &split_msgs,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         timestamp_update,
     );
     let recording_1 = disk_log::finish();
@@ -1241,7 +1247,7 @@ fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
         &mut engine,
         addr,
         &second_msgs,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         next_update,
     );
     let recording_2 = disk_log::finish();
@@ -1269,15 +1275,15 @@ fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
         assert_eq!(engine.space.reused_allocations(), reused_before_second);
         assert!(support::write_event_indices_overlapping(&recording_2, sb_range).is_empty());
 
-        let body_writes =
+        let continuation_writes =
             support::write_event_indices_overlapping(&recording_2, after_split[1].span);
         let root_writes =
             support::write_event_indices_overlapping(&recording_2, after_split[0].span);
         let syncs = support::sync_event_indices(&recording_2, Synchronization::All);
-        assert_eq!(body_writes.len(), 1);
+        assert_eq!(continuation_writes.len(), 1);
         assert_eq!(root_writes.len(), 1);
         assert_eq!(syncs.len(), 2);
-        assert!(body_writes[0] < syncs[0]);
+        assert!(continuation_writes[0] < syncs[0]);
         assert!(syncs[0] < root_writes[0]);
         assert!(root_writes[0] < syncs[1]);
 
@@ -1338,7 +1344,7 @@ fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
             observed.insert((tag, (actual_times.modification, actual_times.change)));
             Ok(())
         });
-        report.assert_clean("single-sector-split-body-and-root-timestamp-in-place");
+        report.assert_clean("single-sector-split-continuation-and-root-timestamp-in-place");
         assert_eq!(
             observed,
             BTreeSet::from([
@@ -1368,7 +1374,7 @@ fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
             &mut engine,
             addr,
             &growing_msgs,
-            AnchorRetention::None,
+            ChunkZeroRetention::None,
             TimestampUpdate::Touch(1_850_000_000),
         );
         assert!(!took_option_a);
@@ -1414,7 +1420,7 @@ fn split_timestamped_persistent_high_threshold_updates_keep_file_length_constant
             &mut engine,
             addr,
             &split_msgs,
-            AnchorRetention::None,
+            ChunkZeroRetention::None,
             TimestampUpdate::Touch(1_700_000_000),
         ));
         engine.close_session(false).unwrap();
@@ -1438,7 +1444,7 @@ fn split_timestamped_persistent_high_threshold_updates_keep_file_length_constant
             &mut engine,
             addr,
             &updated,
-            AnchorRetention::None,
+            ChunkZeroRetention::None,
             TimestampUpdate::Touch(1_700_000_000 + tick),
         );
         let recording = disk_log::finish();
@@ -1507,7 +1513,7 @@ fn undersized_narrow_root_header_returns_undersized_outcome_with_zero_writes_or_
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::CurrentTime,
     )
     .unwrap();
@@ -1515,13 +1521,13 @@ fn undersized_narrow_root_header_returns_undersized_outcome_with_zero_writes_or_
 
     let V2HeaderUpdatePlan::UndersizedFirstBlock {
         span,
-        minimum_anchor_len,
+        minimum_chunk_zero_len,
     } = plan
     else {
         panic!("expected UndersizedFirstBlock, got {plan:?}");
     };
     assert_eq!(span, chunks[0].span);
-    assert_eq!(minimum_anchor_len, 19);
+    assert_eq!(minimum_chunk_zero_len, 19);
     assert!(recording.events.is_empty());
     assert_eq!(engine.image.len(), len_before);
     assert_eq!(engine.space.reused_allocations(), reused_before);
@@ -1532,7 +1538,7 @@ fn undersized_narrow_root_header_returns_undersized_outcome_with_zero_writes_or_
 #[rstest]
 #[case::non_persistent_none(FixtureKind::NonPersistentNone)]
 #[case::persistent_fsm_aggr(FixtureKind::PersistentFsmAggr)]
-fn power_loss_replay_for_first_split_and_subsequent_body_switch_reads_complete_old_or_new_header(
+fn power_loss_replay_for_first_split_and_subsequent_continuation_switch_reads_complete_old_or_new_header(
     #[case] kind: FixtureKind,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -1567,7 +1573,7 @@ fn power_loss_replay_for_first_split_and_subsequent_body_switch_reads_complete_o
         &mut engine,
         addr,
         &split_region,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     ));
     let recording_1 = disk_log::finish();
@@ -1623,7 +1629,7 @@ fn power_loss_replay_for_first_split_and_subsequent_body_switch_reads_complete_o
         &mut engine,
         addr,
         &grow_region,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     ));
     let recording_2 = disk_log::finish();
@@ -1665,7 +1671,7 @@ fn power_loss_replay_for_first_split_and_subsequent_body_switch_reads_complete_o
             other => Err(format!("unexpected tag value: {other:?}")),
         }
     });
-    report_2.assert_clean("subsequent-body-switch-single-sector");
+    report_2.assert_clean("subsequent-continuation-switch-single-sector");
     assert_eq!(
         observed_2,
         [state_1, state_2].into_iter().collect::<BTreeSet<_>>()
@@ -1700,7 +1706,7 @@ fn power_loss_replay_for_oversized_chunk_zero_shrink_reads_complete_old_or_new_h
         &mut engine,
         addr,
         &updated,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     ));
     let recording = disk_log::finish();

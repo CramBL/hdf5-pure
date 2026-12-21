@@ -259,7 +259,7 @@ impl WriteEngine {
                 fd.fill.as_ref().map(PreparedFill::as_bytes),
                 header_options,
             )?
-            .finish_anchor_sized(widths)?;
+            .finish_continuation_capable(widths)?;
             let id = self.place_sector_aligned_object_header(&oh)?;
             return Ok((id, placed_vl_heaps));
         }
@@ -284,7 +284,7 @@ impl WriteEngine {
         )?;
         let preplaced_header = self.reserve_eof_dataset_header(
             fd.storage.raw().len() as u64,
-            draft.anchor_sized_len(widths)?,
+            draft.continuation_capable_len(widths)?,
         )?;
 
         let data_addr = base.to_stored(PhysicalAddress::new(
@@ -292,7 +292,7 @@ impl WriteEngine {
         ))?;
         let final_layout =
             file_writer::contiguous_data_layout(self.libver(), data_addr, fd.extent, widths)?;
-        let oh = draft.finish_anchor_sized_with_layout(
+        let oh = draft.finish_continuation_capable_with_layout(
             final_layout,
             widths,
             "contiguous dataset header length changed after placing raw payload",
@@ -330,7 +330,7 @@ impl WriteEngine {
                 fd.fill.as_ref().map(PreparedFill::as_bytes),
                 header_options,
             )?
-            .finish_anchor_sized(widths)?;
+            .finish_continuation_capable(widths)?;
             return self.place_sector_aligned_object_header(&oh);
         }
 
@@ -353,8 +353,8 @@ impl WriteEngine {
             fd.fill.as_ref().map(PreparedFill::as_bytes),
             header_options,
         )?;
-        let preplaced_header =
-            self.reserve_eof_dataset_header(min_chunk_size, draft.anchor_sized_len(widths)?)?;
+        let preplaced_header = self
+            .reserve_eof_dataset_header(min_chunk_size, draft.continuation_capable_len(widths)?)?;
 
         let ChunkedHeader {
             layout,
@@ -364,7 +364,7 @@ impl WriteEngine {
         } else {
             self.write_contiguous_chunk_set(&set)?
         };
-        let oh = draft.finish_anchor_sized_with_layout(
+        let oh = draft.finish_continuation_capable_with_layout(
             layout.as_prepared(),
             widths,
             "chunked dataset header length changed after placing chunk payload",

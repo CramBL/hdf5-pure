@@ -47,8 +47,13 @@ fn single_sector_v1_root_option_a_updates_in_place_and_skips_noop() {
     let initial = make_v1_region(widths, &[(MessageType::DATA_LAYOUT, &[3, 0, 2, 0, 1, 2])]);
     let root = make_single_chunk(64, 1, 96, &initial);
 
-    let same = V1HeaderUpdatePlan::plan(slice::from_ref(&root), &initial, 1, AnchorRetention::None)
-        .unwrap();
+    let same = V1HeaderUpdatePlan::plan(
+        slice::from_ref(&root),
+        &initial,
+        1,
+        ChunkZeroRetention::None,
+    )
+    .unwrap();
     let V1HeaderUpdatePlan::Ready(PreparedV1HeaderUpdate::InPlace(None)) = same else {
         panic!("expected zero-write no-op Option A, got {same:?}");
     };
@@ -61,8 +66,13 @@ fn single_sector_v1_root_option_a_updates_in_place_and_skips_noop() {
             (OBJECT_COMMENT, b"hello\0"),
         ],
     );
-    let plan = V1HeaderUpdatePlan::plan(slice::from_ref(&root), &updated, 1, AnchorRetention::None)
-        .unwrap();
+    let plan = V1HeaderUpdatePlan::plan(
+        slice::from_ref(&root),
+        &updated,
+        1,
+        ChunkZeroRetention::None,
+    )
+    .unwrap();
     let V1HeaderUpdatePlan::Ready(PreparedV1HeaderUpdate::InPlace(Some(write))) = plan else {
         panic!("expected single-sector Option A write, got {plan:?}");
     };
@@ -76,39 +86,41 @@ fn single_sector_v1_root_option_a_updates_in_place_and_skips_noop() {
 }
 
 #[test]
-fn split_v1_body_option_a_requires_matching_message_count_and_falls_back_otherwise() {
+fn split_v1_continuation_chunk_in_place_requires_matching_message_count_and_falls_back_otherwise() {
     let widths = FormatWidths::EIGHT;
-    let body_initial = make_v1_region(
+    let continuation_initial = make_v1_region(
         widths,
         &[
             (OBJECT_COMMENT, b"alpha\0"),
             (MessageType::DATA_LAYOUT, &[3, 0, 2, 0, 1, 2]),
         ],
     );
-    let body_chunk_fmt =
-        ObjectHeaderV1ContinuationChunk::with_length(widths, 96, &body_initial).unwrap();
-    let body_bytes = body_chunk_fmt.to_bytes().unwrap();
-    let body_span = FileRange::new(PhysicalAddress::new(256), body_bytes.len() as u64).unwrap();
-    let body_chunk = OhV1Chunk::from_continuation_bytes(body_span, body_bytes).unwrap();
+    let continuation_chunk_fmt =
+        ObjectHeaderV1ContinuationChunk::with_length(widths, 96, &continuation_initial).unwrap();
+    let continuation_bytes = continuation_chunk_fmt.to_bytes().unwrap();
+    let continuation_span =
+        FileRange::new(PhysicalAddress::new(256), continuation_bytes.len() as u64).unwrap();
+    let continuation_chunk =
+        OhV1Chunk::from_continuation_bytes(continuation_span, continuation_bytes).unwrap();
 
     let continuation = ObjectHeaderContinuation::new(
-        RelativeAddress::new(body_span.start().get()),
-        body_span.length(),
+        RelativeAddress::new(continuation_span.start().get()),
+        continuation_span.length(),
         widths,
     )
     .unwrap();
-    let anchor = ObjectHeaderV1ContinuedChunkZero::with_minimum_len(
+    let chunk_zero = ObjectHeaderV1ContinuedChunkZero::with_minimum_len(
         1,
         widths,
         &[],
         continuation,
-        body_chunk_fmt.message_count(),
+        continuation_chunk_fmt.message_count(),
     )
     .unwrap();
-    let anchor_bytes = anchor.to_bytes().unwrap();
+    let chunk_zero_bytes = chunk_zero.to_bytes().unwrap();
     let root_chunk = OhV1Chunk::from_root_bytes(
-        FileRange::new(PhysicalAddress::new(64), anchor_bytes.len() as u64).unwrap(),
-        anchor_bytes,
+        FileRange::new(PhysicalAddress::new(64), chunk_zero_bytes.len() as u64).unwrap(),
+        chunk_zero_bytes,
     )
     .unwrap();
 
@@ -120,16 +132,16 @@ fn split_v1_body_option_a_requires_matching_message_count_and_falls_back_otherwi
         ],
     );
     let plan = V1HeaderUpdatePlan::plan(
-        &[root_chunk.clone(), body_chunk.clone()],
+        &[root_chunk.clone(), continuation_chunk.clone()],
         &same_count_updated,
         1,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
     )
     .unwrap();
     let V1HeaderUpdatePlan::Ready(PreparedV1HeaderUpdate::InPlace(Some(write))) = plan else {
-        panic!("expected body-only Option A write, got {plan:?}");
+        panic!("expected continuation-chunk in-place write, got {plan:?}");
     };
-    assert_eq!(write.range(), body_span);
+    assert_eq!(write.range(), continuation_span);
 
     let extra_msg_updated = make_v1_region(
         widths,
@@ -140,17 +152,20 @@ fn split_v1_body_option_a_requires_matching_message_count_and_falls_back_otherwi
         ],
     );
     let fallback = V1HeaderUpdatePlan::plan(
-        &[root_chunk, body_chunk],
+        &[root_chunk, continuation_chunk],
         &extra_msg_updated,
         1,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
     )
     .unwrap();
-    let V1HeaderUpdatePlan::Ready(PreparedV1HeaderUpdate::AnchorSwitch(switch_plan)) = fallback
+    let V1HeaderUpdatePlan::Ready(PreparedV1HeaderUpdate::ContinuationSwitch(switch_plan)) =
+        fallback
     else {
-        panic!("expected anchor switch when body message count changes, got {fallback:?}");
+        panic!(
+            "expected continuation switch when continuation chunk message count changes, got {fallback:?}"
+        );
     };
-    assert_eq!(switch_plan.superseded_continuations(), &[body_span]);
+    assert_eq!(switch_plan.superseded_continuations(), &[continuation_span]);
 }
 
 #[test]
@@ -180,23 +195,24 @@ fn v1_first_split_retains_dataspace_and_reclaims_straddling_tail() {
         &[root],
         &grown,
         1,
-        AnchorRetention::FirstMessage(MessageType::DATASPACE),
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
     )
     .unwrap();
-    let V1HeaderUpdatePlan::Ready(PreparedV1HeaderUpdate::AnchorSwitch(switch_plan)) = plan else {
-        panic!("expected anchor switch on straddling v1 split, got {plan:?}");
+    let V1HeaderUpdatePlan::Ready(PreparedV1HeaderUpdate::ContinuationSwitch(switch_plan)) = plan
+    else {
+        panic!("expected continuation switch on straddling v1 split, got {plan:?}");
     };
     assert!(!switch_plan.retained_bytes.is_empty());
-    assert!(switch_plan.anchor_span.within_single_physical_sector());
+    assert!(switch_plan.chunk_zero_span.within_single_physical_sector());
     let tail = switch_plan
         .reclaimed_tail()
         .expect("tail should be reclaimed");
-    assert_eq!(tail.start(), switch_plan.anchor_span.end());
+    assert_eq!(tail.start(), switch_plan.chunk_zero_span.end());
     assert_eq!(tail.end(), PhysicalAddress::new(440 + 128));
 }
 
 #[test]
-fn v1_undersized_first_block_reports_minimum_anchor_len() {
+fn v1_undersized_first_block_reports_minimum_chunk_zero_len() {
     let widths = FormatWidths::EIGHT;
     let initial = make_v1_region(widths, &[(OBJECT_COMMENT, b"hi\0")]);
     let root = make_single_chunk(64, 1, 32, &initial);
@@ -207,29 +223,29 @@ fn v1_undersized_first_block_reports_minimum_anchor_len() {
             (OBJECT_COMMENT, b"bigger_record_exceeds_32_bytes\0"),
         ],
     );
-    let plan = V1HeaderUpdatePlan::plan(&[root], &grown, 1, AnchorRetention::None).unwrap();
+    let plan = V1HeaderUpdatePlan::plan(&[root], &grown, 1, ChunkZeroRetention::None).unwrap();
     let expected_min =
         ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, 0).unwrap() as u64;
     let V1HeaderUpdatePlan::UndersizedFirstBlock {
         span,
-        minimum_anchor_len,
+        minimum_chunk_zero_len,
     } = plan
     else {
         panic!("expected UndersizedFirstBlock, got {plan:?}");
     };
     assert_eq!(span, FileRange::new(PhysicalAddress::new(64), 32).unwrap());
-    assert_eq!(minimum_anchor_len, expected_min);
+    assert_eq!(minimum_chunk_zero_len, expected_min);
 
     let rev_plan = V1ObjectRevisionPlan::plan(
         vec![make_single_chunk(64, 1, 32, &initial)],
         widths,
         V1ObjectRevisionSpec::default().with_stage_3b(grown),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
     )
     .unwrap();
     let V1ObjectRevisionPlan::UndersizedFirstBlock {
         span: rev_span,
-        minimum_anchor_len: rev_min,
+        minimum_chunk_zero_len: rev_min,
     } = rev_plan
     else {
         panic!("expected UndersizedFirstBlock on revision plan, got {rev_plan:?}");
@@ -251,7 +267,7 @@ fn v1_revision_plan_validates_counts_and_keeps_stage_3a_3b_3d_coherent() {
         vec![zero_root],
         widths,
         V1ObjectRevisionSpec::decrement_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
     )
     .unwrap_err();
     assert!(matches!(zero_err, V2ReferenceCountError::ZeroStoredCount));
@@ -261,7 +277,7 @@ fn v1_revision_plan_validates_counts_and_keeps_stage_3a_3b_3d_coherent() {
         vec![max_root],
         widths,
         V1ObjectRevisionSpec::default().with_increment(1),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
     )
     .unwrap_err();
     assert!(matches!(
@@ -277,7 +293,7 @@ fn v1_revision_plan_validates_counts_and_keeps_stage_3a_3b_3d_coherent() {
         vec![one_root],
         widths,
         V1ObjectRevisionSpec::decrement_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
     )
     .unwrap_err();
     assert!(matches!(
@@ -300,7 +316,7 @@ fn v1_revision_plan_validates_counts_and_keeps_stage_3a_3b_3d_coherent() {
             .with_increment(2)
             .with_stage_3b(updated)
             .with_decrement(1),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
     )
     .unwrap()
     {
@@ -357,7 +373,7 @@ fn v1_decrement_only_succeeds_even_on_undersized_header() {
         vec![undersized.clone()],
         widths,
         V1ObjectRevisionSpec::decrement_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
     )
     .unwrap()
     {
@@ -372,17 +388,17 @@ fn v1_decrement_only_succeeds_even_on_undersized_header() {
 }
 
 #[test]
-fn v1_body_partitioning_respects_narrow_length_width_alignment() {
+fn v1_continuation_chunk_partitioning_respects_narrow_length_width_alignment() {
     let widths = FormatWidths::from_sizes(4, 2).unwrap();
-    let mut body = Vec::new();
+    let mut continuation_messages = Vec::new();
     let payload = vec![b'z'; 20_000];
     for _ in 0..4 {
         HeaderMessageV1::raw(MessageFlags::NONE, OBJECT_COMMENT, &payload)
             .unwrap()
-            .append_to(&mut body)
+            .append_to(&mut continuation_messages)
             .unwrap();
     }
-    let ranges = partition_v1_body_chunks(widths, &body).unwrap();
+    let ranges = partition_v1_continuation_chunks(widths, &continuation_messages).unwrap();
     assert!(ranges.len() >= 2);
     let mut covered = 0usize;
     for range in ranges {
@@ -391,5 +407,5 @@ fn v1_body_partitioning_respects_narrow_length_width_alignment() {
         assert!(range.len() <= 65_528);
         covered = range.end;
     }
-    assert_eq!(covered, body.len());
+    assert_eq!(covered, continuation_messages.len());
 }

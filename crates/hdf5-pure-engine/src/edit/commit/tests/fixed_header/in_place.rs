@@ -70,22 +70,32 @@ fn build_split_header_dataset_file(path: &Path) -> (PhysicalAddress, PhysicalAdd
     let (region, start) = chunks[0].message_region();
     let all_records = &region[start..];
 
-    let min_body = ObjectHeaderContinuationChunk::new(prefix.layout, widths, all_records).unwrap();
-    let body_len = (min_body.encoded_len() + 32) as u64;
-    assert!(body_len <= 512);
-    let body_chunk =
-        ObjectHeaderContinuationChunk::with_length(prefix.layout, widths, body_len, all_records)
-            .unwrap();
-    let body_bytes = body_chunk.to_bytes().unwrap();
+    let min_continuation =
+        ObjectHeaderContinuationChunk::new(prefix.layout, widths, all_records).unwrap();
+    let continuation_len = (min_continuation.encoded_len() + 32) as u64;
+    assert!(continuation_len <= 512);
+    let continuation_chunk = ObjectHeaderContinuationChunk::with_length(
+        prefix.layout,
+        widths,
+        continuation_len,
+        all_records,
+    )
+    .unwrap();
+    let continuation_bytes = continuation_chunk.to_bytes().unwrap();
 
     let pad_len = (512 - (engine.image.len() % 512)) % 512;
     if pad_len > 0 {
         let _ = engine.append(&vec![0u8; pad_len as usize]).unwrap();
     }
-    let body_phys = PhysicalAddress::new(engine.append(&body_bytes).unwrap());
-    let body_stored = engine.context.address_map().to_stored(body_phys).unwrap();
-    let continuation = ObjectHeaderContinuation::new(body_stored, body_len, widths).unwrap();
-    let anchor = ObjectHeaderContinuedChunkZero::new(
+    let continuation_phys = PhysicalAddress::new(engine.append(&continuation_bytes).unwrap());
+    let continuation_stored = engine
+        .context
+        .address_map()
+        .to_stored(continuation_phys)
+        .unwrap();
+    let continuation =
+        ObjectHeaderContinuation::new(continuation_stored, continuation_len, widths).unwrap();
+    let chunk_zero = ObjectHeaderContinuedChunkZero::new(
         prefix,
         widths,
         parsed_root.prefix().size_width(),
@@ -94,10 +104,10 @@ fn build_split_header_dataset_file(path: &Path) -> (PhysicalAddress, PhysicalAdd
         continuation,
     )
     .unwrap();
-    let anchor_bytes = anchor.to_bytes().unwrap();
-    assert_eq!(anchor_bytes.len() as u64, root_span.length());
+    let chunk_zero_bytes = chunk_zero.to_bytes().unwrap();
+    assert_eq!(chunk_zero_bytes.len() as u64, root_span.length());
     engine
-        .write_at(root_span.start().get(), &anchor_bytes)
+        .write_at(root_span.start().get(), &chunk_zero_bytes)
         .unwrap();
     engine
         .publish_eof_only(PhysicalAddress::new(engine.image.len()))
@@ -132,7 +142,7 @@ fn build_split_header_dataset_file(path: &Path) -> (PhysicalAddress, PhysicalAdd
     );
     drop(file);
 
-    (root_span.start(), body_phys)
+    (root_span.start(), continuation_phys)
 }
 
 #[rstest]
@@ -243,10 +253,10 @@ fn option_a_single_sector_chunk_zero_rewrite_updates_attribute_with_one_write_ze
 }
 
 #[test]
-fn option_a_ochk_continuation_block_rewrite_updates_body_without_touching_chunk_zero() {
+fn option_a_ochk_continuation_block_rewrite_updates_continuation_without_touching_chunk_zero() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("option_a_ochk.h5");
-    let (root_addr, body_addr) = build_split_header_dataset_file(&path);
+    let (root_addr, continuation_addr) = build_split_header_dataset_file(&path);
 
     let mut engine = support::open_engine(
         &path,
@@ -259,7 +269,7 @@ fn option_a_ochk_continuation_block_rewrite_updates_body_without_touching_chunk_
     let len_before = engine.image.len();
     let chunks = support::read_object_chunks(&engine, root_addr);
     assert_eq!(chunks.len(), 2);
-    assert_eq!(chunks[1].span.start(), body_addr);
+    assert_eq!(chunks[1].span.start(), continuation_addr);
     assert!(chunks[1].span.within_single_physical_sector());
 
     let mut block = V2HeaderBlock::from_chunk(&chunks[1], widths).unwrap();
@@ -583,7 +593,7 @@ fn option_a_single_sector_chunk_zero_rewrite_survives_power_loss_without_tearing
 fn option_a_ochk_continuation_block_rewrite_survives_power_loss_without_tearing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("power_loss_ochk.h5");
-    let (root_addr, _body_addr) = build_split_header_dataset_file(&path);
+    let (root_addr, _continuation_addr) = build_split_header_dataset_file(&path);
 
     let mut engine = support::open_engine(
         &path,

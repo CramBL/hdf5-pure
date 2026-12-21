@@ -47,7 +47,7 @@ use crate::edit::object_header::fixed_v1::{
     PreparedV1ObjectRevision, V1ObjectRevisionPlan, V1ObjectRevisionSpec,
 };
 use crate::edit::object_header::fixed_v2::{
-    AnchorRetention, PreparedV2HeaderUpdate, V2HeaderUpdatePlan,
+    ChunkZeroRetention, PreparedV2HeaderUpdate, V2HeaderUpdatePlan,
 };
 use crate::edit::object_header::fixed_v2_counts::{
     PreparedV2ObjectRevision, V2ObjectRevisionPlan, V2ObjectRevisionSpec, V2ReferenceCountError,
@@ -377,7 +377,7 @@ impl PreparedHeaderRevision {
         stage: SwitchStage,
         increment: u32,
         decrement: u32,
-        retention: AnchorRetention,
+        retention: ChunkZeroRetention,
         timestamp_update: TimestampUpdate,
     ) -> Result<Option<Self>, Error> {
         match chunks {
@@ -461,7 +461,7 @@ impl PreparedHeaderRevision {
         widths: FormatWidths,
         increment: u32,
         decrement: u32,
-        retention: AnchorRetention,
+        retention: ChunkZeroRetention,
         timestamp_update: TimestampUpdate,
     ) -> Result<Option<Self>, Error> {
         match chunks {
@@ -495,7 +495,7 @@ impl PreparedHeaderRevision {
         match self {
             Self::V1(revision) => out.extend(revision.superseded_header_spans()),
             Self::V2Single {
-                prepared: PreparedV2HeaderUpdate::AnchorSwitch(plan),
+                prepared: PreparedV2HeaderUpdate::ContinuationSwitch(plan),
                 ..
             } => {
                 out.extend(plan.superseded_continuations().iter().copied());
@@ -558,7 +558,7 @@ struct NeedsPlacementUpdate {
     attrs: Option<EditedAttrs>,
     ensure_attr_info: bool,
     write: DeferredHeaderWrite,
-    retention: AnchorRetention,
+    retention: ChunkZeroRetention,
     increment: u32,
     decrement: u32,
     relocate_path: Option<ObjectPathBuf>,
@@ -1178,7 +1178,7 @@ impl WriteEngine {
     ) -> Result<Option<PlannedObjectUpdate>, Error> {
         let widths = self.context.widths();
         let original_region = chunks.to_region(widths)?;
-        let retention = anchor_retention_for_region(&original_region, widths);
+        let retention = chunk_zero_retention_for_region(&original_region, widths);
         let planned_write =
             self.plan_dataset_ops_for_object(addr, &chunks, &original_region, ops.dataset_ops)?;
 
@@ -1623,7 +1623,7 @@ impl WriteEngine {
                     switch_stage,
                     group_ops.increment,
                     group_ops.decrement,
-                    AnchorRetention::None,
+                    ChunkZeroRetention::None,
                     timestamp_update,
                 )?
             } else {
@@ -1632,7 +1632,7 @@ impl WriteEngine {
                     widths,
                     group_ops.increment,
                     group_ops.decrement,
-                    AnchorRetention::None,
+                    ChunkZeroRetention::None,
                     timestamp_update,
                 )?
             };
@@ -1781,7 +1781,7 @@ impl WriteEngine {
             switch_stage,
             group_ops.increment,
             group_ops.decrement,
-            AnchorRetention::None,
+            ChunkZeroRetention::None,
             timestamp_update,
         )? {
             Some(revision) => {
@@ -2917,7 +2917,7 @@ fn apply_non_group_object(
                 queue_contiguous_in_place_write(phase_one, overwrites, write, switches)?;
             }
             let engine = phase_one.engine_mut();
-            let oh = build_anchor_sized_header(&region, timestamp_update)?;
+            let oh = build_continuation_capable_header(&region, timestamp_update)?;
             let new_id = engine.place_sector_aligned_object_header(&oh)?;
             if let Some(heaps) = engine.vl_overwrite_heaps.remove(&old_addr) {
                 engine
@@ -3102,7 +3102,7 @@ fn apply_non_group_object(
             if let Some(path) = relocate_path {
                 let old_header_spans = chunks.spans();
                 let engine = phase_one.engine_mut();
-                let oh = build_anchor_sized_header(&base_region, timestamp_update)?;
+                let oh = build_continuation_capable_header(&base_region, timestamp_update)?;
                 let new_id = engine.place_sector_aligned_object_header(&oh)?;
                 if let Some(heaps) = engine.vl_overwrite_heaps.remove(&header_addr) {
                     engine
@@ -3175,7 +3175,7 @@ fn apply_existing_group(
                 switch_stage,
                 increment,
                 decrement,
-                AnchorRetention::None,
+                ChunkZeroRetention::None,
                 timestamp_update,
             )?
             .ok_or_else(|| {
@@ -3205,7 +3205,7 @@ fn apply_existing_group(
             )?;
             let old_header_spans = chunks.spans();
             let engine = phase_one.engine_mut();
-            let oh = build_anchor_sized_header(&region, timestamp_update)?;
+            let oh = build_continuation_capable_header(&region, timestamp_update)?;
             let new_id = engine.place_sector_aligned_object_header(&oh)?;
             if let Some(old_span) = old_header_spans.first()
                 && let Some(heaps) = engine.vl_overwrite_heaps.remove(&old_span.start())
@@ -3237,7 +3237,7 @@ fn apply_existing_group(
             )?;
             let old_header_spans = chunks.spans();
             let engine = phase_one.engine_mut();
-            let oh = build_anchor_sized_header(&region, timestamp_update)?;
+            let oh = build_continuation_capable_header(&region, timestamp_update)?;
             let new_id = engine.place_sector_aligned_object_header(&oh)?;
             if let Some(old_span) = old_header_spans.first()
                 && let Some(heaps) = engine.vl_overwrite_heaps.remove(&old_span.start())
@@ -3421,7 +3421,7 @@ fn resolve_cached_path(
 }
 
 /// Retains the first dataspace message in chunk 0 for extensible chunked datasets.
-fn anchor_retention_for_region(region: &OhRegion, widths: FormatWidths) -> AnchorRetention {
+fn chunk_zero_retention_for_region(region: &OhRegion, widths: FormatWidths) -> ChunkZeroRetention {
     let mut extensible_dataspace = false;
     let mut chunked_layout = false;
     let mut seen_dataspace = false;
@@ -3460,9 +3460,9 @@ fn anchor_retention_for_region(region: &OhRegion, widths: FormatWidths) -> Ancho
     }
 
     if extensible_dataspace && chunked_layout {
-        AnchorRetention::FirstMessage(MessageType::DATASPACE)
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE)
     } else {
-        AnchorRetention::None
+        ChunkZeroRetention::None
     }
 }
 
@@ -3515,14 +3515,14 @@ fn require_single_link_for_symbol_table_conversion(
     Ok(())
 }
 
-fn build_anchor_sized_header(
+fn build_continuation_capable_header(
     region: &OhRegion,
     timestamp_update: TimestampUpdate,
 ) -> Result<Vec<u8>, Error> {
     if region.is_v1() {
-        object_header::build_v1_object_header_anchor_sized(region, 1)
+        object_header::build_v1_object_header_continuation_capable(region, 1)
     } else {
-        object_header::build_v2_object_header_anchor_sized(region, timestamp_update)
+        object_header::build_v2_object_header_continuation_capable(region, timestamp_update)
     }
 }
 

@@ -20,7 +20,7 @@ use test_util::power_loss::{PowerLossConfig, PowerLossTrace};
 
 use super::support::{self, FixtureKind};
 use crate::edit::commit::fixed_header::{FixedHeaderSwitches, SwitchStage};
-use crate::edit::object_header::fixed_v2::{AnchorRetention, V2HeaderUpdatePlan};
+use crate::edit::object_header::fixed_v2::{ChunkZeroRetention, V2HeaderUpdatePlan};
 use crate::edit::object_header::fixed_v2_counts::{V2ObjectRevisionPlan, V2ObjectRevisionSpec};
 use crate::edit::object_header::{self, OhRegion, TimestampUpdate};
 use crate::edit::{WriteEngine, open_observed_engine};
@@ -49,21 +49,21 @@ fn refcount_body(count: u32) -> [u8; 5] {
     body
 }
 
-fn assert_first_block_sector_contained_and_anchor_sized(
+fn assert_first_block_sector_contained_and_continuation_capable(
     engine: &WriteEngine,
     addr: PhysicalAddress,
 ) {
     let chunks = support::read_object_chunks(engine, addr);
     let root_chunk = &chunks[0];
-    let min_anchor = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
+    let min_chunk_zero = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
         root_chunk.props(),
         engine.context.widths(),
         0,
     )
     .unwrap();
     assert!(
-        root_chunk.span.length() >= min_anchor as u64,
-        "chunk 0 length {} is below minimum anchor length {min_anchor}",
+        root_chunk.span.length() >= min_chunk_zero as u64,
+        "chunk 0 length {} is below minimum continuation-capable chunk 0 length {min_chunk_zero}",
         root_chunk.span.length()
     );
     if root_chunk.span.length() <= PHYSICAL_SECTOR_SIZE {
@@ -140,7 +140,7 @@ fn install_hard_link_in_root(engine: &mut WriteEngine, link_name: &str, target: 
     let target_plan = V2HeaderUpdatePlan::plan(
         &target_chunks,
         &target_region,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap();
@@ -150,7 +150,7 @@ fn install_hard_link_in_root(engine: &mut WriteEngine, link_name: &str, target: 
     let root_plan = V2HeaderUpdatePlan::plan(
         &root_chunks,
         &root_region,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap();
@@ -175,7 +175,7 @@ fn install_hard_link_in_root(engine: &mut WriteEngine, link_name: &str, target: 
 #[rstest]
 #[case::no_userblock(0)]
 #[case::userblock_512(512)]
-fn creating_nested_groups_and_diverse_datasets_places_sector_contained_anchors_without_moving_siblings(
+fn creating_nested_groups_and_diverse_datasets_places_sector_contained_headers_without_moving_siblings(
     #[case] userblock: u64,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -331,7 +331,7 @@ fn creating_nested_groups_and_diverse_datasets_places_sector_contained_anchors_w
                 .header_address()
                 .unwrap(),
         );
-        assert_first_block_sector_contained_and_anchor_sized(&engine, addr);
+        assert_first_block_sector_contained_and_continuation_capable(&engine, addr);
     }
     for dataset_path in created_datasets {
         let addr = PhysicalAddress::new(
@@ -341,7 +341,7 @@ fn creating_nested_groups_and_diverse_datasets_places_sector_contained_anchors_w
                 .header_address()
                 .unwrap(),
         );
-        assert_first_block_sector_contained_and_anchor_sized(&engine, addr);
+        assert_first_block_sector_contained_and_continuation_capable(&engine, addr);
     }
     drop(reopened);
 
@@ -958,7 +958,7 @@ fn replacing_target_with_zero_stored_reference_count_rejects_with_zero_writes() 
     let plan = V2HeaderUpdatePlan::plan(
         &chunks,
         &region,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap();
@@ -1001,7 +1001,7 @@ fn replacing_target_with_zero_stored_reference_count_rejects_with_zero_writes() 
 }
 
 #[test]
-fn multi_stage_revision_reclaims_intermediate_body_past_pre_phase_one_eof_and_screens_superseded_spans()
+fn multi_stage_revision_reclaims_intermediate_continuation_chunk_past_pre_phase_one_eof_and_screens_superseded_spans()
  {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("follow_up_20b.h5");
@@ -1045,8 +1045,8 @@ fn multi_stage_revision_reclaims_intermediate_body_past_pre_phase_one_eof_and_sc
 
     let final_chunks = support::read_object_chunks(&engine, shared_addr);
     assert_eq!(final_chunks.len(), 2);
-    let live_body = final_chunks[1].span;
-    assert!(live_body.start().get() > pre_phase_one_len);
+    let live_continuation = final_chunks[1].span;
+    assert!(live_continuation.start().get() > pre_phase_one_len);
     let reclaimed_past_pre_phase_one: u64 = engine
         .space
         .reusable_sections()
@@ -1059,18 +1059,18 @@ fn multi_stage_revision_reclaims_intermediate_body_past_pre_phase_one_eof_and_sc
                 .get();
             let end = start + section.len().get();
             let overlap_start = start.max(pre_phase_one_len);
-            let overlap_end = end.min(live_body.start().get());
+            let overlap_end = end.min(live_continuation.start().get());
             overlap_end.saturating_sub(overlap_start)
         })
         .sum();
     assert!(
         reclaimed_past_pre_phase_one >= 2_500,
-        "intermediate Stage 3b body allocated past pre_phase_one_len ({pre_phase_one_len}) was \
-         not reclaimed (reclaimed_past_pre_phase_one={reclaimed_past_pre_phase_one}, live_body={live_body:?})"
+        "intermediate Stage 3b continuation chunk allocated past pre_phase_one_len ({pre_phase_one_len}) was \
+         not reclaimed (reclaimed_past_pre_phase_one={reclaimed_past_pre_phase_one}, live_continuation={live_continuation:?})"
     );
 
     let superseded_chunks = support::read_object_chunks(&engine, shared_addr);
-    let pre_existing_body = superseded_chunks[1].span;
+    let pre_existing_continuation = superseded_chunks[1].span;
     let mut second_attr_region =
         OhRegion::from_chunks(&superseded_chunks, engine.context.widths()).unwrap();
     support::set_compact_attribute(
@@ -1082,7 +1082,7 @@ fn multi_stage_revision_reclaims_intermediate_body_past_pre_phase_one_eof_and_sc
         superseded_chunks,
         engine.context.widths(),
         V2ObjectRevisionSpec::default().with_stage_3b(second_attr_region),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap();
@@ -1091,8 +1091,8 @@ fn multi_stage_revision_reclaims_intermediate_body_past_pre_phase_one_eof_and_sc
     };
     let growing_screened: Vec<FileRange> = growing_prepared.superseded_header_spans().collect();
     assert!(
-        growing_screened.contains(&pre_existing_body),
-        "PreparedV2ObjectRevision::superseded_header_spans must expose pre-existing continuation {pre_existing_body:?}, got {growing_screened:?}"
+        growing_screened.contains(&pre_existing_continuation),
+        "PreparedV2ObjectRevision::superseded_header_spans must expose pre-existing continuation {pre_existing_continuation:?}, got {growing_screened:?}"
     );
     engine.finalize_persist().unwrap();
     drop(engine);

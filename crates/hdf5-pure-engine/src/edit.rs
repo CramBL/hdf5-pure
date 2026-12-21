@@ -3,14 +3,15 @@
 //! The in-place edit engine opens an existing file and adds objects, overwrites dataset
 //! values, copies subtrees, deletes links, or edits attributes **in place**:
 //! new data, new objects, continuation chunks, and relocated undersized headers are allocated
-//! according to the file-space strategy, while anchor-sized version 1 and version 2 object headers
-//! update at their existing addresses without rebuilding untouched ancestors or siblings.
+//! according to the file-space strategy, while version 1 and version 2 object headers whose
+//! chunk 0 is large enough for an Object Header Continuation message are updated at their
+//! existing addresses without rebuilding untouched ancestors or siblings.
 //!
 //! Staged additions and group attribute edits work at any existing group path. When an edited or
-//! link-updated object has an undersized first block that cannot hold an anchor, the editor
-//! relocates only that header to an anchor-sized header of the same version and updates its
-//! parent link (cascading through undersized ancestors, or updating the superblock if the root
-//! itself is relocated).
+//! link-updated object has an undersized chunk 0 that cannot hold an Object Header Continuation
+//! message, the editor relocates only that header to a same-version header whose chunk 0 is
+//! large enough for one and updates its parent link (cascading through undersized ancestors, or
+//! updating the superblock if the root itself is relocated).
 //!
 //! Deletion ([`Group::delete`](crate::Group::delete), the HDF5 `H5Ldelete`) removes the target
 //! link from the parent group's header, decrements surviving hard-linked objects' reference
@@ -24,7 +25,8 @@
 //!
 //! Object copy ([`File::copy`](crate::File::copy), the HDF5 `H5Ocopy`) deep-copies
 //! a source subtree. The editor allocates fresh copies of every object as sector-aligned
-//! anchor-sized version 2 headers, repoints internal links and contiguous data addresses,
+//! version 2 headers whose chunk 0 is large enough for an Object Header Continuation message,
+//! repoints internal links and contiguous data addresses,
 //! increments reference counts on copied shared datatypes, and links the copy into the parent
 //! group. The headers are reproduced from their retained message records, so datatypes,
 //! dataspaces, and attributes stay byte-exact. A chunked (and filtered) dataset is copied with
@@ -45,11 +47,12 @@
 //! updates the inline data-layout message, and an unallocated or mismatched-length contiguous
 //! overwrite allocates new storage and updates the data-layout message.
 //!
-//! Anchor-sized version 1 and version 2 object headers update at their existing addresses across
-//! all staged edits, supporting targets with multiple hard links. Link edits on a symbol-table
-//! group require a single hard link and convert its storage behind its header. Undersized
-//! single-link headers relocate only themselves and repoint their parent links, while undersized
-//! headers with multiple hard links are rejected.
+//! The editor updates version 1 and version 2 object headers whose chunk 0 is large enough for
+//! an Object Header Continuation message at their existing addresses across all staged edits,
+//! supporting targets with multiple hard links. Link edits on a symbol-table group require a
+//! single hard link and convert its storage behind its header. The editor relocates only
+//! undersized single-link headers and repoints their parent links, and rejects undersized
+//! headers with multiple hard links.
 //!
 //! # Scope
 //!
@@ -85,8 +88,9 @@
 //!   managed fractal heap. Dense links are limited to 4096-byte encoded messages and seven-byte
 //!   heap IDs. Link names must be valid UTF-8. The editor selects compact or dense storage from the
 //!   final link count and the group's phase-change thresholds. It preserves link targets and name
-//!   encodings across transitions. Fixed-header edits preserve the header version and update or
-//!   add continuations behind an anchor. Copying an existing version 1 object is rejected.
+//!   encodings across transitions. Fixed-header edits preserve the header version and update
+//!   continuation chunks or update chunk 0 in place to point to a continuation chunk. Copying an
+//!   existing version 1 object is rejected.
 //! - An object that tracks **attribute creation order** is edited like any other: its 6-byte
 //!   message records are walked and re-emitted, a new attribute takes the
 //!   object's next creation index, an overwrite keeps the one it had, and a
@@ -128,8 +132,9 @@
 //!   After a count decrease below the stored minimum, the editor returns dense attributes to
 //!   compact storage if every remaining message fits. An omitted minimum defaults to six.
 //!   The editor retains dense storage by count when the minimum is zero
-//!   ([`attributes::plan_attr_ops`]). Dataset attribute edits update anchor-sized headers in place
-//!   with multiple hard links supported, and relocate only undersized single-link headers.
+//!   ([`attributes::plan_attr_ops`]). Dataset attribute edits update headers whose chunk 0 is
+//!   large enough for an Object Header Continuation message at their existing addresses with
+//!   multiple hard links supported, and relocate only undersized single-link headers.
 //! - A new group's parent must already exist or be created in the same session
 //!   (each level created explicitly); intermediate groups are not auto-created.
 //! - Rows can be appended to an existing chunked, unlimited, Extensible-Array
@@ -433,8 +438,9 @@ const REFERENCE_INTO_RECLAIMED_SPACE: &str = "a reference this commit writes hol
 /// exists, so a path names it. Whether the path *works* depends on which half of
 /// [`InvalidatedAddresses::moved`] the target came from, which is why the message
 /// names separate commits as well rather than promising the first.
-/// Reference target resolution resolves newly created paths and anchor-sized parent
-/// groups, and rejects modified, relocated, or overwritten existing paths.
+/// Reference target resolution resolves newly created paths and parent groups whose chunk 0 is
+/// large enough for an Object Header Continuation message, and rejects modified, relocated, or
+/// overwritten existing paths.
 const REFERENCE_TO_A_MOVED_OBJECT: &str = "a reference this commit writes holds the pre-commit address of an object this commit \
      rewrites elsewhere; name the target by path (`with_path_references`) so it resolves to \
      where the object lands, or use separate commits";

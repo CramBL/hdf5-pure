@@ -17,7 +17,7 @@ use test_util::power_loss::{PowerLossConfig, PowerLossTrace};
 use super::support::{self, FixtureKind};
 use crate::edit::WriteEngine;
 use crate::edit::commit::fixed_header::{FixedHeaderSwitches, LiveWrite, SwitchStage};
-use crate::edit::object_header::fixed_v2::{AnchorRetention, V2HeaderUpdatePlan};
+use crate::edit::object_header::fixed_v2::{ChunkZeroRetention, V2HeaderUpdatePlan};
 use crate::edit::object_header::fixed_v2_counts::{
     V2ObjectRevisionPlan, V2ObjectRevisionSpec, V2ReferenceCountError,
 };
@@ -266,7 +266,7 @@ fn build_split_timestamped_dataset(
     let V2HeaderUpdatePlan::Ready(prepared) = V2HeaderUpdatePlan::plan(
         &timed_chunks,
         &split_region,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -283,19 +283,19 @@ fn build_split_timestamped_dataset(
 
     let after = support::read_object_chunks(&engine, addr);
     assert_eq!(after.len(), 2);
-    let body_span = after[1].span;
+    let continuation_span = after[1].span;
     if nil_slack > 0 && after[1].span.within_single_physical_sector() {
-        let mut padded_body_region =
+        let mut padded_continuation_region =
             OhRegion::from_chunks(&after, engine.context.widths()).unwrap();
         support::replace_compact_attribute(
-            &mut padded_body_region,
+            &mut padded_continuation_region,
             "blob",
             &AttrValue::String("b".repeat(extra_attr_len.saturating_sub(nil_slack))),
         );
         let V2HeaderUpdatePlan::Ready(prep2) = V2HeaderUpdatePlan::plan(
             &after,
-            &padded_body_region,
-            AnchorRetention::None,
+            &padded_continuation_region,
+            ChunkZeroRetention::None,
             TimestampUpdate::Preserve,
         )
         .unwrap() else {
@@ -313,7 +313,7 @@ fn build_split_timestamped_dataset(
 
     engine.close_session(false).unwrap();
     drop(engine);
-    (addr, body_span)
+    (addr, continuation_span)
 }
 
 fn live_link_count_to_address(file: &File, target_addr: u64) -> u32 {
@@ -360,7 +360,7 @@ fn single_stage_increment_option_a_has_zero_allocations_and_precedes_stage_3b(
         chunks,
         widths,
         V2ObjectRevisionSpec::increment_only(NonZeroU32::new(delta).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -409,10 +409,11 @@ fn single_stage_increment_option_a_has_zero_allocations_and_precedes_stage_3b(
 }
 
 #[test]
-fn single_stage_increment_body_and_timestamp_in_place_orders_body_before_root_timestamp_and_3b() {
+fn single_stage_increment_continuation_chunk_and_timestamp_in_place_orders_continuation_before_root_timestamp_and_3b()
+ {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("inc_body_ts.h5");
-    let (addr, body_span) = build_split_timestamped_dataset(&path, 1, 180, 32);
+    let path = dir.path().join("inc_continuation_ts.h5");
+    let (addr, continuation_span) = build_split_timestamped_dataset(&path, 1, 180, 32);
 
     let slot = support::dataset_data_range(&path, "data");
     let stage_3b_marker = FileRange::new(slot.start(), 4).unwrap();
@@ -428,15 +429,15 @@ fn single_stage_increment_body_and_timestamp_in_place_orders_body_before_root_ti
     let len_before = engine.image.len();
     let chunks = support::read_object_chunks(&engine, addr);
     let root_span = chunks[0].span;
-    assert_eq!(chunks[1].span, body_span);
+    assert_eq!(chunks[1].span, continuation_span);
     assert!(root_span.within_single_physical_sector());
-    assert!(body_span.within_single_physical_sector());
+    assert!(continuation_span.within_single_physical_sector());
 
     let V2ObjectRevisionPlan::Ready(revision) = V2ObjectRevisionPlan::plan(
         chunks,
         widths,
         V2ObjectRevisionSpec::increment_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Touch(1_700_005_000),
     )
     .unwrap() else {
@@ -460,18 +461,19 @@ fn single_stage_increment_body_and_timestamp_in_place_orders_body_before_root_ti
 
     assert_eq!(engine.image.len(), len_before);
     assert!(support::write_event_indices_overlapping(&recording, sb_range).is_empty());
-    let body_writes = support::write_event_indices_overlapping(&recording, body_span);
+    let continuation_writes =
+        support::write_event_indices_overlapping(&recording, continuation_span);
     let ts_writes = support::write_event_indices_overlapping(&recording, root_span);
     let s3b_writes = support::write_event_indices_overlapping(&recording, stage_3b_marker);
     let syncs = support::sync_event_indices(&recording, Synchronization::All);
-    assert_eq!(body_writes.len(), 1);
+    assert_eq!(continuation_writes.len(), 1);
     assert_eq!(ts_writes.len(), 1);
     assert_eq!(s3b_writes.len(), 1);
-    assert!(body_writes[0] < ts_writes[0]);
+    assert!(continuation_writes[0] < ts_writes[0]);
     assert!(
         syncs
             .iter()
-            .any(|&sync| sync > body_writes[0] && sync < ts_writes[0])
+            .any(|&sync| sync > continuation_writes[0] && sync < ts_writes[0])
     );
     assert!(ts_writes[0] < s3b_writes[0]);
     assert!(
@@ -490,9 +492,10 @@ fn single_stage_increment_body_and_timestamp_in_place_orders_body_before_root_ti
 }
 
 #[test]
-fn single_stage_increment_first_split_and_subsequent_anchor_switch_reclaim_superseded_body() {
+fn single_stage_increment_first_split_and_subsequent_continuation_switch_reclaim_superseded_chunk()
+{
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("inc_split_anchor.h5");
+    let path = dir.path().join("inc_split_continuation.h5");
     let addr = build_padded_single_sector_dataset(&path, FixtureKind::PersistentFsmAggr, 1, 0);
 
     let slot = support::dataset_data_range(&path, "data");
@@ -513,7 +516,7 @@ fn single_stage_increment_first_split_and_subsequent_anchor_switch_reclaim_super
         chunks_before,
         widths,
         V2ObjectRevisionSpec::increment_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -537,26 +540,27 @@ fn single_stage_increment_first_split_and_subsequent_anchor_switch_reclaim_super
 
     let after_split = support::read_object_chunks(&engine, addr);
     assert_eq!(after_split.len(), 2);
-    let body_one = after_split[1].span;
-    assert!(body_one.within_single_physical_sector());
+    let continuation_one = after_split[1].span;
+    assert!(continuation_one.within_single_physical_sector());
     assert_eq!(read_stored_count(&engine, addr), (2, true));
 
-    let body_writes = support::write_event_indices_overlapping(&recording, body_one);
+    let continuation_writes =
+        support::write_event_indices_overlapping(&recording, continuation_one);
     let sb_writes = support::write_event_indices_overlapping(&recording, sb_range);
-    let anchor_writes = support::write_event_indices_overlapping(&recording, root_span);
+    let chunk_zero_writes = support::write_event_indices_overlapping(&recording, root_span);
     let s3b_writes = support::write_event_indices_overlapping(&recording, stage_3b_marker);
     let syncs = support::sync_event_indices(&recording, Synchronization::All);
-    assert_eq!(body_writes.len(), 1);
+    assert_eq!(continuation_writes.len(), 1);
     assert_eq!(sb_writes.len(), 1);
-    assert_eq!(anchor_writes.len(), 1);
+    assert_eq!(chunk_zero_writes.len(), 1);
     assert_eq!(s3b_writes.len(), 1);
-    assert!(body_writes[0] < sb_writes[0]);
-    assert!(sb_writes[0] < anchor_writes[0]);
-    assert!(anchor_writes[0] < s3b_writes[0]);
+    assert!(continuation_writes[0] < sb_writes[0]);
+    assert!(sb_writes[0] < chunk_zero_writes[0]);
+    assert!(chunk_zero_writes[0] < s3b_writes[0]);
     assert!(
         syncs
             .iter()
-            .any(|&sync| sync > anchor_writes[0] && sync < s3b_writes[0])
+            .any(|&sync| sync > chunk_zero_writes[0] && sync < s3b_writes[0])
     );
 
     let mut large_region = OhRegion::from_chunks(&after_split, widths).unwrap();
@@ -568,11 +572,11 @@ fn single_stage_increment_first_split_and_subsequent_anchor_switch_reclaim_super
     let V2HeaderUpdatePlan::Ready(grow_plan) = V2HeaderUpdatePlan::plan(
         &after_split,
         &large_region,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
-        panic!("expected grow anchor switch");
+        panic!("expected grow continuation switch");
     };
     engine
         .execute_fixed_header_commit(|phase_one| {
@@ -583,18 +587,18 @@ fn single_stage_increment_first_split_and_subsequent_anchor_switch_reclaim_super
         .unwrap();
     let large_chunks = support::read_object_chunks(&engine, addr);
     assert_eq!(large_chunks.len(), 2);
-    let large_body = large_chunks[1].span;
-    assert!(!large_body.within_single_physical_sector());
+    let large_continuation = large_chunks[1].span;
+    assert!(!large_continuation.within_single_physical_sector());
 
     let V2ObjectRevisionPlan::Ready(subsequent_inc) = V2ObjectRevisionPlan::plan(
         large_chunks,
         widths,
         V2ObjectRevisionSpec::increment_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
-        panic!("expected Ready subsequent anchor switch");
+        panic!("expected Ready subsequent continuation switch");
     };
     assert!(!subsequent_inc.all_stages_in_place());
     engine
@@ -607,8 +611,8 @@ fn single_stage_increment_first_split_and_subsequent_anchor_switch_reclaim_super
 
     assert_eq!(read_stored_count(&engine, addr), (3, true));
     assert!(
-        extent_is_reusable(&engine, large_body),
-        "superseded multi-sector body must be reclaimed in Phase 5"
+        extent_is_reusable(&engine, large_continuation),
+        "superseded multi-sector continuation chunk must be reclaimed in Phase 5"
     );
     engine.close_session(false).unwrap();
     drop(engine);
@@ -648,7 +652,7 @@ fn single_stage_decrement_option_a_removes_refcount_for_one_and_follows_stage_3c
         chunks,
         widths,
         V2ObjectRevisionSpec::decrement_only(NonZeroU32::new(delta).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -693,13 +697,14 @@ fn single_stage_decrement_option_a_removes_refcount_for_one_and_follows_stage_3c
 }
 
 #[test]
-fn single_stage_decrement_body_and_timestamp_in_place_runs_body_before_timestamp_after_stage_3c() {
+fn single_stage_decrement_continuation_chunk_and_timestamp_in_place_runs_continuation_before_timestamp_after_stage_3c()
+ {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("dec_body_ts.h5");
-    let (addr, body_span) = build_split_timestamped_dataset(&path, 2, 180, 16);
+    let path = dir.path().join("dec_continuation_ts.h5");
+    let (addr, continuation_span) = build_split_timestamped_dataset(&path, 2, 180, 16);
 
     let slot = support::dataset_data_range(&path, "data");
-    let s3c_body = FileRange::new(slot.start(), 4).unwrap();
+    let s3c_primary = FileRange::new(slot.start(), 4).unwrap();
     let s3c_ts = FileRange::new(slot.start().checked_add(4).unwrap(), 4).unwrap();
 
     let mut engine = support::open_engine(
@@ -713,13 +718,13 @@ fn single_stage_decrement_body_and_timestamp_in_place_runs_body_before_timestamp
     let len_before = engine.image.len();
     let chunks = support::read_object_chunks(&engine, addr);
     let root_span = chunks[0].span;
-    assert_eq!(chunks[1].span, body_span);
+    assert_eq!(chunks[1].span, continuation_span);
 
     let V2ObjectRevisionPlan::Ready(revision) = V2ObjectRevisionPlan::plan(
         chunks,
         widths,
         V2ObjectRevisionSpec::decrement_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Touch(1_700_009_000),
     )
     .unwrap() else {
@@ -734,7 +739,7 @@ fn single_stage_decrement_body_and_timestamp_in_place_runs_body_before_timestamp
             switches.push_stage_writes(
                 SwitchStage::Unlink,
                 Some(LiveWrite::new(
-                    s3c_body.start(),
+                    s3c_primary.start(),
                     10i32.to_le_bytes().to_vec(),
                 )?),
                 Some(LiveWrite::new(
@@ -750,17 +755,17 @@ fn single_stage_decrement_body_and_timestamp_in_place_runs_body_before_timestamp
 
     assert_eq!(engine.image.len(), len_before);
     assert!(support::write_event_indices_overlapping(&recording, sb_range).is_empty());
-    let s3c_body_w = support::write_event_indices_overlapping(&recording, s3c_body);
+    let s3c_primary_w = support::write_event_indices_overlapping(&recording, s3c_primary);
     let s3c_ts_w = support::write_event_indices_overlapping(&recording, s3c_ts);
-    let s3d_body_w = support::write_event_indices_overlapping(&recording, body_span);
+    let s3d_cont_w = support::write_event_indices_overlapping(&recording, continuation_span);
     let s3d_ts_w = support::write_event_indices_overlapping(&recording, root_span);
     let syncs = support::sync_event_indices(&recording, Synchronization::All);
-    assert_eq!(s3c_body_w.len(), 1);
+    assert_eq!(s3c_primary_w.len(), 1);
     assert_eq!(s3c_ts_w.len(), 1);
-    assert_eq!(s3d_body_w.len(), 1);
+    assert_eq!(s3d_cont_w.len(), 1);
     assert_eq!(s3d_ts_w.len(), 1);
 
-    let ordered = [s3c_body_w[0], s3c_ts_w[0], s3d_body_w[0], s3d_ts_w[0]];
+    let ordered = [s3c_primary_w[0], s3c_ts_w[0], s3d_cont_w[0], s3d_ts_w[0]];
     for pair in ordered.windows(2) {
         assert!(pair[0] < pair[1], "expected {} < {}", pair[0], pair[1]);
         assert!(syncs.iter().any(|&sync| sync > pair[0] && sync < pair[1]));
@@ -775,10 +780,10 @@ fn single_stage_decrement_body_and_timestamp_in_place_runs_body_before_timestamp
 }
 
 #[test]
-fn single_stage_decrement_anchor_switch_reclaims_superseded_body_in_phase_five() {
+fn single_stage_decrement_continuation_switch_reclaims_superseded_chunk_in_phase_five() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("dec_anchor.h5");
-    let (addr, old_body_span) = build_split_timestamped_dataset(&path, 3, 620, 0);
+    let path = dir.path().join("dec_continuation.h5");
+    let (addr, old_continuation_span) = build_split_timestamped_dataset(&path, 3, 620, 0);
 
     let slot = support::dataset_data_range(&path, "data");
     let unlink_marker = FileRange::new(slot.start(), 4).unwrap();
@@ -793,18 +798,18 @@ fn single_stage_decrement_anchor_switch_reclaims_superseded_body_in_phase_five()
     let sb_range = support::superblock_range(&engine);
     let chunks = support::read_object_chunks(&engine, addr);
     let root_span = chunks[0].span;
-    assert_eq!(chunks[1].span, old_body_span);
-    assert!(!old_body_span.within_single_physical_sector());
+    assert_eq!(chunks[1].span, old_continuation_span);
+    assert!(!old_continuation_span.within_single_physical_sector());
 
     let V2ObjectRevisionPlan::Ready(revision) = V2ObjectRevisionPlan::plan(
         chunks,
         widths,
         V2ObjectRevisionSpec::decrement_only(NonZeroU32::new(2).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Touch(1_700_010_000),
     )
     .unwrap() else {
-        panic!("expected Ready anchor switch decrement");
+        panic!("expected Ready continuation switch decrement");
     };
     assert!(!revision.all_stages_in_place());
 
@@ -824,27 +829,27 @@ fn single_stage_decrement_anchor_switch_reclaims_superseded_body_in_phase_five()
 
     let after = support::read_object_chunks(&engine, addr);
     assert_eq!(after.len(), 2);
-    let new_body_span = after[1].span;
-    assert_ne!(new_body_span, old_body_span);
+    let new_continuation_span = after[1].span;
+    assert_ne!(new_continuation_span, old_continuation_span);
 
-    let new_body_w = support::write_event_indices_overlapping(&recording, new_body_span);
+    let new_cont_w = support::write_event_indices_overlapping(&recording, new_continuation_span);
     let sb_w = support::write_event_indices_overlapping(&recording, sb_range);
     let s3c_w = support::write_event_indices_overlapping(&recording, unlink_marker);
     let s3d_w = support::write_event_indices_overlapping(&recording, root_span);
     let syncs = support::sync_event_indices(&recording, Synchronization::All);
-    assert!(!new_body_w.is_empty());
+    assert!(!new_cont_w.is_empty());
     assert_eq!(sb_w.len(), 1);
     assert_eq!(s3c_w.len(), 1);
     assert_eq!(s3d_w.len(), 1);
-    assert!(*new_body_w.last().unwrap() < sb_w[0]);
+    assert!(*new_cont_w.last().unwrap() < sb_w[0]);
     assert!(sb_w[0] < s3c_w[0]);
     assert!(s3c_w[0] < s3d_w[0]);
     assert!(syncs.iter().any(|&sync| sync > s3c_w[0] && sync < s3d_w[0]));
 
     assert_eq!(read_stored_count(&engine, addr), (1, false));
     assert!(
-        extent_is_reusable(&engine, old_body_span),
-        "superseded body block must be reclaimed in Phase 5"
+        extent_is_reusable(&engine, old_continuation_span),
+        "superseded continuation chunk must be reclaimed in Phase 5"
     );
     engine.close_session(false).unwrap();
     drop(engine);
@@ -852,12 +857,12 @@ fn single_stage_decrement_anchor_switch_reclaims_superseded_body_in_phase_five()
 
 #[rstest]
 #[case::option_a(32, "beta_002", true)]
-#[case::anchor_switch(
+#[case::continuation_switch(
     0,
-    "much_longer_attribute_forcing_stage_3b_anchor_switch_past_3a_body",
+    "much_longer_attribute_forcing_stage_3b_continuation_switch_past_3a_chunk",
     false
 )]
-fn multi_stage_3a_increment_and_3b_edit_preserves_increment_and_reclaims_intermediate_body(
+fn multi_stage_3a_increment_and_3b_edit_preserves_increment_and_reclaims_intermediate_chunk(
     #[case] nil_slack: usize,
     #[case] new_tag: &str,
     #[case] expect_in_place: bool,
@@ -892,7 +897,7 @@ fn multi_stage_3a_increment_and_3b_edit_preserves_increment_and_reclaims_interme
         V2ObjectRevisionSpec::default()
             .with_increment(1)
             .with_stage_3b(stage_3b_region),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -913,7 +918,7 @@ fn multi_stage_3a_increment_and_3b_edit_preserves_increment_and_reclaims_interme
                 assert!(
                     switches.object_and_link_switches[0].bytes().len()
                         < switches.reference_count_increments[0].bytes().len(),
-                    "Stage 3b must diff against Stage 3a's anchor chunk 0, not pre-Stage-3a chunk 0"
+                    "Stage 3b must diff against Stage 3a's continued chunk 0, not pre-Stage-3a chunk 0"
                 );
             }
             Ok(switches)
@@ -938,7 +943,7 @@ fn multi_stage_3a_increment_and_3b_edit_preserves_increment_and_reclaims_interme
         assert_eq!(intermediate_freed.len(), 1);
         assert!(
             extent_is_reusable(&engine, intermediate_freed[0]),
-            "intermediate Stage 3a body block must be reclaimed in Phase 5"
+            "intermediate Stage 3a continuation chunk must be reclaimed in Phase 5"
         );
     }
 
@@ -958,8 +963,8 @@ fn multi_stage_3a_increment_and_3b_edit_preserves_increment_and_reclaims_interme
 
 #[rstest]
 #[case::option_a(32, "beta_002", true)]
-#[case::multi_sector_anchor(0, &"z".repeat(600), false)]
-fn multi_stage_3b_edit_and_3d_decrement_preserves_edit_and_reclaims_intermediate_body(
+#[case::multi_sector_continuation_switch(0, &"z".repeat(600), false)]
+fn multi_stage_3b_edit_and_3d_decrement_preserves_edit_and_reclaims_intermediate_chunk(
     #[case] nil_slack: usize,
     #[case] new_tag: &str,
     #[case] expect_in_place: bool,
@@ -991,7 +996,7 @@ fn multi_stage_3b_edit_and_3d_decrement_preserves_edit_and_reclaims_intermediate
         V2ObjectRevisionSpec::default()
             .with_stage_3b(stage_3b_region)
             .with_decrement(1),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -1012,7 +1017,7 @@ fn multi_stage_3b_edit_and_3d_decrement_preserves_edit_and_reclaims_intermediate
                 assert!(
                     switches.reference_count_decrements[0].bytes().len()
                         < switches.object_and_link_switches[0].bytes().len(),
-                    "Stage 3d must diff against Stage 3b's anchor chunk 0"
+                    "Stage 3d must diff against Stage 3b's continued chunk 0"
                 );
             }
             Ok(switches)
@@ -1032,7 +1037,7 @@ fn multi_stage_3b_edit_and_3d_decrement_preserves_edit_and_reclaims_intermediate
         assert_eq!(freed_extents.len(), 1);
         assert!(
             extent_is_reusable(&engine, freed_extents[0]),
-            "intermediate Stage 3b body must be reclaimed in Phase 5"
+            "intermediate Stage 3b continuation chunk must be reclaimed in Phase 5"
         );
     }
 
@@ -1052,14 +1057,14 @@ fn multi_stage_3b_edit_and_3d_decrement_preserves_edit_and_reclaims_intermediate
 
 #[rstest]
 #[case::option_a(32, 1, 1, "gamma_03", true, 0)]
-#[case::multi_anchor_switch(0, 2, 2, &"w".repeat(600), false, 2)]
-fn multi_stage_3a_3b_3d_same_object_executes_allocation_free_and_reclaims_intermediate_bodies(
+#[case::multi_continuation_switch(0, 2, 2, &"w".repeat(600), false, 2)]
+fn multi_stage_3a_3b_3d_same_object_executes_allocation_free_and_reclaims_intermediate_chunks(
     #[case] nil_slack: usize,
     #[case] inc: u32,
     #[case] dec: u32,
     #[case] new_tag: &str,
     #[case] expect_in_place: bool,
-    #[case] expected_reclaimed_bodies: usize,
+    #[case] expected_reclaimed_chunks: usize,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("multi_3a_3b_3d.h5");
@@ -1091,7 +1096,7 @@ fn multi_stage_3a_3b_3d_same_object_executes_allocation_free_and_reclaims_interm
             .with_increment(inc)
             .with_stage_3b(stage_3b_region)
             .with_decrement(dec),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -1129,11 +1134,11 @@ fn multi_stage_3a_3b_3d_same_object_executes_allocation_free_and_reclaims_interm
         assert_eq!(sb_writes.len(), 1);
         assert!(sb_writes[0] < root_writes[0]);
     }
-    assert_eq!(freed_extents.len(), expected_reclaimed_bodies);
+    assert_eq!(freed_extents.len(), expected_reclaimed_chunks);
     for freed in freed_extents {
         assert!(
             extent_is_reusable(&engine, freed),
-            "intermediate body {freed:?} must be reclaimed in Phase 5"
+            "intermediate continuation chunk {freed:?} must be reclaimed in Phase 5"
         );
     }
 
@@ -1152,7 +1157,7 @@ fn multi_stage_3a_3b_3d_same_object_executes_allocation_free_and_reclaims_interm
 }
 
 #[test]
-fn multi_stage_3a_first_split_followed_by_3b_and_3d_in_place_reuses_new_body_chunk() {
+fn multi_stage_3a_first_split_followed_by_3b_and_3d_in_place_reuses_new_continuation_chunk() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("multi_3a_split_3b_3d_inplace.h5");
     let addr = build_padded_single_sector_dataset(&path, FixtureKind::PersistentFsmAggr, 1, 0);
@@ -1181,7 +1186,7 @@ fn multi_stage_3a_first_split_followed_by_3b_and_3d_in_place_reuses_new_body_chu
             .with_increment(1)
             .with_stage_3b(stage_3b_region)
             .with_decrement(1),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -1209,35 +1214,36 @@ fn multi_stage_3a_first_split_followed_by_3b_and_3d_in_place_reuses_new_body_chu
 
     let after = support::read_object_chunks(&engine, addr);
     assert_eq!(after.len(), 2);
-    let body_span = after[1].span;
-    assert!(body_span.within_single_physical_sector());
+    let continuation_span = after[1].span;
+    assert!(continuation_span.within_single_physical_sector());
     assert!(
         freed_extents.is_empty(),
-        "in-place Stage 3b and 3d on the new body chunk must leave zero superseded bodies"
+        "in-place Stage 3b and 3d on the new continuation chunk must leave zero superseded chunks"
     );
 
     let sb_writes = support::write_event_indices_overlapping(&recording, sb_range);
     let root_writes = support::write_event_indices_overlapping(&recording, root_span);
-    let body_writes = support::write_event_indices_overlapping(&recording, body_span);
+    let continuation_writes =
+        support::write_event_indices_overlapping(&recording, continuation_span);
     let syncs = support::sync_event_indices(&recording, Synchronization::All);
     assert_eq!(sb_writes.len(), 1);
     assert_eq!(
         root_writes.len(),
         1,
-        "chunk 0 should be written only once for the Stage 3a anchor switch"
+        "chunk 0 should be written only once for the Stage 3a continuation switch"
     );
     assert_eq!(
-        body_writes.len(),
+        continuation_writes.len(),
         3,
-        "body chunk should be written in Phase 1, Stage 3b, and Stage 3d"
+        "continuation chunk should be written in Phase 1, Stage 3b, and Stage 3d"
     );
 
     let ordered = [
-        body_writes[0],
+        continuation_writes[0],
         sb_writes[0],
         root_writes[0],
-        body_writes[1],
-        body_writes[2],
+        continuation_writes[1],
+        continuation_writes[2],
     ];
     for pair in ordered.windows(2) {
         assert!(pair[0] < pair[1], "expected {} < {}", pair[0], pair[1]);
@@ -1296,7 +1302,7 @@ fn phase_zero_validation_rejects_zero_count_overflow_underflow_and_undersized_wi
         support::read_object_chunks(&engine, zero_count_addr),
         widths,
         V2ObjectRevisionSpec::increment_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -1311,7 +1317,7 @@ fn phase_zero_validation_rejects_zero_count_overflow_underflow_and_undersized_wi
         V2ObjectRevisionSpec::default()
             .with_increment(2)
             .with_decrement(1),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -1324,7 +1330,7 @@ fn phase_zero_validation_rejects_zero_count_overflow_underflow_and_undersized_wi
         support::read_object_chunks(&engine, max_addr),
         widths,
         V2ObjectRevisionSpec::increment_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -1346,7 +1352,7 @@ fn phase_zero_validation_rejects_zero_count_overflow_underflow_and_undersized_wi
         support::read_object_chunks(&engine, root_addr),
         widths,
         V2ObjectRevisionSpec::decrement_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap_err();
@@ -1370,7 +1376,7 @@ fn phase_zero_validation_rejects_zero_count_overflow_underflow_and_undersized_wi
         undersized_chunks,
         widths,
         V2ObjectRevisionSpec::increment_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap();
@@ -1379,8 +1385,8 @@ fn phase_zero_validation_rejects_zero_count_overflow_underflow_and_undersized_wi
             undersized_outcome,
             V2ObjectRevisionPlan::UndersizedFirstBlock {
                 span,
-                minimum_anchor_len,
-            } if span == expected_span && minimum_anchor_len == expected_min
+                minimum_chunk_zero_len,
+            } if span == expected_span && minimum_chunk_zero_len == expected_min
         ),
         "{undersized_outcome:?}"
     );
@@ -1400,7 +1406,7 @@ fn phase_zero_validation_rejects_zero_count_overflow_underflow_and_undersized_wi
 
 #[rstest]
 #[case::option_a(32)]
-#[case::first_split_anchor_switch(0)]
+#[case::first_split_continuation_switch(0)]
 fn power_loss_link_addition_maintains_stored_count_ge_live_links(#[case] nil_slack: usize) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("power_loss_link_add.h5");
@@ -1425,7 +1431,7 @@ fn power_loss_link_addition_maintains_stored_count_ge_live_links(#[case] nil_sla
         dataset_chunks,
         widths,
         V2ObjectRevisionSpec::increment_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -1438,7 +1444,7 @@ fn power_loss_link_addition_maintains_stored_count_ge_live_links(#[case] nil_sla
     let V2HeaderUpdatePlan::Ready(root_link_add) = V2HeaderUpdatePlan::plan(
         &root_chunks,
         &updated_root,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -1515,11 +1521,13 @@ fn power_loss_link_addition_maintains_stored_count_ge_live_links(#[case] nil_sla
 
 #[rstest]
 #[case::option_a(false)]
-#[case::anchor_switch(true)]
-fn power_loss_link_removal_maintains_stored_count_ge_live_links(#[case] force_anchor: bool) {
+#[case::continuation_switch(true)]
+fn power_loss_link_removal_maintains_stored_count_ge_live_links(
+    #[case] force_continuation_switch: bool,
+) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("power_loss_link_remove.h5");
-    let dataset_addr = if force_anchor {
+    let dataset_addr = if force_continuation_switch {
         build_split_timestamped_dataset(&path, 2, 620, 0).0
     } else {
         build_padded_single_sector_dataset(&path, FixtureKind::PersistentFsmAggr, 2, 16)
@@ -1544,7 +1552,7 @@ fn power_loss_link_removal_maintains_stored_count_ge_live_links(#[case] force_an
     let V2HeaderUpdatePlan::Ready(seed_alias) = V2HeaderUpdatePlan::plan(
         &initial_root_chunks,
         &root_with_alias,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -1564,7 +1572,7 @@ fn power_loss_link_removal_maintains_stored_count_ge_live_links(#[case] force_an
     let V2HeaderUpdatePlan::Ready(root_unlink) = V2HeaderUpdatePlan::plan(
         &root_chunks_before,
         &root_region_after,
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -1576,13 +1584,16 @@ fn power_loss_link_removal_maintains_stored_count_ge_live_links(#[case] force_an
         dataset_chunks,
         widths,
         V2ObjectRevisionSpec::decrement_only(NonZeroU32::new(1).unwrap()),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
         panic!("expected Ready decrement plan");
     };
-    assert_eq!(dataset_dec.all_stages_in_place(), !force_anchor);
+    assert_eq!(
+        dataset_dec.all_stages_in_place(),
+        !force_continuation_switch
+    );
 
     let base_bytes = engine.image.disk_bytes().unwrap();
     disk_log::start();
@@ -1676,7 +1687,7 @@ fn power_loss_multi_stage_increment_edit_unlink_decrement_maintains_stored_count
             .with_increment(1)
             .with_stage_3b(edited_dataset)
             .with_decrement(1),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {
@@ -1693,7 +1704,7 @@ fn power_loss_multi_stage_increment_edit_unlink_decrement_maintains_stored_count
         V2ObjectRevisionSpec::default()
             .with_stage_3b(root_stage_3b)
             .with_stage_3c(root_stage_3c),
-        AnchorRetention::None,
+        ChunkZeroRetention::None,
         TimestampUpdate::Preserve,
     )
     .unwrap() else {

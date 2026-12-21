@@ -660,7 +660,7 @@ fn vlen_string_contiguous_overwrite_places_heap_in_phase_one_before_stage_3b_wri
 }
 
 #[test]
-fn compact_dataset_overwrite_updates_option_a_and_anchor_switch_at_fixed_address() {
+fn compact_dataset_overwrite_updates_option_a_and_continuation_switch_at_fixed_address() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("compact_overwrite.h5");
     let mut fixture = Fixture::new();
@@ -781,7 +781,7 @@ fn compact_dataset_overwrite_updates_option_a_and_anchor_switch_at_fixed_address
             ))
         }
     });
-    split_report.assert_clean("compact-anchor-switch");
+    split_report.assert_clean("compact-continuation-switch");
     assert_eq!(split_observed, BTreeSet::from(["old", "new"]));
     assert_eq!(
         support::dataset_header_address(&path, "compact"),
@@ -1282,7 +1282,7 @@ fn dataset_overwrite_fault_injection_rolls_back_phase_one_and_interrupts_after_l
 }
 
 #[test]
-fn chunked_overwrite_retains_dataspace_in_anchor_and_supports_immediate_append() {
+fn chunked_overwrite_retains_dataspace_in_chunk_zero_and_supports_immediate_append() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("chunked_overwrite_then_append.h5");
     let mut builder = FileBuilder::new();

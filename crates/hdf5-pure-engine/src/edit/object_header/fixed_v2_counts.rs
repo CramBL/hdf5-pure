@@ -5,7 +5,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_format::__private::FormatWidths;
 
 use super::fixed_v2::{
-    AnchorRetention, PostAnchorState, PreparedV2HeaderUpdate, V2HeaderUpdatePlan,
+    ChunkZeroRetention, PostSplitChunkZeroState, PreparedV2HeaderUpdate, V2HeaderUpdatePlan,
 };
 use super::reference_count::{self, HeaderCountError};
 use super::{OhChunk, OhRegion, TimestampUpdate};
@@ -25,7 +25,7 @@ pub(in crate::edit) enum V2ObjectRevisionPlan {
             not(test),
             expect(dead_code, reason = "inspected by unit tests in this crate")
         )]
-        minimum_anchor_len: u64,
+        minimum_chunk_zero_len: u64,
     },
 }
 
@@ -34,7 +34,7 @@ impl V2ObjectRevisionPlan {
         existing_chunks: Vec<OhChunk>,
         widths: FormatWidths,
         spec: V2ObjectRevisionSpec,
-        retention: AnchorRetention,
+        retention: ChunkZeroRetention,
         timestamp_update: TimestampUpdate,
     ) -> Result<Self, V2ReferenceCountError> {
         let V2ObjectRevisionSpec {
@@ -139,18 +139,20 @@ impl V2ObjectRevisionPlan {
                     match V2HeaderUpdatePlan::plan(&chunks, &region, retention, timestamp_update)? {
                         V2HeaderUpdatePlan::UndersizedFirstBlock {
                             span,
-                            minimum_anchor_len,
+                            minimum_chunk_zero_len,
                         } => {
                             return Ok(Self::UndersizedFirstBlock {
                                 span,
-                                minimum_anchor_len,
+                                minimum_chunk_zero_len,
                             });
                         }
                         V2HeaderUpdatePlan::Ready(prepared) => {
                             virtual_chunks = if has_more {
                                 match prepared.advance_in_place_chunks(chunks)? {
                                     Ok(next_chunks) => VirtualChunks::Exact(next_chunks),
-                                    Err(post_anchor) => VirtualChunks::AfterAnchor(post_anchor),
+                                    Err(post_split) => {
+                                        VirtualChunks::AfterContinuationSwitch(post_split)
+                                    }
                                 }
                             } else {
                                 VirtualChunks::Exact(Vec::new())
@@ -159,11 +161,13 @@ impl V2ObjectRevisionPlan {
                         }
                     }
                 }
-                VirtualChunks::AfterAnchor(post_anchor) => {
-                    post_anchor.validate_stage(&region, retention)?;
-                    planned_stages
-                        .push(PlannedRevisionStage::DeferredAfterAnchor { stage, region });
-                    virtual_chunks = VirtualChunks::AfterAnchor(post_anchor);
+                VirtualChunks::AfterContinuationSwitch(post_split) => {
+                    post_split.validate_stage(&region, retention)?;
+                    planned_stages.push(PlannedRevisionStage::DeferredAfterContinuationSwitch {
+                        stage,
+                        region,
+                    });
+                    virtual_chunks = VirtualChunks::AfterContinuationSwitch(post_split);
                 }
             }
         }
@@ -184,7 +188,7 @@ pub(in crate::edit) struct PreparedV2ObjectRevision {
         expect(dead_code, reason = "inspected by unit tests in this crate")
     )]
     counts: Option<V2ReferenceCountTransition>,
-    retention: AnchorRetention,
+    retention: ChunkZeroRetention,
     timestamp_update: TimestampUpdate,
     stages: Vec<PlannedRevisionStage>,
 }
@@ -206,7 +210,7 @@ impl PreparedV2ObjectRevision {
         while let Some(planned) = iter.next() {
             let next_is_deferred = matches!(
                 iter.peek(),
-                Some(PlannedRevisionStage::DeferredAfterAnchor { .. })
+                Some(PlannedRevisionStage::DeferredAfterContinuationSwitch { .. })
             );
             match planned {
                 PlannedRevisionStage::Ready { stage, prepared } => {
@@ -221,7 +225,7 @@ impl PreparedV2ObjectRevision {
                             .extend_switches(stage, switches);
                     }
                 }
-                PlannedRevisionStage::DeferredAfterAnchor { stage, region } => {
+                PlannedRevisionStage::DeferredAfterContinuationSwitch { stage, region } => {
                     let chunks = live_chunks.take().ok_or_else(|| {
                         FormatError::Internal(
                             "a deferred v2 header revision is missing its preceding chunks".into(),
@@ -236,7 +240,7 @@ impl PreparedV2ObjectRevision {
                         V2HeaderUpdatePlan::Ready(prepared) => prepared,
                         V2HeaderUpdatePlan::UndersizedFirstBlock { .. } => {
                             return Err(FormatError::Internal(
-                                "a post-anchor v2 header revision unexpectedly became undersized"
+                                "a post-split v2 header revision unexpectedly became undersized"
                                     .into(),
                             )
                             .into());
@@ -268,7 +272,7 @@ impl PreparedV2ObjectRevision {
             .iter()
             .filter_map(|stage| match stage {
                 PlannedRevisionStage::Ready {
-                    prepared: PreparedV2HeaderUpdate::AnchorSwitch(plan),
+                    prepared: PreparedV2HeaderUpdate::ContinuationSwitch(plan),
                     ..
                 } => Some(
                     plan.superseded_continuations()
@@ -456,13 +460,13 @@ impl From<V2ReferenceCountError> for Error {
 }
 
 enum VirtualChunks {
-    AfterAnchor(PostAnchorState),
+    AfterContinuationSwitch(PostSplitChunkZeroState),
     Exact(Vec<OhChunk>),
 }
 
 #[derive(Debug)]
 enum PlannedRevisionStage {
-    DeferredAfterAnchor {
+    DeferredAfterContinuationSwitch {
         stage: SwitchStage,
         region: OhRegion,
     },
