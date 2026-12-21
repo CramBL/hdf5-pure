@@ -329,6 +329,7 @@ pub(super) struct StagedFixedPayloads {
     pub(super) datasets: Vec<(ObjectPathBuf, FlatDataset)>,
     pub(super) writes: Vec<(ObjectPathBuf, ValueOverwrite)>,
     pub(super) appends: Vec<AppendBuilder>,
+    pub(super) cross_copies: Vec<(ObjectPathBuf, CopyTree)>,
 }
 
 /// A staged operation with its target path and shared dataset sequence number.
@@ -407,6 +408,7 @@ impl StagedEdits {
             datasets,
             writes,
             appends,
+            cross_copies,
             ..
         } = self;
         StagedFixedPayloads {
@@ -416,6 +418,7 @@ impl StagedEdits {
                 .map(|entry| (entry.path, entry.op))
                 .collect(),
             appends: appends.into_iter().map(|entry| entry.op).collect(),
+            cross_copies,
         }
     }
 
@@ -531,7 +534,7 @@ impl StagedEdits {
             dataset_at: _,
             group_at: _,
         } = self;
-        if !copies.is_empty() || !cross_copies.is_empty() {
+        if !copies.is_empty() {
             return false;
         }
         !datasets.is_empty()
@@ -541,6 +544,7 @@ impl StagedEdits {
             || !writes.is_empty()
             || !appends.is_empty()
             || !deletes.is_empty()
+            || !cross_copies.is_empty()
     }
 
     /// Stages a prepared dataset creation and indexes its full path.

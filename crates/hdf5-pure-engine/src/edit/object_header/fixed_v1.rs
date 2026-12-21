@@ -1,7 +1,9 @@
 use alloc::borrow::Cow;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::num::{NonZeroU16, NonZeroU32};
+use core::num::NonZeroU16;
+#[cfg(test)]
+use core::num::NonZeroU32;
 use core::ops::Range;
 
 use hdf5_pure_core::__private::ByteLength;
@@ -315,11 +317,11 @@ pub(in crate::edit) struct V1ObjectRevisionSpec {
 }
 
 impl V1ObjectRevisionSpec {
+    #[cfg(test)]
     pub(in crate::edit) fn decrement_only(delta: NonZeroU32) -> Self {
         Self::default().with_decrement(delta.get())
     }
 
-    #[cfg(test)]
     pub(in crate::edit) fn with_increment(mut self, delta: u32) -> Self {
         self.increment = delta;
         self

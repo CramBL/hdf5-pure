@@ -45,8 +45,8 @@ use super::attributes::{self, DenseAttrSet};
 use super::dataset::{self, ChunkGeometry};
 use super::group;
 use super::group_links;
-use super::object_header::OhRegion;
 use super::object_header::reference_count::HeaderCountError;
+use super::object_header::{OhRegion, TimestampUpdate};
 use super::staging::StagedOp;
 use super::{InvalidatedAddresses, WriteEngine};
 use crate::chunked_read;
@@ -414,7 +414,15 @@ impl WriteEngine {
     /// invalid, and [`Error::Io`] if writing the copy fails. Propagates errors from
     /// [`Self::write_chunked_relocatable`] for chunked copies.
     pub(super) fn write_copy_subtree(&mut self, tree: &CopyTree) -> Result<ObjectId, Error> {
-        let root = tree.emit(self)?;
+        self.write_copy_subtree_fixed(tree, TimestampUpdate::CurrentTime)
+    }
+
+    pub(super) fn write_copy_subtree_fixed(
+        &mut self,
+        tree: &CopyTree,
+        timestamp_update: TimestampUpdate,
+    ) -> Result<ObjectId, Error> {
+        let root = tree.emit(self, timestamp_update)?;
         Ok(ObjectId::resolve(self.context.address_map(), root)?)
     }
 }
@@ -591,14 +599,22 @@ impl CopyTree {
     ///
     /// Returns [`FormatError::Internal`] for invalid destination topology, or errors from
     /// [`CopyNode::emit`]. Earlier nodes may have been placed before an error.
-    fn emit(&self, engine: &mut WriteEngine) -> Result<RelativeAddress, Error> {
+    fn emit(
+        &self,
+        engine: &mut WriteEngine,
+        timestamp_update: TimestampUpdate,
+    ) -> Result<RelativeAddress, Error> {
         let counts = self.fresh_counts()?;
         let mut written = Vec::with_capacity(self.descendants.len());
         for (node, count) in self.descendants.iter().zip(counts) {
-            written.push(node.emit(engine, &written, count)?);
+            written.push(node.emit(engine, &written, count, timestamp_update)?);
         }
-        self.root
-            .emit(engine, &written, FreshCopyCount(NonZeroU32::MIN))
+        self.root.emit(
+            engine,
+            &written,
+            FreshCopyCount(NonZeroU32::MIN),
+            timestamp_update,
+        )
     }
 
     /// Counts hard links within the copy for every descendant in stored order.
@@ -789,6 +805,7 @@ impl CopyNode {
         engine: &mut WriteEngine,
         written: &[RelativeAddress],
         count: FreshCopyCount,
+        timestamp_update: TimestampUpdate,
     ) -> Result<RelativeAddress, Error> {
         let widths = engine.context.widths();
         require_copy_widths(widths, self.region().widths())?;
@@ -854,8 +871,9 @@ impl CopyNode {
         if let Some(plan) = self.dense_attrs().clone().into_plan()? {
             region.push_message(engine.place_dense_attrs(plan)?, MessageFlags::NONE, 0)?;
         }
-        let header = super::object_header::build_v2_object_header(&region)?;
-        let address = engine.place_object_header(&header)?;
+        let header =
+            super::object_header::build_v2_object_header_anchor_sized(&region, timestamp_update)?;
+        let address = engine.place_sector_aligned_object_header(&header)?;
         Ok(engine
             .context
             .address_map()

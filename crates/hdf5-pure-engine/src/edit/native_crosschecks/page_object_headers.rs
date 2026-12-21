@@ -155,6 +155,7 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
                 | Operation::Overwrite
                 | Operation::Compact
                 | Operation::Append
+                | Operation::CopyFrom
                 | Operation::Create
         ) {
             assert!(!spans.is_empty());

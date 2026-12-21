@@ -9,6 +9,7 @@ use hdf5_pure_metadata::__private::group::v2 as group_v2;
 
 use crate::edit::attributes::{self, AttrOp, EditedAttrs};
 use crate::edit::commit::plan::{InvalidatedAddresses, PreparedReference, ReferenceTarget};
+use crate::edit::copy::CopyTree;
 use crate::edit::dataset::FlatDataset;
 use crate::edit::group::{self, LinkCreationOrder, PreparedHardLinkRecord};
 use crate::edit::object_header::{self, OhRegion, TimestampUpdate};
@@ -51,9 +52,50 @@ impl DatasetPayloads {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum CopyId {
+    CrossFile(usize),
+    SameFile(usize),
+}
+
+pub(super) struct CopyPayloads {
+    same_file: Vec<Option<CopyTree>>,
+    cross_file: Vec<Option<CopyTree>>,
+}
+
+impl CopyPayloads {
+    pub(super) fn new(
+        same_file: Vec<CopyTree>,
+        cross_file: Vec<(ObjectPathBuf, CopyTree)>,
+    ) -> Self {
+        Self {
+            same_file: same_file.into_iter().map(Some).collect(),
+            cross_file: cross_file.into_iter().map(|(_, tree)| Some(tree)).collect(),
+        }
+    }
+
+    pub(super) fn take(&mut self, id: CopyId) -> Result<CopyTree, Error> {
+        let slot = match id {
+            CopyId::SameFile(index) => self.same_file.get_mut(index),
+            CopyId::CrossFile(index) => self.cross_file.get_mut(index),
+        };
+        slot.and_then(Option::take).ok_or_else(|| {
+            FormatError::Internal("a prepared copy subtree was already consumed".into()).into()
+        })
+    }
+}
+
+pub(super) struct PlannedCopy {
+    pub(super) parent: ObjectPathBuf,
+    pub(super) dst: ObjectPathBuf,
+    pub(super) leaf: LinkNameBuf,
+    pub(super) id: CopyId,
+}
+
 pub(super) struct PlannedCreations {
     placement_order: Vec<ObjectPathBuf>,
     new_groups: BTreeMap<ObjectPathBuf, NewGroupPlan>,
+    copies_by_parent: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, CopyId)>>,
     datasets_by_parent: BTreeMap<ObjectPathBuf, Vec<DatasetId>>,
     references: BTreeMap<ObjectPathBuf, Vec<PreparedReference>>,
 }
@@ -70,6 +112,7 @@ pub(super) struct CreationPlanInputs<'a> {
     pub(super) new_group_paths: &'a BTreeSet<ObjectPathBuf>,
     pub(super) new_group_attrs: &'a BTreeMap<ObjectPathBuf, Vec<&'a AttrOp>>,
     pub(super) datasets: &'a [(ObjectPathBuf, FlatDataset)],
+    pub(super) copies: &'a [PlannedCopy],
     pub(super) modified_existing_paths: &'a BTreeSet<ObjectPathBuf>,
     pub(super) relocating_existing_paths: &'a BTreeSet<ObjectPathBuf>,
     pub(super) add_targets: &'a [ObjectPathBuf],
@@ -91,6 +134,7 @@ impl PlannedCreations {
             new_group_paths,
             new_group_attrs,
             datasets,
+            copies,
             modified_existing_paths,
             relocating_existing_paths,
             add_targets,
@@ -100,6 +144,23 @@ impl PlannedCreations {
         } = inputs;
         let widths = engine.context.widths();
         let opened = engine.opened_source();
+
+        let mut copies_by_parent: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, CopyId)>> =
+            BTreeMap::new();
+        let mut new_child_copies: BTreeMap<ObjectPathBuf, Vec<(ObjectPathBuf, LinkNameBuf)>> =
+            BTreeMap::new();
+        for planned in copies {
+            copies_by_parent
+                .entry(planned.parent.clone())
+                .or_default()
+                .push((planned.dst.clone(), planned.id));
+            if new_group_paths.contains(&planned.parent) {
+                new_child_copies
+                    .entry(planned.parent.clone())
+                    .or_default()
+                    .push((planned.dst.clone(), planned.leaf.clone()));
+            }
+        }
 
         let mut raw_datasets_by_parent: BTreeMap<ObjectPathBuf, Vec<(DatasetId, &FlatDataset)>> =
             BTreeMap::new();
@@ -123,6 +184,7 @@ impl PlannedCreations {
         }
 
         let mut order_set: BTreeSet<ObjectPathBuf> = new_group_paths.clone();
+        order_set.extend(copies_by_parent.keys().cloned());
         order_set.extend(raw_datasets_by_parent.keys().cloned());
         let mut placement_order: Vec<ObjectPathBuf> = order_set.into_iter().collect();
         placement_order.sort_by_key(|path| Reverse(path.len()));
@@ -150,12 +212,21 @@ impl PlannedCreations {
                 None
             };
 
+            let child_copies = new_child_copies.remove(path).unwrap_or_default();
             let child_datasets = datasets_by_parent.get(path).map_or(&[][..], Vec::as_slice);
             let child_groups = new_child_groups.remove(path).unwrap_or_default();
 
             let mut names: BTreeSet<&str> = BTreeSet::new();
             let mut adding: Vec<(ObjectPathBuf, &LinkNameBuf)> =
-                Vec::with_capacity(child_datasets.len() + child_groups.len());
+                Vec::with_capacity(child_copies.len() + child_datasets.len() + child_groups.len());
+            for (child_path, leaf) in &child_copies {
+                if !names.insert(leaf.as_str()) {
+                    return Err(Error::EditUnsupported(
+                        "a link with this name already exists in the target group",
+                    ));
+                }
+                adding.push((child_path.clone(), leaf));
+            }
             for id in child_datasets {
                 let name = &datasets[id.index].1.name;
                 if !names.insert(name.as_str()) {
@@ -252,6 +323,7 @@ impl PlannedCreations {
         Ok(Self {
             placement_order,
             new_groups,
+            copies_by_parent,
             datasets_by_parent,
             references,
         })
@@ -261,11 +333,13 @@ impl PlannedCreations {
         self,
         engine: &mut WriteEngine,
         payloads: &mut DatasetPayloads,
+        copy_payloads: &mut CopyPayloads,
         timestamp_update: TimestampUpdate,
     ) -> Result<BTreeMap<ObjectPathBuf, ObjectId>, Error> {
         let Self {
             placement_order,
             mut new_groups,
+            mut copies_by_parent,
             mut datasets_by_parent,
             mut references,
         } = self;
@@ -273,6 +347,13 @@ impl PlannedCreations {
         let mut placed_paths: BTreeMap<ObjectPathBuf, ObjectId> = BTreeMap::new();
 
         for key in placement_order {
+            if let Some(copies) = copies_by_parent.remove(&key) {
+                for (dst_path, copy_id) in copies {
+                    let tree = copy_payloads.take(copy_id)?;
+                    let root_id = engine.write_copy_subtree_fixed(&tree, timestamp_update)?;
+                    placed_paths.insert(dst_path, root_id);
+                }
+            }
             if let Some(dataset_ids) = datasets_by_parent.remove(&key) {
                 for id in dataset_ids {
                     let (_, mut fd) = payloads.take(id)?;

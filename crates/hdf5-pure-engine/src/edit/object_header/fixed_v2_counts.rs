@@ -311,11 +311,11 @@ impl V2ObjectRevisionSpec {
         Self::default().with_increment(delta.get())
     }
 
+    #[cfg(test)]
     pub(in crate::edit) fn decrement_only(delta: NonZeroU32) -> Self {
         Self::default().with_decrement(delta.get())
     }
 
-    #[cfg(test)]
     pub(in crate::edit) fn with_increment(mut self, delta: u32) -> Self {
         self.increment = delta;
         self
